@@ -91,6 +91,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [domain, setDomain] = useState("");
   const [ingressHostTouched, setIngressHostTouched] = useState(false);
   const [terminalHostTouched, setTerminalHostTouched] = useState(false);
+  const [k8sSandboxNamespaceTouched, setK8sSandboxNamespaceTouched] = useState(false);
   // Which section of the left nav rail is showing in the content pane --
   // replaces the old single long scrolling form. Always starts on
   // "basics" when the dialog opens (see the reset effect below), same
@@ -107,6 +108,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setIngressHostTouched(false);
     setTerminalHostTouched(false);
+    setK8sSandboxNamespaceTouched(false);
     setActiveSection("basics");
     api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
@@ -187,6 +189,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingName, domain, form.name, form.agentType, ingressHostTouched, terminalHostTouched]);
+
+  // Same "suggest once, defer to the user after" contract as ingressHost/
+  // opencodeTerminalHost above, but unconditional on the Settings panel's
+  // domain (a sandbox namespace is just a Kubernetes namespace name, not a
+  // hostname) -- so it fills in as soon as a brand-new instance has a name,
+  // whether or not a default domain is configured.
+  useEffect(() => {
+    if (editingName || !open) return;
+    if (!form.name || k8sSandboxNamespaceTouched) return;
+    setForm((f) => ({ ...f, k8sSandboxNamespace: `${f.name}-k8s-sandbox` }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, editingName, form.name, k8sSandboxNamespaceTouched]);
 
   async function autoFillImage(agentType) {
     try {
@@ -290,15 +304,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.codeServerEnabled = false;
       payload.opencodeTerminalEnabled = false;
     }
-    // Create hands off to the parent instead of awaiting here: a real
-    // Create (namespace + quota + network policies + secrets + Helm
-    // install) genuinely takes ~10-15s against this cluster, and sitting
-    // on a blocked "Creating…" button/dialog for that whole stretch felt
-    // stuck, not busy (confirmed by the user reporting exactly that). The
-    // parent closes this dialog immediately, shows the new instance as
-    // "Provisioning" in the list right away, and keeps the actual request
-    // running in the background -- same backend latency, but nothing
-    // appears frozen while it happens.
+    // The real Create (namespace + quota + network policies + secrets +
+    // Helm install) genuinely takes ~10-15s against this cluster, and
+    // sitting on a blocked "Creating…" button/dialog for that whole
+    // stretch felt stuck, not busy (confirmed by the user reporting
+    // exactly that) -- so it still hands off to the parent and runs in
+    // the background rather than being awaited here directly. But closing
+    // this dialog *before even knowing the name is available* threw away
+    // everything the admin had just typed on an error that was knowable
+    // in milliseconds (a name already taken, or a sandbox namespace an
+    // earlier failed Create left behind -- also reported firsthand).
+    // CheckCreateAvailable is Create's own first checks with none of its
+    // mutations, so this await is fast and side-effect-free: on failure,
+    // the dialog stays open with the error shown and the form untouched;
+    // only on success does it hand off and close, exactly as before.
+    setSubmitting(true);
+    try {
+      await api.checkCreateInstance(payload);
+    } catch (err) {
+      setError(err.message);
+      setSubmitting(false);
+      return;
+    }
+    setSubmitting(false);
     onCreate(payload);
   }
 
@@ -710,6 +738,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         hint={
                           originalK8sSandboxEnabled
                             ? "Can't be changed while enabled -- uncheck, save, then re-enable with a new name if you want a different one."
+                            : !editingName
+                            ? "(suggested from the instance name; edit freely) Must not already exist -- creation fails with a clear error if it does, so just pick another name and retry."
                             : "Must not already exist -- creation fails with a clear error if it does, so just pick another name and retry."
                         }
                       >
@@ -717,7 +747,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           placeholder="my-sandbox"
                           value={form.k8sSandboxNamespace}
                           disabled={originalK8sSandboxEnabled}
-                          onChange={(e) => setForm((f) => ({ ...f, k8sSandboxNamespace: e.target.value }))}
+                          onChange={(e) => {
+                            setK8sSandboxNamespaceTouched(true);
+                            setForm((f) => ({ ...f, k8sSandboxNamespace: e.target.value }));
+                          }}
                         />
                       </Field>
                     )}
@@ -871,7 +904,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               Cancel
             </Button>
             <Button type="submit" disabled={submitting}>
-              {submitting ? "Saving…" : editingName ? "Save" : "Create"}
+              {submitting ? (editingName ? "Saving…" : "Checking…") : editingName ? "Save" : "Create"}
             </Button>
           </DialogFooter>
         </form>

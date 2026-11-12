@@ -87,6 +87,32 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleCheckCreate runs only Create's read-only pre-flight checks (see
+// Provisioner.CheckCreateAvailable) -- the create-instance dialog awaits
+// this before closing itself, so a fast rejection (name taken, a sandbox
+// namespace orphaned by an earlier failed Create) shows up with the
+// dialog still open and the admin's typed fields intact, rather than only
+// surfacing ~10-15s later via the real (backgrounded) Create's own error.
+// Same status-code mapping as handleCreate for the errors they share;
+// never itself touches the cluster, so no case here needs a 500.
+func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
+	var req instances.CreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	err := s.provisioner.CheckCreateAvailable(r.Context(), req)
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusNoContent)
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrPartiallyProvisioned), errors.Is(err, instances.ErrSandboxNamespaceExists):
+		writeError(w, http.StatusConflict, err)
+	default:
+		writeError(w, http.StatusBadRequest, err)
+	}
+}
+
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var req instances.UpdateRequest

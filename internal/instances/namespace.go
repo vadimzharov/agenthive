@@ -318,12 +318,29 @@ const k8sSandboxRoleBindingName = "agent-sa-admin"
 // K8sSandboxEnabled is already true, so a fleet-wide quota change in
 // Settings actually reaches an already-enabled sandbox without erroring
 // on the namespace AgentHive itself already created).
+// sandboxNamespaceExists reports whether a namespace named sandboxNamespace
+// already exists in the cluster -- a single read-only API call, shared by
+// ensureK8sSandbox's requireAbsent guard above and by Provisioner.
+// CheckCreateAvailable (provisioner.go), which needs the identical check
+// without any of ensureK8sSandbox's side effects (it must never create the
+// namespace it's only being asked to check).
+func (p *Provisioner) sandboxNamespaceExists(ctx context.Context, sandboxNamespace string) (bool, error) {
+	if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNamespace, metav1.GetOptions{}); err == nil {
+		return true, nil
+	} else if !apierrors.IsNotFound(err) {
+		return false, fmt.Errorf("checking for existing sandbox namespace: %w", err)
+	}
+	return false, nil
+}
+
 func (p *Provisioner) ensureK8sSandbox(ctx context.Context, instanceNamespace, sandboxNamespace string, quota K8sSandboxSettings, requireAbsent bool) error {
 	if requireAbsent {
-		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNamespace, metav1.GetOptions{}); err == nil {
+		exists, err := p.sandboxNamespaceExists(ctx, sandboxNamespace)
+		if err != nil {
+			return err
+		}
+		if exists {
 			return ErrSandboxNamespaceExists
-		} else if !apierrors.IsNotFound(err) {
-			return fmt.Errorf("checking for existing sandbox namespace: %w", err)
 		}
 	}
 

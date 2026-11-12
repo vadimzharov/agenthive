@@ -1,6 +1,45 @@
 import React from "react";
-import { Bot, Settings, KeyRound, Terminal, SquareTerminal, Hexagon } from "lucide-react";
+import { Bot, Settings, KeyRound, Terminal, SquareTerminal } from "lucide-react";
 import { cn } from "../lib/utils";
+
+// The brand mark: a hollow hex cell with a small honeycomb cluster inside
+// it (one cell lit -- the active agent -- two dormant), plus a pair of
+// thin wing arcs off the lit cell as the one literal "bee" cue. Entirely
+// `currentColor`-driven off `text-accent` on the wrapping element, except
+// the two dormant cells, which are the same color dimmed via opacity
+// rather than a second hardcoded color.
+function BeeMark({ className }) {
+  return (
+    <svg className={className} viewBox="0 0 100 100" role="img" aria-label="AgentHive">
+      <polygon
+        points="50,16 79.45,33 79.45,67 50,84 20.55,67 20.55,33"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinejoin="round"
+      />
+      <path d="M44,36 Q30,28 22,38" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      <path d="M56,36 Q70,28 78,38" stroke="currentColor" strokeWidth="2.5" fill="none" strokeLinecap="round" />
+      <polygon
+        points="36,51 43.79,55.5 43.79,64.5 36,69 28.21,64.5 28.21,55.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+        opacity="0.35"
+      />
+      <polygon
+        points="64,51 71.79,55.5 71.79,64.5 64,69 56.21,64.5 56.21,55.5"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.5"
+        strokeLinejoin="round"
+        opacity="0.35"
+      />
+      <polygon points="50,31 57.79,35.5 57.79,44.5 50,49 42.21,44.5 42.21,35.5" fill="currentColor" />
+    </svg>
+  );
+}
 
 const NAV_ITEMS = [
   { id: "settings", label: "Settings", icon: Settings },
@@ -19,7 +58,7 @@ export function Sidebar({ active, onNavigate, instances }) {
   return (
     <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
-        <Hexagon className="h-5 w-5 text-accent" fill="currentColor" stroke="none" />
+        <BeeMark className="h-5 w-5 text-accent" />
         <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
       </div>
       <nav className="flex-1 p-2 space-y-1 overflow-y-auto">

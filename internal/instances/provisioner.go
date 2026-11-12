@@ -58,20 +58,8 @@ var ErrPartiallyProvisioned = fmt.Errorf("a previous create for this name failed
 // happen quietly. Confirmed this exact failure mode against a real
 // cluster before adding the check.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Instance, err error) {
-	if err := ValidateName(req.Name); err != nil {
+	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return nil, err
-	}
-
-	if _, err := p.store.Get(ctx, req.Name); err == nil {
-		return nil, ErrAlreadyExists
-	} else if !apierrors.IsNotFound(err) {
-		return nil, fmt.Errorf("checking for existing instance: %w", err)
-	}
-
-	if hasHistory, err := p.helm.HasReleaseHistory(ctx, req.Name, req.Name); err != nil {
-		return nil, fmt.Errorf("checking for a stale release: %w", err)
-	} else if hasHistory {
-		return nil, ErrPartiallyProvisioned
 	}
 
 	agentType, err := resolveAgentType(req.AgentType)
@@ -248,6 +236,68 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	}
 
 	return p.toInstance(ctx, spec), nil
+}
+
+// checkNameAvailable is Create's own first three checks (name shape,
+// duplicate instance, a stale Helm release left behind by an earlier
+// failed Create), factored out so CheckCreateAvailable below can run
+// exactly the same checks without duplicating them.
+func (p *Provisioner) checkNameAvailable(ctx context.Context, name string) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+
+	if _, err := p.store.Get(ctx, name); err == nil {
+		return ErrAlreadyExists
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("checking for existing instance: %w", err)
+	}
+
+	if hasHistory, err := p.helm.HasReleaseHistory(ctx, name, name); err != nil {
+		return fmt.Errorf("checking for a stale release: %w", err)
+	} else if hasHistory {
+		return ErrPartiallyProvisioned
+	}
+
+	return nil
+}
+
+// CheckCreateAvailable runs only Create's read-only, side-effect-free
+// pre-flight checks -- name shape, a duplicate instance, a stale Helm
+// release, and (if a k8s sandbox is requested) whether its namespace
+// already exists -- without performing any of Create's mutating steps
+// (no namespace/quota/secret/Helm-release is touched). It exists so the
+// create-instance dialog can surface a fast rejection (a name already
+// taken, or a sandbox namespace orphaned by an earlier failed Create --
+// see the rollback comment on Create's own k8sSandbox branch for how that
+// happens) while the dialog is still open and the admin's typed fields
+// are still intact, instead of only finding out ~10-15s later once the
+// backgrounded real Create fails and the dialog has already closed.
+//
+// This is a convenience, not a replacement for Create's own authoritative
+// checks -- it re-validates the identical conditions right before each
+// matching mutation, so a name taken between this call and the real one
+// (same check-then-act race any such pre-flight has) still fails there,
+// just later than the admin would like.
+func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) error {
+	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
+		return err
+	}
+
+	if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled {
+		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
+			return err
+		}
+		exists, err := p.sandboxNamespaceExists(ctx, req.K8sSandboxNamespace)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return ErrSandboxNamespaceExists
+		}
+	}
+
+	return nil
 }
 
 // Update applies changed fields to an existing instance: merges non-empty

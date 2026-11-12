@@ -43,8 +43,21 @@ type capabilityContext struct {
 // agent calls). The chart owns the actual skill text (values.yaml's own
 // skills.<name>.content default); ApplyValues only ever toggles .enabled,
 // via the buildValues loop checking this marker with a type assertion.
+//
+// isSkillProvider is an unexported marker method, never called -- its only
+// job is to make this interface's method set differ from Capability's. A
+// prior version of this interface added nothing beyond Capability, which
+// made `cap.(SkillProvider)` match every registered capability, codeServer/
+// opencodeTerminal included, despite their own doc comments saying they
+// aren't one. That wrote an `{"enabled": true}` entry with no `content`
+// into values.yaml's skills map for either one once enabled, which
+// templates/skill-configmaps.yaml's `$skill.content | nindent 4` can't
+// render ("invalid value; expected string") -- caught via a real Create
+// failure (codeServer enabled), not a type-checked call site, since the
+// bug was the interface failing to narrow anything in the first place.
 type SkillProvider interface {
 	Capability
+	isSkillProvider()
 }
 
 // NamespacePrivilegeRequirer is implemented by capabilities that need the
@@ -108,6 +121,7 @@ func (buildkitCapability) RequiresPrivilegedNamespace(spec StoredSpec) bool {
 func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
 	values["buildkit"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
 }
+func (buildkitCapability) isSkillProvider() {}
 
 // registryCapability: an in-cluster container registry the agent can push
 // images it builds to -- see templates/registry-deployment.yaml.
@@ -119,6 +133,7 @@ func (registryCapability) Validate(StoredSpec, AgentType) error { return nil }
 func (c registryCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
 	values["registry"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
 }
+func (registryCapability) isSkillProvider() {}
 
 // k8sSandboxCapability: a separate namespace the agent's ServiceAccount
 // gets `admin` RBAC in, to deploy its own workloads into. This capability
@@ -142,6 +157,7 @@ func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[stri
 		"namespace": ctx.spec.K8sSandboxNamespace,
 	}
 }
+func (k8sSandboxCapability) isSkillProvider() {}
 
 // codeServerCapability: code-server as a second, browser-based IDE sidecar
 // -- see templates/code-server-service.yaml and the codeServer container

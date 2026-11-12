@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { KeyRound, Trash2 } from "lucide-react";
+import { KeyRound, Plus, Trash2 } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input, Textarea } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
 
 function parseEnvLines(raw) {
@@ -19,12 +20,15 @@ function parseEnvLines(raw) {
   return out;
 }
 
+const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
+const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
+
 export function CredentialsPage() {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
   const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env"
-  const [sshForm, setSshForm] = useState({ name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" });
-  const [envForm, setEnvForm] = useState({ name: "", envValuesRaw: "" });
+  const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
+  const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
 
   useEffect(() => {
     refresh();
@@ -36,6 +40,18 @@ export function CredentialsPage() {
     } catch (err) {
       setError(`Failed to load: ${err.message}`);
     }
+  }
+
+  function openSSH() {
+    setError("");
+    setSshForm(EMPTY_SSH_FORM);
+    setActiveForm("ssh");
+  }
+
+  function openEnv() {
+    setError("");
+    setEnvForm(EMPTY_ENV_FORM);
+    setActiveForm("env");
   }
 
   async function submitSSH(ev) {
@@ -53,8 +69,8 @@ export function CredentialsPage() {
     try {
       await api.createCredential(payload);
       setActiveForm(null);
-      setSshForm({ name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" });
-      setEnvForm({ name: "", envValuesRaw: "" });
+      setSshForm(EMPTY_SSH_FORM);
+      setEnvForm(EMPTY_ENV_FORM);
       await refresh();
     } catch (err) {
       setError(err.message);
@@ -73,16 +89,26 @@ export function CredentialsPage() {
 
   return (
     <div>
-      <div className="mb-6">
-        <h2 className="text-lg font-semibold">Credentials</h2>
-        <p className="text-sm text-muted-foreground mt-0.5">
-          Saved once, attached to any number of instances from the instance form's SSH/env fields.
-          Values are never shown again after creation -- only the name and (for env bundles) which keys
-          it sets.
-        </p>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-lg font-semibold">Credentials</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Saved once, attached to any number of instances from the instance form's SSH/env fields.
+            Values are never shown again after creation -- only the name and (for env bundles) which keys
+            it sets.
+          </p>
+        </div>
+        <div className="flex gap-2 shrink-0">
+          <Button onClick={openSSH}>
+            <KeyRound className="h-4 w-4" /> New SSH key
+          </Button>
+          <Button onClick={openEnv}>
+            <Plus className="h-4 w-4" /> New env bundle
+          </Button>
+        </div>
       </div>
 
-      <Card className="p-5">
+      <Card className="overflow-hidden">
         <Table>
           <Thead>
             <Tr>
@@ -117,98 +143,108 @@ export function CredentialsPage() {
             )}
           </Tbody>
         </Table>
-
-        <div className="flex gap-2 mt-4">
-          <Button variant="secondary" size="sm" onClick={() => setActiveForm(activeForm === "ssh" ? null : "ssh")}>
-            <KeyRound className="h-3.5 w-3.5" /> + New SSH key
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => setActiveForm(activeForm === "env" ? null : "env")}>
-            + New env bundle
-          </Button>
-        </div>
-
-        {activeForm === "ssh" && (
-          <form onSubmit={submitSSH} className="rounded-lg border border-border p-4 mt-3">
-            <h3 className="font-semibold text-sm mb-2">New SSH key</h3>
-            <Field label="Name">
-              <Input
-                required
-                pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
-                maxLength={63}
-                placeholder="github-deploy-key"
-                value={sshForm.name}
-                onChange={(e) => setSshForm((f) => ({ ...f, name: e.target.value }))}
-              />
-            </Field>
-            <p className="text-xs text-muted-foreground mb-2">
-              A dedicated deploy keypair for opencode's own git clone/push -- not your real ~/.ssh.
-            </p>
-            <Field label="Private key">
-              <Textarea
-                required
-                rows={4}
-                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                value={sshForm.sshPrivateKey}
-                onChange={(e) => setSshForm((f) => ({ ...f, sshPrivateKey: e.target.value }))}
-              />
-            </Field>
-            <Field label="Public key">
-              <Textarea
-                rows={2}
-                value={sshForm.sshPublicKey}
-                onChange={(e) => setSshForm((f) => ({ ...f, sshPublicKey: e.target.value }))}
-              />
-            </Field>
-            <Field label="known_hosts">
-              <Textarea
-                rows={3}
-                placeholder="github.com ssh-ed25519 ..."
-                value={sshForm.sshKnownHosts}
-                onChange={(e) => setSshForm((f) => ({ ...f, sshKnownHosts: e.target.value }))}
-              />
-            </Field>
-            <div className="flex justify-end gap-2 mt-3">
-              <Button type="button" variant="secondary" onClick={() => setActiveForm(null)}>
-                Cancel
-              </Button>
-              <Button type="submit">Save</Button>
-            </div>
-          </form>
-        )}
-
-        {activeForm === "env" && (
-          <form onSubmit={submitEnv} className="rounded-lg border border-border p-4 mt-3">
-            <h3 className="font-semibold text-sm mb-2">New env bundle</h3>
-            <Field label="Name">
-              <Input
-                required
-                pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
-                maxLength={63}
-                placeholder="github-token"
-                value={envForm.name}
-                onChange={(e) => setEnvForm((f) => ({ ...f, name: e.target.value }))}
-              />
-            </Field>
-            <Field label="One KEY=VALUE per line">
-              <Textarea
-                required
-                rows={5}
-                placeholder="GH_TOKEN=ghp_..."
-                value={envForm.envValuesRaw}
-                onChange={(e) => setEnvForm((f) => ({ ...f, envValuesRaw: e.target.value }))}
-              />
-            </Field>
-            <div className="flex justify-end gap-2 mt-3">
-              <Button type="button" variant="secondary" onClick={() => setActiveForm(null)}>
-                Cancel
-              </Button>
-              <Button type="submit">Save</Button>
-            </div>
-          </form>
-        )}
-
-        {error && <p className="text-sm text-destructive mt-3">{error}</p>}
       </Card>
+
+      <Dialog open={activeForm === "ssh"} onOpenChange={(v) => !v && setActiveForm(null)}>
+        <DialogContent>
+          <DialogHeader title="New SSH key" />
+          <form onSubmit={submitSSH}>
+            <DialogBody>
+              <Field label="Name">
+                <Input
+                  required
+                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  maxLength={63}
+                  placeholder="github-deploy-key"
+                  value={sshForm.name}
+                  onChange={(e) => setSshForm((f) => ({ ...f, name: e.target.value }))}
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground mb-2">
+                A dedicated deploy keypair for opencode's own git clone/push -- not your real ~/.ssh.
+              </p>
+              <Field label="Private key">
+                <Textarea
+                  required
+                  rows={4}
+                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                  value={sshForm.sshPrivateKey}
+                  onChange={(e) => setSshForm((f) => ({ ...f, sshPrivateKey: e.target.value }))}
+                />
+              </Field>
+              <Field label="Public key">
+                <Textarea
+                  rows={2}
+                  value={sshForm.sshPublicKey}
+                  onChange={(e) => setSshForm((f) => ({ ...f, sshPublicKey: e.target.value }))}
+                />
+              </Field>
+              <Field
+                label="Known hosts"
+                hint={
+                  <>
+                    The git server's SSH public key(s), so this agent's non-interactive clone/push can verify it
+                    without a login prompt -- leaving this blank makes an SSH clone fail (there's no terminal to
+                    accept an unknown host key). Get it by running{" "}
+                    <code>ssh-keyscan -t ed25519 &lt;host&gt;</code> from a machine you trust -- e.g.{" "}
+                    <code>ssh-keyscan -t ed25519 github.com</code> -- and pasting its output below.
+                  </>
+                }
+              >
+                <Textarea
+                  rows={3}
+                  placeholder="github.com ssh-ed25519 ..."
+                  value={sshForm.sshKnownHosts}
+                  onChange={(e) => setSshForm((f) => ({ ...f, sshKnownHosts: e.target.value }))}
+                />
+              </Field>
+              {error && <p className="text-sm text-destructive mb-2">{error}</p>}
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setActiveForm(null)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={activeForm === "env"} onOpenChange={(v) => !v && setActiveForm(null)}>
+        <DialogContent>
+          <DialogHeader title="New env bundle" />
+          <form onSubmit={submitEnv}>
+            <DialogBody>
+              <Field label="Name">
+                <Input
+                  required
+                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  maxLength={63}
+                  placeholder="github-token"
+                  value={envForm.name}
+                  onChange={(e) => setEnvForm((f) => ({ ...f, name: e.target.value }))}
+                />
+              </Field>
+              <Field label="One KEY=VALUE per line">
+                <Textarea
+                  required
+                  rows={5}
+                  placeholder="GH_TOKEN=ghp_..."
+                  value={envForm.envValuesRaw}
+                  onChange={(e) => setEnvForm((f) => ({ ...f, envValuesRaw: e.target.value }))}
+                />
+              </Field>
+              {error && <p className="text-sm text-destructive mb-2">{error}</p>}
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setActiveForm(null)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

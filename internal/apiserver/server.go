@@ -39,6 +39,9 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/instances", s.handleList)
 	s.mux.HandleFunc("POST /api/instances", s.handleCreate)
+	// Pre-flight only: the create-instance dialog calls this before
+	// closing itself -- see handleCheckCreate's own doc comment.
+	s.mux.HandleFunc("POST /api/instances/check", s.handleCheckCreate)
 	s.mux.HandleFunc("GET /api/instances/{name}", s.handleGet)
 	s.mux.HandleFunc("PUT /api/instances/{name}", s.handleUpdate)
 	s.mux.HandleFunc("DELETE /api/instances/{name}", s.handleDelete)
