@@ -28,6 +28,7 @@ const EMPTY_FORM = {
   imageTag: "",
   toolsImageRepository: "",
   toolsImageTag: "",
+  toolsDeliveryMode: "copy",
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
@@ -125,6 +126,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         imageTag: s.imageTag || "",
         toolsImageRepository: s.toolsImageRepository || "",
         toolsImageTag: s.toolsImageTag || "",
+        toolsDeliveryMode: s.toolsDeliveryMode || "copy",
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
@@ -228,6 +230,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       imageTag: form.imageTag,
       toolsImageRepository: form.toolsImageRepository,
       toolsImageTag: form.toolsImageTag,
+      toolsDeliveryMode: form.toolsDeliveryMode,
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
@@ -429,8 +432,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
             <CollapsibleFieldset
               legend="Agent tools image"
-              hint="The shared toolbox (kubectl, helm, git, the Claude CLI, ...) copied into this pod by an init container -- see the Settings panel for the fleet-wide default. Leave blank to use it; override only to pin a specific build."
+              hint="The shared toolbox (kubectl, helm, git, the Claude CLI, ...) delivered into this pod -- see the Settings panel for the fleet-wide default. Leave Repository/Tag blank to use it; override only to pin a specific build."
             >
+              <Field
+                label="Delivery mode"
+                hint="How the toolbox reaches this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
+              >
+                <Select
+                  value={form.toolsDeliveryMode}
+                  onValueChange={(v) => setForm((f) => ({ ...f, toolsDeliveryMode: v }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="copy">Copy (init container -- works on any cluster)</SelectItem>
+                    <SelectItem value="image-volume">Image volume (no copy, needs cluster support)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
               <Field label="Repository">
                 <Input
                   placeholder="harbor.apps.vadimtx.com/default-registry/agent-tools"

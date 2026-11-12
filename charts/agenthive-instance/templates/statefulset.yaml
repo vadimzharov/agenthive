@@ -8,6 +8,10 @@
 # replica its own PVC automatically and guarantees at most one pod
 # owns them at a time -- a Deployment would need those PVCs hand-created
 # and can still race two pods onto one RWO volume during a rollout.
+{{- $iv := eq .Values.toolsDeliveryMode "image-volume" }}
+{{- $toolsMount := ternary "/mnt/agent-tools-image" "/opt/agent-tools" $iv }}
+{{- $toolsBin := ternary (printf "%s/opt/agent-tools" $toolsMount) $toolsMount $iv }}
+{{- $toolsRoot := ternary (printf "%s/opt/agent-tools-root" $toolsMount) (printf "%s/root" $toolsMount) $iv }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -43,17 +47,16 @@ spec:
         # su-exec's down to uid 1000 before opencode itself ever runs --
         # setting runAsNonRoot here would make the kubelet refuse to start
         # it at all, since the image has no USER and defaults to root.
+      {{- if not $iv }}
       initContainers:
         # Populates the `agent-tools` emptyDir from toolsImage (see
         # values.yaml and agents/agent-tools/Dockerfile) so the main
         # container -- the *unmodified* vendor image -- gets kubectl,
         # helm, git, the claude CLI, tini/su-exec, etc. without needing
-        # any of them baked in. Kubernetes Image Volumes
-        # (spec.volumes[].image) would do this with no init container and
-        # no copy step at all, but that feature needs a gate
-        # (`ImageVolume`) this cluster doesn't have enabled on every
-        # node's kubelet -- confirmed empirically (the field gets
-        # silently stripped on admission) before falling back to this.
+        # any of them baked in. toolsDeliveryMode: image-volume (see
+        # values.yaml) skips this entirely in favor of Kubernetes' native
+        # Image Volume feature -- not every cluster's kubelet supports
+        # it, which is why "copy" (this initContainer) stays the default.
         - name: agent-tools-copy
           image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
           command:
@@ -65,6 +68,7 @@ spec:
           volumeMounts:
             - name: agent-tools
               mountPath: /mnt/agent-tools
+      {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
         # Claude Code has no bundled web server the way opencode does --
@@ -82,7 +86,7 @@ spec:
           # injected tini as PID 1 so it still reaps zombie processes the
           # way the old custom image's own ENTRYPOINT did.
           command:
-            - /opt/agent-tools/root/sbin/tini
+            - {{ $toolsRoot }}/sbin/tini
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/claude-entrypoint.sh
@@ -115,14 +119,14 @@ spec:
             - name: HOME
               value: /home/claude
             - name: PATH
-              value: "/opt/agent-tools/bin:/opt/agent-tools/claude-cli/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/claude-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
-              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             # git's remote-https helper lives outside its normal exec-path
             # lookup (confirmed empirically) -- without this, `git clone
             # https://...` fails with "remote helper 'https' aborted".
             - name: GIT_EXEC_PATH
-              value: /opt/agent-tools/root/usr/libexec/git-core
+              value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: BUILDKIT_HOST
@@ -172,7 +176,7 @@ spec:
                 {{- end }}
           volumeMounts:
             - name: agent-tools
-              mountPath: /opt/agent-tools
+              mountPath: {{ $toolsMount }}
               readOnly: true
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
@@ -233,7 +237,7 @@ spec:
         - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - /opt/agent-tools/root/sbin/tini
+            - {{ $toolsRoot }}/sbin/tini
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/codex-entrypoint.sh
@@ -255,11 +259,11 @@ spec:
             - name: HOME
               value: /home/codex
             - name: PATH
-              value: "/opt/agent-tools/bin:/opt/agent-tools/codex-cli/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/codex-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
-              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
-              value: /opt/agent-tools/root/usr/libexec/git-core
+              value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: BUILDKIT_HOST
@@ -295,7 +299,7 @@ spec:
                 {{- end }}
           volumeMounts:
             - name: agent-tools
-              mountPath: /opt/agent-tools
+              mountPath: {{ $toolsMount }}
               readOnly: true
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
@@ -356,7 +360,7 @@ spec:
           # which `exec`s `opencode "$@"` itself once it's done; `args`
           # below is what fills in that "$@".
           command:
-            - /opt/agent-tools/root/sbin/tini
+            - {{ $toolsRoot }}/sbin/tini
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/opencode-entrypoint.sh
@@ -395,11 +399,11 @@ spec:
             - name: XDG_STATE_HOME
               value: /home/opencode/.local/state
             - name: PATH
-              value: "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              value: "{{ $toolsBin }}/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
-              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
-              value: /opt/agent-tools/root/usr/libexec/git-core
+              value: {{ $toolsRoot }}/usr/libexec/git-core
             # Read by opencode-entrypoint.sh to decide whether to also
             # start the optional ttyd+tmux terminal in the background --
             # see values.yaml's opencodeTerminal.
@@ -469,7 +473,7 @@ spec:
                 {{- end }}
           volumeMounts:
             - name: agent-tools
-              mountPath: /opt/agent-tools
+              mountPath: {{ $toolsMount }}
               readOnly: true
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
@@ -595,11 +599,25 @@ spec:
       # unconditionally, regardless of which of the optional features
       # further down are turned on.
       volumes:
+        {{- if $iv }}
+        # toolsDeliveryMode: image-volume -- the kubelet mounts
+        # toolsImage directly, read-only, with no copy step. See the
+        # $toolsMount/$toolsBin/$toolsRoot vars at the top of this file
+        # for how every PATH/mountPath reference above adjusts to this
+        # mounting the whole image rootfs (agent-tools and
+        # agent-tools-root land as siblings here, same as in the image)
+        # rather than the merged tree the copy mode's cp -a produces.
+        - name: agent-tools
+          image:
+            reference: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+            pullPolicy: IfNotPresent
+        {{- else }}
         # Populated by the agent-tools-copy initContainer above; emptyDir
         # rather than anything persistent since it's rebuilt fresh from
         # toolsImage on every pod start anyway.
         - name: agent-tools
           emptyDir: {}
+        {{- end }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

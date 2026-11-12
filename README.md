@@ -580,13 +580,20 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   custom-built wrapper, with missing tools (kubectl, helm, git, the
   `claude` CLI itself, ...) supplied by an init container instead of a
   Dockerfile.** Kubernetes Image Volumes (`spec.volumes[].image`, KEP-4639)
-  would be the cleaner mechanism for this -- mount an OCI image as a
-  volume, no copy step -- but it needs the `ImageVolume` feature gate on
-  both the API server and every node's kubelet, and this cluster (k8s
-  1.34) doesn't have it enabled: confirmed empirically (the field gets
-  silently stripped on admission, pod comes up fine, mount just never
-  existed) before falling back to a plain init container copying into a
-  shared `emptyDir`, which needs nothing special and works on any cluster.
+  are the cleaner mechanism for this -- mount an OCI image as a volume,
+  no copy step -- but need kubelet support that genuinely differs across
+  this repo's own clusters: the original cluster this feature was first
+  tried against didn't have it (confirmed empirically -- the field got
+  silently stripped on admission, pod came up fine, mount just never
+  existed), so this shipped as a plain init container copying into a
+  shared `emptyDir` instead, which needs nothing special and works on
+  any cluster. A newer cluster (k8s-03, 1.37) turned out to support
+  Image Volume for real, confirmed the same way (a real pod, not a
+  version-number guess) -- see "Per-instance agent-tools delivery mode"
+  further down for how that got added as a per-instance opt-in
+  (`toolsDeliveryMode`) rather than replacing the copy-based default
+  outright, since "image-volume" still fails outright on a cluster
+  without the support.
 
   `agents/agent-tools/Dockerfile` builds the shared toolbox, two different
   ways depending on what each tool actually needs: statically-linked Go
@@ -697,6 +704,52 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   its own Basic-auth credential correctly (401 without, 200 with) --
   confirming the two UIs genuinely coexist rather than one clobbering the
   other.
+- **Per-instance agent-tools delivery mode: init-container copy, or
+  Kubernetes' native Image Volume.** `StoredSpec.ToolsDeliveryMode`
+  ("copy", the default, or "image-volume"), a dropdown next to the
+  Agent-tools-image fields in the create/edit form. "copy" is the
+  original mechanism (see Architecture above): an agent-tools-copy
+  initContainer `cp -a`s the toolsImage's filesystem into a plain
+  emptyDir. "image-volume" instead mounts toolsImage directly via
+  `spec.volumes[].image` (stable since Kubernetes 1.33) -- no init
+  container, no copy step, the kubelet mounts the image's layers
+  read-only in place. This was tried once before and abandoned (see the
+  comment history on templates/statefulset.yaml) when it was confirmed
+  unavailable on this repo's then-current cluster; revisited after a
+  newer cluster (k8s-03) turned out to support it, confirmed empirically
+  with a real pod before building anything (not from version-number
+  assumptions) -- Image Volume support genuinely differs between this
+  repo's own clusters, which is why this is a per-instance opt-in rather
+  than always preferring the newer mechanism: naming "image-volume" on a
+  cluster without it fails at pod admission, the same way an unsupported
+  RuntimeClassName would.
+
+  Implementation-wise, both templates/statefulset.yaml and
+  templates/task-job.yaml compute `$toolsMount`/`$toolsBin`/`$toolsRoot`
+  Helm vars once at the top of the file and use them everywhere a path
+  under the agent-tools mount was previously hardcoded (PATH,
+  LD_LIBRARY_PATH, GIT_EXEC_PATH, tini's own command path, the
+  volumeMount itself) -- needed because the two modes produce genuinely
+  different directory shapes: "copy" merges toolsImage's `/opt/agent-
+  tools` and `/opt/agent-tools-root` into one mounted tree (the emptyDir
+  root, with the apk-root's contents nested under a `root/` subdirectory
+  of it), while "image-volume" mounts the WHOLE image rootfs at one
+  path, where `/opt/agent-tools` and `/opt/agent-tools-root` are
+  siblings, exactly as they are inside the image -- confirmed via a real
+  pod exec before writing a single template line, not assumed from the
+  Dockerfile alone.
+
+  Verified live end to end against k8s-03 for both opencode and Claude
+  Code: `toolsDeliveryMode: image-volume` reached Running with zero
+  initContainers and the `agent-tools` volume genuinely typed `image`
+  (not `emptyDir`) on the real pod spec; `kubectl exec` confirmed
+  `kubectl`/`helm`/`crane`/`buildctl`/`git` (opencode) and
+  `claude`/`tmux`/`ttyd`/`tini` (Claude Code, PID 1 -- ttyd's own log
+  showed it actually listening) all resolve correctly through the
+  rewritten PATH/GIT_EXEC_PATH, and confirmed `toolsDeliveryMode: copy`
+  (the default, omitted entirely) still works unchanged -- a deliberate
+  regression check, not assumed safe just because the diff looked
+  mechanical.
 - **Per-instance RuntimeClass, for sandboxed container runtimes (gVisor,
   Kata Containers).** `StoredSpec.RuntimeClassName`, surfaced as a
   dropdown in the create/edit-instance form, populated live from

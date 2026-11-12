@@ -82,6 +82,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
 	}
+	toolsDeliveryMode := firstNonEmpty(req.ToolsDeliveryMode, "copy")
+	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
+		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, toolsDeliveryMode)
+	}
 	if mode == "task" {
 		if req.TaskInstructions == "" {
 			return nil, fmt.Errorf("taskInstructions is required when mode is \"task\"")
@@ -161,6 +165,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		ImageTag:                firstNonEmpty(req.ImageTag, defaultTag),
 		ToolsImageRepository:    firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:           firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
+		ToolsDeliveryMode:       toolsDeliveryMode,
 		StorageConfigSize:       firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
 		StorageDataSize:         firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
 		StorageWorkspaceSize:    firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
@@ -274,12 +279,21 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, fmt.Errorf("resolving default tools image: %w", err)
 	}
 
+	if req.ToolsDeliveryMode != "" && req.ToolsDeliveryMode != "copy" && req.ToolsDeliveryMode != "image-volume" {
+		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, req.ToolsDeliveryMode)
+	}
+
 	spec := *existing
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
 	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
+	// firstNonEmpty's third fallback backfills instances created before
+	// this field existed, same reasoning as ToolsImageRepository/Tag
+	// above -- their stored spec has "" (not "deliberately copy"), and
+	// without a fallback that would stay empty forever.
+	spec.ToolsDeliveryMode = firstNonEmpty(req.ToolsDeliveryMode, spec.ToolsDeliveryMode, "copy")
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
@@ -565,9 +579,10 @@ func (p *Provisioner) buildValues(spec StoredSpec, serverPassword, codeServerPas
 			"repository": spec.ToolsImageRepository,
 			"tag":        spec.ToolsImageTag,
 		},
-		"serverPassword":   serverPassword,
-		"storageClassName": spec.StorageClassName,
-		"runtimeClassName": spec.RuntimeClassName,
+		"toolsDeliveryMode": firstNonEmpty(spec.ToolsDeliveryMode, "copy"),
+		"serverPassword":    serverPassword,
+		"storageClassName":  spec.StorageClassName,
+		"runtimeClassName":  spec.RuntimeClassName,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize},

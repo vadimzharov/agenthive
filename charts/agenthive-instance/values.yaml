@@ -70,6 +70,21 @@ toolsImage:
   repository: harbor.apps.vadimtx.com/default-registry/agent-tools
   tag: v0.1.3
 
+# How the agent-tools image's contents reach the main agent container.
+# "copy" (default): an agent-tools-copy initContainer `cp -a`s the
+# image's filesystem into a plain emptyDir, which the main container then
+# mounts -- works on any cluster, no special kubelet support needed.
+# "image-volume": skips the init container/copy step entirely and mounts
+# the image directly via Kubernetes' native Image Volume feature
+# (spec.volumes[].image) -- faster pod startup, no copy, but needs a
+# cluster whose kubelet actually supports it (stable since 1.33; confirmed
+# empirically to differ between this repo's own clusters -- naming this on
+# an unsupported cluster fails at pod admission the same way an
+# unsupported runtimeClassName would). AgentHive's create/edit-instance
+# form exposes this as a per-instance choice, not a fleet-wide default,
+# for exactly that reason.
+toolsDeliveryMode: copy
+
 # opencode web/serve HTTP basic-auth password -- a thin guard, not a real
 # auth layer. See README for why you want an authenticating ingress/proxy
 # (oauth2-proxy, cloudflare access, ...) in front of this too if the

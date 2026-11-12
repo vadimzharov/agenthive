@@ -22,6 +22,10 @@
 # into why. No ports, no readiness/liveness probes: nothing here runs
 # long enough to be worth probing, and nothing else in the cluster
 # connects to it.
+{{- $iv := eq .Values.toolsDeliveryMode "image-volume" }}
+{{- $toolsMount := ternary "/mnt/agent-tools-image" "/opt/agent-tools" $iv }}
+{{- $toolsBin := ternary (printf "%s/opt/agent-tools" $toolsMount) $toolsMount $iv }}
+{{- $toolsRoot := ternary (printf "%s/opt/agent-tools-root" $toolsMount) (printf "%s/root" $toolsMount) $iv }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -41,6 +45,7 @@ spec:
       {{- end }}
       securityContext:
         fsGroup: 1000
+      {{- if not $iv }}
       initContainers:
         - name: agent-tools-copy
           image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
@@ -53,12 +58,13 @@ spec:
           volumeMounts:
             - name: agent-tools
               mountPath: /mnt/agent-tools
+      {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - /opt/agent-tools/root/sbin/tini
+            - {{ $toolsRoot }}/sbin/tini
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/claude-entrypoint.sh
@@ -73,11 +79,11 @@ spec:
             - name: HOME
               value: /home/claude
             - name: PATH
-              value: "/opt/agent-tools/bin:/opt/agent-tools/claude-cli/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/claude-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
-              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
-              value: /opt/agent-tools/root/usr/libexec/git-core
+              value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: AGENT_TASK_INSTRUCTIONS
@@ -118,7 +124,7 @@ spec:
                 {{- end }}
           volumeMounts:
             - name: agent-tools
-              mountPath: /opt/agent-tools
+              mountPath: {{ $toolsMount }}
               readOnly: true
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
@@ -152,7 +158,7 @@ spec:
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - /opt/agent-tools/root/sbin/tini
+            - {{ $toolsRoot }}/sbin/tini
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/codex-entrypoint.sh
@@ -167,11 +173,11 @@ spec:
             - name: HOME
               value: /home/codex
             - name: PATH
-              value: "/opt/agent-tools/bin:/opt/agent-tools/codex-cli/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/codex-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
-              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
-              value: /opt/agent-tools/root/usr/libexec/git-core
+              value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: AGENT_TASK_INSTRUCTIONS
@@ -204,7 +210,7 @@ spec:
                 {{- end }}
           volumeMounts:
             - name: agent-tools
-              mountPath: /opt/agent-tools
+              mountPath: {{ $toolsMount }}
               readOnly: true
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
@@ -244,7 +250,7 @@ spec:
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - /opt/agent-tools/root/sbin/tini
+            - {{ $toolsRoot }}/sbin/tini
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/opencode-entrypoint.sh
@@ -265,11 +271,11 @@ spec:
             - name: XDG_STATE_HOME
               value: /home/opencode/.local/state
             - name: PATH
-              value: "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+              value: "{{ $toolsBin }}/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
-              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
-              value: /opt/agent-tools/root/usr/libexec/git-core
+              value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: GOPATH
@@ -312,7 +318,7 @@ spec:
                 {{- end }}
           volumeMounts:
             - name: agent-tools
-              mountPath: /opt/agent-tools
+              mountPath: {{ $toolsMount }}
               readOnly: true
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
@@ -350,8 +356,15 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- end }}
       volumes:
+        {{- if $iv }}
+        - name: agent-tools
+          image:
+            reference: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+            pullPolicy: IfNotPresent
+        {{- else }}
         - name: agent-tools
           emptyDir: {}
+        {{- end }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

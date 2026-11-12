@@ -66,11 +66,30 @@ type StoredSpec struct {
 
 	// ToolsImageRepository/ToolsImageTag override the fleet-wide
 	// agent-tools default (Settings panel / AgentSettingsStore.GetToolsImage)
-	// for this instance specifically -- the init-container-copied toolbox
-	// (see agents/agent-tools/Dockerfile), not the main agent image above.
-	// Empty means "use the fleet-wide default".
+	// for this instance specifically -- the toolbox image (see
+	// agents/agent-tools/Dockerfile) delivered into the pod one of two
+	// ways, see ToolsDeliveryMode below. Empty means "use the fleet-wide
+	// default".
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
+
+	// ToolsDeliveryMode picks how the agent-tools image's contents reach
+	// the main agent container: "" / "copy" (the default, and the only
+	// option until this field existed) runs an agent-tools-copy
+	// initContainer that `cp -a`s the image's filesystem into a plain
+	// emptyDir; "image-volume" instead mounts the image directly via
+	// Kubernetes' native Image Volume feature (spec.volumes[].image,
+	// stable since 1.33) -- no init container, no copy step, the kubelet
+	// mounts the OCI image's layers read-only in place. Image Volume is
+	// NOT available on every cluster (needs kubelet/API-server support
+	// for the feature -- confirmed empirically to differ between this
+	// repo's own clusters), which is why this is a per-instance choice
+	// rather than always preferring the newer mechanism: naming
+	// "image-volume" on a cluster without it fails at pod admission the
+	// same way an unsupported RuntimeClassName would. Safe to change on
+	// an existing instance either direction -- a plain pod spec/volume
+	// shape, not an immutable StatefulSet volumeClaimTemplate.
+	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
@@ -310,6 +329,12 @@ type CreateRequest struct {
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
 
+	// ToolsDeliveryMode: empty defaults to "copy" (today's behavior). See
+	// StoredSpec.ToolsDeliveryMode's doc comment -- also settable on
+	// UpdateRequest below, unlike AgentType, since this doesn't touch
+	// anything immutable.
+	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
+
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
@@ -435,11 +460,16 @@ type UpdateRequest struct {
 
 	// ToolsImageRepository/ToolsImageTag override the fleet-wide
 	// agent-tools default (Settings panel / AgentSettingsStore.GetToolsImage)
-	// for this instance specifically -- the init-container-copied toolbox
-	// (see agents/agent-tools/Dockerfile), not the main agent image above.
-	// Empty means "use the fleet-wide default".
+	// for this instance specifically -- the toolbox image delivered into
+	// the pod one of two ways, see ToolsDeliveryMode below. Empty means
+	// "use the fleet-wide default".
 	ToolsImageRepository string `json:"toolsImageRepository"`
 	ToolsImageTag        string `json:"toolsImageTag"`
+
+	// ToolsDeliveryMode: empty means "leave as-is" (same firstNonEmpty
+	// convention as RuntimeClassName/IngressHost). See
+	// StoredSpec.ToolsDeliveryMode's doc comment.
+	ToolsDeliveryMode string `json:"toolsDeliveryMode"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
