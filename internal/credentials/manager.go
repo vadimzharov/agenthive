@@ -55,6 +55,17 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		if req.SSHPrivateKey == "" {
 			return nil, fmt.Errorf("sshPrivateKey is required for an ssh credential")
 		}
+		// Repair terminal-copy-paste artifacts (CRLF, trailing whitespace,
+		// a missing final newline) before validating or storing anything
+		// -- see NormalizePastedSSHText's own doc comment for why this
+		// has to happen here, not just be documented as a thing to avoid.
+		req.SSHPrivateKey = NormalizePastedSSHText(req.SSHPrivateKey)
+		if req.SSHPublicKey != "" {
+			req.SSHPublicKey = NormalizePastedSSHText(req.SSHPublicKey)
+		}
+		if req.SSHKnownHosts != "" {
+			req.SSHKnownHosts = NormalizePastedSSHText(req.SSHKnownHosts)
+		}
 		if err := ValidateSSHPrivateKey(req.SSHPrivateKey); err != nil {
 			return nil, err
 		}

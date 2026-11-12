@@ -120,9 +120,22 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		// should fail Create cleanly, not leave a half-provisioned
 		// instance namespace behind just because its sandbox namespace
 		// happened to collide with something.
-		quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+		// Named settingsErr, deliberately not err: this is a plain
+		// (non-if-scoped) ":=" statement, so an "err" here would shadow
+		// Create's own named return for the rest of this block -- including
+		// inside the defer below, which closes over whatever "err"
+		// identifier is lexically in scope at the point it's defined, not
+		// necessarily the named return. That exact shadowing is what made
+		// this rollback a no-op since it was added: the defer silently
+		// closed over this block-local variable (always nil by the time
+		// the defer runs, since a non-nil value here returns immediately
+		// above) instead of Create's real error, so a later failure
+		// (confirmed against this exact bug, repeatedly) never actually
+		// triggered the rollback the comment below describes -- it just
+		// looked like it should have.
+		quota, settingsErr := p.agentSettings.GetK8sSandboxSettings(ctx)
+		if settingsErr != nil {
+			return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", settingsErr)
 		}
 		if err := p.ensureK8sSandbox(ctx, req.Name, req.K8sSandboxNamespace, quota, true); err != nil {
 			return nil, err

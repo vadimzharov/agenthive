@@ -26,20 +26,54 @@ func ValidateName(name string) error {
 	return nil
 }
 
-// ValidateSSHPrivateKey parses pemText the same way the real ssh client
-// eventually will (the clone/push job's non-interactive `ssh` invocation --
-// see charts/agenthive-instance/templates/clone-job.yaml), so a key that
-// would fail there with a cryptic "Load key ...: error in libcrypto:
-// unsupported" is instead caught here, at credential-save time, with the
-// actual pasted text still on screen to fix -- not ~10-15s into an
-// unrelated instance's Create that happens to attach this credential.
+// NormalizePastedSSHText repairs the specific corruption a terminal
+// `cat`+copy-paste (or a paste through some editors) actually introduces
+// into SSH key/known_hosts material -- confirmed by testing each mutation
+// against the real OpenSSH build this project's clone/push job uses
+// (golang.org/x/crypto/ssh's own parser, used below in
+// ValidateSSHPrivateKey/ValidateSSHPublicKey, is more lenient than
+// OpenSSH's C/libcrypto loader and accepts all of these untouched, which
+// is exactly how a key can look "valid" here yet fail ~10-15s later with
+// a cryptic "Load key ...: error in libcrypto: unsupported" in an
+// unrelated instance's clone job):
 //
-// The two causes that actually produce that error in practice: the key is
+//   - CRLF or bare-CR line endings (a terminal/OS doing line-ending
+//     translation on the way through the clipboard)
+//   - trailing whitespace on a line (some terminals pad a visually
+//     wrapped line to the pane width before the next one starts, which a
+//     selection can capture)
+//   - a missing final newline (common when a terminal selection stops at
+//     the last visible character instead of including its line ending)
+//
+// All three are always safe to repair for this format (PEM/OpenSSH key
+// blocks and known_hosts/authorized_keys lines never depend on trailing
+// whitespace or a specific line ending), so this fixes them silently
+// rather than asking the admin to re-paste -- no normalization can save a
+// key that's genuinely missing content or encrypted, which
+// ValidateSSHPrivateKey below still catches on what's left after this.
+func NormalizePastedSSHText(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	lines := strings.Split(s, "\n")
+	for i, line := range lines {
+		lines[i] = strings.TrimRight(line, " \t")
+	}
+	s = strings.Join(lines, "\n")
+	return strings.TrimRight(s, "\n") + "\n"
+}
+
+// ValidateSSHPrivateKey parses pemText (already run through
+// NormalizePastedSSHText by the caller) the same way the real ssh client
+// eventually will (the clone/push job's non-interactive `ssh` invocation
+// -- see charts/agenthive-instance/templates/clone-job.yaml), so a key
+// that would fail there is instead caught here, at credential-save time,
+// with the actual pasted text still on screen to fix -- not ~10-15s into
+// an unrelated instance's Create that happens to attach this credential.
+//
+// What normalization above can't fix and this still catches: the key is
 // passphrase-protected (fine for a human's own ~/.ssh, fatal for a job
-// with no terminal to prompt for one), or the paste itself got mangled on
-// the way into the textarea (a dropped line, doubled blank lines, CRLF
-// line endings) -- both are distinguished below since the fix is
-// different for each.
+// with no terminal to prompt for one), or content was genuinely dropped
+// or altered in the paste (not just whitespace/line-endings).
 func ValidateSSHPrivateKey(pemText string) error {
 	if _, err := ssh.ParsePrivateKey([]byte(pemText)); err != nil {
 		var passphraseErr *ssh.PassphraseMissingError

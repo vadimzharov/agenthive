@@ -122,6 +122,19 @@ spec:
               value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/claude-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
+            # ncurses (tmux, ttyd's own pty, vim, etc.) looks for terminfo
+            # entries in a handful of compiled-in default locations
+            # (/usr/share/terminfo, /etc/terminfo, ...) unless told
+            # otherwise -- none of which exist in the unmodified vendor
+            # image. agent-tools' own apk install pulls in
+            # ncurses-terminfo as a tmux/ttyd dependency, but it lands
+            # under $toolsRoot (a copied/prefixed root, not this
+            # container's real root), so without this, tmux/ttyd fail
+            # outright with "can't find terminfo database" the instant
+            # they try to open a session -- confirmed against a real
+            # instance's "agent terminal" before adding this.
+            - name: TERMINFO_DIRS
+              value: "{{ $toolsRoot }}/etc/terminfo:{{ $toolsRoot }}/usr/share/terminfo"
             # git's remote-https helper lives outside its normal exec-path
             # lookup (confirmed empirically) -- without this, `git clone
             # https://...` fails with "remote helper 'https' aborted".
@@ -262,6 +275,19 @@ spec:
               value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/codex-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
+            # ncurses (tmux, ttyd's own pty, vim, etc.) looks for terminfo
+            # entries in a handful of compiled-in default locations
+            # (/usr/share/terminfo, /etc/terminfo, ...) unless told
+            # otherwise -- none of which exist in the unmodified vendor
+            # image. agent-tools' own apk install pulls in
+            # ncurses-terminfo as a tmux/ttyd dependency, but it lands
+            # under $toolsRoot (a copied/prefixed root, not this
+            # container's real root), so without this, tmux/ttyd fail
+            # outright with "can't find terminfo database" the instant
+            # they try to open a session -- confirmed against a real
+            # instance's "agent terminal" before adding this.
+            - name: TERMINFO_DIRS
+              value: "{{ $toolsRoot }}/etc/terminfo:{{ $toolsRoot }}/usr/share/terminfo"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
@@ -402,6 +428,19 @@ spec:
               value: "{{ $toolsBin }}/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
+            # ncurses (tmux, ttyd's own pty, vim, etc.) looks for terminfo
+            # entries in a handful of compiled-in default locations
+            # (/usr/share/terminfo, /etc/terminfo, ...) unless told
+            # otherwise -- none of which exist in the unmodified vendor
+            # image. agent-tools' own apk install pulls in
+            # ncurses-terminfo as a tmux/ttyd dependency, but it lands
+            # under $toolsRoot (a copied/prefixed root, not this
+            # container's real root), so without this, tmux/ttyd fail
+            # outright with "can't find terminfo database" the instant
+            # they try to open a session -- confirmed against a real
+            # instance's "agent terminal" before adding this.
+            - name: TERMINFO_DIRS
+              value: "{{ $toolsRoot }}/etc/terminfo:{{ $toolsRoot }}/usr/share/terminfo"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
             # Read by opencode-entrypoint.sh to decide whether to also
