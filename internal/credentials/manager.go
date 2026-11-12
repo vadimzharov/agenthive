@@ -55,6 +55,14 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		if req.SSHPrivateKey == "" {
 			return nil, fmt.Errorf("sshPrivateKey is required for an ssh credential")
 		}
+		if err := ValidateSSHPrivateKey(req.SSHPrivateKey); err != nil {
+			return nil, err
+		}
+		if req.SSHPublicKey != "" {
+			if err := ValidateSSHPublicKey(req.SSHPublicKey); err != nil {
+				return nil, err
+			}
+		}
 		secretData = map[string]string{
 			"id_ed25519":     req.SSHPrivateKey,
 			"id_ed25519.pub": req.SSHPublicKey,

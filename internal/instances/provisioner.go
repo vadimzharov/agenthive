@@ -202,6 +202,32 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err := p.ensureNamespace(ctx, req.Name, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
 		return nil, fmt.Errorf("creating namespace: %w", err)
 	}
+	// Rolled back if anything from here on fails -- the same reasoning,
+	// and in fact the same bug, as the k8s-sandbox rollback above: a
+	// clone-job failure during InstallOrUpgrade (or any later step) used
+	// to leave this namespace behind with no Store record to ever notice
+	// it again (Create never reaches store.Save), which blocks every
+	// retry of the same name on checkNameAvailable's own HasReleaseHistory
+	// check -- confirmed in practice, twice, requiring manual `helm
+	// uninstall` + `kubectl delete namespace` before a retry could even
+	// start. Uninstall first, then delete the namespace: Helm 3 keeps a
+	// release's own tracking Secret inside its target namespace (this
+	// same one), so the namespace delete alone would sweep that away too,
+	// but Uninstall also runs any chart-defined pre-delete hook that a
+	// bare namespace delete wouldn't. Both are best-effort (logged, not
+	// returned) -- Uninstall legitimately errors when Helm never got far
+	// enough to install anything yet, which is not itself a problem.
+	defer func() {
+		if err == nil {
+			return
+		}
+		if uninstallErr := p.helm.Uninstall(ctx, req.Name, req.Name); uninstallErr != nil {
+			log.Printf("Create %q: failed to roll back Helm release after error: %v", req.Name, uninstallErr)
+		}
+		if nsErr := p.k8s.CoreV1().Namespaces().Delete(ctx, req.Name, metav1.DeleteOptions{}); nsErr != nil && !apierrors.IsNotFound(nsErr) {
+			log.Printf("Create %q: failed to roll back namespace %q after error: %v", req.Name, req.Name, nsErr)
+		}
+	}()
 	if err := p.ensureQuota(ctx, req.Name); err != nil {
 		return nil, err
 	}
