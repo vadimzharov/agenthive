@@ -1,0 +1,89 @@
+// Same-origin JSON REST API served by AgentHive's Go backend --
+// identical endpoints the vanilla web/app.js UI uses, just consumed here
+// with fetch + async/await instead of DOM string-building.
+
+async function request(url, options) {
+  const res = await fetch(url, options);
+  if (!res.ok && res.status !== 204) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `${res.status} ${res.statusText}`);
+  }
+  if (res.status === 204) return null;
+  return res.json();
+}
+
+export const api = {
+  listInstances: () => request("/api/instances"),
+  createInstance: (payload) =>
+    request("/api/instances", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  updateInstance: (name, payload) =>
+    request(`/api/instances/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  deleteInstance: (name) =>
+    request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE" }),
+  getInstancePasswords: (name) => request(`/api/instances/${encodeURIComponent(name)}/password`),
+
+  listCredentials: () => request("/api/credentials"),
+  createCredential: (payload) =>
+    request("/api/credentials", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  deleteCredential: (name) => request(`/api/credentials/${encodeURIComponent(name)}`, { method: "DELETE" }),
+
+  getAgentDefaults: () => request("/api/agent-defaults"),
+  setAgentDefaults: (payload) =>
+    request("/api/agent-defaults", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getStorageClassSettings: () => request("/api/settings/storage-class"),
+  setStorageClassSettings: (storageClassName) =>
+    request("/api/settings/storage-class", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ storageClassName }),
+    }),
+
+  getDomainSettings: () => request("/api/settings/domain"),
+  setDomainSettings: (domain) =>
+    request("/api/settings/domain", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ domain }),
+    }),
+
+  getK8sSandboxSettings: () => request("/api/settings/k8s-sandbox"),
+  setK8sSandboxSettings: (payload) =>
+    request("/api/settings/k8s-sandbox", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getLiteLLMEndpoints: () => request("/api/settings/litellm-endpoints"),
+  setLiteLLMEndpoints: (payload) =>
+    request("/api/settings/litellm-endpoints", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getToolsImageSettings: () => request("/api/settings/tools-image"),
+  setToolsImageSettings: (payload) =>
+    request("/api/settings/tools-image", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+};

@@ -1,0 +1,56 @@
+image:
+  # Pushed to the in-cluster Harbor (anonymous pull confirmed -- the
+  # "default-registry" project is public) rather than ghcr.io: the PAT in
+  # this environment's docker config doesn't have write:packages scope to
+  # create a new ghcr.io package, Harbor was already there and working.
+  # Switch back to ghcr.io/vadimzharov/agenthive (matching
+  # agenthive-instance's own image convention) once that's sorted out.
+  repository: harbor.apps.vadimtx.com/default-registry/agenthive
+  tag: v1.0.0
+
+replicas: 1
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    memory: 512Mi
+
+service:
+  port: 80
+  targetPort: 8080
+
+# No auth of its own (see README) -- this Ingress is a thin guard at best.
+# Put a real authenticating proxy in front (oauth2-proxy, Cloudflare Access,
+# Tailscale, your SSO's forward-auth) before exposing this beyond a
+# VPN/cluster-internal network: whoever can reach this UI can create SSH
+# secrets and env-var secrets (API tokens) in any namespace it provisions,
+# and read back which instances exist.
+ingress:
+  enabled: false
+  className: nginx
+  host: agenthive.example.com
+  annotations: {}
+  tls:
+    secretName: agenthive-tls
+
+# Gateway API HTTPRoute, as an alternative to the classic Ingress above --
+# see charts/agenthive-instance/values.yaml's httpRoute for the same
+# ingress-vs-httpRoute choice there. Enable at most one of ingress/httpRoute
+# -- see templates/httproute.yaml, which fails the render if both are on.
+httpRoute:
+  enabled: false
+  host: agenthive.example.com
+  annotations: {}
+  parentRefs:
+    - name: my-gateway
+      # namespace: gateway-system
+      # sectionName: https
+
+# RBAC: see templates/clusterrole.yaml for exactly what's granted and why.
+# This is a ClusterRole/ClusterRoleBinding (not a Role scoped to one
+# namespace) because AgentHive's whole job is creating and managing
+# brand-new namespaces it doesn't know the names of ahead of time.
+serviceAccount:
+  name: agenthive

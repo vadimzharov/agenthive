@@ -1,0 +1,5 @@
+.git
+*.md
+charts/fleet-manager
+web/node_modules
+web/dist

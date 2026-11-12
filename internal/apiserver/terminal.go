@@ -1,0 +1,89 @@
+package apiserver
+
+import (
+	"errors"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+// terminalPrefix must match exactly what handleInstanceTerminal strips
+// before forwarding upstream -- see that function.
+func terminalPrefix(name string) string {
+	return "/api/instances/" + name + "/terminal"
+}
+
+// handleInstanceTerminal reverse-proxies everything under
+// /api/instances/{name}/terminal/ straight to that instance's own ttyd
+// process (one of the chart's two Services, port 80, in the instance's
+// own namespace -- see instances.ResolveTerminalTarget for which one),
+// so the dashboard can embed it in an <iframe> instead of sending the
+// admin to a separate public URL.
+//
+// No path rewriting needed on ttyd's side (no --base-path flag, no chart
+// change at all): ttyd's own bundled JS computes its token/websocket URLs
+// from the BROWSER's window.location.pathname, not from any server-side
+// base-path config, confirmed against a real ttyd binary before writing
+// this -- so stripping this prefix on the way upstream (ttyd keeps
+// thinking it's being reached at "/", same as it always has been for the
+// existing direct-URL/Ingress path) and leaving it in place on the way
+// back to the browser is all that's required for both access paths to
+// keep working side by side, unmodified.
+//
+// The Authorization header is injected here, from the password fleet-
+// manager itself generated (ResolveTerminalTarget) -- the admin never
+// sees or re-enters ttyd's own basic-auth prompt going through this path,
+// same as they're never asked to separately log into code-server.
+func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	target, err := s.provisioner.ResolveTerminalTarget(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+		return
+	case errors.Is(err, instances.ErrNoTerminal):
+		writeError(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	// Namespace == instance name throughout this project; ServiceName is
+	// either "opencode" (Claude's only Service, which IS its ttyd) or
+	// "opencode-terminal" (opencode's dedicated terminal Service -- see
+	// instances.ResolveTerminalTarget) -- never a namespace collision
+	// since each instance gets its own.
+	upstream, err := url.Parse("http://" + target.ServiceName + "." + target.Namespace + ".svc.cluster.local")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	prefix := terminalPrefix(name)
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	baseDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		baseDirector(req)
+		req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
+		if req.URL.Path == "" {
+			req.URL.Path = "/"
+		}
+		// Path was just hand-edited above -- clear RawPath so Go
+		// re-derives the escaped form from Path instead of forwarding a
+		// now-mismatched one (http.Request docs: RawPath is only a hint
+		// when it doesn't correspond to EscapedPath(Path)).
+		req.URL.RawPath = ""
+		req.Header.Set("Authorization", target.AuthHeader)
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		log.Printf("terminal proxy for %q: %v", name, err)
+		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's terminal -- it may still be starting up"))
+	}
+	proxy.ServeHTTP(w, r)
+}

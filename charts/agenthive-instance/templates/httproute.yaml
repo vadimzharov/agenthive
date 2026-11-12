@@ -1,0 +1,36 @@
+{{- if .Values.httpRoute.enabled }}
+# Web access to the opencode UI via Gateway API, as an alternative to the
+# classic Ingress in ingress.yaml -- see values.yaml for why you'd pick
+# one over the other. Requires the Gateway API CRDs and a Gateway API
+# implementation actually installed in this cluster; this resource alone
+# does nothing without a Gateway matching parentRefs below.
+#
+# OPENCODE_SERVER_PASSWORD (see the Secret in secret.yaml) gives you HTTP
+# basic auth from the app itself, which is enough for a private
+# cluster/VPN-only setup. If this route is reachable from the public
+# internet, put a real authenticating proxy in front instead (or in
+# addition) -- e.g. oauth2-proxy, Cloudflare Access, Tailscale Funnel --
+# since basic auth alone has no session/lockout/2FA story.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: opencode
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.httpRoute.labels }}
+  labels:
+    {{- toYaml .Values.httpRoute.labels | nindent 4 }}
+  {{- end }}
+  {{- if .Values.httpRoute.annotations }}
+  annotations:
+    {{- toYaml .Values.httpRoute.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ .Values.httpRoute.host | quote }}
+  rules:
+    - backendRefs:
+        - name: opencode
+          port: 80
+{{- end }}

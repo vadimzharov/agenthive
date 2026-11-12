@@ -1,0 +1,57 @@
+// Package credentials implements the reusable secrets library: SSH
+// deploy-key sets and env-var bundles an admin creates once and attaches to
+// any number of opencode instances, instead of re-pasting the same key/
+// token into every instance's create form.
+//
+// Actual secret material lives as a Kubernetes Secret in AgentHive's
+// own namespace (see Manager) -- this is a deliberate change from
+// instances.StoredSpec's "never persist secret material in AgentHive's
+// own storage" rule: the whole point of a reusable library is that the
+// value is stored once centrally and read back many times, so it has to
+// live somewhere durable. It's still a plain k8s Secret (same trust
+// boundary AgentHive already operates in, same RBAC it already holds),
+// not a new kind of exposure -- but it does mean AgentHive's own
+// namespace is now a higher-value target than it was before this package
+// existed. See this repo's README.
+package credentials
+
+import "time"
+
+type Kind string
+
+const (
+	KindSSH Kind = "ssh"
+	KindEnv Kind = "env"
+)
+
+// Credential is what the API/UI sees: metadata only, never the secret
+// values themselves (mirrors instances.StoredSpec's HasSSHKey/
+// EnvSecretKeys -- "that it's configured and what the env keys are called",
+// not what they're set to).
+type Credential struct {
+	Name string `json:"name"`
+	Kind Kind   `json:"kind"`
+	// EnvKeys is only populated for Kind == KindEnv -- the env var names
+	// this bundle sets, so the UI can show e.g. "GH_TOKEN, LITELLM_API_KEY"
+	// without ever seeing the values.
+	EnvKeys   []string  `json:"envKeys,omitempty"`
+	CreatedAt time.Time `json:"createdAt"`
+}
+
+// CreateRequest is the payload for creating one credential. Exactly one of
+// the SSH fields / EnvValues should be set, matching Kind -- enforced in
+// Manager.Create, not here.
+type CreateRequest struct {
+	Name string `json:"name"`
+	Kind Kind   `json:"kind"`
+
+	// Kind == KindSSH: a dedicated deploy keypair, not anyone's real
+	// ~/.ssh.
+	SSHPrivateKey string `json:"sshPrivateKey,omitempty"`
+	SSHPublicKey  string `json:"sshPublicKey,omitempty"`
+	SSHKnownHosts string `json:"sshKnownHosts,omitempty"`
+
+	// Kind == KindEnv: arbitrary env-var name/value pairs, e.g. GH_TOKEN,
+	// a LiteLLM API key.
+	EnvValues map[string]string `json:"envValues,omitempty"`
+}

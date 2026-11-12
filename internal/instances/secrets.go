@@ -1,0 +1,254 @@
+package instances
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// CredentialReader is the read side of the credentials library
+// (internal/credentials.Manager implements this structurally -- instances
+// never imports that package, avoiding any cycle) that Provisioner needs:
+// given the credential name(s) an admin attached to an instance, fetch
+// their *current* values so they can be copied into that instance's own
+// namespace. instances never stores these values itself (see StoredSpec's
+// doc comment) -- only the reference names.
+type CredentialReader interface {
+	SSHMaterial(ctx context.Context, name string) (map[string]string, error)
+	EnvMaterial(ctx context.Context, names []string) (map[string]string, error)
+}
+
+// sshSecretName/envSecretName are the deterministic per-instance Secret
+// names AgentHive creates directly via the Kubernetes API -- not
+// through Helm values -- specifically so raw secret material never gets
+// copied into Helm's own release-history Secret (what `helm get values`/
+// `helm get manifest` would otherwise expose to anyone who can read Helm's
+// storage). The chart only ever receives the resulting *Secret names*
+// (sshSecretName/envSecretName in values.yaml), which it wires in via
+// secretRef/envFrom -- see charts/agenthive-instance/templates/
+// statefulset.yaml. opencode's own basic-auth password Secret
+// ("opencode-server-auth") is the one exception: the chart renders that
+// one itself from values.serverPassword (see templates/secret.yaml) --
+// existingServerPassword below just reads it back across an Update so
+// AgentHive doesn't have to also persist it.
+func sshSecretName(instance string) string { return instance + "-ssh" }
+func envSecretName(instance string) string { return instance + "-env" }
+
+// applyCredentials copies the current value of whatever credentials spec
+// references (from the library, via reader) into this instance's own
+// ssh/env Secrets -- a full replace each time, not a merge: the set of
+// attached credential names in spec is the complete desired state, so a
+// credential that was detached since the last call must actually
+// disappear from the instance's Secret, not linger. Called on every
+// Create and every Update, so editing an instance (even with nothing
+// credential-related changed) also naturally re-syncs it against the
+// library -- e.g. if a credential's value was rotated since this instance
+// last picked it up.
+func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, spec StoredSpec) error {
+	if spec.SSHCredentialName != "" {
+		data, err := p.creds.SSHMaterial(ctx, spec.SSHCredentialName)
+		if err != nil {
+			return fmt.Errorf("fetching ssh credential %q: %w", spec.SSHCredentialName, err)
+		}
+		if err := p.replaceSecret(ctx, namespace, sshSecretName(namespace), data); err != nil {
+			return fmt.Errorf("writing ssh secret: %w", err)
+		}
+	}
+
+	if len(spec.EnvCredentialNames) > 0 {
+		data, err := p.creds.EnvMaterial(ctx, spec.EnvCredentialNames)
+		if err != nil {
+			return fmt.Errorf("fetching env credentials %v: %w", spec.EnvCredentialNames, err)
+		}
+		if err := p.replaceSecret(ctx, namespace, envSecretName(namespace), data); err != nil {
+			return fmt.Errorf("writing env secret: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// replaceSecret creates the Secret if absent, or overwrites its entire
+// contents with `data` on update -- unlike a merge, this is what lets
+// detaching a credential (removing it from spec.EnvCredentialNames) that
+// used to be the sole source of some key actually remove that key from the
+// instance's Secret too.
+func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string, data map[string]string) error {
+	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		sec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      name,
+				Namespace: namespace,
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+			Type:       corev1.SecretTypeOpaque,
+			StringData: data,
+		}
+		_, err := p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	existing.Data = nil
+	existing.StringData = data
+	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
+	return err
+}
+
+// existingServerPassword reads back opencode's own basic-auth password from
+// the Secret the chart itself renders (templates/secret.yaml), so an Update
+// that doesn't explicitly rotate the password can pass the *same* value
+// back into Helm's values -- AgentHive never stores this password in
+// its own Store (see StoredSpec's doc comment), only Kubernetes does, in
+// that Secret.
+func (p *Provisioner) existingServerPassword(ctx context.Context, namespace string) (string, bool) {
+	sec, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, "opencode-server-auth", metav1.GetOptions{})
+	if err != nil {
+		return "", false
+	}
+	pw, ok := sec.Data["OPENCODE_SERVER_PASSWORD"]
+	return string(pw), ok
+}
+
+// existingCodeServerPassword is existingServerPassword's counterpart for
+// the code-server sidecar's own login password (see
+// charts/agenthive-instance/templates/code-server-secret.yaml).
+func (p *Provisioner) existingCodeServerPassword(ctx context.Context, namespace string) (string, bool) {
+	sec, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, "code-server-auth", metav1.GetOptions{})
+	if err != nil {
+		return "", false
+	}
+	pw, ok := sec.Data["PASSWORD"]
+	return string(pw), ok
+}
+
+// InstancePasswords is what the dashboard's "copy password" action reads --
+// see GetPasswords.
+type InstancePasswords struct {
+	// ServerPassword is opencode's own basic-auth password (and, for
+	// agentType: claude, ttyd's -- same TTYD_CREDENTIAL value either
+	// way, see templates/secret.yaml). Always populated once the
+	// instance's Secret exists.
+	ServerPassword string `json:"serverPassword"`
+	// CodeServerPassword is only populated when CodeServerEnabled --
+	// omitted (not just empty) otherwise, so the dashboard can tell
+	// "no code-server" apart from "code-server's Secret isn't up yet".
+	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+}
+
+// GetPasswords reads back name's actual Basic-auth passwords straight from
+// Kubernetes -- the only place they're ever persisted (see StoredSpec's
+// doc comment on ServerPassword: AgentHive's own Store never keeps a
+// copy, by design, same reasoning CreateRequest/UpdateRequest's password
+// fields are write-only and Instance's response type never echoes them
+// back). This is the one deliberate exception to that "never round-trips"
+// rule -- an admin who can already create/edit/delete this instance
+// outright can already derive the same value with `kubectl get secret`;
+// this just saves that round trip, on request, not as part of the normal
+// list/get response.
+func (p *Provisioner) GetPasswords(ctx context.Context, name string) (InstancePasswords, error) {
+	spec, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return InstancePasswords{}, ErrNotFound
+	}
+	if err != nil {
+		return InstancePasswords{}, err
+	}
+
+	var out InstancePasswords
+	if pw, ok := p.existingServerPassword(ctx, name); ok {
+		out.ServerPassword = pw
+	}
+	if spec.CodeServerEnabled {
+		if pw, ok := p.existingCodeServerPassword(ctx, name); ok {
+			out.CodeServerPassword = pw
+		}
+	}
+	return out, nil
+}
+
+// randomPassword generates a URL-safe password for opencode's basic auth
+// when an admin doesn't supply one on create.
+func randomPassword() (string, error) {
+	buf := make([]byte, 18)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generating password: %w", err)
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// ErrNoTerminal means this instance has no embedded terminal to proxy --
+// Claude always has one (ttyd is its only UI); opencode only has one when
+// OpencodeTerminalEnabled is set (see values.yaml's opencodeTerminal) --
+// opencode's own web UI is a different kind of thing entirely (a full
+// app, not a terminal), out of scope for TerminalTarget regardless.
+var ErrNoTerminal = fmt.Errorf("this agent type has no embedded terminal")
+
+// TerminalTarget is what apiserver's reverse-proxy handler needs to
+// forward a browser's request for one instance's embedded terminal (see
+// the dashboard's agent-picker-in-sidebar feature) to the real ttyd
+// process -- which Service (by name, within Namespace) to reach, and the
+// Basic-auth header to inject so the proxy can present already-valid
+// credentials on the admin's behalf, the same way it never asks the
+// admin to separately log into code-server or re-enter credentials for
+// anything else AgentHive already generated. namespace == instance
+// name throughout this package, same as everywhere else; spelled out as
+// its own field here anyway since "namespace" reads clearer than "name"
+// at the call site in apiserver, which is about to use it to build a
+// Service DNS name.
+type TerminalTarget struct {
+	Namespace   string
+	ServiceName string
+	AuthHeader  string
+}
+
+// ResolveTerminalTarget looks up what's needed to proxy name's embedded
+// terminal. Returns ErrNoTerminal if this instance's agent type/settings
+// combination has no terminal to embed (see that var's doc comment), and
+// ErrNotFound if no such instance exists at all -- apiserver maps both to
+// a 4xx, never a 500, since they're both about the request being
+// invalid, not the cluster side failing.
+func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (TerminalTarget, error) {
+	spec, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return TerminalTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return TerminalTarget{}, err
+	}
+
+	// serviceName picks which of this release's two Services actually
+	// has ttyd listening on its port 80 -- see
+	// charts/agenthive-instance/templates/service.yaml (Claude's and
+	// Codex's only Service IS its ttyd -- neither has a native web UI,
+	// both wrap themselves in ttyd+tmux the same way, see their own
+	// entrypoint scripts' tails) vs. opencode-terminal-service.yaml (a
+	// dedicated Service, separate from the main "opencode" one, which is
+	// opencode's own web UI instead).
+	var serviceName string
+	switch {
+	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+		serviceName = "opencode"
+	case spec.OpencodeTerminalEnabled:
+		serviceName = "opencode-terminal"
+	default:
+		return TerminalTarget{}, ErrNoTerminal
+	}
+
+	pw, ok := p.existingServerPassword(ctx, name)
+	if !ok {
+		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", name)
+	}
+	// "admin:" + the instance's own server password, same TTYD_CREDENTIAL
+	// convention either way (see templates/secret.yaml) -- ttyd's Basic
+	// auth doesn't care which agent type is running behind it.
+	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
+	return TerminalTarget{Namespace: name, ServiceName: serviceName, AuthHeader: auth}, nil
+}

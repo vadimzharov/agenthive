@@ -1,0 +1,103 @@
+{{- if .Values.buildkit.enabled }}
+# Bundled BuildKit daemon -- see README's "Kubernetes deployment" and
+# "Registry credentials for image pushes" sections. Not a StatefulSet:
+# this is a single, disposable build cache, not stateful application data
+# -- losing it just means the next build is slower, nothing to guarantee
+# about identity/ordering the way opencode's own StatefulSet needs.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-buildkitd-cache
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- if .Values.storageClassName }}
+  storageClassName: {{ .Values.storageClassName | quote }}
+  {{- end }}
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.buildkit.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-buildkitd
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Release.Name }}-buildkitd
+  template:
+    metadata:
+      labels:
+        app: {{ .Release.Name }}-buildkitd
+    spec:
+      {{- if .Values.buildkit.multiarch }}
+      # binfmt_misc registration is host-kernel-global, not per-container --
+      # hostPID lets this initContainer affect the actual node, and running
+      # it here (not a separate DaemonSet/Job) means it re-registers
+      # automatically every time this pod (re)starts or reschedules, with
+      # no separate lifecycle to maintain. Confirmed working against a real
+      # buildkitd this way: buildctl debug workers went from amd64-only to
+      # also listing arm64 (and other emulated archs) after this ran, and a
+      # real --opt platform=linux/arm64 build produced a working image.
+      hostPID: true
+      initContainers:
+        - name: qemu-binfmt
+          image: tonistiigi/binfmt:latest
+          args: ["--install", "all"]
+          securityContext:
+            privileged: true
+          # Fixed, not a values.yaml knob -- a one-shot registration step
+          # that exits immediately, its footprint doesn't scale with
+          # anything a user would need to tune.
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+      {{- end }}
+      containers:
+        - name: buildkitd
+          image: "{{ .Values.buildkit.image.repository }}:{{ .Values.buildkit.image.tag }}"
+          securityContext:
+            # Needed to run its own OCI executor for builds.
+            privileged: true
+          # The image's own default only listens on its local unix socket
+          # -- without an explicit tcp --addr, other pods get "connection
+          # refused" even though this container itself is healthy. No TLS
+          # flags -- plain tcp://, matching how this repo's own
+          # external-buildkitd docs/testing already work.
+          args:
+            - --addr=unix:///run/buildkit/buildkitd.sock
+            - --addr=tcp://0.0.0.0:1234
+          ports:
+            - name: buildkit
+              containerPort: 1234
+          resources:
+            {{- toYaml .Values.buildkit.resources | nindent 12 }}
+          volumeMounts:
+            - name: cache
+              mountPath: /var/lib/buildkit
+          # Deliberately --addr tcp://localhost:1234, not the bare default
+          # (which only proves the local unix socket works) -- this is the
+          # same address other pods actually connect to via the Service,
+          # so a passing probe here means something.
+          readinessProbe:
+            exec:
+              command: ["buildctl", "--addr", "tcp://localhost:1234", "debug", "workers"]
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command: ["buildctl", "--addr", "tcp://localhost:1234", "debug", "workers"]
+            initialDelaySeconds: 15
+            periodSeconds: 20
+      volumes:
+        - name: cache
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-buildkitd-cache
+{{- end }}

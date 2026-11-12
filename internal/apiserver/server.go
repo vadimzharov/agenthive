@@ -1,0 +1,87 @@
+// Package apiserver exposes instances.Provisioner over a small JSON REST
+// API, plus serves the static admin UI (web/dist, a React+Vite build) at
+// "/". No auth/session layer of its own -- see this repo's README for why
+// that's deliberately left to whatever sits in front of AgentHive (an
+// authenticating ingress/oauth2-proxy/SSO), not reimplemented here.
+package apiserver
+
+import (
+	"log"
+	"net/http"
+
+	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+type Server struct {
+	provisioner   *instances.Provisioner
+	creds         *credentials.Manager
+	agentSettings *instances.AgentSettingsStore
+	webDir        string
+	mux           *http.ServeMux
+}
+
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, webDir string) *Server {
+	s := &Server{provisioner: p, creds: creds, agentSettings: agentSettings, webDir: webDir, mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+func (s *Server) Handler() http.Handler {
+	return withLogging(s.mux)
+}
+
+func (s *Server) routes() {
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	s.mux.HandleFunc("GET /api/instances", s.handleList)
+	s.mux.HandleFunc("POST /api/instances", s.handleCreate)
+	s.mux.HandleFunc("GET /api/instances/{name}", s.handleGet)
+	s.mux.HandleFunc("PUT /api/instances/{name}", s.handleUpdate)
+	s.mux.HandleFunc("DELETE /api/instances/{name}", s.handleDelete)
+
+	// Subtree pattern (trailing slash): matches this path and everything
+	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc
+	// comment for why no path rewriting happens on ttyd's own side.
+	s.mux.HandleFunc("GET /api/instances/{name}/terminal/", s.handleInstanceTerminal)
+	s.mux.HandleFunc("GET /api/instances/{name}/password", s.handleGetInstancePasswords)
+	// Exact path, not a subtree like the terminal route above: this is
+	// one logical WebSocket connection with no sub-resources of its own
+	// (see shell.go).
+	s.mux.HandleFunc("GET /api/instances/{name}/shell", s.handleInstanceShell)
+
+	s.mux.HandleFunc("GET /api/credentials", s.handleListCredentials)
+	s.mux.HandleFunc("POST /api/credentials", s.handleCreateCredential)
+	s.mux.HandleFunc("DELETE /api/credentials/{name}", s.handleDeleteCredential)
+
+	s.mux.HandleFunc("GET /api/agent-defaults", s.handleGetAgentDefaults)
+	s.mux.HandleFunc("PUT /api/agent-defaults", s.handleSetAgentDefaults)
+
+	s.mux.HandleFunc("GET /api/settings/tools-image", s.handleGetToolsImageSettings)
+	s.mux.HandleFunc("PUT /api/settings/tools-image", s.handleSetToolsImageSettings)
+
+	s.mux.HandleFunc("GET /api/settings/storage-class", s.handleGetStorageClassSettings)
+	s.mux.HandleFunc("PUT /api/settings/storage-class", s.handleSetStorageClassSettings)
+
+	s.mux.HandleFunc("GET /api/settings/domain", s.handleGetDomainSettings)
+	s.mux.HandleFunc("PUT /api/settings/domain", s.handleSetDomainSettings)
+
+	s.mux.HandleFunc("GET /api/settings/k8s-sandbox", s.handleGetK8sSandboxSettings)
+	s.mux.HandleFunc("PUT /api/settings/k8s-sandbox", s.handleSetK8sSandboxSettings)
+
+	s.mux.HandleFunc("GET /api/settings/litellm-endpoints", s.handleGetLiteLLMEndpoints)
+	s.mux.HandleFunc("PUT /api/settings/litellm-endpoints", s.handleSetLiteLLMEndpoints)
+
+	// Static admin UI last, as the catch-all.
+	s.mux.Handle("/", http.FileServer(http.Dir(s.webDir)))
+}
+
+func withLogging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		log.Printf("%s %s", r.Method, r.URL.Path)
+		next.ServeHTTP(w, r)
+	})
+}

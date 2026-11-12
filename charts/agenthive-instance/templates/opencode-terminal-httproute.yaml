@@ -1,0 +1,36 @@
+{{- if and .Values.opencodeTerminalHttpRoute.enabled (not .Values.opencodeTerminal.enabled) }}
+{{- fail "opencodeTerminalHttpRoute.enabled requires opencodeTerminal.enabled -- there's no opencode-terminal Service to route to otherwise." }}
+{{- end }}
+{{- if .Values.opencodeTerminalHttpRoute.enabled }}
+# Web access to the optional opencode terminal via Gateway API, as an
+# alternative to the classic Ingress in opencode-terminal-ingress.yaml --
+# see values.yaml for why you'd pick one over the other. Requires the
+# Gateway API CRDs and a Gateway API implementation actually installed in
+# this cluster.
+#
+# TTYD_CREDENTIAL (see the Secret in secret.yaml) gives you HTTP basic
+# auth from ttyd itself -- see opencode-terminal-ingress.yaml's comment on
+# why that matters even more here than for the main opencode UI.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: opencode-terminal
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.opencodeTerminalHttpRoute.labels }}
+  labels:
+    {{- toYaml .Values.opencodeTerminalHttpRoute.labels | nindent 4 }}
+  {{- end }}
+  {{- if .Values.opencodeTerminalHttpRoute.annotations }}
+  annotations:
+    {{- toYaml .Values.opencodeTerminalHttpRoute.annotations | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.opencodeTerminalHttpRoute.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ .Values.opencodeTerminalHttpRoute.host | quote }}
+  rules:
+    - backendRefs:
+        - name: opencode-terminal
+          port: 80
+{{- end }}

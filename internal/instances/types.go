@@ -1,0 +1,531 @@
+// Package instances implements AgentHive's actual domain logic: turning
+// an admin's form submission into a namespace + Secrets + a Helm release of
+// charts/agenthive-instance, and reporting back what's running.
+//
+// Every admin-driven operation is still command-driven: the HTTP handler
+// calls Provisioner.Create/Update/Delete once, synchronously, and that's
+// it -- no controller watches Namespaces/StatefulSets correcting drift
+// (still true, still a deliberate choice for an admin-driven internal
+// tool provisioning a handful-to-dozens of instances -- see the design
+// discussion this package came out of). The one exception is task mode
+// (Mode == "task" below): a Job's completion isn't something any HTTP
+// request is still around to observe, so TaskWatcher (taskwatcher.go) is
+// a small, deliberately un-fancy polling loop -- not a CRD, not
+// controller-runtime -- that notices a task Job finishing and writes its
+// result back. If drift correction for *persistent* instances ever
+// becomes a real problem (someone hand-editing them with kubectl), the
+// natural next step is still promoting StoredSpec into a real CRD and
+// growing a proper reconcile loop on top of the same Provisioner methods;
+// TaskWatcher solves a narrower, already-concrete problem instead.
+package instances
+
+import "time"
+
+// StoredSpec is the durable record AgentHive keeps for one instance --
+// everything EXCEPT secret material itself. SSH keys and env-var values
+// live in the credentials library (see internal/credentials) as named,
+// reusable bundles; an instance only ever stores *which* bundles it's
+// attached (SSHCredentialName/EnvCredentialNames below), never a copy of
+// the values -- consistent with AgentHive's own storage never holding
+// secret material, now just one hop further removed (the values live in
+// the library's Secret, not even transiently in a request this package
+// handles).
+type StoredSpec struct {
+	// Name is both the target namespace and the Helm release name. Must be
+	// a valid DNS-1123 label (lowercase alphanumeric and '-', <=63 chars) --
+	// see Validate.
+	Name string `json:"name"`
+
+	// AgentType selects which coding agent this instance runs (see
+	// agents.go) -- create-only, deliberately absent from UpdateRequest.
+	// Changing it in place would mean swapping the main container's
+	// image, launch mechanism, and mount layout entirely (opencode's
+	// `/home/opencode/...` paths vs Claude's `/home/claude/...`) under an
+	// existing StatefulSet -- not something to support as an in-place
+	// edit; recreate the instance instead.
+	AgentType AgentType `json:"agentType"`
+
+	ImageRepository string `json:"imageRepository"`
+	ImageTag        string `json:"imageTag"`
+
+	// ToolsImageRepository/ToolsImageTag override the fleet-wide
+	// agent-tools default (Settings panel / AgentSettingsStore.GetToolsImage)
+	// for this instance specifically -- the init-container-copied toolbox
+	// (see agents/agent-tools/Dockerfile), not the main agent image above.
+	// Empty means "use the fleet-wide default".
+	ToolsImageRepository string `json:"toolsImageRepository"`
+	ToolsImageTag        string `json:"toolsImageTag"`
+
+	StorageConfigSize    string `json:"storageConfigSize"`
+	StorageDataSize      string `json:"storageDataSize"`
+	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+
+	// StorageClassName is a snapshot of the fleet-wide Settings-panel
+	// default (AgentSettingsStore.GetStorageClassName) taken at Create
+	// time -- create-only, like AgentType above, and for the same kind of
+	// reason: it ends up on the StatefulSet's volumeClaimTemplates, which
+	// Kubernetes treats as immutable after creation, so Update must carry
+	// this forward unchanged rather than re-resolve today's global
+	// setting. Empty means "cluster default" (the chart omits
+	// storageClassName entirely in that case).
+	StorageClassName string `json:"storageClassName"`
+
+	// OpencodeConfigJSON is the raw opencode.json content the admin typed
+	// in the UI -- NOT what actually reaches the chart verbatim anymore
+	// once LiteLLM fields below are also set: buildOpencodeConfigJSON (see
+	// provisioner.go) parses this as JSON, injects/overwrites just the
+	// generated provider.litellm entry (leaving every other top-level key
+	// here untouched), and re-serializes that as what actually gets
+	// templated into the chart's ConfigMap (see
+	// charts/agenthive-instance/templates/opencode-config-configmap.yaml).
+	// Empty (and no LiteLLMBaseURL either) means "don't override --
+	// whatever's already on the config PVC, or opencode's own built-in
+	// defaults".
+	OpencodeConfigJSON string `json:"opencodeConfigJson"`
+
+	// LiteLLMBaseURL/LiteLLMModels describe a LiteLLM (or any OpenAI-/
+	// Anthropic-API-compatible) proxy, available to every agent type (see
+	// the "every service should work for all agent types" principle this
+	// repo follows elsewhere -- buildkitd/registry/k8s-sandbox):
+	// opencode's branch generates a provider.litellm block from these
+	// (see buildOpencodeConfigJSON, `@ai-sdk/openai-compatible` per
+	// opencode's own docs); Claude's branch reads buildValues' "litellm"
+	// block directly, as ANTHROPIC_BASE_URL (and ANTHROPIC_MODEL, from
+	// LiteLLMModels[0] -- Claude Code has no multi-model provider list).
+	// A non-empty LiteLLMBaseURL is both necessary and sufficient to
+	// enable this for either agent type -- deliberately no separate
+	// enabled flag (see buildOpencodeConfigJSON's doc comment for why one
+	// existed briefly and was removed: it was a pure footgun, confirmed
+	// against a real instance where BaseURL/Models were filled in but
+	// the separate checkbox wasn't, producing no opencode.json at all
+	// with no obvious reason why).
+	//
+	// These two fields are typically filled in by the create/edit-
+	// instance form copying a Settings-panel LiteLLMEndpoint the admin
+	// pre-configured (see AgentSettingsStore.GetLiteLLMEndpoints), but
+	// can also be typed by hand -- either way, once copied here, this is
+	// the complete, standalone source of truth; editing or deleting the
+	// saved endpoint afterward never retroactively changes an instance
+	// that already copied its values.
+	//
+	// The API key itself is NOT one of these fields: it's supplied the
+	// same way any other secret env var reaches the container, via an
+	// attached env credential (see SSHCredentialName/EnvCredentialNames
+	// below and internal/credentials) named exactly LITELLM_API_KEY for
+	// opencode (the generated config references it as
+	// `{env:LITELLM_API_KEY}`, opencode's own documented env-var-
+	// substitution syntax) or ANTHROPIC_API_KEY for Claude (the same env
+	// var Claude already uses to call the real Anthropic API directly --
+	// now just pointed at the proxy's own virtual key instead). LiteLLMModels
+	// are the model_name values your LiteLLM config.yaml actually exposes --
+	// opencode's own provider.models keys have to match those exactly,
+	// there's no discovery/validation of this done here.
+	LiteLLMBaseURL string   `json:"litellmBaseUrl,omitempty"`
+	LiteLLMModels  []string `json:"litellmModels,omitempty"`
+
+	// LiteLLMSetDefault, when true, makes buildOpencodeConfigJSON also set
+	// opencode.json's top-level "model" key to "litellm/<first
+	// LiteLLMModels entry>" -- opencode's own mechanism for which
+	// provider/model a session starts with, distinct from merely making
+	// the provider available (confirmed the hard way: configuring
+	// provider.litellm alone leaves a brand-new session on whatever
+	// opencode's own default is, requiring the admin to pick LiteLLM's
+	// model by hand in the UI/TUI at least once before it's used).
+	//
+	// Create-only by deliberate product decision, not a technical
+	// constraint the way StorageClassName/AgentType are -- there's no
+	// UpdateRequest field for this at all, so once an instance exists
+	// this can't be flipped through the API; only a fresh
+	// opencodeConfigJson edit that happens to also set "model" by hand
+	// can still change it after the fact. Only meaningful alongside a
+	// non-empty LiteLLMBaseURL and at least one LiteLLMModels entry;
+	// otherwise it's simply a no-op.
+	LiteLLMSetDefault bool `json:"litellmSetDefault,omitempty"`
+
+	// IngressHost is the public hostname for opencode's own UI. Drives the
+	// chart's httpRoute values (see buildValues) -- named "Ingress" for
+	// historical/API-stability reasons, not because it's tied to the
+	// classic Ingress resource specifically.
+	IngressHost string `json:"ingressHost"`
+
+	// CodeServerEnabled/CodeServerHost control the code-server (VS Code in
+	// the browser) sidecar -- see charts/agenthive-instance/values.yaml's
+	// codeServer block. CodeServerHost is the public hostname for IT
+	// specifically, separate from IngressHost above.
+	CodeServerEnabled bool   `json:"codeServerEnabled"`
+	CodeServerHost    string `json:"codeServerHost,omitempty"`
+
+	// OpencodeTerminalEnabled/OpencodeTerminalHost control the optional
+	// ttyd+tmux terminal that runs alongside opencode's own native web UI
+	// in the SAME container (see charts/agenthive-instance/values.yaml's
+	// opencodeTerminal block) -- unlike CodeServerEnabled, this has no own
+	// password: it reuses ServerPassword/TTYD_CREDENTIAL, the same one
+	// already attached to this instance. Only meaningful for
+	// AgentType == AgentOpenCode; the chart itself fails to render if
+	// this is set true for AgentClaude, which already runs its terminal
+	// unconditionally as the pod's only UI.
+	OpencodeTerminalEnabled bool   `json:"opencodeTerminalEnabled"`
+	OpencodeTerminalHost    string `json:"opencodeTerminalHost,omitempty"`
+
+	// BuildkitEnabled controls the bundled buildkitd Deployment+Service
+	// (see charts/agenthive-instance/values.yaml's buildkit block, and the
+	// skills/buildkitd skill it also gates -- see buildValues) -- lets
+	// opencode build/push container images via `buildctl` despite having
+	// no docker/podman itself. Unlike CodeServerEnabled, this is safe to
+	// flip on an existing instance: buildkitd's own PVC is a plain
+	// standalone PersistentVolumeClaim, not a StatefulSet
+	// volumeClaimTemplate, so it isn't subject to that immutability
+	// restriction.
+	BuildkitEnabled bool `json:"buildkitEnabled"`
+
+	// RegistryEnabled controls the bundled registry:2 Deployment+Service
+	// (see charts/agenthive-instance/values.yaml's registry block, and the
+	// skills/registry skill it also gates) -- a default `buildctl` push
+	// target when no other registry is configured, available to every
+	// agent type the same way buildkitd is. Same immutability situation
+	// as BuildkitEnabled: its PVC is a standalone PersistentVolumeClaim,
+	// safe to flip either direction on an existing instance.
+	RegistryEnabled bool `json:"registryEnabled"`
+
+	// K8sSandboxEnabled/K8sSandboxNamespace grant this instance's own
+	// agent-sa ServiceAccount (see charts/agenthive-instance/templates/
+	// agent-serviceaccount.yaml) `admin` ClusterRole access to a SEPARATE
+	// namespace, chosen by the admin at enable time -- see namespace.go's
+	// ensureK8sSandbox. Unlike every other field here, this isn't just a
+	// chart value: creating/tearing down K8sSandboxNamespace and its
+	// RBAC is AgentHive's own job (ensureK8sSandbox/
+	// teardownK8sSandbox), done directly against the Kubernetes API, not
+	// through this instance's Helm release.
+	//
+	// K8sSandboxNamespace is create-only once K8sSandboxEnabled is true:
+	// Update refuses to change it to a different value while already
+	// enabled (renaming would mean tearing down one RoleBinding and
+	// deciding what happens to the old namespace -- simpler to just
+	// disable, then re-enable with the new name you want). Disabling
+	// always clears K8sSandboxNamespace back to "".
+	K8sSandboxEnabled   bool   `json:"k8sSandboxEnabled"`
+	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+
+	// RepoURL/RepoRef record what (if anything) was git-cloned into
+	// `workspace` at creation time -- see charts/agenthive-instance/
+	// values.yaml's cloneRepo block and CreateRequest's own doc comment
+	// on why this is create-only, with no Update equivalent at all.
+	// Stored here purely as a historical record for display (e.g. "cloned
+	// from: ...") -- editing these fields through the API does nothing;
+	// buildValues still sends them on every Update so the chart keeps
+	// rendering `workspace` the same way (standalone PVC vs.
+	// volumeClaimTemplate) release-over-release, not because changing
+	// them here would re-trigger anything.
+	RepoURL string `json:"repoUrl,omitempty"`
+	RepoRef string `json:"repoRef,omitempty"`
+
+	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
+	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
+	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
+
+	// SSHCredentialName/EnvCredentialNames are references into the
+	// credentials library (internal/credentials) -- the names an admin
+	// gave each saved SSH keypair / env bundle when creating it, not the
+	// values. Empty/nil means "none attached".
+	SSHCredentialName  string   `json:"sshCredentialName,omitempty"`
+	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
+
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// Mode is "" / "persistent" (an always-on StatefulSet behind an
+	// Ingress -- everything above this field) or "task" (a one-shot Job
+	// that runs TaskInstructions through the agent's own non-interactive
+	// CLI form and exits -- see charts/agenthive-instance/templates/
+	// task-job.yaml). Create-only, like AgentType: switching a running
+	// StatefulSet into a Job in place isn't something to support as an
+	// in-place edit either.
+	Mode string `json:"mode,omitempty"`
+
+	// TaskInstructions is the prompt handed to the agent's one-shot CLI
+	// invocation (opencode's `run [message..] --auto`, Claude's `-p
+	// ... --dangerously-skip-permissions`) -- create-only, same reasoning
+	// as RepoURL/RepoRef: there's no later request that could make a
+	// Job's already-fixed args retroactively change. Only meaningful
+	// when Mode == "task".
+	TaskInstructions string `json:"taskInstructions,omitempty"`
+
+	// TaskStatus/TaskOutput/TaskCompletedAt are the one deliberate
+	// exception to this struct otherwise being pure admin-set desired
+	// state: a Job's logs are an ephemeral resource (gone once its pod/
+	// namespace is cleaned up), so TaskWatcher (taskwatcher.go) -- not
+	// Create/Update's request-merge path -- writes these once the Job
+	// reaches a terminal state. TaskStatus is "Running" (set at Create
+	// time, when Mode == "task"), "Succeeded", or "Failed". TaskOutput is
+	// the task's captured pod log, truncated to a size cap (see
+	// taskwatcher.go) so it's always safe to inline in the normal
+	// Instance JSON response with no pagination/streaming needed. All
+	// three are empty/nil for a persistent (Mode != "task") instance.
+	TaskStatus      string     `json:"taskStatus,omitempty"`
+	TaskOutput      string     `json:"taskOutput,omitempty"`
+	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+}
+
+// CreateRequest is the full payload the "new instance" form submits,
+// StoredSpec plus the secret material that only ever flows through to a
+// Kubernetes Secret, never into AgentHive's own store.
+type CreateRequest struct {
+	Name string `json:"name"`
+
+	// AgentType: empty defaults to "opencode" (see resolveAgentType) --
+	// unlike most other *Enabled-style fields, there's no UpdateRequest
+	// counterpart at all. See StoredSpec.AgentType for why.
+	AgentType string `json:"agentType,omitempty"`
+
+	ImageRepository string `json:"imageRepository"`
+	ImageTag        string `json:"imageTag"`
+
+	// ToolsImageRepository/ToolsImageTag override the fleet-wide
+	// agent-tools default (Settings panel / AgentSettingsStore.GetToolsImage)
+	// for this instance specifically -- the init-container-copied toolbox
+	// (see agents/agent-tools/Dockerfile), not the main agent image above.
+	// Empty means "use the fleet-wide default".
+	ToolsImageRepository string `json:"toolsImageRepository"`
+	ToolsImageTag        string `json:"toolsImageTag"`
+
+	StorageConfigSize    string `json:"storageConfigSize"`
+	StorageDataSize      string `json:"storageDataSize"`
+	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+
+	OpencodeConfigJSON string `json:"opencodeConfigJson"`
+
+	// See StoredSpec's doc comment on these same two field names for the
+	// generated config shape, why a non-empty LiteLLMBaseURL alone is
+	// what enables this, and why there's no LiteLLMAPIKey field here --
+	// attach an env credential named LITELLM_API_KEY (EnvCredentialNames
+	// below) instead.
+	LiteLLMBaseURL string   `json:"litellmBaseUrl,omitempty"`
+	LiteLLMModels  []string `json:"litellmModels,omitempty"`
+
+	// LiteLLMSetDefault: nil defaults to false, same reasoning as
+	// CodeServerEnabled/BuildkitEnabled above -- an opt-in extra. See
+	// StoredSpec.LiteLLMSetDefault's doc comment for what it actually
+	// does and why it's deliberately absent from UpdateRequest below:
+	// this is a create-time-only decision, by design.
+	LiteLLMSetDefault *bool `json:"litellmSetDefault,omitempty"`
+
+	IngressHost string `json:"ingressHost"`
+
+	// CodeServerEnabled: nil defaults to false (matching the chart's own
+	// codeServer.enabled default) -- it's an opt-in extra. A pointer here,
+	// unlike StoredSpec's plain bool, so an explicit `false` and an
+	// omitted field are distinguishable if that ever matters, even though
+	// today they behave the same.
+	CodeServerEnabled *bool  `json:"codeServerEnabled,omitempty"`
+	CodeServerHost    string `json:"codeServerHost,omitempty"`
+
+	// OpencodeTerminalEnabled: nil defaults to false -- an opt-in extra,
+	// same reasoning as CodeServerEnabled. Rejected (not just ignored) if
+	// AgentType resolves to AgentClaude -- see StoredSpec's doc comment.
+	OpencodeTerminalEnabled *bool  `json:"opencodeTerminalEnabled,omitempty"`
+	OpencodeTerminalHost    string `json:"opencodeTerminalHost,omitempty"`
+
+	// BuildkitEnabled: nil defaults to false -- an opt-in extra, same
+	// reasoning as CodeServerEnabled.
+	BuildkitEnabled *bool `json:"buildkitEnabled,omitempty"`
+
+	// RegistryEnabled: nil defaults to false -- same reasoning as
+	// BuildkitEnabled.
+	RegistryEnabled *bool `json:"registryEnabled,omitempty"`
+
+	// K8sSandboxEnabled/K8sSandboxNamespace: nil/"" means not enabled.
+	// K8sSandboxNamespace is required when K8sSandboxEnabled is true --
+	// see StoredSpec.K8sSandboxNamespace's doc comment for why there's no
+	// fleet-wide default to fall back to the way other fields have.
+	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
+	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+
+	// RepoURL optionally git-clones a repo into `workspace` at creation
+	// time, via a Helm pre-install hook Job -- see
+	// charts/agenthive-instance/values.yaml's cloneRepo block. Deliberately
+	// has no counterpart on UpdateRequest: this is create-only, by
+	// design, not an oversight -- a Helm pre-install hook only ever runs
+	// once, on the initial install, so there's nothing a later "change
+	// this field" call could actually make happen. Leave empty to skip
+	// cloning entirely (the workspace PVC just starts empty, as before
+	// this field existed). RepoRef is the branch/tag to check out
+	// (`git clone --branch`); empty means the remote's default branch.
+	// For a private repo, attach an SSH credential (SSHCredentialName
+	// below) and use an SSH clone URL -- there's no HTTPS-token auth path
+	// here yet.
+	RepoURL string `json:"repoUrl,omitempty"`
+	RepoRef string `json:"repoRef,omitempty"`
+
+	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
+	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
+	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
+
+	// ServerPassword is opencode's own HTTP basic-auth password (thin
+	// guard, see charts/agenthive-instance/values.yaml). Left empty, the
+	// provisioner generates a random one. Not part of the credentials
+	// library -- it's intrinsic to this one instance, not something
+	// meant to be reused across several.
+	ServerPassword string `json:"serverPassword,omitempty"`
+
+	// CodeServerPassword is code-server's own login password (same thin-
+	// guard caveat as ServerPassword). Left empty, the provisioner
+	// generates a random one.
+	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+
+	// SSHCredentialName optionally names a saved SSH credential (see
+	// internal/credentials) to attach -- its current value is copied into
+	// this instance's own ssh Secret at create time. Leave empty to skip
+	// SSH entirely.
+	SSHCredentialName string `json:"sshCredentialName,omitempty"`
+
+	// EnvCredentialNames optionally names one or more saved env-var
+	// bundles to attach; their values are merged (later names in the list
+	// win on a key collision) into this instance's own env Secret.
+	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
+
+	// Mode: empty/"persistent" (the default) is today's always-on
+	// StatefulSet; "task" is a one-shot Job -- see StoredSpec.Mode.
+	// Create-only, like AgentType -- no UpdateRequest counterpart.
+	Mode string `json:"mode,omitempty"`
+
+	// TaskInstructions is required when Mode == "task" (Create rejects
+	// task mode without it) and ignored otherwise. See
+	// StoredSpec.TaskInstructions. Create-only -- no UpdateRequest
+	// counterpart, for the same reason RepoURL/RepoRef have none.
+	TaskInstructions string `json:"taskInstructions,omitempty"`
+}
+
+// UpdateRequest mirrors CreateRequest for an existing instance. Most fields
+// follow "set/replace if non-empty, leave the existing value alone
+// otherwise". The two credential-reference fields use an explicit
+// present/absent distinction instead (see their own comments) so a
+// multi-select UI can unambiguously detach everything, not just add.
+type UpdateRequest struct {
+	ImageRepository string `json:"imageRepository"`
+	ImageTag        string `json:"imageTag"`
+
+	// ToolsImageRepository/ToolsImageTag override the fleet-wide
+	// agent-tools default (Settings panel / AgentSettingsStore.GetToolsImage)
+	// for this instance specifically -- the init-container-copied toolbox
+	// (see agents/agent-tools/Dockerfile), not the main agent image above.
+	// Empty means "use the fleet-wide default".
+	ToolsImageRepository string `json:"toolsImageRepository"`
+	ToolsImageTag        string `json:"toolsImageTag"`
+
+	StorageConfigSize    string `json:"storageConfigSize"`
+	StorageDataSize      string `json:"storageDataSize"`
+	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+
+	OpencodeConfigJSON string `json:"opencodeConfigJson"`
+
+	// LiteLLMBaseURL: empty means "leave as-is" (same firstNonEmpty
+	// convention as IngressHost -- same limitation too: there's no way
+	// to explicitly clear it back to disabled through Update, only
+	// change it to a different non-empty URL). LiteLLMModels: nil means
+	// "leave as-is", a non-nil slice (including empty) replaces the full
+	// set -- same present/absent convention as EnvCredentialNames, for
+	// the same reason (a multi-value UI field needs to be able to
+	// express "none" explicitly, not just "add").
+	LiteLLMBaseURL string   `json:"litellmBaseUrl,omitempty"`
+	LiteLLMModels  []string `json:"litellmModels"`
+
+	IngressHost string `json:"ingressHost"`
+
+	// CodeServerEnabled: nil means "leave as-is"; a non-nil pointer sets it
+	// (true/false). NOTE: flipping this for an existing instance can fail
+	// the Helm upgrade -- see the comment on charts/agenthive-instance/
+	// values.yaml's codeServer.enabled about volumeClaimTemplates being
+	// immutable on an existing StatefulSet.
+	CodeServerEnabled *bool  `json:"codeServerEnabled,omitempty"`
+	CodeServerHost    string `json:"codeServerHost"`
+
+	// OpencodeTerminalEnabled: nil means "leave as-is"; a non-nil pointer
+	// sets it. Safe to flip either direction on an existing instance --
+	// unlike CodeServerEnabled, this doesn't touch volumeClaimTemplates,
+	// just a container port/process. Rejected if the instance's
+	// AgentType is AgentClaude.
+	OpencodeTerminalEnabled *bool  `json:"opencodeTerminalEnabled,omitempty"`
+	OpencodeTerminalHost    string `json:"opencodeTerminalHost"`
+
+	// BuildkitEnabled: nil means "leave as-is"; a non-nil pointer sets it.
+	// Safe to flip either direction on an existing instance -- see the
+	// comment on StoredSpec.BuildkitEnabled.
+	BuildkitEnabled *bool `json:"buildkitEnabled,omitempty"`
+
+	// RegistryEnabled: nil means "leave as-is". Safe to flip either
+	// direction on an existing instance -- see the comment on
+	// StoredSpec.RegistryEnabled.
+	RegistryEnabled *bool `json:"registryEnabled,omitempty"`
+
+	// K8sSandboxEnabled: nil means "leave as-is"; true enables (creating
+	// K8sSandboxNamespace if not already enabled) and false disables
+	// (tearing down the RoleBinding, and the namespace itself if the
+	// fleet-wide auto-delete setting says to -- see
+	// AgentSettingsStore.GetK8sSandboxSettings). K8sSandboxNamespace is
+	// only honored when transitioning from disabled to enabled; Update
+	// rejects a request that tries to change it while already enabled --
+	// see StoredSpec.K8sSandboxNamespace's doc comment on why that's
+	// create-only rather than something to handle in place.
+	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
+	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+
+	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
+	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
+	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
+
+	ServerPassword     string `json:"serverPassword,omitempty"`
+	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+
+	// SSHCredentialName: nil (key omitted from the JSON body) means "leave
+	// whatever's currently attached alone"; a non-nil pointer -- including
+	// one pointing at "" -- replaces it (an empty string detaches SSH
+	// entirely). Using a pointer here, unlike StoredSpec's plain string,
+	// is exactly what makes "explicitly detach" expressible at all.
+	SSHCredentialName *string `json:"sshCredentialName,omitempty"`
+
+	// EnvCredentialNames: nil (field omitted) means "leave the current set
+	// alone"; a non-nil slice -- including an empty one -- REPLACES the
+	// full attached set (not merged/appended). The UI always sends the
+	// complete desired set on every save, since that's the natural shape
+	// of a multi-select.
+	EnvCredentialNames []string `json:"envCredentialNames"`
+}
+
+// Phase is the coarse lifecycle state reported to the UI. Always computed
+// live from the cluster (see status.go) -- never stored, so it can't go
+// stale the way a cached status field would the moment anything changes
+// the StatefulSet/namespace out from under AgentHive.
+type Phase string
+
+const (
+	PhaseProvisioning Phase = "Provisioning"
+	PhaseRunning      Phase = "Running"
+	PhaseDegraded     Phase = "Degraded"
+	PhaseDeleting     Phase = "Deleting"
+	PhaseUnknown      Phase = "Unknown"
+	// PhaseSucceeded/PhaseFailed are task-mode-only terminal phases (see
+	// status.go's computeTaskStatus) -- a persistent instance never
+	// reports either.
+	PhaseSucceeded Phase = "Succeeded"
+	PhaseFailed    Phase = "Failed"
+)
+
+// Instance is what the API returns: the stored desired config plus live
+// status.
+type Instance struct {
+	Spec                StoredSpec `json:"spec"`
+	Phase               Phase      `json:"phase"`
+	Message             string     `json:"message,omitempty"`
+	URL                 string     `json:"url,omitempty"`
+	CodeServerURL       string     `json:"codeServerUrl,omitempty"`
+	OpencodeTerminalURL string     `json:"opencodeTerminalUrl,omitempty"`
+
+	// TaskStatus/TaskOutput/TaskCompletedAt mirror StoredSpec's own
+	// fields of the same name verbatim -- surfaced here too (not just
+	// inside Spec) purely so the frontend can read them the same way it
+	// already reads Phase/Message/URL, without reaching into Spec for
+	// task-specific fields and everything else from the top level.
+	TaskStatus      string     `json:"taskStatus,omitempty"`
+	TaskOutput      string     `json:"taskOutput,omitempty"`
+	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+}

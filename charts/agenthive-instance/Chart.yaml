@@ -1,0 +1,14 @@
+apiVersion: v2
+name: agenthive-instance
+description: >-
+  Single-agent coding instance for k8s (opencode, Claude Code, or Codex
+  CLI), with a web UI/terminal behind an Ingress and optional bundled
+  tools (buildkitd, a container registry, a Kubernetes sandbox
+  namespace). Forked from vadim/opencode-docker's helm chart -- this copy
+  is the per-tenant template that AgentHive (see ../.. of this chart)
+  installs once per managed instance, one Helm release per namespace.
+  Changes here are local to this repo; they don't flow back to
+  opencode-docker and vice versa.
+type: application
+version: 0.1.0
+appVersion: "1.0"

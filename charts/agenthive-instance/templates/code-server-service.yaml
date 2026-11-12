@@ -1,0 +1,18 @@
+{{- if .Values.codeServer.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: code-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Same pod-label selector as the main opencode Service (service.yaml) --
+  # code-server is a second container in that same pod, not a separate
+  # workload, so it's reached through the same StatefulSet pod via a
+  # different port.
+  selector:
+    app: opencode
+  ports:
+    - name: http
+      port: 80
+      targetPort: code-server
+{{- end }}

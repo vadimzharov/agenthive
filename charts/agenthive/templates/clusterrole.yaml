@@ -1,0 +1,138 @@
+# AgentHive's whole reason for existing is creating/managing arbitrary
+# new namespaces, so it needs cluster scope -- a RoleBinding can't grant
+# access to a namespace that doesn't exist at bind time. Everything below is
+# listed by explicit apiGroup+resource, never a wildcard, so this is exactly
+# the kinds AgentHive (via internal/instances and the embedded
+# agenthive-instance chart it installs with Helm) actually touches today --
+# narrower than "edit cluster role on everything", but still real
+# cluster-wide power over these specific kinds. Review before granting this
+# in a shared/production cluster; see this repo's README for the isolation
+# model this is meant to support (namespace-per-instance, Pod Security
+# Standards, NetworkPolicy, ResourceQuota) and its limits.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: agenthive
+rules:
+  # Namespace lifecycle -- create on deploy, get for status checks, delete
+  # on instance teardown, update to patch Pod Security Standard labels
+  # (ensureNamespace in internal/instances/namespace.go re-applies these
+  # on every Update, e.g. raising enforcement to "privileged" when an
+  # instance turns buildkitEnabled on). No "list"/"watch": AgentHive
+  # never enumerates all cluster namespaces, only ones it already knows
+  # the name of from its own Store.
+  - apiGroups: [""]
+    resources: ["namespaces"]
+    verbs: ["get", "create", "update", "delete"]
+
+  # Secrets: the ssh/env Secrets AgentHive writes directly (see
+  # internal/instances/secrets.go), the server-auth Secret the
+  # agenthive-instance chart renders, and Helm's own release-history storage
+  # (driver "secret", see internal/helmutil) -- all three live as plain
+  # Secrets in the target namespace.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  # ConfigMaps: AgentHive's own desired-state Store (see
+  # internal/instances/store.go, kept in AgentHive's own namespace) and
+  # the chart's opencode.json / buildkitd-skill ConfigMaps in each instance's
+  # namespace.
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  - apiGroups: [""]
+    resources: ["resourcequotas", "limitranges"]
+    verbs: ["get", "create", "update", "patch"]
+
+  # Standalone PVCs (buildkitd's build-cache volume). The opencode
+  # StatefulSet's own config/data/workspace PVCs come from
+  # volumeClaimTemplates, which kube-controller-manager creates on
+  # AgentHive's behalf -- no direct PVC RBAC needed for those.
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  - apiGroups: ["apps"]
+    resources: ["statefulsets", "deployments"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  # The pre-install clone Job (templates/clone-job.yaml, only when an
+  # instance sets cloneRepo.enabled). "watch" specifically (not just
+  # "get"/"list") because Helm's own hook-wait logic watches a hook Job's
+  # status to know when it's reached Completed, rather than polling.
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # TaskWatcher (internal/instances/taskwatcher.go): finding a finished
+  # task Job's pod (get/list, via the Job's own job-name label selector)
+  # and capturing its output (pods/log, get) once the Job reaches a
+  # terminal state. This is also README's own already-documented "Known
+  # gaps" item -- no log/event viewer existed in the UI at all before
+  # this, for the same missing-RBAC reason.
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # Raw container shell access from the dashboard (internal/apiserver/
+  # shell.go, internal/instances/shell.go) -- AgentHive's backend
+  # acting as its own `kubectl exec` client. "create" specifically:
+  # that's the verb client-go's remotecommand package (and kubectl exec
+  # itself) actually performs against this subresource, not "get" the
+  # way pods/log reads one.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create"]
+
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  # Only relevant if the target cluster has the Gateway API CRDs installed
+  # and an instance opts into httpRoute.enabled -- an RBAC rule for a kind
+  # that isn't installed is simply unused, not an error.
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+
+  # Read-only: the Settings panel's StorageClass dropdown (see
+  # AgentSettingsStore.ListStorageClasses) lists what's actually on the
+  # cluster, rather than making an admin type a name from memory.
+  # Cluster-scoped, like namespaces -- never written by AgentHive.
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses"]
+    verbs: ["get", "list"]
+
+  # k8sSandbox feature (internal/instances/namespace.go's
+  # ensureK8sSandbox/teardownK8sSandbox): each instance's chart gets a
+  # dedicated agent-sa ServiceAccount (templates/agent-serviceaccount.yaml,
+  # Helm-managed like everything else in that release), and
+  # AgentHive itself creates a RoleBinding granting it `admin` over a
+  # SEPARATE, admin-chosen namespace -- outside any Helm release, so this
+  # is its own direct RBAC grant, not inherited from anything above.
+  - apiGroups: [""]
+    resources: ["serviceaccounts"]
+    verbs: ["get", "create", "update", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["rolebindings"]
+    verbs: ["get", "create", "update", "delete"]
+  # Kubernetes' own RBAC "escalation" check refuses to let a principal
+  # create a RoleBinding to a ClusterRole it doesn't already hold
+  # equivalent permissions for, UNLESS that principal also has `bind` on
+  # that specific ClusterRole -- this grant exists purely to satisfy that
+  # check for `admin` specifically (not every ClusterRole, and not
+  # "escalate", the broader bypass some guides suggest instead). Without
+  # it, the RoleBinding create in ensureK8sSandbox 403s even though every
+  # other permission above is in place.
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["clusterroles"]
+    resourceNames: ["admin"]
+    verbs: ["bind"]

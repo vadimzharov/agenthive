@@ -1,0 +1,47 @@
+{{- if and .Values.opencodeTerminalIngress.enabled .Values.opencodeTerminalHttpRoute.enabled }}
+{{- fail "Enable at most one of opencodeTerminalIngress.enabled / opencodeTerminalHttpRoute.enabled, not both -- they're two different ways to route to the same opencode-terminal Service." }}
+{{- end }}
+{{- if and .Values.opencodeTerminalIngress.enabled (not .Values.opencodeTerminal.enabled) }}
+{{- fail "opencodeTerminalIngress.enabled requires opencodeTerminal.enabled -- there's no opencode-terminal Service to route to otherwise." }}
+{{- end }}
+{{- if .Values.opencodeTerminalIngress.enabled }}
+# Web access to the optional opencode terminal. Requires an ingress
+# controller (e.g. ingress-nginx) and, for TLS, cert-manager with a
+# ClusterIssuer -- same requirements as the main opencode Ingress
+# (ingress.yaml), just a separate host/Service so this can be turned
+# on/off or restricted independently.
+#
+# TTYD_CREDENTIAL (see the Secret in secret.yaml) gives you HTTP basic
+# auth from ttyd itself, which is enough for a private cluster/VPN-only
+# setup. If this Ingress is reachable from the public internet, put a
+# real authenticating proxy in front instead (or in addition) -- a raw
+# terminal is a much bigger blast radius than the main opencode web UI if
+# that basic auth is ever bypassed.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: opencode-terminal
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.opencodeTerminalIngress.labels }}
+  labels:
+    {{- toYaml .Values.opencodeTerminalIngress.labels | nindent 4 }}
+  {{- end }}
+  annotations:
+    {{- toYaml .Values.opencodeTerminalIngress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.opencodeTerminalIngress.className }}
+  tls:
+    - hosts: [{{ .Values.opencodeTerminalIngress.host | quote }}]
+      secretName: {{ .Values.opencodeTerminalIngress.tls.secretName }}
+  rules:
+    - host: {{ .Values.opencodeTerminalIngress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: opencode-terminal
+                port:
+                  name: http
+{{- end }}

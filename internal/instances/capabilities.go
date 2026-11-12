@@ -1,0 +1,206 @@
+package instances
+
+import "fmt"
+
+// Capability is one optional, independently toggleable thing an instance can
+// have beyond its base agent (a sidecar, an RBAC grant, an alternate UI).
+// Adding a new one is meant to mean adding one file here implementing this
+// (and, optionally, the interfaces below) plus one line in
+// capabilityRegistry -- not hand-editing Create/Update/buildValues the way
+// buildkit/registry/k8sSandbox/codeServer/opencodeTerminal used to be wired,
+// each by hand, in five different places. See agents.go's agentProfiles for
+// the same idiom applied to agent types.
+type Capability interface {
+	// Name identifies this capability in errors/logs, and -- for a
+	// capability that also implements SkillProvider -- is the
+	// values.yaml `skills` map key (and therefore also the rendered
+	// ConfigMap/volume name suffix and mount-directory name; see
+	// charts/agenthive-instance/templates/skill-configmaps.yaml and
+	// statefulset.yaml's skill volume/volumeMount ranges).
+	Name() string
+	Enabled(spec StoredSpec) bool
+	// Validate reports an error iff spec's enabled state is incompatible
+	// with agentType (e.g. opencodeTerminal + Claude, which already runs
+	// its own terminal as the pod's only UI). nil if fine, or if this
+	// capability isn't enabled at all.
+	Validate(spec StoredSpec, agentType AgentType) error
+	// ApplyValues contributes this capability's entries to the Helm
+	// values map buildValues is assembling.
+	ApplyValues(ctx capabilityContext, values map[string]interface{})
+}
+
+// capabilityContext carries the handful of things some capabilities'
+// ApplyValues need beyond spec itself -- built once per buildValues call.
+type capabilityContext struct {
+	spec               StoredSpec
+	codeServerPassword string
+	parentRefs         []map[string]interface{}
+}
+
+// SkillProvider marks a capability that ships a SKILL.md the agent should
+// see -- buildkit/registry/k8sSandbox today, not codeServer/
+// opencodeTerminal (those are alternate UIs for a human, not something the
+// agent calls). The chart owns the actual skill text (values.yaml's own
+// skills.<name>.content default); ApplyValues only ever toggles .enabled,
+// via the buildValues loop checking this marker with a type assertion.
+type SkillProvider interface {
+	Capability
+}
+
+// NamespacePrivilegeRequirer is implemented by capabilities that need the
+// instance's own namespace to run at Pod Security Standard "privileged"
+// instead of "baseline" -- just buildkit today (its sidecar runs containers
+// of its own).
+type NamespacePrivilegeRequirer interface {
+	RequiresPrivilegedNamespace(spec StoredSpec) bool
+}
+
+var capabilityRegistry = []Capability{
+	buildkitCapability{},
+	registryCapability{},
+	k8sSandboxCapability{},
+	codeServerCapability{},
+	opencodeTerminalCapability{},
+}
+
+// capabilitiesRequirePrivilegedNamespace reports whether any registered
+// capability currently enabled on spec needs the instance's namespace at
+// Pod Security Standard "privileged" -- the ensureNamespace call sites in
+// Create/Update used to just read spec.BuildkitEnabled directly; this is
+// the generalized equivalent, so a future capability with the same need
+// doesn't require touching those call sites again.
+func capabilitiesRequirePrivilegedNamespace(spec StoredSpec) bool {
+	for _, cap := range capabilityRegistry {
+		if npr, ok := cap.(NamespacePrivilegeRequirer); ok && npr.RequiresPrivilegedNamespace(spec) {
+			return true
+		}
+	}
+	return false
+}
+
+// validateCapabilities runs every registered capability's Validate against
+// spec/agentType -- the shared replacement for what used to be an inline,
+// duplicated-in-two-places check specific to opencodeTerminal.
+func validateCapabilities(spec StoredSpec, agentType AgentType) error {
+	for _, cap := range capabilityRegistry {
+		if err := cap.Validate(spec, agentType); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const errOpencodeTerminalUnsupported = "opencodeTerminalEnabled is only supported for agentType %q, which already runs its own terminal as the pod's only UI"
+
+// buildkitCapability: a buildkitd sidecar Deployment the agent can point
+// docker/buildctl-compatible tooling at to build and push images -- see
+// charts/agenthive-instance/templates/buildkitd-deployment.yaml. Needs the
+// instance's namespace at the "privileged" Pod Security Standard (its own
+// containers run unprivileged workloads of their own).
+type buildkitCapability struct{}
+
+func (buildkitCapability) Name() string                         { return "buildkitd" }
+func (buildkitCapability) Enabled(spec StoredSpec) bool         { return spec.BuildkitEnabled }
+func (buildkitCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (buildkitCapability) RequiresPrivilegedNamespace(spec StoredSpec) bool {
+	return spec.BuildkitEnabled
+}
+func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	values["buildkit"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
+}
+
+// registryCapability: an in-cluster container registry the agent can push
+// images it builds to -- see templates/registry-deployment.yaml.
+type registryCapability struct{}
+
+func (registryCapability) Name() string                         { return "registry" }
+func (registryCapability) Enabled(spec StoredSpec) bool         { return spec.RegistryEnabled }
+func (registryCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (c registryCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	values["registry"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
+}
+
+// k8sSandboxCapability: a separate namespace the agent's ServiceAccount
+// gets `admin` RBAC in, to deploy its own workloads into. This capability
+// only covers the values-map contribution and (today, a no-op) agent-type
+// validation -- the actual namespace/RBAC provisioning is a genuinely
+// bespoke, multi-step lifecycle (create-time-only naming, idempotent
+// re-apply on Update, rollback-on-failure) that stays as explicit
+// ensureK8sSandbox/teardownK8sSandbox/validateK8sSandboxNamespace calls in
+// Create/Update/Delete -- see namespace.go.
+type k8sSandboxCapability struct{}
+
+func (k8sSandboxCapability) Name() string                         { return "k8s-sandbox" }
+func (k8sSandboxCapability) Enabled(spec StoredSpec) bool         { return spec.K8sSandboxEnabled }
+func (k8sSandboxCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	// Only tells the chart which namespace/whether to mention it --
+	// creating that namespace and its RBAC is ensureK8sSandbox's job
+	// (see Create/Update), not something this Helm release does.
+	values["k8sSandbox"] = map[string]interface{}{
+		"enabled":   c.Enabled(ctx.spec),
+		"namespace": ctx.spec.K8sSandboxNamespace,
+	}
+}
+
+// codeServerCapability: code-server as a second, browser-based IDE sidecar
+// -- see templates/code-server-service.yaml and the codeServer container
+// block in statefulset.yaml. Not a SkillProvider: it's an alternate UI for
+// a human, not something the agent itself calls.
+type codeServerCapability struct{}
+
+func (codeServerCapability) Name() string                         { return "codeServer" }
+func (codeServerCapability) Enabled(spec StoredSpec) bool         { return spec.CodeServerEnabled }
+func (codeServerCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	values["codeServer"] = map[string]interface{}{
+		"enabled":  c.Enabled(ctx.spec),
+		"password": ctx.codeServerPassword,
+	}
+	if ctx.spec.CodeServerEnabled && ctx.spec.CodeServerHost != "" && ctx.parentRefs != nil {
+		values["codeServerHttpRoute"] = map[string]interface{}{
+			"enabled":    true,
+			"host":       ctx.spec.CodeServerHost,
+			"parentRefs": ctx.parentRefs,
+		}
+	} else if ctx.spec.CodeServerEnabled && ctx.spec.CodeServerHost != "" {
+		values["codeServerIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.CodeServerHost}
+	}
+}
+
+// opencodeTerminalCapability: an optional ttyd+tmux terminal running the
+// bare opencode TUI, for opencode instances only -- every other agent
+// type (Claude, Codex) already runs its own ttyd+tmux-wrapped terminal as
+// the pod's only UI, so this is rejected for anything but AgentOpenCode.
+// Checked against agentType != AgentOpenCode specifically (not "==
+// AgentClaude"), a bug caught while adding AgentCodex as a third type:
+// the original check, and this chart's own matching guard in
+// templates/opencode-terminal-service.yaml, both only excluded Claude by
+// name, so a Codex instance with this enabled would have sailed past
+// both and rendered a Service pointing at a "terminal" named port the
+// Codex branch never defines -- silently dangling, not even a render
+// failure. See templates/opencode-terminal-service.yaml.
+type opencodeTerminalCapability struct{}
+
+func (opencodeTerminalCapability) Name() string { return "opencodeTerminal" }
+func (opencodeTerminalCapability) Enabled(spec StoredSpec) bool {
+	return spec.OpencodeTerminalEnabled
+}
+func (opencodeTerminalCapability) Validate(spec StoredSpec, agentType AgentType) error {
+	if spec.OpencodeTerminalEnabled && agentType != AgentOpenCode {
+		return fmt.Errorf(errOpencodeTerminalUnsupported, AgentOpenCode)
+	}
+	return nil
+}
+func (c opencodeTerminalCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	values["opencodeTerminal"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
+	if ctx.spec.OpencodeTerminalEnabled && ctx.spec.OpencodeTerminalHost != "" && ctx.parentRefs != nil {
+		values["opencodeTerminalHttpRoute"] = map[string]interface{}{
+			"enabled":    true,
+			"host":       ctx.spec.OpencodeTerminalHost,
+			"parentRefs": ctx.parentRefs,
+		}
+	} else if ctx.spec.OpencodeTerminalEnabled && ctx.spec.OpencodeTerminalHost != "" {
+		values["opencodeTerminalIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.OpencodeTerminalHost}
+	}
+}

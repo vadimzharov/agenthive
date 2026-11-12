@@ -1,0 +1,4 @@
+/agenthive
+*.tmp
+web/dist/
+web/node_modules/

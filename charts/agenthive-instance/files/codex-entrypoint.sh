@@ -1,0 +1,59 @@
+#!/bin/sh
+# Same shape as claude-entrypoint.sh (see its own comment) -- Codex CLI has
+# no vendor image either, so this also runs on plain node:22-alpine, with
+# the CLI itself, tmux, and ttyd all coming from the agent-tools init
+# container (see agents/agent-tools/Dockerfile's fetch-codex-cli stage).
+set -eu
+
+if [ "$(id -u)" = "0" ]; then
+    PUID="${PUID:-1000}"
+    PGID="${PGID:-1000}"
+
+    # Same node:22-alpine uid/gid-1000 collision claude-entrypoint.sh
+    # already works around -- see its own comment.
+    deluser node 2>/dev/null || true
+    delgroup node 2>/dev/null || true
+
+    getent group codex >/dev/null 2>&1 || addgroup -g "$PGID" codex
+    id codex >/dev/null 2>&1 || adduser -D -u "$PUID" -G codex -h /home/codex -s /bin/sh codex
+
+    # $CODEX_HOME (config.toml, auth.json, session state) -- see
+    # values.yaml's codexConfig comment for what lands here.
+    for d in /home/codex/.codex /home/codex/.cache; do
+        mkdir -p "$d"
+        chown -R codex:codex "$d" 2>/dev/null || true
+    done
+
+    if [ -d /etc/codex-secrets/ssh ]; then
+        mkdir -p /home/codex/.ssh
+        cp -rL /etc/codex-secrets/ssh/. /home/codex/.ssh/
+        chown -R codex:codex /home/codex/.ssh
+        chmod 700 /home/codex/.ssh
+        find /home/codex/.ssh -type f -exec chmod 600 {} \;
+    fi
+    chown codex:codex /home/codex 2>/dev/null || true
+
+    exec su-exec codex "$0" "$@"
+fi
+
+git config --global --add safe.directory '*'
+
+# Task mode (see templates/task-job.yaml): same presence-check idiom as
+# opencode-entrypoint.sh/claude-entrypoint.sh's own task-mode branches.
+# --dangerously-bypass-approvals-and-sandbox: no human in this pod to
+# approve anything, same reasoning --auto/--dangerously-skip-permissions
+# get in the other two agents' own task-mode invocations -- Codex's own
+# docs describe this flag as intended for exactly this kind of isolated,
+# unattended environment.
+if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+    exec codex exec "$AGENT_TASK_INSTRUCTIONS" --dangerously-bypass-approvals-and-sandbox
+fi
+
+# tmux, not a bare shell -- same reasoning as claude-entrypoint.sh's own
+# tail: a fresh ttyd-spawned process per browser connection would fork a
+# new Codex session on every reconnect/second tab instead of sharing one.
+if [ -n "${TTYD_CREDENTIAL:-}" ]; then
+    exec ttyd --writable -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent codex
+else
+    exec ttyd --writable tmux new-session -A -s agent codex
+fi

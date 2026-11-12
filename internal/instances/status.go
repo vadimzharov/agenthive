@@ -1,0 +1,123 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+)
+
+// statefulSetName matches templates/statefulset.yaml's hardcoded
+// metadata.name -- fine since every instance has its own namespace, so
+// "opencode" never collides across instances.
+const statefulSetName = "opencode"
+
+// taskJobName matches templates/task-job.yaml's hardcoded metadata.name --
+// same reasoning as statefulSetName above (one namespace per instance, so
+// a fixed name never collides). See TaskWatcher (taskwatcher.go), which
+// uses this same constant to find the Job it's watching.
+const taskJobName = "task-run"
+
+// computeStatus derives a live Phase (and a human-readable message) for one
+// instance by reading its namespace and (depending on spec.Mode) either its
+// StatefulSet or its task Job -- never cached, recomputed on every API call
+// that needs it. Cheap enough at the scale this tool targets (an admin's
+// dozens of instances, not a public self-service fleet); revisit if List
+// ever needs to page.
+func computeStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
+	ns, err := client.CoreV1().Namespaces().Get(ctx, spec.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return PhaseUnknown, "namespace not found"
+	}
+	if err != nil {
+		return PhaseUnknown, fmt.Sprintf("checking namespace: %v", err)
+	}
+	if ns.Status.Phase == "Terminating" {
+		return PhaseDeleting, "namespace is terminating"
+	}
+
+	if spec.Mode == "task" {
+		return computeTaskStatus(ctx, client, spec)
+	}
+
+	sts, err := client.AppsV1().StatefulSets(spec.Name).Get(ctx, statefulSetName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return PhaseProvisioning, "StatefulSet not created yet"
+	}
+	if err != nil {
+		return PhaseUnknown, fmt.Sprintf("checking StatefulSet: %v", err)
+	}
+
+	switch {
+	case sts.Status.ReadyReplicas >= 1:
+		return PhaseRunning, ""
+	case sts.Status.Replicas == 0:
+		return PhaseProvisioning, "pod not scheduled yet"
+	default:
+		return PhaseDegraded, fmt.Sprintf("%d/%d replicas ready", sts.Status.ReadyReplicas, sts.Status.Replicas)
+	}
+}
+
+// findTaskPod locates a task Job's own pod via the "job-name" label --
+// set automatically on every pod a Job creates, regardless of the Job's
+// own name. With backoffLimit: 0 (see task-job.yaml) there's at most one
+// pod per Job, so no ambiguity about which one to return. Shared by
+// TaskWatcher.taskPodLog (taskwatcher.go) and ResolveShellTarget
+// (shell.go) -- both need the same lookup, for different reasons (reading
+// its log once finished vs. exec'ing into it while running).
+func findTaskPod(ctx context.Context, client kubernetes.Interface, namespace string) (*corev1.Pod, error) {
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "job-name=" + taskJobName,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing task pod: %w", err)
+	}
+	if len(pods.Items) == 0 {
+		return nil, fmt.Errorf("no pod found for task Job %q", taskJobName)
+	}
+	return &pods.Items[0], nil
+}
+
+// computeTaskStatus is computeStatus's task-mode branch. Once TaskWatcher
+// has written a terminal spec.TaskStatus ("Succeeded"/"Failed"), that's
+// returned directly with no live query -- it's the Store's own persisted
+// result and won't change. While still "Running" per the Store (either the
+// watcher hasn't ticked yet, or the Job genuinely isn't done), the Job
+// itself is checked live, the same way the StatefulSet branch above checks
+// ReadyReplicas -- this keeps Phase "live" for the only case where live
+// state can still change, matching this package's "Phase can't go stale"
+// convention for everything short of the one unavoidable exception
+// (captured task output -- see StoredSpec.TaskOutput's doc comment).
+func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
+	switch spec.TaskStatus {
+	case "Succeeded":
+		return PhaseSucceeded, ""
+	case "Failed":
+		return PhaseFailed, ""
+	}
+
+	job, err := client.BatchV1().Jobs(spec.Name).Get(ctx, taskJobName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return PhaseProvisioning, "task Job not created yet"
+	}
+	if err != nil {
+		return PhaseUnknown, fmt.Sprintf("checking task Job: %v", err)
+	}
+
+	switch {
+	case job.Status.Succeeded >= 1:
+		// TaskWatcher hasn't ticked yet to persist this -- report it
+		// live anyway rather than show "Running" for up to a full poll
+		// interval after the Job already finished.
+		return PhaseSucceeded, "task finished -- waiting for output to be captured"
+	case job.Status.Failed >= 1:
+		return PhaseFailed, "task finished -- waiting for output to be captured"
+	case job.Status.Active >= 1:
+		return PhaseRunning, ""
+	default:
+		return PhaseProvisioning, "pod not scheduled yet"
+	}
+}

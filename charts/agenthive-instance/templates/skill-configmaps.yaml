@@ -1,0 +1,19 @@
+# One ConfigMap per enabled entry in .Values.skills -- generalizes what
+# used to be three byte-identical template files (one each for buildkitd/
+# registry/k8sSandbox). Adding a skill-bearing capability now means adding
+# one entry under values.yaml's `skills:` map; it doesn't need a new
+# template file here, or a new volume/volumeMount block in statefulset.yaml
+# (see that file's own matching `range` loops).
+{{- range $name, $skill := .Values.skills }}
+{{- if $skill.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $.Release.Name }}-skill-{{ $name }}
+  namespace: {{ $.Release.Namespace }}
+data:
+  SKILL.md: |
+    {{- $skill.content | nindent 4 }}
+---
+{{- end }}
+{{- end }}

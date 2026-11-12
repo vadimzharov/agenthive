@@ -1,0 +1,121 @@
+# "agent-tools" -- not a runnable image. Its filesystem gets copied into
+# every agent pod by an init container (see charts/opencode-instance's
+# agent-tools-copy initContainer), so the actual agent container can be
+# the *unmodified upstream vendor image* (ghcr.io/anomalyco/opencode,
+# node:22-alpine) instead of a custom-built wrapper around it. This image
+# is the thing that used to be baked into agents/claude/Dockerfile and
+# opencode-docker/Dockerfile's `apk add` lines -- see those files' own
+# comments for per-tool rationale, preserved here where it still applies.
+#
+# Two different techniques, because "copy some files into another
+# container's filesystem" only works for binaries with no *other*
+# dependency on the image they end up living in:
+#
+#   - Statically-linked Go binaries (kubectl, helm, crane, buildctl) have
+#     no shared-library dependencies at all -- plain file copies are
+#     enough. Landed in /opt/agent-tools/bin.
+#
+#   - Everything apk-installed (git, curl, bash, jq, python3, ...) is
+#     dynamically linked against musl and a handful of other shared
+#     libraries. Installed into an *alternate apk root*
+#     (`apk --root /opt/agent-tools-root`) instead of this image's real
+#     root, so the whole dependency closure -- binaries *and* their .so
+#     files -- land together under one directory that can be copied
+#     wholesale. This is only safe because the vendor images this gets
+#     copied into are confirmed to be the same Alpine 3.24.x branch (same
+#     musl ABI, same library sonames) -- pin this image's own `FROM` to
+#     match if that ever changes.
+#
+#   - The Claude Code CLI itself is npm-installed in a node:22-alpine
+#     stage (matching the real vendor image claude agents run on, not
+#     this image's own Alpine base) so its ABI lines up with the actual
+#     runtime it'll be copied into, in case any native addons are
+#     involved.
+FROM alpine:3.24 AS fetch-static
+RUN apk add --no-cache curl
+RUN set -eux; \
+    mkdir -p /opt/agent-tools/bin; \
+    KUBECTL_VERSION="$(curl -fsSL https://dl.k8s.io/release/stable.txt)"; \
+    curl -fsSL -o /opt/agent-tools/bin/kubectl \
+        "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"; \
+    chmod +x /opt/agent-tools/bin/kubectl; \
+    /opt/agent-tools/bin/kubectl version --client
+
+RUN set -eux; \
+    HELM_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/helm/helm/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
+        | tar -xz -C /tmp linux-amd64/helm; \
+    mv /tmp/linux-amd64/helm /opt/agent-tools/bin/helm; \
+    /opt/agent-tools/bin/helm version
+
+RUN set -eux; \
+    CRANE_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/google/go-containerregistry/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" \
+        | tar -xz -C /opt/agent-tools/bin crane; \
+    /opt/agent-tools/bin/crane version
+
+RUN set -eux; \
+    BUILDKIT_VERSION="$(curl -fsSL -o /dev/null -w '%{url_effective}' https://github.com/moby/buildkit/releases/latest | sed 's#.*/##')"; \
+    curl -fsSL "https://github.com/moby/buildkit/releases/download/${BUILDKIT_VERSION}/buildkit-${BUILDKIT_VERSION}.linux-amd64.tar.gz" \
+        | tar -xz -C /opt/agent-tools/bin --strip-components=1 bin/buildctl; \
+    /opt/agent-tools/bin/buildctl --version
+
+# A tiny stub -- the vendor opencode image has no `xdg-open`, and
+# `opencode web` otherwise spams the log with an ENOENT trying to launch
+# one. Same fix opencode-docker's own Dockerfile already carried.
+RUN printf '#!/bin/sh\nexit 0\n' > /opt/agent-tools/bin/xdg-open \
+    && chmod +x /opt/agent-tools/bin/xdg-open
+
+# apk's own alternate-root install -- needs the real root's signing keys
+# and repo list copied in first, or it fetches an index it then can't
+# trust and silently finds zero packages.
+FROM alpine:3.24 AS fetch-apkroot
+RUN mkdir -p /opt/agent-tools-root/etc/apk \
+    && cp -r /etc/apk/repositories /etc/apk/keys /opt/agent-tools-root/etc/apk/ \
+    && apk add --no-cache --root /opt/agent-tools-root --initdb \
+        tini \
+        su-exec \
+        shadow \
+        git \
+        openssh-client \
+        curl \
+        bash \
+        ca-certificates \
+        jq \
+        tzdata \
+        python3 \
+        py3-yaml \
+        skopeo \
+        github-cli \
+        go \
+        golangci-lint \
+        build-base \
+        nodejs \
+        npm \
+        tmux \
+        ttyd
+
+# Claude Code's npm package, installed under node:22-alpine specifically
+# (not this image's own Alpine base) so its ABI matches the real vendor
+# image claude agents actually run on.
+FROM node:22-alpine AS fetch-claude-cli
+RUN npm install -g --prefix /opt/agent-tools/claude-cli @anthropic-ai/claude-code
+
+# Codex CLI's npm package -- same reasoning/stage shape as fetch-claude-cli
+# above (neither Claude Code nor Codex has a vendor image of its own; both
+# run on plain node:22-alpine, per charts/opencode-instance/agents.go).
+# Codex's Linux builds are musl-linked, so this ABI lines up with the
+# Alpine-based vendor image either way.
+FROM node:22-alpine AS fetch-codex-cli
+RUN npm install -g --prefix /opt/agent-tools/codex-cli @openai/codex
+
+# Not `FROM scratch`: the init container that runs this image needs its
+# own `sh`/`cp` to actually perform the copy into the shared emptyDir
+# (confirmed the hard way -- a scratch final stage here means
+# `exec: "sh": executable file not found in $PATH` the moment the init
+# container tries to start). A plain small Alpine base is enough.
+FROM alpine:3.24
+COPY --from=fetch-static /opt/agent-tools /opt/agent-tools
+COPY --from=fetch-apkroot /opt/agent-tools-root /opt/agent-tools-root
+COPY --from=fetch-claude-cli /opt/agent-tools/claude-cli /opt/agent-tools/claude-cli
+COPY --from=fetch-codex-cli /opt/agent-tools/codex-cli /opt/agent-tools/codex-cli

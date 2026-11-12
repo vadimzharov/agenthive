@@ -1,0 +1,406 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+
+	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+func writeJSON(w http.ResponseWriter, status int, v interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if v != nil {
+		if err := json.NewEncoder(w).Encode(v); err != nil {
+			log.Printf("encoding response: %v", err)
+		}
+	}
+}
+
+func writeError(w http.ResponseWriter, status int, err error) {
+	writeJSON(w, status, map[string]string{"error": err.Error()})
+}
+
+func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
+	list, err := s.provisioner.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	inst, err := s.provisioner.Get(r.Context(), name)
+	if errors.Is(err, instances.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inst)
+}
+
+// handleGetInstancePasswords is the one deliberate exception to "this
+// dashboard never echoes a password back" -- see
+// instances.Provisioner.GetPasswords's doc comment for why that's an
+// acceptable exception rather than a regression of it. Not part of
+// handleGet's response: fetched on request from its own button, not
+// loaded for every row just by viewing the list.
+func (s *Server) handleGetInstancePasswords(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	pw, err := s.provisioner.GetPasswords(r.Context(), name)
+	if errors.Is(err, instances.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, pw)
+}
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
+	var req instances.CreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	inst, err := s.provisioner.Create(r.Context(), req)
+	switch {
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrPartiallyProvisioned), errors.Is(err, instances.ErrSandboxNamespaceExists):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusCreated, inst)
+	}
+}
+
+func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req instances.UpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	inst, err := s.provisioner.Update(r.Context(), name, req)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrSandboxNamespaceExists):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, inst)
+	}
+}
+
+func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	// Requires an explicit confirmation query param -- a bare DELETE from a
+	// stray client/script shouldn't be enough to drop an instance's PVCs
+	// (session history, workspace repos) with no recovery path. The UI's
+	// delete button is expected to prompt the admin and only then send
+	// ?confirm=true.
+	if r.URL.Query().Get("confirm") != "true" {
+		writeError(w, http.StatusBadRequest, errors.New("pass ?confirm=true to delete an instance -- this permanently deletes its namespace and all PVCs"))
+		return
+	}
+
+	err := s.provisioner.Delete(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
+	list, err := s.creds.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) {
+	var req credentials.CreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	cred, err := s.creds.Create(r.Context(), req)
+	switch {
+	case errors.Is(err, credentials.ErrAlreadyExists):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusCreated, cred)
+	}
+}
+
+func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	// A credential can be attached to any number of instances (that's the
+	// whole point of the library) -- deleting it out from under them would
+	// only break their *next* Update (applyCredentials would fail to
+	// resolve a name that's gone), not anything running right now, but
+	// that's still a confusing way to find out. Block the delete and name
+	// which instances are in the way instead.
+	inUse, err := referencingInstances(r.Context(), s.provisioner, name)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if len(inUse) > 0 {
+		writeError(w, http.StatusConflict, fmt.Errorf("still attached to instance(s): %v -- detach it from each first", inUse))
+		return
+	}
+
+	err = s.creds.Delete(r.Context(), name)
+	switch {
+	case errors.Is(err, credentials.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// referencingInstances lists which instances currently have the named
+// credential attached (either as SSHCredentialName or in
+// EnvCredentialNames), so handleDeleteCredential can refuse to delete out
+// from under them.
+func referencingInstances(ctx context.Context, provisioner *instances.Provisioner, name string) ([]string, error) {
+	all, err := provisioner.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var inUse []string
+	for _, inst := range all {
+		if inst.Spec.SSHCredentialName == name {
+			inUse = append(inUse, inst.Spec.Name)
+			continue
+		}
+		for _, envName := range inst.Spec.EnvCredentialNames {
+			if envName == name {
+				inUse = append(inUse, inst.Spec.Name)
+				break
+			}
+		}
+	}
+	return inUse, nil
+}
+
+func (s *Server) handleGetAgentDefaults(w http.ResponseWriter, r *http.Request) {
+	defaults, err := s.agentSettings.GetAll(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, defaults)
+}
+
+// handleSetAgentDefaults saves an image-repository/tag override for one or
+// more agent types in a single call -- the Settings panel sends back every
+// row it showed (DisplayName is accepted but ignored; only Repository/Tag
+// are ever written). Each entry is validated and saved independently, so
+// one bad agentType in the body doesn't block the others.
+func (s *Server) handleSetAgentDefaults(w http.ResponseWriter, r *http.Request) {
+	var req []instances.AgentImageDefault
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	for _, entry := range req {
+		if err := s.agentSettings.Set(r.Context(), entry.AgentType, entry.Repository, entry.Tag); err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %w", entry.AgentType, err))
+			return
+		}
+	}
+
+	defaults, err := s.agentSettings.GetAll(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, defaults)
+}
+
+func (s *Server) handleGetToolsImageSettings(w http.ResponseWriter, r *http.Request) {
+	repository, tag, err := s.agentSettings.GetToolsImage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, instances.ToolsImageDefault{Repository: repository, Tag: tag})
+}
+
+// handleSetToolsImageSettings saves the fleet-wide agent-tools image
+// override (see agents/agent-tools/Dockerfile) -- the toolbox copied into
+// every agent pod's init container regardless of agent type, not the main
+// per-agentType image handled by handleSetAgentDefaults above.
+func (s *Server) handleSetToolsImageSettings(w http.ResponseWriter, r *http.Request) {
+	var req instances.ToolsImageDefault
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetToolsImage(r.Context(), req.Repository, req.Tag); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetToolsImageSettings(w, r)
+}
+
+// storageClassSettings is the Settings panel's combined GET response: the
+// cluster's available StorageClasses (for the dropdown) plus whichever one
+// is currently saved as the fleet-wide override (possibly "", meaning
+// "cluster default"), in one round trip.
+type storageClassSettings struct {
+	StorageClasses   []instances.StorageClassOption `json:"storageClasses"`
+	StorageClassName string                         `json:"storageClassName"`
+}
+
+func (s *Server) handleGetStorageClassSettings(w http.ResponseWriter, r *http.Request) {
+	classes, err := s.agentSettings.ListStorageClasses(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	name, err := s.agentSettings.GetStorageClassName(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, storageClassSettings{StorageClasses: classes, StorageClassName: name})
+}
+
+// handleSetStorageClassSettings saves the fleet-wide StorageClass override.
+// Takes effect for every instance created from now on (StoredSpec.
+// StorageClassName snapshots this at Create time); existing instances keep
+// whatever they were created with, since it ends up on an immutable
+// StatefulSet field -- see StoredSpec.StorageClassName's doc comment.
+func (s *Server) handleSetStorageClassSettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		StorageClassName string `json:"storageClassName"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetStorageClassName(r.Context(), req.StorageClassName); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetStorageClassSettings(w, r)
+}
+
+// domainSettings is the Settings panel's GET response for the fleet-wide
+// default domain -- possibly "", meaning no suggestion is made.
+type domainSettings struct {
+	Domain string `json:"domain"`
+}
+
+func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request) {
+	domain, err := s.agentSettings.GetDomain(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, domainSettings{Domain: domain})
+}
+
+// handleSetDomainSettings saves the fleet-wide default domain. Purely a
+// form-suggestion convenience (see AgentSettingsStore.GetDomain's doc
+// comment) -- changing this never touches any existing instance's actual
+// ingressHost/opencodeTerminalHost.
+func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request) {
+	var req domainSettings
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetDomain(r.Context(), req.Domain); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetDomainSettings(w, r)
+}
+
+func (s *Server) handleGetK8sSandboxSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.agentSettings.GetK8sSandboxSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// handleSetK8sSandboxSettings saves the fleet-wide k8s-sandbox quota and
+// auto-delete setting. The quota takes effect on every sandbox namespace
+// going forward, including already-enabled ones on their instance's next
+// Update (see Provisioner.Update's k8sSandbox branch) -- ResourceQuota
+// objects aren't immutable the way volumeClaimTemplates are, so unlike
+// StorageClassName this one isn't a permanent snapshot.
+func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Request) {
+	var req instances.K8sSandboxSettings
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetK8sSandboxSettings(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetK8sSandboxSettings(w, r)
+}
+
+func (s *Server) handleGetLiteLLMEndpoints(w http.ResponseWriter, r *http.Request) {
+	endpoints, err := s.agentSettings.GetLiteLLMEndpoints(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, endpoints)
+}
+
+// handleSetLiteLLMEndpoints replaces the whole configured set in one call
+// -- the Settings panel always sends back the full list it's showing, same
+// convention as handleSetK8sSandboxSettings. A bad entry (missing name/
+// base URL, duplicate name) is a 400, not a 500: it's a validation
+// problem with the request, not a cluster-side failure.
+func (s *Server) handleSetLiteLLMEndpoints(w http.ResponseWriter, r *http.Request) {
+	var req []instances.LiteLLMEndpoint
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetLiteLLMEndpoints(r.Context(), req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetLiteLLMEndpoints(w, r)
+}

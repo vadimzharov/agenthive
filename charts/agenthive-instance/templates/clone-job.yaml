@@ -1,0 +1,214 @@
+{{- if .Values.cloneRepo.enabled }}
+# Pre-install hook: Helm runs this Job and waits for it to reach Completed
+# -- blocking every other resource in this chart from being created --
+# before proceeding with the rest of the install. That's exactly what
+# makes this a genuinely one-time, create-only action: hooks fire once,
+# tied to the install lifecycle event, never on a later `helm upgrade`
+# (see values.yaml's cloneRepo comment). hook-delete-policy only cleans
+# the Job up on success, so a failed clone (bad URL, auth failure, host
+# unreachable) leaves it -- and its pod's logs -- around for `kubectl
+# logs` to diagnose, rather than erasing the evidence.
+#
+# Reuses the opencode image itself (not a separate git/alpine image):
+# it already has git + an ssh client, and the ssh-key staging below is
+# the same dance entrypoint.sh does for the main container (see
+# values.yaml's sshSecretName comment for why the key has to be copied to
+# a writable path and chmod'd, not mounted read-only at the final
+# location directly -- fsGroup forces group-read bits onto Secret volumes
+# regardless of defaultMode, and ssh refuses a group-readable identity
+# file).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-clone-repo
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-delete-policy": hook-succeeded
+spec:
+  # 0, not Kubernetes' own default (6) or some smaller nonzero number:
+  # every failure mode this Job can hit (bad URL, unauthorized/unparseable
+  # key, unreachable host) is deterministic -- retrying hits the identical
+  # failure every time, just delayed by Job-controller backoff (confirmed
+  # against a real cluster: backoffLimit 2 meant ~80 seconds of retries,
+  # with zero UI feedback during that wait, before the real error
+  # surfaced at all). Failing on the first attempt gets the real error
+  # back in seconds instead.
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        # Same reasoning as statefulset.yaml's own pod-level fsGroup:
+        # "New/rescheduled PVCs land here group-owned by 1000, so the
+        # unprivileged [...] process can always write even before [any]
+        # chown step runs." This Job's `workspace` PVC is always freshly
+        # provisioned (this Job only ever runs once, on initial install)
+        # -- without this, writing into it as uid 1000 depends entirely
+        # on the StorageClass/CSI driver's own default root-directory
+        # permissions, which isn't something to rely on. Confirmed
+        # broken the hard way on a block/iSCSI-backed StorageClass:
+        # "Permission denied" copying the clone's content in, something
+        # NFS-backed storage's own (apparently more permissive) defaults
+        # had been silently masking.
+        fsGroup: 1000
+      initContainers:
+        # Same mechanism statefulset.yaml's own agent-tools-copy
+        # initContainer uses, and for the same reason: the *unmodified*
+        # vendor image (the actual default now -- see values.yaml's
+        # image comment) has no git/ssh client baked in at all, unlike
+        # the old custom-built image this Job's command was originally
+        # written against. Confirmed broken the hard way: `git clone`
+        # here failed outright with "sh: git: not found" the moment a
+        # real instance resolved to the vendor image, something that
+        # went unnoticed until just now because the only instance that
+        # had ever exercised cloneRepo.enabled happened to be on the old
+        # custom image, which still has git built in.
+        - name: agent-tools-copy
+          image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+          # Overrides this Job's own pod-level runAsUser/runAsGroup: 1000
+          # above -- statefulset.yaml's equivalent initContainer has no
+          # such override and just runs as the toolsImage's own default
+          # (root), so `cp -a` can freely preserve every copied file's
+          # original ownership (root:root for most of the apk alt-root
+          # install). Confirmed broken the hard way here specifically:
+          # inheriting uid 1000 from this Job's pod-level securityContext
+          # made `cp -a` fail outright ("can't preserve ownership...
+          # Operation not permitted") on every root-owned file, which
+          # busybox cp treats as a real error -- Init:Error, not just a
+          # warning.
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
+          command:
+            - sh
+            - -c
+            - |
+              cp -a /opt/agent-tools/. /mnt/agent-tools/
+              cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
+          volumeMounts:
+            - name: agent-tools
+              mountPath: /mnt/agent-tools
+      containers:
+        - name: clone
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          # Bypasses the image's own ENTRYPOINT (entrypoint.sh, which
+          # always ends by exec'ing the `opencode` binary specifically,
+          # not a generic command) -- this container just needs git, not
+          # opencode itself.
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              if [ -d /etc/opencode-secrets/ssh ]; then
+                mkdir -p /tmp/ssh
+                cp -rL /etc/opencode-secrets/ssh/. /tmp/ssh/
+                chmod 700 /tmp/ssh
+                find /tmp/ssh -type f -exec chmod 600 {} \;
+                export GIT_SSH_COMMAND="ssh -i /tmp/ssh/id_ed25519 -o UserKnownHostsFile=/tmp/ssh/known_hosts"
+              fi
+              # Checks for /workspace/.git specifically, NOT "any content
+              # at all" (confirmed broken against a real instance on a
+              # block/iSCSI-backed StorageClass: a freshly-formatted
+              # ext2/ext3 volume already contains a `lost+found` entry
+              # before anything is ever written to it, which made the
+              # old "ls -A non-empty" check treat a genuinely-empty-to-
+              # the-user volume as already-cloned and silently skip the
+              # real git clone -- exiting 0 either way, so Helm's
+              # hook-succeeded cleanup made it look like it had worked).
+              # An NFS-backed volume never has this problem (no
+              # filesystem of its own to format), which is why this went
+              # unnoticed until a different StorageClass was involved.
+              if [ -d /workspace/.git ]; then
+                echo "workspace already has a .git directory -- skipping clone (this should only ever run once, on initial install)"
+                exit 0
+              fi
+              # Clone into a fresh scratch directory, then move its
+              # contents (including .git) up into /workspace, rather
+              # than cloning directly into /workspace -- git itself
+              # refuses to clone into a non-empty target directory, and
+              # /workspace is never truly empty on a block/iSCSI-backed
+              # volume (see the lost+found comment above): confirmed the
+              # hard way, "fatal: destination path '/workspace' already
+              # exists and is not an empty directory" the moment the
+              # .git check above correctly decided a real clone was
+              # still needed.
+              if [ -n "$REPO_REF" ]; then
+                git clone --branch "$REPO_REF" "$REPO_URL" /tmp/clone
+              else
+                git clone "$REPO_URL" /tmp/clone
+              fi
+              cp -a /tmp/clone/. /workspace/
+              rm -rf /tmp/clone
+              # This container runs as root (see its securityContext
+              # override below) so workspace ends up root-owned without
+              # this -- the main StatefulSet's opencode process always
+              # runs as uid/gid 1000 (su-exec'd down by entrypoint.sh), so
+              # it needs to actually own what got cloned in, not just rely
+              # on fsGroup's group-read bits.
+              chown -R 1000:1000 /workspace
+          env:
+            - name: REPO_URL
+              value: {{ .Values.cloneRepo.url | quote }}
+            - name: REPO_REF
+              value: {{ .Values.cloneRepo.ref | quote }}
+            # Same PATH/LD_LIBRARY_PATH/GIT_EXEC_PATH values as
+            # statefulset.yaml's opencode branch, for the same reason --
+            # see this Job's agent-tools-copy initContainer above.
+            - name: PATH
+              value: "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - name: LD_LIBRARY_PATH
+              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+            - name: GIT_EXEC_PATH
+              value: /opt/agent-tools/root/usr/libexec/git-core
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              # CAP_CHOWN specifically: dropping ALL strips it even from
+              # uid 0 -- confirmed the hard way, "Operation not
+              # permitted" on every single file during the chown step
+              # below despite running as root, because capabilities (not
+              # uid) are what actually gate chown(2) to another owner.
+              add: ["CHOWN"]
+            # Overrides this Job's own pod-level runAsUser/runAsGroup:
+            # 1000 above, same as the agent-tools-copy initContainer and
+            # for a closely related reason: an SSH clone (sshSecretName
+            # set) needs `ssh` to resolve the calling uid via getpwuid --
+            # the *vendor* image has no /etc/passwd entry for uid 1000
+            # outside of entrypoint.sh's own adduser step, which this
+            # container bypasses entirely (see the command/args comment
+            # above). Confirmed broken the hard way: ssh died immediately
+            # with "No user exists for uid 1000" and nothing else, before
+            # ever attempting the handshake -- not a warning, fatal.
+            # Running as uid 0 instead sidesteps that (root always exists
+            # in /etc/passwd); the chown step above re-aligns workspace's
+            # ownership with the unprivileged uid 1000 this clone's
+            # content actually needs to be usable by afterwards.
+            runAsUser: 0
+            runAsGroup: 0
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+            - name: agent-tools
+              mountPath: /opt/agent-tools
+              readOnly: true
+            {{- if .Values.sshSecretName }}
+            - name: ssh-secret
+              mountPath: /etc/opencode-secrets/ssh
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-workspace
+        - name: agent-tools
+          emptyDir: {}
+        {{- if .Values.sshSecretName }}
+        - name: ssh-secret
+          secret:
+            secretName: {{ .Values.sshSecretName }}
+        {{- end }}
+{{- end }}

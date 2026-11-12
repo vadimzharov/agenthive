@@ -1,0 +1,98 @@
+import React, { useState } from "react";
+import { Plus, X } from "lucide-react";
+import { Button } from "./ui/button";
+import { InstanceTable } from "./InstanceTable";
+import { InstanceDialog } from "./InstanceDialog";
+import { api } from "../lib/api";
+
+// instances/loading/error/onRefresh come from App.jsx now, not a local
+// fetch here -- the sidebar's per-instance nav list reads the same list,
+// and a create/delete here needs to reach it too. onCreate/createError/
+// onDismissCreateError: Create itself now also lives in App.jsx (see its
+// handleCreate) -- this page never calls api.createInstance directly, so
+// the optimistic "Provisioning" row survives even if this page unmounts
+// mid-request (navigating away and back).
+export function AgentsPage({
+  instances,
+  loading,
+  error,
+  onRefresh,
+  onCreate,
+  createError,
+  onDismissCreateError,
+  onViewTaskOutput,
+}) {
+  const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
+  const [editingInstance, setEditingInstance] = useState(null);
+
+  function openCreate() {
+    setEditingInstance(null);
+    setInstanceDialogOpen(true);
+  }
+  function openEdit(inst) {
+    setEditingInstance(inst);
+    setInstanceDialogOpen(true);
+  }
+  async function handleSaved() {
+    setInstanceDialogOpen(false);
+    await onRefresh();
+  }
+  function handleCreate(payload) {
+    setInstanceDialogOpen(false);
+    onCreate(payload);
+  }
+  async function handleDelete(name) {
+    const ok = confirm(
+      `Delete "${name}"? This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable.`
+    );
+    if (!ok) return;
+    try {
+      await api.deleteInstance(name);
+      await onRefresh();
+    } catch (err) {
+      alert(`Failed to delete: ${err.message}`);
+    }
+  }
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6">
+        <div>
+          <h2 className="text-lg font-semibold">Agents</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">
+            Every provisioned agent instance -- one Helm release and isolated namespace each.
+          </p>
+        </div>
+        <Button onClick={openCreate}>
+          <Plus className="h-4 w-4" /> New instance
+        </Button>
+      </div>
+
+      {createError && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+          <span>{createError}</span>
+          <button type="button" onClick={onDismissCreateError} className="shrink-0 hover:opacity-70">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      <InstanceTable
+        instances={instances}
+        loading={loading}
+        error={error}
+        onEdit={openEdit}
+        onDelete={handleDelete}
+        onViewTaskOutput={onViewTaskOutput}
+      />
+
+      <InstanceDialog
+        onCreate={handleCreate}
+        open={instanceDialogOpen}
+        onOpenChange={setInstanceDialogOpen}
+        instance={editingInstance}
+        onSaved={handleSaved}
+      />
+    </div>
+  );
+}

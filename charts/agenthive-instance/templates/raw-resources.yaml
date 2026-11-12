@@ -1,0 +1,12 @@
+{{- if .Values.rawResources }}
+# Arbitrary extra k8s manifests, rendered as-is -- see values.yaml's
+# rawResources for why (defining the Secret envSecretName/sshSecretName
+# reference directly in values, instead of a separate `kubectl create
+# secret` step before every install). Each entry must be one complete,
+# valid object (apiVersion/kind/metadata/... all included by the caller --
+# this chart doesn't inject a namespace or any other field for you).
+{{- range .Values.rawResources }}
+---
+{{ toYaml . }}
+{{- end }}
+{{- end }}

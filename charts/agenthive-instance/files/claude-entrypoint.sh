@@ -1,0 +1,76 @@
+#!/bin/sh
+# Same shape as opencode-entrypoint.sh (see its own comment for why there's
+# no user-renumbering branch), running on top of the vendor node:22-alpine
+# image instead of the old custom-built claude-agent image -- Claude Code
+# itself, tmux, and ttyd all come from the agent-tools init container now
+# (see agents/agent-tools/Dockerfile), not anything baked into this image.
+set -eu
+
+if [ "$(id -u)" = "0" ]; then
+    PUID="${PUID:-1000}"
+    PGID="${PGID:-1000}"
+
+    # node:22-alpine already ships a "node" user/group at uid/gid 1000 --
+    # confirmed the hard way ("adduser: unknown group claude", because
+    # addgroup had silently failed on the gid collision). The old
+    # custom-built image handled this with a baked-in `deluser node`;
+    # same fix here, unconditionally, just at entrypoint time instead of
+    # build time.
+    deluser node 2>/dev/null || true
+    delgroup node 2>/dev/null || true
+
+    # This same script also runs against the old custom-built
+    # claude-agent image if someone points image.repository/tag at it
+    # deliberately (see values.yaml's image comment) -- it already bakes
+    # in a claude user/group at build time, persisting across restarts,
+    # unlike node:22-alpine's fresh-every-boot filesystem. Guard on
+    # existence rather than assuming either way -- see
+    # opencode-entrypoint.sh's own comment for why (confirmed the hard
+    # way there, against the opencode-container counterpart of this same
+    # image split).
+    getent group claude >/dev/null 2>&1 || addgroup -g "$PGID" claude
+    id claude >/dev/null 2>&1 || adduser -D -u "$PUID" -G claude -h /home/claude -s /bin/sh claude
+
+    for d in /home/claude/.claude /home/claude/.cache; do
+        mkdir -p "$d"
+        chown -R claude:claude "$d" 2>/dev/null || true
+    done
+
+    if [ -d /etc/claude-secrets/ssh ]; then
+        mkdir -p /home/claude/.ssh
+        cp -rL /etc/claude-secrets/ssh/. /home/claude/.ssh/
+        chown -R claude:claude /home/claude/.ssh
+        chmod 700 /home/claude/.ssh
+        find /home/claude/.ssh -type f -exec chmod 600 {} \;
+    fi
+    chown claude:claude /home/claude 2>/dev/null || true
+
+    exec su-exec claude "$0" "$@"
+fi
+
+git config --global --add safe.directory '*'
+
+# Task mode (see templates/task-job.yaml): presence of this env var IS
+# the mode switch, same idiom opencode-entrypoint.sh's own task-mode
+# branch uses. Unlike that branch, this one is the ONLY path that ever
+# invokes `claude` directly -- the persistent-mode path below never did
+# (it always wraps claude in ttyd+tmux, with no args passthrough at all),
+# so there's no existing direct-exec behavior this could disturb.
+# --dangerously-skip-permissions: no human in this pod to approve
+# anything, same reasoning --auto gets in opencode's own task-mode
+# invocation -- Claude Code's own docs describe this flag as intended
+# exactly for a sandbox like this one.
+if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+    exec claude -p "$AGENT_TASK_INSTRUCTIONS" --dangerously-skip-permissions
+fi
+
+# tmux, not a bare shell: ttyd normally spawns a fresh process per browser
+# connection, which would kill/fork the actual Claude Code session on
+# every reconnect or second browser tab. `new-session -A` attaches to the
+# existing "agent" session if one's already running, so every viewer
+# shares the one real session for as long as this container's been up.
+if [ -n "${TTYD_CREDENTIAL:-}" ]; then
+    exec ttyd --writable -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude
+else
+    exec ttyd --writable tmux new-session -A -s agent claude
+fi

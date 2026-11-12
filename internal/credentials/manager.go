@@ -1,0 +1,208 @@
+package credentials
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+)
+
+const (
+	managedByLabel = "app.kubernetes.io/managed-by"
+	managedByValue = "agenthive"
+	kindLabel      = "agenthive.io/credential-kind"
+	metaKey        = "meta.json"
+)
+
+// Manager stores credentials as a ConfigMap (metadata, see Credential) +
+// Secret (the actual values) pair per credential, both named
+// "credential-<name>", both in AgentHive's own namespace. Kept as two
+// objects rather than one so the metadata -- safe to return from the list
+// API -- and the values -- never returned once written -- have distinct,
+// obviously-different-looking storage, instead of one object where a
+// future change to the list handler could accidentally leak secret data by
+// returning the wrong field.
+type Manager struct {
+	k8s       kubernetes.Interface
+	namespace string
+}
+
+func NewManager(k8s kubernetes.Interface, namespace string) *Manager {
+	return &Manager{k8s: k8s, namespace: namespace}
+}
+
+func objectName(credentialName string) string { return "credential-" + credentialName }
+
+var ErrNotFound = fmt.Errorf("credential not found")
+var ErrAlreadyExists = fmt.Errorf("credential already exists")
+
+func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, error) {
+	if err := ValidateName(req.Name); err != nil {
+		return nil, err
+	}
+
+	var secretData map[string]string
+	cred := Credential{Name: req.Name, Kind: req.Kind, CreatedAt: time.Now()}
+
+	switch req.Kind {
+	case KindSSH:
+		if req.SSHPrivateKey == "" {
+			return nil, fmt.Errorf("sshPrivateKey is required for an ssh credential")
+		}
+		secretData = map[string]string{
+			"id_ed25519":     req.SSHPrivateKey,
+			"id_ed25519.pub": req.SSHPublicKey,
+			"known_hosts":    req.SSHKnownHosts,
+		}
+	case KindEnv:
+		if len(req.EnvValues) == 0 {
+			return nil, fmt.Errorf("envValues must have at least one entry for an env credential")
+		}
+		secretData = req.EnvValues
+		cred.EnvKeys = sortedKeys(req.EnvValues)
+	default:
+		return nil, fmt.Errorf("unknown credential kind %q (must be %q or %q)", req.Kind, KindSSH, KindEnv)
+	}
+
+	name := objectName(req.Name)
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      name,
+			Namespace: m.namespace,
+			Labels:    map[string]string{managedByLabel: managedByValue, kindLabel: string(req.Kind)},
+		},
+		Type:       corev1.SecretTypeOpaque,
+		StringData: secretData,
+	}
+	if _, err := m.k8s.CoreV1().Secrets(m.namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
+		if apierrors.IsAlreadyExists(err) {
+			return nil, ErrAlreadyExists
+		}
+		return nil, fmt.Errorf("writing credential secret: %w", err)
+	}
+
+	if err := m.saveMeta(ctx, cred); err != nil {
+		// Best-effort cleanup so a failed metadata write doesn't leave an
+		// orphaned Secret with no corresponding list entry.
+		_ = m.k8s.CoreV1().Secrets(m.namespace).Delete(ctx, name, metav1.DeleteOptions{})
+		return nil, err
+	}
+	return &cred, nil
+}
+
+func (m *Manager) saveMeta(ctx context.Context, cred Credential) error {
+	data, err := json.Marshal(cred)
+	if err != nil {
+		return fmt.Errorf("encoding credential metadata: %w", err)
+	}
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      objectName(cred.Name),
+			Namespace: m.namespace,
+			Labels:    map[string]string{managedByLabel: managedByValue, kindLabel: string(cred.Kind)},
+		},
+		Data: map[string]string{metaKey: string(data)},
+	}
+	_, err = m.k8s.CoreV1().ConfigMaps(m.namespace).Create(ctx, cm, metav1.CreateOptions{})
+	if err != nil {
+		return fmt.Errorf("writing credential metadata: %w", err)
+	}
+	return nil
+}
+
+func (m *Manager) List(ctx context.Context) ([]Credential, error) {
+	list, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: managedByLabel + "=" + managedByValue,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	creds := make([]Credential, 0, len(list.Items))
+	for i := range list.Items {
+		raw, ok := list.Items[i].Data[metaKey]
+		if !ok {
+			continue
+		}
+		var cred Credential
+		if err := json.Unmarshal([]byte(raw), &cred); err != nil {
+			continue // a corrupt record shouldn't take the whole list down
+		}
+		creds = append(creds, cred)
+	}
+	sort.Slice(creds, func(i, j int) bool { return creds[i].Name < creds[j].Name })
+	return creds, nil
+}
+
+func (m *Manager) Delete(ctx context.Context, name string) error {
+	err := m.k8s.CoreV1().Secrets(m.namespace).Delete(ctx, objectName(name), metav1.DeleteOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting credential secret: %w", err)
+	}
+	err = m.k8s.CoreV1().ConfigMaps(m.namespace).Delete(ctx, objectName(name), metav1.DeleteOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("deleting credential metadata: %w", err)
+	}
+	return nil
+}
+
+// SSHMaterial returns the current contents of a saved ssh credential's
+// Secret, keyed id_ed25519/id_ed25519.pub/known_hosts -- the exact shape
+// instances.Provisioner writes straight into an instance's own ssh Secret
+// when the admin attaches this credential (see internal/instances/
+// secrets.go).
+func (m *Manager) SSHMaterial(ctx context.Context, name string) (map[string]string, error) {
+	return m.secretData(ctx, name)
+}
+
+// EnvMaterial merges the Secret contents of every named env credential
+// into one map, for an instance that attaches more than one bundle. Later
+// names in the list win on a key collision -- callers control order, so
+// this is deterministic given the same input, not an arbitrary map
+// iteration race.
+func (m *Manager) EnvMaterial(ctx context.Context, names []string) (map[string]string, error) {
+	merged := map[string]string{}
+	for _, name := range names {
+		data, err := m.secretData(ctx, name)
+		if err != nil {
+			return nil, fmt.Errorf("credential %q: %w", name, err)
+		}
+		for k, v := range data {
+			merged[k] = v
+		}
+	}
+	return merged, nil
+}
+
+func (m *Manager) secretData(ctx context.Context, name string) (map[string]string, error) {
+	secret, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, objectName(name), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(secret.Data))
+	for k, v := range secret.Data {
+		out[k] = string(v)
+	}
+	return out, nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}

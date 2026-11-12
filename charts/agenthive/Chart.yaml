@@ -1,0 +1,13 @@
+apiVersion: v2
+name: agenthive
+description: >-
+  AgentHive's control-plane app: an admin UI + REST API that deploys/
+  edits/deletes coding-agent instances (opencode, Claude Code, Codex CLI),
+  each as its own Helm release of the sibling agenthive-instance chart in
+  its own namespace. See this repo's README for the overall architecture
+  and the RBAC this chart grants (templates/clusterrole.yaml) -- broad
+  across namespaces by necessity (it provisions arbitrary new ones),
+  scoped by explicit resource kind rather than wildcards.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

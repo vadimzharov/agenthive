@@ -1,0 +1,34 @@
+{{- if and .Values.opencodeTerminal.enabled (or (eq .Values.agentType "claude") (eq .Values.agentType "codex")) }}
+{{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
+{{- end }}
+{{- if and (ne .Values.agentType "claude") (ne .Values.agentType "codex") .Values.opencodeTerminal.enabled }}
+# "ne ... claude" and "ne ... codex", not "eq ... opencode": same
+# convention statefulset.yaml's own agentType branch already uses (its
+# final "else" branch catches anything not "claude"/"codex"), so an
+# instance whose stored AgentType predates that field entirely -- a
+# legitimate empty string, not an error -- still gets this Service.
+# Confirmed the hard way (twice now): a positive `eq "opencode"` check
+# here originally silently skipped this Service for exactly such an
+# instance; then, while adding a third agent type (codex), the original
+# "ne claude" fix here turned out to *also* match "codex", which has no
+# "terminal" named port either -- same silent-dangling-Service bug one
+# level up. Extend this exclusion again if a fourth agent type that also
+# wraps itself in ttyd ever shows up, rather than assuming "not claude"
+# still means "opencode or legacy-empty" by itself.
+# Separate Service for the optional ttyd terminal (see values.yaml's
+# opencodeTerminal) -- same pod as the main opencode Service
+# (service.yaml), different port, same reasoning as code-server-
+# service.yaml's own split from the main Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: opencode-terminal
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: opencode
+  ports:
+    - name: http
+      port: 80
+      targetPort: terminal
+{{- end }}

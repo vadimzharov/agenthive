@@ -1,0 +1,31 @@
+{{- if and .Values.ingress.enabled .Values.httpRoute.enabled }}
+{{- fail "Enable at most one of ingress.enabled / httpRoute.enabled, not both -- they're two different ways to route to the same agenthive Service." }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+# See values.yaml's ingress comment: this UI has no auth of its own. Put an
+# authenticating proxy in front before relying on this for anything beyond a
+# VPN/cluster-internal network.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: agenthive
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tls.secretName }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: agenthive
+                port:
+                  name: http
+{{- end }}

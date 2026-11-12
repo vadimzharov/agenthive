@@ -1,0 +1,406 @@
+{{- if eq .Values.mode "task" }}
+{{- if and .Values.opencodeTerminal.enabled (or (eq .Values.agentType "claude") (eq .Values.agentType "codex")) }}
+{{- fail (printf "opencodeTerminal.enabled has no effect for agentType: %s, which already runs its own terminal as the pod's only UI -- leave this false for that agent type." .Values.agentType) }}
+{{- end }}
+# A one-shot Job, not the StatefulSet templates/statefulset.yaml renders
+# for mode: persistent (that file's own top-of-file guard skips it
+# entirely whenever mode == "task", so the two are mutually exclusive,
+# never both rendered). Reuses the SAME entrypoint ConfigMap/scripts the
+# StatefulSet does (agent-tools-copy initContainer, root-then-chown-then-
+# su-exec dance, SSH-secret staging) rather than reinventing that --
+# compare templates/clone-job.yaml, which deliberately bypasses the
+# entrypoint with its own inline script; this Job does NOT repeat that
+# pattern, since it genuinely needs the same setup dance the StatefulSet
+# already gets, just with a different final exec line (see
+# files/opencode-entrypoint.sh's and files/claude-entrypoint.sh's
+# AGENT_TASK_INSTRUCTIONS branch).
+#
+# backoffLimit: 0, same reasoning as clone-job.yaml: a task failing is
+# either a real, deterministic failure (bad instructions, a tool the
+# agent needed isn't there) or it isn't -- retrying hits the identical
+# outcome, just delayed by Job-controller backoff with zero visibility
+# into why. No ports, no readiness/liveness probes: nothing here runs
+# long enough to be worth probing, and nothing else in the cluster
+# connects to it.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: task-run
+  namespace: {{ .Release.Namespace }}
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: task-run
+    spec:
+      restartPolicy: Never
+      serviceAccountName: agent-sa
+      securityContext:
+        fsGroup: 1000
+      initContainers:
+        - name: agent-tools-copy
+          image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+          command:
+            - sh
+            - -c
+            - |
+              cp -a /opt/agent-tools/. /mnt/agent-tools/
+              cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
+          volumeMounts:
+            - name: agent-tools
+              mountPath: /mnt/agent-tools
+      containers:
+        {{- if eq .Values.agentType "claude" }}
+        - name: task
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command:
+            - /opt/agent-tools/root/sbin/tini
+            - "--"
+            - /bin/sh
+            - /etc/agent-entrypoint/claude-entrypoint.sh
+          envFrom:
+            - secretRef:
+                name: opencode-server-auth
+            {{- if .Values.envSecretName }}
+            - secretRef:
+                name: {{ .Values.envSecretName }}
+            {{- end }}
+          env:
+            - name: HOME
+              value: /home/claude
+            - name: PATH
+              value: "/opt/agent-tools/bin:/opt/agent-tools/claude-cli/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - name: LD_LIBRARY_PATH
+              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+            - name: GIT_EXEC_PATH
+              value: /opt/agent-tools/root/usr/libexec/git-core
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            - name: AGENT_TASK_INSTRUCTIONS
+              value: {{ .Values.task.instructions | quote }}
+            - name: BUILDKIT_HOST
+              value: {{ if .Values.buildkit.enabled -}}
+                "tcp://{{ .Release.Name }}-buildkitd:1234"
+              {{- else -}}
+                {{ .Values.buildkit.externalHost | quote }}
+              {{- end }}
+            {{- if .Values.registry.enabled }}
+            - name: REGISTRY_HOST
+              value: "{{ .Release.Name }}-registry:5000"
+            {{- end }}
+            {{- if .Values.k8sSandbox.enabled }}
+            - name: K8S_SANDBOX_NAMESPACE
+              value: {{ .Values.k8sSandbox.namespace | quote }}
+            {{- end }}
+            {{- if .Values.litellm.enabled }}
+            - name: ANTHROPIC_BASE_URL
+              value: {{ .Values.litellm.baseUrl | quote }}
+            {{- if .Values.litellm.model }}
+            - name: ANTHROPIC_MODEL
+              value: {{ .Values.litellm.model | quote }}
+            {{- end }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add:
+                - CHOWN
+                - FOWNER
+                - SETUID
+                - SETGID
+                {{- if .Values.sshSecretName }}
+                - DAC_OVERRIDE
+                {{- end }}
+          volumeMounts:
+            - name: agent-tools
+              mountPath: /opt/agent-tools
+              readOnly: true
+            - name: agent-entrypoint
+              mountPath: /etc/agent-entrypoint
+              readOnly: true
+            - name: config
+              mountPath: /home/claude/.claude
+            - name: data
+              mountPath: /home/claude/.cache
+            - name: workspace
+              mountPath: /workspace
+            {{- if .Values.sshSecretName }}
+            - name: ssh-secret
+              mountPath: /etc/claude-secrets/ssh
+              readOnly: true
+            {{- end }}
+            {{- if .Values.dockerConfigSecretName }}
+            - name: docker-config
+              mountPath: /home/claude/.docker
+              readOnly: true
+            {{- end }}
+            {{- range $name, $skill := $.Values.skills }}
+            {{- if $skill.enabled }}
+            - name: skill-{{ $name }}
+              mountPath: /home/claude/.claude/skills/{{ $name }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+        {{- else if eq .Values.agentType "codex" }}
+        - name: task
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command:
+            - /opt/agent-tools/root/sbin/tini
+            - "--"
+            - /bin/sh
+            - /etc/agent-entrypoint/codex-entrypoint.sh
+          envFrom:
+            - secretRef:
+                name: opencode-server-auth
+            {{- if .Values.envSecretName }}
+            - secretRef:
+                name: {{ .Values.envSecretName }}
+            {{- end }}
+          env:
+            - name: HOME
+              value: /home/codex
+            - name: PATH
+              value: "/opt/agent-tools/bin:/opt/agent-tools/codex-cli/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - name: LD_LIBRARY_PATH
+              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+            - name: GIT_EXEC_PATH
+              value: /opt/agent-tools/root/usr/libexec/git-core
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            - name: AGENT_TASK_INSTRUCTIONS
+              value: {{ .Values.task.instructions | quote }}
+            - name: BUILDKIT_HOST
+              value: {{ if .Values.buildkit.enabled -}}
+                "tcp://{{ .Release.Name }}-buildkitd:1234"
+              {{- else -}}
+                {{ .Values.buildkit.externalHost | quote }}
+              {{- end }}
+            {{- if .Values.registry.enabled }}
+            - name: REGISTRY_HOST
+              value: "{{ .Release.Name }}-registry:5000"
+            {{- end }}
+            {{- if .Values.k8sSandbox.enabled }}
+            - name: K8S_SANDBOX_NAMESPACE
+              value: {{ .Values.k8sSandbox.namespace | quote }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add:
+                - CHOWN
+                - FOWNER
+                - SETUID
+                - SETGID
+                {{- if .Values.sshSecretName }}
+                - DAC_OVERRIDE
+                {{- end }}
+          volumeMounts:
+            - name: agent-tools
+              mountPath: /opt/agent-tools
+              readOnly: true
+            - name: agent-entrypoint
+              mountPath: /etc/agent-entrypoint
+              readOnly: true
+            - name: config
+              mountPath: /home/codex/.codex
+            - name: data
+              mountPath: /home/codex/.cache
+            - name: workspace
+              mountPath: /workspace
+            {{- if .Values.sshSecretName }}
+            - name: ssh-secret
+              mountPath: /etc/codex-secrets/ssh
+              readOnly: true
+            {{- end }}
+            {{- if .Values.dockerConfigSecretName }}
+            - name: docker-config
+              mountPath: /home/codex/.docker
+              readOnly: true
+            {{- end }}
+            {{- range $name, $skill := $.Values.skills }}
+            {{- if $skill.enabled }}
+            - name: skill-{{ $name }}
+              mountPath: /home/codex/.agents/skills/{{ $name }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if .Values.codexConfig.enabled }}
+            - name: codex-config
+              mountPath: /home/codex/.codex/config.toml
+              subPath: config.toml
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+        {{- else }}
+        - name: task
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          command:
+            - /opt/agent-tools/root/sbin/tini
+            - "--"
+            - /bin/sh
+            - /etc/agent-entrypoint/opencode-entrypoint.sh
+          envFrom:
+            - secretRef:
+                name: opencode-server-auth
+            {{- if .Values.envSecretName }}
+            - secretRef:
+                name: {{ .Values.envSecretName }}
+            {{- end }}
+          env:
+            - name: HOME
+              value: /home/opencode
+            - name: XDG_CONFIG_HOME
+              value: /home/opencode/.config
+            - name: XDG_DATA_HOME
+              value: /home/opencode/.local/share
+            - name: XDG_STATE_HOME
+              value: /home/opencode/.local/state
+            - name: PATH
+              value: "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+            - name: LD_LIBRARY_PATH
+              value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+            - name: GIT_EXEC_PATH
+              value: /opt/agent-tools/root/usr/libexec/git-core
+            - name: AGENT_TASK_INSTRUCTIONS
+              value: {{ .Values.task.instructions | quote }}
+            - name: GOPATH
+              value: /home/opencode/.local/share/opencode/go
+            - name: GOMODCACHE
+              value: /home/opencode/.local/share/opencode/go/pkg/mod
+            - name: GOCACHE
+              value: /home/opencode/.local/share/opencode/go/build-cache
+            - name: NPM_CONFIG_CACHE
+              value: /home/opencode/.local/share/opencode/npm-cache
+            - name: DOCKER_CONFIG
+              value: /home/opencode/.docker
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            - name: BUILDKIT_HOST
+              value: {{ if .Values.buildkit.enabled -}}
+                "tcp://{{ .Release.Name }}-buildkitd:1234"
+              {{- else -}}
+                {{ .Values.buildkit.externalHost | quote }}
+              {{- end }}
+            {{- if .Values.registry.enabled }}
+            - name: REGISTRY_HOST
+              value: "{{ .Release.Name }}-registry:5000"
+            {{- end }}
+            {{- if .Values.k8sSandbox.enabled }}
+            - name: K8S_SANDBOX_NAMESPACE
+              value: {{ .Values.k8sSandbox.namespace | quote }}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add:
+                - CHOWN
+                - FOWNER
+                - SETUID
+                - SETGID
+                {{- if .Values.sshSecretName }}
+                - DAC_OVERRIDE
+                {{- end }}
+          volumeMounts:
+            - name: agent-tools
+              mountPath: /opt/agent-tools
+              readOnly: true
+            - name: agent-entrypoint
+              mountPath: /etc/agent-entrypoint
+              readOnly: true
+            - name: config
+              mountPath: /home/opencode/.config/opencode
+            - name: data
+              mountPath: /home/opencode/.local/share/opencode
+            - name: workspace
+              mountPath: /workspace
+            {{- if .Values.dockerConfigSecretName }}
+            - name: docker-config
+              mountPath: /home/opencode/.docker
+              readOnly: true
+            {{- end }}
+            {{- range $name, $skill := $.Values.skills }}
+            {{- if $skill.enabled }}
+            - name: skill-{{ $name }}
+              mountPath: /home/opencode/.config/opencode/skills/{{ $name }}
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if .Values.opencodeConfig.enabled }}
+            - name: opencode-config
+              mountPath: /home/opencode/.config/opencode/opencode.json
+              subPath: opencode.json
+              readOnly: true
+            {{- end }}
+            {{- if .Values.sshSecretName }}
+            - name: ssh-secret
+              mountPath: /etc/opencode-secrets/ssh
+              readOnly: true
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+        {{- end }}
+      volumes:
+        - name: agent-tools
+          emptyDir: {}
+        - name: agent-entrypoint
+          configMap:
+            name: {{ .Release.Name }}-agent-entrypoint
+            defaultMode: 0755
+        # Not PVCs the way the StatefulSet's config/data are: this Job
+        # runs once and exits, so there's no "next session" of this same
+        # instance to persist a cache for -- an emptyDir, gone with the
+        # pod, is strictly simpler and avoids provisioning two PVCs
+        # nothing will ever read again after this Job finishes.
+        - name: config
+          emptyDir: {}
+        - name: data
+          emptyDir: {}
+        # A real (always-existing, see workspace-pvc.yaml's guard)
+        # standalone PVC, same claim name cloneRepo's pre-install clone
+        # Job already targets -- unlike config/data above, this is NOT an
+        # emptyDir: it's what makes the cloned repo (if any) actually
+        # reach this Job, and what an admin could still inspect
+        # afterward. Can't use a StatefulSet volumeClaimTemplate the way
+        # mode: persistent does without cloneRepo -- a Job's pod has no
+        # such mechanism.
+        - name: workspace
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-workspace
+        {{- if .Values.dockerConfigSecretName }}
+        - name: docker-config
+          secret:
+            secretName: {{ .Values.dockerConfigSecretName }}
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        {{- end }}
+        {{- range $name, $skill := .Values.skills }}
+        {{- if $skill.enabled }}
+        - name: skill-{{ $name }}
+          configMap:
+            name: {{ $.Release.Name }}-skill-{{ $name }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.sshSecretName }}
+        - name: ssh-secret
+          secret:
+            secretName: {{ .Values.sshSecretName }}
+        {{- end }}
+        {{- if .Values.opencodeConfig.enabled }}
+        - name: opencode-config
+          configMap:
+            name: {{ .Release.Name }}-opencode-config
+        {{- end }}
+        {{- if .Values.codexConfig.enabled }}
+        - name: codex-config
+          configMap:
+            name: {{ .Release.Name }}-codex-config
+        {{- end }}
+{{- end }}

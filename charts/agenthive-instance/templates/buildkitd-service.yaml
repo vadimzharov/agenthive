@@ -1,0 +1,14 @@
+{{- if .Values.buildkit.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-buildkitd
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector:
+    app: {{ .Release.Name }}-buildkitd
+  ports:
+    - name: buildkit
+      port: 1234
+      targetPort: buildkit
+{{- end }}

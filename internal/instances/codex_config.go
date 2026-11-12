@@ -1,0 +1,57 @@
+package instances
+
+import "fmt"
+
+// buildCodexConfigTOML produces the config.toml content that reaches the
+// chart (charts/agenthive-instance/templates/codex-config-configmap.yaml)
+// for a Codex instance -- Codex's own equivalent of
+// buildOpencodeConfigJSON, but deliberately NOT the same mechanism: Codex
+// has no way to point at a custom OpenAI-compatible provider via a plain
+// env var the way Claude does (ANTHROPIC_BASE_URL) -- LiteLLM's own Codex
+// integration guide documents a `~/.codex/config.toml`
+// `[model_providers.<id>]` block as the supported path instead. See
+// AgentProfile.SupportsCodexConfig's doc comment for why this stayed a
+// separate function/field rather than forcing a shared "config builder"
+// abstraction with opencode's JSON-shaped one.
+//
+// Returns "" (skip templating the ConfigMap at all) when LiteLLM isn't
+// configured -- same presence-driven activation opencode's own mechanism
+// uses (see buildOpencodeConfigJSON's doc comment on why there's no
+// separate enabled flag).
+func buildCodexConfigTOML(spec StoredSpec) (string, error) {
+	if spec.LiteLLMBaseURL == "" {
+		return "", nil
+	}
+
+	model := firstOrEmpty(spec.LiteLLMModels)
+	if model == "" {
+		return "", fmt.Errorf("litellmModels must have at least one entry to configure Codex's default model")
+	}
+
+	// env_key names LITELLM_API_KEY, not a Codex-specific variable --
+	// same credential name opencode's own litellmProviderBlock already
+	// expects (see its doc comment): one env credential named exactly
+	// LITELLM_API_KEY covers every agent type's LiteLLM wiring, not a
+	// per-agent-type name to remember.
+	//
+	// wire_api = "responses" is the ONLY value this Codex CLI version
+	// accepts -- confirmed the hard way: trying "chat" (an older
+	// third-party guide's recommendation) fails outright at startup with
+	// "wire_api = \"chat\" is no longer supported." A separate live
+	// failure against this project's real LiteLLM endpoint ("Model
+	// metadata for `hybrid` not found", repeated "Reconnecting...", "high
+	// demand" errors) turned out to be an upstream/model-availability
+	// issue, not a wire_api problem -- don't re-diagnose that as a config
+	// bug without re-confirming against the actual provider first.
+	return fmt.Sprintf(`model = %q
+model_provider = "litellm"
+
+[model_providers.litellm]
+name = "LiteLLM"
+base_url = %q
+env_key = "LITELLM_API_KEY"
+wire_api = "responses"
+stream_idle_timeout_ms = 300000
+stream_max_retries = 10
+`, model, spec.LiteLLMBaseURL), nil
+}

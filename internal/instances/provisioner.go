@@ -1,0 +1,724 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	"github.com/vadimzharov/agenthive/internal/helmutil"
+)
+
+// Provisioner is AgentHive's whole domain layer: given a request from
+// the API handlers, it talks to the Kubernetes API directly (namespaces,
+// quotas, network policies, the ssh/env Secrets, the desired-state Store)
+// and to Helm (via helmutil.Installer) for the opencode-instance release
+// itself. creds resolves credential-library references (SSHCredentialName/
+// EnvCredentialNames) to actual secret values at apply time -- see
+// applyCredentials in secrets.go. restConfig is only needed for Exec
+// (shell.go): remotecommand.NewSPDYExecutor takes the raw *rest.Config
+// directly, not the typed clientset k8s already is.
+type Provisioner struct {
+	k8s           kubernetes.Interface
+	helm          *helmutil.Installer
+	store         *Store
+	creds         CredentialReader
+	agentSettings *AgentSettingsStore
+	cfg           ProvisionerConfig
+	restConfig    *rest.Config
+}
+
+func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, cfg ProvisionerConfig) *Provisioner {
+	return &Provisioner{k8s: k8s, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, cfg: cfg}
+}
+
+var ErrAlreadyExists = fmt.Errorf("instance already exists")
+var ErrNotFound = fmt.Errorf("instance not found")
+var ErrPartiallyProvisioned = fmt.Errorf("a previous create for this name failed partway through and left a Helm release behind -- delete this instance first, then retry")
+
+// Create provisions a brand new instance end to end: validates the name,
+// creates its namespace with quotas/network policies, writes any ssh/env
+// Secrets, installs the Helm release, and persists the (secret-free) desired
+// spec to the Store. Each step is individually idempotent, but Create
+// itself is not resumable: a failure partway through leaves a partially
+// provisioned namespace behind with no Store record for it (so a retry
+// with the same name doesn't 409 against ErrAlreadyExists) -- but Helm's
+// own release history still remembers the failed attempt. A naive retry
+// would otherwise sail past that: InstallOrUpgrade's own
+// driver.ErrReleaseNotFound check sees history and falls through to its
+// *upgrade* branch, which never re-runs a pre-install hook (e.g.
+// cloneRepo's one-time clone Job) -- silently "succeeding" while skipping
+// whatever that hook was supposed to do. The HasReleaseHistory check below
+// catches that case explicitly and refuses instead, rather than let it
+// happen quietly. Confirmed this exact failure mode against a real
+// cluster before adding the check.
+func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Instance, err error) {
+	if err := ValidateName(req.Name); err != nil {
+		return nil, err
+	}
+
+	if _, err := p.store.Get(ctx, req.Name); err == nil {
+		return nil, ErrAlreadyExists
+	} else if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("checking for existing instance: %w", err)
+	}
+
+	if hasHistory, err := p.helm.HasReleaseHistory(ctx, req.Name, req.Name); err != nil {
+		return nil, fmt.Errorf("checking for a stale release: %w", err)
+	} else if hasHistory {
+		return nil, ErrPartiallyProvisioned
+	}
+
+	agentType, err := resolveAgentType(req.AgentType)
+	if err != nil {
+		return nil, err
+	}
+	mode := firstNonEmpty(req.Mode, "persistent")
+	if mode != "persistent" && mode != "task" {
+		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
+	}
+	if mode == "task" {
+		if req.TaskInstructions == "" {
+			return nil, fmt.Errorf("taskInstructions is required when mode is \"task\"")
+		}
+		// None of these have meaning with no human ever looking at the
+		// instance -- same "reject, don't silently ignore" precedent as
+		// opencodeTerminal+Claude.
+		if req.IngressHost != "" {
+			return nil, fmt.Errorf(`ingressHost is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
+		}
+		if req.CodeServerEnabled != nil && *req.CodeServerEnabled {
+			return nil, fmt.Errorf(`codeServerEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
+		}
+		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
+			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
+		}
+	}
+	// Admin-overridable (Settings panel / AgentSettingsStore), falling
+	// back to agentProfiles' own hardcoded default -- not profile's
+	// fields directly, so a saved override actually takes effect on
+	// every new instance of that type, not just in what the UI shows.
+	defaultRepository, defaultTag, err := p.agentSettings.Get(ctx, agentType)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default image for agentType %q: %w", agentType, err)
+	}
+	// Snapshotted now, not re-resolved on every Update -- see
+	// StoredSpec.StorageClassName's doc comment.
+	storageClassName, err := p.agentSettings.GetStorageClassName(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default storage class: %w", err)
+	}
+	defaultToolsRepository, defaultToolsTag, err := p.agentSettings.GetToolsImage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default tools image: %w", err)
+	}
+
+	k8sSandboxEnabled := req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled
+	if k8sSandboxEnabled {
+		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
+			return nil, err
+		}
+		// Checked (and, on success, fully set up) before anything else
+		// in this instance's own namespace is touched -- a conflict here
+		// should fail Create cleanly, not leave a half-provisioned
+		// instance namespace behind just because its sandbox namespace
+		// happened to collide with something.
+		quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+		}
+		if err := p.ensureK8sSandbox(ctx, req.Name, req.K8sSandboxNamespace, quota, true); err != nil {
+			return nil, err
+		}
+		// Rolled back if anything from here on fails -- without this, a
+		// later failure (bad clone URL, quota conflict, anything in the
+		// rest of Create) leaves this sandbox namespace behind with no
+		// instance and no Store record to ever notice it again (Delete's
+		// own sandbox teardown is keyed off a Store record, which Create
+		// hasn't written yet at this point). Confirmed the hard way: a
+		// failed Create (clone job failure) orphaned "<name>-sandbox",
+		// which then blocked every retry of the same instance name with
+		// "a namespace with that name already exists".
+		defer func() {
+			if err != nil {
+				if cleanupErr := p.teardownK8sSandbox(ctx, req.K8sSandboxNamespace, true); cleanupErr != nil {
+					log.Printf("Create %q: failed to roll back sandbox namespace %q after error: %v", req.Name, req.K8sSandboxNamespace, cleanupErr)
+				}
+			}
+		}()
+	}
+
+	spec := StoredSpec{
+		Name:                    req.Name,
+		AgentType:               agentType,
+		ImageRepository:         firstNonEmpty(req.ImageRepository, defaultRepository),
+		ImageTag:                firstNonEmpty(req.ImageTag, defaultTag),
+		ToolsImageRepository:    firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
+		ToolsImageTag:           firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
+		StorageConfigSize:       firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
+		StorageDataSize:         firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize:    firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
+		StorageClassName:        storageClassName,
+		OpencodeConfigJSON:      req.OpencodeConfigJSON,
+		LiteLLMBaseURL:          req.LiteLLMBaseURL,
+		LiteLLMModels:           req.LiteLLMModels,
+		LiteLLMSetDefault:       req.LiteLLMSetDefault != nil && *req.LiteLLMSetDefault,
+		IngressHost:             req.IngressHost,
+		CodeServerEnabled:       req.CodeServerEnabled != nil && *req.CodeServerEnabled,
+		CodeServerHost:          req.CodeServerHost,
+		OpencodeTerminalEnabled: req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
+		OpencodeTerminalHost:    req.OpencodeTerminalHost,
+		BuildkitEnabled:         req.BuildkitEnabled != nil && *req.BuildkitEnabled,
+		RegistryEnabled:         req.RegistryEnabled != nil && *req.RegistryEnabled,
+		K8sSandboxEnabled:       k8sSandboxEnabled,
+		RepoURL:                 req.RepoURL,
+		RepoRef:                 req.RepoRef,
+		Mode:                    mode,
+		ResourceRequestsCPU:     firstNonEmpty(req.ResourceRequestsCPU, p.cfg.DefaultResourceRequestsCPU),
+		ResourceRequestsMemory:  firstNonEmpty(req.ResourceRequestsMemory, p.cfg.DefaultResourceRequestsMemory),
+		ResourceLimitsMemory:    firstNonEmpty(req.ResourceLimitsMemory, p.cfg.DefaultResourceLimitsMemory),
+		SSHCredentialName:       req.SSHCredentialName,
+		EnvCredentialNames:      req.EnvCredentialNames,
+		CreatedAt:               time.Now(),
+	}
+	if mode == "task" {
+		spec.TaskInstructions = req.TaskInstructions
+		spec.TaskStatus = "Running"
+	}
+	if k8sSandboxEnabled {
+		spec.K8sSandboxNamespace = req.K8sSandboxNamespace
+	}
+
+	// Moved here (was an inline req-based check before spec existed): one
+	// pass over every registered capability instead of a check hand-
+	// written per capability -- today still just the one real rule
+	// (opencodeTerminal + Claude), but adding a second doesn't mean
+	// touching this call site again. Safe to run this late -- nothing
+	// between request-parsing and spec construction above depends on
+	// this failing first.
+	if err := validateCapabilities(spec, agentType); err != nil {
+		return nil, err
+	}
+
+	if err := p.ensureNamespace(ctx, req.Name, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		return nil, fmt.Errorf("creating namespace: %w", err)
+	}
+	if err := p.ensureQuota(ctx, req.Name); err != nil {
+		return nil, err
+	}
+	if err := p.ensureNetworkPolicies(ctx, req.Name); err != nil {
+		return nil, err
+	}
+
+	if err := p.applyCredentials(ctx, req.Name, spec); err != nil {
+		return nil, err
+	}
+
+	serverPassword, err := firstNonEmptyOrRandom(req.ServerPassword)
+	if err != nil {
+		return nil, err
+	}
+	codeServerPassword, err := firstNonEmptyOrRandom(req.CodeServerPassword)
+	if err != nil {
+		return nil, err
+	}
+
+	values, err := p.buildValues(spec, serverPassword, codeServerPassword)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.helm.InstallOrUpgrade(ctx, req.Name, req.Name, values); err != nil {
+		return nil, fmt.Errorf("installing opencode-instance release: %w", err)
+	}
+
+	spec.UpdatedAt = spec.CreatedAt
+	if err := p.store.Save(ctx, spec); err != nil {
+		return nil, fmt.Errorf("saving instance record (release was installed, but AgentHive won't know about it until you retry): %w", err)
+	}
+
+	return p.toInstance(ctx, spec), nil
+}
+
+// Update applies changed fields to an existing instance: merges non-empty
+// fields from req over the stored spec, re-applies secrets that were
+// resupplied, and re-runs Helm (an upgrade in place -- opencode.json/image
+// tag changes take effect once the StatefulSet's pod is replaced, which the
+// chart's own rollout handles).
+func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest) (*Instance, error) {
+	existing, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+
+	// Resolved even though most Updates won't need it, specifically for
+	// instances created before ToolsImageRepository/Tag existed as a
+	// concept at all: their stored spec has them as genuinely empty
+	// strings (not "deliberately blank"), and the firstNonEmpty chain
+	// below needs a third fallback to backfill that -- without it, an
+	// empty spec value stays empty forever (nothing before this ever
+	// re-resolves it), which renders the chart's agent-tools-copy
+	// initContainer as image ":" and crashes with InvalidImageName.
+	// Confirmed the hard way against a real pre-existing instance whose
+	// first edit since this field shipped was otherwise unrelated
+	// (toggling opencodeTerminal).
+	defaultToolsRepository, defaultToolsTag, err := p.agentSettings.GetToolsImage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default tools image: %w", err)
+	}
+
+	spec := *existing
+	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
+	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
+	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
+	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
+	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
+	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
+	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
+	if req.OpencodeConfigJSON != "" {
+		spec.OpencodeConfigJSON = req.OpencodeConfigJSON
+	}
+	spec.LiteLLMBaseURL = firstNonEmpty(req.LiteLLMBaseURL, spec.LiteLLMBaseURL)
+	if req.LiteLLMModels != nil {
+		spec.LiteLLMModels = req.LiteLLMModels
+	}
+	spec.IngressHost = firstNonEmpty(req.IngressHost, spec.IngressHost)
+	if req.CodeServerEnabled != nil {
+		spec.CodeServerEnabled = *req.CodeServerEnabled
+	}
+	spec.CodeServerHost = firstNonEmpty(req.CodeServerHost, spec.CodeServerHost)
+	if req.OpencodeTerminalEnabled != nil {
+		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
+	}
+	spec.OpencodeTerminalHost = firstNonEmpty(req.OpencodeTerminalHost, spec.OpencodeTerminalHost)
+	if req.BuildkitEnabled != nil {
+		spec.BuildkitEnabled = *req.BuildkitEnabled
+	}
+	if req.RegistryEnabled != nil {
+		spec.RegistryEnabled = *req.RegistryEnabled
+	}
+	if req.K8sSandboxEnabled != nil {
+		switch {
+		case *req.K8sSandboxEnabled && spec.K8sSandboxEnabled:
+			// Already enabled -- the namespace itself is create-only;
+			// see StoredSpec.K8sSandboxNamespace's doc comment on why
+			// renaming isn't handled in place.
+			if req.K8sSandboxNamespace != "" && req.K8sSandboxNamespace != spec.K8sSandboxNamespace {
+				return nil, fmt.Errorf("k8sSandboxNamespace can't be changed while enabled (currently %q) -- disable it first, then re-enable with the new name", spec.K8sSandboxNamespace)
+			}
+			// Idempotent re-apply, not skipped -- this is how a
+			// fleet-wide quota change in Settings actually reaches an
+			// already-enabled sandbox.
+			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+			}
+			if err := p.ensureK8sSandbox(ctx, name, spec.K8sSandboxNamespace, quota, false); err != nil {
+				return nil, err
+			}
+		case *req.K8sSandboxEnabled && !spec.K8sSandboxEnabled:
+			if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, name); err != nil {
+				return nil, err
+			}
+			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+			}
+			if err := p.ensureK8sSandbox(ctx, name, req.K8sSandboxNamespace, quota, true); err != nil {
+				return nil, err
+			}
+			spec.K8sSandboxEnabled = true
+			spec.K8sSandboxNamespace = req.K8sSandboxNamespace
+		case !*req.K8sSandboxEnabled && spec.K8sSandboxEnabled:
+			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+			}
+			if err := p.teardownK8sSandbox(ctx, spec.K8sSandboxNamespace, settings.AutoDeleteNamespace); err != nil {
+				return nil, err
+			}
+			spec.K8sSandboxEnabled = false
+			spec.K8sSandboxNamespace = ""
+		}
+	}
+	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
+	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
+	spec.ResourceLimitsMemory = firstNonEmpty(req.ResourceLimitsMemory, spec.ResourceLimitsMemory)
+	if req.SSHCredentialName != nil {
+		spec.SSHCredentialName = *req.SSHCredentialName
+	}
+	if req.EnvCredentialNames != nil {
+		spec.EnvCredentialNames = req.EnvCredentialNames
+	}
+	spec.UpdatedAt = time.Now()
+
+	// One pass over every registered capability's validation rule --
+	// same helper Create uses, run once here after all the per-field
+	// merges above instead of inline inside the opencodeTerminal merge
+	// specifically.
+	if err := validateCapabilities(spec, spec.AgentType); err != nil {
+		return nil, err
+	}
+
+	// Always re-applied, not just when the references above actually
+	// changed this call: this is also how an instance picks up a
+	// credential's value being rotated in the library since it last
+	// attached it (see applyCredentials's doc comment).
+	if err := p.applyCredentials(ctx, name, spec); err != nil {
+		return nil, err
+	}
+
+	serverPassword, err := p.resolvePassword(ctx, req.ServerPassword, p.existingServerPassword, name)
+	if err != nil {
+		return nil, err
+	}
+	codeServerPassword, err := p.resolvePassword(ctx, req.CodeServerPassword, p.existingCodeServerPassword, name)
+	if err != nil {
+		return nil, err
+	}
+
+	// Re-applied every time, not just when something actually changed --
+	// cheap and idempotent, and it's how a BuildkitEnabled flip (namespace
+	// PSS level) or a ProvisionerConfig change (a AgentHive redeploy
+	// with new quota defaults) actually takes effect on an existing
+	// instance.
+	if err := p.ensureNamespace(ctx, name, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		return nil, fmt.Errorf("updating namespace: %w", err)
+	}
+	if err := p.ensureQuota(ctx, name); err != nil {
+		return nil, err
+	}
+	if err := p.ensureNetworkPolicies(ctx, name); err != nil {
+		return nil, err
+	}
+
+	values, err := p.buildValues(spec, serverPassword, codeServerPassword)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := p.helm.InstallOrUpgrade(ctx, name, name, values); err != nil {
+		return nil, fmt.Errorf("upgrading opencode-instance release: %w", err)
+	}
+
+	if err := p.store.Save(ctx, spec); err != nil {
+		return nil, fmt.Errorf("saving instance record: %w", err)
+	}
+	return p.toInstance(ctx, spec), nil
+}
+
+// Delete uninstalls the Helm release and deletes the whole namespace --
+// which takes every Secret/ConfigMap/PVC in it down too. PVC deletion
+// typically also deletes the underlying volume (most StorageClasses default
+// to reclaimPolicy: Delete), so this is NOT recoverable: the opencode
+// session history, auth.json, and workspace repos for this instance are
+// gone. The API handler is expected to make the caller confirm that
+// explicitly -- this method does not ask twice.
+//
+// Checks the namespace directly, not just the Store: a Create that failed
+// partway through (see ErrPartiallyProvisioned) leaves a namespace behind
+// with no Store record for it at all -- checking the Store alone would
+// 404 on exactly the instance an admin most needs to be able to delete to
+// recover. Only ErrNotFound if genuinely neither exists.
+func (p *Provisioner) Delete(ctx context.Context, name string) error {
+	spec, storeErr := p.store.Get(ctx, name)
+	_, nsErr := p.k8s.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(storeErr) && apierrors.IsNotFound(nsErr) {
+		return ErrNotFound
+	}
+
+	if err := p.helm.Uninstall(ctx, name, name); err != nil {
+		return fmt.Errorf("uninstalling release: %w", err)
+	}
+	if err := p.k8s.CoreV1().Namespaces().Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting namespace: %w", err)
+	}
+	// spec is nil if storeErr was NotFound (a partially-provisioned
+	// instance with no Store record -- see this func's own doc comment)
+	// -- nothing to tear down in that case, since a k8s sandbox is only
+	// ever granted after Create has already written the Store record.
+	if spec != nil && spec.K8sSandboxEnabled {
+		settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+		if err != nil {
+			return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+		}
+		if err := p.teardownK8sSandbox(ctx, spec.K8sSandboxNamespace, settings.AutoDeleteNamespace); err != nil {
+			return err
+		}
+	}
+	if err := p.store.Delete(ctx, name); err != nil {
+		return fmt.Errorf("removing instance record: %w", err)
+	}
+	return nil
+}
+
+func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
+	spec, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, err
+	}
+	return p.toInstance(ctx, *spec), nil
+}
+
+func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*Instance, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, p.toInstance(ctx, spec))
+	}
+	return out, nil
+}
+
+func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
+	phase, msg := computeStatus(ctx, p.k8s, spec)
+	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
+	if spec.IngressHost != "" {
+		inst.URL = "https://" + spec.IngressHost
+	}
+	if spec.CodeServerHost != "" {
+		inst.CodeServerURL = "https://" + spec.CodeServerHost
+	}
+	if spec.OpencodeTerminalHost != "" {
+		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
+	}
+	inst.TaskStatus = spec.TaskStatus
+	inst.TaskOutput = spec.TaskOutput
+	inst.TaskCompletedAt = spec.TaskCompletedAt
+	return inst
+}
+
+// resolvePassword implements the "explicit value wins; otherwise carry
+// forward whatever's already set; otherwise generate a fresh one" rule
+// shared by ServerPassword and CodeServerPassword on Update.
+func (p *Provisioner) resolvePassword(ctx context.Context, requested string, lookup func(ctx context.Context, namespace string) (string, bool), namespace string) (string, error) {
+	if requested != "" {
+		return requested, nil
+	}
+	if pw, ok := lookup(ctx, namespace); ok {
+		return pw, nil
+	}
+	return randomPassword()
+}
+
+// firstNonEmptyOrRandom is resolvePassword's Create-time counterpart --
+// there's no existing Secret to carry a value forward from yet.
+func firstNonEmptyOrRandom(requested string) (string, error) {
+	if requested != "" {
+		return requested, nil
+	}
+	return randomPassword()
+}
+
+// buildValues produces the Helm values map for one install/upgrade. Only
+// fields with a meaningful override are set -- everything else falls back
+// to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
+// underneath whatever's returned here.
+func (p *Provisioner) buildValues(spec StoredSpec, serverPassword, codeServerPassword string) (map[string]interface{}, error) {
+	// opencode.json / LiteLLM provider generation is opencode-specific --
+	// see agents.go's SupportsOpencodeConfig. Claude Code's only
+	// configured input today is whatever env credential supplies
+	// ANTHROPIC_API_KEY; skip the whole mechanism for agent types that
+	// don't support it rather than mount a ConfigMap nothing reads.
+	var opencodeConfigJSON string
+	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+		var err error
+		opencodeConfigJSON, err = buildOpencodeConfigJSON(spec)
+		if err != nil {
+			return nil, fmt.Errorf("building opencode.json: %w", err)
+		}
+	}
+	// Codex's own, separate generated-config mechanism -- see
+	// AgentProfile.SupportsCodexConfig's doc comment for why this isn't
+	// the same code path as opencodeConfigJSON above.
+	var codexConfigTOML string
+	if agentProfiles[spec.AgentType].SupportsCodexConfig {
+		var err error
+		codexConfigTOML, err = buildCodexConfigTOML(spec)
+		if err != nil {
+			return nil, fmt.Errorf("building codex config.toml: %w", err)
+		}
+	}
+
+	values := map[string]interface{}{
+		"agentType": string(spec.AgentType),
+		// "persistent" (default, the StatefulSet below) or "task" (a
+		// one-shot Job instead -- see templates/task-job.yaml and
+		// templates/statefulset.yaml's own top-of-file guard).
+		"mode": firstNonEmpty(spec.Mode, "persistent"),
+		"image": map[string]interface{}{
+			"repository": spec.ImageRepository,
+			"tag":        spec.ImageTag,
+		},
+		"toolsImage": map[string]interface{}{
+			"repository": spec.ToolsImageRepository,
+			"tag":        spec.ToolsImageTag,
+		},
+		"serverPassword":   serverPassword,
+		"storageClassName": spec.StorageClassName,
+		"persistence": map[string]interface{}{
+			"config":    map[string]interface{}{"size": spec.StorageConfigSize},
+			"data":      map[string]interface{}{"size": spec.StorageDataSize},
+			"workspace": map[string]interface{}{"size": spec.StorageWorkspaceSize},
+		},
+		"resources": map[string]interface{}{
+			"requests": map[string]interface{}{
+				"cpu":    spec.ResourceRequestsCPU,
+				"memory": spec.ResourceRequestsMemory,
+			},
+			"limits": map[string]interface{}{
+				"memory": spec.ResourceLimitsMemory,
+			},
+		},
+		// Agent-type-agnostic, unlike buildOpencodeConfigJSON which only
+		// opencode's branch consumes: the Claude branch reads this block
+		// directly (ANTHROPIC_BASE_URL, and ANTHROPIC_MODEL from the
+		// first configured model, since Claude Code has no multi-model
+		// provider list the way opencode's config does) rather than going
+		// through a generated config file. Same spec.LiteLLMBaseURL/
+		// LiteLLMModels either way -- see those fields' own doc comment
+		// for how a value gets here (typed by hand, or copied from a
+		// Settings-panel LiteLLMEndpoint by the create-instance form).
+		"litellm": map[string]interface{}{
+			"enabled": spec.LiteLLMBaseURL != "",
+			"baseUrl": spec.LiteLLMBaseURL,
+			"model":   firstOrEmpty(spec.LiteLLMModels),
+		},
+		// Set on every call, Update included, even though the pre-install
+		// hook this drives only ever fires once (on the original Install):
+		// the chart renders `workspace` differently (a standalone PVC vs.
+		// a StatefulSet volumeClaimTemplate) depending on
+		// cloneRepo.enabled, so every subsequent Upgrade needs to keep
+		// passing the exact same value spec.RepoURL already implies, or
+		// Helm would see that shape change and fail on the immutable
+		// volumeClaimTemplates field -- see values.yaml's cloneRepo
+		// comment.
+		"cloneRepo": map[string]interface{}{
+			"enabled": spec.RepoURL != "",
+			"url":     spec.RepoURL,
+			"ref":     spec.RepoRef,
+		},
+	}
+
+	if opencodeConfigJSON != "" {
+		values["opencodeConfig"] = map[string]interface{}{
+			"enabled": true,
+			"content": opencodeConfigJSON,
+		}
+	}
+
+	if codexConfigTOML != "" {
+		values["codexConfig"] = map[string]interface{}{
+			"enabled": true,
+			"content": codexConfigTOML,
+		}
+	}
+
+	if spec.Mode == "task" {
+		values["task"] = map[string]interface{}{
+			"instructions": spec.TaskInstructions,
+		}
+	}
+
+	if spec.SSHCredentialName != "" {
+		values["sshSecretName"] = sshSecretName(spec.Name)
+	}
+	if len(spec.EnvCredentialNames) > 0 {
+		values["envSecretName"] = envSecretName(spec.Name)
+	}
+
+	parentRefs := p.gatewayParentRefValues()
+
+	// The chart's own ingress.enabled defaults to true (it's meant to work
+	// out of the box for a plain `helm install`, no AgentHive
+	// involved) -- AgentHive always overrides it explicitly here, in
+	// both directions, so it never silently renders a placeholder-host
+	// Ingress nobody asked for AND never collides with httpRoute (the
+	// chart refuses to render if both end up enabled -- see
+	// templates/ingress.yaml's own guard).
+	if spec.IngressHost != "" && parentRefs != nil {
+		values["ingress"] = map[string]interface{}{"enabled": false}
+		values["httpRoute"] = map[string]interface{}{
+			"enabled":    true,
+			"host":       spec.IngressHost,
+			"parentRefs": parentRefs,
+		}
+	} else if spec.IngressHost != "" {
+		// No Gateway configured (ProvisionerConfig.GatewayParentRefs
+		// empty) -- fall back to the chart's classic-Ingress path.
+		values["ingress"] = map[string]interface{}{"enabled": true, "host": spec.IngressHost}
+	} else {
+		values["ingress"] = map[string]interface{}{"enabled": false}
+	}
+
+	// Each registered capability contributes its own chart-values entries
+	// (and, for the three that ship a SKILL.md, its own `skills.<name>`
+	// toggle -- no point mounting instructions for a daemon/service that
+	// isn't there) -- see capabilities.go. Adding a sixth capability
+	// means adding one entry to capabilityRegistry, not another
+	// hand-written block here.
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, parentRefs: parentRefs}
+	skills := map[string]interface{}{}
+	for _, cap := range capabilityRegistry {
+		cap.ApplyValues(capCtx, values)
+		if _, ok := cap.(SkillProvider); ok {
+			skills[cap.Name()] = map[string]interface{}{"enabled": cap.Enabled(spec)}
+		}
+	}
+	values["skills"] = skills
+
+	return values, nil
+}
+
+// gatewayParentRefValues converts ProvisionerConfig.GatewayParentRefs into
+// the shape the chart's httpRoute.parentRefs/codeServerHttpRoute.parentRefs
+// values expect. Returns nil if none are configured -- callers use that to
+// skip setting httpRoute values entirely rather than rendering an HTTPRoute
+// with an empty parentRefs list, which the Gateway API rejects.
+func (p *Provisioner) gatewayParentRefValues() []map[string]interface{} {
+	if len(p.cfg.GatewayParentRefs) == 0 {
+		return nil
+	}
+	refs := make([]map[string]interface{}, len(p.cfg.GatewayParentRefs))
+	for i, ref := range p.cfg.GatewayParentRefs {
+		m := map[string]interface{}{"name": ref.Name}
+		if ref.Namespace != "" {
+			m["namespace"] = ref.Namespace
+		}
+		if ref.SectionName != "" {
+			m["sectionName"] = ref.SectionName
+		}
+		refs[i] = m
+	}
+	return refs
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// firstOrEmpty returns values[0], or "" for a nil/empty slice -- used to
+// pick Claude's ANTHROPIC_MODEL out of LiteLLMModels, which is otherwise
+// an opencode-shaped list of every model name a provider block should
+// register (meaningless for Claude Code, which has only one active
+// model at a time).
+func firstOrEmpty(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	return values[0]
+}

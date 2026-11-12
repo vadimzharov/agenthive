@@ -1,0 +1,16 @@
+# All agent-type entrypoint scripts, always rendered (cheap, and avoids
+# a chart-upgrade race if agentType ever changed in place) -- only the
+# matching one is actually invoked, selected by the same {{ .Values.agentType }}
+# branch that picks the container image in templates/statefulset.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-agent-entrypoint
+  namespace: {{ .Release.Namespace }}
+data:
+  opencode-entrypoint.sh: |
+    {{- .Files.Get "files/opencode-entrypoint.sh" | nindent 4 }}
+  claude-entrypoint.sh: |
+    {{- .Files.Get "files/claude-entrypoint.sh" | nindent 4 }}
+  codex-entrypoint.sh: |
+    {{- .Files.Get "files/codex-entrypoint.sh" | nindent 4 }}

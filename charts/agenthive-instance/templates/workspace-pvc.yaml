@@ -1,0 +1,36 @@
+{{- if or .Values.cloneRepo.enabled (eq .Values.mode "task") }}
+# Rendered whenever cloneRepo.enabled (see values.yaml's cloneRepo
+# comment for why this exists as a standalone PVC instead of the normal
+# StatefulSet volumeClaimTemplate in that case: templates/clone-job.yaml,
+# a Helm pre-install hook, needs to mount `workspace` *before* the
+# StatefulSet -- and its own volumeClaimTemplate-provisioned PVC -- exists
+# at all) OR mode == "task": a Job's pod has no volumeClaimTemplates
+# mechanism at all, hook or not, so task-job.yaml always needs a real PVC
+# to mount already existing -- this hook's "-5" weight (below) guarantees
+# that regardless of whether cloneRepo is also enabled for this task.
+#
+# This has to be a pre-install hook ITSELF, not a plain resource: Helm
+# only creates plain (non-hook) resources *after* every pre-install hook
+# has already run -- a plain PVC here would still not exist yet by the
+# time the Job tries to mount it, same chicken-and-egg problem one level
+# up. hook-weight "-5" (versus the Job's default "0") makes Helm create
+# this first within the same pre-install phase, sequentially, before
+# moving on to the Job. No hook-delete-policy: unlike the Job, this needs
+# to persist for the instance's whole lifetime, not get cleaned up.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-workspace
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    "helm.sh/hook": pre-install
+    "helm.sh/hook-weight": "-5"
+spec:
+  {{- if .Values.storageClassName }}
+  storageClassName: {{ .Values.storageClassName | quote }}
+  {{- end }}
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.persistence.workspace.size }}
+{{- end }}

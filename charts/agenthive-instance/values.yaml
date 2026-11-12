@@ -1,0 +1,744 @@
+# Which coding agent this instance runs. "opencode" (default) keeps every
+# existing behavior exactly as it's always been -- native web UI, the
+# opencode-specific env/mount layout in templates/statefulset.yaml's
+# default branch. "claude" switches that same StatefulSet's main
+# container to a Claude Code image instead, exposed via a ttyd+tmux
+# terminal (see agents/claude/ in this repo) rather than a native web UI,
+# since Claude Code has none. Everything else in this chart -- workspace
+# PVC, ssh/env credentials, buildkitd, cloneRepo, codeServer -- is already
+# agent-agnostic infrastructure and applies the same either way.
+#
+# AgentHive's Go layer (internal/instances, an AgentProfile per type)
+# picks sane defaults (image, launch specifics) per agentType before
+# values ever reach this chart -- this value just selects which template
+# branch renders, the chart itself has no per-agent-type defaulting logic
+# of its own.
+agentType: opencode
+
+# "persistent" (default): today's always-on StatefulSet behind an
+# Ingress -- see templates/statefulset.yaml, which renders exactly as it
+# always has whenever mode != "task". "task": a one-shot Job
+# (templates/task-job.yaml) that runs task.instructions below through the
+# agent's own non-interactive CLI form once, then exits, instead of
+# running forever. AgentHive's Go layer sets this (and rejects
+# ingressHost/codeServerEnabled/opencodeTerminalEnabled alongside
+# mode: task at Create time -- none of those mean anything for a one-shot
+# Job with no human in the loop), not something to hand-edit here.
+mode: persistent
+
+# Only meaningful when mode: task -- the prompt handed to the agent's
+# one-shot invocation (see files/opencode-entrypoint.sh's and
+# files/claude-entrypoint.sh's AGENT_TASK_INSTRUCTIONS branch, and
+# templates/task-job.yaml). Ignored entirely when mode: persistent.
+task:
+  instructions: ""
+
+# The *unmodified upstream vendor image* -- no custom Dockerfile, no
+# wrapper. For agentType: opencode that's ghcr.io/anomalyco/opencode
+# itself; for agentType: claude it's plain node:22-alpine (there's no
+# official "Claude Code" image -- the CLI itself is one of the tools
+# injected below). AgentHive's Go layer (internal/instances, an
+# AgentProfile per type) picks the right default per agentType before
+# values ever reach this chart -- this value just gets overridden by it,
+# same values key either way.
+#
+# Everything these vendor images are missing (kubectl, helm, git, the
+# claude CLI, tini/su-exec for the root-then-drop-privileges dance, ...)
+# comes from the toolsImage init container below instead of a rebuilt
+# image -- see agents/agent-tools/Dockerfile for what's in it and why
+# this works (short version: Kubernetes Image Volumes would be the
+# cleaner mechanism for this, but need a feature gate this cluster
+# doesn't have enabled; a plain init container copying into a shared
+# emptyDir needs nothing special and works on any cluster).
+#
+# The old custom-built images (agents/claude/Dockerfile,
+# ../../../opencode-docker/Dockerfile) still exist in case you'd rather
+# bake things in than inject them -- point this at one of those instead
+# if you prefer that model; nothing else in this chart requires the
+# vendor image specifically.
+image:
+  repository: ghcr.io/anomalyco/opencode
+  tag: latest
+
+# Copied into every agent pod by an init container, landing at
+# /opt/agent-tools (static binaries) and /opt/agent-tools-root (apk's
+# alternate-root install, for anything with real shared-library
+# dependencies) -- see templates/statefulset.yaml's agent-tools-copy
+# initContainer and the PATH/LD_LIBRARY_PATH built from it, and
+# agents/agent-tools/Dockerfile for what's actually in there.
+toolsImage:
+  repository: harbor.apps.vadimtx.com/default-registry/agent-tools
+  tag: v0.1.1
+
+# opencode web/serve HTTP basic-auth password -- a thin guard, not a real
+# auth layer. See README for why you want an authenticating ingress/proxy
+# (oauth2-proxy, cloudflare access, ...) in front of this too if the
+# Ingress is reachable from outside your network.
+serverPassword: changeme
+
+timezone: UTC
+
+# Admin-authored opencode.json, delivered as a ConfigMap and overlaid
+# read-only onto the `config` PVC (see
+# templates/opencode-config-configmap.yaml and the matching volumeMount in
+# templates/statefulset.yaml). This is the field AgentHive's "opencode
+# config" textarea maps to. Leave content empty / enabled: false to let
+# opencode fall back to its own defaults (or whatever already exists on the
+# PVC from a previous manual edit).
+opencodeConfig:
+  enabled: false
+  content: ""
+
+# Codex CLI's own generated config.toml -- see templates/
+# codex-config-configmap.yaml and internal/instances/codex_config.go's
+# buildCodexConfigTOML. Set by AgentHive, not something to hand-edit.
+codexConfig:
+  enabled: false
+  content: ""
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 2Gi
+
+# StorageClass for every PVC this chart renders (config/data/workspace,
+# code-server-data, buildkitd-cache) -- one cluster-wide class for all of
+# them, not per-volume. Empty means omit storageClassName entirely, which
+# makes Kubernetes use the cluster's own default StorageClass; set this to
+# pin a specific one (e.g. for a cluster with no default, or to force a
+# faster/cheaper tier). AgentHive's Settings panel manages this
+# fleet-wide and passes it on every instance's install/upgrade; set
+# directly here only for a standalone `helm install` of this chart.
+storageClassName: ""
+
+# PVC sizes for opencode's three persistent volumes (StatefulSet
+# volumeClaimTemplates -- see templates/statefulset.yaml). Same three
+# mount points Compose uses (see README's "Persistence" section), as PVCs
+# instead of named volumes/bind mounts.
+persistence:
+  # Settings, opencode.json, custom agents/commands/plugins.
+  config:
+    size: 1Gi
+  # Provider credentials (auth.json), session/message history, local db.
+  data:
+    size: 5Gi
+  # Repos opencode operates on.
+  workspace:
+    size: 20Gi
+
+# One-time git clone into the `workspace` PVC, run as a Helm pre-install
+# hook Job (see templates/clone-job.yaml) -- fires once, during the
+# initial `helm install` only, never on a later `helm upgrade`, by Helm's
+# own hook semantics (pre-install hooks are tied to the install lifecycle
+# event, not re-evaluated on every apply). There is deliberately no way to
+# change cloneRepo.* on an existing release and have it do anything --
+# recreate the instance to clone a different repo.
+#
+# Enabling this switches `workspace` from a StatefulSet
+# volumeClaimTemplate (the normal case, see templates/statefulset.yaml) to
+# a standalone PersistentVolumeClaim (templates/workspace-pvc.yaml) the
+# Job can mount *before* the StatefulSet's pod ever starts -- pre-install
+# hooks block every other templated resource from being created until
+# they complete, so this avoids ever having two pods (the Job and
+# opencode-0) try to mount the same ReadWriteOnce volume at once, which
+# most CSI drivers simply refuse outright. This is also why
+# cloneRepo.enabled isn't something you can toggle on an existing
+# instance: it changes volumeClaimTemplates, which Kubernetes treats as
+# immutable on an existing StatefulSet (same restriction documented on
+# codeServer.enabled above).
+cloneRepo:
+  enabled: false
+  url: ""
+  # Branch or tag to check out after cloning (passed as `git clone
+  # --branch`) -- empty means whatever the remote's default branch is.
+  # Not a commit SHA: `--branch` only resolves branch/tag names.
+  ref: ""
+
+# Classic Ingress (networking.k8s.io/v1) -- the default. Basic auth via
+# serverPassword above protects opencode itself regardless of which of
+# ingress/httpRoute (or neither) actually routes traffic to it; this and
+# httpRoute are just two different ways to get traffic there.
+ingress:
+  enabled: true
+  className: nginx
+  host: opencode.example.com
+  # Arbitrary labels on the Ingress object itself -- e.g. for a GitOps
+  # tool's selector, or a cost-allocation/team label scheme. Unrelated to
+  # annotations below (those configure ingress-controller behavior).
+  labels: {}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # opencode's web UI holds a long-lived connection (SSE/websocket-style)
+    # for streaming responses; default proxy timeouts will cut it off.
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+  tls:
+    secretName: opencode-tls
+
+# Gateway API HTTPRoute -- the alternative to Ingress above, for clusters
+# using a Gateway API implementation (Envoy Gateway, Cilium, Istio,
+# Traefik's Gateway API mode, ...) instead of/alongside a classic Ingress
+# controller. Enable at most one of ingress/httpRoute -- the chart refuses
+# to render (a clear `fail`, not a confusing dual-resource cluster state)
+# if both are enabled at once. Unlike the Ingress form, there's no
+# universal annotation here for the long-lived-connection timeout/buffering
+# concern noted above -- that's implementation-specific in Gateway API
+# (a BackendTrafficPolicy, a Cilium/Envoy Gateway CRD, etc. depending on
+# what's actually running your Gateway); configure it there if needed.
+httpRoute:
+  enabled: false
+  host: opencode.example.com
+  # Same idea as ingress.labels/annotations above -- arbitrary metadata on
+  # the HTTPRoute object itself. Unlike classic Ingress, there's no
+  # controller-behavior convention tied to annotations here (that's a
+  # Gateway-level policy CRD instead, see the note below parentRefs).
+  labels: {}
+  annotations: {}
+  # At least one parentRef is required by the HTTPRoute spec -- name your
+  # actual Gateway here. sectionName/namespace are optional (Gateway API
+  # defaults namespace to this release's own).
+  parentRefs:
+    - name: my-gateway
+      # namespace: gateway-system
+
+# code-server (github.com/coder/code-server -- VS Code in the browser) as a
+# second container in the SAME pod, sharing the `workspace` PVC with
+# opencode -- so a human can open/edit the exact files opencode is working
+# on, live, in a real editor. Its own settings/extensions persist on a
+# dedicated PVC (persistence.size below) so they survive pod restarts;
+# `workspace` itself is shared, not copied.
+#
+# enabled defaults false -- an opt-in extra, not every instance needs a
+# second, heavier container plus its own PVC. Set true to provision it.
+# NOTE: toggling this for an EXISTING instance requires recreating it, not
+# just a `helm upgrade` -- Kubernetes treats a StatefulSet's
+# volumeClaimTemplates list (which gains/loses the code-server-data entry
+# here) as immutable after creation, same as `.spec.serviceName`.
+codeServer:
+  enabled: false
+  image:
+    repository: codercom/code-server
+    tag: "4.140.0"
+  # HTTP basic-auth-equivalent password code-server itself enforces (its
+  # own login page, not a header) -- same thin-guard caveat as
+  # serverPassword above.
+  password: changeme
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # code-server's own extensions + User settings
+  # (/home/coder/.local/share/code-server) -- NOT the workspace files
+  # themselves, those are the shared `workspace` PVC above.
+  persistence:
+    size: 2Gi
+
+# Exposure for code-server specifically -- deliberately separate
+# Ingress/HTTPRoute objects (and hostname) from the main opencode UI's
+# ingress/httpRoute above, rather than a path under the same host: code-
+# server's own base-path handling is fussier than opencode's, and a
+# separate hostname means this can be turned on/off or pointed at a
+# different auth posture independently of the main UI. Same
+# ingress-vs-httpRoute choice and same "at most one enabled" guard as above.
+codeServerIngress:
+  enabled: false
+  className: nginx
+  host: ide.opencode.example.com
+  labels: {}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    secretName: opencode-code-server-tls
+
+codeServerHttpRoute:
+  enabled: false
+  host: ide.opencode.example.com
+  labels: {}
+  annotations: {}
+  parentRefs:
+    - name: my-gateway
+      # namespace: gateway-system
+
+# Optional second UI for agentType: opencode only -- a ttyd+tmux terminal
+# running the bare `opencode` TUI (not `opencode web`) as a background
+# process in the SAME container, using the exact ttyd/tmux binaries the
+# claude branch already relies on as its only UI (see
+# agents/agent-tools/Dockerfile) -- no new image, no second container,
+# unlike codeServer above. Off by default: opencode's own native web UI
+# already covers almost everyone; turn this on only if you specifically
+# want a real terminal into the same agent process/working directory, in
+# addition to (not instead of) the web UI. Has no effect for
+# agentType: claude, which already runs its terminal as the pod's only UI
+# unconditionally -- the chart fails to render rather than silently
+# ignoring this if you set both.
+opencodeTerminal:
+  enabled: false
+
+# Exposure for the terminal above -- deliberately a separate
+# Service/Ingress/HTTPRoute/hostname from the main opencode UI's, same
+# reasoning as codeServerIngress/codeServerHttpRoute above: a raw
+# interactive terminal is a different trust/auth posture than opencode's
+# own web UI, worth being able to turn on/off or restrict independently.
+# Requires opencodeTerminal.enabled -- the chart fails to render otherwise.
+opencodeTerminalIngress:
+  enabled: false
+  className: nginx
+  host: opencode-terminal.example.com
+  labels: {}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    secretName: opencode-terminal-tls
+
+opencodeTerminalHttpRoute:
+  enabled: false
+  host: opencode-terminal.example.com
+  labels: {}
+  annotations: {}
+  parentRefs:
+    - name: my-gateway
+      # namespace: gateway-system
+
+# Arbitrary extra k8s manifests, rendered as-is alongside everything else
+# this chart creates (see templates/raw-resources.yaml) -- each entry is
+# one complete object (apiVersion/kind/metadata/... all required, this
+# chart doesn't fill in a namespace or anything else for you). The
+# intended use here is defining the Secret envSecretName/sshSecretName
+# reference directly in values, e.g.:
+#   rawResources:
+#     - apiVersion: v1
+#       kind: Secret
+#       metadata:
+#         name: opencode-env
+#         namespace: opencode
+#       type: Opaque
+#       stringData:
+#         GH_TOKEN: <a fine-grained PAT>
+#         LITELLM_API_KEY: <your litellm key>
+#   envSecretName: opencode-env
+# so `helm install`/`upgrade` is the one and only step, no separate
+# `kubectl create secret` beforehand. The tradeoff: values files and `helm
+# get values` keep this in plaintext (same as serverPassword already is) --
+# fine for a values file you don't commit or a quick test, not for
+# anything you'd check into git. `kubectl create secret` + envSecretName
+# alone (below) avoids that if it matters for your case.
+rawResources: []
+
+# Name of an existing Opaque Secret whose keys become environment
+# variables in the opencode container (envFrom) -- e.g. GH_TOKEN (read
+# automatically by the `gh` CLI, no browser/TTY available here to
+# `gh auth login`) or LITELLM_API_KEY (for a custom/self-hosted provider
+# referenced from opencode.json via {env:LITELLM_API_KEY}, same idiom as
+# Compose's .env -- see README's "Registry credentials"-adjacent section
+# on custom providers). This chart never creates the secret itself, only
+# wires it in, e.g.:
+#   kubectl create secret generic opencode-env \
+#     --from-literal=GH_TOKEN=<a fine-grained PAT> \
+#     --from-literal=LITELLM_API_KEY=<your litellm key> -n opencode
+# Leave empty to skip -- only OPENCODE_SERVER_PASSWORD (see secret.yaml)
+# and BUILDKIT_HOST (templated directly) reach the container otherwise.
+envSecretName: ""
+
+# Name of an existing Secret holding a dedicated SSH deploy keypair for
+# opencode's own git clone/push over ssh (e.g. to GitHub) -- NOT your real
+# ~/.ssh, since opencode runs git (and anything else) autonomously. Same
+# generation steps as README's "SSH keys for GitHub" section (Compose
+# version), then:
+#   kubectl create secret generic opencode-ssh \
+#     --from-file=id_ed25519=secrets/ssh/id_ed25519 \
+#     --from-file=id_ed25519.pub=secrets/ssh/id_ed25519.pub \
+#     --from-file=known_hosts=secrets/ssh/known_hosts -n opencode
+# Mounted read-only at a staging path, then copied into /home/opencode/.ssh
+# and chmod'd by entrypoint.sh while still root -- not mounted directly at
+# ~/.ssh, because this StatefulSet's fsGroup (see statefulset.yaml) makes
+# kubelet force group-read bits onto Secret-volume files regardless of any
+# defaultMode set, and ssh refuses to use a group-readable private key as
+# an identity file. Leave empty to skip mounting SSH credentials entirely.
+sshSecretName: ""
+
+# Name of an existing kubernetes.io/dockerconfigjson Secret to mount for
+# buildctl's registry pushes (it forwards this to buildkitd automatically
+# -- see README's "Registry credentials for image pushes" section and the
+# skills/buildkitd skill). This chart never creates the secret itself,
+# only mounts one you already created, e.g.:
+#   kubectl create secret docker-registry ghcr-creds \
+#     --docker-server=ghcr.io --docker-username=<you> \
+#     --docker-password=<a classic PAT with write:packages> -n opencode
+# Leave empty to skip mounting -- registry pushes will then need an
+# externally-configured buildkitd (server-side credentials) to work.
+dockerConfigSecretName: ""
+
+# opencode skills mounted into the pod via a ConfigMap (see
+# templates/skill-configmaps.yaml) at
+# $XDG_CONFIG_HOME/opencode/skills/buildkitd/SKILL.md. Content below is
+# kept in sync with skills/buildkitd/SKILL.md in the repo root (what
+# Compose mounts instead) -- override this value entirely (--set-file
+# skills.buildkitd.content=your-file.md, or inline in your own values
+# file) to customize what ships in this specific deployment.
+skills:
+  buildkitd:
+    enabled: true
+    content: |
+      ---
+      name: Building images with the bundled buildkitd
+      description: How to build and push container images in this environment, which has no docker/buildah/podman -- use this whenever asked to build, tag, or push a container image, or to check whether an image exists in a registry.
+      ---
+
+      This environment has no `docker`/`buildah`/`podman` and no privileged
+      access to run a local build daemon. Every build goes through `buildctl`
+      (BuildKit's client CLI, already installed) against a `buildkitd` reached
+      over the network — never locally, and there's no local image store to
+      "load" a result into. The only way a build produces anything usable is
+      pushing it straight to a registry.
+
+      ## 1. Find the buildkitd endpoint — never guess it
+
+      Read `BUILDKIT_HOST` with `printenv BUILDKIT_HOST`. **Never hardcode an IP
+      or hostname of your own** — Compose defaults this to the bundled
+      `buildkitd` service (`tcp://buildkitd:1234`); the Helm chart defaults to a
+      bundled `buildkitd` Deployment+Service the same way, unless
+      `buildkit.enabled=false` points it at an external daemon instead (e.g. a
+      k8s Service DNS name in another namespace, or an external `tcp://<ip>:<port>`).
+      If it's unset or empty, stop and ask rather than assuming a value — there
+      is no sane default to fall back to.
+
+      ## 2. Check connectivity before attempting a real build
+
+      ```
+      buildctl --addr "$BUILDKIT_HOST" debug workers
+      ```
+
+      Confirm at least one worker is listed. If this fails, that's a
+      connectivity/configuration problem — report it, don't retry with
+      different flags or try to work around it.
+
+      ## 3. Determine context, Dockerfile, and image ref — don't invent these
+
+      - Find the `Dockerfile` (usually the repo root, but check — don't assume)
+        and the build context directory (usually the same directory, but a
+        monorepo may build a subdirectory against a Dockerfile elsewhere).
+      - For the target image ref (registry + repo name), check the repo's
+        existing convention first — an existing `.github/workflows/*.yml` build
+        step, a `Makefile`, comments in the `Dockerfile` itself. Copy the
+        existing name character-for-character, don't reconstruct it from
+        memory. If nothing established exists yet, ask what registry/repo to
+        use rather than inventing one.
+      - For the tag, default to something traceable to a specific commit (a git
+        short SHA, or a version explicitly given). Never push a tag that looks
+        like a floating/production tag (`latest`, `stable`, `prod`, ...) unless
+        explicitly asked for that exact tag.
+
+      ## 4. Build
+
+      ```
+      buildctl --addr "$BUILDKIT_HOST" build \
+        --frontend dockerfile.v0 \
+        --local context=<context-dir> \
+        --local dockerfile=<dockerfile-dir> \
+        --output type=image,name=<registry>/<repo>:<tag>,push=true
+      ```
+
+      Substitute real, confirmed values — no placeholders left in. If the
+      Dockerfile isn't literally named `Dockerfile`, add
+      `--opt filename=<name>`. For multi-platform builds, add `--opt
+      platform=linux/amd64,linux/arm64` (comma-separated, in one `buildctl
+      build` call — this produces a single multi-arch manifest list on push,
+      not two separate builds) — but only if the buildkitd you're actually
+      talking to is known to support it (check `buildctl debug workers` lists
+      the platform you need, e.g. `arm64` via QEMU emulation, not just the
+      native architecture). Emulated platforms are noticeably slower than
+      native, which is normal, not a sign something's wrong.
+
+      ## 5. Auth is not something to invent
+
+      There's no `docker login` in this environment. `buildctl` forwards
+      whatever's in `$DOCKER_CONFIG/config.json` (a mounted file — a Compose
+      volume or a k8s Secret, provisioned outside opencode entirely; see this
+      repo's README "Registry credentials for image pushes" section) to the
+      remote buildkitd as part of the build session automatically — if that
+      file already has credentials for the target registry, push just works. If
+      a push fails with an auth error, don't try to work around it (no guessing
+      flags, no retrying with different credentials) — report the exact error
+      (it may be a scope problem, e.g. GHCR needs package-write permission
+      specifically). Note that many self-hosted buildkitd deployments are
+      configured with registry push credentials on the daemon side instead, in
+      which case there's nothing to configure client-side at all — there's no
+      way to tell which situation applies until a push actually succeeds or
+      fails on auth.
+
+      ## 6. Verify, then report
+
+      After a push believed to have succeeded, confirm it actually landed:
+
+      ```
+      crane digest <the exact ref just pushed>
+      ```
+
+      (or `crane ls <repo>` to see it among other tags). Don't report success
+      on `buildctl build`'s exit code alone. Report the exact image ref+tag
+      pushed, its digest, and the exact commands run.
+
+      ## Working principles
+
+      1. **Never guess `BUILDKIT_HOST`.** Read it, or ask — there's no default
+         that's safe to assume.
+      2. **Never push a floating/production-looking tag unless explicitly
+         asked.** Default to something traceable to a specific commit.
+      3. **Copy registry/repo names from the repo's existing convention, don't
+         reconstruct them from memory.**
+
+  # Companion to the buildkitd skill above, not a replacement for it --
+  # this one's only job is "where do I push when nothing else is
+  # configured." Tracks registry.enabled the same way skills.buildkitd
+  # tracks buildkit.enabled (see buildValues) -- the toggle isn't a
+  # separate form field, this just follows it.
+  registry:
+    enabled: false
+    content: |
+      ---
+      name: Pushing images to the bundled registry
+      description: Where to push a container image you just built with buildctl when no other registry has been configured for this environment -- use this whenever a build's push target isn't already established by the task, the repo's own convention, or an explicit instruction.
+      ---
+
+      This environment has a plain, unauthenticated container registry
+      (the official `registry:2` image) running in its own namespace,
+      reachable only from inside that namespace -- no Ingress, no TLS, no
+      login. It exists specifically as a default push target for
+      `buildctl` builds (see the buildkitd skill) when nothing else is
+      configured; it is NOT a general-purpose registry for anything
+      outside this environment.
+
+      ## Find the endpoint
+
+      Read `REGISTRY_HOST` with `printenv REGISTRY_HOST` (e.g.
+      `myinstance-registry:5000`). If it's unset, this feature isn't
+      enabled here -- don't assume a host/port of your own, ask instead.
+
+      ## Push
+
+      Since this registry has no TLS, the push needs the insecure flag on
+      buildctl's image exporter, not just a plain `type=image`:
+
+      ```
+      buildctl --addr "$BUILDKIT_HOST" build \
+        --frontend dockerfile.v0 \
+        --local context=<context-dir> \
+        --local dockerfile=<dockerfile-dir> \
+        --output type=image,name="$REGISTRY_HOST"/<repo>:<tag>,push=true,registry.insecure=true
+      ```
+
+      Omitting `registry.insecure=true` against this registry fails the
+      push outright (BuildKit refuses plain HTTP by default) -- confirmed
+      against a real `registry:2` instance before writing this. Pulling
+      the same image back (e.g. `crane pull`/`crane digest`, or another
+      instance's own `buildctl`/container runtime) needs the equivalent
+      "insecure/plain HTTP" opt-in on whatever's doing the pulling too --
+      this is a property of the registry, not something buildctl-specific.
+
+      ## Tag and repo naming
+
+      Same rule as the buildkitd skill: default to a tag traceable to a
+      specific commit, never a floating tag like `latest` unless
+      explicitly asked. There's no pre-existing convention to copy for the
+      repo name here (this registry only ever holds what gets pushed to
+      it this session) -- a short, descriptive name tied to what's being
+      built is fine.
+
+      ## Verify
+
+      ```
+      crane ls "$REGISTRY_HOST"/<repo> --insecure
+      ```
+
+      (`crane`'s own `--insecure` flag, same reasoning as buildctl's
+      `registry.insecure` above.) Don't report success on `buildctl
+      build`'s exit code alone.
+
+  # Tracks k8sSandbox.enabled the same way skills.buildkitd tracks
+  # buildkit.enabled -- not a separate form field. Key is "k8s-sandbox"
+  # (kebab-case), not "k8sSandbox" like the unrelated top-level
+  # k8sSandbox: block below -- this key also drives the rendered
+  # ConfigMap name and mount directory (see statefulset.yaml's and
+  # skill-configmaps.yaml's generic `range $name, $skill := .Values.skills`
+  # loops), so it has to match that naming convention exactly.
+  k8s-sandbox:
+    enabled: false
+    content: |
+      ---
+      name: Using the Kubernetes sandbox namespace
+      description: How to deploy, inspect, and manage resources in this environment's own Kubernetes sandbox namespace -- use this whenever asked to deploy something to Kubernetes, write/test a Kubernetes manifest, or otherwise interact with a real cluster.
+      ---
+
+      This environment has access to one namespace on a real Kubernetes
+      cluster, for deploying and testing manifests -- not a local
+      kind/minikube, the actual cluster this environment itself runs on.
+      Access is admin-level, but scoped to exactly one namespace: nothing
+      outside it (other namespaces, cluster-scoped resources like Nodes
+      or StorageClasses, anything requiring `cluster-admin`) is reachable
+      with the identity available here.
+
+      ## 1. Find the namespace -- never guess it
+
+      Read `K8S_SANDBOX_NAMESPACE` with `printenv K8S_SANDBOX_NAMESPACE`.
+      If it's unset or empty, this feature isn't enabled here -- stop and
+      ask rather than assuming a namespace of your own.
+
+      ## 2. Authentication is already set up -- don't configure anything
+
+      There's no kubeconfig to write and no `kubectl config` to run. The
+      identity (a ServiceAccount token, auto-mounted at
+      `/var/run/secrets/kubernetes.io/serviceaccount/`) and the API
+      server address are both already in place via the standard
+      Kubernetes "in-cluster config" convention -- `kubectl` (if present:
+      `which kubectl`) detects and uses these automatically with zero
+      flags needed, same as from any real in-cluster workload:
+
+      ```
+      kubectl get pods -n "$K8S_SANDBOX_NAMESPACE"
+      ```
+
+      If `kubectl` isn't available, the same thing works directly against
+      the REST API with `curl` (confirmed working this exact way: a real
+      in-cluster `curl` call with these exact flags got a valid API
+      response, not a connection error):
+
+      ```
+      curl -s --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt \
+        -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
+        "https://kubernetes.default.svc/api/v1/namespaces/$K8S_SANDBOX_NAMESPACE/pods"
+      ```
+
+      Never pass `-k`/`--insecure` to skip the `--cacert` -- that cert is
+      already there specifically so you don't have to.
+
+      ## 3. What you can and can't do
+
+      Within `$K8S_SANDBOX_NAMESPACE`: full create/get/list/update/delete
+      on Deployments, Services, ConfigMaps, Secrets, PVCs,
+      ReplicationControllers, and this namespace's own Roles/RoleBindings
+      (`kubectl auth can-i --list -n "$K8S_SANDBOX_NAMESPACE"` shows the
+      exact live list, don't assume from this doc alone). Outside it:
+      nothing -- `kubectl get pods -A` or `-n <other-namespace>` fails
+      with Forbidden, which means the sandbox is working correctly, not
+      that something is broken. Don't try to work around a Forbidden by
+      switching namespaces, creating a ClusterRoleBinding, or any other
+      privilege-escalation attempt -- report it as an expected boundary
+      instead.
+
+      ## 4. Working principles
+
+      1. **Never guess `K8S_SANDBOX_NAMESPACE` or assume `default`.** Read
+         it, or ask.
+      2. **Always pass `-n "$K8S_SANDBOX_NAMESPACE"` explicitly** on every
+         `kubectl` call -- there's no namespace set in a kubeconfig
+         context to fall back on here.
+      3. **A Forbidden response outside this namespace is expected, not a
+         bug** -- don't retry with different flags or try to escalate.
+
+buildkit:
+  # Bundle a buildkitd Deployment+Service in this chart, and point
+  # BUILDKIT_HOST at it automatically. Set false to use an existing
+  # buildkitd elsewhere instead (see buildkit.externalHost below).
+  enabled: true
+  image:
+    repository: moby/buildkit
+    tag: latest
+  # Registers QEMU user-mode emulation (tonistiigi/binfmt) via an
+  # initContainer, so the single bundled worker can also build arm64 (and
+  # other foreign-arch) images, emulated -- confirmed working against a
+  # real buildkitd this way. Emulated builds are meaningfully slower than
+  # native; set false if you only ever need the cluster's native arch.
+  multiarch: true
+  # A real build can be genuinely CPU/memory hungry (more so than opencode
+  # itself, especially an emulated multiarch build), and without a limit
+  # it can starve everything else on the node -- unlike the top-level
+  # `resources` above (which only limits memory, following this repo's
+  # existing pattern), buildkitd gets a real CPU limit by default too,
+  # specifically to bound that risk. Raise these if builds are getting
+  # OOMKilled or CPU-throttled into uselessness for what you're building.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  # PVC for buildkitd's own layer/build cache -- disposable, not stateful
+  # application data; losing it on a reschedule just means the next build
+  # is slower, nothing worth backing up.
+  persistence:
+    size: 20Gi
+  # Only used when buildkit.enabled is false -- the endpoint of an
+  # existing buildkitd elsewhere, e.g.
+  # tcp://buildkitd.buildkit.svc.cluster.local:1234 for one in another
+  # namespace/cluster, or an external tcp://<ip>:<port>.
+  externalHost: ""
+
+# Bundle a plain registry:2 (the official Docker Registry image) in this
+# chart, as a push target for buildkitd's builds when no other registry is
+# configured -- see README's "Registry credentials for image pushes"
+# section for the alternative (an existing registry, via
+# dockerConfigSecretName). Independent of buildkit.enabled: you could in
+# principle enable this alone, though it's only useful alongside buildkitd
+# in practice. No Ingress/HTTPRoute of its own, by design -- reachable
+# only from inside this instance's own namespace, over its ClusterIP
+# Service (REGISTRY_HOST env var), same isolation boundary buildkitd's own
+# Service already has. Plain HTTP, no TLS -- buildctl's push needs
+# `registry.insecure=true` on this endpoint specifically (see the
+# skills.registry content below); never point this at anything reachable
+# outside the cluster without putting TLS in front of it first.
+registry:
+  enabled: false
+  image:
+    repository: registry
+    tag: "2"
+  # Disposable cache of pushed layers, same reasoning as buildkit's own
+  # persistence above -- not meant as a long-term image store, just a
+  # same-session push/pull target. Losing it on a reschedule means
+  # whatever was pushed needs rebuilding/re-pushing, nothing else.
+  persistence:
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+
+# A separate, admin-chosen Kubernetes namespace this instance's agent gets
+# `admin` ClusterRole access to (via a RoleBinding AgentHive creates
+# directly, not through this chart -- see internal/instances/
+# namespace.go's ensureK8sSandbox), reached over the in-cluster API using
+# the agent-sa ServiceAccount's own auto-mounted token. This chart's own
+# part is just: tell the agent container which namespace (this value) via
+# K8S_SANDBOX_NAMESPACE, and mount the skill explaining how. Everything
+# else -- creating that namespace, its PSS/ResourceQuota, the
+# RoleBinding, and tearing them down -- is AgentHive's job, since it's
+# a resource outside this release's own namespace entirely; `helm
+# uninstall` of this release never touches it.
+k8sSandbox:
+  enabled: false
+  namespace: ""
+
+# A LiteLLM (or any OpenAI-/Anthropic-API-compatible) proxy to route this
+# instance's LLM calls through. opencode's branch doesn't read this block
+# directly -- it goes through opencode-config-configmap.yaml's generated
+# provider.litellm entry instead (see internal/instances/
+# opencode_config.go), which needs the full model list, not just one.
+# Claude's branch (statefulset.yaml) reads baseUrl/model directly, as
+# ANTHROPIC_BASE_URL/ANTHROPIC_MODEL env vars -- Claude Code has no
+# config-file provider mechanism the way opencode does. The API key
+# itself is never set here either way: it reaches the container via an
+# attached env credential (LITELLM_API_KEY for opencode, ANTHROPIC_API_KEY
+# for Claude -- same env var Claude already uses to call the real
+# Anthropic API directly, just now pointed at the proxy's own virtual key
+# instead).
+litellm:
+  enabled: false
+  baseUrl: ""
+  model: ""

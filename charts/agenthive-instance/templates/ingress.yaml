@@ -1,0 +1,41 @@
+{{- if and .Values.ingress.enabled .Values.httpRoute.enabled }}
+{{- fail "Enable at most one of ingress.enabled / httpRoute.enabled, not both -- they're two different ways to route to the same opencode Service." }}
+{{- end }}
+{{- if .Values.ingress.enabled }}
+# Web access to the opencode UI. Requires an ingress controller
+# (e.g. ingress-nginx) and, for TLS, cert-manager with a ClusterIssuer.
+#
+# OPENCODE_SERVER_PASSWORD (see the Secret in secret.yaml) gives you HTTP
+# basic auth from the app itself, which is enough for a private
+# cluster/VPN-only setup. If this Ingress is reachable from the public
+# internet, put a real authenticating proxy in front instead (or in
+# addition) -- e.g. oauth2-proxy, Cloudflare Access, Tailscale Funnel --
+# since basic auth alone has no session/lockout/2FA story.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: opencode
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.ingress.labels }}
+  labels:
+    {{- toYaml .Values.ingress.labels | nindent 4 }}
+  {{- end }}
+  annotations:
+    {{- toYaml .Values.ingress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  tls:
+    - hosts: [{{ .Values.ingress.host | quote }}]
+      secretName: {{ .Values.ingress.tls.secretName }}
+  rules:
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: opencode
+                port:
+                  name: http
+{{- end }}
