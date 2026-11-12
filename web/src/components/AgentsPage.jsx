@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { Button } from "./ui/button";
+import { Card } from "./ui/card";
 import { InstanceTable } from "./InstanceTable";
 import { InstanceDialog } from "./InstanceDialog";
 import { api } from "../lib/api";
@@ -77,14 +78,16 @@ export function AgentsPage({
         </div>
       )}
 
-      <InstanceTable
-        instances={instances}
-        loading={loading}
-        error={error}
-        onEdit={openEdit}
-        onDelete={handleDelete}
-        onViewTaskOutput={onViewTaskOutput}
-      />
+      <Card className="overflow-hidden">
+        <InstanceTable
+          instances={instances}
+          loading={loading}
+          error={error}
+          onEdit={openEdit}
+          onDelete={handleDelete}
+          onViewTaskOutput={onViewTaskOutput}
+        />
+      </Card>
 
       <InstanceDialog
         onCreate={handleCreate}

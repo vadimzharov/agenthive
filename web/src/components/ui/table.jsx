@@ -8,8 +8,8 @@ export function Table({ className, ...props }) {
     </div>
   );
 }
-export function Thead(props) {
-  return <thead {...props} />;
+export function Thead({ className, ...props }) {
+  return <thead className={cn("bg-muted/50", className)} {...props} />;
 }
 export function Th({ className, ...props }) {
   return (

@@ -113,7 +113,7 @@ export function ShellPage({ instance, loading, onBack }) {
       </div>
 
       {isRunning && (
-        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-700 dark:text-amber-400 shrink-0">
+        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
           This shell runs as <strong className="font-semibold">root</strong> -- the agent itself always runs as a
           non-root user. Anything you do here has a wider blast radius than the agent's own permissions.

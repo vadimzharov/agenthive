@@ -7,13 +7,13 @@ import { api } from "../lib/api";
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput }) {
   if (error) {
-    return <p className="text-sm text-destructive py-6">Failed to load: {error}</p>;
+    return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
   if (loading) {
-    return <p className="text-sm text-muted-foreground py-6">Loading…</p>;
+    return <p className="text-sm text-muted-foreground px-4 py-6">Loading…</p>;
   }
   if (instances.length === 0) {
-    return <p className="text-sm text-muted-foreground py-6">No instances yet.</p>;
+    return <p className="text-sm text-muted-foreground px-4 py-6">No instances yet.</p>;
   }
 
   return (

@@ -1,5 +1,5 @@
 import React from "react";
-import { Bot, Settings, KeyRound, Terminal, SquareTerminal } from "lucide-react";
+import { Bot, Settings, KeyRound, Terminal, SquareTerminal, Hexagon } from "lucide-react";
 import { cn } from "../lib/utils";
 
 const NAV_ITEMS = [
@@ -18,8 +18,9 @@ const NAV_ITEMS = [
 export function Sidebar({ active, onNavigate, instances }) {
   return (
     <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
-      <div className="px-4 py-5 border-b border-border">
-        <h1 className="text-sm font-semibold">AgentHive</h1>
+      <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
+        <Hexagon className="h-5 w-5 text-accent" fill="currentColor" stroke="none" />
+        <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
       </div>
       <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
         <button
@@ -53,7 +54,7 @@ export function Sidebar({ active, onNavigate, instances }) {
                 )}
               >
                 <Terminal className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{name}</span>
+                <span className="truncate font-mono text-[13px]">{name}</span>
               </button>
               <button
                 type="button"
