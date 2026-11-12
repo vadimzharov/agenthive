@@ -36,6 +36,9 @@ spec:
     spec:
       restartPolicy: Never
       serviceAccountName: agent-sa
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName | quote }}
+      {{- end }}
       securityContext:
         fsGroup: 1000
       initContainers:

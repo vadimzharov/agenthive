@@ -39,6 +39,11 @@ export const api = {
     }),
   deleteCredential: (name) => request(`/api/credentials/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
+  // No PUT counterpart -- this isn't a fleet-wide setting, just what the
+  // create/edit-instance form's RuntimeClass dropdown lists (see
+  // ListRuntimeClasses in agent_settings.go).
+  listRuntimeClasses: () => request("/api/runtime-classes").then((r) => r.runtimeClasses || []),
+
   getAgentDefaults: () => request("/api/agent-defaults"),
   setAgentDefaults: (payload) =>
     request("/api/agent-defaults", {

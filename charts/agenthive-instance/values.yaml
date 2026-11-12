@@ -68,7 +68,7 @@ image:
 # agents/agent-tools/Dockerfile for what's actually in there.
 toolsImage:
   repository: harbor.apps.vadimtx.com/default-registry/agent-tools
-  tag: v0.1.1
+  tag: v0.1.3
 
 # opencode web/serve HTTP basic-auth password -- a thin guard, not a real
 # auth layer. See README for why you want an authenticating ingress/proxy
@@ -112,6 +112,18 @@ resources:
 # fleet-wide and passes it on every instance's install/upgrade; set
 # directly here only for a standalone `helm install` of this chart.
 storageClassName: ""
+
+# RuntimeClass to run this instance's pod(s) under (StatefulSet and/or
+# task Job -- see templates/statefulset.yaml, templates/task-job.yaml),
+# instead of the cluster's default container runtime (normally runc).
+# Empty omits runtimeClassName from the pod spec entirely. Set this to an
+# actual RuntimeClass name already registered on the cluster (e.g.
+# "gvisor", "kata-qemu") for stronger workload isolation -- AgentHive's
+# create/edit-instance form lists what's really available rather than
+# requiring an admin to know this ahead of time. Naming one that doesn't
+# exist, or that no node on the cluster actually supports, fails at pod
+# admission/scheduling, the same way an unsupported storageClassName would.
+runtimeClassName: ""
 
 # PVC sizes for opencode's three persistent volumes (StatefulSet
 # volumeClaimTemplates -- see templates/statefulset.yaml). Same three

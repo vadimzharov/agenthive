@@ -94,6 +94,21 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         npm \
         tmux \
         ttyd
+# apk --initdb's alpine-baselayout pulls in a handful of device special
+# files here (null/zero/random/urandom/console) as part of a normal
+# minimal root skeleton -- never actually used by anything this image's
+# tools do (every pod already has its own real /dev from the container
+# runtime, regardless of what's copied in here), but copying this tree
+# into the shared emptyDir (see templates/statefulset.yaml's
+# agent-tools-copy initContainer, `cp -a`) tries to recreate them via
+# mknod. Confirmed the hard way: fails outright under a RuntimeClass like
+# gVisor (`runsc`), which doesn't allow mknod for a sandboxed container
+# (`cp: can't create '.../dev/null': Operation not permitted`) -- a real
+# VM-backed runtime like Kata, or plain runc, doesn't block it, so this
+# only ever showed up once gVisor support was being added. Deleting them
+# at build time instead of special-casing the copy command means one
+# image works under every runtime, not a gVisor-specific variant.
+RUN rm -rf /opt/agent-tools-root/dev
 
 # Claude Code's npm package, installed under node:22-alpine specifically
 # (not this image's own Alpine base) so its ABI matches the real vendor

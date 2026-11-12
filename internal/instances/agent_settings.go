@@ -342,6 +342,35 @@ func (s *AgentSettingsStore) ListStorageClasses(ctx context.Context) ([]StorageC
 	return out, nil
 }
 
+// RuntimeClassOption is one RuntimeClass available on the cluster, for the
+// create/edit-instance form's dropdown (see StoredSpec.RuntimeClassName).
+// Handler is the actual runtime binary it maps to (e.g. "runsc" for
+// gVisor, "kata-qemu" for Kata) -- shown alongside Name since the two
+// aren't always the same string, and it's useful context for an admin
+// picking one.
+type RuntimeClassOption struct {
+	Name    string `json:"name"`
+	Handler string `json:"handler"`
+}
+
+// ListRuntimeClasses returns every RuntimeClass on the cluster, sorted by
+// name. A cluster-scoped resource, like StorageClasses above. Unlike
+// StorageClassName, there's no fleet-wide default to also report here --
+// RuntimeClassName is purely a per-instance, opt-in choice (see the
+// create/edit-instance form), not a Settings-panel override.
+func (s *AgentSettingsStore) ListRuntimeClasses(ctx context.Context) ([]RuntimeClassOption, error) {
+	list, err := s.client.NodeV1().RuntimeClasses().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RuntimeClassOption, 0, len(list.Items))
+	for _, rc := range list.Items {
+		out = append(out, RuntimeClassOption{Name: rc.Name, Handler: rc.Handler})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}
+
 // K8sSandboxSettings is the fleet-wide configuration for every instance's
 // optional k8s-sandbox namespace -- see namespace.go's ensureK8sSandbox.
 // There's only ever one of these (unlike per-agent-type image defaults):

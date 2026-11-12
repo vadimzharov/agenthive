@@ -156,6 +156,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	spec := StoredSpec{
 		Name:                    req.Name,
 		AgentType:               agentType,
+		RuntimeClassName:        req.RuntimeClassName,
 		ImageRepository:         firstNonEmpty(req.ImageRepository, defaultRepository),
 		ImageTag:                firstNonEmpty(req.ImageTag, defaultTag),
 		ToolsImageRepository:    firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
@@ -274,6 +275,7 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	}
 
 	spec := *existing
+	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
@@ -565,6 +567,7 @@ func (p *Provisioner) buildValues(spec StoredSpec, serverPassword, codeServerPas
 		},
 		"serverPassword":   serverPassword,
 		"storageClassName": spec.StorageClassName,
+		"runtimeClassName": spec.RuntimeClassName,
 		"persistence": map[string]interface{}{
 			"config":    map[string]interface{}{"size": spec.StorageConfigSize},
 			"data":      map[string]interface{}{"size": spec.StorageDataSize},

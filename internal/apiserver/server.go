@@ -60,6 +60,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/agent-defaults", s.handleGetAgentDefaults)
 	s.mux.HandleFunc("PUT /api/agent-defaults", s.handleSetAgentDefaults)
 
+	// Read-only, no Settings-panel counterpart (unlike storage-class
+	// below): RuntimeClassName is a per-instance, opt-in choice the
+	// create/edit form offers directly, not a fleet-wide default.
+	s.mux.HandleFunc("GET /api/runtime-classes", s.handleListRuntimeClasses)
+
 	s.mux.HandleFunc("GET /api/settings/tools-image", s.handleGetToolsImageSettings)
 	s.mux.HandleFunc("PUT /api/settings/tools-image", s.handleSetToolsImageSettings)
 

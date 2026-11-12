@@ -21,6 +21,7 @@ const CUSTOM_ENDPOINT = "__custom__";
 const EMPTY_FORM = {
   name: "",
   agentType: "opencode",
+  runtimeClassName: NONE,
   mode: "persistent",
   taskInstructions: "",
   imageRepository: "",
@@ -56,6 +57,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [form, setForm] = useState(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
   const [litellmEndpoints, setLitellmEndpoints] = useState([]);
+  const [runtimeClasses, setRuntimeClasses] = useState([]);
   // Which saved endpoint (if any) last auto-filled litellmBaseUrl/
   // litellmModels -- purely a UI convenience, never sent to the API:
   // those two form fields remain the actual source of truth, editable
@@ -100,6 +102,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setIngressHostTouched(false);
     setTerminalHostTouched(false);
     api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
+    api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
     api
       .getLiteLLMEndpoints()
       .then(setLitellmEndpoints)
@@ -115,6 +118,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         ...EMPTY_FORM,
         name: s.name,
         agentType: s.agentType || "opencode",
+        runtimeClassName: s.runtimeClassName || NONE,
         mode: s.mode || "persistent",
         taskInstructions: s.taskInstructions || "",
         imageRepository: s.imageRepository || "",
@@ -219,6 +223,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setError("");
 
     const payload = {
+      runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       imageRepository: form.imageRepository,
       imageTag: form.imageTag,
       toolsImageRepository: form.toolsImageRepository,
@@ -355,6 +360,33 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 </SelectContent>
               </Select>
             </Field>
+            <Field
+              label="Runtime class"
+              hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
+            >
+              <Select
+                value={form.runtimeClassName}
+                onValueChange={(v) => setForm((f) => ({ ...f, runtimeClassName: v }))}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>— cluster default (usually runc) —</SelectItem>
+                  {runtimeClasses.map((rc) => (
+                    <SelectItem key={rc.name} value={rc.name}>
+                      {rc.name} ({rc.handler})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {runtimeClasses.length === 0 && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  No RuntimeClasses found on this cluster -- only the default is available.
+                </p>
+              )}
+            </Field>
+
             {form.mode === "task" && (
               <Field
                 label="Task instructions"

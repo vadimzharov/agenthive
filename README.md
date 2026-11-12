@@ -697,6 +697,37 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   its own Basic-auth credential correctly (401 without, 200 with) --
   confirming the two UIs genuinely coexist rather than one clobbering the
   other.
+- **Per-instance RuntimeClass, for sandboxed container runtimes (gVisor,
+  Kata Containers).** `StoredSpec.RuntimeClassName`, surfaced as a
+  dropdown in the create/edit-instance form, populated live from
+  `AgentSettingsStore.ListRuntimeClasses` (`GET /api/runtime-classes`, a
+  cluster-scoped `node.k8s.io/v1` RuntimeClass list) rather than requiring
+  an admin to type a name from memory. Empty (the default) omits
+  `runtimeClassName` from the pod spec entirely, i.e. whatever the
+  cluster's own default container runtime is (normally runc). Unlike
+  StorageClassName, this is a plain pod spec field, not baked into any
+  StatefulSet volumeClaimTemplate, so it's safe to change on an existing
+  instance -- Update just rolls the pod. Applies to both the StatefulSet
+  (persistent mode) and the task Job (`mode: task`).
+  Verified live against a real cluster with both gVisor and Kata
+  Containers configured: `kata-qemu` worked end to end (create → Running,
+  pod's `spec.runtimeClassName` confirmed set). `gvisor` initially did
+  NOT -- `agent-tools-copy`'s `cp -a /opt/agent-tools-root/. ...` (see
+  templates/statefulset.yaml) failed with `Operation not permitted`
+  copying `/dev/null`/`/dev/urandom`/etc., because gVisor's sandboxed
+  kernel (`runsc`) blocks device-node creation the way a real kernel
+  (Kata's own VM, or plain runc) doesn't. Root cause: `apk --initdb`
+  (agents/agent-tools/Dockerfile's alternate-root install) pulls those
+  device nodes in as part of alpine-baselayout's normal minimal-root
+  skeleton, but nothing this image's tools actually do ever reads them --
+  every pod already has its own real `/dev` from the container runtime
+  regardless of what's copied into it. Fixed by deleting
+  `/opt/agent-tools-root/dev` at image build time (`agent-tools:v0.1.3`)
+  instead of special-casing the copy command or shipping a second,
+  gVisor-specific image -- one image now works under every runtime.
+  Verified live end to end post-fix: a real opencode instance with
+  `runtimeClassName: gvisor` reached Running, `git`/`/dev/null` both
+  confirmed working via `kubectl exec` inside the sandboxed container.
 - **Settings: fleet-wide default domain, suggested into the create form.**
   One admin-set `domain` (`AgentSettingsStore.GetDomain`/`SetDomain`, same
   `agent-settings` ConfigMap, a flat key) drives a pure client-side

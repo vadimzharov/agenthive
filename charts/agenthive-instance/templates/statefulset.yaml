@@ -30,6 +30,9 @@ spec:
       # which run as separate Deployments in this same namespace under
       # the generic "default" SA.
       serviceAccountName: agent-sa
+      {{- if .Values.runtimeClassName }}
+      runtimeClassName: {{ .Values.runtimeClassName | quote }}
+      {{- end }}
       securityContext:
         # New/rescheduled PVCs land here group-owned by 1000, so the
         # unprivileged opencode process can always write even before the

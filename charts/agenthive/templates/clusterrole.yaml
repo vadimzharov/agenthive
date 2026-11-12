@@ -111,6 +111,14 @@ rules:
     resources: ["storageclasses"]
     verbs: ["get", "list"]
 
+  # Read-only: the create/edit-instance form's RuntimeClass dropdown (see
+  # AgentSettingsStore.ListRuntimeClasses) -- lets an admin pick gVisor/
+  # Kata/etc. if the cluster actually has one configured, same reasoning
+  # as storageclasses above. Cluster-scoped; never written by AgentHive.
+  - apiGroups: ["node.k8s.io"]
+    resources: ["runtimeclasses"]
+    verbs: ["get", "list"]
+
   # k8sSandbox feature (internal/instances/namespace.go's
   # ensureK8sSandbox/teardownK8sSandbox): each instance's chart gets a
   # dedicated agent-sa ServiceAccount (templates/agent-serviceaccount.yaml,

@@ -45,6 +45,22 @@ type StoredSpec struct {
 	// edit; recreate the instance instead.
 	AgentType AgentType `json:"agentType"`
 
+	// RuntimeClassName optionally names a Kubernetes RuntimeClass (e.g.
+	// "gvisor", "kata-qemu") to run this instance's pod under, instead of
+	// the cluster's default container runtime (normally runc) -- see
+	// AgentSettingsStore.ListRuntimeClasses, which the create/edit form
+	// uses to show only what the cluster actually has configured, rather
+	// than making an admin type a name from memory. Empty means omit
+	// `runtimeClassName` from the pod spec entirely, i.e. the cluster's
+	// own default. Unlike AgentType/StorageClassName, this is a plain pod
+	// spec field, not baked into any StatefulSet volumeClaimTemplate, so
+	// it's safe to change on an existing instance -- Update just rolls
+	// the pod. AgentHive does no validation of its own beyond passing
+	// this through: naming a RuntimeClass the target node doesn't
+	// actually support fails at pod admission/scheduling, the same way a
+	// typo'd StorageClassName would.
+	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
 
@@ -277,6 +293,12 @@ type CreateRequest struct {
 	// counterpart at all. See StoredSpec.AgentType for why.
 	AgentType string `json:"agentType,omitempty"`
 
+	// RuntimeClassName: empty means the cluster's default container
+	// runtime. See StoredSpec.RuntimeClassName's doc comment -- also
+	// settable on UpdateRequest below, unlike AgentType, since this
+	// doesn't touch anything immutable.
+	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
 
@@ -401,6 +423,13 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
+	// RuntimeClassName: empty means "leave as-is" (same firstNonEmpty
+	// convention as IngressHost -- same limitation too: no way to
+	// explicitly clear it back to the cluster default through Update,
+	// only change it to a different named RuntimeClass). See
+	// StoredSpec.RuntimeClassName's doc comment.
+	RuntimeClassName string `json:"runtimeClassName"`
+
 	ImageRepository string `json:"imageRepository"`
 	ImageTag        string `json:"imageTag"`
 

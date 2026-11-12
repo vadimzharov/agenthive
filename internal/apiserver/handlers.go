@@ -318,6 +318,24 @@ func (s *Server) handleSetStorageClassSettings(w http.ResponseWriter, r *http.Re
 	s.handleGetStorageClassSettings(w, r)
 }
 
+// handleListRuntimeClasses lists the cluster's actual RuntimeClasses (see
+// AgentSettingsStore.ListRuntimeClasses) for the create/edit-instance
+// form's dropdown -- so an admin picks from what's really configured
+// (e.g. "gvisor", "kata-qemu") rather than typing a name from memory.
+// Unlike the /api/settings/* handlers above, there's no PUT counterpart:
+// this isn't a fleet-wide default, just a per-instance field on
+// CreateRequest/UpdateRequest.
+func (s *Server) handleListRuntimeClasses(w http.ResponseWriter, r *http.Request) {
+	classes, err := s.agentSettings.ListRuntimeClasses(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		RuntimeClasses []instances.RuntimeClassOption `json:"runtimeClasses"`
+	}{RuntimeClasses: classes})
+}
+
 // domainSettings is the Settings panel's GET response for the fleet-wide
 // default domain -- possibly "", meaning no suggestion is made.
 type domainSettings struct {
