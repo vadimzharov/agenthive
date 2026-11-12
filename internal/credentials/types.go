@@ -20,8 +20,9 @@ import "time"
 type Kind string
 
 const (
-	KindSSH Kind = "ssh"
-	KindEnv Kind = "env"
+	KindSSH      Kind = "ssh"
+	KindEnv      Kind = "env"
+	KindRegistry Kind = "registry"
 )
 
 // Credential is what the API/UI sees: metadata only, never the secret
@@ -34,13 +35,18 @@ type Credential struct {
 	// EnvKeys is only populated for Kind == KindEnv -- the env var names
 	// this bundle sets, so the UI can show e.g. "GH_TOKEN, LITELLM_API_KEY"
 	// without ever seeing the values.
-	EnvKeys   []string  `json:"envKeys,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	EnvKeys []string `json:"envKeys,omitempty"`
+	// RegistryServer is only populated for Kind == KindRegistry -- the
+	// registry hostname this credential authenticates against (e.g.
+	// "ghcr.io"), same "what it's for, never the value" reasoning as
+	// EnvKeys above (the username/password themselves never round-trip).
+	RegistryServer string    `json:"registryServer,omitempty"`
+	CreatedAt      time.Time `json:"createdAt"`
 }
 
 // CreateRequest is the payload for creating one credential. Exactly one of
-// the SSH fields / EnvValues should be set, matching Kind -- enforced in
-// Manager.Create, not here.
+// the SSH fields / EnvValues / Registry fields should be set, matching
+// Kind -- enforced in Manager.Create, not here.
 type CreateRequest struct {
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
@@ -54,4 +60,14 @@ type CreateRequest struct {
 	// Kind == KindEnv: arbitrary env-var name/value pairs, e.g. GH_TOKEN,
 	// a LiteLLM API key.
 	EnvValues map[string]string `json:"envValues,omitempty"`
+
+	// Kind == KindRegistry: a container registry login (e.g. ghcr.io),
+	// stored as a ready-to-mount `kubernetes.io/dockerconfigjson` blob --
+	// see Manager.Create and GenerateDockerConfigJSON. Lets buildctl
+	// (internal/instances' buildkitd sidecar) push to an authenticated
+	// registry instead of only the unauthenticated in-cluster one; see
+	// charts/agenthive-instance/values.yaml's dockerConfigSecretName.
+	RegistryServer   string `json:"registryServer,omitempty"`
+	RegistryUsername string `json:"registryUsername,omitempty"`
+	RegistryPassword string `json:"registryPassword,omitempty"`
 }

@@ -79,9 +79,30 @@ spec:
               containerPort: 1234
           resources:
             {{- toYaml .Values.buildkit.resources | nindent 12 }}
+          {{- if .Values.dockerConfigSecretName }}
+          # The actual registry push/pull for an authenticated registry
+          # (e.g. ghcr.io) happens HERE, inside buildkitd itself -- bare
+          # `buildctl` (unlike `docker buildx`) has no client-side
+          # credential forwarding of its own, so mounting this only on the
+          # agent container (see the opencode/claude/codex branches above)
+          # sets up the client with nothing to forward; the daemon doing
+          # the actual HTTP calls to the registry is what needs to resolve
+          # credentials from $DOCKER_CONFIG/config.json. Confirmed against
+          # a real push: buildkitd logs "failed to fetch anonymous token
+          # ... 403 Forbidden" without this, even with the agent
+          # container's own $DOCKER_CONFIG correctly set.
+          env:
+            - name: DOCKER_CONFIG
+              value: /root/.docker
+          {{- end }}
           volumeMounts:
             - name: cache
               mountPath: /var/lib/buildkit
+            {{- if .Values.dockerConfigSecretName }}
+            - name: docker-config
+              mountPath: /root/.docker
+              readOnly: true
+            {{- end }}
           # Deliberately --addr tcp://localhost:1234, not the bare default
           # (which only proves the local unix socket works) -- this is the
           # same address other pods actually connect to via the Service,
@@ -100,4 +121,12 @@ spec:
         - name: cache
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-buildkitd-cache
+        {{- if .Values.dockerConfigSecretName }}
+        - name: docker-config
+          secret:
+            secretName: {{ .Values.dockerConfigSecretName }}
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        {{- end }}
 {{- end }}

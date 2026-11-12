@@ -50,6 +50,7 @@ const EMPTY_FORM = {
   opencodeConfigJson: "",
   sshCredentialName: NONE,
   envCredentialNames: [],
+  dockerConfigCredentialName: NONE,
 };
 
 export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate }) {
@@ -101,6 +102,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
+  const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,6 +157,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         k8sSandboxNamespace: s.k8sSandboxNamespace || "",
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialNames: s.envCredentialNames || [],
+        dockerConfigCredentialName: s.dockerConfigCredentialName || NONE,
       });
       setOriginalK8sSandboxEnabled(s.k8sSandboxEnabled === true);
     } else {
@@ -270,6 +273,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       k8sSandboxNamespace: form.k8sSandboxNamespace,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialNames: form.envCredentialNames,
+      dockerConfigCredentialName:
+        form.dockerConfigCredentialName === NONE ? "" : form.dockerConfigCredentialName,
     };
 
     if (editingName) {
@@ -719,6 +724,27 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       a default push target for buildkitd when no other registry is configured. Safe to toggle
                       independently of buildkitd above, though only useful alongside it.
                     </p>
+                    <Field
+                      label="Registry credential"
+                      hint="Optional -- lets buildctl push to an authenticated registry (e.g. ghcr.io) instead of only the unauthenticated one above. Manage saved logins from the Credentials page."
+                    >
+                      <Select
+                        value={form.dockerConfigCredentialName}
+                        onValueChange={(v) => setForm((f) => ({ ...f, dockerConfigCredentialName: v }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={NONE}>— none —</SelectItem>
+                          {registryCreds.map((c) => (
+                            <SelectItem key={c.name} value={c.name}>
+                              {c.name} ({c.registryServer})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
                   </>
                 )}
 

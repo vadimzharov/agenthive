@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { KeyRound, Plus, Trash2 } from "lucide-react";
+import { KeyRound, Plus, Container, Trash2 } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input, Textarea } from "./ui/input";
@@ -22,13 +22,15 @@ function parseEnvLines(raw) {
 
 const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
 const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
+const EMPTY_REGISTRY_FORM = { name: "", registryServer: "", registryUsername: "", registryPassword: "" };
 
 export function CredentialsPage() {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
-  const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env"
+  const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env" | "registry"
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
+  const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY_FORM);
 
   useEffect(() => {
     refresh();
@@ -54,6 +56,12 @@ export function CredentialsPage() {
     setActiveForm("env");
   }
 
+  function openRegistry() {
+    setError("");
+    setRegistryForm(EMPTY_REGISTRY_FORM);
+    setActiveForm("registry");
+  }
+
   async function submitSSH(ev) {
     ev.preventDefault();
     await submit({ name: sshForm.name, kind: "ssh", ...sshForm });
@@ -64,6 +72,11 @@ export function CredentialsPage() {
     await submit({ name: envForm.name, kind: "env", envValues: parseEnvLines(envForm.envValuesRaw) });
   }
 
+  async function submitRegistry(ev) {
+    ev.preventDefault();
+    await submit({ name: registryForm.name, kind: "registry", ...registryForm });
+  }
+
   async function submit(payload) {
     setError("");
     try {
@@ -71,6 +84,7 @@ export function CredentialsPage() {
       setActiveForm(null);
       setSshForm(EMPTY_SSH_FORM);
       setEnvForm(EMPTY_ENV_FORM);
+      setRegistryForm(EMPTY_REGISTRY_FORM);
       await refresh();
     } catch (err) {
       setError(err.message);
@@ -105,6 +119,9 @@ export function CredentialsPage() {
           <Button onClick={openEnv}>
             <Plus className="h-4 w-4" /> New env bundle
           </Button>
+          <Button onClick={openRegistry}>
+            <Container className="h-4 w-4" /> New registry credential
+          </Button>
         </div>
       </div>
 
@@ -131,7 +148,11 @@ export function CredentialsPage() {
                   <Td className="font-medium">{c.name}</Td>
                   <Td>{c.kind}</Td>
                   <Td className="text-muted-foreground">
-                    {c.kind === "env" ? (c.envKeys || []).join(", ") : "deploy keypair"}
+                    {c.kind === "env"
+                      ? (c.envKeys || []).join(", ")
+                      : c.kind === "registry"
+                      ? c.registryServer
+                      : "deploy keypair"}
                   </Td>
                   <Td className="text-right">
                     <Button variant="danger" size="sm" onClick={() => handleDelete(c.name)}>
@@ -232,6 +253,62 @@ export function CredentialsPage() {
                   placeholder="GH_TOKEN=ghp_..."
                   value={envForm.envValuesRaw}
                   onChange={(e) => setEnvForm((f) => ({ ...f, envValuesRaw: e.target.value }))}
+                />
+              </Field>
+              {error && <p className="text-sm text-destructive mb-2">{error}</p>}
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setActiveForm(null)}>
+                Cancel
+              </Button>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={activeForm === "registry"} onOpenChange={(v) => !v && setActiveForm(null)}>
+        <DialogContent>
+          <DialogHeader title="New registry credential" />
+          <form onSubmit={submitRegistry}>
+            <DialogBody>
+              <Field label="Name">
+                <Input
+                  required
+                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  maxLength={63}
+                  placeholder="ghcr-push"
+                  value={registryForm.name}
+                  onChange={(e) => setRegistryForm((f) => ({ ...f, name: e.target.value }))}
+                />
+              </Field>
+              <p className="text-xs text-muted-foreground mb-2">
+                Lets the Docker build feature's buildctl push to an authenticated registry instead of only
+                the unauthenticated in-cluster one.
+              </p>
+              <Field label="Server">
+                <Input
+                  required
+                  placeholder="ghcr.io"
+                  value={registryForm.registryServer}
+                  onChange={(e) => setRegistryForm((f) => ({ ...f, registryServer: e.target.value }))}
+                />
+              </Field>
+              <Field label="Username">
+                <Input
+                  required
+                  placeholder="your-github-username"
+                  value={registryForm.registryUsername}
+                  onChange={(e) => setRegistryForm((f) => ({ ...f, registryUsername: e.target.value }))}
+                />
+              </Field>
+              <Field label="Password" hint="(a classic PAT with write:packages, for ghcr.io)">
+                <Input
+                  required
+                  type="password"
+                  autoComplete="new-password"
+                  value={registryForm.registryPassword}
+                  onChange={(e) => setRegistryForm((f) => ({ ...f, registryPassword: e.target.value }))}
                 />
               </Field>
               {error && <p className="text-sm text-destructive mb-2">{error}</p>}

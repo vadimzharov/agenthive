@@ -21,6 +21,7 @@ import (
 type CredentialReader interface {
 	SSHMaterial(ctx context.Context, name string) (map[string]string, error)
 	EnvMaterial(ctx context.Context, names []string) (map[string]string, error)
+	DockerConfigJSON(ctx context.Context, name string) (string, error)
 }
 
 // sshSecretName/envSecretName are the deterministic per-instance Secret
@@ -36,8 +37,9 @@ type CredentialReader interface {
 // one itself from values.serverPassword (see templates/secret.yaml) --
 // existingServerPassword below just reads it back across an Update so
 // AgentHive doesn't have to also persist it.
-func sshSecretName(instance string) string { return instance + "-ssh" }
-func envSecretName(instance string) string { return instance + "-env" }
+func sshSecretName(instance string) string          { return instance + "-ssh" }
+func envSecretName(instance string) string          { return instance + "-env" }
+func dockerConfigSecretName(instance string) string { return instance + "-docker-config" }
 
 // applyCredentials copies the current value of whatever credentials spec
 // references (from the library, via reader) into this instance's own
@@ -55,7 +57,7 @@ func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, sp
 		if err != nil {
 			return fmt.Errorf("fetching ssh credential %q: %w", spec.SSHCredentialName, err)
 		}
-		if err := p.replaceSecret(ctx, namespace, sshSecretName(namespace), data); err != nil {
+		if err := p.replaceSecret(ctx, namespace, sshSecretName(namespace), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing ssh secret: %w", err)
 		}
 	}
@@ -65,8 +67,19 @@ func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, sp
 		if err != nil {
 			return fmt.Errorf("fetching env credentials %v: %w", spec.EnvCredentialNames, err)
 		}
-		if err := p.replaceSecret(ctx, namespace, envSecretName(namespace), data); err != nil {
+		if err := p.replaceSecret(ctx, namespace, envSecretName(namespace), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing env secret: %w", err)
+		}
+	}
+
+	if spec.DockerConfigCredentialName != "" {
+		blob, err := p.creds.DockerConfigJSON(ctx, spec.DockerConfigCredentialName)
+		if err != nil {
+			return fmt.Errorf("fetching registry credential %q: %w", spec.DockerConfigCredentialName, err)
+		}
+		data := map[string]string{corev1.DockerConfigJsonKey: blob}
+		if err := p.replaceSecret(ctx, namespace, dockerConfigSecretName(namespace), corev1.SecretTypeDockerConfigJson, data); err != nil {
+			return fmt.Errorf("writing docker-config secret: %w", err)
 		}
 	}
 
@@ -77,8 +90,11 @@ func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, sp
 // contents with `data` on update -- unlike a merge, this is what lets
 // detaching a credential (removing it from spec.EnvCredentialNames) that
 // used to be the sole source of some key actually remove that key from the
-// instance's Secret too.
-func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string, data map[string]string) error {
+// instance's Secret too. secretType matters beyond labeling: a
+// kubernetes.io/dockerconfigjson Secret's own admission validation
+// requires its data to be exactly the single `.dockerconfigjson` key
+// callers here already provide for that case.
+func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string, secretType corev1.SecretType, data map[string]string) error {
 	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		sec := &corev1.Secret{
@@ -87,7 +103,7 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 				Namespace: namespace,
 				Labels:    map[string]string{managedByLabel: managedByValue},
 			},
-			Type:       corev1.SecretTypeOpaque,
+			Type:       secretType,
 			StringData: data,
 		}
 		_, err := p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})

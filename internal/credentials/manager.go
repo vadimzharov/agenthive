@@ -2,9 +2,11 @@ package credentials
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -85,8 +87,35 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		}
 		secretData = req.EnvValues
 		cred.EnvKeys = sortedKeys(req.EnvValues)
+	case KindRegistry:
+		// TrimSpace, not the full line-oriented normalization
+		// NormalizePastedSSHText does: these are single-line fields (a
+		// hostname, a username, a token), so the only realistic
+		// copy-paste artifact is leading/trailing whitespace -- most
+		// often a trailing newline from copying a token off a web page.
+		server := strings.TrimSpace(req.RegistryServer)
+		username := strings.TrimSpace(req.RegistryUsername)
+		password := strings.TrimSpace(req.RegistryPassword)
+		if server == "" || username == "" || password == "" {
+			return nil, fmt.Errorf("registryServer, registryUsername, and registryPassword are all required for a registry credential")
+		}
+		cred.RegistryServer = server
+		secretData = map[string]string{
+			corev1.DockerConfigJsonKey: GenerateDockerConfigJSON(server, username, password),
+		}
 	default:
-		return nil, fmt.Errorf("unknown credential kind %q (must be %q or %q)", req.Kind, KindSSH, KindEnv)
+		return nil, fmt.Errorf("unknown credential kind %q (must be %q, %q, or %q)", req.Kind, KindSSH, KindEnv, KindRegistry)
+	}
+
+	// kubernetes.io/dockerconfigjson is its own Secret type specifically
+	// so kubelet/other tooling that looks for image-pull credentials by
+	// type can find it -- buildctl itself doesn't care, but there's no
+	// reason not to label this one correctly, the same as any Secret
+	// created directly (not through this library) for that purpose would
+	// be.
+	secretType := corev1.SecretTypeOpaque
+	if req.Kind == KindRegistry {
+		secretType = corev1.SecretTypeDockerConfigJson
 	}
 
 	name := objectName(req.Name)
@@ -96,7 +125,7 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 			Namespace: m.namespace,
 			Labels:    map[string]string{managedByLabel: managedByValue, kindLabel: string(req.Kind)},
 		},
-		Type:       corev1.SecretTypeOpaque,
+		Type:       secretType,
 		StringData: secretData,
 	}
 	if _, err := m.k8s.CoreV1().Secrets(m.namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
@@ -200,6 +229,42 @@ func (m *Manager) EnvMaterial(ctx context.Context, names []string) (map[string]s
 		}
 	}
 	return merged, nil
+}
+
+// DockerConfigJSON returns the current contents of a saved registry
+// credential's Secret as a ready-to-mount dockerconfigjson blob -- the
+// exact bytes instances.Provisioner writes straight into an instance's
+// own docker-config Secret when the admin attaches this credential (see
+// internal/instances/secrets.go), same idiom as SSHMaterial above.
+func (m *Manager) DockerConfigJSON(ctx context.Context, name string) (string, error) {
+	data, err := m.secretData(ctx, name)
+	if err != nil {
+		return "", err
+	}
+	return data[corev1.DockerConfigJsonKey], nil
+}
+
+// GenerateDockerConfigJSON builds the JSON a kubernetes.io/
+// dockerconfigjson Secret expects (the same shape `kubectl create secret
+// docker-registry` / `docker login` produce) for a single registry login
+// -- exported so internal/instances' own test/verification code can
+// construct one the same way without duplicating the format.
+func GenerateDockerConfigJSON(server, username, password string) string {
+	auth := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
+	cfg := map[string]interface{}{
+		"auths": map[string]interface{}{
+			server: map[string]string{
+				"username": username,
+				"password": password,
+				"auth":     auth,
+			},
+		},
+	}
+	// Only ever called with the three fields above already validated
+	// non-empty and JSON-safe (strings) -- marshaling a map of strings
+	// cannot fail.
+	data, _ := json.Marshal(cfg)
+	return string(data)
 }
 
 func (m *Manager) secretData(ctx context.Context, name string) (map[string]string, error) {

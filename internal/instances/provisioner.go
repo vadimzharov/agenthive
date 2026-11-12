@@ -159,39 +159,40 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	}
 
 	spec := StoredSpec{
-		Name:                    req.Name,
-		AgentType:               agentType,
-		RuntimeClassName:        req.RuntimeClassName,
-		ImageRepository:         firstNonEmpty(req.ImageRepository, defaultRepository),
-		ImageTag:                firstNonEmpty(req.ImageTag, defaultTag),
-		ToolsImageRepository:    firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
-		ToolsImageTag:           firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
-		ToolsDeliveryMode:       toolsDeliveryMode,
-		StorageConfigSize:       firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
-		StorageDataSize:         firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
-		StorageWorkspaceSize:    firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
-		StorageClassName:        storageClassName,
-		OpencodeConfigJSON:      req.OpencodeConfigJSON,
-		LiteLLMBaseURL:          req.LiteLLMBaseURL,
-		LiteLLMModels:           req.LiteLLMModels,
-		LiteLLMSetDefault:       req.LiteLLMSetDefault != nil && *req.LiteLLMSetDefault,
-		IngressHost:             req.IngressHost,
-		CodeServerEnabled:       req.CodeServerEnabled != nil && *req.CodeServerEnabled,
-		CodeServerHost:          req.CodeServerHost,
-		OpencodeTerminalEnabled: req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
-		OpencodeTerminalHost:    req.OpencodeTerminalHost,
-		BuildkitEnabled:         req.BuildkitEnabled != nil && *req.BuildkitEnabled,
-		RegistryEnabled:         req.RegistryEnabled != nil && *req.RegistryEnabled,
-		K8sSandboxEnabled:       k8sSandboxEnabled,
-		RepoURL:                 req.RepoURL,
-		RepoRef:                 req.RepoRef,
-		Mode:                    mode,
-		ResourceRequestsCPU:     firstNonEmpty(req.ResourceRequestsCPU, p.cfg.DefaultResourceRequestsCPU),
-		ResourceRequestsMemory:  firstNonEmpty(req.ResourceRequestsMemory, p.cfg.DefaultResourceRequestsMemory),
-		ResourceLimitsMemory:    firstNonEmpty(req.ResourceLimitsMemory, p.cfg.DefaultResourceLimitsMemory),
-		SSHCredentialName:       req.SSHCredentialName,
-		EnvCredentialNames:      req.EnvCredentialNames,
-		CreatedAt:               time.Now(),
+		Name:                       req.Name,
+		AgentType:                  agentType,
+		RuntimeClassName:           req.RuntimeClassName,
+		ImageRepository:            firstNonEmpty(req.ImageRepository, defaultRepository),
+		ImageTag:                   firstNonEmpty(req.ImageTag, defaultTag),
+		ToolsImageRepository:       firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
+		ToolsImageTag:              firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
+		ToolsDeliveryMode:          toolsDeliveryMode,
+		StorageConfigSize:          firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
+		StorageDataSize:            firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
+		StorageWorkspaceSize:       firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
+		StorageClassName:           storageClassName,
+		OpencodeConfigJSON:         req.OpencodeConfigJSON,
+		LiteLLMBaseURL:             req.LiteLLMBaseURL,
+		LiteLLMModels:              req.LiteLLMModels,
+		LiteLLMSetDefault:          req.LiteLLMSetDefault != nil && *req.LiteLLMSetDefault,
+		IngressHost:                req.IngressHost,
+		CodeServerEnabled:          req.CodeServerEnabled != nil && *req.CodeServerEnabled,
+		CodeServerHost:             req.CodeServerHost,
+		OpencodeTerminalEnabled:    req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
+		OpencodeTerminalHost:       req.OpencodeTerminalHost,
+		BuildkitEnabled:            req.BuildkitEnabled != nil && *req.BuildkitEnabled,
+		RegistryEnabled:            req.RegistryEnabled != nil && *req.RegistryEnabled,
+		K8sSandboxEnabled:          k8sSandboxEnabled,
+		RepoURL:                    req.RepoURL,
+		RepoRef:                    req.RepoRef,
+		Mode:                       mode,
+		ResourceRequestsCPU:        firstNonEmpty(req.ResourceRequestsCPU, p.cfg.DefaultResourceRequestsCPU),
+		ResourceRequestsMemory:     firstNonEmpty(req.ResourceRequestsMemory, p.cfg.DefaultResourceRequestsMemory),
+		ResourceLimitsMemory:       firstNonEmpty(req.ResourceLimitsMemory, p.cfg.DefaultResourceLimitsMemory),
+		SSHCredentialName:          req.SSHCredentialName,
+		EnvCredentialNames:         req.EnvCredentialNames,
+		DockerConfigCredentialName: req.DockerConfigCredentialName,
+		CreatedAt:                  time.Now(),
 	}
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
@@ -460,6 +461,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	}
 	if req.EnvCredentialNames != nil {
 		spec.EnvCredentialNames = req.EnvCredentialNames
+	}
+	if req.DockerConfigCredentialName != nil {
+		spec.DockerConfigCredentialName = *req.DockerConfigCredentialName
 	}
 	spec.UpdatedAt = time.Now()
 
@@ -741,6 +745,9 @@ func (p *Provisioner) buildValues(spec StoredSpec, serverPassword, codeServerPas
 	}
 	if len(spec.EnvCredentialNames) > 0 {
 		values["envSecretName"] = envSecretName(spec.Name)
+	}
+	if spec.DockerConfigCredentialName != "" {
+		values["dockerConfigSecretName"] = dockerConfigSecretName(spec.Name)
 	}
 
 	parentRefs := p.gatewayParentRefValues()

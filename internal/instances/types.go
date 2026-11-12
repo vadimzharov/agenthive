@@ -265,6 +265,18 @@ type StoredSpec struct {
 	SSHCredentialName  string   `json:"sshCredentialName,omitempty"`
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 
+	// DockerConfigCredentialName optionally names a saved registry
+	// credential (credentials.KindRegistry) -- its dockerconfigjson blob
+	// is copied into this instance's own docker-config Secret, and
+	// buildValues points the chart's dockerConfigSecretName at it, so
+	// buildctl (the buildkitd sidecar; see BuildkitEnabled above) can push
+	// to an authenticated registry like ghcr.io instead of only the
+	// unauthenticated in-cluster one. Empty means "none attached" -- same
+	// convention as SSHCredentialName, including being safe to attach/
+	// detach/change on an existing instance (a plain Secret reference,
+	// not anything immutable).
+	DockerConfigCredentialName string `json:"dockerConfigCredentialName,omitempty"`
+
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
@@ -430,6 +442,14 @@ type CreateRequest struct {
 	// win on a key collision) into this instance's own env Secret.
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 
+	// DockerConfigCredentialName optionally names a saved registry
+	// credential (see StoredSpec's own doc comment) to attach -- its
+	// current dockerconfigjson is copied into this instance's own
+	// docker-config Secret at create time. Leave empty to skip entirely
+	// (buildctl pushes only work against an unauthenticated registry,
+	// e.g. this instance's own RegistryEnabled one, until this is set).
+	DockerConfigCredentialName string `json:"dockerConfigCredentialName,omitempty"`
+
 	// Mode: empty/"persistent" (the default) is today's always-on
 	// StatefulSet; "task" is a one-shot Job -- see StoredSpec.Mode.
 	// Create-only, like AgentType -- no UpdateRequest counterpart.
@@ -548,6 +568,12 @@ type UpdateRequest struct {
 	// complete desired set on every save, since that's the natural shape
 	// of a multi-select.
 	EnvCredentialNames []string `json:"envCredentialNames"`
+
+	// DockerConfigCredentialName: nil means "leave as-is"; a non-nil
+	// pointer -- including one pointing at "" -- replaces it (an empty
+	// string detaches it entirely). Same present/absent convention as
+	// SSHCredentialName above, for the same reason.
+	DockerConfigCredentialName *string `json:"dockerConfigCredentialName,omitempty"`
 }
 
 // Phase is the coarse lifecycle state reported to the UI. Always computed
