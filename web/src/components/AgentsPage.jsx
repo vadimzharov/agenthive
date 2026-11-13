@@ -5,6 +5,7 @@ import { Card } from "./ui/card";
 import { InstanceTable } from "./InstanceTable";
 import { HiveMap } from "./HiveMap";
 import { InstanceDialog } from "./InstanceDialog";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 
@@ -28,6 +29,7 @@ export function AgentsPage({
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState("table");
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   function openCreate() {
     setEditingInstance(null);
@@ -45,17 +47,12 @@ export function AgentsPage({
     setInstanceDialogOpen(false);
     onCreate(payload);
   }
-  async function handleDelete(name) {
-    const ok = confirm(
-      `Delete "${name}"? This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable.`
-    );
-    if (!ok) return;
-    try {
-      await api.deleteInstance(name);
-      await onRefresh();
-    } catch (err) {
-      alert(`Failed to delete: ${err.message}`);
-    }
+  function handleDelete(name) {
+    setDeleteTarget(name);
+  }
+  async function confirmDelete() {
+    await api.deleteInstance(deleteTarget);
+    await onRefresh();
   }
 
   return (
@@ -128,6 +125,14 @@ export function AgentsPage({
         onOpenChange={setInstanceDialogOpen}
         instance={editingInstance}
         onSaved={handleSaved}
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(v) => !v && setDeleteTarget(null)}
+        title={`Delete "${deleteTarget}"?`}
+        description="This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
+        onConfirm={confirmDelete}
       />
     </div>
   );

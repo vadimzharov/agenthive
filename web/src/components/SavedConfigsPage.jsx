@@ -3,6 +3,7 @@ import { Archive, Trash2 } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 
 function formatSize(bytes) {
@@ -28,6 +29,7 @@ export function SavedConfigsPage() {
   const [configs, setConfigs] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
     refresh();
@@ -44,14 +46,12 @@ export function SavedConfigsPage() {
     }
   }
 
-  async function handleDelete(name) {
-    if (!confirm(`Delete saved config "${name}"? This can't be undone.`)) return;
-    try {
-      await api.deleteSavedConfig(name);
-      await refresh();
-    } catch (err) {
-      alert(`Failed to delete: ${err.message}`);
-    }
+  function handleDelete(name) {
+    setDeleteTarget(name);
+  }
+  async function confirmDelete() {
+    await api.deleteSavedConfig(deleteTarget);
+    await refresh();
   }
 
   return (
@@ -120,6 +120,14 @@ export function SavedConfigsPage() {
           </Tbody>
         </Table>
       </Card>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(v) => !v && setDeleteTarget(null)}
+        title={`Delete saved config "${deleteTarget}"?`}
+        description="This can't be undone."
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }
