@@ -111,6 +111,21 @@ pipe it somewhere for convenience.
 Image tags default to a patch bump (`vX.Y.Z` -> `vX.Y.Z+1`) for ordinary
 changes. Ask before a minor/major bump.
 
+## Working on a GitHub issue
+
+Don't commit straight to `main` for issue work. Per issue:
+
+1. Create a branch off `main` (e.g. `issue-<n>-short-description`).
+2. Commit the change there, build/verify live per the sections above.
+3. Push the branch and open a PR with `gh pr create` that references the
+   issue (`Closes #<n>` in the body, so merging closes it automatically
+   -- don't also run `gh issue close` separately once that's in place).
+4. Merge the PR (ask first if it's not obvious the user wants it merged
+   immediately rather than reviewed first).
+
+Only commit directly to `main` with no branch/PR when the user explicitly
+asks for that instead.
+
 ## Before committing
 
 Don't run `git commit`/`git push` unless explicitly asked to. Review
