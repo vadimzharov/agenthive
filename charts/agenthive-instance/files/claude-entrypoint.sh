@@ -6,6 +6,18 @@
 # (see agents/agent-tools/Dockerfile), not anything baked into this image.
 set -eu
 
+# No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8
+# detection (setlocale(LC_CTYPE, "") + nl_langinfo(CODESET) at attach
+# time) sees the "C" locale and marks every client utf8=0 -- confirmed
+# live via `tmux list-clients -F '#{client_utf8}'` -- and silently
+# substitutes multi-byte box-drawing/block characters with ASCII "_"
+# placeholders for those clients. See opencode-entrypoint.sh's own
+# comment on this flag for the full story: this isn't a ttyd/xterm.js
+# rendering bug, every renderer was correctly drawing the underscores
+# it genuinely received.
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
 if [ "$(id -u)" = "0" ]; then
     PUID="${PUID:-1000}"
     PGID="${PGID:-1000}"
@@ -69,13 +81,11 @@ fi
 # every reconnect or second browser tab. `new-session -A` attaches to the
 # existing "agent" session if one's already running, so every viewer
 # shares the one real session for as long as this container's been up.
-# -t rendererType=canvas: ttyd's xterm.js client defaults to the WebGL
-# renderer, which has a known glyph/texture-atlas bug that renders
-# box-drawing/block characters as garbled/tofu boxes instead of solid
-# blocks on some GPU/driver combinations. The canvas renderer doesn't
-# hit this -- see opencode-entrypoint.sh's own comment on this flag.
+# -t rendererType=dom: not load-bearing for the actual bug -- see
+# opencode-entrypoint.sh's own comment on this flag and on the LANG/
+# LC_ALL export above it.
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-    exec ttyd --writable -t rendererType=canvas -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude
+    exec ttyd --writable -t rendererType=dom -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude
 else
-    exec ttyd --writable -t rendererType=canvas tmux new-session -A -s agent claude
+    exec ttyd --writable -t rendererType=dom tmux new-session -A -s agent claude
 fi

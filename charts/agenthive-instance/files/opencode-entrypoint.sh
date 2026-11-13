@@ -16,6 +16,19 @@
 # 'opencode' in use" on every single boot.
 set -eu
 
+# No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8
+# detection (setlocale(LC_CTYPE, "") + nl_langinfo(CODESET) at attach
+# time) sees the "C" locale and marks every client utf8=0 -- confirmed
+# live via `tmux list-clients -F '#{client_utf8}'`. tmux then silently
+# substitutes multi-byte box-drawing/block characters (used by e.g.
+# opencode's own splash logo) with ASCII "_" placeholders for those
+# clients, which is what was actually reaching the browser -- not a
+# rendering bug in ttyd/xterm.js at all, every renderer was correctly
+# drawing underscores it genuinely received. Exporting this before ttyd
+# spawns tmux fixes the client-side half of that detection.
+export LANG=C.UTF-8
+export LC_ALL=C.UTF-8
+
 if [ "$(id -u)" = "0" ]; then
     PUID="${PUID:-1000}"
     PGID="${PGID:-1000}"
@@ -64,16 +77,16 @@ git config --global --add safe.directory '*'
 # check the web port) keep meaning what they've always meant. tini (PID 1,
 # see statefulset.yaml's `command`) reaps this like any other orphaned
 # child once this shell execs into opencode below.
-# -t rendererType=canvas: ttyd's xterm.js client defaults to the WebGL
-# renderer, which has a known glyph/texture-atlas bug that renders
-# box-drawing/block characters (used by e.g. opencode's own splash logo
-# and progress bars) as garbled/tofu boxes instead of solid blocks on
-# some GPU/driver combinations. The canvas renderer doesn't hit this.
+# -t rendererType=dom: not load-bearing for the UTF-8/tmux substitution
+# bug above (that was the actual cause of garbled box-drawing/block
+# characters -- this flag was a dead end chased before finding it, left
+# on dom since it's a perfectly reasonable renderer and there's no
+# reason to churn it back to the webgl default).
 if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
     if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-        ttyd --writable -t rendererType=canvas -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=dom -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode &
     else
-        ttyd --writable -t rendererType=canvas -p 7681 tmux new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=dom -p 7681 tmux new-session -A -s agent opencode &
     fi
 fi
 
