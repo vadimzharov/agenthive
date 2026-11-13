@@ -37,6 +37,17 @@ type AgentProfile struct {
 	DefaultImageTag        string
 	SupportsOpencodeConfig bool
 	SupportsCodexConfig    bool
+
+	// ConfigHomePath is the absolute path, inside the main container,
+	// that the `config` PVC is mounted at -- see statefulset.yaml's
+	// Claude/Codex branches (/home/claude/.claude, /home/codex/.codex).
+	// Empty for opencode: the config PVC there mixes real app state with
+	// disposable caches, same as its `data` PVC (see issue #3's own
+	// scoping) -- not something save/restore (savedconfigs.go) supports.
+	// This is the one place "Claude and Codex only" actually gets
+	// enforced, by SaveConfig/restoreConfig simply having no path to work
+	// with for opencode, rather than a separate explicit check.
+	ConfigHomePath string
 }
 
 // agentProfiles is the whole registry. Adding a third agent type (Codex,
@@ -70,6 +81,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageRepository: "node",
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,
+		ConfigHomePath:         "/home/claude/.claude",
 	},
 	AgentCodex: {
 		DisplayName: "Codex CLI",
@@ -81,6 +93,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,
 		SupportsCodexConfig:    true,
+		ConfigHomePath:         "/home/codex/.codex",
 	},
 }
 

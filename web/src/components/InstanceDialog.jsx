@@ -30,6 +30,7 @@ const EMPTY_FORM = {
   runtimeClassName: NONE,
   mode: "persistent",
   taskInstructions: "",
+  restoreConfigFrom: NONE,
   imageRepository: "",
   imageTag: "",
   toolsImageRepository: "",
@@ -68,6 +69,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [litellmEndpoints, setLitellmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
   const [harnessToolImages, setHarnessToolImages] = useState([]);
+  // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
+  // only ever offered on Create (restoreConfigFrom has no Update
+  // counterpart, same as repoUrl), and only the ones matching the
+  // selected agent type make sense to restore.
+  const [savedConfigs, setSavedConfigs] = useState([]);
   // Which catalog entry (by name) is currently selected in the Agent
   // tools image dropdown -- CUSTOM_HARNESS_IMAGE when editing an instance
   // whose stored repository/tag matches no catalog entry, "" when the
@@ -138,6 +144,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setHelpOpen(true);
     api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
+    api.listSavedConfigs().then(setSavedConfigs).catch(() => setSavedConfigs([]));
     api
       .getLiteLLMEndpoints()
       .then(setLitellmEndpoints)
@@ -260,7 +267,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   function handleAgentTypeChange(value) {
-    setForm((f) => ({ ...f, agentType: value }));
+    // restoreConfigFrom only ever makes sense for the agent type it was
+    // picked under (the field itself is hidden otherwise) -- reset it
+    // rather than silently submitting a stale selection the backend
+    // would just reject.
+    setForm((f) => ({ ...f, agentType: value, restoreConfigFrom: NONE }));
     if (!editingName) autoFillImage(value);
   }
 
@@ -356,6 +367,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     payload.name = form.name;
     payload.agentType = form.agentType;
+    payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
     payload.repoUrl = form.repoUrl;
     payload.repoRef = form.repoRef;
     payload.litellmSetDefault = form.litellmSetDefault;
@@ -698,7 +710,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <Field label="Mode" hint="(create-time only -- can't be changed after)">
                       <Select
                         value={form.mode}
-                        onValueChange={(v) => setForm((f) => ({ ...f, mode: v }))}
+                        onValueChange={(v) => setForm((f) => ({ ...f, mode: v, restoreConfigFrom: NONE }))}
                         disabled={!!editingName}
                       >
                         <SelectTrigger>
@@ -710,6 +722,31 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </SelectContent>
                       </Select>
                     </Field>
+                    {!editingName && form.mode === "persistent" && (form.agentType === "claude" || form.agentType === "codex") && (
+                      <Field
+                        label="Restore saved config"
+                        hint="Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."
+                      >
+                        <Select
+                          value={form.restoreConfigFrom}
+                          onValueChange={(v) => setForm((f) => ({ ...f, restoreConfigFrom: v }))}
+                        >
+                          <SelectTrigger>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NONE}>— start empty —</SelectItem>
+                            {savedConfigs
+                              .filter((c) => c.agentType === form.agentType)
+                              .map((c) => (
+                                <SelectItem key={c.name} value={c.name}>
+                                  {c.name} (from {c.sourceInstance})
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                      </Field>
+                    )}
                     <Field
                       label="Runtime class"
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."

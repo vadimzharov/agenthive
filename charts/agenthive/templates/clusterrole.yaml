@@ -50,10 +50,12 @@ rules:
     resources: ["resourcequotas", "limitranges"]
     verbs: ["get", "create", "update", "patch"]
 
-  # Standalone PVCs (buildkitd's build-cache volume). The opencode
-  # StatefulSet's own config/data/workspace PVCs come from
-  # volumeClaimTemplates, which kube-controller-manager creates on
-  # AgentHive's behalf -- no direct PVC RBAC needed for those.
+  # Standalone PVCs (buildkitd's build-cache volume, cloneRepo's
+  # workspace PVC, and the config-restore PVC -- see this file's own pods
+  # comment above). The opencode StatefulSet's own config/data/workspace
+  # PVCs normally come from volumeClaimTemplates instead, which
+  # kube-controller-manager creates on AgentHive's behalf -- no direct
+  # PVC RBAC needed for those.
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
@@ -75,10 +77,13 @@ rules:
   # and capturing its output (pods/log, get) once the Job reaches a
   # terminal state. This is also README's own already-documented "Known
   # gaps" item -- no log/event viewer existed in the UI at all before
-  # this, for the same missing-RBAC reason.
+  # this, for the same missing-RBAC reason. "create"/"delete" are for the
+  # config-restore helper pod (internal/instances/configsave.go's
+  # restoreConfig, issue #3) -- the one place AgentHive creates a pod
+  # directly rather than through a chart install.
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get", "list"]
+    verbs: ["get", "list", "create", "delete"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]

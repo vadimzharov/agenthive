@@ -157,6 +157,61 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleSaveConfig execs into a running instance and saves its config
+// (login + session history) onto AgentHive's own saved-configs PVC --
+// see instances.Provisioner.SaveConfig and issue #3. "name" in the
+// request body is the saved config's own name, defaulting to the
+// instance's name if omitted; it's independent of (and may outlive) the
+// instance it was saved from.
+func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req struct {
+		Name string `json:"name"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+	}
+
+	cfg, err := s.provisioner.SaveConfig(r.Context(), name, req.Name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrPodNotRunning):
+		writeError(w, http.StatusConflict, err)
+	case errors.Is(err, instances.ErrSavedConfigAlreadyExists):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusCreated, cfg)
+	}
+}
+
+func (s *Server) handleListSavedConfigs(w http.ResponseWriter, r *http.Request) {
+	list, err := s.provisioner.ListSavedConfigs(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	err := s.provisioner.DeleteSavedConfig(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrSavedConfigNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	list, err := s.creds.List(r.Context())
 	if err != nil {

@@ -6,9 +6,23 @@ image:
   # Switch back to ghcr.io/vadimzharov/agenthive (matching
   # agenthive-instance's own image convention) once that's sorted out.
   repository: harbor.apps.vadimtx.com/default-registry/agenthive
-  tag: v1.0.44
+  tag: v1.0.46
 
 replicas: 1
+
+# Where saved Claude/Codex config tarballs live (see issue #3's
+# save/restore feature, internal/instances/savedconfigs.go) -- a PVC
+# mounted directly into the agenthive Deployment (templates/deployment.yaml
+# and templates/pvc.yaml), not a per-instance volume. No ResourceQuota
+# governs AgentHive's own namespace the way instance namespaces get one
+# (ProvisionerConfig), so this size is the only ceiling on how much saved
+# config history can accumulate -- grow it (most CSI drivers support
+# online PVC expansion) rather than relying on PVC auto-expansion logic
+# this chart doesn't implement.
+savedConfigs:
+  size: 5Gi
+  # Empty means the cluster's default StorageClass.
+  storageClassName: ""
 
 resources:
   requests:

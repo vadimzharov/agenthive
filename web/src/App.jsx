@@ -6,6 +6,7 @@ import { ShellPage } from "./components/ShellPage";
 import { TaskOutputPage } from "./components/TaskOutputPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { CredentialsPage } from "./components/CredentialsPage";
+import { SavedConfigsPage } from "./components/SavedConfigsPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { api } from "./lib/api";
 
@@ -105,6 +106,8 @@ export default function App() {
     page = <SettingsPage />;
   } else if (view.type === "credentials") {
     page = <CredentialsPage />;
+  } else if (view.type === "saved-configs") {
+    page = <SavedConfigsPage />;
   } else if (view.type === "harness") {
     page = <HarnessPage />;
   } else {
