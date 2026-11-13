@@ -6,7 +6,7 @@ image:
   # Switch back to ghcr.io/vadimzharov/agenthive (matching
   # agenthive-instance's own image convention) once that's sorted out.
   repository: harbor.apps.vadimtx.com/default-registry/agenthive
-  tag: v1.0.44
+  tag: v1.0.46
 
 replicas: 1
 
