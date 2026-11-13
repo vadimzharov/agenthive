@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { HelpCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -99,6 +100,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // "fixed default, never stale" reasoning CollapsibleFieldset's own doc
   // comment gives for always starting closed.
   const [activeSection, setActiveSection] = useState("basics");
+  // The right-side help drawer -- on by default (per the product decision
+  // behind adding it at all: an admin new to this form shouldn't have to
+  // discover an affordance just to get the explanation), but a plain
+  // per-open UI toggle, not persisted -- same "fixed default, never
+  // stale" reasoning as activeSection above.
+  const [helpOpen, setHelpOpen] = useState(true);
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
@@ -112,6 +119,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setTerminalHostTouched(false);
     setK8sSandboxNamespaceTouched(false);
     setActiveSection("basics");
+    setHelpOpen(true);
     api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
     api
@@ -372,9 +380,196 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSection, form.agentType, form.mode, editingName, form.repoUrl]);
 
+  // The right-side help drawer's content -- one case per nav section,
+  // answering "what is this tab for" in more depth than the terse
+  // parenthetical `hint` prop most individual Fields carry. Kept as one
+  // switch here rather than inline in each section's own fields block
+  // (where this lived before splitting it into a separate drawer) so the
+  // fields and their explanation can scroll/resize independently.
+  function renderHelp() {
+    switch (activeSection) {
+      case "basics":
+        return (
+          <p>
+            Every instance needs a unique name -- it becomes both the Kubernetes namespace AgentHive creates
+            for it and the Helm release name, so it has to be a valid DNS label and can't collide with
+            anything already on the cluster. Agent and Mode are both locked in at creation: Agent picks which
+            coding CLI actually runs (opencode has its own web UI; Claude Code and Codex CLI each expose only
+            a terminal), and Mode decides whether this becomes an always-on instance with a persistent UI, or
+            a one-time task that runs a single instruction to completion and then exits. Runtime class is the
+            one setting here that stays changeable later -- it swaps which container runtime (e.g. gVisor,
+            Kata Containers, or the cluster's plain default) the pod runs under, for workloads that need
+            stronger isolation from the host.
+          </p>
+        );
+      case "image":
+        return (
+          <p>
+            Two separate images make up this pod. <strong>Image</strong> is the agent itself (opencode,
+            Claude Code, or Codex CLI) -- left blank, it uses whatever the Settings panel has configured as
+            the fleet-wide default for this agent type. <strong>Agent tools image</strong> is a shared toolbox
+            (kubectl, helm, git, the Claude/Codex CLIs, and more) every instance needs regardless of agent
+            type; <strong>Delivery mode</strong> controls how it actually reaches the pod -- Copy runs an init
+            container that copies the image's filesystem in (works on any cluster), while Image volume mounts
+            the image directly via Kubernetes' own Image Volume feature (no copy step, but only on a cluster
+            whose kubelet actually supports it).
+          </p>
+        );
+      case "storage":
+        return (
+          <p>
+            Every instance gets three PersistentVolumeClaims: <strong>Config</strong> for the agent's own
+            settings/session state, <strong>Data</strong> for anything else it persists, and{" "}
+            <strong>Workspace</strong> for the actual project files (including anything cloned in via the
+            Repository tab). These sizes are set once at creation -- a StatefulSet's volumes can grow later
+            with some storage classes, but not shrink, so size generously if you're unsure. Exposure only
+            applies to persistent instances, not one-time tasks: <strong>Ingress host</strong> is the public
+            hostname this instance's UI is reachable at, protected by a thin HTTP Basic-auth layer using{" "}
+            <strong>Server password</strong> -- fine as a baseline, but put a real authenticating proxy in
+            front if this is reachable outside a network you trust.
+          </p>
+        );
+      case "repo":
+        return (
+          <p>
+            Optionally git-clones one repository into the workspace PVC, once, at the exact moment this
+            instance is created -- driven by a Helm pre-install hook Job, so there's no later request that
+            could re-run or change it. That's also why this whole section disappears once you're editing an
+            existing instance; only a read-only summary of what was cloned remains. A public repo clones over
+            HTTPS with no further setup. For a private repo, use an SSH clone URL (
+            <code>git@host:org/repo.git</code>) and attach an SSH deploy-key credential from the Secrets tab
+            -- without one, the clone job fails with a permission error.
+          </p>
+        );
+      case "ide":
+        return (
+          <p>
+            Adds code-server -- full VS Code running in the browser -- as a second container in the same pod,
+            sharing the exact same workspace volume the agent itself uses, so an edit either side makes shows
+            up instantly for the other. It gets its own hostname and its own Basic-auth password, independent
+            of the main UI's. Because this adds a new container with its own volume mounts to an
+            already-created StatefulSet, Kubernetes won't always allow toggling it on an existing instance --
+            if the next save fails after flipping this, it usually means this has to be decided at create time
+            instead.
+          </p>
+        );
+      case "terminal":
+        return (
+          <p>
+            opencode's own UI is a full web app, not a terminal -- this adds an optional, real terminal into
+            that same running opencode process, using the identical ttyd+tmux mechanism Claude Code and Codex
+            CLI already use as their only UI. It runs alongside the native web UI, not instead of it, reuses
+            this instance's own server password for its own Basic-auth, and is safe to turn on or off at any
+            time (it's just an extra container port, not a storage-layer change). Only available for opencode
+            -- Claude Code and Codex CLI are already a terminal, so this setting doesn't apply to them.
+          </p>
+        );
+      case "build":
+        return (
+          <p>
+            None of these images come with Docker, Podman, or any other way to build containers -- enabling
+            this bundles a <strong>buildkitd</strong> daemon in the same namespace instead, which the agent
+            talks to over the network via <code>buildctl</code> to build and push images.{" "}
+            <strong>Deploy container registry</strong> adds a second, unauthenticated registry in this same
+            namespace purely as a default push target when nothing else is configured -- it has no public
+            endpoint, reachable only from inside the cluster. <strong>Registry credential</strong> is what
+            lets a push reach a real registry like ghcr.io or Docker Hub instead (create one from the
+            Credentials page first) -- without one attached, buildctl can only push to this instance's own
+            in-cluster registry, if deployed; anything else fails with an authentication error. All three
+            settings here are independent of each other and safe to change on an existing instance.
+          </p>
+        );
+      case "sandbox":
+        return (
+          <p>
+            Grants this instance's own ServiceAccount <code>admin</code>-level access to a second Kubernetes
+            namespace, entirely separate from this instance's own -- for an agent task that needs to deploy
+            and test real manifests against the cluster itself, not just build locally against a
+            kind/minikube. Access is strictly confined to that one namespace (a RoleBinding, not a
+            ClusterRoleBinding), and a ResourceQuota/LimitRange keep it from starving the rest of the cluster.
+            The namespace name is locked in once enabled -- to point this at a different namespace, disable
+            it, save, then re-enable with the new name.
+          </p>
+        );
+      case "llm":
+        return (
+          <p>
+            Points this instance at a LiteLLM-compatible proxy instead of (or alongside) the agent's own
+            default provider -- useful for routing through a self-hosted gateway, a shared team account, or a
+            cheaper/local model. Leaving Base URL empty skips this entirely; filling it in is both necessary
+            and sufficient to enable it, for every agent type. The API key itself is never typed here --
+            attach an env credential from the Secrets tab instead, the same way any other secret reaches the
+            container.{" "}
+            {form.agentType === "opencode" && (
+              <>
+                For opencode specifically: this generates the <code>provider.litellm</code> block in
+                opencode.json for you (merged with whatever you write in the opencode.json tab, if anything).
+                The env credential's key must be named exactly <code>LITELLM_API_KEY</code> -- the generated
+                config always references it as <code>{"{env:LITELLM_API_KEY}"}</code>, opencode's own syntax
+                for pulling a value from the container's environment.
+              </>
+            )}
+            {form.agentType === "claude" && (
+              <>
+                For Claude Code specifically: this sets <code>ANTHROPIC_BASE_URL</code> (and{" "}
+                <code>ANTHROPIC_MODEL</code>, from the first model below) so it talks to this proxy instead of
+                the real Anthropic API. The env credential's key must be named exactly{" "}
+                <code>ANTHROPIC_API_KEY</code> -- the same variable Claude Code already uses to call the real
+                Anthropic API directly, now just pointed at the proxy's own virtual key instead.
+              </>
+            )}
+            {form.agentType === "codex" && (
+              <>
+                For Codex CLI specifically: this generates its <code>config.toml</code>'s{" "}
+                <code>model_providers.litellm</code> block (the first model below becomes its default model).
+                The env credential's key must be named exactly <code>LITELLM_API_KEY</code> -- same name
+                opencode uses, not a separate Codex-specific variable.
+              </>
+            )}
+          </p>
+        );
+      case "opencodeJson":
+        return (
+          <p>
+            Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
+            covered by the LLM provider tab: additional providers, custom agents, system instructions, and so
+            on. This is merged with the generated <code>provider.litellm</code> block from the LLM provider
+            tab, not a replacement for it, so setting both doesn't lose either one. opencode only -- Claude
+            Code and Codex CLI have no equivalent config file here (Codex's own generated config lives
+            entirely in the LLM provider tab instead).
+          </p>
+        );
+      case "secrets":
+        return (
+          <p>
+            Attaches credentials saved in the reusable library (manage them from the Credentials page) -- an{" "}
+            <strong>SSH deploy key</strong> for this instance's own git clone/push over ssh, and any number of{" "}
+            <strong>env secret</strong> bundles whose values get merged into the container's environment (a
+            later bundle in the list wins on a key collision, e.g. if two bundles both set the same variable
+            name). These are references, not copies: rotating a saved credential's value takes effect here
+            automatically on the next save, with nothing to re-enter.
+          </p>
+        );
+      default:
+        return null;
+    }
+  }
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl">
+      <DialogContent size="xl" className={helpOpen ? "max-w-[1180px]" : undefined}>
+        <button
+          type="button"
+          onClick={() => setHelpOpen((v) => !v)}
+          aria-label={helpOpen ? "Hide help" : "Show help"}
+          aria-pressed={helpOpen}
+          className={cn(
+            "absolute right-12 top-4 rounded-sm p-0.5 transition-colors",
+            helpOpen ? "text-accent" : "text-muted-foreground opacity-60 hover:opacity-100"
+          )}
+        >
+          <HelpCircle className="h-4 w-4" />
+        </button>
         <DialogHeader title={editingName ? `Edit ${editingName}` : "New instance"} />
         <form onSubmit={handleSubmit}>
           <DialogBody className="px-0 pb-0 flex flex-col">
@@ -619,13 +814,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {activeSection === "repo" &&
                   (!editingName ? (
                     <>
-                      <Hint>
-                        Git-clones this repo into the workspace once, right when the instance is created.
-                        There's no way to change or re-run this later -- it only ever happens at creation,
-                        which is why this section disappears once you're editing an existing instance. For a
-                        private repo, pick an SSH credential in the Secrets section and use an SSH clone URL
-                        (<code>git@github.com:...</code>).
-                      </Hint>
                       <Field label="Repository URL">
                         <Input
                           placeholder="git@github.com:org/repo.git"
@@ -650,7 +838,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "ide" && (
                   <>
-                    <Hint>A second container in the same pod, sharing the workspace with opencode, so you can open/edit the same files in a full VS Code UI. Toggling this for an existing instance may fail the next save (Kubernetes won't let a StatefulSet's volumes change after creation) -- decide at create time if you can.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.codeServerEnabled}
@@ -678,7 +865,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "terminal" && (
                   <>
-                    <Hint>A real terminal into this same opencode process -- same ttyd/tmux mechanism Claude Code's own UI uses, running alongside opencode's native web UI (not instead of it). Safe to toggle on or off for an existing instance. Reuses this instance's own server password for basic auth, same as the web UI above.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.opencodeTerminalEnabled}
@@ -704,7 +890,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "build" && (
                   <>
-                    <Hint>Bundles a buildkitd daemon in the same namespace so the agent can build/push container images via buildctl, despite having no docker/podman itself. Works the same way for either agent type. Safe to toggle on or off for an existing instance.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.buildkitEnabled}
@@ -750,7 +935,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "sandbox" && (
                   <>
-                    <Hint>Grants this agent admin access to a separate Kubernetes namespace of its own -- for deploying and testing manifests against a real cluster, not a local kind/minikube. Access is confined to exactly that one namespace.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.k8sSandboxEnabled}
@@ -785,26 +969,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "llm" && (
                   <>
-                    <Hint>
-                      {showOpencodeOnly ? (
-                        <>
-                          Generates the <code>provider.litellm</code> block in opencode.json for you (merged
-                          with whatever you write below, if anything) -- leave Base URL empty to skip this
-                          entirely. For the API key: attach an env credential named exactly{" "}
-                          <code>LITELLM_API_KEY</code> in the Secrets section -- the generated config always
-                          references it as <code>{"{env:LITELLM_API_KEY}"}</code>, opencode's own syntax for
-                          pulling a value from the container's environment, same as any other secret here.
-                        </>
-                      ) : (
-                        <>
-                          Sets <code>ANTHROPIC_BASE_URL</code> (and <code>ANTHROPIC_MODEL</code>, from the
-                          first model below) so Claude Code talks to this proxy instead of the real
-                          Anthropic API -- leave Base URL empty to skip this entirely. The key still reaches
-                          the container as <code>ANTHROPIC_API_KEY</code>, now the proxy's own virtual
-                          key rather than a real Anthropic one.
-                        </>
-                      )}
-                    </Hint>
                     {litellmEndpoints.length > 0 && (
                       <Field label="Endpoint" hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
                         <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
@@ -837,7 +1001,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       hint={
                         showOpencodeOnly
                           ? "(one per line -- must match your LiteLLM config's model_name values exactly)"
-                          : "(one per line -- Claude only uses the first; the rest are ignored)"
+                          : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
                       }
                     >
                       <Textarea
@@ -870,7 +1034,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "opencodeJson" && (
                   <>
-                    <Hint>Anything else -- agents, instructions, other providers. Merged with the LiteLLM block above, not replaced by it.</Hint>
                     <Textarea
                       rows={8}
                       placeholder="{}"
@@ -921,6 +1084,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
               </div>
+
+              {helpOpen && (
+                <aside className="w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
+                  <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
+                    <HelpCircle className="h-3 w-3" />
+                    About this section
+                  </p>
+                  <p className="text-sm font-semibold text-foreground mb-2.5">
+                    {visibleSections.find((s) => s.id === activeSection)?.label}
+                  </p>
+                  <div className="text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
+                    {renderHelp()}
+                  </div>
+                </aside>
+              )}
             </div>
 
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
