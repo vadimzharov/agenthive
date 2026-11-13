@@ -3,8 +3,10 @@ import { Plus, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { InstanceTable } from "./InstanceTable";
+import { HiveMap } from "./HiveMap";
 import { InstanceDialog } from "./InstanceDialog";
 import { api } from "../lib/api";
+import { cn } from "../lib/utils";
 
 // instances/loading/error/onRefresh come from App.jsx now, not a local
 // fetch here -- the sidebar's per-instance nav list reads the same list,
@@ -25,6 +27,7 @@ export function AgentsPage({
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
+  const [view, setView] = useState("table");
 
   function openCreate() {
     setEditingInstance(null);
@@ -64,9 +67,33 @@ export function AgentsPage({
             Every provisioned agent instance -- one Helm release and isolated namespace each.
           </p>
         </div>
-        <Button onClick={openCreate}>
-          <Plus className="h-4 w-4" /> New instance
-        </Button>
+        <div className="flex items-center gap-3">
+          <div className="flex rounded-md border border-border overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setView("table")}
+              className={cn(
+                "px-3 py-1.5 text-xs font-medium",
+                view === "table" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"
+              )}
+            >
+              Table
+            </button>
+            <button
+              type="button"
+              onClick={() => setView("hive")}
+              className={cn(
+                "px-3 py-1.5 text-xs font-medium",
+                view === "hive" ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-muted"
+              )}
+            >
+              Hive
+            </button>
+          </div>
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" /> New instance
+          </Button>
+        </div>
       </div>
 
       {createError && (
@@ -78,16 +105,22 @@ export function AgentsPage({
         </div>
       )}
 
-      <Card className="overflow-hidden">
-        <InstanceTable
-          instances={instances}
-          loading={loading}
-          error={error}
-          onEdit={openEdit}
-          onDelete={handleDelete}
-          onViewTaskOutput={onViewTaskOutput}
-        />
-      </Card>
+      {view === "table" ? (
+        <Card className="overflow-hidden">
+          <InstanceTable
+            instances={instances}
+            loading={loading}
+            error={error}
+            onEdit={openEdit}
+            onDelete={handleDelete}
+            onViewTaskOutput={onViewTaskOutput}
+          />
+        </Card>
+      ) : (
+        <Card>
+          <HiveMap instances={instances} loading={loading} error={error} onSelect={openEdit} />
+        </Card>
+      )}
 
       <InstanceDialog
         onCreate={handleCreate}
