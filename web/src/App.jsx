@@ -6,6 +6,7 @@ import { ShellPage } from "./components/ShellPage";
 import { TaskOutputPage } from "./components/TaskOutputPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { CredentialsPage } from "./components/CredentialsPage";
+import { HarnessPage } from "./components/HarnessPage";
 import { api } from "./lib/api";
 
 // Instance list lives here, not inside AgentsPage, now that two things
@@ -104,6 +105,8 @@ export default function App() {
     page = <SettingsPage />;
   } else if (view.type === "credentials") {
     page = <CredentialsPage />;
+  } else if (view.type === "harness") {
+    page = <HarnessPage />;
   } else {
     page = (
       <AgentsPage

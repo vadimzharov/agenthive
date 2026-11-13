@@ -5,7 +5,6 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Field } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
-import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { api } from "../lib/api";
 
@@ -23,10 +22,8 @@ export function SettingsPage() {
 
       <div className="space-y-6">
         <AgentImagesTile />
-        <ToolsImageTile />
         <DomainTile />
         <StorageClassTile />
-        <K8sSandboxTile />
         <LiteLLMEndpointsTile />
       </div>
     </div>
@@ -264,179 +261,6 @@ function AgentImagesTile() {
             ))}
           </Tbody>
         </Table>
-      )}
-    </SettingsTile>
-  );
-}
-
-// The shared toolbox (kubectl, helm, git, the claude CLI, ...) copied into
-// every agent pod by an init container -- see
-// agents/agent-tools/Dockerfile and templates/statefulset.yaml's
-// agent-tools-copy initContainer. One fleet-wide image, not per-agentType
-// like AgentImagesTile above, since both agent types share the same
-// toolbox.
-function ToolsImageTile() {
-  const [repository, setRepository] = useState("");
-  const [tag, setTag] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
-
-  useEffect(() => {
-    api
-      .getToolsImageSettings()
-      .then((s) => {
-        setRepository(s.repository || "");
-        setTag(s.tag || "");
-      })
-      .catch((err) => setError(`Failed to load: ${err.message}`))
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function handleSave() {
-    setError("");
-    setSaving(true);
-    try {
-      const saved = await api.setToolsImageSettings({ repository: repository.trim(), tag: tag.trim() });
-      setRepository(saved.repository || "");
-      setTag(saved.tag || "");
-      setJustSaved(true);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <SettingsTile
-      title="Agent tools image"
-      description="A shared toolbox (kubectl, helm, git, the Claude CLI, ...) copied into every agent pod by an init container, so the agent container itself can stay the unmodified upstream vendor image instead of a custom-built wrapper. Used by both agent types. Override here if you publish your own build of agents/agent-tools/Dockerfile. Doesn't affect instances already created."
-      footer={
-        <>
-          <Button onClick={handleSave} disabled={saving || loading}>
-            {saving ? "Saving…" : "Save"}
-          </Button>
-          {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
-          {error && <span className="text-sm text-destructive">{error}</span>}
-        </>
-      }
-    >
-      {loading ? (
-        <p className="text-sm text-muted-foreground py-4">Loading…</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-4 max-w-xl">
-          <Field label="Repository">
-            <Input
-              value={repository}
-              onChange={(e) => {
-                setJustSaved(false);
-                setRepository(e.target.value);
-              }}
-            />
-          </Field>
-          <Field label="Tag">
-            <Input
-              value={tag}
-              onChange={(e) => {
-                setJustSaved(false);
-                setTag(e.target.value);
-              }}
-            />
-          </Field>
-        </div>
-      )}
-    </SettingsTile>
-  );
-}
-
-function K8sSandboxTile() {
-  const [settings, setSettings] = useState(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [justSaved, setJustSaved] = useState(false);
-
-  useEffect(() => {
-    api
-      .getK8sSandboxSettings()
-      .then(setSettings)
-      .catch((err) => setError(`Failed to load: ${err.message}`))
-      .finally(() => setLoading(false));
-  }, []);
-
-  function update(field, value) {
-    setJustSaved(false);
-    setSettings((s) => ({ ...s, [field]: value }));
-  }
-
-  async function handleSave() {
-    setError("");
-    setSaving(true);
-    try {
-      const saved = await api.setK8sSandboxSettings(settings);
-      setSettings(saved);
-      setJustSaved(true);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <SettingsTile
-      title="Kubernetes sandbox"
-      description="Ceiling applied to every instance's optional Kubernetes sandbox namespace (admin access to a separate namespace, for deploying/testing manifests -- see the create-instance form). One ceiling for all of them, same as Storage above. Changes reach already-enabled sandboxes too, on their instance's next edit -- unlike a StorageClass, a ResourceQuota isn't locked in at creation."
-      footer={
-        <>
-          <Button onClick={handleSave} disabled={saving || loading}>
-            {saving ? "Saving…" : "Save"}
-          </Button>
-          {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
-          {error && <span className="text-sm text-destructive">{error}</span>}
-        </>
-      }
-    >
-      {loading || !settings ? (
-        <p className="text-sm text-muted-foreground py-4">Loading…</p>
-      ) : (
-        <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-            <Field label="Max pods">
-              <Input value={settings.quotaMaxPods} onChange={(e) => update("quotaMaxPods", e.target.value)} />
-            </Field>
-            <Field label="Max PVCs">
-              <Input value={settings.quotaMaxPvcs} onChange={(e) => update("quotaMaxPvcs", e.target.value)} />
-            </Field>
-            <Field label="CPU requests">
-              <Input value={settings.quotaCpuRequests} onChange={(e) => update("quotaCpuRequests", e.target.value)} />
-            </Field>
-            <Field label="Memory requests">
-              <Input
-                value={settings.quotaMemoryRequests}
-                onChange={(e) => update("quotaMemoryRequests", e.target.value)}
-              />
-            </Field>
-            <Field label="Memory limits">
-              <Input value={settings.quotaMemoryLimits} onChange={(e) => update("quotaMemoryLimits", e.target.value)} />
-            </Field>
-            <Field label="Storage requests">
-              <Input
-                value={settings.quotaStorageRequests}
-                onChange={(e) => update("quotaStorageRequests", e.target.value)}
-              />
-            </Field>
-          </div>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={settings.autoDeleteNamespace}
-              onCheckedChange={(v) => update("autoDeleteNamespace", v === true)}
-            />
-            Automatically delete the sandbox namespace (and everything deployed into it) when its instance is deleted
-          </label>
-        </div>
       )}
     </SettingsTile>
   );

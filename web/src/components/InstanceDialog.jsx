@@ -17,6 +17,12 @@ const NONE = "__none__";
 // attached", a different meaning than "no endpoint selected, Base URL/
 // Models below are typed by hand".
 const CUSTOM_ENDPOINT = "__custom__";
+// Sentinel for the Agent tools image picker's "keep this instance's
+// current image" choice -- shown only when editing an instance whose
+// stored repository/tag doesn't match any catalog entry (the catalog
+// changed since this instance was created), so the dialog never silently
+// discards its actual image just because the picker is now dropdown-only.
+const CUSTOM_HARNESS_IMAGE = "__custom_harness_image__";
 
 const EMPTY_FORM = {
   name: "",
@@ -45,6 +51,7 @@ const EMPTY_FORM = {
   registryEnabled: false,
   k8sSandboxEnabled: false,
   k8sSandboxNamespace: "",
+  k8sAwarenessEnabled: false,
   litellmBaseUrl: "",
   litellmModels: "",
   litellmSetDefault: false,
@@ -60,6 +67,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [creds, setCreds] = useState([]);
   const [litellmEndpoints, setLitellmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
+  const [harnessToolImages, setHarnessToolImages] = useState([]);
+  // Which catalog entry (by name) is currently selected in the Agent
+  // tools image dropdown -- CUSTOM_HARNESS_IMAGE when editing an instance
+  // whose stored repository/tag matches no catalog entry, "" when the
+  // catalog is empty. Unlike selectedEndpoint, this directly drives what
+  // gets submitted (via handleHarnessImageSelect keeping
+  // form.toolsImageRepository/Tag in sync), since there's no separate
+  // free-text fallback to type into anymore.
+  const [selectedHarnessImage, setSelectedHarnessImage] = useState("");
   // Which saved endpoint (if any) last auto-filled litellmBaseUrl/
   // litellmModels -- purely a UI convenience, never sent to the API:
   // those two form fields remain the actual source of truth, editable
@@ -130,6 +146,23 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .getDomainSettings()
       .then((s) => setDomain(s.domain || ""))
       .catch(() => setDomain(""));
+    api
+      .getHarnessToolImages()
+      .then((imgs) => {
+        setHarnessToolImages(imgs);
+        if (instance) {
+          const s = instance.spec;
+          const match = imgs.find((img) => img.repository === s.toolsImageRepository && img.tag === s.toolsImageTag);
+          setSelectedHarnessImage(
+            match ? match.name : s.toolsImageRepository || s.toolsImageTag ? CUSTOM_HARNESS_IMAGE : ""
+          );
+        } else {
+          const def = imgs.find((img) => img.isDefault);
+          setSelectedHarnessImage(def ? def.name : "");
+          if (def) setForm((f) => ({ ...f, toolsImageRepository: def.repository, toolsImageTag: def.tag }));
+        }
+      })
+      .catch((err) => setError(`Failed to load agent tools images: ${err.message}`));
 
     if (instance) {
       const s = instance.spec;
@@ -163,6 +196,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         registryEnabled: s.registryEnabled === true,
         k8sSandboxEnabled: s.k8sSandboxEnabled === true,
         k8sSandboxNamespace: s.k8sSandboxNamespace || "",
+        k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialNames: s.envCredentialNames || [],
         dockerConfigCredentialName: s.dockerConfigCredentialName || NONE,
@@ -242,6 +276,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }));
   }
 
+  function handleHarnessImageSelect(value) {
+    setSelectedHarnessImage(value);
+    if (value === CUSTOM_HARNESS_IMAGE) return;
+    const match = harnessToolImages.find((img) => img.name === value);
+    if (!match) return;
+    setForm((f) => ({ ...f, toolsImageRepository: match.repository, toolsImageTag: match.tag }));
+  }
+
   function toggleEnvCred(name, checked) {
     setForm((f) => ({
       ...f,
@@ -279,6 +321,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       registryEnabled: form.registryEnabled,
       k8sSandboxEnabled: form.k8sSandboxEnabled,
       k8sSandboxNamespace: form.k8sSandboxNamespace,
+      k8sAwarenessEnabled: form.k8sAwarenessEnabled,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialNames: form.envCredentialNames,
       dockerConfigCredentialName:
@@ -409,10 +452,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             Claude Code, or Codex CLI) -- left blank, it uses whatever the Settings panel has configured as
             the fleet-wide default for this agent type. <strong>Agent tools image</strong> is a shared toolbox
             (kubectl, helm, git, the Claude/Codex CLIs, and more) every instance needs regardless of agent
-            type; <strong>Delivery mode</strong> controls how it actually reaches the pod -- Copy runs an init
-            container that copies the image's filesystem in (works on any cluster), while Image volume mounts
-            the image directly via Kubernetes' own Image Volume feature (no copy step, but only on a cluster
-            whose kubelet actually supports it).
+            type, picked from the catalog maintained on the Harness page (one entry there is marked
+            default); <strong>Delivery mode</strong> controls how it actually reaches the pod -- Copy runs an
+            init container that copies the image's filesystem in (works on any cluster), while Image volume
+            mounts the image directly via Kubernetes' own Image Volume feature (no copy step, but only on a
+            cluster whose kubelet actually supports it).
           </p>
         );
       case "storage":
@@ -489,6 +533,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             ClusterRoleBinding), and a ResourceQuota/LimitRange keep it from starving the rest of the cluster.
             The namespace name is locked in once enabled -- to point this at a different namespace, disable
             it, save, then re-enable with the new name.
+            <br />
+            <br />
+            <strong>Kubernetes awareness</strong> below is unrelated -- a purely informational skill (no namespace,
+            no RBAC, no deployment of any kind) that just tells the agent its own hosting is a Kubernetes pod,
+            not Docker Compose or a VM.
           </p>
         );
       case "llm":
@@ -722,7 +771,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
 
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Agent tools image</p>
-                    <Hint>The shared toolbox (kubectl, helm, git, the Claude CLI, ...) delivered into this pod -- see the Settings panel for the fleet-wide default. Leave Repository/Tag blank to use it; override only to pin a specific build.</Hint>
+                    <Hint>The shared toolbox (kubectl, helm, git, the Claude CLI, ...) delivered into this pod -- pick one of the images configured on the Harness page.</Hint>
                     <Field
                       label="Delivery mode"
                       hint="How the toolbox reaches this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
@@ -740,19 +789,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </SelectContent>
                       </Select>
                     </Field>
-                    <Field label="Repository">
-                      <Input
-                        placeholder="harbor.apps.vadimtx.com/default-registry/agent-tools"
-                        value={form.toolsImageRepository}
-                        onChange={(e) => setForm((f) => ({ ...f, toolsImageRepository: e.target.value }))}
-                      />
-                    </Field>
-                    <Field label="Tag">
-                      <Input
-                        placeholder="v0.1.0"
-                        value={form.toolsImageTag}
-                        onChange={(e) => setForm((f) => ({ ...f, toolsImageTag: e.target.value }))}
-                      />
+                    <Field label="Image">
+                      <Select value={selectedHarnessImage} onValueChange={handleHarnessImageSelect}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select an agent tools image" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {selectedHarnessImage === CUSTOM_HARNESS_IMAGE && (
+                            <SelectItem value={CUSTOM_HARNESS_IMAGE}>
+                              {form.toolsImageRepository}:{form.toolsImageTag} (current, not in catalog)
+                            </SelectItem>
+                          )}
+                          {harnessToolImages.map((img) => (
+                            <SelectItem key={img.name} value={img.name}>
+                              {img.name} ({img.repository}:{img.tag}){img.isDefault ? " -- default" : ""}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {harnessToolImages.length === 0 && (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          No agent tools images configured -- add one on the Harness page.
+                        </p>
+                      )}
                     </Field>
                   </>
                 )}
@@ -964,6 +1023,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         />
                       </Field>
                     )}
+                    <div className="mt-5 pt-4 border-t border-border">
+                      <label className="flex items-center gap-2 text-sm my-2">
+                        <Checkbox
+                          checked={form.k8sAwarenessEnabled}
+                          onCheckedChange={(v) => setForm((f) => ({ ...f, k8sAwarenessEnabled: v === true }))}
+                        />
+                        Enable Kubernetes awareness
+                      </label>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Unrelated to the sandbox above -- purely informational. Mounts a skill telling the agent its
+                        own hosting is a Kubernetes pod (not Compose/a VM): logs via the kubelet, only
+                        PersistentVolumeClaims survive a restart, no Docker socket. Doesn't grant any cluster access
+                        by itself.
+                      </p>
+                    </div>
                   </>
                 )}
 

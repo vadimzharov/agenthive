@@ -241,6 +241,14 @@ type StoredSpec struct {
 	K8sSandboxEnabled   bool   `json:"k8sSandboxEnabled"`
 	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
 
+	// K8sAwarenessEnabled gates the skills/k8s-awareness skill (see
+	// charts/agenthive-instance/values.yaml) -- purely informational,
+	// unlike every other *Enabled field here: it has no Deployment,
+	// container, or RBAC of its own at all, just a SKILL.md telling the
+	// agent what its own hosting actually is (a pod, not Compose/a VM).
+	// Safe to flip either direction on an existing instance.
+	K8sAwarenessEnabled bool `json:"k8sAwarenessEnabled"`
+
 	// RepoURL/RepoRef record what (if anything) was git-cloned into
 	// `workspace` at creation time -- see charts/agenthive-instance/
 	// values.yaml's cloneRepo block and CreateRequest's own doc comment
@@ -399,6 +407,10 @@ type CreateRequest struct {
 	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
 	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
 
+	// K8sAwarenessEnabled: nil defaults to false -- same reasoning as
+	// BuildkitEnabled. See StoredSpec.K8sAwarenessEnabled's doc comment.
+	K8sAwarenessEnabled *bool `json:"k8sAwarenessEnabled,omitempty"`
+
 	// RepoURL optionally git-clones a repo into `workspace` at creation
 	// time, via a Helm pre-install hook Job -- see
 	// charts/agenthive-instance/values.yaml's cloneRepo block. Deliberately
@@ -547,6 +559,11 @@ type UpdateRequest struct {
 	// create-only rather than something to handle in place.
 	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
 	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+
+	// K8sAwarenessEnabled: nil means "leave as-is". Safe to flip either
+	// direction on an existing instance -- see the comment on
+	// StoredSpec.K8sAwarenessEnabled.
+	K8sAwarenessEnabled *bool `json:"k8sAwarenessEnabled,omitempty"`
 
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`

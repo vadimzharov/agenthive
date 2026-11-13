@@ -275,30 +275,84 @@ func (s *Server) handleSetAgentDefaults(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, defaults)
 }
 
-func (s *Server) handleGetToolsImageSettings(w http.ResponseWriter, r *http.Request) {
-	repository, tag, err := s.agentSettings.GetToolsImage(r.Context())
+func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Request) {
+	images, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, instances.ToolsImageDefault{Repository: repository, Tag: tag})
+	writeJSON(w, http.StatusOK, images)
 }
 
-// handleSetToolsImageSettings saves the fleet-wide agent-tools image
-// override (see agents/agent-tools/Dockerfile) -- the toolbox copied into
-// every agent pod's init container regardless of agent type, not the main
-// per-agentType image handled by handleSetAgentDefaults above.
-func (s *Server) handleSetToolsImageSettings(w http.ResponseWriter, r *http.Request) {
-	var req instances.ToolsImageDefault
+// handleSetHarnessToolImages replaces the whole catalog in one call -- the
+// Harness page always sends back the full list it's showing, same
+// convention as handleSetLiteLLMEndpoints. A bad entry (missing name/
+// repository/tag, duplicate name, not exactly one default) is a 400, not
+// a 500: it's a validation problem with the request, not a cluster-side
+// failure.
+func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
+	var req []instances.HarnessToolImage
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.agentSettings.SetToolsImage(r.Context(), req.Repository, req.Tag); err != nil {
+	if err := s.agentSettings.SetHarnessToolImages(r.Context(), req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleListHarnessToolImages(w, r)
+}
+
+func (s *Server) handleGetHarnessCapabilityImages(w http.ResponseWriter, r *http.Request) {
+	images, err := s.agentSettings.GetHarnessCapabilityImages(r.Context())
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	s.handleGetToolsImageSettings(w, r)
+	writeJSON(w, http.StatusOK, images)
+}
+
+// handleSetHarnessCapabilityImages saves the fleet-wide buildkitd/registry/
+// code-server images in one call -- the Harness page always sends back
+// every field, same convention as handleSetK8sSandboxSettings.
+func (s *Server) handleSetHarnessCapabilityImages(w http.ResponseWriter, r *http.Request) {
+	var req instances.HarnessCapabilityImages
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetHarnessCapabilityImages(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetHarnessCapabilityImages(w, r)
+}
+
+func (s *Server) handleGetHarnessSkills(w http.ResponseWriter, r *http.Request) {
+	skills, err := s.agentSettings.GetHarnessSkills(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, skills)
+}
+
+// handleSetHarnessSkills saves the admin override for each skill's
+// SKILL.md text in one call -- the Harness page's Skills tab always sends
+// back every skill it's showing, unchanged ones included. An unknown
+// skill name is a 400, not a 500: it's a validation problem with the
+// request, not a cluster-side failure.
+func (s *Server) handleSetHarnessSkills(w http.ResponseWriter, r *http.Request) {
+	var req map[string]string
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetHarnessSkills(r.Context(), req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetHarnessSkills(w, r)
 }
 
 // storageClassSettings is the Settings panel's combined GET response: the

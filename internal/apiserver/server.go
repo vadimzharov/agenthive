@@ -68,8 +68,12 @@ func (s *Server) routes() {
 	// create/edit form offers directly, not a fleet-wide default.
 	s.mux.HandleFunc("GET /api/runtime-classes", s.handleListRuntimeClasses)
 
-	s.mux.HandleFunc("GET /api/settings/tools-image", s.handleGetToolsImageSettings)
-	s.mux.HandleFunc("PUT /api/settings/tools-image", s.handleSetToolsImageSettings)
+	s.mux.HandleFunc("GET /api/settings/harness-tool-images", s.handleListHarnessToolImages)
+	s.mux.HandleFunc("PUT /api/settings/harness-tool-images", s.handleSetHarnessToolImages)
+	s.mux.HandleFunc("GET /api/settings/harness-capability-images", s.handleGetHarnessCapabilityImages)
+	s.mux.HandleFunc("PUT /api/settings/harness-capability-images", s.handleSetHarnessCapabilityImages)
+	s.mux.HandleFunc("GET /api/settings/harness-skills", s.handleGetHarnessSkills)
+	s.mux.HandleFunc("PUT /api/settings/harness-skills", s.handleSetHarnessSkills)
 
 	s.mux.HandleFunc("GET /api/settings/storage-class", s.handleGetStorageClassSettings)
 	s.mux.HandleFunc("PUT /api/settings/storage-class", s.handleSetStorageClassSettings)

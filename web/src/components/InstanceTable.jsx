@@ -102,7 +102,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
               <Button
                 variant="secondary"
                 size="sm"
-                title="Copy this instance's web UI / terminal password to the clipboard"
+                title="Copy this instance's web UI / terminal password to the clipboard. Username: admin"
                 onClick={handleCopyPassword}
                 disabled={copying}
               >

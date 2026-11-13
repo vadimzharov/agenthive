@@ -35,6 +35,11 @@ type capabilityContext struct {
 	spec               StoredSpec
 	codeServerPassword string
 	parentRefs         []map[string]interface{}
+	// harness is the fleet-wide buildkitd/registry/code-server images
+	// (see AgentSettingsStore.GetHarnessCapabilityImages) -- resolved once
+	// per buildValues call, read by buildkitCapability/registryCapability/
+	// codeServerCapability's own ApplyValues.
+	harness HarnessCapabilityImages
 }
 
 // SkillProvider marks a capability that ships a SKILL.md the agent should
@@ -72,6 +77,7 @@ var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	registryCapability{},
 	k8sSandboxCapability{},
+	k8sAwarenessCapability{},
 	codeServerCapability{},
 	opencodeTerminalCapability{},
 }
@@ -119,7 +125,13 @@ func (buildkitCapability) RequiresPrivilegedNamespace(spec StoredSpec) bool {
 	return spec.BuildkitEnabled
 }
 func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
-	values["buildkit"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
+	values["buildkit"] = map[string]interface{}{
+		"enabled": c.Enabled(ctx.spec),
+		"image": map[string]interface{}{
+			"repository": ctx.harness.BuildkitRepository,
+			"tag":        ctx.harness.BuildkitTag,
+		},
+	}
 }
 func (buildkitCapability) isSkillProvider() {}
 
@@ -131,7 +143,13 @@ func (registryCapability) Name() string                         { return "regist
 func (registryCapability) Enabled(spec StoredSpec) bool         { return spec.RegistryEnabled }
 func (registryCapability) Validate(StoredSpec, AgentType) error { return nil }
 func (c registryCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
-	values["registry"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
+	values["registry"] = map[string]interface{}{
+		"enabled": c.Enabled(ctx.spec),
+		"image": map[string]interface{}{
+			"repository": ctx.harness.RegistryRepository,
+			"tag":        ctx.harness.RegistryTag,
+		},
+	}
 }
 func (registryCapability) isSkillProvider() {}
 
@@ -159,6 +177,20 @@ func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[stri
 }
 func (k8sSandboxCapability) isSkillProvider() {}
 
+// k8sAwarenessCapability: a pure skill, no infrastructure at all -- unlike
+// every other capability here, ApplyValues contributes nothing to the
+// values map beyond what the shared skills-loop in buildValues already
+// adds for any SkillProvider (enabled/content). Tells the agent what its
+// own hosting actually is (a pod, not Compose/a VM) -- see
+// charts/agenthive-instance/values.yaml's skills.k8s-awareness content.
+type k8sAwarenessCapability struct{}
+
+func (k8sAwarenessCapability) Name() string                                          { return "k8s-awareness" }
+func (k8sAwarenessCapability) Enabled(spec StoredSpec) bool                          { return spec.K8sAwarenessEnabled }
+func (k8sAwarenessCapability) Validate(StoredSpec, AgentType) error                  { return nil }
+func (k8sAwarenessCapability) ApplyValues(capabilityContext, map[string]interface{}) {}
+func (k8sAwarenessCapability) isSkillProvider()                                      {}
+
 // codeServerCapability: code-server as a second, browser-based IDE sidecar
 // -- see templates/code-server-service.yaml and the codeServer container
 // block in statefulset.yaml. Not a SkillProvider: it's an alternate UI for
@@ -172,6 +204,10 @@ func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[stri
 	values["codeServer"] = map[string]interface{}{
 		"enabled":  c.Enabled(ctx.spec),
 		"password": ctx.codeServerPassword,
+		"image": map[string]interface{}{
+			"repository": ctx.harness.CodeServerRepository,
+			"tag":        ctx.harness.CodeServerTag,
+		},
 	}
 	if ctx.spec.CodeServerEnabled && ctx.spec.CodeServerHost != "" && ctx.parentRefs != nil {
 		values["codeServerHttpRoute"] = map[string]interface{}{

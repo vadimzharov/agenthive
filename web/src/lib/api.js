@@ -95,9 +95,25 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getToolsImageSettings: () => request("/api/settings/tools-image"),
-  setToolsImageSettings: (payload) =>
-    request("/api/settings/tools-image", {
+  getHarnessToolImages: () => request("/api/settings/harness-tool-images"),
+  setHarnessToolImages: (payload) =>
+    request("/api/settings/harness-tool-images", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getHarnessCapabilityImages: () => request("/api/settings/harness-capability-images"),
+  setHarnessCapabilityImages: (payload) =>
+    request("/api/settings/harness-capability-images", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getHarnessSkills: () => request("/api/settings/harness-skills"),
+  setHarnessSkills: (payload) =>
+    request("/api/settings/harness-skills", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

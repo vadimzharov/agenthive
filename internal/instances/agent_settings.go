@@ -12,6 +12,9 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	k8syaml "sigs.k8s.io/yaml"
+
+	"github.com/vadimzharov/agenthive/charts"
 )
 
 // agentSettingsConfigMapName is a single ConfigMap in AgentHive's own
@@ -256,57 +259,285 @@ const toolsImageTagKey = "global.toolsImage.tag"
 const defaultToolsImageRepository = "harbor.apps.vadimtx.com/default-registry/agent-tools"
 const defaultToolsImageTag = "v0.1.2"
 
-// ToolsImageDefault is the effective fleet-wide agent-tools image --
-// mirrors AgentImageDefault's "override if saved, else hardcoded default"
-// shape, just without a per-agentType dimension.
-type ToolsImageDefault struct {
+// HarnessToolImage is one admin-catalogued "agent-tools" image (see
+// agents/agent-tools/Dockerfile) -- the shared toolbox copied/mounted into
+// every agent pod. Name is purely a UI label for the New Instance dialog's
+// selector, same as LiteLLMEndpoint.Name -- never used as a Kubernetes
+// object name, so it carries none of ValidateName's DNS-1123 constraints.
+// Exactly one entry in a saved catalog has IsDefault set (enforced by
+// SetHarnessToolImages); that's the one new instances get when they don't
+// pick a different one, and the one GetToolsImage resolves to.
+type HarnessToolImage struct {
+	Name       string `json:"name"`
 	Repository string `json:"repository"`
 	Tag        string `json:"tag"`
+	Comment    string `json:"comment"`
+	IsDefault  bool   `json:"isDefault"`
 }
 
-// GetToolsImage returns the effective fleet-wide agent-tools image. Used
-// by Provisioner.Create so a saved override actually takes effect on every
-// new instance, not just in what Settings displays.
-func (s *AgentSettingsStore) GetToolsImage(ctx context.Context) (repository, tag string, err error) {
+// harnessToolImagesKey stores the whole catalog as one JSON-encoded array,
+// same reasoning as litellmEndpointsKey -- genuinely list-shaped,
+// admin-managed data, not a handful of independent scalars.
+//
+// legacyHarnessToolImagesKey is this same shape under its name from before
+// the "Agent Tools" page was renamed to "Harness" -- GetHarnessToolImages
+// adopts whatever's there once (if the new key is still unset) so an
+// already-upgraded cluster's catalog isn't lost, same idea one tier
+// removed as the toolsImageRepositoryKey/toolsImageTagKey fallback below.
+const harnessToolImagesKey = "harness.toolImages"
+const legacyHarnessToolImagesKey = "agentTools.images"
+
+// GetHarnessToolImages returns the configured catalog, in the order the
+// admin saved it. If nothing has been saved under the current key, it
+// lazily migrates forward: first from legacyHarnessToolImagesKey (an
+// already-upgraded cluster's catalog under its old name), else from
+// whatever the original single-override scalar keys held
+// (toolsImageRepositoryKey/toolsImageTagKey -- the only place this shape
+// existed before any catalog), else the hardcoded defaults -- persisting
+// under the current key immediately so each tier only runs once.
+func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]HarnessToolImage, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
-		return "", "", err
+		return nil, err
 	}
-	repository, tag = defaultToolsImageRepository, defaultToolsImageTag
+	if raw, ok := data[harnessToolImagesKey]; ok && raw != "" {
+		var images []HarnessToolImage
+		if err := json.Unmarshal([]byte(raw), &images); err != nil {
+			return nil, fmt.Errorf("decoding saved harness tool images: %w", err)
+		}
+		return images, nil
+	}
+	if raw, ok := data[legacyHarnessToolImagesKey]; ok && raw != "" {
+		var images []HarnessToolImage
+		if err := json.Unmarshal([]byte(raw), &images); err != nil {
+			return nil, fmt.Errorf("decoding saved agent tools images: %w", err)
+		}
+		if err := s.SetHarnessToolImages(ctx, images); err != nil {
+			return nil, fmt.Errorf("migrating agent tools images to the harness catalog: %w", err)
+		}
+		return images, nil
+	}
+
+	repository, tag := defaultToolsImageRepository, defaultToolsImageTag
 	if v, ok := data[toolsImageRepositoryKey]; ok && v != "" {
 		repository = v
 	}
 	if v, ok := data[toolsImageTagKey]; ok && v != "" {
 		tag = v
 	}
-	return repository, tag, nil
+	seeded := []HarnessToolImage{{Name: "Default", Repository: repository, Tag: tag, IsDefault: true}}
+	if err := s.SetHarnessToolImages(ctx, seeded); err != nil {
+		return nil, fmt.Errorf("seeding initial harness tool catalog: %w", err)
+	}
+	return seeded, nil
 }
 
-// SetToolsImage saves (or, with both fields empty, clears) the fleet-wide
-// agent-tools image override.
-func (s *AgentSettingsStore) SetToolsImage(ctx context.Context, repository, tag string) error {
+// SetHarnessToolImages replaces the entire catalog in one call -- the
+// Harness page always sends back the complete list it's showing (any add/
+// edit/remove already happened client-side), same full-replace convention
+// as SetLiteLLMEndpoints. Validates that names are non-empty/unique,
+// repository/tag are non-empty, and -- when the catalog isn't being
+// cleared entirely -- that exactly one entry is the default, since
+// GetToolsImage has nothing sensible to fall back on otherwise.
+func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []HarnessToolImage) error {
+	seen := map[string]bool{}
+	defaults := 0
+	for i, img := range images {
+		name := strings.TrimSpace(img.Name)
+		if name == "" {
+			return fmt.Errorf("image %d: name is required", i+1)
+		}
+		if strings.TrimSpace(img.Repository) == "" {
+			return fmt.Errorf("image %q: repository is required", name)
+		}
+		if strings.TrimSpace(img.Tag) == "" {
+			return fmt.Errorf("image %q: tag is required", name)
+		}
+		if seen[name] {
+			return fmt.Errorf("duplicate image name %q", name)
+		}
+		seen[name] = true
+		if img.IsDefault {
+			defaults++
+		}
+	}
+	if len(images) > 0 && defaults != 1 {
+		return fmt.Errorf("exactly one image must be marked default, got %d", defaults)
+	}
+
+	raw, err := json.Marshal(images)
+	if err != nil {
+		return fmt.Errorf("encoding harness tool images: %w", err)
+	}
+	return s.setJSONKey(ctx, harnessToolImagesKey, string(raw))
+}
+
+// GetToolsImage returns the effective fleet-wide agent-tools image -- the
+// catalog's default entry. Used by Provisioner.Create/Update so a saved
+// default actually takes effect on every new instance that doesn't pick a
+// different catalog entry, not just in what the UI displays.
+func (s *AgentSettingsStore) GetToolsImage(ctx context.Context) (repository, tag string, err error) {
+	images, err := s.GetHarnessToolImages(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	for _, img := range images {
+		if img.IsDefault {
+			return img.Repository, img.Tag, nil
+		}
+	}
+	if len(images) > 0 {
+		return images[0].Repository, images[0].Tag, nil
+	}
+	return defaultToolsImageRepository, defaultToolsImageTag, nil
+}
+
+// HarnessCapabilityImages is the fleet-wide repository/tag for each optional
+// capability an instance can enable -- buildkitd (Docker build), the
+// in-cluster registry (buildkitd's default push target), and code-server
+// (the alternate browser IDE). Not all three are even the same pod
+// topology (buildkitd/registry are their own Deployments, code-server is
+// an in-pod container -- see capabilities.go), so "capability" names what
+// they have in common (each is one togglable Capability) rather than
+// implying a shared one. Unlike HarnessToolImage, there's no catalog/
+// default concept here and no per-instance override: these are
+// single-purpose infra images, not something an instance picks a variant
+// of, so GetHarnessCapabilityImages is read fresh on every Create/Update
+// rather than snapshotted onto StoredSpec.
+type HarnessCapabilityImages struct {
+	BuildkitRepository   string `json:"buildkitRepository"`
+	BuildkitTag          string `json:"buildkitTag"`
+	RegistryRepository   string `json:"registryRepository"`
+	RegistryTag          string `json:"registryTag"`
+	CodeServerRepository string `json:"codeServerRepository"`
+	CodeServerTag        string `json:"codeServerTag"`
+}
+
+// Hardcoded fallback when no admin override is saved -- same literals as
+// charts/agenthive-instance/values.yaml's own defaults.
+const (
+	defaultBuildkitRepository   = "moby/buildkit"
+	defaultBuildkitTag          = "latest"
+	defaultRegistryRepository   = "registry"
+	defaultRegistryTag          = "2"
+	defaultCodeServerRepository = "codercom/code-server"
+	defaultCodeServerTag        = "4.140.0"
+)
+
+const (
+	harnessBuildkitRepositoryKey   = "harness.buildkit.repository"
+	harnessBuildkitTagKey          = "harness.buildkit.tag"
+	harnessRegistryRepositoryKey   = "harness.registry.repository"
+	harnessRegistryTagKey          = "harness.registry.tag"
+	harnessCodeServerRepositoryKey = "harness.codeServer.repository"
+	harnessCodeServerTagKey        = "harness.codeServer.tag"
+)
+
+// GetHarnessCapabilityImages returns the effective fleet-wide capability images,
+// falling back to the hardcoded defaults field by field for anything never
+// saved -- same "callers never need a separate is-there-an-override
+// branch" contract as GetK8sSandboxSettings.
+func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (HarnessCapabilityImages, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return HarnessCapabilityImages{}, err
+	}
+	out := HarnessCapabilityImages{
+		BuildkitRepository:   defaultBuildkitRepository,
+		BuildkitTag:          defaultBuildkitTag,
+		RegistryRepository:   defaultRegistryRepository,
+		RegistryTag:          defaultRegistryTag,
+		CodeServerRepository: defaultCodeServerRepository,
+		CodeServerTag:        defaultCodeServerTag,
+	}
+	if v, ok := data[harnessBuildkitRepositoryKey]; ok && v != "" {
+		out.BuildkitRepository = v
+	}
+	if v, ok := data[harnessBuildkitTagKey]; ok && v != "" {
+		out.BuildkitTag = v
+	}
+	if v, ok := data[harnessRegistryRepositoryKey]; ok && v != "" {
+		out.RegistryRepository = v
+	}
+	if v, ok := data[harnessRegistryTagKey]; ok && v != "" {
+		out.RegistryTag = v
+	}
+	if v, ok := data[harnessCodeServerRepositoryKey]; ok && v != "" {
+		out.CodeServerRepository = v
+	}
+	if v, ok := data[harnessCodeServerTagKey]; ok && v != "" {
+		out.CodeServerTag = v
+	}
+	return out, nil
+}
+
+// SetHarnessCapabilityImages saves the fleet-wide capability images in one call --
+// the Harness page always sends back every field, same full-replace
+// convention as SetK8sSandboxSettings. Empty fields just mean "use the
+// hardcoded default" (GetHarnessCapabilityImages' own fallback), so no
+// validation is needed here.
+func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, images HarnessCapabilityImages) error {
 	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
+	create := apierrors.IsNotFound(err)
+	if err != nil && !create {
+		return err
+	}
+	if create {
 		cm = &corev1.ConfigMap{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      agentSettingsConfigMapName,
 				Namespace: s.namespace,
 				Labels:    map[string]string{managedByLabel: managedByValue},
 			},
-			Data: map[string]string{toolsImageRepositoryKey: repository, toolsImageTagKey: tag},
+			Data: map[string]string{},
 		}
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-		return err
-	}
-	if err != nil {
-		return err
 	}
 	if cm.Data == nil {
 		cm.Data = map[string]string{}
 	}
-	cm.Data[toolsImageRepositoryKey] = repository
-	cm.Data[toolsImageTagKey] = tag
-	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	cm.Data[harnessBuildkitRepositoryKey] = images.BuildkitRepository
+	cm.Data[harnessBuildkitTagKey] = images.BuildkitTag
+	cm.Data[harnessRegistryRepositoryKey] = images.RegistryRepository
+	cm.Data[harnessRegistryTagKey] = images.RegistryTag
+	cm.Data[harnessCodeServerRepositoryKey] = images.CodeServerRepository
+	cm.Data[harnessCodeServerTagKey] = images.CodeServerTag
+	if create {
+		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
+	} else {
+		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	}
+	return err
+}
+
+// setJSONKey writes one pre-encoded JSON value into agentSettingsConfigMapName
+// under key, creating the ConfigMap if this is the first write of any kind
+// -- the shared Get-or-Create-then-Update dance every JSON-blob setting
+// (agent tools images, litellm endpoints) needs.
+func (s *AgentSettingsStore) setJSONKey(ctx context.Context, key, value string) error {
+	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	create := apierrors.IsNotFound(err)
+	if err != nil && !create {
+		return err
+	}
+	if create {
+		cm = &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      agentSettingsConfigMapName,
+				Namespace: s.namespace,
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+			Data: map[string]string{},
+		}
+	}
+	if cm.Data == nil {
+		cm.Data = map[string]string{}
+	}
+	cm.Data[key] = value
+	if create {
+		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
+	} else {
+		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	}
 	return err
 }
 
@@ -565,30 +796,112 @@ func (s *AgentSettingsStore) SetLiteLLMEndpoints(ctx context.Context, endpoints 
 	if err != nil {
 		return fmt.Errorf("encoding litellm endpoints: %w", err)
 	}
+	return s.setJSONKey(ctx, litellmEndpointsKey, string(raw))
+}
 
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	create := apierrors.IsNotFound(err)
-	if err != nil && !create {
-		return err
+// chartSkillDefaults mirrors just enough of charts/agenthive-instance/
+// values.yaml's shape to pull each skill's default content back out --
+// unmarshaled fresh from the embedded chart (charts.AgentHiveInstanceFS)
+// rather than duplicated as a Go string constant the way the short scalar
+// defaults elsewhere in this file are: a skill's content is pages of
+// prose, which would be a real drift risk copied a second time. The
+// chart itself stays the single source of truth.
+type chartSkillDefaults struct {
+	Skills map[string]struct {
+		Content string `json:"content"`
+	} `json:"skills"`
+}
+
+// defaultSkillContent returns the chart's own default content for every
+// skill, keyed by the same strings capabilityRegistry's SkillProviders
+// return from Name() ("buildkitd", "registry", "k8s-sandbox").
+func defaultSkillContent() (map[string]string, error) {
+	raw, err := charts.AgentHiveInstanceFS.ReadFile("agenthive-instance/values.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("reading embedded chart values.yaml: %w", err)
 	}
-	if create {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{},
+	var parsed chartSkillDefaults
+	if err := k8syaml.Unmarshal(raw, &parsed); err != nil {
+		return nil, fmt.Errorf("parsing embedded chart values.yaml: %w", err)
+	}
+	out := make(map[string]string, len(parsed.Skills))
+	for name, skill := range parsed.Skills {
+		out[name] = skill.Content
+	}
+	return out, nil
+}
+
+// HarnessSkill is one skill's effective state -- Content is what actually
+// gets mounted as that capability's SKILL.md (an admin override if saved,
+// else Default), Default is the chart's own text (so the UI's "revert to
+// default" has something to reset to without a second round trip), and
+// IsOverride says which one Content currently is.
+type HarnessSkill struct {
+	Content    string `json:"content"`
+	Default    string `json:"default"`
+	IsOverride bool   `json:"isOverride"`
+}
+
+// harnessSkillsKey stores admin overrides of each skill's SKILL.md text,
+// keyed by the same capability name the chart's own skills.<name> map
+// uses. One JSON object, not an array, like agentToolImagesKey's list --
+// a fixed, known set of keys (one per SkillProvider capability), not an
+// open-ended admin-created catalog.
+const harnessSkillsKey = "harness.skills"
+
+// GetHarnessSkills returns every known skill's effective state. Used by
+// Provisioner.buildValues so a saved override actually reaches the
+// rendered SKILL.md, not just what the Harness page displays.
+func (s *AgentSettingsStore) GetHarnessSkills(ctx context.Context) (map[string]HarnessSkill, error) {
+	defaults, err := defaultSkillContent()
+	if err != nil {
+		return nil, err
+	}
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var overrides map[string]string
+	if raw, ok := data[harnessSkillsKey]; ok && raw != "" {
+		if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
+			return nil, fmt.Errorf("decoding saved harness skills: %w", err)
 		}
 	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
+	out := make(map[string]HarnessSkill, len(defaults))
+	for name, def := range defaults {
+		if override, ok := overrides[name]; ok && override != "" {
+			out[name] = HarnessSkill{Content: override, Default: def, IsOverride: true}
+		} else {
+			out[name] = HarnessSkill{Content: def, Default: def, IsOverride: false}
+		}
 	}
-	cm.Data[litellmEndpointsKey] = string(raw)
-	if create {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-	} else {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	return out, nil
+}
+
+// SetHarnessSkills replaces the saved override set in one call -- the
+// Harness page's Skills tab always sends back every skill it's showing,
+// unchanged ones included, same full-replace convention as
+// SetHarnessToolImages. A value equal to (or blank, meaning cleared to)
+// that skill's own default is dropped rather than stored, so "revert to
+// default" is just saving with the field reset, not a separate code path.
+func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[string]string) error {
+	defaults, err := defaultSkillContent()
+	if err != nil {
+		return err
 	}
-	return err
+	overrides := map[string]string{}
+	for name, content := range skills {
+		def, known := defaults[name]
+		if !known {
+			return fmt.Errorf("unknown skill %q", name)
+		}
+		if strings.TrimRight(content, "\n") != strings.TrimRight(def, "\n") && strings.TrimSpace(content) != "" {
+			overrides[name] = content
+		}
+	}
+	raw, err := json.Marshal(overrides)
+	if err != nil {
+		return fmt.Errorf("encoding harness skills: %w", err)
+	}
+	return s.setJSONKey(ctx, harnessSkillsKey, string(raw))
 }

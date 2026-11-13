@@ -1,0 +1,621 @@
+import React, { useEffect, useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { Card } from "./ui/card";
+import { SettingsTile } from "./ui/settings-tile";
+import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { Input, Textarea } from "./ui/input";
+import { Field } from "./ui/label";
+import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
+import { cn } from "../lib/utils";
+import { api } from "../lib/api";
+
+const TABS = [
+  { id: "tools", label: "Agent tools image" },
+  { id: "capabilities", label: "Capabilities" },
+];
+
+// "Harness" -- everything AgentHive deploys around the agent itself: the
+// shared toolbox image catalog (always on, every instance gets it) and
+// settings for each optional Capability an instance can individually
+// enable (buildkitd, registry, code-server, the Kubernetes sandbox -- the
+// same things internal/instances/capabilities.go's capabilityRegistry
+// registers). Each capability's own SKILL.md (buildkitd/registry/
+// k8s-sandbox -- not code-server, which isn't a SkillProvider) lives right
+// inside that capability's own card on the Capabilities tab, not a
+// separate tab -- a capability and the skill it teaches the agent are one
+// thing from an admin's point of view, almost never edited independently
+// of each other.
+export function HarnessPage() {
+  const [tab, setTab] = useState("tools");
+  return (
+    <div>
+      <div className="mb-5">
+        <h2 className="text-lg font-semibold">Harness</h2>
+        <p className="text-sm text-muted-foreground mt-0.5">
+          Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills
+          that teach the agent to use them.
+        </p>
+      </div>
+
+      <div className="flex gap-6 border-b border-border mb-6">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "pb-2.5 text-sm transition-colors border-b-2 -mb-px",
+              tab === t.id
+                ? "border-accent text-foreground font-semibold"
+                : "border-transparent text-muted-foreground font-medium hover:text-foreground"
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "tools" && <HarnessToolImagesSection />}
+      {tab === "capabilities" && <HarnessCapabilitiesSection />}
+    </div>
+  );
+}
+
+// Named agent-tools images (the shared toolbox -- kubectl, helm, git, the
+// Claude CLI, ... -- copied or mounted into every agent pod) available to
+// pick from in the New Instance dialog. Exactly one is the default used
+// when an instance doesn't pick a different one. Same bulk-replace-on-Save
+// convention as SettingsPage's LiteLLMEndpointsTile: edits happen to local
+// state, one Save PUTs the whole list.
+function HarnessToolImagesSection() {
+  const [images, setImages] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    api
+      .getHarnessToolImages()
+      .then(setImages)
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function update(i, field, value) {
+    setJustSaved(false);
+    setImages((rows) => rows.map((r, idx) => (idx === i ? { ...r, [field]: value } : r)));
+  }
+
+  function addRow() {
+    setJustSaved(false);
+    setImages((rows) => [
+      ...rows,
+      { name: "", repository: "", tag: "", comment: "", isDefault: rows.length === 0 },
+    ]);
+  }
+
+  function removeRow(i) {
+    setJustSaved(false);
+    setImages((rows) => {
+      const removedWasDefault = rows[i].isDefault;
+      const next = rows.filter((_, idx) => idx !== i);
+      if (removedWasDefault && next.length > 0 && !next.some((r) => r.isDefault)) {
+        next[0] = { ...next[0], isDefault: true };
+      }
+      return next;
+    });
+  }
+
+  function setDefault(i) {
+    setJustSaved(false);
+    setImages((rows) => rows.map((r, idx) => ({ ...r, isDefault: idx === i })));
+  }
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      const saved = await api.setHarnessToolImages(
+        images.map((img) => ({
+          name: img.name.trim(),
+          repository: img.repository.trim(),
+          tag: img.tag.trim(),
+          comment: img.comment.trim(),
+          isDefault: !!img.isDefault,
+        }))
+      );
+      setImages(saved);
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+        Named agent-tools images, selectable in the New Instance dialog's Image &amp; tools section.
+      </p>
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4">Loading…</p>
+      ) : (
+        <Card className="overflow-hidden">
+          <Table>
+            <Thead>
+              <Tr>
+                <Th>Name</Th>
+                <Th>Repository</Th>
+                <Th>Tag</Th>
+                <Th>Comment</Th>
+                <Th>Default</Th>
+                <Th></Th>
+              </Tr>
+            </Thead>
+            <Tbody>
+              {images.length === 0 ? (
+                <Tr>
+                  <Td colSpan={6} className="text-muted-foreground">
+                    No agent tools images configured yet.
+                  </Td>
+                </Tr>
+              ) : (
+                images.map((img, i) => (
+                  <Tr key={i}>
+                    <Td>
+                      <Input value={img.name} onChange={(e) => update(i, "name", e.target.value)} placeholder="Default" />
+                    </Td>
+                    <Td>
+                      <Input
+                        value={img.repository}
+                        onChange={(e) => update(i, "repository", e.target.value)}
+                        placeholder="harbor.apps.vadimtx.com/default-registry/agent-tools"
+                      />
+                    </Td>
+                    <Td>
+                      <Input value={img.tag} onChange={(e) => update(i, "tag", e.target.value)} placeholder="v0.1.2" />
+                    </Td>
+                    <Td>
+                      <Textarea
+                        rows={2}
+                        className="min-w-[200px] resize-y"
+                        value={img.comment}
+                        onChange={(e) => update(i, "comment", e.target.value)}
+                        placeholder="What's different about this one"
+                      />
+                    </Td>
+                    <Td className="text-center">
+                      <input
+                        type="radio"
+                        name="default-harness-tool-image"
+                        checked={!!img.isDefault}
+                        onChange={() => setDefault(i)}
+                        title="Use as the default agent tools image"
+                      />
+                    </Td>
+                    <Td className="text-right">
+                      <Button variant="ghost" size="icon" onClick={() => removeRow(i)} title="Remove image">
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </Td>
+                  </Tr>
+                ))
+              )}
+            </Tbody>
+          </Table>
+          <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 p-4">
+            <Button variant="secondary" onClick={addRow}>
+              <Plus className="h-4 w-4" /> Add image
+            </Button>
+            <div className="flex items-center gap-2">
+              {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+              {error && <span className="text-sm text-destructive">{error}</span>}
+              <Button onClick={handleSave} disabled={saving}>
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// Settings for each optional capability an instance can individually
+// enable -- shown as a list of cards, one per capability, matching
+// internal/instances/capabilities.go's capabilityRegistry (buildkit,
+// registry, codeServer, k8sSandbox; opencodeTerminal has no fleet-wide
+// settings of its own, so it has no card here). Each card has a
+// Settings/Skill toggle for the three capabilities that have a skill
+// (buildkitd, registry, k8s-sandbox) -- code-server doesn't, it isn't a
+// SkillProvider. All three backend resources involved (the shared
+// HarnessCapabilityImages struct behind buildkitd/registry/code-server's
+// image fields, the HarnessSkill map behind every skill editor, and
+// k8s-sandbox's own independent quota settings) are fetched and saved
+// here at the section level, not per card -- so toggling a card's view or
+// saving from one card never silently drops an edit sitting in another.
+function HarnessCapabilitiesSection() {
+  const [images, setImages] = useState(null);
+  const [skills, setSkills] = useState(null);
+  const [sandbox, setSandbox] = useState(null);
+  const [view, setView] = useState({ buildkitd: "settings", registry: "settings", "k8s-sandbox": "settings" });
+  const [loadError, setLoadError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  const [imagesSaving, setImagesSaving] = useState(false);
+  const [imagesJustSaved, setImagesJustSaved] = useState(false);
+  const [imagesError, setImagesError] = useState("");
+
+  const [skillsSaving, setSkillsSaving] = useState(false);
+  const [skillsJustSaved, setSkillsJustSaved] = useState(false);
+  const [skillsError, setSkillsError] = useState("");
+
+  const [sandboxSaving, setSandboxSaving] = useState(false);
+  const [sandboxJustSaved, setSandboxJustSaved] = useState(false);
+  const [sandboxError, setSandboxError] = useState("");
+
+  useEffect(() => {
+    Promise.all([api.getHarnessCapabilityImages(), api.getHarnessSkills(), api.getK8sSandboxSettings()])
+      .then(([loadedImages, loadedSkills, loadedSandbox]) => {
+        setImages(loadedImages);
+        setSkills(loadedSkills);
+        setSandbox(loadedSandbox);
+      })
+      .catch((err) => setLoadError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function setCardView(key, next) {
+    setView((v) => ({ ...v, [key]: next }));
+  }
+
+  function updateImage(field, value) {
+    setImagesJustSaved(false);
+    setImages((s) => ({ ...s, [field]: value }));
+  }
+
+  function updateSkillField(key, field, value) {
+    setSkillsJustSaved(false);
+    setSkills((s) => {
+      const next = { ...parseSkill(s[key].content), [field]: value };
+      return { ...s, [key]: { ...s[key], content: buildSkillContent(next) } };
+    });
+  }
+
+  function revertSkill(key) {
+    setSkillsJustSaved(false);
+    setSkills((s) => ({ ...s, [key]: { ...s[key], content: s[key].default } }));
+  }
+
+  function updateSandbox(field, value) {
+    setSandboxJustSaved(false);
+    setSandbox((s) => ({ ...s, [field]: value }));
+  }
+
+  async function handleSaveImages() {
+    setImagesError("");
+    setImagesSaving(true);
+    try {
+      setImages(await api.setHarnessCapabilityImages(images));
+      setImagesJustSaved(true);
+    } catch (err) {
+      setImagesError(err.message);
+    } finally {
+      setImagesSaving(false);
+    }
+  }
+
+  async function handleSaveSkills() {
+    setSkillsError("");
+    setSkillsSaving(true);
+    try {
+      const payload = {};
+      for (const { key } of SKILLS) payload[key] = skills[key].content;
+      setSkills(await api.setHarnessSkills(payload));
+      setSkillsJustSaved(true);
+    } catch (err) {
+      setSkillsError(err.message);
+    } finally {
+      setSkillsSaving(false);
+    }
+  }
+
+  async function handleSaveSandbox() {
+    setSandboxError("");
+    setSandboxSaving(true);
+    try {
+      setSandbox(await api.setK8sSandboxSettings(sandbox));
+      setSandboxJustSaved(true);
+    } catch (err) {
+      setSandboxError(err.message);
+    } finally {
+      setSandboxSaving(false);
+    }
+  }
+
+  if (loading || !images || !skills || !sandbox) {
+    return <p className="text-sm text-muted-foreground py-4">{loadError || "Loading…"}</p>;
+  }
+
+  const imagesFooter = (
+    <>
+      <Button onClick={handleSaveImages} disabled={imagesSaving}>
+        {imagesSaving ? "Saving…" : "Save"}
+      </Button>
+      {imagesJustSaved && !imagesError && <span className="text-sm text-muted-foreground">Saved.</span>}
+      {imagesError && <span className="text-sm text-destructive">{imagesError}</span>}
+    </>
+  );
+
+  function skillFooter(key) {
+    return (
+      <>
+        <Button onClick={handleSaveSkills} disabled={skillsSaving}>
+          {skillsSaving ? "Saving…" : "Save"}
+        </Button>
+        <Button variant="ghost" onClick={() => revertSkill(key)} disabled={!skills[key].isOverride}>
+          Revert to default
+        </Button>
+        {skillsJustSaved && !skillsError && <span className="text-sm text-muted-foreground">Saved.</span>}
+        {skillsError && <span className="text-sm text-destructive">{skillsError}</span>}
+      </>
+    );
+  }
+
+  function sandboxFooter() {
+    return (
+      <>
+        <Button onClick={handleSaveSandbox} disabled={sandboxSaving}>
+          {sandboxSaving ? "Saving…" : "Save"}
+        </Button>
+        {sandboxJustSaved && !sandboxError && <span className="text-sm text-muted-foreground">Saved.</span>}
+        {sandboxError && <span className="text-sm text-destructive">{sandboxError}</span>}
+      </>
+    );
+  }
+
+  function skillEditor(key) {
+    const current = parseSkill(skills[key].content);
+    return (
+      <div className="space-y-3 max-w-2xl">
+        <Field label="Name">
+          <Input value={current.name} onChange={(e) => updateSkillField(key, "name", e.target.value)} />
+        </Field>
+        <Field label="Description">
+          <Input value={current.description} onChange={(e) => updateSkillField(key, "description", e.target.value)} />
+        </Field>
+        <label className="block text-sm">
+          <span className="font-medium text-foreground">Body (Markdown)</span>
+          <div className="mt-1">
+            <Textarea
+              className="w-full h-48 resize-y"
+              value={current.body}
+              onChange={(e) => updateSkillField(key, "body", e.target.value)}
+            />
+          </div>
+        </label>
+      </div>
+    );
+  }
+
+  function cardTitle(key, fallback) {
+    const name = parseSkill(skills[key].content).name;
+    return name || fallback;
+  }
+
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+        Fleet-wide settings for each optional capability an instance can enable, toggled in the New Instance dialog --
+        and, for every capability that has one, the SKILL.md it teaches the agent with, right alongside its settings.
+      </p>
+      <div className="space-y-4">
+        <SettingsTile
+          title={
+            <span className="inline-flex items-center gap-2">
+              {cardTitle("buildkitd", "Buildkitd")}
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                Buildkitd
+              </span>
+            </span>
+          }
+          description="Builds container images on the agent's behalf (Docker build capability) -- its own Deployment+Service in the instance's namespace."
+          footer={view.buildkitd === "settings" ? imagesFooter : skillFooter("buildkitd")}
+          headerRight={
+            <ViewToggle value={view.buildkitd} onChange={(v) => setCardView("buildkitd", v)} />
+          }
+        >
+          {view.buildkitd === "settings" ? (
+            <div className="grid grid-cols-2 gap-4 max-w-xl">
+              <Field label="Repository">
+                <Input value={images.buildkitRepository} onChange={(e) => updateImage("buildkitRepository", e.target.value)} />
+              </Field>
+              <Field label="Tag">
+                <Input value={images.buildkitTag} onChange={(e) => updateImage("buildkitTag", e.target.value)} />
+              </Field>
+            </div>
+          ) : (
+            skillEditor("buildkitd")
+          )}
+        </SettingsTile>
+
+        <SettingsTile
+          title={
+            <span className="inline-flex items-center gap-2">
+              {cardTitle("registry", "Registry")}
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                Registry
+              </span>
+            </span>
+          }
+          description="Disposable in-cluster push target for buildkitd when no external registry is configured -- its own Deployment+Service in the instance's namespace."
+          footer={view.registry === "settings" ? imagesFooter : skillFooter("registry")}
+          headerRight={<ViewToggle value={view.registry} onChange={(v) => setCardView("registry", v)} />}
+        >
+          {view.registry === "settings" ? (
+            <div className="grid grid-cols-2 gap-4 max-w-xl">
+              <Field label="Repository">
+                <Input value={images.registryRepository} onChange={(e) => updateImage("registryRepository", e.target.value)} />
+              </Field>
+              <Field label="Tag">
+                <Input value={images.registryTag} onChange={(e) => updateImage("registryTag", e.target.value)} />
+              </Field>
+            </div>
+          ) : (
+            skillEditor("registry")
+          )}
+        </SettingsTile>
+
+        <SettingsTile
+          title="code-server"
+          description="The optional browser-based VS Code IDE -- a container in the agent's own pod. No skill of its own: it's an alternate UI for a human, not something the agent itself calls."
+          footer={imagesFooter}
+        >
+          <div className="grid grid-cols-2 gap-4 max-w-xl">
+            <Field label="Repository">
+              <Input value={images.codeServerRepository} onChange={(e) => updateImage("codeServerRepository", e.target.value)} />
+            </Field>
+            <Field label="Tag">
+              <Input value={images.codeServerTag} onChange={(e) => updateImage("codeServerTag", e.target.value)} />
+            </Field>
+          </div>
+        </SettingsTile>
+
+        <SettingsTile
+          title={
+            <span className="inline-flex items-center gap-2">
+              {cardTitle("k8s-sandbox", "Kubernetes sandbox")}
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                Kubernetes sandbox
+              </span>
+            </span>
+          }
+          description="Ceiling applied to every instance's optional Kubernetes sandbox namespace (admin access to a separate namespace, for deploying/testing manifests). No image of its own -- a namespace + RBAC + quota."
+          footer={view["k8s-sandbox"] === "settings" ? sandboxFooter() : skillFooter("k8s-sandbox")}
+          headerRight={
+            <ViewToggle value={view["k8s-sandbox"]} onChange={(v) => setCardView("k8s-sandbox", v)} />
+          }
+        >
+          {view["k8s-sandbox"] === "settings" ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                <Field label="Max pods">
+                  <Input value={sandbox.quotaMaxPods} onChange={(e) => updateSandbox("quotaMaxPods", e.target.value)} />
+                </Field>
+                <Field label="Max PVCs">
+                  <Input value={sandbox.quotaMaxPvcs} onChange={(e) => updateSandbox("quotaMaxPvcs", e.target.value)} />
+                </Field>
+                <Field label="CPU requests">
+                  <Input value={sandbox.quotaCpuRequests} onChange={(e) => updateSandbox("quotaCpuRequests", e.target.value)} />
+                </Field>
+                <Field label="Memory requests">
+                  <Input
+                    value={sandbox.quotaMemoryRequests}
+                    onChange={(e) => updateSandbox("quotaMemoryRequests", e.target.value)}
+                  />
+                </Field>
+                <Field label="Memory limits">
+                  <Input value={sandbox.quotaMemoryLimits} onChange={(e) => updateSandbox("quotaMemoryLimits", e.target.value)} />
+                </Field>
+                <Field label="Storage requests">
+                  <Input
+                    value={sandbox.quotaStorageRequests}
+                    onChange={(e) => updateSandbox("quotaStorageRequests", e.target.value)}
+                  />
+                </Field>
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={sandbox.autoDeleteNamespace}
+                  onCheckedChange={(v) => updateSandbox("autoDeleteNamespace", v === true)}
+                />
+                Automatically delete the sandbox namespace (and everything deployed into it) when its instance is
+                deleted
+              </label>
+            </div>
+          ) : (
+            skillEditor("k8s-sandbox")
+          )}
+        </SettingsTile>
+
+        <SettingsTile
+          title={
+            <span className="inline-flex items-center gap-2">
+              {cardTitle("k8s-awareness", "Kubernetes awareness")}
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                Kubernetes awareness
+              </span>
+            </span>
+          }
+          description="Purely informational -- no Deployment, container, or RBAC of its own. Just a skill telling the agent its own hosting is a Kubernetes pod, not Docker Compose or a VM."
+          footer={skillFooter("k8s-awareness")}
+        >
+          {skillEditor("k8s-awareness")}
+        </SettingsTile>
+      </div>
+    </div>
+  );
+}
+
+// Small Settings/Skill pill switch shown in a capability card's header,
+// for the capabilities that have a skill to switch to.
+function ViewToggle({ value, onChange }) {
+  return (
+    <div className="inline-flex items-center rounded-full border border-border p-0.5 shrink-0">
+      {["settings", "skill"].map((v) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onChange(v)}
+          className={cn(
+            "rounded-full px-3 py-1 text-xs font-semibold capitalize transition-colors",
+            value === v ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"
+          )}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The three skills a capability can ship (see
+// internal/instances/capabilities.go's SkillProvider) -- fixed and
+// structural, same reasoning HarnessCapabilitiesSection above hardcodes
+// its four cards instead of fetching a list. code-server isn't here: it's
+// an alternate UI for a human, not something the agent itself calls, so
+// it isn't a SkillProvider.
+const SKILLS = [
+  { key: "buildkitd", capability: "Buildkitd" },
+  { key: "registry", capability: "Registry" },
+  { key: "k8s-sandbox", capability: "Kubernetes sandbox" },
+  { key: "k8s-awareness", capability: "Kubernetes awareness" },
+];
+
+// Every skill's content (see AgentSettingsStore.HarnessSkill) is one
+// opaque string as far as the backend is concerned -- frontmatter
+// (name/description) plus a Markdown body, exactly what gets mounted as
+// SKILL.md. Splitting/reassembling those three fields for the editor
+// below happens entirely here, client-side, so the backend never needs a
+// real YAML/frontmatter parser for what's otherwise just two lines of
+// plain text.
+const FRONTMATTER_RE = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/;
+
+function parseSkill(content) {
+  const m = (content || "").match(FRONTMATTER_RE);
+  if (!m) return { name: "", description: "", body: content || "" };
+  const nameMatch = m[1].match(/^name:\s*(.*)$/m);
+  const descMatch = m[1].match(/^description:\s*(.*)$/m);
+  return {
+    name: nameMatch ? nameMatch[1] : "",
+    description: descMatch ? descMatch[1] : "",
+    body: m[2].replace(/^\n+/, ""),
+  };
+}
+
+function buildSkillContent({ name, description, body }) {
+  return `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}`;
+}

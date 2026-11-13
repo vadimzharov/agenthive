@@ -183,6 +183,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		BuildkitEnabled:            req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:            req.RegistryEnabled != nil && *req.RegistryEnabled,
 		K8sSandboxEnabled:          k8sSandboxEnabled,
+		K8sAwarenessEnabled:        req.K8sAwarenessEnabled != nil && *req.K8sAwarenessEnabled,
 		RepoURL:                    req.RepoURL,
 		RepoRef:                    req.RepoRef,
 		Mode:                       mode,
@@ -262,7 +263,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		return nil, err
 	}
 
-	values, err := p.buildValues(spec, serverPassword, codeServerPassword)
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -453,6 +454,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 			spec.K8sSandboxNamespace = ""
 		}
 	}
+	if req.K8sAwarenessEnabled != nil {
+		spec.K8sAwarenessEnabled = *req.K8sAwarenessEnabled
+	}
 	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
 	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
 	spec.ResourceLimitsMemory = firstNonEmpty(req.ResourceLimitsMemory, spec.ResourceLimitsMemory)
@@ -507,7 +511,7 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, err
 	}
 
-	values, err := p.buildValues(spec, serverPassword, codeServerPassword)
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -632,7 +636,12 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(spec StoredSpec, serverPassword, codeServerPassword string) (map[string]interface{}, error) {
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword string) (map[string]interface{}, error) {
+	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving harness capability images: %w", err)
+	}
+
 	// opencode.json / LiteLLM provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
 	// configured input today is whatever env credential supplies
@@ -776,16 +785,23 @@ func (p *Provisioner) buildValues(spec StoredSpec, serverPassword, codeServerPas
 
 	// Each registered capability contributes its own chart-values entries
 	// (and, for the three that ship a SKILL.md, its own `skills.<name>`
-	// toggle -- no point mounting instructions for a daemon/service that
-	// isn't there) -- see capabilities.go. Adding a sixth capability
-	// means adding one entry to capabilityRegistry, not another
-	// hand-written block here.
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, parentRefs: parentRefs}
+	// toggle+content -- no point mounting instructions for a daemon/
+	// service that isn't there) -- see capabilities.go. Adding a sixth
+	// capability means adding one entry to capabilityRegistry, not
+	// another hand-written block here.
+	skillContent, err := p.agentSettings.GetHarnessSkills(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving harness skills: %w", err)
+	}
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, parentRefs: parentRefs, harness: harness}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
 		if _, ok := cap.(SkillProvider); ok {
-			skills[cap.Name()] = map[string]interface{}{"enabled": cap.Enabled(spec)}
+			skills[cap.Name()] = map[string]interface{}{
+				"enabled": cap.Enabled(spec),
+				"content": skillContent[cap.Name()].Content,
+			}
 		}
 	}
 	values["skills"] = skills
