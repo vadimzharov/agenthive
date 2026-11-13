@@ -25,6 +25,17 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   replicas: 1
+  # The default RollingUpdate strategy starts the new pod before killing
+  # the old one -- fine for a stateless container, but this one holds an
+  # exclusive buildkitd.lock on its ReadWriteOnce cache PVC (above), so
+  # the new pod can never acquire it and crashloops forever while the old
+  # pod just sits there: a permanently stuck rollout, not a transient
+  # blip. Recreate kills the old pod first, so the new one always gets
+  # the lock. Reproduced live against a real instance by changing
+  # buildkitd's resource requests and watching the rollout get stuck
+  # exactly this way.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: {{ .Release.Name }}-buildkitd
