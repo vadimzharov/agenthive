@@ -69,8 +69,13 @@ fi
 # every reconnect or second browser tab. `new-session -A` attaches to the
 # existing "agent" session if one's already running, so every viewer
 # shares the one real session for as long as this container's been up.
+# -t rendererType=canvas: ttyd's xterm.js client defaults to the WebGL
+# renderer, which has a known glyph/texture-atlas bug that renders
+# box-drawing/block characters as garbled/tofu boxes instead of solid
+# blocks on some GPU/driver combinations. The canvas renderer doesn't
+# hit this -- see opencode-entrypoint.sh's own comment on this flag.
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-    exec ttyd --writable -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude
+    exec ttyd --writable -t rendererType=canvas -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude
 else
-    exec ttyd --writable tmux new-session -A -s agent claude
+    exec ttyd --writable -t rendererType=canvas tmux new-session -A -s agent claude
 fi

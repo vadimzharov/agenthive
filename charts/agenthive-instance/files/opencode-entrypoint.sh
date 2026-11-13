@@ -64,11 +64,16 @@ git config --global --add safe.directory '*'
 # check the web port) keep meaning what they've always meant. tini (PID 1,
 # see statefulset.yaml's `command`) reaps this like any other orphaned
 # child once this shell execs into opencode below.
+# -t rendererType=canvas: ttyd's xterm.js client defaults to the WebGL
+# renderer, which has a known glyph/texture-atlas bug that renders
+# box-drawing/block characters (used by e.g. opencode's own splash logo
+# and progress bars) as garbled/tofu boxes instead of solid blocks on
+# some GPU/driver combinations. The canvas renderer doesn't hit this.
 if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
     if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-        ttyd --writable -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=canvas -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode &
     else
-        ttyd --writable -p 7681 tmux new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=canvas -p 7681 tmux new-session -A -s agent opencode &
     fi
 fi
 
