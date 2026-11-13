@@ -58,7 +58,7 @@ const EMPTY_FORM = {
   opencodeConfigJson: "",
   sshCredentialName: NONE,
   envCredentialNames: [],
-  dockerConfigCredentialName: NONE,
+  dockerConfigCredentialNames: [],
 };
 
 export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate }) {
@@ -199,7 +199,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialNames: s.envCredentialNames || [],
-        dockerConfigCredentialName: s.dockerConfigCredentialName || NONE,
+        dockerConfigCredentialNames: s.dockerConfigCredentialNames || [],
       });
       setOriginalK8sSandboxEnabled(s.k8sSandboxEnabled === true);
     } else {
@@ -293,6 +293,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }));
   }
 
+  function toggleDockerConfigCred(name, checked) {
+    setForm((f) => ({
+      ...f,
+      dockerConfigCredentialNames: checked
+        ? [...f.dockerConfigCredentialNames, name]
+        : f.dockerConfigCredentialNames.filter((n) => n !== name),
+    }));
+  }
+
   async function handleSubmit(ev) {
     ev.preventDefault();
     setError("");
@@ -324,8 +333,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       k8sAwarenessEnabled: form.k8sAwarenessEnabled,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialNames: form.envCredentialNames,
-      dockerConfigCredentialName:
-        form.dockerConfigCredentialName === NONE ? "" : form.dockerConfigCredentialName,
+      dockerConfigCredentialNames: form.dockerConfigCredentialNames,
     };
 
     if (editingName) {
@@ -969,25 +977,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       independently of buildkitd above, though only useful alongside it.
                     </p>
                     <Field
-                      label="Registry credential"
-                      hint="Optional -- lets buildctl push to an authenticated registry (e.g. ghcr.io) instead of only the unauthenticated one above. Manage saved logins from the Credentials page."
+                      label="Registry credentials"
+                      hint="Optional -- lets buildctl push to an authenticated registry (e.g. ghcr.io) instead of only the unauthenticated one above. Attach more than one to pull from one registry and push to another; their logins are merged into a single config.json. Manage saved logins from the Credentials page."
                     >
-                      <Select
-                        value={form.dockerConfigCredentialName}
-                        onValueChange={(v) => setForm((f) => ({ ...f, dockerConfigCredentialName: v }))}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={NONE}>— none —</SelectItem>
+                      {registryCreds.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">No registry credentials saved yet.</p>
+                      ) : (
+                        <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
                           {registryCreds.map((c) => (
-                            <SelectItem key={c.name} value={c.name}>
+                            <label key={c.name} className="flex items-center gap-2 text-sm">
+                              <Checkbox
+                                checked={form.dockerConfigCredentialNames.includes(c.name)}
+                                onCheckedChange={(v) => toggleDockerConfigCred(c.name, v === true)}
+                              />
                               {c.name} ({c.registryServer})
-                            </SelectItem>
+                            </label>
                           ))}
-                        </SelectContent>
-                      </Select>
+                        </div>
+                      )}
                     </Field>
                   </>
                 )}

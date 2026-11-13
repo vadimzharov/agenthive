@@ -21,7 +21,7 @@ import (
 type CredentialReader interface {
 	SSHMaterial(ctx context.Context, name string) (map[string]string, error)
 	EnvMaterial(ctx context.Context, names []string) (map[string]string, error)
-	DockerConfigJSON(ctx context.Context, name string) (string, error)
+	MergedDockerConfigJSON(ctx context.Context, names []string) (string, error)
 }
 
 // sshSecretName/envSecretName are the deterministic per-instance Secret
@@ -72,10 +72,10 @@ func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, sp
 		}
 	}
 
-	if spec.DockerConfigCredentialName != "" {
-		blob, err := p.creds.DockerConfigJSON(ctx, spec.DockerConfigCredentialName)
+	if len(spec.DockerConfigCredentialNames) > 0 {
+		blob, err := p.creds.MergedDockerConfigJSON(ctx, spec.DockerConfigCredentialNames)
 		if err != nil {
-			return fmt.Errorf("fetching registry credential %q: %w", spec.DockerConfigCredentialName, err)
+			return fmt.Errorf("fetching registry credentials %v: %w", spec.DockerConfigCredentialNames, err)
 		}
 		data := map[string]string{corev1.DockerConfigJsonKey: blob}
 		if err := p.replaceSecret(ctx, namespace, dockerConfigSecretName(namespace), corev1.SecretTypeDockerConfigJson, data); err != nil {

@@ -215,9 +215,9 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 }
 
 // referencingInstances lists which instances currently have the named
-// credential attached (either as SSHCredentialName or in
-// EnvCredentialNames), so handleDeleteCredential can refuse to delete out
-// from under them.
+// credential attached (as SSHCredentialName, or in EnvCredentialNames or
+// DockerConfigCredentialNames), so handleDeleteCredential can refuse to
+// delete out from under them.
 func referencingInstances(ctx context.Context, provisioner *instances.Provisioner, name string) ([]string, error) {
 	all, err := provisioner.List(ctx)
 	if err != nil {
@@ -229,8 +229,19 @@ func referencingInstances(ctx context.Context, provisioner *instances.Provisione
 			inUse = append(inUse, inst.Spec.Name)
 			continue
 		}
+		found := false
 		for _, envName := range inst.Spec.EnvCredentialNames {
 			if envName == name {
+				inUse = append(inUse, inst.Spec.Name)
+				found = true
+				break
+			}
+		}
+		if found {
+			continue
+		}
+		for _, dcName := range inst.Spec.DockerConfigCredentialNames {
+			if dcName == name {
 				inUse = append(inUse, inst.Spec.Name)
 				break
 			}

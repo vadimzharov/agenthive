@@ -231,17 +231,36 @@ func (m *Manager) EnvMaterial(ctx context.Context, names []string) (map[string]s
 	return merged, nil
 }
 
-// DockerConfigJSON returns the current contents of a saved registry
-// credential's Secret as a ready-to-mount dockerconfigjson blob -- the
-// exact bytes instances.Provisioner writes straight into an instance's
-// own docker-config Secret when the admin attaches this credential (see
-// internal/instances/secrets.go), same idiom as SSHMaterial above.
-func (m *Manager) DockerConfigJSON(ctx context.Context, name string) (string, error) {
-	data, err := m.secretData(ctx, name)
-	if err != nil {
-		return "", err
+// MergedDockerConfigJSON merges the `auths` entries of every named
+// registry credential's stored dockerconfigjson blob into one combined
+// config.json -- the exact bytes instances.Provisioner writes straight
+// into an instance's own docker-config Secret when the admin attaches
+// these credentials (see internal/instances/secrets.go), same idiom as
+// EnvMaterial above but at the `auths`-map level instead of the whole
+// Secret. Later names in the list win on a duplicate registry-server
+// key, same determinism convention (caller controls order, not an
+// arbitrary map iteration race) as EnvMaterial.
+func (m *Manager) MergedDockerConfigJSON(ctx context.Context, names []string) (string, error) {
+	auths := map[string]interface{}{}
+	for _, name := range names {
+		data, err := m.secretData(ctx, name)
+		if err != nil {
+			return "", fmt.Errorf("credential %q: %w", name, err)
+		}
+		var parsed struct {
+			Auths map[string]interface{} `json:"auths"`
+		}
+		if err := json.Unmarshal([]byte(data[corev1.DockerConfigJsonKey]), &parsed); err != nil {
+			return "", fmt.Errorf("credential %q: parsing stored dockerconfigjson: %w", name, err)
+		}
+		for server, entry := range parsed.Auths {
+			auths[server] = entry
+		}
 	}
-	return data[corev1.DockerConfigJsonKey], nil
+	// Only ever built from re-marshaling already-valid JSON values parsed
+	// above, so this cannot fail.
+	data, _ := json.Marshal(map[string]interface{}{"auths": auths})
+	return string(data), nil
 }
 
 // GenerateDockerConfigJSON builds the JSON a kubernetes.io/

@@ -273,17 +273,20 @@ type StoredSpec struct {
 	SSHCredentialName  string   `json:"sshCredentialName,omitempty"`
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 
-	// DockerConfigCredentialName optionally names a saved registry
-	// credential (credentials.KindRegistry) -- its dockerconfigjson blob
-	// is copied into this instance's own docker-config Secret, and
-	// buildValues points the chart's dockerConfigSecretName at it, so
-	// buildctl (the buildkitd sidecar; see BuildkitEnabled above) can push
-	// to an authenticated registry like ghcr.io instead of only the
-	// unauthenticated in-cluster one. Empty means "none attached" -- same
-	// convention as SSHCredentialName, including being safe to attach/
-	// detach/change on an existing instance (a plain Secret reference,
-	// not anything immutable).
-	DockerConfigCredentialName string `json:"dockerConfigCredentialName,omitempty"`
+	// DockerConfigCredentialNames optionally names one or more saved
+	// registry credentials (credentials.KindRegistry) -- their
+	// dockerconfigjson `auths` entries are merged into this instance's
+	// own docker-config Secret (see Provisioner.applyCredentials/
+	// credentials.Manager.MergedDockerConfigJSON), and buildValues points
+	// the chart's dockerConfigSecretName at it, so buildctl (the
+	// buildkitd sidecar; see BuildkitEnabled above) can push to an
+	// authenticated registry like ghcr.io -- or pull from one registry
+	// and push to another -- instead of only the unauthenticated
+	// in-cluster one. Empty means "none attached" -- same convention as
+	// EnvCredentialNames, including being safe to attach/detach/change on
+	// an existing instance (plain Secret references, not anything
+	// immutable).
+	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
@@ -454,13 +457,13 @@ type CreateRequest struct {
 	// win on a key collision) into this instance's own env Secret.
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 
-	// DockerConfigCredentialName optionally names a saved registry
-	// credential (see StoredSpec's own doc comment) to attach -- its
-	// current dockerconfigjson is copied into this instance's own
+	// DockerConfigCredentialNames optionally names one or more saved
+	// registry credentials (see StoredSpec's own doc comment) to attach
+	// -- their merged dockerconfigjson is copied into this instance's own
 	// docker-config Secret at create time. Leave empty to skip entirely
 	// (buildctl pushes only work against an unauthenticated registry,
 	// e.g. this instance's own RegistryEnabled one, until this is set).
-	DockerConfigCredentialName string `json:"dockerConfigCredentialName,omitempty"`
+	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
 
 	// Mode: empty/"persistent" (the default) is today's always-on
 	// StatefulSet; "task" is a one-shot Job -- see StoredSpec.Mode.
@@ -586,11 +589,12 @@ type UpdateRequest struct {
 	// of a multi-select.
 	EnvCredentialNames []string `json:"envCredentialNames"`
 
-	// DockerConfigCredentialName: nil means "leave as-is"; a non-nil
-	// pointer -- including one pointing at "" -- replaces it (an empty
-	// string detaches it entirely). Same present/absent convention as
-	// SSHCredentialName above, for the same reason.
-	DockerConfigCredentialName *string `json:"dockerConfigCredentialName,omitempty"`
+	// DockerConfigCredentialNames: nil (field omitted) means "leave the
+	// current set alone"; a non-nil slice -- including an empty one --
+	// REPLACES the full attached set (not merged/appended). Same
+	// present/absent convention as EnvCredentialNames above, for the
+	// same reason.
+	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames"`
 }
 
 // Phase is the coarse lifecycle state reported to the UI. Always computed
