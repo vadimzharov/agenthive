@@ -131,7 +131,7 @@ export default function App() {
     <div className="flex min-h-screen bg-background">
       <Sidebar active={view} onNavigate={setView} instances={instances} />
       <main className="flex-1 overflow-y-auto">
-        {isFullBleed ? page : <div className="max-w-7xl mx-auto px-8 py-8">{page}</div>}
+        {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}
       </main>
     </div>
   );

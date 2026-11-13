@@ -11,9 +11,14 @@ import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 
 const TABS = [
-  { id: "tools", label: "Agent tools image" },
+  { id: "tools", label: "Toolbox" },
   { id: "capabilities", label: "Capabilities" },
 ];
+
+// Longest a hex label can be -- mirrors the Go backend's maxHexLabelLen
+// (internal/instances/agent_settings.go) so the input can't even accept
+// more than the server would reject.
+const MAX_HEX_LABEL_LEN = 6;
 
 // "Harness" -- everything AgentHive deploys around the agent itself: the
 // shared toolbox image catalog (always on, every instance gets it) and
@@ -227,22 +232,35 @@ function HarnessToolImagesSection() {
 // Settings for each optional capability an instance can individually
 // enable -- shown as a list of cards, one per capability, matching
 // internal/instances/capabilities.go's capabilityRegistry (buildkit,
-// registry, codeServer, k8sSandbox; opencodeTerminal has no fleet-wide
-// settings of its own, so it has no card here). Each card has a
-// Settings/Skill toggle for the three capabilities that have a skill
-// (buildkitd, registry, k8s-sandbox) -- code-server doesn't, it isn't a
-// SkillProvider. All three backend resources involved (the shared
-// HarnessCapabilityImages struct behind buildkitd/registry/code-server's
-// image fields, the HarnessSkill map behind every skill editor, and
-// k8s-sandbox's own independent quota settings) are fetched and saved
-// here at the section level, not per card -- so toggling a card's view or
-// saving from one card never silently drops an edit sitting in another.
+// registry, codeServer, k8sSandbox, k8sAwareness, opencodeTerminal).
+// Every card also carries that capability's own Hive map hex label field
+// (HarnessCapabilityLabels) -- it lives inside the capability's own
+// settings, not a separate tile, since it's just another fleet-wide
+// setting of that capability, saved by that card's own Save button.
+// opencodeTerminal otherwise has no fleet-wide settings of its own, so
+// its card exists purely to hold that one field. Each card has a
+// Settings/Skill toggle for the capabilities that have a skill
+// (buildkitd, registry, k8s-sandbox, k8s-awareness) -- code-server and
+// opencodeTerminal don't, neither is a SkillProvider. All backend
+// resources involved (the shared HarnessCapabilityImages struct behind
+// buildkitd/registry/code-server's image fields, HarnessCapabilityLabels
+// behind every card's hex label field, the HarnessSkill map behind every
+// skill editor, and k8s-sandbox's own independent quota settings) are
+// fetched and saved here at the section level, not per card -- so
+// toggling a card's view or saving from one card never silently drops an
+// edit sitting in another.
 function HarnessCapabilitiesSection() {
   const [images, setImages] = useState(null);
   const [resources, setResources] = useState(null);
+  const [labels, setLabels] = useState(null);
   const [skills, setSkills] = useState(null);
   const [sandbox, setSandbox] = useState(null);
-  const [view, setView] = useState({ buildkitd: "settings", registry: "settings", "k8s-sandbox": "settings" });
+  const [view, setView] = useState({
+    buildkitd: "settings",
+    registry: "settings",
+    "k8s-sandbox": "settings",
+    "k8s-awareness": "settings",
+  });
   const [loadError, setLoadError] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -259,6 +277,16 @@ function HarnessCapabilitiesSection() {
   // save itself whole while only the clicked card visibly confirms it.
   const [imagesFeedbackKey, setImagesFeedbackKey] = useState(null);
 
+  // Labels have no save flow of their own -- each capability's hex label
+  // field is saved by that card's own Save button, alongside whatever
+  // else that card already saves (see handleSaveImages/handleSaveSandbox
+  // below, and handleSaveLabelOnly for the two cards -- k8s-awareness,
+  // opencodeTerminal -- that have nothing else to save).
+  const [labelsSaving, setLabelsSaving] = useState(false);
+  const [labelsJustSaved, setLabelsJustSaved] = useState(false);
+  const [labelsError, setLabelsError] = useState("");
+  const [labelsFeedbackKey, setLabelsFeedbackKey] = useState(null);
+
   const [skillsSaving, setSkillsSaving] = useState(false);
   const [skillsJustSaved, setSkillsJustSaved] = useState(false);
   const [skillsError, setSkillsError] = useState("");
@@ -271,12 +299,14 @@ function HarnessCapabilitiesSection() {
     Promise.all([
       api.getHarnessCapabilityImages(),
       api.getHarnessCapabilityResources(),
+      api.getHarnessCapabilityLabels(),
       api.getHarnessSkills(),
       api.getK8sSandboxSettings(),
     ])
-      .then(([loadedImages, loadedResources, loadedSkills, loadedSandbox]) => {
+      .then(([loadedImages, loadedResources, loadedLabels, loadedSkills, loadedSandbox]) => {
         setImages(loadedImages);
         setResources(loadedResources);
+        setLabels(loadedLabels);
         setSkills(loadedSkills);
         setSandbox(loadedSandbox);
       })
@@ -298,6 +328,13 @@ function HarnessCapabilitiesSection() {
     setImagesJustSaved(false);
     setImagesFeedbackKey(null);
     setResources((s) => ({ ...s, [field]: value }));
+  }
+
+  function updateLabel(field, value) {
+    setImagesJustSaved(false);
+    setSandboxJustSaved(false);
+    setLabelsJustSaved(false);
+    setLabels((s) => ({ ...s, [field]: value.slice(0, MAX_HEX_LABEL_LEN) }));
   }
 
   function updateSkillField(key, field, value) {
@@ -334,11 +371,31 @@ function HarnessCapabilitiesSection() {
     try {
       setImages(await api.setHarnessCapabilityImages(images));
       setResources(await api.setHarnessCapabilityResources(resources));
+      setLabels(await api.setHarnessCapabilityLabels(labels));
       setImagesJustSaved(true);
     } catch (err) {
       setImagesError(err.message);
     } finally {
       setImagesSaving(false);
+    }
+  }
+
+  // For the two cards (k8s-awareness, opencodeTerminal) whose only
+  // fleet-wide setting is their own hex label -- everything else here
+  // saves labels as a side effect of saving what else is on that card
+  // (see handleSaveImages/handleSaveSandbox).
+  async function handleSaveLabelOnly(key) {
+    setLabelsError("");
+    setLabelsJustSaved(false);
+    setLabelsFeedbackKey(key);
+    setLabelsSaving(true);
+    try {
+      setLabels(await api.setHarnessCapabilityLabels(labels));
+      setLabelsJustSaved(true);
+    } catch (err) {
+      setLabelsError(err.message);
+    } finally {
+      setLabelsSaving(false);
     }
   }
 
@@ -359,9 +416,11 @@ function HarnessCapabilitiesSection() {
 
   async function handleSaveSandbox() {
     setSandboxError("");
+    setSandboxJustSaved(false);
     setSandboxSaving(true);
     try {
       setSandbox(await api.setK8sSandboxSettings(sandbox));
+      setLabels(await api.setHarnessCapabilityLabels(labels));
       setSandboxJustSaved(true);
     } catch (err) {
       setSandboxError(err.message);
@@ -370,7 +429,7 @@ function HarnessCapabilitiesSection() {
     }
   }
 
-  if (loading || !images || !resources || !skills || !sandbox) {
+  if (loading || !images || !resources || !labels || !skills || !sandbox) {
     return <p className="text-sm text-muted-foreground py-4">{loadError || "Loading…"}</p>;
   }
 
@@ -389,6 +448,31 @@ function HarnessCapabilitiesSection() {
         )}
         {imagesFeedbackKey === key && imagesError && <span className="text-sm text-destructive">{imagesError}</span>}
       </>
+    );
+  }
+
+  function labelsFooter(key) {
+    return (
+      <>
+        <Button onClick={() => handleSaveLabelOnly(key)} disabled={labelsSaving && labelsFeedbackKey === key}>
+          {labelsSaving && labelsFeedbackKey === key ? "Saving…" : "Save"}
+        </Button>
+        {labelsFeedbackKey === key && labelsJustSaved && !labelsError && (
+          <span className="text-sm text-muted-foreground">Saved.</span>
+        )}
+        {labelsFeedbackKey === key && labelsError && <span className="text-sm text-destructive">{labelsError}</span>}
+      </>
+    );
+  }
+
+  // Hex label field shown inside every capability card -- not a separate
+  // tile, since it's just one more fleet-wide setting of that capability
+  // (see HarnessCapabilitiesSection's own doc comment above).
+  function hexLabelField(field) {
+    return (
+      <Field label="Hex label">
+        <Input value={labels[field]} maxLength={MAX_HEX_LABEL_LEN} onChange={(e) => updateLabel(field, e.target.value)} />
+      </Field>
     );
   }
 
@@ -472,13 +556,14 @@ function HarnessCapabilitiesSection() {
         >
           {view.buildkitd === "settings" ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4 max-w-xl">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
                 <Field label="Repository">
                   <Input value={images.buildkitRepository} onChange={(e) => updateImage("buildkitRepository", e.target.value)} />
                 </Field>
                 <Field label="Tag">
                   <Input value={images.buildkitTag} onChange={(e) => updateImage("buildkitTag", e.target.value)} />
                 </Field>
+                {hexLabelField("buildkitLabel")}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-2xl">
                 <Field label="CPU request">
@@ -515,13 +600,14 @@ function HarnessCapabilitiesSection() {
         >
           {view.registry === "settings" ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4 max-w-xl">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
                 <Field label="Repository">
                   <Input value={images.registryRepository} onChange={(e) => updateImage("registryRepository", e.target.value)} />
                 </Field>
                 <Field label="Tag">
                   <Input value={images.registryTag} onChange={(e) => updateImage("registryTag", e.target.value)} />
                 </Field>
+                {hexLabelField("registryLabel")}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
                 <Field label="CPU request">
@@ -546,13 +632,14 @@ function HarnessCapabilitiesSection() {
           footer={imagesFooter("codeServer")}
         >
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4 max-w-xl">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
               <Field label="Repository">
                 <Input value={images.codeServerRepository} onChange={(e) => updateImage("codeServerRepository", e.target.value)} />
               </Field>
               <Field label="Tag">
                 <Input value={images.codeServerTag} onChange={(e) => updateImage("codeServerTag", e.target.value)} />
               </Field>
+              {hexLabelField("codeServerLabel")}
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
               <Field label="CPU request">
@@ -610,6 +697,7 @@ function HarnessCapabilitiesSection() {
                     onChange={(e) => updateSandbox("quotaStorageRequests", e.target.value)}
                   />
                 </Field>
+                {hexLabelField("k8sSandboxLabel")}
               </div>
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
@@ -635,9 +723,24 @@ function HarnessCapabilitiesSection() {
             </span>
           }
           description="Purely informational -- no Deployment, container, or RBAC of its own. Just a skill telling the agent its own hosting is a Kubernetes pod, not Docker Compose or a VM."
-          footer={skillFooter("k8s-awareness")}
+          footer={view["k8s-awareness"] === "settings" ? labelsFooter("k8s-awareness") : skillFooter("k8s-awareness")}
+          headerRight={
+            <ViewToggle value={view["k8s-awareness"]} onChange={(v) => setCardView("k8s-awareness", v)} />
+          }
         >
-          {skillEditor("k8s-awareness")}
+          {view["k8s-awareness"] === "settings" ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">{hexLabelField("k8sAwarenessLabel")}</div>
+          ) : (
+            skillEditor("k8s-awareness")
+          )}
+        </SettingsTile>
+
+        <SettingsTile
+          title="opencode terminal"
+          description="The bare opencode TUI in a ttyd+tmux terminal -- opencode instances only, since every other agent type already runs its own terminal as the pod's sole UI. No image or skill of its own."
+          footer={labelsFooter("opencodeTerminal")}
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">{hexLabelField("opencodeTerminalLabel")}</div>
         </SettingsTile>
       </div>
     </div>

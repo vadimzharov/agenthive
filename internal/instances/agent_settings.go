@@ -652,6 +652,114 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 	})
 }
 
+// HarnessCapabilityLabels is the fleet-wide short label shown on each
+// capability's hex in the Agents page's Hive map (see web/src/components/
+// HiveMap.jsx's CAPABILITIES array, which this struct's fields line up
+// with one-to-one) -- purely cosmetic, has no effect on what actually
+// gets deployed, unlike HarnessCapabilityImages/Resources above.
+// maxHexLabelLen caps each field so a long label can't overflow the
+// hex shape it's centered in.
+type HarnessCapabilityLabels struct {
+	BuildkitLabel         string `json:"buildkitLabel"`
+	RegistryLabel         string `json:"registryLabel"`
+	K8sSandboxLabel       string `json:"k8sSandboxLabel"`
+	K8sAwarenessLabel     string `json:"k8sAwarenessLabel"`
+	CodeServerLabel       string `json:"codeServerLabel"`
+	OpencodeTerminalLabel string `json:"opencodeTerminalLabel"`
+}
+
+// maxHexLabelLen is the longest a hex label can be -- long enough for
+// something like "K8SSBX", short enough to still fit inside the hex at
+// the Hive map's fixed hex size.
+const maxHexLabelLen = 6
+
+// Hardcoded fallback when no admin override is saved -- the same literal
+// abbreviations the Hive map used before this was overridable.
+const (
+	defaultBuildkitLabel         = "BK"
+	defaultRegistryLabel         = "REG"
+	defaultK8sSandboxLabel       = "SBX"
+	defaultK8sAwarenessLabel     = "K8S"
+	defaultCodeServerLabel       = "IDE"
+	defaultOpencodeTerminalLabel = "TTY"
+)
+
+const (
+	harnessBuildkitLabelKey         = "harness.labels.buildkit"
+	harnessRegistryLabelKey         = "harness.labels.registry"
+	harnessK8sSandboxLabelKey       = "harness.labels.k8sSandbox"
+	harnessK8sAwarenessLabelKey     = "harness.labels.k8sAwareness"
+	harnessCodeServerLabelKey       = "harness.labels.codeServer"
+	harnessOpencodeTerminalLabelKey = "harness.labels.opencodeTerminal"
+)
+
+// GetHarnessCapabilityLabels returns the effective fleet-wide hex labels,
+// falling back to the hardcoded defaults above field by field for
+// anything never saved -- same contract as GetHarnessCapabilityImages.
+func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (HarnessCapabilityLabels, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return HarnessCapabilityLabels{}, err
+	}
+	out := HarnessCapabilityLabels{
+		BuildkitLabel:         defaultBuildkitLabel,
+		RegistryLabel:         defaultRegistryLabel,
+		K8sSandboxLabel:       defaultK8sSandboxLabel,
+		K8sAwarenessLabel:     defaultK8sAwarenessLabel,
+		CodeServerLabel:       defaultCodeServerLabel,
+		OpencodeTerminalLabel: defaultOpencodeTerminalLabel,
+	}
+	if v, ok := data[harnessBuildkitLabelKey]; ok && v != "" {
+		out.BuildkitLabel = v
+	}
+	if v, ok := data[harnessRegistryLabelKey]; ok && v != "" {
+		out.RegistryLabel = v
+	}
+	if v, ok := data[harnessK8sSandboxLabelKey]; ok && v != "" {
+		out.K8sSandboxLabel = v
+	}
+	if v, ok := data[harnessK8sAwarenessLabelKey]; ok && v != "" {
+		out.K8sAwarenessLabel = v
+	}
+	if v, ok := data[harnessCodeServerLabelKey]; ok && v != "" {
+		out.CodeServerLabel = v
+	}
+	if v, ok := data[harnessOpencodeTerminalLabelKey]; ok && v != "" {
+		out.OpencodeTerminalLabel = v
+	}
+	return out, nil
+}
+
+// SetHarnessCapabilityLabels saves the fleet-wide hex labels in one call --
+// the Harness page always sends back every field, same full-replace
+// convention as SetHarnessCapabilityImages. Empty fields mean "use the
+// hardcoded default"; non-empty fields longer than maxHexLabelLen are
+// rejected so an admin can't save a label that would overflow its hex.
+func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, labels HarnessCapabilityLabels) error {
+	fields := map[string]string{
+		"buildkit label":          labels.BuildkitLabel,
+		"registry label":          labels.RegistryLabel,
+		"k8s-sandbox label":       labels.K8sSandboxLabel,
+		"k8s-awareness label":     labels.K8sAwarenessLabel,
+		"code-server label":       labels.CodeServerLabel,
+		"opencode-terminal label": labels.OpencodeTerminalLabel,
+	}
+	for name, v := range fields {
+		if len(v) > maxHexLabelLen {
+			return fmt.Errorf("%s: %q is longer than %d characters", name, v, maxHexLabelLen)
+		}
+	}
+
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[harnessBuildkitLabelKey] = labels.BuildkitLabel
+		data[harnessRegistryLabelKey] = labels.RegistryLabel
+		data[harnessK8sSandboxLabelKey] = labels.K8sSandboxLabel
+		data[harnessK8sAwarenessLabelKey] = labels.K8sAwarenessLabel
+		data[harnessCodeServerLabelKey] = labels.CodeServerLabel
+		data[harnessOpencodeTerminalLabelKey] = labels.OpencodeTerminalLabel
+	})
+}
+
 // updateConfigMapData is the one Get-or-Create-then-Update dance every
 // setting in this file needs against the single shared agentSettings
 // ConfigMap -- mutate applies the caller's changes to cm.Data (creating

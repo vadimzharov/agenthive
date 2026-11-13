@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { cn } from "../lib/utils";
+import { api } from "../lib/api";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its six capability
@@ -12,6 +13,15 @@ const HEX_H = 127;
 const CLUSTER_W = 368;
 const CLUSTER_H = 354;
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
+// A plain CSS `border` on a clip-path shape renders as a rectangle and
+// then gets clipped to the hex polygon along with everything else, so it
+// only shows as stray slivers at the few points the rectangle's edges
+// happen to touch the polygon -- not a hex-shaped outline. Hex instead
+// draws two nested, independently clipped layers: a white outer hex
+// (the border "color") and an inner hex inset by HEX_BORDER_W on every
+// side (the actual fill), the standard way to fake a border on a
+// clip-path shape.
+const HEX_BORDER_W = 2;
 
 // Position of each slot inside a CLUSTER_W x CLUSTER_H cluster box --
 // computed so every hex is HEX_W x HEX_H and shares a full edge with its
@@ -39,13 +49,30 @@ const AGENT_TYPE_LABEL = {
 // cluster, so the map stays learnable at a glance. `onlyFor` mirrors
 // opencodeTerminalCapability.Validate: that slot can only ever be "on"
 // for an opencode instance, never merely "off", on any other agent type.
+// `labelKey` is the matching field in HarnessCapabilityLabels (see
+// internal/instances/agent_settings.go) -- an admin override of `abbr`,
+// fetched once below; `abbr` itself is just the fallback shown before
+// that fetch resolves (or if it fails).
 const CAPABILITIES = [
-  { key: "buildkitEnabled", abbr: "BK", label: "buildkitd", slot: "NE" },
-  { key: "registryEnabled", abbr: "REG", label: "registry", slot: "E" },
-  { key: "k8sSandboxEnabled", abbr: "SBX", label: "k8s-sandbox", slot: "SE" },
-  { key: "k8sAwarenessEnabled", abbr: "K8S", label: "k8s-awareness", slot: "SW" },
-  { key: "codeServerEnabled", abbr: "IDE", label: "code-server", slot: "W" },
-  { key: "opencodeTerminalEnabled", abbr: "TTY", label: "opencodeTerminal", slot: "NW", onlyFor: "opencode" },
+  { key: "buildkitEnabled", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd", slot: "NE" },
+  { key: "registryEnabled", abbr: "REG", labelKey: "registryLabel", label: "registry", slot: "E" },
+  { key: "k8sSandboxEnabled", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox", slot: "SE" },
+  {
+    key: "k8sAwarenessEnabled",
+    abbr: "K8S",
+    labelKey: "k8sAwarenessLabel",
+    label: "k8s-awareness",
+    slot: "SW",
+  },
+  { key: "codeServerEnabled", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server", slot: "W" },
+  {
+    key: "opencodeTerminalEnabled",
+    abbr: "TTY",
+    labelKey: "opencodeTerminalLabel",
+    label: "opencodeTerminal",
+    slot: "NW",
+    onlyFor: "opencode",
+  },
 ];
 
 // Mirrors PhaseBadge's own phase->hue mapping (ui/badge.jsx) so the hub's
@@ -74,42 +101,35 @@ function capabilityState(spec, cap) {
 
 function Hex({ left, top, w = HEX_W, h = HEX_H, className, style, title, children }) {
   return (
-    <div
-      title={title}
-      className={cn("absolute box-border flex items-center justify-center text-center", className)}
-      style={{ left, top, width: w, height: h, clipPath: HEX_CLIP, ...style }}
-    >
-      {children}
+    <div title={title} className="absolute" style={{ left, top, width: w, height: h, clipPath: HEX_CLIP, background: "#fff" }}>
+      <div
+        className={cn("absolute flex items-center justify-center text-center", className)}
+        style={{ inset: HEX_BORDER_W, clipPath: HEX_CLIP, ...style }}
+      >
+        {children}
+      </div>
     </div>
   );
 }
 
-function CapabilityHex({ cap, state }) {
+function CapabilityHex({ cap, state, abbr }) {
   const pos = SLOT_POS[cap.slot];
   if (state === "on") {
     return (
       <Hex {...pos} className="bg-accent text-accent-foreground text-[13px] font-bold" title={cap.label}>
-        {cap.abbr}
+        {abbr}
       </Hex>
     );
   }
-  if (state === "na") {
-    return (
-      <Hex
-        {...pos}
-        className="text-[13px] font-semibold text-muted-foreground"
-        style={{ background: "repeating-linear-gradient(45deg, hsl(var(--border)) 0 7px, hsl(var(--card)) 7px 14px)" }}
-        title={`${cap.label} -- not applicable for this agent type`}
-      >
-        {cap.abbr}
-      </Hex>
-    );
-  }
-  return (
-    <Hex {...pos} className="bg-muted text-muted-foreground text-[13px] font-semibold" title={`${cap.label} -- off`}>
-      {cap.abbr}
-    </Hex>
-  );
+  // Not on -- either genuinely off for this instance, or (state === "na")
+  // not associated with this agent type at all (e.g. TTY for a
+  // non-opencode instance). Either way: an empty hex, not a labeled one,
+  // so the map only labels what the instance actually has. Filled to
+  // match the surrounding Card exactly (not a translucent color) so it
+  // reads as "empty" regardless of what's behind it -- Hex's white
+  // border layer sits fully opaque right under this fill, so an alpha-
+  // based fade here would wash out against that white, not the page.
+  return <Hex {...pos} style={{ background: "hsl(var(--card))" }} />;
 }
 
 function HubHex({ instance }) {
@@ -131,7 +151,7 @@ function HubHex({ instance }) {
   );
 }
 
-function AgentCluster({ instance, onSelect }) {
+function AgentCluster({ instance, onSelect, labels }) {
   const spec = instance.spec;
   return (
     <div
@@ -140,7 +160,12 @@ function AgentCluster({ instance, onSelect }) {
       onClick={() => onSelect?.(instance)}
     >
       {CAPABILITIES.map((cap) => (
-        <CapabilityHex key={cap.key} cap={cap} state={capabilityState(spec, cap)} />
+        <CapabilityHex
+          key={cap.key}
+          cap={cap}
+          state={capabilityState(spec, cap)}
+          abbr={labels?.[cap.labelKey] ?? cap.abbr}
+        />
       ))}
       <HubHex instance={instance} />
     </div>
@@ -148,6 +173,16 @@ function AgentCluster({ instance, onSelect }) {
 }
 
 export function HiveMap({ instances, loading, error, onSelect }) {
+  // Admin-overridable hex labels (Harness > Capabilities > "Hive map
+  // labels") -- fetched once here rather than threaded in as a prop,
+  // same reasoning each Harness tile fetches its own settings. Falls
+  // back to each capability's own hardcoded `abbr` (via AgentCluster)
+  // until this resolves, so there's no flash of unlabeled hexes.
+  const [labels, setLabels] = useState(null);
+  useEffect(() => {
+    api.getHarnessCapabilityLabels().then(setLabels).catch(() => {});
+  }, []);
+
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -160,7 +195,7 @@ export function HiveMap({ instances, loading, error, onSelect }) {
   return (
     <div className="flex flex-wrap gap-x-8 gap-y-7 p-4">
       {instances.map((inst) => (
-        <AgentCluster key={inst.spec.name} instance={inst} onSelect={onSelect} />
+        <AgentCluster key={inst.spec.name} instance={inst} onSelect={onSelect} labels={labels} />
       ))}
     </div>
   );

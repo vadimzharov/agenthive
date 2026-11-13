@@ -127,6 +127,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getHarnessCapabilityLabels: () => request("/api/settings/harness-capability-labels"),
+  setHarnessCapabilityLabels: (payload) =>
+    request("/api/settings/harness-capability-labels", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   getHarnessSkills: () => request("/api/settings/harness-skills"),
   setHarnessSkills: (payload) =>
     request("/api/settings/harness-skills", {

@@ -383,6 +383,32 @@ func (s *Server) handleSetHarnessCapabilityResources(w http.ResponseWriter, r *h
 	s.handleGetHarnessCapabilityResources(w, r)
 }
 
+func (s *Server) handleGetHarnessCapabilityLabels(w http.ResponseWriter, r *http.Request) {
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, labels)
+}
+
+// handleSetHarnessCapabilityLabels saves the fleet-wide Hive map hex
+// labels in one call -- same convention as handleSetHarnessCapabilityImages.
+// A label longer than maxHexLabelLen is a 400, not a 500: it's a
+// validation problem with the request, not a cluster-side failure.
+func (s *Server) handleSetHarnessCapabilityLabels(w http.ResponseWriter, r *http.Request) {
+	var req instances.HarnessCapabilityLabels
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetHarnessCapabilityLabels(r.Context(), req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetHarnessCapabilityLabels(w, r)
+}
+
 func (s *Server) handleGetHarnessSkills(w http.ResponseWriter, r *http.Request) {
 	skills, err := s.agentSettings.GetHarnessSkills(r.Context())
 	if err != nil {
