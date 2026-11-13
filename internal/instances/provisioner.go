@@ -109,6 +109,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err != nil {
 		return nil, fmt.Errorf("resolving default tools image: %w", err)
 	}
+	defaultResourceRequestsCPU, defaultResourceRequestsMemory, defaultResourceLimitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
+	}
 
 	k8sSandboxEnabled := req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled
 	if k8sSandboxEnabled {
@@ -187,9 +191,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		RepoURL:                    req.RepoURL,
 		RepoRef:                    req.RepoRef,
 		Mode:                       mode,
-		ResourceRequestsCPU:        firstNonEmpty(req.ResourceRequestsCPU, p.cfg.DefaultResourceRequestsCPU),
-		ResourceRequestsMemory:     firstNonEmpty(req.ResourceRequestsMemory, p.cfg.DefaultResourceRequestsMemory),
-		ResourceLimitsMemory:       firstNonEmpty(req.ResourceLimitsMemory, p.cfg.DefaultResourceLimitsMemory),
+		ResourceRequestsCPU:        firstNonEmpty(req.ResourceRequestsCPU, defaultResourceRequestsCPU),
+		ResourceRequestsMemory:     firstNonEmpty(req.ResourceRequestsMemory, defaultResourceRequestsMemory),
+		ResourceLimitsMemory:       firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory),
 		SSHCredentialName:          req.SSHCredentialName,
 		EnvCredentialNames:         req.EnvCredentialNames,
 		DockerConfigCredentialName: req.DockerConfigCredentialName,
@@ -641,6 +645,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness capability images: %w", err)
 	}
+	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving harness capability resources: %w", err)
+	}
 
 	// opencode.json / LiteLLM provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
@@ -793,7 +801,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness skills: %w", err)
 	}
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, parentRefs: parentRefs, harness: harness}
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, parentRefs: parentRefs, harness: harness, resources: capResources}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)

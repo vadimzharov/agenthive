@@ -62,6 +62,8 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/agent-defaults", s.handleGetAgentDefaults)
 	s.mux.HandleFunc("PUT /api/agent-defaults", s.handleSetAgentDefaults)
+	s.mux.HandleFunc("GET /api/agent-resource-defaults", s.handleGetAgentResourceDefaults)
+	s.mux.HandleFunc("PUT /api/agent-resource-defaults", s.handleSetAgentResourceDefaults)
 
 	// Read-only, no Settings-panel counterpart (unlike storage-class
 	// below): RuntimeClassName is a per-instance, opt-in choice the
@@ -72,6 +74,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("PUT /api/settings/harness-tool-images", s.handleSetHarnessToolImages)
 	s.mux.HandleFunc("GET /api/settings/harness-capability-images", s.handleGetHarnessCapabilityImages)
 	s.mux.HandleFunc("PUT /api/settings/harness-capability-images", s.handleSetHarnessCapabilityImages)
+	s.mux.HandleFunc("GET /api/settings/harness-capability-resources", s.handleGetHarnessCapabilityResources)
+	s.mux.HandleFunc("PUT /api/settings/harness-capability-resources", s.handleSetHarnessCapabilityResources)
 	s.mux.HandleFunc("GET /api/settings/harness-skills", s.handleGetHarnessSkills)
 	s.mux.HandleFunc("PUT /api/settings/harness-skills", s.handleSetHarnessSkills)
 

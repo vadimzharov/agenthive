@@ -275,6 +275,36 @@ func (s *Server) handleSetAgentDefaults(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, defaults)
 }
 
+func (s *Server) handleGetAgentResourceDefaults(w http.ResponseWriter, r *http.Request) {
+	defaults, err := s.agentSettings.GetAllResourceDefaults(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, defaults)
+}
+
+// handleSetAgentResourceDefaults saves a CPU/memory override for one or
+// more agent types in a single call -- same convention as
+// handleSetAgentDefaults: the Settings panel sends back every row it
+// showed, each entry validated and saved independently.
+func (s *Server) handleSetAgentResourceDefaults(w http.ResponseWriter, r *http.Request) {
+	var req []instances.AgentResourceDefault
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	for _, entry := range req {
+		if err := s.agentSettings.SetResourceDefaults(r.Context(), entry.AgentType, entry.RequestsCPU, entry.RequestsMemory, entry.LimitsMemory); err != nil {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %w", entry.AgentType, err))
+			return
+		}
+	}
+
+	s.handleGetAgentResourceDefaults(w, r)
+}
+
 func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	images, err := s.agentSettings.GetHarnessToolImages(r.Context())
 	if err != nil {
@@ -326,6 +356,31 @@ func (s *Server) handleSetHarnessCapabilityImages(w http.ResponseWriter, r *http
 		return
 	}
 	s.handleGetHarnessCapabilityImages(w, r)
+}
+
+func (s *Server) handleGetHarnessCapabilityResources(w http.ResponseWriter, r *http.Request) {
+	resources, err := s.agentSettings.GetHarnessCapabilityResources(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resources)
+}
+
+// handleSetHarnessCapabilityResources saves the fleet-wide buildkitd/
+// registry/code-server CPU/memory sizing in one call -- same convention
+// as handleSetHarnessCapabilityImages.
+func (s *Server) handleSetHarnessCapabilityResources(w http.ResponseWriter, r *http.Request) {
+	var req instances.HarnessCapabilityResources
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetHarnessCapabilityResources(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetHarnessCapabilityResources(w, r)
 }
 
 func (s *Server) handleGetHarnessSkills(w http.ResponseWriter, r *http.Request) {

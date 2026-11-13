@@ -63,6 +63,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getAgentResourceDefaults: () => request("/api/agent-resource-defaults"),
+  setAgentResourceDefaults: (payload) =>
+    request("/api/agent-resource-defaults", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   getStorageClassSettings: () => request("/api/settings/storage-class"),
   setStorageClassSettings: (storageClassName) =>
     request("/api/settings/storage-class", {
@@ -106,6 +114,14 @@ export const api = {
   getHarnessCapabilityImages: () => request("/api/settings/harness-capability-images"),
   setHarnessCapabilityImages: (payload) =>
     request("/api/settings/harness-capability-images", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getHarnessCapabilityResources: () => request("/api/settings/harness-capability-resources"),
+  setHarnessCapabilityResources: (payload) =>
+    request("/api/settings/harness-capability-resources", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

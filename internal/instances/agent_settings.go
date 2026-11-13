@@ -12,6 +12,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/retry"
 	k8syaml "sigs.k8s.io/yaml"
 
 	"github.com/vadimzharov/agenthive/charts"
@@ -129,31 +130,103 @@ func (s *AgentSettingsStore) Set(ctx context.Context, agentType AgentType, repos
 		return fmt.Errorf("unknown agentType %q", agentType)
 	}
 
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{},
-		}
-		cm.Data[string(agentType)+".repository"] = repository
-		cm.Data[string(agentType)+".tag"] = tag
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-		return err
-	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[string(agentType)+".repository"] = repository
+		data[string(agentType)+".tag"] = tag
+	})
+}
+
+// AgentResourceDefault is one agent type's effective default CPU/memory
+// for its main container -- an admin override if saved, else the
+// hardcoded fallback below. Mirrors AgentImageDefault's shape/purpose,
+// just for sizing instead of the image. CPU is request-only, memory gets
+// both request and limit -- same asymmetry StoredSpec's own
+// ResourceRequestsCPU/ResourceRequestsMemory/ResourceLimitsMemory trio
+// already has (no ResourceLimitsCPU exists anywhere for the main agent
+// container).
+type AgentResourceDefault struct {
+	AgentType      AgentType `json:"agentType"`
+	DisplayName    string    `json:"displayName"`
+	RequestsCPU    string    `json:"requestsCpu"`
+	RequestsMemory string    `json:"requestsMemory"`
+	LimitsMemory   string    `json:"limitsMemory"`
+}
+
+// Hardcoded fallback when no admin override is saved -- same literals
+// every instance got before this was overridable (see
+// charts/agenthive-instance/values.yaml's own top-level `resources:`).
+const (
+	defaultAgentRequestsCPU    = "250m"
+	defaultAgentRequestsMemory = "512Mi"
+	defaultAgentLimitsMemory   = "2Gi"
+)
+
+// GetResourceDefaults returns agentType's effective default CPU/memory --
+// an override if saved, else the hardcoded fallback above. Used by
+// Provisioner.Create so a saved override actually takes effect on every
+// new instance of that type, not just in what Settings displays.
+func (s *AgentSettingsStore) GetResourceDefaults(ctx context.Context, agentType AgentType) (requestsCPU, requestsMemory, limitsMemory string, err error) {
+	data, err := s.rawOverrides(ctx)
 	if err != nil {
-		return err
+		return "", "", "", err
 	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
+	requestsCPU, requestsMemory, limitsMemory = defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory
+	if v, ok := data[string(agentType)+".resources.requestsCpu"]; ok && v != "" {
+		requestsCPU = v
 	}
-	cm.Data[string(agentType)+".repository"] = repository
-	cm.Data[string(agentType)+".tag"] = tag
-	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
-	return err
+	if v, ok := data[string(agentType)+".resources.requestsMemory"]; ok && v != "" {
+		requestsMemory = v
+	}
+	if v, ok := data[string(agentType)+".resources.limitsMemory"]; ok && v != "" {
+		limitsMemory = v
+	}
+	return requestsCPU, requestsMemory, limitsMemory, nil
+}
+
+// GetAllResourceDefaults returns every known agent type's effective
+// resource defaults, in AllAgentTypes' stable order -- what the Settings
+// panel's Agent resources tile fetches in one call.
+func (s *AgentSettingsStore) GetAllResourceDefaults(ctx context.Context) ([]AgentResourceDefault, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AgentResourceDefault, 0, len(agentProfiles))
+	for _, t := range AllAgentTypes() {
+		profile := agentProfiles[t]
+		requestsCPU, requestsMemory, limitsMemory := defaultAgentRequestsCPU, defaultAgentRequestsMemory, defaultAgentLimitsMemory
+		if v, ok := data[string(t)+".resources.requestsCpu"]; ok && v != "" {
+			requestsCPU = v
+		}
+		if v, ok := data[string(t)+".resources.requestsMemory"]; ok && v != "" {
+			requestsMemory = v
+		}
+		if v, ok := data[string(t)+".resources.limitsMemory"]; ok && v != "" {
+			limitsMemory = v
+		}
+		out = append(out, AgentResourceDefault{
+			AgentType:      t,
+			DisplayName:    profile.DisplayName,
+			RequestsCPU:    requestsCPU,
+			RequestsMemory: requestsMemory,
+			LimitsMemory:   limitsMemory,
+		})
+	}
+	return out, nil
+}
+
+// SetResourceDefaults saves one agent type's resource override -- same
+// create-ConfigMap-if-missing-else-update shape as Set.
+func (s *AgentSettingsStore) SetResourceDefaults(ctx context.Context, agentType AgentType, requestsCPU, requestsMemory, limitsMemory string) error {
+	if _, ok := agentProfiles[agentType]; !ok {
+		return fmt.Errorf("unknown agentType %q", agentType)
+	}
+
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[string(agentType)+".resources.requestsCpu"] = requestsCPU
+		data[string(agentType)+".resources.requestsMemory"] = requestsMemory
+		data[string(agentType)+".resources.limitsMemory"] = limitsMemory
+	})
 }
 
 // GetStorageClassName returns the fleet-wide StorageClass override, or ""
@@ -172,28 +245,9 @@ func (s *AgentSettingsStore) GetStorageClassName(ctx context.Context) (string, e
 // SetStorageClassName saves (or, with name == "", clears) the fleet-wide
 // StorageClass override.
 func (s *AgentSettingsStore) SetStorageClassName(ctx context.Context, name string) error {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{storageClassNameKey: name},
-		}
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
-	}
-	cm.Data[storageClassNameKey] = name
-	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
-	return err
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[storageClassNameKey] = name
+	})
 }
 
 // domainKey is the flat key storing the fleet-wide default domain used to
@@ -221,28 +275,9 @@ func (s *AgentSettingsStore) GetDomain(ctx context.Context) (string, error) {
 // SetDomain saves (or, with domain == "", clears) the fleet-wide default
 // domain.
 func (s *AgentSettingsStore) SetDomain(ctx context.Context, domain string) error {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{domainKey: domain},
-		}
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-		return err
-	}
-	if err != nil {
-		return err
-	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
-	}
-	cm.Data[domainKey] = domain
-	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
-	return err
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[domainKey] = domain
+	})
 }
 
 // toolsImageRepositoryKey/toolsImageTagKey hold the fleet-wide
@@ -477,68 +512,198 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 // hardcoded default" (GetHarnessCapabilityImages' own fallback), so no
 // validation is needed here.
 func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, images HarnessCapabilityImages) error {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	create := apierrors.IsNotFound(err)
-	if err != nil && !create {
-		return err
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[harnessBuildkitRepositoryKey] = images.BuildkitRepository
+		data[harnessBuildkitTagKey] = images.BuildkitTag
+		data[harnessRegistryRepositoryKey] = images.RegistryRepository
+		data[harnessRegistryTagKey] = images.RegistryTag
+		data[harnessCodeServerRepositoryKey] = images.CodeServerRepository
+		data[harnessCodeServerTagKey] = images.CodeServerTag
+	})
+}
+
+// HarnessCapabilityResources is the fleet-wide CPU/memory sizing for each
+// optional capability's own container -- same "no catalog/no per-instance
+// override, read fresh on every Create/Update" reasoning as
+// HarnessCapabilityImages. Buildkit alone gets a CPU limit (a real build
+// can starve the node -- see values.yaml's own comment on
+// buildkit.resources); registry/codeServer only get a memory limit, same
+// asymmetry the main agent container's own resources already have (see
+// AgentResourceDefault's doc comment).
+type HarnessCapabilityResources struct {
+	BuildkitRequestsCPU    string `json:"buildkitRequestsCpu"`
+	BuildkitRequestsMemory string `json:"buildkitRequestsMemory"`
+	BuildkitLimitsCPU      string `json:"buildkitLimitsCpu"`
+	BuildkitLimitsMemory   string `json:"buildkitLimitsMemory"`
+
+	RegistryRequestsCPU    string `json:"registryRequestsCpu"`
+	RegistryRequestsMemory string `json:"registryRequestsMemory"`
+	RegistryLimitsMemory   string `json:"registryLimitsMemory"`
+
+	CodeServerRequestsCPU    string `json:"codeServerRequestsCpu"`
+	CodeServerRequestsMemory string `json:"codeServerRequestsMemory"`
+	CodeServerLimitsMemory   string `json:"codeServerLimitsMemory"`
+}
+
+// Hardcoded fallback when no admin override is saved -- same literals as
+// charts/agenthive-instance/values.yaml's own defaults.
+const (
+	defaultBuildkitRequestsCPU    = "500m"
+	defaultBuildkitRequestsMemory = "1Gi"
+	defaultBuildkitLimitsCPU      = "2"
+	defaultBuildkitLimitsMemory   = "4Gi"
+
+	defaultRegistryRequestsCPU    = "50m"
+	defaultRegistryRequestsMemory = "64Mi"
+	defaultRegistryLimitsMemory   = "512Mi"
+
+	defaultCodeServerRequestsCPU    = "100m"
+	defaultCodeServerRequestsMemory = "256Mi"
+	defaultCodeServerLimitsMemory   = "1Gi"
+)
+
+const (
+	harnessBuildkitRequestsCPUKey    = "harness.buildkit.resources.requestsCpu"
+	harnessBuildkitRequestsMemoryKey = "harness.buildkit.resources.requestsMemory"
+	harnessBuildkitLimitsCPUKey      = "harness.buildkit.resources.limitsCpu"
+	harnessBuildkitLimitsMemoryKey   = "harness.buildkit.resources.limitsMemory"
+
+	harnessRegistryRequestsCPUKey    = "harness.registry.resources.requestsCpu"
+	harnessRegistryRequestsMemoryKey = "harness.registry.resources.requestsMemory"
+	harnessRegistryLimitsMemoryKey   = "harness.registry.resources.limitsMemory"
+
+	harnessCodeServerRequestsCPUKey    = "harness.codeServer.resources.requestsCpu"
+	harnessCodeServerRequestsMemoryKey = "harness.codeServer.resources.requestsMemory"
+	harnessCodeServerLimitsMemoryKey   = "harness.codeServer.resources.limitsMemory"
+)
+
+// GetHarnessCapabilityResources returns the effective fleet-wide
+// capability resources, falling back to the hardcoded defaults above
+// field by field for anything never saved -- same contract as
+// GetHarnessCapabilityImages.
+func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) (HarnessCapabilityResources, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return HarnessCapabilityResources{}, err
 	}
-	if create {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{},
+	out := HarnessCapabilityResources{
+		BuildkitRequestsCPU:    defaultBuildkitRequestsCPU,
+		BuildkitRequestsMemory: defaultBuildkitRequestsMemory,
+		BuildkitLimitsCPU:      defaultBuildkitLimitsCPU,
+		BuildkitLimitsMemory:   defaultBuildkitLimitsMemory,
+
+		RegistryRequestsCPU:    defaultRegistryRequestsCPU,
+		RegistryRequestsMemory: defaultRegistryRequestsMemory,
+		RegistryLimitsMemory:   defaultRegistryLimitsMemory,
+
+		CodeServerRequestsCPU:    defaultCodeServerRequestsCPU,
+		CodeServerRequestsMemory: defaultCodeServerRequestsMemory,
+		CodeServerLimitsMemory:   defaultCodeServerLimitsMemory,
+	}
+	if v, ok := data[harnessBuildkitRequestsCPUKey]; ok && v != "" {
+		out.BuildkitRequestsCPU = v
+	}
+	if v, ok := data[harnessBuildkitRequestsMemoryKey]; ok && v != "" {
+		out.BuildkitRequestsMemory = v
+	}
+	if v, ok := data[harnessBuildkitLimitsCPUKey]; ok && v != "" {
+		out.BuildkitLimitsCPU = v
+	}
+	if v, ok := data[harnessBuildkitLimitsMemoryKey]; ok && v != "" {
+		out.BuildkitLimitsMemory = v
+	}
+	if v, ok := data[harnessRegistryRequestsCPUKey]; ok && v != "" {
+		out.RegistryRequestsCPU = v
+	}
+	if v, ok := data[harnessRegistryRequestsMemoryKey]; ok && v != "" {
+		out.RegistryRequestsMemory = v
+	}
+	if v, ok := data[harnessRegistryLimitsMemoryKey]; ok && v != "" {
+		out.RegistryLimitsMemory = v
+	}
+	if v, ok := data[harnessCodeServerRequestsCPUKey]; ok && v != "" {
+		out.CodeServerRequestsCPU = v
+	}
+	if v, ok := data[harnessCodeServerRequestsMemoryKey]; ok && v != "" {
+		out.CodeServerRequestsMemory = v
+	}
+	if v, ok := data[harnessCodeServerLimitsMemoryKey]; ok && v != "" {
+		out.CodeServerLimitsMemory = v
+	}
+	return out, nil
+}
+
+// SetHarnessCapabilityResources saves the fleet-wide capability resources
+// in one call -- the Harness page always sends back every field, same
+// full-replace convention as SetHarnessCapabilityImages. Empty fields
+// just mean "use the hardcoded default", so no validation is needed here.
+func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, r HarnessCapabilityResources) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[harnessBuildkitRequestsCPUKey] = r.BuildkitRequestsCPU
+		data[harnessBuildkitRequestsMemoryKey] = r.BuildkitRequestsMemory
+		data[harnessBuildkitLimitsCPUKey] = r.BuildkitLimitsCPU
+		data[harnessBuildkitLimitsMemoryKey] = r.BuildkitLimitsMemory
+		data[harnessRegistryRequestsCPUKey] = r.RegistryRequestsCPU
+		data[harnessRegistryRequestsMemoryKey] = r.RegistryRequestsMemory
+		data[harnessRegistryLimitsMemoryKey] = r.RegistryLimitsMemory
+		data[harnessCodeServerRequestsCPUKey] = r.CodeServerRequestsCPU
+		data[harnessCodeServerRequestsMemoryKey] = r.CodeServerRequestsMemory
+		data[harnessCodeServerLimitsMemoryKey] = r.CodeServerLimitsMemory
+	})
+}
+
+// updateConfigMapData is the one Get-or-Create-then-Update dance every
+// setting in this file needs against the single shared agentSettings
+// ConfigMap -- mutate applies the caller's changes to cm.Data (creating
+// the map if this is the first write of any kind), and the whole
+// read-modify-write retries on a 409 Conflict instead of surfacing it to
+// the caller.
+//
+// This ConfigMap backs a dozen independent Settings/Harness tiles, and
+// two saves landing close together is a real, observed scenario, not a
+// hypothetical to defend against: the Harness Capabilities card's own
+// combined images+resources save does two sequential writes to it on
+// every click, and a second click (even on a different card, while the
+// first is still in flight) used to reach the browser as "Operation
+// cannot be fulfilled on configmaps \"agent-settings\": the object has
+// been modified; please apply your changes to the latest version and
+// try again" -- retrying here instead means the frontend no longer has
+// to serialize unrelated saves against each other just to avoid that.
+func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate func(data map[string]string)) error {
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			cm = &corev1.ConfigMap{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      agentSettingsConfigMapName,
+					Namespace: s.namespace,
+					Labels:    map[string]string{managedByLabel: managedByValue},
+				},
+				Data: map[string]string{},
+			}
+			mutate(cm.Data)
+			_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
+			return err
 		}
-	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
-	}
-	cm.Data[harnessBuildkitRepositoryKey] = images.BuildkitRepository
-	cm.Data[harnessBuildkitTagKey] = images.BuildkitTag
-	cm.Data[harnessRegistryRepositoryKey] = images.RegistryRepository
-	cm.Data[harnessRegistryTagKey] = images.RegistryTag
-	cm.Data[harnessCodeServerRepositoryKey] = images.CodeServerRepository
-	cm.Data[harnessCodeServerTagKey] = images.CodeServerTag
-	if create {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-	} else {
+		if err != nil {
+			return err
+		}
+		if cm.Data == nil {
+			cm.Data = map[string]string{}
+		}
+		mutate(cm.Data)
 		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
-	}
-	return err
+		return err
+	})
 }
 
 // setJSONKey writes one pre-encoded JSON value into agentSettingsConfigMapName
-// under key, creating the ConfigMap if this is the first write of any kind
-// -- the shared Get-or-Create-then-Update dance every JSON-blob setting
-// (agent tools images, litellm endpoints) needs.
+// under key -- the shared JSON-blob setting (agent tools images, litellm
+// endpoints) convention, on top of updateConfigMapData above.
 func (s *AgentSettingsStore) setJSONKey(ctx context.Context, key, value string) error {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	create := apierrors.IsNotFound(err)
-	if err != nil && !create {
-		return err
-	}
-	if create {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{},
-		}
-	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
-	}
-	cm.Data[key] = value
-	if create {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-	} else {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
-	}
-	return err
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[key] = value
+	})
 }
 
 // StorageClassOption is one StorageClass available on the cluster, for the
@@ -686,37 +851,15 @@ func (s *AgentSettingsStore) GetK8sSandboxSettings(ctx context.Context) (K8sSand
 // one call -- the Settings panel always sends back every field, same
 // pattern as SetAgentDefaults.
 func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings K8sSandboxSettings) error {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	create := apierrors.IsNotFound(err)
-	if err != nil && !create {
-		return err
-	}
-	if create {
-		cm = &corev1.ConfigMap{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      agentSettingsConfigMapName,
-				Namespace: s.namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Data: map[string]string{},
-		}
-	}
-	if cm.Data == nil {
-		cm.Data = map[string]string{}
-	}
-	cm.Data[k8sSandboxQuotaMaxPodsKey] = settings.QuotaMaxPods
-	cm.Data[k8sSandboxQuotaCPURequestsKey] = settings.QuotaCPURequests
-	cm.Data[k8sSandboxQuotaMemoryRequestsKey] = settings.QuotaMemoryRequests
-	cm.Data[k8sSandboxQuotaMemoryLimitsKey] = settings.QuotaMemoryLimits
-	cm.Data[k8sSandboxQuotaStorageRequestsKey] = settings.QuotaStorageRequests
-	cm.Data[k8sSandboxQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
-	cm.Data[k8sSandboxAutoDeleteNamespaceKey] = strconv.FormatBool(settings.AutoDeleteNamespace)
-	if create {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
-	} else {
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
-	}
-	return err
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[k8sSandboxQuotaMaxPodsKey] = settings.QuotaMaxPods
+		data[k8sSandboxQuotaCPURequestsKey] = settings.QuotaCPURequests
+		data[k8sSandboxQuotaMemoryRequestsKey] = settings.QuotaMemoryRequests
+		data[k8sSandboxQuotaMemoryLimitsKey] = settings.QuotaMemoryLimits
+		data[k8sSandboxQuotaStorageRequestsKey] = settings.QuotaStorageRequests
+		data[k8sSandboxQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
+		data[k8sSandboxAutoDeleteNamespaceKey] = strconv.FormatBool(settings.AutoDeleteNamespace)
+	})
 }
 
 // LiteLLMEndpoint is one platform-level LLM gateway (LiteLLM, or any

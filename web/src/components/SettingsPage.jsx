@@ -22,6 +22,7 @@ export function SettingsPage() {
 
       <div className="space-y-6">
         <AgentImagesTile />
+        <AgentResourcesTile />
         <DomainTile />
         <StorageClassTile />
         <LiteLLMEndpointsTile />
@@ -256,6 +257,104 @@ function AgentImagesTile() {
                 </Td>
                 <Td>
                   <Input value={r.tag} onChange={(e) => updateRow(r.agentType, "tag", e.target.value)} />
+                </Td>
+              </Tr>
+            ))}
+          </Tbody>
+        </Table>
+      )}
+    </SettingsTile>
+  );
+}
+
+// Sibling of AgentImagesTile, same per-agentType row shape, just sizing
+// instead of the image -- CPU is request-only, memory gets both request
+// and limit (no CPU limit field), matching the asymmetry the chart's own
+// main-container `resources` block and AgentResourceDefault already have.
+function AgentResourcesTile() {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    api
+      .getAgentResourceDefaults()
+      .then(setRows)
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function updateRow(agentType, field, value) {
+    setJustSaved(false);
+    setRows((rs) => rs.map((r) => (r.agentType === agentType ? { ...r, [field]: value } : r)));
+  }
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      await api.setAgentResourceDefaults(
+        rows.map((r) => ({
+          agentType: r.agentType,
+          requestsCpu: r.requestsCpu.trim(),
+          requestsMemory: r.requestsMemory.trim(),
+          limitsMemory: r.limitsMemory.trim(),
+        }))
+      );
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsTile
+      title="Agent resources"
+      description="Default CPU/memory per agent type for the main agent container, used whenever a new instance doesn't override them itself. Doesn't affect instances already created."
+      footer={
+        <>
+          <Button onClick={handleSave} disabled={saving || loading}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+          {error && <span className="text-sm text-destructive">{error}</span>}
+        </>
+      }
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4">Loading…</p>
+      ) : (
+        <Table>
+          <Thead>
+            <Tr>
+              <Th>Agent</Th>
+              <Th>CPU request</Th>
+              <Th>Memory request</Th>
+              <Th>Memory limit</Th>
+            </Tr>
+          </Thead>
+          <Tbody>
+            {rows.map((r) => (
+              <Tr key={r.agentType}>
+                <Td className="font-medium whitespace-nowrap">{r.displayName}</Td>
+                <Td>
+                  <Input value={r.requestsCpu} onChange={(e) => updateRow(r.agentType, "requestsCpu", e.target.value)} />
+                </Td>
+                <Td>
+                  <Input
+                    value={r.requestsMemory}
+                    onChange={(e) => updateRow(r.agentType, "requestsMemory", e.target.value)}
+                  />
+                </Td>
+                <Td>
+                  <Input
+                    value={r.limitsMemory}
+                    onChange={(e) => updateRow(r.agentType, "limitsMemory", e.target.value)}
+                  />
                 </Td>
               </Tr>
             ))}

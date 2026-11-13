@@ -239,6 +239,7 @@ function HarnessToolImagesSection() {
 // saving from one card never silently drops an edit sitting in another.
 function HarnessCapabilitiesSection() {
   const [images, setImages] = useState(null);
+  const [resources, setResources] = useState(null);
   const [skills, setSkills] = useState(null);
   const [sandbox, setSandbox] = useState(null);
   const [view, setView] = useState({ buildkitd: "settings", registry: "settings", "k8s-sandbox": "settings" });
@@ -248,6 +249,15 @@ function HarnessCapabilitiesSection() {
   const [imagesSaving, setImagesSaving] = useState(false);
   const [imagesJustSaved, setImagesJustSaved] = useState(false);
   const [imagesError, setImagesError] = useState("");
+  // Which capability card's Save button was actually clicked -- the save
+  // itself always PUTs the whole images+resources blob (every capability
+  // shares one ConfigMap-backed settings object, same as every other
+  // flat Settings tile), but showing "Saved."/an error under every card
+  // regardless of which one the admin clicked read as "all three just
+  // got changed", not "the blob holding all three was re-saved,
+  // unedited fields untouched". Gating the feedback by key keeps the
+  // save itself whole while only the clicked card visibly confirms it.
+  const [imagesFeedbackKey, setImagesFeedbackKey] = useState(null);
 
   const [skillsSaving, setSkillsSaving] = useState(false);
   const [skillsJustSaved, setSkillsJustSaved] = useState(false);
@@ -258,9 +268,15 @@ function HarnessCapabilitiesSection() {
   const [sandboxError, setSandboxError] = useState("");
 
   useEffect(() => {
-    Promise.all([api.getHarnessCapabilityImages(), api.getHarnessSkills(), api.getK8sSandboxSettings()])
-      .then(([loadedImages, loadedSkills, loadedSandbox]) => {
+    Promise.all([
+      api.getHarnessCapabilityImages(),
+      api.getHarnessCapabilityResources(),
+      api.getHarnessSkills(),
+      api.getK8sSandboxSettings(),
+    ])
+      .then(([loadedImages, loadedResources, loadedSkills, loadedSandbox]) => {
         setImages(loadedImages);
+        setResources(loadedResources);
         setSkills(loadedSkills);
         setSandbox(loadedSandbox);
       })
@@ -274,7 +290,14 @@ function HarnessCapabilitiesSection() {
 
   function updateImage(field, value) {
     setImagesJustSaved(false);
+    setImagesFeedbackKey(null);
     setImages((s) => ({ ...s, [field]: value }));
+  }
+
+  function updateResource(field, value) {
+    setImagesJustSaved(false);
+    setImagesFeedbackKey(null);
+    setResources((s) => ({ ...s, [field]: value }));
   }
 
   function updateSkillField(key, field, value) {
@@ -295,11 +318,22 @@ function HarnessCapabilitiesSection() {
     setSandbox((s) => ({ ...s, [field]: value }));
   }
 
-  async function handleSaveImages() {
+  // One combined save for both images and resources -- they're shown
+  // together in each capability's card, so a single Save button covers
+  // both rather than making the admin click two. Sequential, not
+  // Promise.all: both PUTs read-modify-write the same agent-settings
+  // ConfigMap, and firing them concurrently raced two independent
+  // Update calls against the same resourceVersion -- confirmed live,
+  // the second one failing with a 409 Conflict ("the object has been
+  // modified; please apply your changes to the latest version").
+  async function handleSaveImages(key) {
     setImagesError("");
+    setImagesJustSaved(false);
+    setImagesFeedbackKey(key);
     setImagesSaving(true);
     try {
       setImages(await api.setHarnessCapabilityImages(images));
+      setResources(await api.setHarnessCapabilityResources(resources));
       setImagesJustSaved(true);
     } catch (err) {
       setImagesError(err.message);
@@ -336,19 +370,27 @@ function HarnessCapabilitiesSection() {
     }
   }
 
-  if (loading || !images || !skills || !sandbox) {
+  if (loading || !images || !resources || !skills || !sandbox) {
     return <p className="text-sm text-muted-foreground py-4">{loadError || "Loading…"}</p>;
   }
 
-  const imagesFooter = (
-    <>
-      <Button onClick={handleSaveImages} disabled={imagesSaving}>
-        {imagesSaving ? "Saving…" : "Save"}
-      </Button>
-      {imagesJustSaved && !imagesError && <span className="text-sm text-muted-foreground">Saved.</span>}
-      {imagesError && <span className="text-sm text-destructive">{imagesError}</span>}
-    </>
-  );
+  function imagesFooter(key) {
+    return (
+      <>
+        {/* Scoped to this card's own key, not the shared imagesSaving flag:
+            the backend retries a conflicting write (see
+            AgentSettingsStore.updateConfigMapData), so a save on another
+            card no longer needs to block this one's button too. */}
+        <Button onClick={() => handleSaveImages(key)} disabled={imagesSaving && imagesFeedbackKey === key}>
+          {imagesSaving && imagesFeedbackKey === key ? "Saving…" : "Save"}
+        </Button>
+        {imagesFeedbackKey === key && imagesJustSaved && !imagesError && (
+          <span className="text-sm text-muted-foreground">Saved.</span>
+        )}
+        {imagesFeedbackKey === key && imagesError && <span className="text-sm text-destructive">{imagesError}</span>}
+      </>
+    );
+  }
 
   function skillFooter(key) {
     return (
@@ -423,19 +465,35 @@ function HarnessCapabilitiesSection() {
             </span>
           }
           description="Builds container images on the agent's behalf (Docker build capability) -- its own Deployment+Service in the instance's namespace."
-          footer={view.buildkitd === "settings" ? imagesFooter : skillFooter("buildkitd")}
+          footer={view.buildkitd === "settings" ? imagesFooter("buildkitd") : skillFooter("buildkitd")}
           headerRight={
             <ViewToggle value={view.buildkitd} onChange={(v) => setCardView("buildkitd", v)} />
           }
         >
           {view.buildkitd === "settings" ? (
-            <div className="grid grid-cols-2 gap-4 max-w-xl">
-              <Field label="Repository">
-                <Input value={images.buildkitRepository} onChange={(e) => updateImage("buildkitRepository", e.target.value)} />
-              </Field>
-              <Field label="Tag">
-                <Input value={images.buildkitTag} onChange={(e) => updateImage("buildkitTag", e.target.value)} />
-              </Field>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4 max-w-xl">
+                <Field label="Repository">
+                  <Input value={images.buildkitRepository} onChange={(e) => updateImage("buildkitRepository", e.target.value)} />
+                </Field>
+                <Field label="Tag">
+                  <Input value={images.buildkitTag} onChange={(e) => updateImage("buildkitTag", e.target.value)} />
+                </Field>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-2xl">
+                <Field label="CPU request">
+                  <Input value={resources.buildkitRequestsCpu} onChange={(e) => updateResource("buildkitRequestsCpu", e.target.value)} />
+                </Field>
+                <Field label="Memory request">
+                  <Input value={resources.buildkitRequestsMemory} onChange={(e) => updateResource("buildkitRequestsMemory", e.target.value)} />
+                </Field>
+                <Field label="CPU limit">
+                  <Input value={resources.buildkitLimitsCpu} onChange={(e) => updateResource("buildkitLimitsCpu", e.target.value)} />
+                </Field>
+                <Field label="Memory limit">
+                  <Input value={resources.buildkitLimitsMemory} onChange={(e) => updateResource("buildkitLimitsMemory", e.target.value)} />
+                </Field>
+              </div>
             </div>
           ) : (
             skillEditor("buildkitd")
@@ -452,17 +510,30 @@ function HarnessCapabilitiesSection() {
             </span>
           }
           description="Disposable in-cluster push target for buildkitd when no external registry is configured -- its own Deployment+Service in the instance's namespace."
-          footer={view.registry === "settings" ? imagesFooter : skillFooter("registry")}
+          footer={view.registry === "settings" ? imagesFooter("registry") : skillFooter("registry")}
           headerRight={<ViewToggle value={view.registry} onChange={(v) => setCardView("registry", v)} />}
         >
           {view.registry === "settings" ? (
-            <div className="grid grid-cols-2 gap-4 max-w-xl">
-              <Field label="Repository">
-                <Input value={images.registryRepository} onChange={(e) => updateImage("registryRepository", e.target.value)} />
-              </Field>
-              <Field label="Tag">
-                <Input value={images.registryTag} onChange={(e) => updateImage("registryTag", e.target.value)} />
-              </Field>
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 gap-4 max-w-xl">
+                <Field label="Repository">
+                  <Input value={images.registryRepository} onChange={(e) => updateImage("registryRepository", e.target.value)} />
+                </Field>
+                <Field label="Tag">
+                  <Input value={images.registryTag} onChange={(e) => updateImage("registryTag", e.target.value)} />
+                </Field>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
+                <Field label="CPU request">
+                  <Input value={resources.registryRequestsCpu} onChange={(e) => updateResource("registryRequestsCpu", e.target.value)} />
+                </Field>
+                <Field label="Memory request">
+                  <Input value={resources.registryRequestsMemory} onChange={(e) => updateResource("registryRequestsMemory", e.target.value)} />
+                </Field>
+                <Field label="Memory limit">
+                  <Input value={resources.registryLimitsMemory} onChange={(e) => updateResource("registryLimitsMemory", e.target.value)} />
+                </Field>
+              </div>
             </div>
           ) : (
             skillEditor("registry")
@@ -472,15 +543,28 @@ function HarnessCapabilitiesSection() {
         <SettingsTile
           title="code-server"
           description="The optional browser-based VS Code IDE -- a container in the agent's own pod. No skill of its own: it's an alternate UI for a human, not something the agent itself calls."
-          footer={imagesFooter}
+          footer={imagesFooter("codeServer")}
         >
-          <div className="grid grid-cols-2 gap-4 max-w-xl">
-            <Field label="Repository">
-              <Input value={images.codeServerRepository} onChange={(e) => updateImage("codeServerRepository", e.target.value)} />
-            </Field>
-            <Field label="Tag">
-              <Input value={images.codeServerTag} onChange={(e) => updateImage("codeServerTag", e.target.value)} />
-            </Field>
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4 max-w-xl">
+              <Field label="Repository">
+                <Input value={images.codeServerRepository} onChange={(e) => updateImage("codeServerRepository", e.target.value)} />
+              </Field>
+              <Field label="Tag">
+                <Input value={images.codeServerTag} onChange={(e) => updateImage("codeServerTag", e.target.value)} />
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
+              <Field label="CPU request">
+                <Input value={resources.codeServerRequestsCpu} onChange={(e) => updateResource("codeServerRequestsCpu", e.target.value)} />
+              </Field>
+              <Field label="Memory request">
+                <Input value={resources.codeServerRequestsMemory} onChange={(e) => updateResource("codeServerRequestsMemory", e.target.value)} />
+              </Field>
+              <Field label="Memory limit">
+                <Input value={resources.codeServerLimitsMemory} onChange={(e) => updateResource("codeServerLimitsMemory", e.target.value)} />
+              </Field>
+            </div>
           </div>
         </SettingsTile>
 

@@ -40,6 +40,10 @@ type capabilityContext struct {
 	// per buildValues call, read by buildkitCapability/registryCapability/
 	// codeServerCapability's own ApplyValues.
 	harness HarnessCapabilityImages
+	// resources is those same three capabilities' fleet-wide CPU/memory
+	// sizing (see AgentSettingsStore.GetHarnessCapabilityResources) --
+	// resolved once per buildValues call alongside harness, same reasoning.
+	resources HarnessCapabilityResources
 }
 
 // SkillProvider marks a capability that ships a SKILL.md the agent should
@@ -131,6 +135,16 @@ func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string
 			"repository": ctx.harness.BuildkitRepository,
 			"tag":        ctx.harness.BuildkitTag,
 		},
+		"resources": map[string]interface{}{
+			"requests": map[string]interface{}{
+				"cpu":    ctx.resources.BuildkitRequestsCPU,
+				"memory": ctx.resources.BuildkitRequestsMemory,
+			},
+			"limits": map[string]interface{}{
+				"cpu":    ctx.resources.BuildkitLimitsCPU,
+				"memory": ctx.resources.BuildkitLimitsMemory,
+			},
+		},
 	}
 }
 func (buildkitCapability) isSkillProvider() {}
@@ -148,6 +162,15 @@ func (c registryCapability) ApplyValues(ctx capabilityContext, values map[string
 		"image": map[string]interface{}{
 			"repository": ctx.harness.RegistryRepository,
 			"tag":        ctx.harness.RegistryTag,
+		},
+		"resources": map[string]interface{}{
+			"requests": map[string]interface{}{
+				"cpu":    ctx.resources.RegistryRequestsCPU,
+				"memory": ctx.resources.RegistryRequestsMemory,
+			},
+			"limits": map[string]interface{}{
+				"memory": ctx.resources.RegistryLimitsMemory,
+			},
 		},
 	}
 }
@@ -207,6 +230,15 @@ func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[stri
 		"image": map[string]interface{}{
 			"repository": ctx.harness.CodeServerRepository,
 			"tag":        ctx.harness.CodeServerTag,
+		},
+		"resources": map[string]interface{}{
+			"requests": map[string]interface{}{
+				"cpu":    ctx.resources.CodeServerRequestsCPU,
+				"memory": ctx.resources.CodeServerRequestsMemory,
+			},
+			"limits": map[string]interface{}{
+				"memory": ctx.resources.CodeServerLimitsMemory,
+			},
 		},
 	}
 	if ctx.spec.CodeServerEnabled && ctx.spec.CodeServerHost != "" && ctx.parentRefs != nil {
