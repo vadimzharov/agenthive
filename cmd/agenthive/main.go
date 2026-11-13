@@ -44,6 +44,13 @@ func run() error {
 	// charts/agenthive/templates/deployment.yaml, which sets this from
 	// the pod's own metadata.namespace via the downward API).
 	storeNamespace := envOr("AGENTHIVE_NAMESPACE", "agenthive")
+	// Where SavedConfigStore (internal/instances/savedconfigs.go) keeps
+	// saved Claude/Codex config tarballs -- a PVC mounted into AgentHive's
+	// own Deployment (charts/agenthive/templates/deployment.yaml), not
+	// AgentHive's ConfigMap-backed Store. Defaults to a plain local
+	// directory for `go run` against a real cluster without that PVC --
+	// see README's "Running locally".
+	savedConfigsDir := envOr("AGENTHIVE_SAVED_CONFIGS_DIR", "/var/lib/agenthive/saved-configs")
 
 	restConfig, clientset, err := k8sutil.NewClientset()
 	if err != nil {
@@ -58,7 +65,8 @@ func run() error {
 	store := instances.NewStore(clientset, storeNamespace)
 	credsManager := credentials.NewManager(clientset, storeNamespace)
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
-	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, instances.DefaultConfig())
+	savedConfigs := instances.NewSavedConfigStore(savedConfigsDir)
+	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, instances.DefaultConfig())
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, webDir)
 	httpServer := &http.Server{
@@ -74,7 +82,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("AgentHive listening on %s (web dir: %s, store namespace: %s)", addr, webDir, storeNamespace)
+		log.Printf("AgentHive listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
 	}()
 

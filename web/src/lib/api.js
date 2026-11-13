@@ -41,6 +41,19 @@ export const api = {
     request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE" }),
   getInstancePasswords: (name) => request(`/api/instances/${encodeURIComponent(name)}/password`),
 
+  // Save a running Claude/Codex instance's config (login + session
+  // history) onto AgentHive's own saved-configs PVC -- see issue #3.
+  // savedConfigName defaults (server-side) to the instance's own name
+  // when omitted.
+  saveInstanceConfig: (name, savedConfigName) =>
+    request(`/api/instances/${encodeURIComponent(name)}/save-config`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: savedConfigName || "" }),
+    }),
+  listSavedConfigs: () => request("/api/saved-configs"),
+  deleteSavedConfig: (name) => request(`/api/saved-configs/${encodeURIComponent(name)}`, { method: "DELETE" }),
+
   listCredentials: () => request("/api/credentials"),
   createCredential: (payload) =>
     request("/api/credentials", {

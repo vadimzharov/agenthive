@@ -1,0 +1,271 @@
+package instances
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/remotecommand"
+)
+
+// SaveConfig execs into instanceName's running pod, tars up its config
+// directory (~/.claude or ~/.codex -- see AgentProfile.ConfigHomePath),
+// and streams that straight onto AgentHive's own saved-configs PVC under
+// savedConfigName (defaulting to instanceName if blank) -- see issue #3.
+// Only ever Claude/Codex, only ever a persistent-mode instance with a
+// running pod: a task-mode instance's `config` is a plain emptyDir (see
+// task-job.yaml), not something worth saving, and there's no live
+// container to exec into once it's exited anyway.
+func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigName string) (*SavedConfig, error) {
+	spec, err := p.store.Get(ctx, instanceName)
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+
+	profile := agentProfiles[spec.AgentType]
+	if profile.ConfigHomePath == "" {
+		return nil, fmt.Errorf("saving a config is only supported for Claude and Codex instances, not %q", spec.AgentType)
+	}
+	if spec.Mode == "task" {
+		return nil, fmt.Errorf("saving a config is only supported for persistent-mode instances -- a task-mode instance's config directory isn't a persisted volume")
+	}
+	if savedConfigName == "" {
+		savedConfigName = instanceName
+	}
+	if err := validateSavedConfigName(savedConfigName); err != nil {
+		return nil, err
+	}
+
+	target, err := p.ResolveShellTarget(ctx, instanceName)
+	if err != nil {
+		return nil, err
+	}
+
+	// --exclude: both agent types mount other things -- skills ConfigMaps
+	// (and, for Codex, a config.toml ConfigMap overlay, see
+	// statefulset.yaml) -- nested inside this same directory. Those are
+	// fleet-managed, regenerated on every install from Settings-panel
+	// state, not this instance's own login/history; without these,
+	// `tar` would cross those mount points and bake a stale copy of
+	// fleet-wide config into every saved tarball. GNU tar's
+	// --one-file-system would be the more robust way to express "nothing
+	// mounted over this directory" without naming paths explicitly, but
+	// this image's only `tar` is BusyBox's (alpine/node:22-alpine's own
+	// built-in, confirmed live -- agent-tools installs no GNU tar of its
+	// own), which has no such flag -- --exclude is what it actually
+	// supports, confirmed against a real pod to still recurse into and
+	// archive every unexcluded subdirectory correctly.
+	stdout, err := p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName,
+		[]string{"tar", "czf", "-", "--exclude=./skills", "--exclude=./config.toml", "-C", profile.ConfigHomePath, "."})
+	if err != nil {
+		return nil, fmt.Errorf("starting config export: %w", err)
+	}
+	defer stdout.Close()
+
+	cfg, err := p.savedConfigs.Save(ctx, savedConfigName, spec.AgentType, instanceName, stdout)
+	if err != nil {
+		return nil, fmt.Errorf("saving config: %w", err)
+	}
+	return cfg, nil
+}
+
+func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, error) {
+	return p.savedConfigs.List(ctx)
+}
+
+func (p *Provisioner) DeleteSavedConfig(ctx context.Context, name string) error {
+	return p.savedConfigs.Delete(ctx, name)
+}
+
+// restoreConfig is Create's own helper (see provisioner.go): creates a
+// standalone `<name>-config` PVC directly (never through the chart --
+// see values.yaml's restoreConfig comment for why), restores
+// savedConfigName's tarball into it via a short-lived helper pod, then
+// returns -- the chart install that follows references this same PVC by
+// name (restoreConfig.enabled: true) instead of its usual
+// volumeClaimTemplate.
+func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType AgentType, savedConfigName, storageClassName, size, toolsRepository, toolsTag string) error {
+	cfg, err := p.savedConfigs.Get(ctx, savedConfigName)
+	if err != nil {
+		return fmt.Errorf("resolving saved config %q: %w", savedConfigName, err)
+	}
+	if cfg.AgentType != agentType {
+		return fmt.Errorf("saved config %q was saved from a %q instance, can't restore it into a %q instance", savedConfigName, cfg.AgentType, agentType)
+	}
+
+	pvcName := name + "-config"
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      pvcName,
+			Namespace: name,
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+			Resources: corev1.VolumeResourceRequirements{
+				Requests: corev1.ResourceList{corev1.ResourceStorage: quantity(size)},
+			},
+		},
+	}
+	if storageClassName != "" {
+		pvc.Spec.StorageClassName = &storageClassName
+	}
+	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(name).Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
+		return fmt.Errorf("creating config PVC: %w", err)
+	}
+
+	const podName = "config-restore"
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      podName,
+			Namespace: name,
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+		Spec: corev1.PodSpec{
+			// Never agent-sa (templates/agent-serviceaccount.yaml) -- that
+			// ServiceAccount doesn't exist yet at this point, it's one of
+			// the resources the chart install right after this creates.
+			// The namespace's own always-present "default" SA is enough:
+			// this pod does nothing but tar/untar into its own PVC mount.
+			RestartPolicy: corev1.RestartPolicyNever,
+			Containers: []corev1.Container{{
+				Name:  "restore",
+				Image: toolsRepository + ":" + toolsTag,
+				// Idles until the exec below runs its real command --
+				// same reasoning statefulset.yaml's own agent-tools-copy
+				// stage has no long-running process of its own: this
+				// image (plain alpine:3.24, see agents/agent-tools/
+				// Dockerfile) has `tar` built in via busybox, nothing
+				// else needed.
+				Command:      []string{"sleep", "600"},
+				VolumeMounts: []corev1.VolumeMount{{Name: "config", MountPath: "/config"}},
+			}},
+			Volumes: []corev1.Volume{{
+				Name: "config",
+				VolumeSource: corev1.VolumeSource{
+					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: pvcName},
+				},
+			}},
+		},
+	}
+	if _, err := p.k8s.CoreV1().Pods(name).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		return fmt.Errorf("creating config-restore helper pod: %w", err)
+	}
+	defer func() {
+		if delErr := p.k8s.CoreV1().Pods(name).Delete(context.Background(), podName, metav1.DeleteOptions{}); delErr != nil && !apierrors.IsNotFound(delErr) {
+			log.Printf("restoreConfig %q: failed to clean up helper pod %q: %v", name, podName, delErr)
+		}
+	}()
+
+	if err := p.waitForPodRunning(ctx, name, podName); err != nil {
+		return fmt.Errorf("waiting for config-restore helper pod: %w", err)
+	}
+
+	tarball, err := p.savedConfigs.Open(ctx, savedConfigName)
+	if err != nil {
+		return fmt.Errorf("opening saved config %q: %w", savedConfigName, err)
+	}
+	defer tarball.Close()
+
+	if err := p.execWithStdin(ctx, name, podName, "restore", []string{"tar", "xzf", "-", "-C", "/config"}, tarball); err != nil {
+		return fmt.Errorf("restoring saved config %q: %w", savedConfigName, err)
+	}
+	return nil
+}
+
+// waitForPodRunning polls for podName to reach Running -- there's no
+// Watch-based wait here the way Helm's own hook-wait logic uses for the
+// clone Job (see clusterrole.yaml's "watch" comment on jobs); a short
+// poll loop is simpler and this is a one-off helper pod on a fast local
+// path (no image pull in the common case, toolsImage is already resident
+// from every other instance's own agent-tools-copy init container).
+func (p *Provisioner) waitForPodRunning(ctx context.Context, namespace, podName string) error {
+	return wait.PollUntilContextTimeout(ctx, 2*time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
+		pod, err := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+		if err != nil {
+			return false, err
+		}
+		return pod.Status.Phase == corev1.PodRunning, nil
+	})
+}
+
+// execPipedStdout runs command non-interactively (no TTY, no stdin) in
+// namespace/podName/containerName and returns its stdout as a stream the
+// caller reads incrementally -- unlike Exec (shell.go), which bridges a
+// live terminal, this is for a command whose output can be arbitrarily
+// large (`tar czf -` of a full session history) and has to flow straight
+// through to disk (SavedConfigStore.Save), never buffered whole in
+// memory. The exec itself runs in a goroutine racing the caller's own
+// reads via io.Pipe; a nonzero exit surfaces as an error on the final
+// Read (with a stderr tail attached), not a silently truncated stream.
+func (p *Provisioner) execPipedStdout(ctx context.Context, namespace, podName, containerName string, command []string) (io.ReadCloser, error) {
+	req := p.k8s.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(podName).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: containerName,
+			Command:   command,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec)
+
+	executor, err := remotecommand.NewSPDYExecutor(p.restConfig, "POST", req.URL())
+	if err != nil {
+		return nil, fmt.Errorf("creating exec stream: %w", err)
+	}
+
+	pr, pw := io.Pipe()
+	go func() {
+		var stderr bytes.Buffer
+		err := executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdout: pw, Stderr: &stderr})
+		if err != nil {
+			_ = pw.CloseWithError(fmt.Errorf("%w (stderr: %s)", err, strings.TrimSpace(stderr.String())))
+			return
+		}
+		_ = pw.Close()
+	}()
+	return pr, nil
+}
+
+// execWithStdin runs command non-interactively, feeding it stdin -- used
+// for `tar xzf -`. Output is small by construction (tar's own progress
+// chatter, if any) so buffering it whole for the error message is fine,
+// unlike execPipedStdout's stdout above.
+func (p *Provisioner) execWithStdin(ctx context.Context, namespace, podName, containerName string, command []string, stdin io.Reader) error {
+	req := p.k8s.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(namespace).
+		Name(podName).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: containerName,
+			Command:   command,
+			Stdin:     true,
+			Stdout:    true,
+			Stderr:    true,
+		}, scheme.ParameterCodec)
+
+	executor, err := remotecommand.NewSPDYExecutor(p.restConfig, "POST", req.URL())
+	if err != nil {
+		return fmt.Errorf("creating exec stream: %w", err)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: stdin, Stdout: &stdout, Stderr: &stderr}); err != nil {
+		return fmt.Errorf("%w (stdout: %s, stderr: %s)", err, strings.TrimSpace(stdout.String()), strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}

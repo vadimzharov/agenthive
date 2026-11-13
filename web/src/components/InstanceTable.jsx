@@ -1,9 +1,18 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { Input } from "./ui/input";
+import { Field } from "./ui/label";
 import { api } from "../lib/api";
+
+// Claude/Codex only, and only once the chart's own config PVC exists --
+// see AgentProfile.ConfigHomePath (Go) / issue #3. opencode's config PVC
+// mixes real app state with disposable caches, so this action simply
+// isn't offered for it.
+const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["claude", "codex"]);
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput }) {
   if (error) {
@@ -55,6 +64,30 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  const [saveConfigOpen, setSaveConfigOpen] = useState(false);
+  const [saveConfigName, setSaveConfigName] = useState("");
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [saveConfigError, setSaveConfigError] = useState("");
+
+  function openSaveConfig() {
+    setSaveConfigName(inst.spec.name);
+    setSaveConfigError("");
+    setSaveConfigOpen(true);
+  }
+
+  async function handleSaveConfig(ev) {
+    ev.preventDefault();
+    setSavingConfig(true);
+    setSaveConfigError("");
+    try {
+      await api.saveInstanceConfig(inst.spec.name, saveConfigName);
+      setSaveConfigOpen(false);
+    } catch (err) {
+      setSaveConfigError(err.message);
+    } finally {
+      setSavingConfig(false);
+    }
+  }
 
   async function handleCopyPassword() {
     setCopyError("");
@@ -110,6 +143,17 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
                 {copied ? "Copied" : "Copy password"}
               </Button>
             )}
+            {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="ml-2"
+                title="Save this instance's login + session history so a future instance can restore it"
+                onClick={openSaveConfig}
+              >
+                <Archive className="h-3.5 w-3.5" /> Save config
+              </Button>
+            )}
             <Button variant="secondary" size="sm" className="ml-2" onClick={() => onEdit(inst)}>
               <Pencil className="h-3.5 w-3.5" /> Edit
             </Button>
@@ -119,6 +163,38 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
           </>
         )}
       </Td>
+
+      <Dialog open={saveConfigOpen} onOpenChange={setSaveConfigOpen}>
+        <DialogContent>
+          <DialogHeader title={`Save ${inst.spec.name}'s config`} />
+          <form onSubmit={handleSaveConfig}>
+            <DialogBody>
+              <p className="text-xs text-muted-foreground mb-2">
+                Saves this instance's current login + session history so a brand-new instance can restore it
+                later, via the create-instance dialog. Doesn't affect this instance itself.
+              </p>
+              <Field label="Saved config name">
+                <Input
+                  required
+                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  maxLength={63}
+                  value={saveConfigName}
+                  onChange={(e) => setSaveConfigName(e.target.value)}
+                />
+              </Field>
+              {saveConfigError && <p className="text-sm text-destructive mb-2">{saveConfigError}</p>}
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setSaveConfigOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingConfig}>
+                {savingConfig ? "Saving…" : "Save"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </Tr>
   );
 }

@@ -183,6 +183,27 @@ cloneRepo:
   # Not a commit SHA: `--branch` only resolves branch/tag names.
   ref: ""
 
+# Restores a previously saved Claude/Codex config (login + session
+# history -- see issue #3) into the `config` PVC instead of starting it
+# empty. Same "standalone PVC instead of volumeClaimTemplate" mechanism
+# as cloneRepo above and for the same underlying reason (something needs
+# to populate the PVC before the StatefulSet's own pod would otherwise
+# claim and start using it) -- except the "something" here is AgentHive's
+# own Go layer (internal/instances' Provisioner.restoreConfig), not a
+# Helm hook Job: the tarball being restored can be arbitrarily large
+# session history, nothing Helm values/templates are a sane way to move.
+# AgentHive creates `<release name>-config` directly (never through this
+# chart -- there's deliberately no config-pvc.yaml) and streams the saved
+# tarball into it via a short-lived helper pod + kubectl-exec-equivalent,
+# BEFORE ever calling `helm install`, so this value is only ever true on
+# an install that's already fully populated the PVC it's about to
+# reference. Like cloneRepo.enabled, this is create-only: it changes
+# volumeClaimTemplates, which Kubernetes treats as immutable on an
+# existing StatefulSet, so AgentHive keeps passing whatever this was at
+# Create time on every later Update (see StoredSpec.RestoredConfigFrom).
+restoreConfig:
+  enabled: false
+
 # Classic Ingress (networking.k8s.io/v1) -- the default. Basic auth via
 # serverPassword above protects opencode itself regardless of which of
 # ingress/httpRoute (or neither) actually routes traffic to it; this and

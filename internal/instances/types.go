@@ -262,6 +262,16 @@ type StoredSpec struct {
 	RepoURL string `json:"repoUrl,omitempty"`
 	RepoRef string `json:"repoRef,omitempty"`
 
+	// RestoredConfigFrom records which saved config (if any -- see
+	// savedconfigs.go and CreateRequest.RestoreConfigFrom's own doc
+	// comment) this instance's `config` PVC was restored from at create
+	// time. Same "create-only, no Update equivalent, but buildValues
+	// keeps sending it anyway" shape as RepoURL/RepoRef above and for the
+	// identical reason: it drives restoreConfig.enabled, which picks
+	// between a standalone PVC and the usual volumeClaimTemplate --
+	// immutable on an existing StatefulSet either way.
+	RestoredConfigFrom string `json:"restoredConfigFrom,omitempty"`
+
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
@@ -429,6 +439,21 @@ type CreateRequest struct {
 	// here yet.
 	RepoURL string `json:"repoUrl,omitempty"`
 	RepoRef string `json:"repoRef,omitempty"`
+
+	// RestoreConfigFrom optionally names a saved config (see
+	// savedconfigs.go's SavedConfig, saved via SaveConfig/the "Save
+	// config" instance action) to restore into this brand-new instance's
+	// `config` PVC instead of starting it empty -- login + session
+	// history carried forward across a delete/create, see issue #3. Only
+	// valid for a persistent-mode Claude/Codex instance (Create rejects
+	// any other combination), and the saved config's own AgentType must
+	// match -- a Claude tarball can't restore into a Codex instance, the
+	// home paths and file shapes differ entirely. Create-only, like
+	// RepoURL/RepoRef above and for the same reason (it's resolved into a
+	// standalone PVC before the chart's own immutable volumeClaimTemplate
+	// shape is ever decided) -- leave empty for a normal, empty config
+	// PVC.
+	RestoreConfigFrom string `json:"restoreConfigFrom,omitempty"`
 
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`

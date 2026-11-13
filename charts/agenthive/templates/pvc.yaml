@@ -1,0 +1,20 @@
+# AgentHive is a single-replica Deployment (see values.yaml's own
+# replicas comment history and README), so a plain ReadWriteOnce PVC is
+# enough here -- no RWX StorageClass requirement anywhere in this
+# feature (see issue #3's own design notes). Holds saved Claude/Codex
+# config tarballs (SavedConfigStore, internal/instances/savedconfigs.go),
+# mounted into the agenthive Deployment itself (templates/deployment.yaml),
+# never into any instance's own namespace.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agenthive-saved-configs
+  namespace: {{ .Release.Namespace }}
+spec:
+  {{- if .Values.savedConfigs.storageClassName }}
+  storageClassName: {{ .Values.savedConfigs.storageClassName | quote }}
+  {{- end }}
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: {{ .Values.savedConfigs.size }}

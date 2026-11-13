@@ -1,0 +1,125 @@
+import React, { useEffect, useState } from "react";
+import { Archive, Trash2 } from "lucide-react";
+import { Card } from "./ui/card";
+import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { Button } from "./ui/button";
+import { api } from "../lib/api";
+
+function formatSize(bytes) {
+  if (!bytes) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let i = 0;
+  let n = bytes;
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024;
+    i++;
+  }
+  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+// Saved Claude/Codex config tarballs (login + session history) --
+// created via each instance row's own "Save config" action
+// (InstanceTable.jsx), restored into a brand-new instance from the
+// create-instance dialog's "Restore saved config" field. This page is
+// just the list/delete half -- see issue #3 for why there's no "save"
+// action here: a save always starts from a specific running instance,
+// not from this page.
+export function SavedConfigsPage() {
+  const [configs, setConfigs] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  async function refresh() {
+    try {
+      setConfigs((await api.listSavedConfigs()) || []);
+      setError("");
+    } catch (err) {
+      setError(`Failed to load: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleDelete(name) {
+    if (!confirm(`Delete saved config "${name}"? This can't be undone.`)) return;
+    try {
+      await api.deleteSavedConfig(name);
+      await refresh();
+    } catch (err) {
+      alert(`Failed to delete: ${err.message}`);
+    }
+  }
+
+  return (
+    <div>
+      <div className="mb-6">
+        <h2 className="text-lg font-semibold">Saved configs</h2>
+        <p className="text-sm text-muted-foreground mt-0.5">
+          Claude/Codex login + session history, saved from a running instance (see its "Save config" button) and
+          restorable into a brand-new instance from the create-instance dialog -- so deleting an instance doesn't
+          always mean re-authenticating and losing history from scratch.
+        </p>
+      </div>
+
+      <Card className="overflow-hidden">
+        <Table>
+          <Thead>
+            <Tr>
+              <Th>Name</Th>
+              <Th>Agent</Th>
+              <Th>Saved from</Th>
+              <Th>Size</Th>
+              <Th>Saved</Th>
+              <Th></Th>
+            </Tr>
+          </Thead>
+          <Tbody>
+            {error ? (
+              <Tr>
+                <Td colSpan={6} className="text-destructive">
+                  {error}
+                </Td>
+              </Tr>
+            ) : loading ? (
+              <Tr>
+                <Td colSpan={6} className="text-muted-foreground">
+                  Loading…
+                </Td>
+              </Tr>
+            ) : configs.length === 0 ? (
+              <Tr>
+                <Td colSpan={6} className="text-muted-foreground">
+                  No saved configs yet.
+                </Td>
+              </Tr>
+            ) : (
+              configs.map((c) => (
+                <Tr key={c.name}>
+                  <Td className="font-medium">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Archive className="h-3.5 w-3.5 text-muted-foreground" />
+                      {c.name}
+                    </span>
+                  </Td>
+                  <Td className="text-muted-foreground">{c.agentType}</Td>
+                  <Td className="text-muted-foreground">{c.sourceInstance}</Td>
+                  <Td className="text-muted-foreground">{formatSize(c.sizeBytes)}</Td>
+                  <Td className="text-muted-foreground">{c.savedAt ? new Date(c.savedAt).toLocaleString() : "—"}</Td>
+                  <Td className="text-right">
+                    <Button variant="danger" size="sm" onClick={() => handleDelete(c.name)}>
+                      <Trash2 className="h-3.5 w-3.5" /> Delete
+                    </Button>
+                  </Td>
+                </Tr>
+              ))
+            )}
+          </Tbody>
+        </Table>
+      </Card>
+    </div>
+  );
+}

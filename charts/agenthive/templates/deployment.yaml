@@ -19,6 +19,12 @@ spec:
         runAsUser: 1000
         seccompProfile:
           type: RuntimeDefault
+        # New/rescheduled PVCs land here group-owned by 1000 regardless
+        # of the StorageClass's own default -- same reasoning as every
+        # instance's own StatefulSet pod (statefulset.yaml), needed here
+        # too now that savedConfigs below is a real PVC, not just emptyDir
+        # tmp.
+        fsGroup: 1000
       containers:
         - name: agenthive
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -33,6 +39,11 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            # Matches savedConfigs volumeMount's mountPath below -- see
+            # SavedConfigStore (internal/instances/savedconfigs.go) and
+            # issue #3.
+            - name: AGENTHIVE_SAVED_CONFIGS_DIR
+              value: /var/lib/agenthive/saved-configs
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -56,6 +67,16 @@ spec:
             # /tmp despite readOnlyRootFilesystem above.
             - name: tmp
               mountPath: /tmp
+            # Saved Claude/Codex config tarballs (SavedConfigStore) --
+            # see values.yaml's savedConfigs comment. A real PVC, not
+            # emptyDir like tmp above: this has to survive a pod restart
+            # (AgentHive itself redeploying), unlike /tmp's embedded-chart
+            # extraction, which is rebuilt fresh every start anyway.
+            - name: saved-configs
+              mountPath: /var/lib/agenthive/saved-configs
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: saved-configs
+          persistentVolumeClaim:
+            claimName: agenthive-saved-configs

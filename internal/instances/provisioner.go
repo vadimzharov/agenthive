@@ -29,12 +29,13 @@ type Provisioner struct {
 	store         *Store
 	creds         CredentialReader
 	agentSettings *AgentSettingsStore
+	savedConfigs  *SavedConfigStore
 	cfg           ProvisionerConfig
 	restConfig    *rest.Config
 }
 
-func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, cfg ProvisionerConfig) *Provisioner {
-	return &Provisioner{k8s: k8s, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, cfg: cfg}
+func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig) *Provisioner {
+	return &Provisioner{k8s: k8s, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg}
 }
 
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
@@ -90,6 +91,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
+		if req.RestoreConfigFrom != "" {
+			return nil, fmt.Errorf(`restoreConfigFrom is not supported for mode "task" -- its config directory is a plain emptyDir, not the persisted PVC a saved config restores into`)
+		}
+	}
+	if req.RestoreConfigFrom != "" && agentProfiles[agentType].ConfigHomePath == "" {
+		return nil, fmt.Errorf("restoreConfigFrom is only supported for Claude and Codex instances, not %q", agentType)
 	}
 	// Admin-overridable (Settings panel / AgentSettingsStore), falling
 	// back to agentProfiles' own hardcoded default -- not profile's
@@ -256,6 +263,21 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 
 	if err := p.applyCredentials(ctx, req.Name, spec); err != nil {
 		return nil, err
+	}
+
+	// Must run before buildValues/InstallOrUpgrade below: restoreConfig
+	// creates and fully populates the standalone `<name>-config` PVC the
+	// chart's own restoreConfig.enabled branch (statefulset.yaml) just
+	// references by name -- see values.yaml's restoreConfig comment for
+	// why this can't be a Helm-templated/hook resource the way cloneRepo's
+	// workspace PVC is. Covered by the namespace/Helm rollback defer
+	// above like everything else in this function: a failure here still
+	// tears the whole namespace (and this PVC with it) back down.
+	if req.RestoreConfigFrom != "" {
+		spec.RestoredConfigFrom = req.RestoreConfigFrom
+		if err := p.restoreConfig(ctx, req.Name, agentType, req.RestoreConfigFrom, spec.StorageClassName, spec.StorageConfigSize, spec.ToolsImageRepository, spec.ToolsImageTag); err != nil {
+			return nil, fmt.Errorf("restoring saved config %q: %w", req.RestoreConfigFrom, err)
+		}
 	}
 
 	serverPassword, err := firstNonEmptyOrRandom(req.ServerPassword)
@@ -734,6 +756,17 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 			"enabled": spec.RepoURL != "",
 			"url":     spec.RepoURL,
 			"ref":     spec.RepoRef,
+		},
+		// Same "set on every call, Update included" reasoning as cloneRepo
+		// above: Create's own restoreConfig step (see this method's
+		// caller) already fully populated `<name>-config` by the time
+		// this first reaches InstallOrUpgrade, but the StatefulSet's
+		// config volume source (volumeClaimTemplate vs. this standalone
+		// PVC reference) is immutable afterward either way, so every
+		// later Update has to keep passing the exact same value or Helm
+		// sees that shape change and fails.
+		"restoreConfig": map[string]interface{}{
+			"enabled": spec.RestoredConfigFrom != "",
 		},
 	}
 
