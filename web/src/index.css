@@ -69,6 +69,16 @@ body {
 }
 .hive-hub-glow { filter: drop-shadow(0 0 8px hsl(var(--glow) / .5)); }
 @media (prefers-reduced-motion: no-preference) {
-  .hive-float { animation: hiveFloat var(--dur, 7s) ease-in-out infinite; animation-delay: var(--delay, 0s); }
+  /* backface-visibility:hidden works around a Chromium/WebKit compositing
+     bug where a continuously-rotated layer occasionally rasterizes with a
+     stray hairline seam across its own bounding box (reported as a faint
+     horizontal line cutting through a hive cluster, independent of any
+     hex edge) -- this is the standard fix for that exact symptom class. */
+  .hive-float {
+    animation: hiveFloat var(--dur, 7s) ease-in-out infinite;
+    animation-delay: var(--delay, 0s);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
   .hive-hub-glow { animation: hivePulse 3s ease-in-out infinite; }
 }
