@@ -25,9 +25,17 @@ func browserPrefix(name string) string {
 // issued at login, plus when to stop trusting it. The sidecar's tokens
 // are valid for 24h (webauth's default); expiring the cache at half
 // that keeps a healthy margin without re-logging-in per request.
+//
+// The namespace rides along so a cache hit needs ZERO Kubernetes API
+// calls: resolving the target costs two API reads (instance ConfigMap +
+// browser-auth Secret), and doing that per proxied request made the
+// noVNC page's ~70 asset fetches serialize behind client-go's
+// rate limiter -- the embedded Browser tab took over a minute to show
+// a desktop. One resolve per login, not per request.
 type browserAuthEntry struct {
-	cookie  string
-	expires time.Time
+	namespace string
+	cookie    string
+	expires   time.Time
 }
 
 // browserAuthCookieName is the cookie jlesage/baseimage-gui's webauth
@@ -58,7 +66,7 @@ const browserAuthCookieName = "auth"
 func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
-	target, err := s.provisioner.ResolveBrowserTarget(r.Context(), name)
+	entry, freshLogin, err := s.browserSession(r.Context(), name)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -67,22 +75,17 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	case err != nil:
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
-	upstream, err := url.Parse("http://browser." + target.Namespace + ".svc.cluster.local")
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
-	authCookie, freshLogin, err := s.browserAuthCookie(r.Context(), name, upstream, target)
-	if err != nil {
 		log.Printf("browser proxy for %q: webauth login: %v", name, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't log into this instance's browser UI -- it may still be starting up"))
 		return
 	}
+
+	upstream, err := url.Parse("http://browser." + entry.namespace + ".svc.cluster.local")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	authCookie := entry.cookie
 
 	prefix := browserPrefix(name)
 	// Where to send the client back to when a cached session turns out
@@ -122,31 +125,48 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 		return nil
 	}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		// An unreachable upstream also invalidates the cached session:
+		// the instance may have been deleted (or be mid-recreate), and
+		// the next request should go back through the full resolve --
+		// which answers 404/400 truthfully instead of 502ing off a
+		// cached namespace forever.
+		s.browserAuthMu.Lock()
+		delete(s.browserAuth, name)
+		s.browserAuthMu.Unlock()
 		log.Printf("browser proxy for %q: %v", name, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's browser -- it may still be starting up"))
 	}
 	proxy.ServeHTTP(w, r)
 }
 
-// browserAuthCookie returns a webauth session cookie for name's browser
-// sidecar -- a cached one when still fresh (fresh == false), otherwise
-// by performing the sidecar's own login flow (fresh == true): POST the
-// credentials to /login/login carrying the two redirect-URL cookies the
-// login page would normally have set client-side (webauth 400s without
-// them -- confirmed against its source and a live sidecar), then keep
-// the `auth` cookie the 302 response sets.
-func (s *Server) browserAuthCookie(ctx context.Context, name string, upstream *url.URL, target instances.BrowserTarget) (cookie string, fresh bool, err error) {
+// browserSession returns a usable webauth session (upstream namespace +
+// session cookie) for name's browser sidecar -- the cached one when
+// still fresh (fresh == false), otherwise by resolving the instance's
+// browser target and performing the sidecar's own login flow
+// (fresh == true): POST the credentials to /login/login carrying the
+// two redirect-URL cookies the login page would normally have set
+// client-side (webauth 400s without them -- confirmed against its
+// source and a live sidecar), then keep the `auth` cookie the 302
+// response sets. Resolve errors pass through unwrapped so the caller
+// can map ErrNotFound/ErrNoBrowser to their proper status codes.
+func (s *Server) browserSession(ctx context.Context, name string) (entry browserAuthEntry, fresh bool, err error) {
 	s.browserAuthMu.Lock()
-	entry, ok := s.browserAuth[name]
+	cached, ok := s.browserAuth[name]
 	s.browserAuthMu.Unlock()
-	if ok && time.Now().Before(entry.expires) {
-		return entry.cookie, false, nil
+	if ok && time.Now().Before(cached.expires) {
+		return cached, false, nil
 	}
 
-	form := url.Values{"username": {target.Username}, "password": {target.Password}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.String()+"/login/login", strings.NewReader(form.Encode()))
+	target, err := s.provisioner.ResolveBrowserTarget(ctx, name)
 	if err != nil {
-		return "", false, err
+		return browserAuthEntry{}, false, err
+	}
+	loginURL := "http://browser." + target.Namespace + ".svc.cluster.local/login/login"
+
+	form := url.Values{"username": {target.Username}, "password": {target.Password}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loginURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return browserAuthEntry{}, false, err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.AddCookie(&http.Cookie{Name: "login_success_url", Value: "/"})
@@ -159,7 +179,7 @@ func (s *Server) browserAuthCookie(ctx context.Context, name string, upstream *u
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", false, err
+		return browserAuthEntry{}, false, err
 	}
 	defer resp.Body.Close()
 
@@ -167,11 +187,12 @@ func (s *Server) browserAuthCookie(ctx context.Context, name string, upstream *u
 	// redirect back to /login/ instead, with no auth cookie.
 	for _, c := range resp.Cookies() {
 		if c.Name == browserAuthCookieName && c.Value != "" {
+			entry := browserAuthEntry{namespace: target.Namespace, cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}
 			s.browserAuthMu.Lock()
-			s.browserAuth[name] = browserAuthEntry{cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}
+			s.browserAuth[name] = entry
 			s.browserAuthMu.Unlock()
-			return c.Value, true, nil
+			return entry, true, nil
 		}
 	}
-	return "", false, fmt.Errorf("login rejected (status %d, redirect to %q)", resp.StatusCode, resp.Header.Get("Location"))
+	return browserAuthEntry{}, false, fmt.Errorf("login rejected (status %d, redirect to %q)", resp.StatusCode, resp.Header.Get("Location"))
 }

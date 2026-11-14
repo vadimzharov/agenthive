@@ -20,7 +20,7 @@ import (
 // ./cmd/agenthive` from a workstation against a dev cluster.
 func NewConfig() (*rest.Config, error) {
 	if cfg, err := rest.InClusterConfig(); err == nil {
-		return cfg, nil
+		return tuned(cfg), nil
 	}
 
 	kubeconfig := os.Getenv("KUBECONFIG")
@@ -36,7 +36,21 @@ func NewConfig() (*rest.Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("loading kubeconfig %s (not running in-cluster either): %w", kubeconfig, err)
 	}
-	return cfg, nil
+	return tuned(cfg), nil
+}
+
+// tuned raises client-go's default rate limit (QPS 5, burst 10) --
+// controller-ish defaults from a different era that AgentHive actually
+// hit in practice: the dashboard's polling plus any bursty handler
+// (the browser proxy's cold start, a list of many instances) queued
+// behind "client-side throttling" waits of a second and more. These
+// values are the common modern choice for a single control-plane
+// client and still nowhere near what API Priority and Fairness would
+// care about server-side.
+func tuned(cfg *rest.Config) *rest.Config {
+	cfg.QPS = 50
+	cfg.Burst = 100
+	return cfg
 }
 
 // NewClientset wraps NewConfig with the typed clientset constructor, the
