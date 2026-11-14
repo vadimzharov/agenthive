@@ -1,5 +1,5 @@
 import React from "react";
-import { Bot, Settings, KeyRound, Archive, Terminal, SquareTerminal, Wrench } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench } from "lucide-react";
 import { cn } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -53,8 +53,8 @@ const NAV_ITEMS = [
 // instance underneath it, so picking one is a single click from
 // anywhere in the app, not "go to Agents, then find it in the table".
 // `active` is the full view object from App.jsx ({ type: "agents" } or
-// { type: "terminal", name }), not just a bare id, since highlighting an
-// instance row needs to know *which* instance, not just that the
+// { type: "agent", name, tab }), not just a bare id, since highlighting
+// an instance row needs to know *which* instance, not just that the
 // Agents section is active.
 export function Sidebar({ active, onNavigate, instances }) {
   return (
@@ -79,38 +79,21 @@ export function Sidebar({ active, onNavigate, instances }) {
         </button>
         {instances.map((inst) => {
           const name = inst.spec.name;
-          const isTerminalActive = active.type === "terminal" && active.name === name;
-          const isShellActive = active.type === "shell" && active.name === name;
+          const isActive = active.type === "agent" && active.name === name;
           return (
-            <div key={name} className="flex items-center gap-1 pl-8 pr-3">
-              <button
-                type="button"
-                onClick={() => onNavigate({ type: "terminal", name })}
-                title={`${name} -- agent terminal`}
-                className={cn(
-                  "flex flex-1 items-center gap-2.5 rounded-md py-1.5 text-sm transition-colors truncate min-w-0",
-                  isTerminalActive
-                    ? "bg-accent/10 text-accent"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                <Terminal className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate font-mono text-[13px]">{name}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate({ type: "shell", name })}
-                title={`${name} -- container shell`}
-                className={cn(
-                  "shrink-0 rounded-md p-1 transition-colors",
-                  isShellActive
-                    ? "bg-accent/10 text-accent"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                )}
-              >
-                <SquareTerminal className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            <button
+              key={name}
+              type="button"
+              onClick={() => onNavigate({ type: "agent", name, tab: "terminal" })}
+              title={name}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-md py-1.5 pl-8 pr-3 text-sm transition-colors truncate min-w-0",
+                isActive ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <Terminal className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate font-mono text-[13px]">{name}</span>
+            </button>
           );
         })}
 
