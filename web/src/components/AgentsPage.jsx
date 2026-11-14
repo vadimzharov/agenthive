@@ -114,7 +114,12 @@ export function AgentsPage({
           />
         </Card>
       ) : (
-        <Card>
+        // min-h-[70vh], not a fixed px height -- the map scatters
+        // clusters across whatever room it actually gets (see
+        // HiveMap's computeScatter), so it just needs enough room to
+        // make that worthwhile instead of being capped to one
+        // cluster's height the way a plain flex-wrap row would be.
+        <Card className="min-h-[70vh]">
           <HiveMap instances={instances} loading={loading} error={error} onSelect={openEdit} />
         </Card>
       )}
