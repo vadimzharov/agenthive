@@ -1,15 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
 // hexes sharing an edge with it -- the shared edge *is* the relationship,
-// so there's nothing to connect with a line. Clusters are plain flex
-// children (`flex-wrap`), so the map wraps onto however many rows the
-// window needs instead of forcing one scrolling row.
+// so there's nothing to connect with a line.
 //
-// Issue #9 adds two things on top of that static layout:
+// Issue #9 added two things on top of the original static layout:
 //  - each cluster drifts gently on its own (`.hive-float`, see
 //    index.css), and hovering one lifts/dims the rest, the same
 //    hover-to-focus idea as Hindsight's memory graph, adapted to a
@@ -20,6 +18,13 @@ import { api } from "../lib/api";
 //    ring instead of requiring a redesign. Only ring-2 hexes that are
 //    actually on get drawn; nothing is pre-reserved, and the hex size
 //    only shrinks once ring 2 is actually in use.
+//
+// Issue #11 replaced the `flex flex-wrap` container (page-width, but
+// only one cluster tall, so a handful of instances just lined up in a
+// single row) with a page-sized map: clusters are scattered across the
+// full container via computeScatter below instead of flowing left to
+// right, and scale down slightly as more instances join so the map
+// stays legible without needing to scroll.
 const HEX_W = 110;
 const HEX_H = 127;
 const HEX_W_SMALL = 68;
@@ -75,6 +80,101 @@ const FLOAT_VARIANTS = [
   { dur: "7s", amp: "-8px", rot: "0.9deg", delay: "-2.2s" },
   { dur: "6.9s", amp: "-6px", rot: "-1deg", delay: "-4s" },
 ];
+
+// Half-diagonal of a ring-1-only cluster at scale 1 -- used purely as a
+// spacing estimate for the scatter below. A ring-2 cluster's own layout
+// is smaller, so this errs generous (a little extra breathing room)
+// rather than risking overlap.
+const SCATTER_BASE_R = Math.hypot(CLUSTER_W, CLUSTER_H) / 2;
+
+function hashStr(s) {
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(31, h) + s.charCodeAt(i)) | 0;
+  return h >>> 0;
+}
+
+// Deterministic PRNG (mulberry32) seeded from a plain integer -- so the
+// same seed always produces the same sequence, unlike Math.random().
+function mulberry32(seed) {
+  return function () {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Greedy farthest-candidate placement: for each cluster (in `names`
+// order), sample a handful of candidate points and keep whichever is
+// farthest from every cluster already placed, so clusters spread out
+// across the map instead of overlapping or lining up in a grid or row.
+// `names` must be sorted by the caller (not instance-array order, which
+// can reshuffle between fetches) so the seed -- and so the resulting
+// positions -- only change when the actual instance set or map size
+// changes, never just because of a hover re-render or a reordered fetch.
+// Density (`scale`) shrinks as more instances join, so the map keeps
+// fitting everyone without needing to scroll.
+function computeScatter(names, mapW, mapH) {
+  const count = names.length;
+  if (count === 0 || mapW <= 0 || mapH <= 0) return { positions: [], scale: 1 };
+
+  const area = mapW * mapH;
+  const idealR = Math.sqrt((area * 0.46) / (Math.PI * count));
+  let scale = Math.min(1, Math.max(0.46, idealR / SCATTER_BASE_R));
+  let r = SCATTER_BASE_R * scale + 20;
+  const capR = Math.max(60, Math.min(mapW, mapH) / 2 - 10);
+  if (r > capR) {
+    scale *= capR / r;
+    r = capR;
+  }
+
+  const rand = mulberry32(hashStr(`hive-scatter-${names.join("|")}-${mapW}x${mapH}`));
+  const spanW = Math.max(mapW - 2 * r, 1);
+  const spanH = Math.max(mapH - 2 * r, 1);
+  const placed = [];
+  for (let i = 0; i < count; i++) {
+    let best = null;
+    let bestScore = -Infinity;
+    for (let c = 0; c < 48; c++) {
+      const x = r + rand() * spanW;
+      const y = r + rand() * spanH;
+      if (placed.length === 0) {
+        best = { x, y };
+        break;
+      }
+      let minDist = Infinity;
+      for (const p of placed) {
+        const d = Math.hypot(x - p.x, y - p.y) - r * 2;
+        if (d < minDist) minDist = d;
+      }
+      if (minDist > bestScore) {
+        bestScore = minDist;
+        best = { x, y };
+      }
+    }
+    placed.push(best);
+  }
+  return { positions: placed, scale };
+}
+
+// Measures an element's content box live via ResizeObserver, so the
+// scatter above can react to the map container actually resizing
+// (sidebar collapse, window resize) rather than only running once.
+function useElementSize() {
+  const ref = useRef(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const update = () => setSize({ width: el.clientWidth, height: el.clientHeight });
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, size];
+}
 
 // Display label for each agentType value stored in StoredSpec.agentType --
 // shown as a pill in the hub, under the instance name.
@@ -262,21 +362,29 @@ function HubHex({ instance, pos, w, h }) {
   );
 }
 
-function AgentCluster({ instance, index, onSelect, labels, hovered, dimmed, onHoverChange, reducedMotion }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, labels, hovered, dimmed, onHoverChange, reducedMotion }) {
   const spec = instance.spec;
   const layout = computeClusterLayout(spec);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
+  const lift = hovered && !reducedMotion ? -6 : 0;
+  const hoverScale = hovered && !reducedMotion ? 1.045 : 1;
 
   return (
     <div
-      className="relative shrink-0 cursor-pointer transition-[transform,opacity,filter] duration-300 ease-out"
+      className="absolute cursor-pointer transition-[transform,opacity,filter] duration-300 ease-out"
       style={{
+        // left/top target this box's natural (unscaled) center at `pos`;
+        // the scale transform below shrinks/grows it around that same
+        // center (transform-origin defaults to 50% 50%), so the visual
+        // center stays at `pos` regardless of `scale`.
+        left: pos.x - layout.clusterW / 2,
+        top: pos.y - layout.clusterH / 2,
         width: layout.clusterW,
         height: layout.clusterH,
         opacity: dimmed ? 0.4 : 1,
         filter: dimmed ? "saturate(.5)" : "none",
-        transform: hovered && !reducedMotion ? "translateY(-6px) scale(1.045)" : "none",
-        zIndex: hovered ? 5 : 0,
+        transform: `translateY(${lift}px) scale(${scale * hoverScale})`,
+        zIndex: hovered ? 5 : 1,
       }}
       onMouseEnter={() => onHoverChange(index)}
       onMouseLeave={() => onHoverChange(null)}
@@ -327,9 +435,22 @@ export function HiveMap({ instances, loading, error, onSelect }) {
   const [reducedMotion] = useState(
     () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
+  const [mapRef, mapSize] = useElementSize();
   useEffect(() => {
     api.getHarnessCapabilityLabels().then(setLabels).catch(() => {});
   }, []);
+
+  // Sorted so the scatter below is keyed by the instance *set*, not by
+  // whatever order this particular fetch happened to return -- otherwise
+  // two instances could swap scattered positions on a reorder alone.
+  const sortedNames = useMemo(() => instances.map((inst) => inst.spec.name).slice().sort(), [instances]);
+  const { posByName, scale } = useMemo(() => {
+    const { positions, scale: s } = computeScatter(sortedNames, mapSize.width, mapSize.height);
+    const m = new Map();
+    sortedNames.forEach((name, i) => m.set(name, positions[i]));
+    return { posByName: m, scale: s };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sortedNames.join("|"), mapSize.width, mapSize.height]);
 
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
@@ -341,20 +462,26 @@ export function HiveMap({ instances, loading, error, onSelect }) {
     return <p className="text-sm text-muted-foreground px-4 py-6">No instances yet.</p>;
   }
   return (
-    <div className="flex flex-wrap gap-x-8 gap-y-7 p-4">
-      {instances.map((inst, i) => (
-        <AgentCluster
-          key={inst.spec.name}
-          instance={inst}
-          index={i}
-          onSelect={onSelect}
-          labels={labels}
-          hovered={hoverIndex === i}
-          dimmed={hoverIndex !== null && hoverIndex !== i}
-          onHoverChange={setHoverIndex}
-          reducedMotion={reducedMotion}
-        />
-      ))}
+    <div ref={mapRef} className="relative h-full min-h-[560px] overflow-hidden">
+      {instances.map((inst, i) => {
+        const pos = posByName.get(inst.spec.name);
+        if (!pos) return null;
+        return (
+          <AgentCluster
+            key={inst.spec.name}
+            instance={inst}
+            index={i}
+            pos={pos}
+            scale={scale}
+            onSelect={onSelect}
+            labels={labels}
+            hovered={hoverIndex === i}
+            dimmed={hoverIndex !== null && hoverIndex !== i}
+            onHoverChange={setHoverIndex}
+            reducedMotion={reducedMotion}
+          />
+        );
+      })}
     </div>
   );
 }
