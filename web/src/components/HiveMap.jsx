@@ -227,22 +227,17 @@ function CapabilityHex({ cap, state, abbr, pos, w, h, small }) {
   }
   // Not on -- either genuinely off for this instance, or (state === "na")
   // not associated with this agent type at all (e.g. TTY for a
-  // non-opencode instance). Either way: an empty hex, not a labeled one,
-  // so the map only labels what the instance actually has. Filled to
-  // match the surrounding page exactly (not a translucent color) so it
-  // reads as "empty" regardless of what's behind it -- Hex's white
-  // border layer sits fully opaque right under this fill, so an alpha-
-  // based fade here would wash out against that white, not the page.
-  return (
-    <Hex
-      left={pos.left}
-      top={pos.top}
-      w={w}
-      h={h}
-      style={{ background: "hsl(var(--card))" }}
-      tip={state === "na" ? `${cap.label}: n/a` : `${cap.label}: off`}
-    />
-  );
+  // non-opencode instance). Either way: a plain blank hex, not just an
+  // unlabeled one -- no tooltip either, so it doesn't reveal which
+  // capability slot it stands for. The ring-1 slot assignment is a fixed
+  // layout detail, not something worth surfacing per empty hex, and it
+  // only gets less meaningful as more capabilities are registered over
+  // time. Filled to match the surrounding page exactly (not a
+  // translucent color) so it reads as "empty" regardless of what's
+  // behind it -- Hex's white border layer sits fully opaque right under
+  // this fill, so an alpha-based fade here would wash out against that
+  // white, not the page.
+  return <Hex left={pos.left} top={pos.top} w={w} h={h} style={{ background: "hsl(var(--card))" }} />;
 }
 
 function HubHex({ instance, pos, w, h }) {
