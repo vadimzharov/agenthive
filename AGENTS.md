@@ -111,6 +111,13 @@ pipe it somewhere for convenience.
 Image tags default to a patch bump (`vX.Y.Z` -> `vX.Y.Z+1`) for ordinary
 changes. Ask before a minor/major bump.
 
+Within one deployment/verification loop -- e.g. fixing something found
+while testing a change live before it's merged -- don't bump the real
+patch number again for each follow-up fix. Append `-patchN` to the
+current tag instead (`vX.Y.Z` -> `vX.Y.Z-patch1` -> `vX.Y.Z-patch2`, ...),
+and only move to a real `vX.Y.Z+1` bump for the next distinct change or
+issue.
+
 ## Working on a GitHub issue
 
 Don't commit straight to `main` for issue work. Per issue:
