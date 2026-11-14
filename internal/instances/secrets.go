@@ -220,6 +220,48 @@ func randomPassword() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
+// ErrNoBrowser means this instance doesn't have the browser capability
+// enabled -- there's nothing for the dashboard's Browser tab to proxy.
+var ErrNoBrowser = fmt.Errorf("this instance has no browser capability enabled")
+
+// BrowserTarget is ResolveBrowserTarget's answer: which namespace the
+// `browser` Service lives in (the Service name itself is always
+// "browser" -- see charts/agenthive-instance/templates/
+// browser-service.yaml), plus the web-UI credentials apiserver's proxy
+// uses to log into the sidecar's own webauth on the admin's behalf --
+// same "present already-valid credentials for them" idea as
+// TerminalTarget.AuthHeader, except webauth is a login-page+cookie flow
+// rather than Basic auth, so the proxy needs the raw credentials to
+// perform that login itself (see apiserver/browser.go).
+type BrowserTarget struct {
+	Namespace string
+	Username  string
+	Password  string
+}
+
+// ResolveBrowserTarget looks up what's needed to proxy name's browser
+// sidecar web UI. Returns ErrNoBrowser when the capability isn't enabled
+// and ErrNotFound when no such instance exists -- both map to 4xx in
+// apiserver, same convention as ResolveTerminalTarget.
+func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (BrowserTarget, error) {
+	spec, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return BrowserTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return BrowserTarget{}, err
+	}
+	if !spec.BrowserEnabled {
+		return BrowserTarget{}, ErrNoBrowser
+	}
+	pw, ok := p.existingBrowserPassword(ctx, name)
+	if !ok {
+		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", name)
+	}
+	// Username is fixed to "admin" by the chart -- see browser-secret.yaml.
+	return BrowserTarget{Namespace: name, Username: "admin", Password: pw}, nil
+}
+
 // ErrNoTerminal means this instance has no embedded terminal to proxy --
 // Claude always has one (ttyd is its only UI); opencode only has one when
 // OpencodeTerminalEnabled is set (see values.yaml's opencodeTerminal) --

@@ -135,6 +135,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [domain, setDomain] = useState("");
   const [ingressHostTouched, setIngressHostTouched] = useState(false);
   const [terminalHostTouched, setTerminalHostTouched] = useState(false);
+  const [browserHostTouched, setBrowserHostTouched] = useState(false);
   const [k8sSandboxNamespaceTouched, setK8sSandboxNamespaceTouched] = useState(false);
   // Which section of the left nav rail is showing in the content pane --
   // replaces the old single long scrolling form. Always starts on
@@ -159,6 +160,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setIngressHostTouched(false);
     setTerminalHostTouched(false);
+    setBrowserHostTouched(false);
     setK8sSandboxNamespaceTouched(false);
     setActiveSection("basics");
     setHelpOpen(true);
@@ -259,10 +261,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       if (!terminalHostTouched) {
         next.opencodeTerminalHost = `${f.name}-tui.${domain}`;
       }
+      if (!browserHostTouched) {
+        next.browserHost = `${f.name}-browser.${domain}`;
+      }
       return next;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editingName, domain, form.name, form.agentType, ingressHostTouched, terminalHostTouched]);
+  }, [open, editingName, domain, form.name, form.agentType, ingressHostTouched, terminalHostTouched, browserHostTouched]);
 
   // Same "suggest once, defer to the user after" contract as ingressHost/
   // opencodeTerminalHost above, but unconditional on the Settings panel's
@@ -992,11 +997,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Enable in-pod browser
                     </label>
-                    <Field label="Browser host" hint="(the human-facing web view; the agent's CDP access needs no host)">
+                    <Field
+                      label="Browser host"
+                      hint={
+                        !editingName
+                          ? "(suggested from the Settings panel's default domain; edit freely. The agent's CDP access needs no host)"
+                          : "(the human-facing web view; the agent's CDP access needs no host)"
+                      }
+                    >
                       <Input
                         placeholder="my-team-browser.opencode.example.com"
                         value={form.browserHost}
-                        onChange={(e) => setForm((f) => ({ ...f, browserHost: e.target.value }))}
+                        onChange={(e) => {
+                          setBrowserHostTouched(true);
+                          setForm((f) => ({ ...f, browserHost: e.target.value }));
+                        }}
                       />
                     </Field>
                     <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">

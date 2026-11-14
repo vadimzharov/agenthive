@@ -1,0 +1,177 @@
+package apiserver
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+// browserPrefix must match exactly what handleInstanceBrowser strips
+// before forwarding upstream -- same convention as terminalPrefix.
+func browserPrefix(name string) string {
+	return "/api/instances/" + name + "/browser"
+}
+
+// browserAuthEntry is one cached webauth session for an instance's
+// browser sidecar: the value of the `auth` cookie its webauth service
+// issued at login, plus when to stop trusting it. The sidecar's tokens
+// are valid for 24h (webauth's default); expiring the cache at half
+// that keeps a healthy margin without re-logging-in per request.
+type browserAuthEntry struct {
+	cookie  string
+	expires time.Time
+}
+
+// browserAuthCookieName is the cookie jlesage/baseimage-gui's webauth
+// service issues on a successful login (`gConfig.TokenCookieName` in its
+// source) and checks, via nginx auth_request, on every other request.
+const browserAuthCookieName = "auth"
+
+// handleInstanceBrowser reverse-proxies everything under
+// /api/instances/{name}/browser/ to that instance's browser sidecar web
+// UI (the `browser` Service, port 80, in the instance's namespace), so
+// the dashboard can embed it as a tab exactly like the terminal.
+//
+// Same prefix-strip/no-upstream-rewrite approach as the terminal proxy,
+// and for the same verified reason: every URL the sidecar's pages
+// reference is path-relative (asset hrefs like "app/styles/...", the
+// websocket matched by nginx as `location ~ /websockify$` -- confirmed
+// against jlesage/baseimage-gui's own nginx config and noVNC index.html
+// before writing this), so they all resolve under this prefix in the
+// iframe while the direct browserHost URL keeps working unchanged.
+//
+// The auth difference from the terminal: the sidecar's webauth is a
+// login-page+cookie flow, not Basic auth, so there's no header to
+// statically inject. Instead the proxy performs that login itself
+// (browserAuthCookie below) with the instance's own generated password
+// and injects the resulting session cookie on every upstream request --
+// the admin never sees the sidecar's login page through this path, same
+// as they never see ttyd's Basic-auth prompt through the terminal's.
+func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+
+	target, err := s.provisioner.ResolveBrowserTarget(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+		return
+	case errors.Is(err, instances.ErrNoBrowser):
+		writeError(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	upstream, err := url.Parse("http://browser." + target.Namespace + ".svc.cluster.local")
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	authCookie, freshLogin, err := s.browserAuthCookie(r.Context(), name, upstream, target)
+	if err != nil {
+		log.Printf("browser proxy for %q: webauth login: %v", name, err)
+		writeError(w, http.StatusBadGateway, errors.New("couldn't log into this instance's browser UI -- it may still be starting up"))
+		return
+	}
+
+	prefix := browserPrefix(name)
+	// Where to send the client back to when a cached session turns out
+	// to be stale (see ModifyResponse below) -- the exact URL it just
+	// asked for, prefix included.
+	retryURL := r.URL.RequestURI()
+
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	baseDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		baseDirector(req)
+		req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
+		if req.URL.Path == "" {
+			req.URL.Path = "/"
+		}
+		req.URL.RawPath = ""
+		// Replace, not append: the browser's own cookies belong to
+		// AgentHive's origin and mean nothing upstream, while a stale
+		// upstream-looking cookie could shadow the fresh session.
+		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		// A redirect to the sidecar's own login page means our session
+		// cookie wasn't accepted -- webauth regenerates its signing keys
+		// on every container restart, so a perfectly cached cookie goes
+		// stale whenever the pod rolls. Drop the cache and bounce the
+		// client back to the same URL; the retry lands in
+		// browserAuthCookie's fresh-login path. Only for CACHED sessions:
+		// if a login we just performed still bounces, pass the redirect
+		// through rather than looping.
+		if !freshLogin && resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), "/login") {
+			s.browserAuthMu.Lock()
+			delete(s.browserAuth, name)
+			s.browserAuthMu.Unlock()
+			resp.Header.Set("Location", retryURL)
+		}
+		return nil
+	}
+	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		log.Printf("browser proxy for %q: %v", name, err)
+		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's browser -- it may still be starting up"))
+	}
+	proxy.ServeHTTP(w, r)
+}
+
+// browserAuthCookie returns a webauth session cookie for name's browser
+// sidecar -- a cached one when still fresh (fresh == false), otherwise
+// by performing the sidecar's own login flow (fresh == true): POST the
+// credentials to /login/login carrying the two redirect-URL cookies the
+// login page would normally have set client-side (webauth 400s without
+// them -- confirmed against its source and a live sidecar), then keep
+// the `auth` cookie the 302 response sets.
+func (s *Server) browserAuthCookie(ctx context.Context, name string, upstream *url.URL, target instances.BrowserTarget) (cookie string, fresh bool, err error) {
+	s.browserAuthMu.Lock()
+	entry, ok := s.browserAuth[name]
+	s.browserAuthMu.Unlock()
+	if ok && time.Now().Before(entry.expires) {
+		return entry.cookie, false, nil
+	}
+
+	form := url.Values{"username": {target.Username}, "password": {target.Password}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, upstream.String()+"/login/login", strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", false, err
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: "login_success_url", Value: "/"})
+	req.AddCookie(&http.Cookie{Name: "login_failure_url", Value: "/login/"})
+
+	client := &http.Client{
+		Timeout: 10 * time.Second,
+		// The login response IS the redirect -- never follow it.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", false, err
+	}
+	defer resp.Body.Close()
+
+	// Success redirects to login_success_url ("/"); bad credentials
+	// redirect back to /login/ instead, with no auth cookie.
+	for _, c := range resp.Cookies() {
+		if c.Name == browserAuthCookieName && c.Value != "" {
+			s.browserAuthMu.Lock()
+			s.browserAuth[name] = browserAuthEntry{cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}
+			s.browserAuthMu.Unlock()
+			return c.Value, true, nil
+		}
+	}
+	return "", false, fmt.Errorf("login rejected (status %d, redirect to %q)", resp.StatusCode, resp.Header.Get("Location"))
+}
