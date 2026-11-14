@@ -6,8 +6,9 @@ import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
+import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
-import { AGENT_TYPE_INFO } from "../lib/agentTypes";
+import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn } from "../lib/utils";
 
 const NONE = "__none__";
@@ -23,6 +24,22 @@ const CUSTOM_ENDPOINT = "__custom__";
 // changed since this instance was created), so the dialog never silently
 // discards its actual image just because the picker is now dropdown-only.
 const CUSTOM_HARNESS_IMAGE = "__custom_harness_image__";
+
+const AGENT_TYPE_OPTIONS = [
+  { value: "opencode", label: "opencode", icon: AGENT_TYPE_ICON.opencode },
+  { value: "claude", label: "Claude Code", icon: AGENT_TYPE_ICON.claude },
+  { value: "codex", label: "Codex CLI", icon: AGENT_TYPE_ICON.codex },
+];
+
+const MODE_OPTIONS = [
+  { value: "persistent", label: "Persistent", description: "Always-on web UI" },
+  { value: "task", label: "One-time task", description: "Runs once, then exits" },
+];
+
+const TOOLS_DELIVERY_MODE_OPTIONS = [
+  { value: "copy", label: "Copy", description: "Init container -- works on any cluster" },
+  { value: "image-volume", label: "Image volume", description: "No copy, needs cluster support" },
+];
 
 const EMPTY_FORM = {
   name: "",
@@ -682,24 +699,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
 
                     <Field label="Agent" hint="(create-time only -- can't be changed after)">
-                      <Select
+                      <TileSelect
+                        options={AGENT_TYPE_OPTIONS}
                         value={form.agentType}
                         onValueChange={handleAgentTypeChange}
                         disabled={!!editingName}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="opencode">opencode (own web UI)</SelectItem>
-                          <SelectItem value="claude">
-                            Claude Code (terminal in browser -- API key or subscription login)
-                          </SelectItem>
-                          <SelectItem value="codex">
-                            Codex CLI (terminal in browser -- API key or ChatGPT login)
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
+                      />
                     </Field>
                     {AGENT_TYPE_INFO[form.agentType] && (
                       <p className="text-xs leading-relaxed text-muted-foreground -mt-1 mb-2">
@@ -708,19 +713,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
 
                     <Field label="Mode" hint="(create-time only -- can't be changed after)">
-                      <Select
+                      <TileSelect
+                        options={MODE_OPTIONS}
                         value={form.mode}
                         onValueChange={(v) => setForm((f) => ({ ...f, mode: v, restoreConfigFrom: NONE }))}
                         disabled={!!editingName}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="persistent">Persistent (always-on web UI)</SelectItem>
-                          <SelectItem value="task">One-time task (runs once, then exits)</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      />
                     </Field>
                     {!editingName && form.mode === "persistent" && (form.agentType === "claude" || form.agentType === "codex") && (
                       <Field
@@ -821,18 +819,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       label="Delivery mode"
                       hint="How the toolbox reaches this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
                     >
-                      <Select
+                      <TileSelect
+                        options={TOOLS_DELIVERY_MODE_OPTIONS}
                         value={form.toolsDeliveryMode}
                         onValueChange={(v) => setForm((f) => ({ ...f, toolsDeliveryMode: v }))}
-                      >
-                        <SelectTrigger>
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="copy">Copy (init container -- works on any cluster)</SelectItem>
-                          <SelectItem value="image-volume">Image volume (no copy, needs cluster support)</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      />
                     </Field>
                     <Field label="Image">
                       <Select value={selectedHarnessImage} onValueChange={handleHarnessImageSelect}>

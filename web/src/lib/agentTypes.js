@@ -1,3 +1,12 @@
+import { Code2, Sparkles, Terminal } from "lucide-react";
+
+// Per-agent icon for tile pickers (InstanceDialog's Agent type field).
+export const AGENT_TYPE_ICON = {
+  opencode: Code2,
+  claude: Sparkles,
+  codex: Terminal,
+};
+
 // Mirrors AGENT_TYPE_INFO in web/app.js exactly.
 export const AGENT_TYPE_INFO = {
   opencode: "Exposed via opencode's own web UI (the main URL below).",
