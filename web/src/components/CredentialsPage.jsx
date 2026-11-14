@@ -6,6 +6,7 @@ import { Input, Textarea } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 
 function parseEnvLines(raw) {
@@ -31,6 +32,7 @@ export function CredentialsPage() {
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
   const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY_FORM);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
     refresh();
@@ -91,14 +93,12 @@ export function CredentialsPage() {
     }
   }
 
-  async function handleDelete(name) {
-    if (!confirm(`Delete credential "${name}"?`)) return;
-    try {
-      await api.deleteCredential(name);
-      await refresh();
-    } catch (err) {
-      alert(`Failed to delete: ${err.message}`);
-    }
+  function handleDelete(name) {
+    setDeleteTarget(name);
+  }
+  async function confirmDelete() {
+    await api.deleteCredential(deleteTarget);
+    await refresh();
   }
 
   return (
@@ -322,6 +322,13 @@ export function CredentialsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(v) => !v && setDeleteTarget(null)}
+        title={`Delete credential "${deleteTarget}"?`}
+        onConfirm={confirmDelete}
+      />
     </div>
   );
 }
