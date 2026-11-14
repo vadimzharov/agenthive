@@ -12,12 +12,18 @@ import { api } from "../lib/api";
 //    index.css), and hovering one lifts/dims the rest, the same
 //    hover-to-focus idea as Hindsight's memory graph, adapted to a
 //    fixed tessellation instead of a force simulation.
-//  - capability hexes are now positioned by hex-ring math instead of a
-//    hand-placed 6-slot table, so a 7th+ capability (none exist yet --
-//    capabilities.go's registry has exactly 6) spills into a second
-//    ring instead of requiring a redesign. Only ring-2 hexes that are
-//    actually on get drawn; nothing is pre-reserved, and the hex size
-//    only shrinks once ring 2 is actually in use.
+//  - capability hexes are positioned by hex-ring math instead of a
+//    hand-placed 6-slot table, so more than 6 capabilities can spill
+//    into a second ring instead of requiring a redesign.
+//
+// Issue #18 dropped the fixed slot per capability that #9 still kept
+// for ring 1: hexes are now generated from the capabilities actually on
+// for the instance, in registry order, walked into HEX_WALK (ring 1
+// clockwise from NE, then ring 2). Ring 1 is always drawn in full (any
+// position not taken stays an empty hex); ring 2 only appears once more
+// than 6 capabilities are on, and only its filled hexes are drawn. Hexes
+// stay full size either way -- ring 2 just makes the cluster box bigger,
+// and the scatter spaces clusters by the largest box actually on the map.
 //
 // Issue #11 replaced the `flex flex-wrap` container (page-width, but
 // only one cluster tall, so a handful of instances just lined up in a
@@ -27,8 +33,6 @@ import { api } from "../lib/api";
 // stays legible without needing to scroll.
 const HEX_W = 110;
 const HEX_H = 127;
-const HEX_W_SMALL = 68;
-const HEX_H_SMALL = 78;
 const CLUSTER_W = 368;
 const CLUSTER_H = 354;
 const CLUSTER_PAD = 16;
@@ -43,27 +47,22 @@ const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)"
 // clip-path shape.
 const HEX_BORDER_W = 2;
 
-// Axial hex directions for ring 1, named so CAPABILITIES can keep
-// pointing at a fixed slot name (NE/E/SE/SW/W/NW) -- this is what moved
-// from a hand-placed pixel table (the old SLOT_POS) to a formula.
-// axialToPixel(dir.q, dir.r, HEX_W, HEX_H) reproduces the old SLOT_POS
-// values exactly; verified by hand before this replaced it.
-const AXIAL_DIR = {
-  E: { q: 1, r: 0 },
-  NE: { q: 1, r: -1 },
-  NW: { q: 0, r: -1 },
-  W: { q: -1, r: 0 },
-  SW: { q: -1, r: 1 },
-  SE: { q: 0, r: 1 },
-};
+// Ring-1 axial positions, clockwise from NE (NE, E, SE, SW, W, NW) --
+// the order enabled capabilities fill them in, so a 1-3 capability
+// instance fills the right-hand side first.
+const RING1_AXIAL = [
+  { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
+  { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
+];
 
-// The 12 ring-2 axial coordinates, walked in a fixed order so "the Nth
-// capability past the first 6" always lands in the same visual slot on
-// every cluster -- the same guarantee ring 1 already makes for its 6.
+// The 12 ring-2 axial positions, continuing clockwise from where ring 1
+// ends: (1, -2) is the hex straight above the hub, touching both NW (the
+// last ring-1 hex filled) and NE (the first), so the first ring-2 hex
+// always sits against occupied ring-1 hexes instead of off a corner.
 const RING2_AXIAL = [
-  { q: -2, r: 2 }, { q: -1, r: 2 }, { q: 0, r: 2 }, { q: 1, r: 1 },
-  { q: 2, r: 0 }, { q: 2, r: -1 }, { q: 2, r: -2 }, { q: 1, r: -2 },
-  { q: 0, r: -2 }, { q: -1, r: -1 }, { q: -2, r: 0 }, { q: -2, r: 1 },
+  { q: 1, r: -2 }, { q: 2, r: -2 }, { q: 2, r: -1 }, { q: 2, r: 0 },
+  { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }, { q: -2, r: 2 },
+  { q: -2, r: 1 }, { q: -2, r: 0 }, { q: -1, r: -1 }, { q: 0, r: -2 },
 ];
 
 function axialToPixel(q, r, w, h) {
@@ -81,10 +80,10 @@ const FLOAT_VARIANTS = [
   { dur: "6.9s", amp: "-6px", rot: "-1deg", delay: "-4s" },
 ];
 
-// Half-diagonal of a ring-1-only cluster at scale 1 -- used purely as a
-// spacing estimate for the scatter below. A ring-2 cluster's own layout
-// is smaller, so this errs generous (a little extra breathing room)
-// rather than risking overlap.
+// Half-diagonal of a ring-1-only cluster at scale 1 -- the minimum
+// spacing estimate for the scatter below. HiveMap passes the largest
+// half-diagonal actually on the map (a full-size ring-2 cluster is
+// bigger than this), so neighbors are spaced for the biggest cluster.
 const SCATTER_BASE_R = Math.hypot(CLUSTER_W, CLUSTER_H) / 2;
 
 function hashStr(s) {
@@ -115,21 +114,21 @@ function mulberry32(seed) {
 // changes, never just because of a hover re-render or a reordered fetch.
 // Density (`scale`) shrinks as more instances join, so the map keeps
 // fitting everyone without needing to scroll.
-function computeScatter(names, mapW, mapH) {
+function computeScatter(names, mapW, mapH, baseR = SCATTER_BASE_R) {
   const count = names.length;
   if (count === 0 || mapW <= 0 || mapH <= 0) return { positions: [], scale: 1 };
 
   const area = mapW * mapH;
   const idealR = Math.sqrt((area * 0.46) / (Math.PI * count));
-  let scale = Math.min(1, Math.max(0.46, idealR / SCATTER_BASE_R));
-  let r = SCATTER_BASE_R * scale + 20;
+  let scale = Math.min(1, Math.max(0.46, idealR / baseR));
+  let r = baseR * scale + 20;
   const capR = Math.max(60, Math.min(mapW, mapH) / 2 - 10);
   if (r > capR) {
     scale *= capR / r;
     r = capR;
   }
 
-  const rand = mulberry32(hashStr(`hive-scatter-${names.join("|")}-${mapW}x${mapH}`));
+  const rand = mulberry32(hashStr(`hive-scatter-${names.join("|")}-${mapW}x${mapH}-${Math.round(baseR)}`));
   const spanW = Math.max(mapW - 2 * r, 1);
   const spanH = Math.max(mapH - 2 * r, 1);
   const placed = [];
@@ -185,40 +184,29 @@ const AGENT_TYPE_LABEL = {
 };
 
 // One entry per registered capability (see capabilities.go's
-// capabilityRegistry) -- same slot for the same capability on every
-// cluster, so the map stays learnable at a glance. `onlyFor` mirrors
-// opencodeTerminalCapability.Validate: that slot can only ever be "on"
-// for an opencode instance, never merely "off", on any other agent type.
-// `labelKey` is the matching field in HarnessCapabilityLabels (see
-// internal/instances/agent_settings.go) -- an admin override of `abbr`,
-// fetched once below; `abbr` itself is just the fallback shown before
-// that fetch resolves (or if it fails).
-//
-// Only the first 6 entries use `slot` (a ring-1 direction name) --
-// a 7th+ entry has no fixed slot and instead gets the next free ring-2
-// position, in registry order, among the capabilities that are "on".
+// capabilityRegistry), in registry order -- the order enabled ones are
+// walked into hex positions (RING1_AXIAL, then RING2_AXIAL), so the
+// layout is deterministic. Position is not fixed per capability: the
+// label identifies it, not where it sits. `onlyFor` mirrors
+// opencodeTerminalCapability.Validate: that capability can only ever be
+// on for an opencode instance, so it's never counted for any other
+// agent type. `labelKey` is the matching field in HarnessCapabilityLabels
+// (see internal/instances/agent_settings.go) -- an admin override of
+// `abbr`, fetched once below; `abbr` itself is just the fallback shown
+// before that fetch resolves (or if it fails).
 const CAPABILITIES = [
-  { key: "buildkitEnabled", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd", slot: "NE" },
-  { key: "registryEnabled", abbr: "REG", labelKey: "registryLabel", label: "registry", slot: "E" },
-  { key: "k8sSandboxEnabled", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox", slot: "SE" },
-  {
-    key: "k8sAwarenessEnabled",
-    abbr: "K8S",
-    labelKey: "k8sAwarenessLabel",
-    label: "k8s-awareness",
-    slot: "SW",
-  },
-  { key: "codeServerEnabled", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server", slot: "W" },
+  { key: "buildkitEnabled", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd" },
+  { key: "registryEnabled", abbr: "REG", labelKey: "registryLabel", label: "registry" },
+  { key: "k8sSandboxEnabled", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox" },
+  { key: "k8sAwarenessEnabled", abbr: "K8S", labelKey: "k8sAwarenessLabel", label: "k8s-awareness" },
+  { key: "codeServerEnabled", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server" },
   {
     key: "opencodeTerminalEnabled",
     abbr: "TTY",
     labelKey: "opencodeTerminalLabel",
     label: "opencodeTerminal",
-    slot: "NW",
     onlyFor: "opencode",
   },
-  // 7th capability -- no fixed ring-1 slot (see the comment above): it
-  // takes the next free ring-2 position whenever it's actually on.
   { key: "browserEnabled", abbr: "WEB", labelKey: "browserLabel", label: "browser" },
 ];
 
@@ -244,9 +232,9 @@ const PHASE_DOT = {
   Failed: "text-red-400",
 };
 
-function capabilityState(spec, cap) {
-  if (cap.onlyFor && spec.agentType !== cap.onlyFor) return "na";
-  return spec[cap.key] ? "on" : "off";
+function isCapabilityOn(spec, cap) {
+  if (cap.onlyFor && spec.agentType !== cap.onlyFor) return false;
+  return !!spec[cap.key];
 }
 
 function toPos(q, r, w, h, cx, cy) {
@@ -255,47 +243,39 @@ function toPos(q, r, w, h, cx, cy) {
 }
 
 // Where every hex in a cluster goes, and how big the cluster box needs
-// to be -- the ring-1-only case (<=6 capabilities on, today's only real
-// case) is pixel-identical to the old hardcoded SLOT_POS/CLUSTER_W/H.
-// Ring 2 only engages once a 7th+ capability is actually on, and only
-// reserves space for the ring-2 hexes actually drawn, not the full ring.
+// to be. The capabilities that are on (registry order) fill RING1_AXIAL
+// first, then RING2_AXIAL. Ring 1 is always drawn in full -- `cap: null`
+// marks an empty position -- while ring 2 only gets the hexes actually
+// filled, so the box only grows for those. Hexes are always HEX_W/HEX_H;
+// a ring-1-only box is the original CLUSTER_W/CLUSTER_H.
 function computeClusterLayout(spec) {
-  const ring1 = CAPABILITIES.slice(0, 6).map((cap) => ({
+  const on = CAPABILITIES.filter((cap) => isCapabilityOn(spec, cap));
+  const ring1 = RING1_AXIAL.map((axial, i) => ({ cap: on[i] || null, axial }));
+  const ring2 = on.slice(RING1_AXIAL.length, RING1_AXIAL.length + RING2_AXIAL.length).map((cap, i) => ({
     cap,
-    state: capabilityState(spec, cap),
-    axial: AXIAL_DIR[cap.slot],
+    axial: RING2_AXIAL[i],
   }));
-  const ring2Source = CAPABILITIES.slice(6).filter((cap) => capabilityState(spec, cap) === "on");
 
-  if (ring2Source.length === 0) {
-    const w = HEX_W, h = HEX_H, cx = CLUSTER_W / 2, cy = CLUSTER_H / 2;
-    return {
-      w, h, small: false, clusterW: CLUSTER_W, clusterH: CLUSTER_H,
-      hubPos: toPos(0, 0, w, h, cx, cy),
-      ring1: ring1.map(({ cap, state, axial }) => ({ cap, state, pos: toPos(axial.q, axial.r, w, h, cx, cy) })),
-      ring2: [],
-    };
-  }
-
-  const w = HEX_W_SMALL, h = HEX_H_SMALL;
-  const ring2 = ring2Source.map((cap, i) => ({ cap, axial: RING2_AXIAL[i] }));
-
-  const axials = [{ q: 0, r: 0 }, ...ring1.map((r) => r.axial), ...ring2.map((r) => r.axial)];
+  const w = HEX_W, h = HEX_H;
+  const axials = [{ q: 0, r: 0 }, ...ring1.map((c) => c.axial), ...ring2.map((c) => c.axial)];
   const pixels = axials.map(({ q, r }) => axialToPixel(q, r, w, h));
   const minX = Math.min(...pixels.map((p) => p.x)) - w / 2;
   const maxX = Math.max(...pixels.map((p) => p.x)) + w / 2;
   const minY = Math.min(...pixels.map((p) => p.y)) - h / 2;
   const maxY = Math.max(...pixels.map((p) => p.y)) + h / 2;
-  const clusterW = Math.ceil(maxX - minX) + CLUSTER_PAD * 2;
-  const clusterH = Math.ceil(maxY - minY) + CLUSTER_PAD * 2;
-  const cx = -minX + CLUSTER_PAD;
-  const cy = -minY + CLUSTER_PAD;
+  // Never smaller than the original ring-1 box, and the hexes centered
+  // in whatever extra room that leaves.
+  const clusterW = Math.max(CLUSTER_W, Math.ceil(maxX - minX) + CLUSTER_PAD * 2);
+  const clusterH = Math.max(CLUSTER_H, Math.ceil(maxY - minY) + CLUSTER_PAD * 2);
+  const cx = (clusterW - (maxX - minX)) / 2 - minX;
+  const cy = (clusterH - (maxY - minY)) / 2 - minY;
 
+  const place = ({ cap, axial }) => ({ cap, pos: toPos(axial.q, axial.r, w, h, cx, cy) });
   return {
-    w, h, small: true, clusterW, clusterH,
+    w, h, clusterW, clusterH,
     hubPos: toPos(0, 0, w, h, cx, cy),
-    ring1: ring1.map(({ cap, state, axial }) => ({ cap, state, pos: toPos(axial.q, axial.r, w, h, cx, cy) })),
-    ring2: ring2.map(({ cap, axial }) => ({ cap, pos: toPos(axial.q, axial.r, w, h, cx, cy) })),
+    ring1: ring1.map(place),
+    ring2: ring2.map(place),
   };
 }
 
@@ -313,33 +293,28 @@ function Hex({ left, top, w = HEX_W, h = HEX_H, className, style, tip, children 
   );
 }
 
-function CapabilityHex({ cap, state, abbr, pos, w, h, small }) {
-  if (state === "on") {
+function CapabilityHex({ cap, abbr, pos, w, h }) {
+  if (cap) {
     return (
       <Hex
         left={pos.left}
         top={pos.top}
         w={w}
         h={h}
-        className={cn("bg-accent text-accent-foreground font-bold", small ? "text-[11px]" : "text-[13px]")}
+        className="bg-accent text-accent-foreground font-bold text-[13px]"
         tip={`${cap.label}: on`}
       >
         {abbr}
       </Hex>
     );
   }
-  // Not on -- either genuinely off for this instance, or (state === "na")
-  // not associated with this agent type at all (e.g. TTY for a
-  // non-opencode instance). Either way: a plain blank hex, not just an
-  // unlabeled one -- no tooltip either, so it doesn't reveal which
-  // capability slot it stands for. The ring-1 slot assignment is a fixed
-  // layout detail, not something worth surfacing per empty hex, and it
-  // only gets less meaningful as more capabilities are registered over
-  // time. Filled to match the surrounding page exactly (not a
-  // translucent color) so it reads as "empty" regardless of what's
-  // behind it -- Hex's white border layer sits fully opaque right under
-  // this fill, so an alpha-based fade here would wash out against that
-  // white, not the page.
+  // An unfilled ring-1 position: a plain blank hex, no tooltip -- it
+  // doesn't stand for any particular capability (positions are assigned
+  // from whatever is on, not owned per capability). Filled to match the
+  // surrounding page exactly (not a translucent color) so it reads as
+  // "empty" regardless of what's behind it -- Hex's white border layer
+  // sits fully opaque right under this fill, so an alpha-based fade here
+  // would wash out against that white, not the page.
   return <Hex left={pos.left} top={pos.top} w={w} h={h} style={{ background: "hsl(var(--card))" }} />;
 }
 
@@ -397,28 +372,14 @@ function AgentCluster({ instance, index, pos, scale, onSelect, labels, hovered, 
         className="hive-float absolute inset-0"
         style={{ "--dur": variant.dur, "--amp": variant.amp, "--rot": variant.rot, "--delay": variant.delay }}
       >
-        {layout.ring1.map(({ cap, state, pos }) => (
+        {[...layout.ring1, ...layout.ring2].map(({ cap, pos }, i) => (
           <CapabilityHex
-            key={cap.key}
+            key={cap ? cap.key : `empty-${i}`}
             cap={cap}
-            state={state}
-            abbr={labels?.[cap.labelKey] ?? cap.abbr}
+            abbr={cap ? labels?.[cap.labelKey] ?? cap.abbr : null}
             pos={pos}
             w={layout.w}
             h={layout.h}
-            small={layout.small}
-          />
-        ))}
-        {layout.ring2.map(({ cap, pos }) => (
-          <CapabilityHex
-            key={cap.key}
-            cap={cap}
-            state="on"
-            abbr={labels?.[cap.labelKey] ?? cap.abbr}
-            pos={pos}
-            w={layout.w}
-            h={layout.h}
-            small={layout.small}
           />
         ))}
         <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} />
@@ -447,13 +408,23 @@ export function HiveMap({ instances, loading, error, onSelect }) {
   // whatever order this particular fetch happened to return -- otherwise
   // two instances could swap scattered positions on a reorder alone.
   const sortedNames = useMemo(() => instances.map((inst) => inst.spec.name).slice().sort(), [instances]);
+  // Space clusters for the biggest one actually on the map -- a ring-2
+  // cluster is larger than the ring-1 default SCATTER_BASE_R assumes.
+  const baseR = useMemo(
+    () =>
+      instances.reduce((m, inst) => {
+        const { clusterW, clusterH } = computeClusterLayout(inst.spec);
+        return Math.max(m, Math.hypot(clusterW, clusterH) / 2);
+      }, SCATTER_BASE_R),
+    [instances]
+  );
   const { posByName, scale } = useMemo(() => {
-    const { positions, scale: s } = computeScatter(sortedNames, mapSize.width, mapSize.height);
+    const { positions, scale: s } = computeScatter(sortedNames, mapSize.width, mapSize.height, baseR);
     const m = new Map();
     sortedNames.forEach((name, i) => m.set(name, positions[i]));
     return { posByName: m, scale: s };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortedNames.join("|"), mapSize.width, mapSize.height]);
+  }, [sortedNames.join("|"), mapSize.width, mapSize.height, baseR]);
 
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
