@@ -27,3 +27,58 @@ body {
 /* Firefox/Chrome scrollbar polish inside dialogs */
 .scrollbar-thin::-webkit-scrollbar { width: 8px; }
 .scrollbar-thin::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 999px; }
+
+/* Hive view motion (issue #9) -- each cluster drifts on its own
+   (HiveMap.jsx's `.hive-float`), and every hex shows a styled tooltip
+   instead of the native `title` popup. */
+.hex-slot[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(4px);
+  background: hsl(var(--muted));
+  border: 1px solid hsl(var(--border));
+  color: hsl(var(--foreground));
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 4px 8px;
+  border-radius: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .15s ease, transform .15s ease;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, .6);
+  z-index: 10;
+}
+.hex-slot:hover[data-tip]::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.hex-slot:hover > div:last-child {
+  filter: brightness(1.15);
+}
+
+@keyframes hiveFloat {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50%      { transform: translateY(var(--amp, -8px)) rotate(var(--rot, -1deg)); }
+}
+@keyframes hivePulse {
+  0%, 100% { filter: drop-shadow(0 0 6px hsl(var(--glow) / .35)); }
+  50%      { filter: drop-shadow(0 0 15px hsl(var(--glow) / .7)); }
+}
+.hive-hub-glow { filter: drop-shadow(0 0 8px hsl(var(--glow) / .5)); }
+@media (prefers-reduced-motion: no-preference) {
+  /* backface-visibility:hidden works around a Chromium/WebKit compositing
+     bug where a continuously-rotated layer occasionally rasterizes with a
+     stray hairline seam across its own bounding box (reported as a faint
+     horizontal line cutting through a hive cluster, independent of any
+     hex edge) -- this is the standard fix for that exact symptom class. */
+  .hive-float {
+    animation: hiveFloat var(--dur, 7s) ease-in-out infinite;
+    animation-delay: var(--delay, 0s);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+  }
+  .hive-hub-glow { animation: hivePulse 3s ease-in-out infinite; }
+}
