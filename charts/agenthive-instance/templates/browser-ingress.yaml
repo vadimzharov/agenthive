@@ -1,0 +1,35 @@
+{{- if and .Values.browserIngress.enabled .Values.browserHttpRoute.enabled }}
+{{- fail "Enable at most one of browserIngress.enabled / browserHttpRoute.enabled, not both -- they're two different ways to route to the same browser Service." }}
+{{- end }}
+{{- if and .Values.browserIngress.enabled (not .Values.browser.enabled) }}
+{{- fail "browserIngress.enabled requires browser.enabled -- there's no browser Service to route to otherwise." }}
+{{- end }}
+{{- if .Values.browserIngress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: browser
+  namespace: {{ .Release.Namespace }}
+  {{- if .Values.browserIngress.labels }}
+  labels:
+    {{- toYaml .Values.browserIngress.labels | nindent 4 }}
+  {{- end }}
+  annotations:
+    {{- toYaml .Values.browserIngress.annotations | nindent 4 }}
+spec:
+  ingressClassName: {{ .Values.browserIngress.className }}
+  tls:
+    - hosts: [{{ .Values.browserIngress.host | quote }}]
+      secretName: {{ .Values.browserIngress.tls.secretName }}
+  rules:
+    - host: {{ .Values.browserIngress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: browser
+                port:
+                  name: http
+{{- end }}

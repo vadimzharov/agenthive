@@ -88,6 +88,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		if req.CodeServerEnabled != nil && *req.CodeServerEnabled {
 			return nil, fmt.Errorf(`codeServerEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
+		if req.BrowserEnabled != nil && *req.BrowserEnabled {
+			return nil, fmt.Errorf(`browserEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
+		}
 		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
@@ -189,6 +192,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		IngressHost:                 req.IngressHost,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		CodeServerHost:              req.CodeServerHost,
+		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
+		BrowserHost:                 req.BrowserHost,
 		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
 		OpencodeTerminalHost:        req.OpencodeTerminalHost,
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
@@ -288,8 +293,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err != nil {
 		return nil, err
 	}
+	browserPassword, err := firstNonEmptyOrRandom(req.BrowserPassword)
+	if err != nil {
+		return nil, err
+	}
 
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword)
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -426,6 +435,10 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		spec.CodeServerEnabled = *req.CodeServerEnabled
 	}
 	spec.CodeServerHost = firstNonEmpty(req.CodeServerHost, spec.CodeServerHost)
+	if req.BrowserEnabled != nil {
+		spec.BrowserEnabled = *req.BrowserEnabled
+	}
+	spec.BrowserHost = firstNonEmpty(req.BrowserHost, spec.BrowserHost)
 	if req.OpencodeTerminalEnabled != nil {
 		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
 	}
@@ -521,6 +534,10 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if err != nil {
 		return nil, err
 	}
+	browserPassword, err := p.resolvePassword(ctx, req.BrowserPassword, p.existingBrowserPassword, name)
+	if err != nil {
+		return nil, err
+	}
 
 	// Re-applied every time, not just when something actually changed --
 	// cheap and idempotent, and it's how a BuildkitEnabled flip (namespace
@@ -537,7 +554,7 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, err
 	}
 
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword)
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword)
 	if err != nil {
 		return nil, err
 	}
@@ -627,6 +644,9 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 	if spec.CodeServerHost != "" {
 		inst.CodeServerURL = "https://" + spec.CodeServerHost
 	}
+	if spec.BrowserHost != "" {
+		inst.BrowserURL = "https://" + spec.BrowserHost
+	}
 	if spec.OpencodeTerminalHost != "" {
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
@@ -662,7 +682,7 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword string) (map[string]interface{}, error) {
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword, browserPassword string) (map[string]interface{}, error) {
 	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness capability images: %w", err)
@@ -834,7 +854,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness skills: %w", err)
 	}
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, parentRefs: parentRefs, harness: harness, resources: capResources}
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, parentRefs: parentRefs, harness: harness, resources: capResources}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)

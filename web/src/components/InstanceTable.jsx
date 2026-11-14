@@ -35,6 +35,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
           <Th>Image</Th>
           <Th>URL</Th>
           <Th>IDE</Th>
+          <Th>Browser</Th>
           <Th>Terminal</Th>
           <Th></Th>
         </Tr>
@@ -117,6 +118,9 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
       </Td>
       <Td>
         <LinkOrDash href={inst.codeServerUrl} />
+      </Td>
+      <Td>
+        <LinkOrDash href={inst.browserUrl} />
       </Td>
       <Td>
         <LinkOrDash href={inst.opencodeTerminalUrl} />

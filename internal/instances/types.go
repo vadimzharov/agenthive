@@ -190,6 +190,17 @@ type StoredSpec struct {
 	CodeServerEnabled bool   `json:"codeServerEnabled"`
 	CodeServerHost    string `json:"codeServerHost,omitempty"`
 
+	// BrowserEnabled/BrowserHost control the in-pod Chromium browser
+	// sidecar (see charts/agenthive-instance/values.yaml's browser block
+	// and capabilities.go's browserCapability) -- BrowserHost is the
+	// public hostname for its web-VNC UI specifically; the CDP side needs
+	// no host at all (the agent reaches it over localhost within the
+	// pod). Unlike CodeServerEnabled, this is safe to flip on an existing
+	// instance: the browser's state is a plain emptyDir, no
+	// volumeClaimTemplates change involved.
+	BrowserEnabled bool   `json:"browserEnabled"`
+	BrowserHost    string `json:"browserHost,omitempty"`
+
 	// OpencodeTerminalEnabled/OpencodeTerminalHost control the optional
 	// ttyd+tmux terminal that runs alongside opencode's own native web UI
 	// in the SAME container (see charts/agenthive-instance/values.yaml's
@@ -399,6 +410,11 @@ type CreateRequest struct {
 	CodeServerEnabled *bool  `json:"codeServerEnabled,omitempty"`
 	CodeServerHost    string `json:"codeServerHost,omitempty"`
 
+	// BrowserEnabled: nil defaults to false -- an opt-in extra, same
+	// reasoning as CodeServerEnabled.
+	BrowserEnabled *bool  `json:"browserEnabled,omitempty"`
+	BrowserHost    string `json:"browserHost,omitempty"`
+
 	// OpencodeTerminalEnabled: nil defaults to false -- an opt-in extra,
 	// same reasoning as CodeServerEnabled. Rejected (not just ignored) if
 	// AgentType resolves to AgentClaude -- see StoredSpec's doc comment.
@@ -470,6 +486,11 @@ type CreateRequest struct {
 	// guard caveat as ServerPassword). Left empty, the provisioner
 	// generates a random one.
 	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+
+	// BrowserPassword is the browser sidecar's web-UI login password
+	// (username "admin"; same thin-guard caveat as ServerPassword). Left
+	// empty, the provisioner generates a random one.
+	BrowserPassword string `json:"browserPassword,omitempty"`
 
 	// SSHCredentialName optionally names a saved SSH credential (see
 	// internal/credentials) to attach -- its current value is copied into
@@ -558,6 +579,12 @@ type UpdateRequest struct {
 	CodeServerEnabled *bool  `json:"codeServerEnabled,omitempty"`
 	CodeServerHost    string `json:"codeServerHost"`
 
+	// BrowserEnabled: nil means "leave as-is"; a non-nil pointer sets it.
+	// Safe to flip either direction on an existing instance -- see the
+	// comment on StoredSpec.BrowserEnabled.
+	BrowserEnabled *bool  `json:"browserEnabled,omitempty"`
+	BrowserHost    string `json:"browserHost"`
+
 	// OpencodeTerminalEnabled: nil means "leave as-is"; a non-nil pointer
 	// sets it. Safe to flip either direction on an existing instance --
 	// unlike CodeServerEnabled, this doesn't touch volumeClaimTemplates,
@@ -599,6 +626,7 @@ type UpdateRequest struct {
 
 	ServerPassword     string `json:"serverPassword,omitempty"`
 	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+	BrowserPassword    string `json:"browserPassword,omitempty"`
 
 	// SSHCredentialName: nil (key omitted from the JSON body) means "leave
 	// whatever's currently attached alone"; a non-nil pointer -- including
@@ -649,6 +677,7 @@ type Instance struct {
 	Message             string     `json:"message,omitempty"`
 	URL                 string     `json:"url,omitempty"`
 	CodeServerURL       string     `json:"codeServerUrl,omitempty"`
+	BrowserURL          string     `json:"browserUrl,omitempty"`
 	OpencodeTerminalURL string     `json:"opencodeTerminalUrl,omitempty"`
 
 	// TaskStatus/TaskOutput/TaskCompletedAt mirror StoredSpec's own

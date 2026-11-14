@@ -8,6 +8,7 @@ package apiserver
 import (
 	"log"
 	"net/http"
+	"sync"
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -19,10 +20,15 @@ type Server struct {
 	agentSettings *instances.AgentSettingsStore
 	webDir        string
 	mux           *http.ServeMux
+
+	// Cached webauth session cookies for each instance's browser
+	// sidecar, keyed by instance name -- see browser.go.
+	browserAuthMu sync.Mutex
+	browserAuth   map[string]browserAuthEntry
 }
 
 func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, webDir string) *Server {
-	s := &Server{provisioner: p, creds: creds, agentSettings: agentSettings, webDir: webDir, mux: http.NewServeMux()}
+	s := &Server{provisioner: p, creds: creds, agentSettings: agentSettings, webDir: webDir, mux: http.NewServeMux(), browserAuth: map[string]browserAuthEntry{}}
 	s.routes()
 	return s
 }
@@ -50,6 +56,11 @@ func (s *Server) routes() {
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc
 	// comment for why no path rewriting happens on ttyd's own side.
 	s.mux.HandleFunc("GET /api/instances/{name}/terminal/", s.handleInstanceTerminal)
+	// Same subtree convention as the terminal route above, for the
+	// browser sidecar's web UI (noVNC + assets + its websockify
+	// websocket, all path-relative) -- see browser.go for the webauth
+	// login the proxy performs on the admin's behalf.
+	s.mux.HandleFunc("GET /api/instances/{name}/browser/", s.handleInstanceBrowser)
 	s.mux.HandleFunc("GET /api/instances/{name}/password", s.handleGetInstancePasswords)
 	// Exact path, not a subtree like the terminal route above: this is
 	// one logical WebSocket connection with no sub-resources of its own

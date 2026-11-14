@@ -217,6 +217,9 @@ const CAPABILITIES = [
     slot: "NW",
     onlyFor: "opencode",
   },
+  // 7th capability -- no fixed ring-1 slot (see the comment above): it
+  // takes the next free ring-2 position whenever it's actually on.
+  { key: "browserEnabled", abbr: "WEB", labelKey: "browserLabel", label: "browser" },
 ];
 
 // Mirrors PhaseBadge's own phase->hue mapping (ui/badge.jsx) so the hub's

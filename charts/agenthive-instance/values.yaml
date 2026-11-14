@@ -312,6 +312,72 @@ codeServerHttpRoute:
     - name: my-gateway
       # namespace: gateway-system
 
+# A real Chromium browser (jlesage/chromium -- KasmVNC-style web UI plus
+# Chrome DevTools Protocol in one image) as another container in the SAME
+# pod, for two audiences at once (see issue #4): a human watches/drives it
+# through the web UI below, and the agent itself drives the same running
+# browser programmatically over CDP at localhost:9222 (same-pod containers
+# share the network namespace -- which also means the browser reaches any
+# dev server the agent just started on localhost:<port> directly, no
+# Service needed). The agent learns how via the skills.browser SKILL.md
+# below and the BROWSER_CDP_URL env var statefulset.yaml sets when this is
+# enabled. The CDP port is never exposed outside the pod -- the
+# per-namespace default-deny NetworkPolicy only re-allows the web UI port
+# (see internal/instances/namespace.go).
+#
+# Runs unprivileged, which means Chromium's own sandbox is disabled (the
+# image's documented fallback when neither SYS_ADMIN nor a custom seccomp
+# profile is granted) -- an accepted tradeoff here: the pod already runs
+# an autonomous agent with the same reachability, and granting SYS_ADMIN
+# to get the sandbox back would be a worse one. Browser profile state is
+# a plain emptyDir (no PVC): losing tabs/history on a pod restart is
+# fine for a debugging browser, and that's also why -- unlike
+# codeServer.enabled -- this is safe to toggle on an EXISTING instance
+# (no volumeClaimTemplates change involved).
+browser:
+  enabled: false
+  image:
+    repository: jlesage/chromium
+    tag: "v26.10.1"
+  # Login password for the web UI (the image's own WEB_AUTHENTICATION
+  # login page, username "admin" -- see templates/browser-secret.yaml);
+  # same thin-guard caveat as serverPassword above. Auth happens over
+  # plain HTTP inside the cluster (WEB_AUTHENTICATION_ALLOW_INSECURE) --
+  # TLS is the Ingress/Gateway's job here, same posture as code-server.
+  password: changeme
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  # tmpfs size for the browser's /dev/shm -- Kubernetes' default 64Mi
+  # shared-memory segment is a known Chromium crasher on real pages.
+  shmSize: 1Gi
+
+# Exposure for the browser's web UI specifically -- same "separate
+# hostname, separate on/off, separate auth posture" reasoning as
+# codeServerIngress/codeServerHttpRoute above, and the same "at most one
+# of the two" guard.
+browserIngress:
+  enabled: false
+  className: nginx
+  host: browser.opencode.example.com
+  labels: {}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+  tls:
+    secretName: opencode-browser-tls
+
+browserHttpRoute:
+  enabled: false
+  host: browser.opencode.example.com
+  labels: {}
+  annotations: {}
+  parentRefs:
+    - name: my-gateway
+      # namespace: gateway-system
+
 # Optional second UI for agentType: opencode only -- a ttyd+tmux terminal
 # running the bare `opencode` TUI (not `opencode web`) as a background
 # process in the SAME container, using the exact ttyd/tmux binaries the
@@ -730,6 +796,91 @@ skills:
          access to the host, no local image store.
       2. **Don't assume host filesystem persistence.** Only mounted
          PersistentVolumeClaims survive a restart.
+
+  # Tracks browser.enabled the same way skills.buildkitd tracks
+  # buildkit.enabled -- not a separate form field. Unlike codeServer/
+  # opencodeTerminal (alternate UIs for a human only), the browser IS
+  # something the agent itself calls -- over CDP -- so it's a
+  # SkillProvider (see internal/instances/capabilities.go's
+  # browserCapability, including its own isSkillProvider marker method
+  # per that file's hard-learned lesson about marker interfaces).
+  browser:
+    enabled: false
+    content: |
+      ---
+      name: Using the in-pod Chromium browser
+      description: How to see a rendered web page, read browser console errors, take screenshots, and interactively drive a real Chromium browser running in this environment -- use this whenever you need to visually verify or debug a frontend/web app you're working on, instead of only reading source and server logs.
+      ---
+
+      This environment has a real Chromium browser running as another
+      container in this same pod. You drive it over the Chrome DevTools
+      Protocol (CDP); a human admin may simultaneously be watching and
+      driving the very same browser through a web-based view -- it's one
+      shared browser, by design, so you can show each other things.
+
+      ## 1. Find the endpoint -- never guess it
+
+      Read `BROWSER_CDP_URL` with `printenv BROWSER_CDP_URL` (e.g.
+      `http://127.0.0.1:9222`). If it's unset or empty, this feature
+      isn't enabled here -- stop and ask rather than assuming a
+      host/port of your own.
+
+      ## 2. Your dev servers are directly reachable
+
+      The browser shares this pod's network namespace: anything you
+      start here (`npm run dev`, a Go server on :8000, ...) is reachable
+      in it at `http://localhost:<port>` directly -- no Service,
+      port-forward, or public URL needed.
+
+      ## 3. Quick operations -- plain HTTP, no dependencies
+
+      ```
+      curl -s "$BROWSER_CDP_URL/json/version"          # is it up / which Chromium
+      curl -s "$BROWSER_CDP_URL/json/list"             # open tabs + webSocketDebuggerUrl per tab
+      curl -s -X PUT "$BROWSER_CDP_URL/json/new?url=http://localhost:3000"   # open a page
+      curl -s "$BROWSER_CDP_URL/json/activate/<targetId>"                    # focus a tab
+      curl -s "$BROWSER_CDP_URL/json/close/<targetId>"                       # close a tab
+      ```
+
+      ## 4. Full control -- console errors, screenshots, DOM
+
+      Anything beyond tab management speaks CDP over the
+      `webSocketDebuggerUrl` from `/json/list`. If `node` is available
+      (`which node`), the practical route is `puppeteer-core` (the
+      CDP-client-only package -- it never downloads its own Chromium,
+      which is exactly right here since the browser already exists):
+
+      ```
+      npm install puppeteer-core   # in your workspace, once
+      ```
+
+      ```js
+      const puppeteer = require("puppeteer-core");
+      const browser = await puppeteer.connect({
+        browserURL: process.env.BROWSER_CDP_URL,
+        defaultViewport: null,     // keep the real window size the human also sees
+      });
+      const page = await browser.newPage();
+      page.on("console", (m) => console.log("[console]", m.type(), m.text()));
+      page.on("pageerror", (e) => console.log("[pageerror]", e.message));
+      await page.goto("http://localhost:3000", { waitUntil: "networkidle2" });
+      await page.screenshot({ path: "screenshot.png", fullPage: true });
+      await browser.disconnect();   // disconnect, never browser.close()
+      ```
+
+      Write screenshots into the workspace and read the image file to
+      inspect it. The same connect-pattern works from Python
+      (`pip install websockets` + raw CDP JSON) if node isn't available.
+
+      ## Working principles
+
+      1. **Never guess the endpoint.** Read `BROWSER_CDP_URL`, or ask.
+      2. **`disconnect()`, never `close()`/killing the browser** -- the
+         browser outlives your session on purpose (a human may be
+         mid-look); closing tabs you opened is fine and polite.
+      3. **A human may be watching the same browser live.** That's a
+         feature -- use it to show rendered results -- not something to
+         work around.
 
 buildkit:
   # Bundle a buildkitd Deployment+Service in this chart, and point
