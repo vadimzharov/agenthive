@@ -1,8 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
-import { AgentTerminalPage } from "./components/AgentTerminalPage";
-import { ShellPage } from "./components/ShellPage";
+import { AgentPage } from "./components/AgentPage";
 import { TaskOutputPage } from "./components/TaskOutputPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { CredentialsPage } from "./components/CredentialsPage";
@@ -79,19 +78,16 @@ export default function App() {
   }, [instances, pendingInstances]);
 
   let page;
-  if (view.type === "terminal") {
+  if (view.type === "agent") {
     const instance = instances.find((i) => i.spec.name === view.name);
     page = (
-      <AgentTerminalPage
+      <AgentPage
         instance={instance}
         loading={instancesLoading && !instance}
+        tab={view.tab}
+        onTabChange={(tab) => setView({ type: "agent", name: view.name, tab })}
         onBack={() => setView({ type: "agents" })}
       />
-    );
-  } else if (view.type === "shell") {
-    const instance = instances.find((i) => i.spec.name === view.name);
-    page = (
-      <ShellPage instance={instance} loading={instancesLoading && !instance} onBack={() => setView({ type: "agents" })} />
     );
   } else if (view.type === "task-output") {
     const instance = instances.find((i) => i.spec.name === view.name);
@@ -125,10 +121,10 @@ export default function App() {
     );
   }
 
-  // The terminal/shell views want the full viewport (no centered max-width
-  // column, no page padding) -- a real terminal panel should fill the
-  // space it's given, same reasoning a code editor panel would.
-  const isFullBleed = view.type === "terminal" || view.type === "shell";
+  // The agent page (TTY/Shell tabs) wants the full viewport (no centered
+  // max-width column, no page padding) -- a real terminal panel should
+  // fill the space it's given, same reasoning a code editor panel would.
+  const isFullBleed = view.type === "agent";
 
   return (
     <div className="flex min-h-screen bg-background">
