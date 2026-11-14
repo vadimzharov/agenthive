@@ -258,6 +258,7 @@ function HarnessCapabilitiesSection() {
   const [view, setView] = useState({
     buildkitd: "settings",
     registry: "settings",
+    browser: "settings",
     "k8s-sandbox": "settings",
     "k8s-awareness": "settings",
   });
@@ -658,6 +659,47 @@ function HarnessCapabilitiesSection() {
         <SettingsTile
           title={
             <span className="inline-flex items-center gap-2">
+              {cardTitle("browser", "Browser")}
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+                Browser
+              </span>
+            </span>
+          }
+          description="A real Chromium browser in the agent's own pod -- a human watches/drives it over a web view, and the agent drives the same browser over CDP (localhost:9222), guided by the skill here."
+          footer={view.browser === "settings" ? imagesFooter("browser") : skillFooter("browser")}
+          headerRight={<ViewToggle value={view.browser} onChange={(v) => setCardView("browser", v)} />}
+        >
+          {view.browser === "settings" ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
+                <Field label="Repository">
+                  <Input value={images.browserRepository} onChange={(e) => updateImage("browserRepository", e.target.value)} />
+                </Field>
+                <Field label="Tag">
+                  <Input value={images.browserTag} onChange={(e) => updateImage("browserTag", e.target.value)} />
+                </Field>
+                {hexLabelField("browserLabel")}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
+                <Field label="CPU request">
+                  <Input value={resources.browserRequestsCpu} onChange={(e) => updateResource("browserRequestsCpu", e.target.value)} />
+                </Field>
+                <Field label="Memory request">
+                  <Input value={resources.browserRequestsMemory} onChange={(e) => updateResource("browserRequestsMemory", e.target.value)} />
+                </Field>
+                <Field label="Memory limit">
+                  <Input value={resources.browserLimitsMemory} onChange={(e) => updateResource("browserLimitsMemory", e.target.value)} />
+                </Field>
+              </div>
+            </div>
+          ) : (
+            skillEditor("browser")
+          )}
+        </SettingsTile>
+
+        <SettingsTile
+          title={
+            <span className="inline-flex items-center gap-2">
               {cardTitle("k8s-sandbox", "Kubernetes sandbox")}
               <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
                 Kubernetes sandbox
@@ -778,6 +820,7 @@ function ViewToggle({ value, onChange }) {
 const SKILLS = [
   { key: "buildkitd", capability: "Buildkitd" },
   { key: "registry", capability: "Registry" },
+  { key: "browser", capability: "Browser" },
   { key: "k8s-sandbox", capability: "Kubernetes sandbox" },
   { key: "k8s-awareness", capability: "Kubernetes awareness" },
 ];

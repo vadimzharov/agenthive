@@ -1,0 +1,20 @@
+{{- if .Values.browser.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: browser
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Same pod-label selector as the main opencode Service (service.yaml) --
+  # the browser is another container in that same pod, not a separate
+  # workload, so it's reached through the same StatefulSet pod via a
+  # different port. Only the web UI port is exposed -- the CDP port
+  # (9222) deliberately has no Service/NetworkPolicy allowance at all:
+  # it's for the agent container in the same pod, over localhost.
+  selector:
+    app: opencode
+  ports:
+    - name: http
+      port: 80
+      targetPort: browser
+{{- end }}

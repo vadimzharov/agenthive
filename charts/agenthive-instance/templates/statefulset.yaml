@@ -152,6 +152,13 @@ spec:
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
             {{- end }}
+            {{- if .Values.browser.enabled }}
+            # See the skills/browser skill -- the in-pod Chromium's CDP
+            # endpoint, reachable over localhost because the browser is
+            # another container in this same pod.
+            - name: BROWSER_CDP_URL
+              value: "http://127.0.0.1:9222"
+            {{- end }}
             {{- if .Values.k8sSandbox.enabled }}
             # See the skills/k8s-sandbox skill -- this, not a kubeconfig,
             # is what tells the agent which namespace it has admin access
@@ -301,6 +308,13 @@ spec:
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
+            {{- end }}
+            {{- if .Values.browser.enabled }}
+            # See the skills/browser skill -- the in-pod Chromium's CDP
+            # endpoint, reachable over localhost because the browser is
+            # another container in this same pod.
+            - name: BROWSER_CDP_URL
+              value: "http://127.0.0.1:9222"
             {{- end }}
             {{- if .Values.k8sSandbox.enabled }}
             - name: K8S_SANDBOX_NAMESPACE
@@ -482,6 +496,13 @@ spec:
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
             {{- end }}
+            {{- if .Values.browser.enabled }}
+            # See the skills/browser skill -- the in-pod Chromium's CDP
+            # endpoint, reachable over localhost because the browser is
+            # another container in this same pod.
+            - name: BROWSER_CDP_URL
+              value: "http://127.0.0.1:9222"
+            {{- end }}
             {{- if .Values.k8sSandbox.enabled }}
             - name: K8S_SANDBOX_NAMESPACE
               value: {{ .Values.k8sSandbox.namespace | quote }}
@@ -633,6 +654,72 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 20
         {{- end }}
+        {{- if .Values.browser.enabled }}
+        # Real Chromium in this same pod (see values.yaml's browser block):
+        # a human reaches its web UI through the `browser` Service/port
+        # 5800; the agent container drives the same running browser over
+        # CDP at localhost:9222 (same-pod network namespace -- which is
+        # also why the browser can render dev servers the agent starts on
+        # localhost directly). No explicit securityContext: the image's
+        # own init starts as root and drops to UID 1000 itself
+        # (s6/cont-init), so runAsNonRoot/drop-ALL would break its
+        # startup -- it stays within the namespace's "baseline" Pod
+        # Security Standard regardless (no privileged, no added caps),
+        # with Chromium's own sandbox disabled as the image's documented
+        # unprivileged fallback.
+        - name: browser
+          image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
+          ports:
+            - name: browser
+              containerPort: 5800
+            # CDP -- NOT exposed by any Service/NetworkPolicy allowance;
+            # named here purely for documentation.
+            - name: browser-cdp
+              containerPort: 9222
+          envFrom:
+            # WEB_AUTHENTICATION_USERNAME/PASSWORD -- see browser-secret.yaml.
+            - secretRef:
+                name: browser-auth
+          env:
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+            - name: WEB_AUTHENTICATION
+              value: "1"
+            # TLS terminates at the Ingress/Gateway; in-cluster the UI is
+            # plain HTTP, so the login page must be allowed without the
+            # image's own SECURE_CONNECTION -- same posture code-server's
+            # password auth already has.
+            - name: WEB_AUTHENTICATION_ALLOW_INSECURE
+              value: "1"
+            - name: CHROMIUM_REMOTE_DEBUGGING
+              value: "1"
+            # Relaunch Chromium if a human closes its window in the web
+            # UI -- otherwise the container just sits there app-less.
+            - name: KEEP_APP_RUNNING
+              value: "1"
+          volumeMounts:
+            # Profile/state -- deliberately an emptyDir, not a PVC (see
+            # values.yaml's browser comment on why that also keeps this
+            # capability toggleable on an existing instance).
+            - name: browser-config
+              mountPath: /config
+            # Kubernetes' default 64Mi /dev/shm is a known Chromium
+            # crasher on real pages.
+            - name: browser-shm
+              mountPath: /dev/shm
+          resources:
+            {{- toYaml .Values.browser.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket:
+              port: browser
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: browser
+            initialDelaySeconds: 15
+            periodSeconds: 20
+        {{- end }}
       # Always rendered now (used to be gated behind the same `or` as the
       # items below) -- agent-tools/agent-entrypoint are needed
       # unconditionally, regardless of which of the optional features
@@ -669,6 +756,14 @@ spec:
         - name: workspace
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-workspace
+        {{- end }}
+        {{- if .Values.browser.enabled }}
+        - name: browser-config
+          emptyDir: {}
+        - name: browser-shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.browser.shmSize }}
         {{- end }}
         {{- if .Values.restoreConfig.enabled }}
         # See values.yaml's restoreConfig comment -- standalone PVC

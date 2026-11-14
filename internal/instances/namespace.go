@@ -199,6 +199,7 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace strin
 					{Port: ptrIntOrString(intstr.FromInt32(4096))}, // opencode's own web UI
 					{Port: ptrIntOrString(intstr.FromInt32(7681))}, // claude agentType's ttyd terminal
 					{Port: ptrIntOrString(intstr.FromInt32(8080))}, // codeServer sidecar, either agent type
+					{Port: ptrIntOrString(intstr.FromInt32(5800))}, // browser sidecar's web UI -- NOT its CDP port (9222), which stays pod-internal on purpose
 				},
 			}},
 		},

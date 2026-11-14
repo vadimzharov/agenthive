@@ -63,6 +63,9 @@ const EMPTY_FORM = {
   codeServerEnabled: false,
   codeServerHost: "",
   codeServerPassword: "",
+  browserEnabled: false,
+  browserHost: "",
+  browserPassword: "",
   opencodeTerminalEnabled: false,
   opencodeTerminalHost: "",
   buildkitEnabled: false,
@@ -214,6 +217,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         litellmSetDefault: s.litellmSetDefault === true,
         codeServerEnabled: s.codeServerEnabled === true,
         codeServerHost: s.codeServerHost || "",
+        browserEnabled: s.browserEnabled === true,
+        browserHost: s.browserHost || "",
         opencodeTerminalEnabled: s.opencodeTerminalEnabled === true,
         opencodeTerminalHost: s.opencodeTerminalHost || "",
         buildkitEnabled: s.buildkitEnabled === true,
@@ -352,6 +357,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       codeServerEnabled: form.codeServerEnabled,
       codeServerHost: form.codeServerHost,
       codeServerPassword: form.codeServerPassword,
+      browserEnabled: form.browserEnabled,
+      browserHost: form.browserHost,
+      browserPassword: form.browserPassword,
       opencodeTerminalEnabled: form.opencodeTerminalEnabled,
       opencodeTerminalHost: form.opencodeTerminalHost,
       buildkitEnabled: form.buildkitEnabled,
@@ -395,6 +403,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       // rejects the combination outright, so don't even offer it.
       payload.ingressHost = "";
       payload.codeServerEnabled = false;
+      payload.browserEnabled = false;
       payload.opencodeTerminalEnabled = false;
     }
     // The real Create (namespace + quota + network policies + secrets +
@@ -441,6 +450,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "storage", label: "Storage & exposure", visible: true },
     { id: "repo", label: "Repository", visible: !editingName || !!form.repoUrl },
     { id: "ide", label: "code-server IDE", visible: showPersistentOnly },
+    { id: "browser", label: "Browser (Chromium)", visible: showPersistentOnly },
     { id: "terminal", label: "Terminal (ttyd)", visible: showOpencodeOnly && showPersistentOnly },
     { id: "build", label: "Docker build", visible: true },
     { id: "sandbox", label: "Kubernetes sandbox", visible: true },
@@ -532,6 +542,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             already-created StatefulSet, Kubernetes won't always allow toggling it on an existing instance --
             if the next save fails after flipping this, it usually means this has to be decided at create time
             instead.
+          </p>
+        );
+      case "browser":
+        return (
+          <p>
+            Adds a real Chromium browser as another container in the same pod -- one shared browser serving
+            two audiences at once. A human opens the <strong>Browser host</strong> URL and watches or drives
+            it through a web-based view (its own login, username <code>admin</code>, with the password set
+            here). The agent drives the very same running browser programmatically over the Chrome DevTools
+            Protocol at <code>localhost:9222</code> inside the pod -- navigating pages, reading console
+            errors, taking screenshots -- which it learns about through a skill mounted alongside. Because
+            containers in one pod share their network, the browser reaches any dev server the agent just
+            started on <code>localhost</code> directly. Safe to toggle on an existing instance (its state is
+            ephemeral, no storage-layer change), and note the browser runs with Chromium's own sandbox
+            disabled -- the standard tradeoff for an unprivileged container.
           </p>
         );
       case "terminal":
@@ -953,6 +978,33 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         autoComplete="new-password"
                         value={form.codeServerPassword}
                         onChange={(e) => setForm((f) => ({ ...f, codeServerPassword: e.target.value }))}
+                      />
+                    </Field>
+                  </>
+                )}
+
+                {activeSection === "browser" && (
+                  <>
+                    <label className="flex items-center gap-2 text-sm my-2">
+                      <Checkbox
+                        checked={form.browserEnabled}
+                        onCheckedChange={(v) => setForm((f) => ({ ...f, browserEnabled: v === true }))}
+                      />
+                      Enable in-pod browser
+                    </label>
+                    <Field label="Browser host" hint="(the human-facing web view; the agent's CDP access needs no host)">
+                      <Input
+                        placeholder="my-team-browser.opencode.example.com"
+                        value={form.browserHost}
+                        onChange={(e) => setForm((f) => ({ ...f, browserHost: e.target.value }))}
+                      />
+                    </Field>
+                    <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
+                      <Input
+                        type="password"
+                        autoComplete="new-password"
+                        value={form.browserPassword}
+                        onChange={(e) => setForm((f) => ({ ...f, browserPassword: e.target.value }))}
                       />
                     </Field>
                   </>

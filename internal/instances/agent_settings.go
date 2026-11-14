@@ -446,6 +446,8 @@ type HarnessCapabilityImages struct {
 	RegistryTag          string `json:"registryTag"`
 	CodeServerRepository string `json:"codeServerRepository"`
 	CodeServerTag        string `json:"codeServerTag"`
+	BrowserRepository    string `json:"browserRepository"`
+	BrowserTag           string `json:"browserTag"`
 }
 
 // Hardcoded fallback when no admin override is saved -- same literals as
@@ -457,6 +459,8 @@ const (
 	defaultRegistryTag          = "2"
 	defaultCodeServerRepository = "codercom/code-server"
 	defaultCodeServerTag        = "4.140.0"
+	defaultBrowserRepository    = "jlesage/chromium"
+	defaultBrowserTag           = "v26.10.1"
 )
 
 const (
@@ -466,6 +470,8 @@ const (
 	harnessRegistryTagKey          = "harness.registry.tag"
 	harnessCodeServerRepositoryKey = "harness.codeServer.repository"
 	harnessCodeServerTagKey        = "harness.codeServer.tag"
+	harnessBrowserRepositoryKey    = "harness.browser.repository"
+	harnessBrowserTagKey           = "harness.browser.tag"
 )
 
 // GetHarnessCapabilityImages returns the effective fleet-wide capability images,
@@ -484,6 +490,8 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 		RegistryTag:          defaultRegistryTag,
 		CodeServerRepository: defaultCodeServerRepository,
 		CodeServerTag:        defaultCodeServerTag,
+		BrowserRepository:    defaultBrowserRepository,
+		BrowserTag:           defaultBrowserTag,
 	}
 	if v, ok := data[harnessBuildkitRepositoryKey]; ok && v != "" {
 		out.BuildkitRepository = v
@@ -503,6 +511,12 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessCodeServerTagKey]; ok && v != "" {
 		out.CodeServerTag = v
 	}
+	if v, ok := data[harnessBrowserRepositoryKey]; ok && v != "" {
+		out.BrowserRepository = v
+	}
+	if v, ok := data[harnessBrowserTagKey]; ok && v != "" {
+		out.BrowserTag = v
+	}
 	return out, nil
 }
 
@@ -519,6 +533,8 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessRegistryTagKey] = images.RegistryTag
 		data[harnessCodeServerRepositoryKey] = images.CodeServerRepository
 		data[harnessCodeServerTagKey] = images.CodeServerTag
+		data[harnessBrowserRepositoryKey] = images.BrowserRepository
+		data[harnessBrowserTagKey] = images.BrowserTag
 	})
 }
 
@@ -543,6 +559,10 @@ type HarnessCapabilityResources struct {
 	CodeServerRequestsCPU    string `json:"codeServerRequestsCpu"`
 	CodeServerRequestsMemory string `json:"codeServerRequestsMemory"`
 	CodeServerLimitsMemory   string `json:"codeServerLimitsMemory"`
+
+	BrowserRequestsCPU    string `json:"browserRequestsCpu"`
+	BrowserRequestsMemory string `json:"browserRequestsMemory"`
+	BrowserLimitsMemory   string `json:"browserLimitsMemory"`
 }
 
 // Hardcoded fallback when no admin override is saved -- same literals as
@@ -560,6 +580,10 @@ const (
 	defaultCodeServerRequestsCPU    = "100m"
 	defaultCodeServerRequestsMemory = "256Mi"
 	defaultCodeServerLimitsMemory   = "1Gi"
+
+	defaultBrowserRequestsCPU    = "200m"
+	defaultBrowserRequestsMemory = "512Mi"
+	defaultBrowserLimitsMemory   = "2Gi"
 )
 
 const (
@@ -575,6 +599,10 @@ const (
 	harnessCodeServerRequestsCPUKey    = "harness.codeServer.resources.requestsCpu"
 	harnessCodeServerRequestsMemoryKey = "harness.codeServer.resources.requestsMemory"
 	harnessCodeServerLimitsMemoryKey   = "harness.codeServer.resources.limitsMemory"
+
+	harnessBrowserRequestsCPUKey    = "harness.browser.resources.requestsCpu"
+	harnessBrowserRequestsMemoryKey = "harness.browser.resources.requestsMemory"
+	harnessBrowserLimitsMemoryKey   = "harness.browser.resources.limitsMemory"
 )
 
 // GetHarnessCapabilityResources returns the effective fleet-wide
@@ -599,6 +627,10 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 		CodeServerRequestsCPU:    defaultCodeServerRequestsCPU,
 		CodeServerRequestsMemory: defaultCodeServerRequestsMemory,
 		CodeServerLimitsMemory:   defaultCodeServerLimitsMemory,
+
+		BrowserRequestsCPU:    defaultBrowserRequestsCPU,
+		BrowserRequestsMemory: defaultBrowserRequestsMemory,
+		BrowserLimitsMemory:   defaultBrowserLimitsMemory,
 	}
 	if v, ok := data[harnessBuildkitRequestsCPUKey]; ok && v != "" {
 		out.BuildkitRequestsCPU = v
@@ -630,6 +662,15 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 	if v, ok := data[harnessCodeServerLimitsMemoryKey]; ok && v != "" {
 		out.CodeServerLimitsMemory = v
 	}
+	if v, ok := data[harnessBrowserRequestsCPUKey]; ok && v != "" {
+		out.BrowserRequestsCPU = v
+	}
+	if v, ok := data[harnessBrowserRequestsMemoryKey]; ok && v != "" {
+		out.BrowserRequestsMemory = v
+	}
+	if v, ok := data[harnessBrowserLimitsMemoryKey]; ok && v != "" {
+		out.BrowserLimitsMemory = v
+	}
 	return out, nil
 }
 
@@ -649,6 +690,9 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 		data[harnessCodeServerRequestsCPUKey] = r.CodeServerRequestsCPU
 		data[harnessCodeServerRequestsMemoryKey] = r.CodeServerRequestsMemory
 		data[harnessCodeServerLimitsMemoryKey] = r.CodeServerLimitsMemory
+		data[harnessBrowserRequestsCPUKey] = r.BrowserRequestsCPU
+		data[harnessBrowserRequestsMemoryKey] = r.BrowserRequestsMemory
+		data[harnessBrowserLimitsMemoryKey] = r.BrowserLimitsMemory
 	})
 }
 
@@ -665,6 +709,7 @@ type HarnessCapabilityLabels struct {
 	K8sSandboxLabel       string `json:"k8sSandboxLabel"`
 	K8sAwarenessLabel     string `json:"k8sAwarenessLabel"`
 	CodeServerLabel       string `json:"codeServerLabel"`
+	BrowserLabel          string `json:"browserLabel"`
 	OpencodeTerminalLabel string `json:"opencodeTerminalLabel"`
 }
 
@@ -681,6 +726,7 @@ const (
 	defaultK8sSandboxLabel       = "SBX"
 	defaultK8sAwarenessLabel     = "K8S"
 	defaultCodeServerLabel       = "IDE"
+	defaultBrowserLabel          = "WEB"
 	defaultOpencodeTerminalLabel = "TTY"
 )
 
@@ -690,6 +736,7 @@ const (
 	harnessK8sSandboxLabelKey       = "harness.labels.k8sSandbox"
 	harnessK8sAwarenessLabelKey     = "harness.labels.k8sAwareness"
 	harnessCodeServerLabelKey       = "harness.labels.codeServer"
+	harnessBrowserLabelKey          = "harness.labels.browser"
 	harnessOpencodeTerminalLabelKey = "harness.labels.opencodeTerminal"
 )
 
@@ -707,6 +754,7 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 		K8sSandboxLabel:       defaultK8sSandboxLabel,
 		K8sAwarenessLabel:     defaultK8sAwarenessLabel,
 		CodeServerLabel:       defaultCodeServerLabel,
+		BrowserLabel:          defaultBrowserLabel,
 		OpencodeTerminalLabel: defaultOpencodeTerminalLabel,
 	}
 	if v, ok := data[harnessBuildkitLabelKey]; ok && v != "" {
@@ -723,6 +771,9 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 	}
 	if v, ok := data[harnessCodeServerLabelKey]; ok && v != "" {
 		out.CodeServerLabel = v
+	}
+	if v, ok := data[harnessBrowserLabelKey]; ok && v != "" {
+		out.BrowserLabel = v
 	}
 	if v, ok := data[harnessOpencodeTerminalLabelKey]; ok && v != "" {
 		out.OpencodeTerminalLabel = v
@@ -742,6 +793,7 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 		"k8s-sandbox label":       labels.K8sSandboxLabel,
 		"k8s-awareness label":     labels.K8sAwarenessLabel,
 		"code-server label":       labels.CodeServerLabel,
+		"browser label":           labels.BrowserLabel,
 		"opencode-terminal label": labels.OpencodeTerminalLabel,
 	}
 	for name, v := range fields {
@@ -756,6 +808,7 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 		data[harnessK8sSandboxLabelKey] = labels.K8sSandboxLabel
 		data[harnessK8sAwarenessLabelKey] = labels.K8sAwarenessLabel
 		data[harnessCodeServerLabelKey] = labels.CodeServerLabel
+		data[harnessBrowserLabelKey] = labels.BrowserLabel
 		data[harnessOpencodeTerminalLabelKey] = labels.OpencodeTerminalLabel
 	})
 }

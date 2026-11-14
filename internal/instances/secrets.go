@@ -145,6 +145,18 @@ func (p *Provisioner) existingCodeServerPassword(ctx context.Context, namespace 
 	return string(pw), ok
 }
 
+// existingBrowserPassword is existingServerPassword's counterpart for the
+// browser sidecar's own web-UI login password (see
+// charts/agenthive-instance/templates/browser-secret.yaml).
+func (p *Provisioner) existingBrowserPassword(ctx context.Context, namespace string) (string, bool) {
+	sec, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, "browser-auth", metav1.GetOptions{})
+	if err != nil {
+		return "", false
+	}
+	pw, ok := sec.Data["WEB_AUTHENTICATION_PASSWORD"]
+	return string(pw), ok
+}
+
 // InstancePasswords is what the dashboard's "copy password" action reads --
 // see GetPasswords.
 type InstancePasswords struct {
@@ -157,6 +169,9 @@ type InstancePasswords struct {
 	// omitted (not just empty) otherwise, so the dashboard can tell
 	// "no code-server" apart from "code-server's Secret isn't up yet".
 	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+	// BrowserPassword follows CodeServerPassword's convention exactly:
+	// only populated when BrowserEnabled, omitted otherwise.
+	BrowserPassword string `json:"browserPassword,omitempty"`
 }
 
 // GetPasswords reads back name's actual Basic-auth passwords straight from
@@ -185,6 +200,11 @@ func (p *Provisioner) GetPasswords(ctx context.Context, name string) (InstancePa
 	if spec.CodeServerEnabled {
 		if pw, ok := p.existingCodeServerPassword(ctx, name); ok {
 			out.CodeServerPassword = pw
+		}
+	}
+	if spec.BrowserEnabled {
+		if pw, ok := p.existingBrowserPassword(ctx, name); ok {
+			out.BrowserPassword = pw
 		}
 	}
 	return out, nil

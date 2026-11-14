@@ -34,6 +34,7 @@ type Capability interface {
 type capabilityContext struct {
 	spec               StoredSpec
 	codeServerPassword string
+	browserPassword    string
 	parentRefs         []map[string]interface{}
 	// harness is the fleet-wide buildkitd/registry/code-server images
 	// (see AgentSettingsStore.GetHarnessCapabilityImages) -- resolved once
@@ -83,6 +84,7 @@ var capabilityRegistry = []Capability{
 	k8sSandboxCapability{},
 	k8sAwarenessCapability{},
 	codeServerCapability{},
+	browserCapability{},
 	opencodeTerminalCapability{},
 }
 
@@ -251,6 +253,50 @@ func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[stri
 		values["codeServerIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.CodeServerHost}
 	}
 }
+
+// browserCapability: a real Chromium browser (jlesage/chromium) as another
+// container in the agent's own pod -- see the browser container block in
+// statefulset.yaml and values.yaml's browser comment. Two audiences at
+// once (issue #4): a human watches/drives it over the web-VNC UI
+// (browser-service.yaml + the usual per-capability Ingress/HTTPRoute
+// pair), and the agent drives the SAME running browser over CDP at
+// localhost:9222 -- which is why, unlike codeServer/opencodeTerminal,
+// this IS a SkillProvider: the skill teaches the agent the CDP endpoint
+// and how to call it from its guaranteed bash tool.
+type browserCapability struct{}
+
+func (browserCapability) Name() string                         { return "browser" }
+func (browserCapability) Enabled(spec StoredSpec) bool         { return spec.BrowserEnabled }
+func (browserCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (c browserCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	values["browser"] = map[string]interface{}{
+		"enabled":  c.Enabled(ctx.spec),
+		"password": ctx.browserPassword,
+		"image": map[string]interface{}{
+			"repository": ctx.harness.BrowserRepository,
+			"tag":        ctx.harness.BrowserTag,
+		},
+		"resources": map[string]interface{}{
+			"requests": map[string]interface{}{
+				"cpu":    ctx.resources.BrowserRequestsCPU,
+				"memory": ctx.resources.BrowserRequestsMemory,
+			},
+			"limits": map[string]interface{}{
+				"memory": ctx.resources.BrowserLimitsMemory,
+			},
+		},
+	}
+	if ctx.spec.BrowserEnabled && ctx.spec.BrowserHost != "" && ctx.parentRefs != nil {
+		values["browserHttpRoute"] = map[string]interface{}{
+			"enabled":    true,
+			"host":       ctx.spec.BrowserHost,
+			"parentRefs": ctx.parentRefs,
+		}
+	} else if ctx.spec.BrowserEnabled && ctx.spec.BrowserHost != "" {
+		values["browserIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.BrowserHost}
+	}
+}
+func (browserCapability) isSkillProvider() {}
 
 // opencodeTerminalCapability: an optional ttyd+tmux terminal running the
 // bare opencode TUI, for opencode instances only -- every other agent
