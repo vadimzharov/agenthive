@@ -119,7 +119,7 @@ RUN set -eu; \
     test -x usr/bin/go && test -x usr/bin/gofmt; \
     find . -type l | while IFS= read -r link; do \
         target="$(readlink "$link")"; \
-        case "$target" in /*) [ -e ".$target" ] && echo "absolute in-root symlink left: $link -> $target" && exit 1 ;; esac; \
+        case "$target" in /*) if [ -e ".$target" ]; then echo "absolute in-root symlink left: $link -> $target"; exit 1; fi ;; esac; \
     done
 # apk --initdb's alpine-baselayout pulls in a handful of device special
 # files here (null/zero/random/urandom/console) as part of a normal
