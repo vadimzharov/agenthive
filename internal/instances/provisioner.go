@@ -124,6 +124,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
 
+	// Validated before anything is created -- same checks
+	// CheckCreateAvailable runs for the dialog's pre-flight.
+	repos := normalizeRepos(req.Repos, req.RepoURL, req.RepoRef)
+	if err := validateClonePlan(repos, req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
+		return nil, err
+	}
+
 	k8sSandboxEnabled := req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled
 	if k8sSandboxEnabled {
 		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
@@ -200,8 +207,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
 		K8sSandboxEnabled:           k8sSandboxEnabled,
 		K8sAwarenessEnabled:         req.K8sAwarenessEnabled != nil && *req.K8sAwarenessEnabled,
-		RepoURL:                     req.RepoURL,
-		RepoRef:                     req.RepoRef,
+		Repos:                       repos,
+		CloneIntoSubdir:             req.CloneIntoSubdir && len(repos) > 0,
 		Mode:                        mode,
 		ResourceRequestsCPU:         firstNonEmpty(req.ResourceRequestsCPU, defaultResourceRequestsCPU),
 		ResourceRequestsMemory:      firstNonEmpty(req.ResourceRequestsMemory, defaultResourceRequestsMemory),
@@ -357,6 +364,10 @@ func (p *Provisioner) checkNameAvailable(ctx context.Context, name string) error
 // just later than the admin would like.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) error {
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
+		return err
+	}
+
+	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
 		return err
 	}
 
@@ -650,6 +661,7 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 	if spec.OpencodeTerminalHost != "" {
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
+	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
 	inst.TaskStatus = spec.TaskStatus
 	inst.TaskOutput = spec.TaskOutput
 	inst.TaskCompletedAt = spec.TaskCompletedAt
@@ -772,11 +784,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 		// Helm would see that shape change and fail on the immutable
 		// volumeClaimTemplates field -- see values.yaml's cloneRepo
 		// comment.
-		"cloneRepo": map[string]interface{}{
-			"enabled": spec.RepoURL != "",
-			"url":     spec.RepoURL,
-			"ref":     spec.RepoRef,
-		},
+		"cloneRepo": cloneRepoValues(spec),
 		// Same "set on every call, Update included" reasoning as cloneRepo
 		// above: Create's own restoreConfig step (see this method's
 		// caller) already fully populated `<name>-config` by the time

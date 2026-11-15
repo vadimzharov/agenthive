@@ -8,6 +8,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
+import { RepoPicker } from "./RepoPicker";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn } from "../lib/utils";
 
@@ -56,8 +57,9 @@ const EMPTY_FORM = {
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
-  repoUrl: "",
-  repoRef: "",
+  // [{ key, url, ref, savedId? }] -- see RepoPicker.jsx (issue #22).
+  repos: [],
+  cloneIntoSubdir: false,
   ingressHost: "",
   serverPassword: "",
   codeServerEnabled: false,
@@ -94,6 +96,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // counterpart, same as repoUrl), and only the ones matching the
   // selected agent type make sense to restore.
   const [savedConfigs, setSavedConfigs] = useState([]);
+  const [savedRepos, setSavedRepos] = useState([]);
   // Which catalog entry (by name) is currently selected in the Agent
   // tools image dropdown -- CUSTOM_HARNESS_IMAGE when editing an instance
   // whose stored repository/tag matches no catalog entry, "" when the
@@ -167,6 +170,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
     api.listSavedConfigs().then(setSavedConfigs).catch(() => setSavedConfigs([]));
+    api.listRepositories().then((r) => setSavedRepos(r || [])).catch(() => setSavedRepos([]));
     api
       .getLiteLLMEndpoints()
       .then(setLitellmEndpoints)
@@ -210,8 +214,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
-        repoUrl: s.repoUrl || "",
-        repoRef: s.repoRef || "",
         ingressHost: s.ingressHost || "",
         opencodeConfigJson: s.opencodeConfigJson || "",
         litellmBaseUrl: s.litellmBaseUrl || "",
@@ -398,8 +400,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     payload.name = form.name;
     payload.agentType = form.agentType;
     payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
-    payload.repoUrl = form.repoUrl;
-    payload.repoRef = form.repoRef;
+    payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
+    payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
     payload.litellmSetDefault = form.litellmSetDefault;
     payload.mode = form.mode;
     if (form.mode === "task") {
@@ -438,6 +440,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
+  // Read-only clone summary for the edit view -- the server's resolved
+  // plan (Instance.cloneTargets), which also covers legacy single-repo
+  // instances.
+  const cloneTargets = (editingName && instance?.cloneTargets) || [];
   // A one-shot task has no human in the loop and exits once it's done --
   // none of the fields these gate (a persistent web UI/IDE/terminal host
   // to expose) mean anything for it. The backend rejects the same
@@ -453,7 +459,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "basics", label: "Basics", visible: true },
     { id: "image", label: "Image & tools", visible: true },
     { id: "storage", label: "Storage & exposure", visible: true },
-    { id: "repo", label: "Repository", visible: !editingName || !!form.repoUrl },
+    { id: "repo", label: "Repository", visible: !editingName || cloneTargets.length > 0 },
     { id: "ide", label: "code-server IDE", visible: showPersistentOnly },
     { id: "browser", label: "Browser (Chromium)", visible: showPersistentOnly },
     { id: "terminal", label: "Terminal (ttyd)", visible: showOpencodeOnly && showPersistentOnly },
@@ -473,7 +479,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       setActiveSection("basics");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSection, form.agentType, form.mode, editingName, form.repoUrl]);
+  }, [activeSection, form.agentType, form.mode, editingName, cloneTargets.length]);
 
   // The right-side help drawer's content -- one case per nav section,
   // answering "what is this tab for" in more depth than the terse
@@ -528,13 +534,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       case "repo":
         return (
           <p>
-            Optionally git-clones one repository into the workspace PVC, once, at the exact moment this
-            instance is created -- driven by a Helm pre-install hook Job, so there's no later request that
-            could re-run or change it. That's also why this whole section disappears once you're editing an
-            existing instance; only a read-only summary of what was cloned remains. A public repo clones over
-            HTTPS with no further setup. For a private repo, use an SSH clone URL (
-            <code>git@host:org/repo.git</code>) and attach an SSH deploy-key credential from the Secrets tab
-            -- without one, the clone job fails with a permission error.
+            Optionally git-clones one or more repositories into the workspace PVC, once, at the exact moment
+            this instance is created -- driven by a Helm pre-install hook Job, so there's no later request
+            that could re-run or change it. That's also why this section becomes a read-only summary once
+            you're editing an existing instance. Pick saved repositories (Repositories page) and/or type SSH
+            URLs, each with its own optional branch/tag. Only SSH URLs (<code>git@host:org/repo.git</code> or{" "}
+            <code>ssh://...</code>) are accepted -- HTTPS isn't supported. One SSH deploy-key credential from
+            the Secrets tab is used for every repository, so it must have access to all of them. A single repo
+            lands directly in <code>/workspace</code> unless you tick the subdirectory option; two or more
+            always get one <code>/workspace/&lt;name&gt;</code> folder each.
           </p>
         );
       case "ide":
@@ -938,27 +946,29 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "repo" &&
                   (!editingName ? (
-                    <>
-                      <Field label="Repository URL">
-                        <Input
-                          placeholder="git@github.com:org/repo.git"
-                          value={form.repoUrl}
-                          onChange={(e) => setForm((f) => ({ ...f, repoUrl: e.target.value }))}
-                        />
-                      </Field>
-                      <Field label="Branch/tag" hint="(optional; default branch if empty)">
-                        <Input
-                          placeholder="main"
-                          value={form.repoRef}
-                          onChange={(e) => setForm((f) => ({ ...f, repoRef: e.target.value }))}
-                        />
-                      </Field>
-                    </>
+                    <RepoPicker
+                      savedRepos={savedRepos}
+                      value={form.repos}
+                      onChange={(repos) => setForm((f) => ({ ...f, repos }))}
+                      cloneIntoSubdir={form.cloneIntoSubdir}
+                      onCloneIntoSubdirChange={(v) => setForm((f) => ({ ...f, cloneIntoSubdir: v }))}
+                      hasSshCredential={form.sshCredentialName !== NONE}
+                    />
                   ) : (
-                    <p className="text-sm text-muted-foreground">
-                      Cloned from {form.repoUrl}
-                      {form.repoRef ? ` (${form.repoRef})` : ""} at creation -- not editable.
-                    </p>
+                    <div className="text-sm">
+                      <p className="text-muted-foreground mb-2">Cloned at creation -- not editable.</p>
+                      <ul className="space-y-1.5">
+                        {cloneTargets.map((t) => (
+                          <li key={t.path + t.url} className="rounded-md border border-border p-2">
+                            <div className="font-mono text-xs break-all">{t.url}</div>
+                            <div className="text-xs text-muted-foreground mt-0.5">
+                              {t.ref ? `${t.ref} → ` : "default branch → "}
+                              <code>{t.path}</code>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   ))}
 
                 {activeSection === "ide" && (

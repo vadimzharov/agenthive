@@ -109,39 +109,60 @@ spec:
                 find /tmp/ssh -type f -exec chmod 600 {} \;
                 export GIT_SSH_COMMAND="ssh -i /tmp/ssh/id_ed25519 -o UserKnownHostsFile=/tmp/ssh/known_hosts"
               fi
-              # Checks for /workspace/.git specifically, NOT "any content
-              # at all" (confirmed broken against a real instance on a
-              # block/iSCSI-backed StorageClass: a freshly-formatted
-              # ext2/ext3 volume already contains a `lost+found` entry
-              # before anything is ever written to it, which made the
-              # old "ls -A non-empty" check treat a genuinely-empty-to-
-              # the-user volume as already-cloned and silently skip the
-              # real git clone -- exiting 0 either way, so Helm's
-              # hook-succeeded cleanup made it look like it had worked).
-              # An NFS-backed volume never has this problem (no
-              # filesystem of its own to format), which is why this went
-              # unnoticed until a different StorageClass was involved.
-              if [ -d /workspace/.git ]; then
-                echo "workspace already has a .git directory -- skipping clone (this should only ever run once, on initial install)"
-                exit 0
-              fi
-              # Clone into a fresh scratch directory, then move its
-              # contents (including .git) up into /workspace, rather
-              # than cloning directly into /workspace -- git itself
-              # refuses to clone into a non-empty target directory, and
-              # /workspace is never truly empty on a block/iSCSI-backed
-              # volume (see the lost+found comment above): confirmed the
-              # hard way, "fatal: destination path '/workspace' already
-              # exists and is not an empty directory" the moment the
-              # .git check above correctly decided a real clone was
-              # still needed.
-              if [ -n "$REPO_REF" ]; then
-                git clone --branch "$REPO_REF" "$REPO_URL" /tmp/clone
-              else
-                git clone "$REPO_URL" /tmp/clone
-              fi
-              cp -a /tmp/clone/. /workspace/
-              rm -rf /tmp/clone
+              # One iteration per entry of cloneRepo.repos (issue #22).
+              # The list arrives as indexed env vars (REPO_COUNT,
+              # REPO_<n>_URL/_REF/_DIR -- see env below), never
+              # interpolated into this script, so a URL/ref can't inject
+              # shell. eval only ever expands a fixed variable name built
+              # from the integer counter; the values themselves are
+              # assigned, not re-evaluated.
+              #
+              # DIR is computed by AgentHive: "" means the workspace root
+              # itself (single repo, subdirectory option off -- the
+              # original behavior), otherwise /workspace/<DIR>.
+              #
+              # Idempotency checks for <target>/.git specifically, NOT
+              # "any content at all" (confirmed broken against a real
+              # instance on a block/iSCSI-backed StorageClass: a
+              # freshly-formatted ext2/ext3 volume already contains a
+              # `lost+found` entry before anything is ever written to it,
+              # which made an old "ls -A non-empty" check treat a
+              # genuinely-empty-to-the-user volume as already-cloned and
+              # silently skip the real git clone).
+              #
+              # Each repo is cloned into a fresh scratch directory and
+              # then copied into its target, rather than cloned directly
+              # into it -- git refuses to clone into a non-empty
+              # directory, and /workspace is never truly empty on a
+              # block/iSCSI-backed volume (lost+found again).
+              #
+              # set -e fails the Job on the first error (backoffLimit: 0
+              # above), so a bad URL/ref/key surfaces immediately.
+              n=0
+              while [ "$n" -lt "$REPO_COUNT" ]; do
+                eval "url=\${REPO_${n}_URL}; ref=\${REPO_${n}_REF}; dir=\${REPO_${n}_DIR}"
+                if [ -n "$dir" ]; then
+                  target="/workspace/$dir"
+                else
+                  target=/workspace
+                fi
+                if [ -d "$target/.git" ]; then
+                  echo "$target already has a .git directory -- skipping $url (this should only ever run once, on initial install)"
+                  n=$((n + 1))
+                  continue
+                fi
+                echo "Cloning $url${ref:+ (ref $ref)} into $target"
+                rm -rf "/tmp/clone-$n"
+                if [ -n "$ref" ]; then
+                  git clone --branch "$ref" -- "$url" "/tmp/clone-$n"
+                else
+                  git clone -- "$url" "/tmp/clone-$n"
+                fi
+                mkdir -p "$target"
+                cp -a "/tmp/clone-$n/." "$target/"
+                rm -rf "/tmp/clone-$n"
+                n=$((n + 1))
+              done
               # This container runs as root (see its securityContext
               # override below) so workspace ends up root-owned without
               # this -- the main StatefulSet's opencode process always
@@ -150,10 +171,16 @@ spec:
               # on fsGroup's group-read bits.
               chown -R 1000:1000 /workspace
           env:
-            - name: REPO_URL
-              value: {{ .Values.cloneRepo.url | quote }}
-            - name: REPO_REF
-              value: {{ .Values.cloneRepo.ref | quote }}
+            - name: REPO_COUNT
+              value: {{ len .Values.cloneRepo.repos | quote }}
+            {{- range $i, $repo := .Values.cloneRepo.repos }}
+            - name: REPO_{{ $i }}_URL
+              value: {{ $repo.url | default "" | quote }}
+            - name: REPO_{{ $i }}_REF
+              value: {{ $repo.ref | default "" | quote }}
+            - name: REPO_{{ $i }}_DIR
+              value: {{ $repo.dir | default "" | quote }}
+            {{- end }}
             # Same PATH/LD_LIBRARY_PATH/GIT_EXEC_PATH values as
             # statefulset.yaml's opencode branch, for the same reason --
             # see this Job's agent-tools-copy initContainer above.

@@ -251,9 +251,15 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   tearing down the release, and 403'd on exactly that. Added `delete`
   and re-verified the instance (and its sandbox namespace) deleted
   cleanly.
-- **One-time repo clone (optional, create-only).** Setting `repoUrl` (and
-  optionally `repoRef`, a branch/tag) on `CreateRequest` git-clones that
-  repo into `workspace` once, via `charts/agenthive-instance/templates/
+- **One-time repo clone (optional, create-only).** Setting `repos`
+  (`[{url, ref}]`, SSH URLs only -- issue #22) on `CreateRequest`
+  git-clones those repos into `workspace` once. A single repo lands in
+  `/workspace` itself unless `cloneIntoSubdir` is set; two or more each
+  land in `/workspace/<repo-name>`. An SSH credential is required and is
+  used for every repo. The legacy single `repoUrl`/`repoRef` pair is still
+  accepted and folded into `repos`. Saved repositories for the UI's picker
+  live at `GET/POST/PUT/DELETE /api/repositories`. Cloning runs via
+  `charts/agenthive-instance/templates/
   clone-job.yaml` -- a Helm **pre-install hook** Job, not an initContainer:
   an initContainer re-runs on every pod restart/reschedule (wrong for
   "only once, ever"), where a pre-install hook is tied to the Helm install

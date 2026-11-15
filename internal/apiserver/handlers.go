@@ -683,3 +683,57 @@ func (s *Server) handleSetLiteLLMEndpoints(w http.ResponseWriter, r *http.Reques
 	}
 	s.handleGetLiteLLMEndpoints(w, r)
 }
+
+// Saved repositories (Repositories page, issue #22). Fleet-wide, no
+// secrets -- see instances.SavedRepository.
+func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) {
+	repos, err := s.agentSettings.ListRepositories(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, repos)
+}
+
+func (s *Server) handleCreateRepository(w http.ResponseWriter, r *http.Request) {
+	var req instances.SavedRepository
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	repo, err := s.agentSettings.CreateRepository(r.Context(), req)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, repo)
+}
+
+func (s *Server) handleUpdateRepository(w http.ResponseWriter, r *http.Request) {
+	var req instances.SavedRepository
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	repo, err := s.agentSettings.UpdateRepository(r.Context(), r.PathValue("id"), req)
+	switch {
+	case errors.Is(err, instances.ErrRepositoryNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, repo)
+	}
+}
+
+func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) {
+	err := s.agentSettings.DeleteRepository(r.Context(), r.PathValue("id"))
+	switch {
+	case errors.Is(err, instances.ErrRepositoryNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

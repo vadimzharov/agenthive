@@ -177,11 +177,14 @@ persistence:
 # codeServer.enabled above).
 cloneRepo:
   enabled: false
-  url: ""
-  # Branch or tag to check out after cloning (passed as `git clone
-  # --branch`) -- empty means whatever the remote's default branch is.
-  # Not a commit SHA: `--branch` only resolves branch/tag names.
-  ref: ""
+  # Repositories to clone, in order (issue #22). Each entry:
+  #   url: SSH clone URL (git@host:org/repo.git or ssh://...)
+  #   ref: branch or tag (`git clone --branch`) -- empty means the
+  #        remote's default branch. Not a commit SHA.
+  #   dir: target directory under /workspace, computed by AgentHive --
+  #        "" clones into /workspace itself (only valid for one repo).
+  # Every repo uses the same sshSecretName key.
+  repos: []
 
 # Restores a previously saved Claude/Codex config (login + session
 # history -- see issue #3) into the `config` PVC instead of starting it

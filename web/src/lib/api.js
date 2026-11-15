@@ -54,6 +54,23 @@ export const api = {
   listSavedConfigs: () => request("/api/saved-configs"),
   deleteSavedConfig: (name) => request(`/api/saved-configs/${encodeURIComponent(name)}`, { method: "DELETE" }),
 
+  // Saved repositories (Repositories page, issue #22) -- SSH URLs only,
+  // no secrets; keys stay in Credentials.
+  listRepositories: () => request("/api/repositories"),
+  createRepository: (payload) =>
+    request("/api/repositories", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  updateRepository: (id, payload) =>
+    request(`/api/repositories/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   listCredentials: () => request("/api/credentials"),
   createCredential: (payload) =>
     request("/api/credentials", {
