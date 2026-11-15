@@ -112,10 +112,30 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 	if err != nil {
 		return err
 	}
+	// Skip a write that wouldn't change anything: "restart pending"
+	// (restart.go) treats any write after a container started as a change
+	// that container hasn't picked up, and every Update re-applies
+	// credentials whether or not they changed.
+	if existing.Type == secretType && secretDataEqual(existing.Data, data) {
+		return nil
+	}
 	existing.Data = nil
 	existing.StringData = data
 	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	return err
+}
+
+func secretDataEqual(have map[string][]byte, want map[string]string) bool {
+	if len(have) != len(want) {
+		return false
+	}
+	for k, v := range want {
+		h, ok := have[k]
+		if !ok || string(h) != v {
+			return false
+		}
+	}
+	return true
 }
 
 // existingServerPassword reads back opencode's own basic-auth password from

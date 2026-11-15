@@ -387,8 +387,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       // password rotation).
       setSubmitting(true);
       try {
-        await api.updateInstance(editingName, payload);
-        onSaved();
+        const updated = await api.updateInstance(editingName, payload);
+        onSaved(updated);
       } catch (err) {
         setError(err.message);
       } finally {

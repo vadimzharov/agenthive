@@ -3,6 +3,7 @@ import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive } from
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
+import { RestartBadge } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
@@ -14,7 +15,7 @@ import { api } from "../lib/api";
 // isn't offered for it.
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -48,6 +49,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             onEdit={onEdit}
             onDelete={onDelete}
             onViewTaskOutput={onViewTaskOutput}
+            onRestart={onRestart}
           />
         ))}
       </Tbody>
@@ -55,7 +57,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
+function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
   const image = `${inst.spec.imageRepository || ""}:${inst.spec.imageTag || ""}`;
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
@@ -110,7 +112,10 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
       <Td className="font-medium">{inst.spec.name}</Td>
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
-        <PhaseBadge phase={inst.phase} title={inst.message || ""} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <PhaseBadge phase={inst.phase} title={inst.message || ""} />
+          <RestartBadge inst={inst} onRestart={onRestart} />
+        </div>
       </Td>
       <Td className="font-mono text-xs text-muted-foreground">{image}</Td>
       <Td>

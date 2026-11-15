@@ -40,6 +40,9 @@ export const api = {
   deleteInstance: (name) =>
     request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE" }),
   getInstancePasswords: (name) => request(`/api/instances/${encodeURIComponent(name)}/password`),
+  // Rolls the instance's pods so they pick up edits that didn't restart
+  // them on save -- the "Restart pending" badge (issue #48).
+  restartInstance: (name) => request(`/api/instances/${encodeURIComponent(name)}/restart`, { method: "POST" }),
 
   // Save a running Claude/Codex instance's config (login + session
   // history) onto AgentHive's own saved-configs PVC -- see issue #3.
