@@ -174,7 +174,7 @@ export function CredentialsPage() {
               <Field label="Name">
                 <Input
                   required
-                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
                   placeholder="github-deploy-key"
                   value={sshForm.name}
@@ -239,7 +239,7 @@ export function CredentialsPage() {
               <Field label="Name">
                 <Input
                   required
-                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
                   placeholder="github-token"
                   value={envForm.name}
@@ -275,7 +275,7 @@ export function CredentialsPage() {
               <Field label="Name">
                 <Input
                   required
-                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
                   placeholder="ghcr-push"
                   value={registryForm.name}

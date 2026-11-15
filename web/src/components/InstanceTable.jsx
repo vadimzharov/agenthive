@@ -180,7 +180,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput }) {
               <Field label="Saved config name">
                 <Input
                   required
-                  pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                  pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
                   value={saveConfigName}
                   onChange={(e) => setSaveConfigName(e.target.value)}
