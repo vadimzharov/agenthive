@@ -47,6 +47,10 @@ spec:
         # su-exec's down to uid 1000 before opencode itself ever runs --
         # setting runAsNonRoot here would make the kubelet refuse to start
         # it at all, since the image has no USER and defaults to root.
+        {{- with .Values.supplementalGroupsPolicy }}
+        # See values.yaml's supplementalGroupsPolicy comment (issue #35).
+        supplementalGroupsPolicy: {{ . }}
+        {{- end }}
       {{- if not $iv }}
       initContainers:
         # Populates the `agent-tools` emptyDir from toolsImage (see
@@ -660,15 +664,21 @@ spec:
         # 5800; the agent container drives the same running browser over
         # CDP at localhost:9222 (same-pod network namespace -- which is
         # also why the browser can render dev servers the agent starts on
-        # localhost directly). No explicit securityContext: the image's
-        # own init starts as root and drops to UID 1000 itself
-        # (s6/cont-init), so runAsNonRoot/drop-ALL would break its
-        # startup -- it stays within the namespace's "baseline" Pod
-        # Security Standard regardless (no privileged, no added caps),
-        # with Chromium's own sandbox disabled as the image's documented
-        # unprivileged fallback.
+        # localhost directly). The image's own init starts as root and
+        # drops to UID 1000 itself (s6/cont-init), so runAsNonRoot/drop-ALL
+        # would break its startup -- it stays within the namespace's
+        # "baseline" Pod Security Standard regardless (no privileged, no
+        # added caps), with Chromium's own sandbox disabled as the image's
+        # documented unprivileged fallback. runAsUser/runAsGroup 0 is just
+        # the image's own default made explicit: with a numeric UID/GID
+        # (plus the pod's supplementalGroupsPolicy: Strict) containerd 2.2+
+        # never has to read the image's /etc/passwd, which is an absolute
+        # symlink into /tmp it refuses to follow (issue #35).
         - name: browser
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
+          securityContext:
+            runAsUser: 0
+            runAsGroup: 0
           ports:
             - name: browser
               containerPort: 5800

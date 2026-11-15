@@ -143,6 +143,16 @@ storageClassName: ""
 # admission/scheduling, the same way an unsupported storageClassName would.
 runtimeClassName: ""
 
+# Pod-level securityContext.supplementalGroupsPolicy for the agent pod.
+# Empty omits it (the runtime's default, "Merge"). AgentHive sets "Strict"
+# only when the browser capability is enabled AND every node reports
+# support for it (.status.features.supplementalGroupsPolicy) -- the
+# browser image's /etc/passwd and /etc/group are absolute symlinks that
+# containerd 2.2+ refuses to resolve, failing container creation unless
+# this is Strict (issue #35). A node without support rejects any pod that
+# sets it, so don't set it by hand unless every node supports it.
+supplementalGroupsPolicy: ""
+
 # PVC sizes for opencode's three persistent volumes (StatefulSet
 # volumeClaimTemplates -- see templates/statefulset.yaml). Same three
 # mount points Compose uses (see README's "Persistence" section), as PVCs
