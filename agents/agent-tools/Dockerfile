@@ -96,6 +96,31 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         ttyd \
         vim \
         less
+# apk writes *absolute* symlinks into the alternate root
+# (usr/bin/go -> /usr/lib/go/bin/go). Once the tree is copied/mounted
+# under /opt/agent-tools/root (or /mnt/agent-tools-image/...) those
+# targets don't exist in the vendor image, so the links dangle (issue
+# #55). Rewrite every absolute link whose target exists *inside* the
+# root into an equivalent relative one, so it resolves under any prefix.
+RUN set -eu; \
+    cd /opt/agent-tools-root; \
+    find . -type l | while IFS= read -r link; do \
+        target="$(readlink "$link")"; \
+        case "$target" in /*) ;; *) continue ;; esac; \
+        [ -e ".$target" ] || [ -L ".$target" ] || continue; \
+        dir="$(dirname "${link#./}")"; \
+        up=""; \
+        if [ "$dir" != "." ]; then \
+            up="$(echo "$dir" | sed 's#[^/][^/]*#..#g')/"; \
+        fi; \
+        ln -sfn "${up}${target#/}" "$link"; \
+    done; \
+    test "$(readlink usr/bin/go)" = "../../usr/lib/go/bin/go"; \
+    test -x usr/bin/go && test -x usr/bin/gofmt; \
+    find . -type l | while IFS= read -r link; do \
+        target="$(readlink "$link")"; \
+        case "$target" in /*) [ -e ".$target" ] && echo "absolute in-root symlink left: $link -> $target" && exit 1 ;; esac; \
+    done
 # apk --initdb's alpine-baselayout pulls in a handful of device special
 # files here (null/zero/random/urandom/console) as part of a normal
 # minimal root skeleton -- never actually used by anything this image's
