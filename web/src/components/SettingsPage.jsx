@@ -24,6 +24,7 @@ export function SettingsPage() {
         <AgentImagesTile />
         <AgentResourcesTile />
         <DomainTile />
+        <RoutingTile />
         <StorageClassTile />
         <LiteLLMEndpointsTile />
       </div>
@@ -185,6 +186,230 @@ function DomainTile() {
         </div>
       )}
     </SettingsTile>
+  );
+}
+
+// RoutingTile: fleet-wide Ingress-vs-HTTPRoute choice for every agent URL
+// (main UI + code-server/browser/terminal), plus extra labels/annotations
+// on every route -- see internal/instances/routing.go. Options for the
+// type that isn't selected stay in local state (so flipping the toggle
+// back and forth doesn't lose what was typed) but are dropped on save.
+const ROUTE_TYPES = [
+  { value: "httpRoute", label: "HTTPRoute (Gateway API)" },
+  { value: "ingress", label: "Ingress" },
+];
+
+function RoutingTile() {
+  const [type, setType] = useState("httpRoute");
+  const [parentRefs, setParentRefs] = useState([]);
+  const [ingressClassName, setIngressClassName] = useState("");
+  const [labels, setLabels] = useState([]);
+  const [annotations, setAnnotations] = useState([]);
+  const [isDefault, setIsDefault] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  function load(s) {
+    setType(s.type || "httpRoute");
+    setParentRefs(
+      (s.parentRefs || []).map((r) => ({ name: r.name || "", namespace: r.namespace || "", sectionName: r.sectionName || "" }))
+    );
+    setIngressClassName(s.ingressClassName || "");
+    setLabels(s.labels || []);
+    setAnnotations(s.annotations || []);
+    setIsDefault(!!s.isDefault);
+  }
+
+  useEffect(() => {
+    api
+      .getRoutingSettings()
+      .then(load)
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const dirty = (fn) => (...args) => {
+    setJustSaved(false);
+    fn(...args);
+  };
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      const saved = await api.setRoutingSettings({
+        type,
+        parentRefs: type === "httpRoute" ? parentRefs : [],
+        ingressClassName: type === "ingress" ? ingressClassName : "",
+        labels,
+        annotations,
+      });
+      load(saved);
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsTile
+      title="Routing"
+      description={
+        <>
+          How every agent URL is exposed -- the main UI and each capability host (code-server, browser, opencode
+          terminal). Labels and annotations are added to every route AgentHive creates; for Ingress, annotations merge
+          with the chart's defaults (cert-manager issuer, nginx timeouts for long-lived connections), same key
+          overrides. Applies to new instances, and to existing ones on their next edit/redeploy -- switching type then
+          swaps their HTTPRoutes for Ingresses (or back).
+          {isDefault && " Nothing saved yet: showing the built-in defaults."}
+        </>
+      }
+      footer={
+        <>
+          <Button onClick={handleSave} disabled={saving || loading}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+          {error && <span className="text-sm text-destructive">{error}</span>}
+        </>
+      }
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4">Loading…</p>
+      ) : (
+        <div className="space-y-6">
+          <div className="max-w-sm">
+            <Field label="Route type">
+              <Select value={type} onValueChange={dirty(setType)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROUTE_TYPES.map((t) => (
+                    <SelectItem key={t.value} value={t.value}>
+                      {t.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+
+          {type === "httpRoute" ? (
+            <div className="space-y-3">
+              <h4 className="text-sm font-medium">Gateway parentRefs</h4>
+              {parentRefs.length === 0 && (
+                <p className="text-sm text-muted-foreground">At least one Gateway is required for HTTPRoute mode.</p>
+              )}
+              {parentRefs.map((r, i) => (
+                <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_1fr_auto] gap-3 items-start">
+                  <Field label="Gateway name">
+                    <Input
+                      value={r.name}
+                      placeholder="my-gateway"
+                      onChange={(e) =>
+                        dirty(setParentRefs)((rs) => rs.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))
+                      }
+                    />
+                  </Field>
+                  <Field label="Namespace" hint="optional">
+                    <Input
+                      value={r.namespace}
+                      placeholder="gateway-system"
+                      onChange={(e) =>
+                        dirty(setParentRefs)((rs) =>
+                          rs.map((x, idx) => (idx === i ? { ...x, namespace: e.target.value } : x))
+                        )
+                      }
+                    />
+                  </Field>
+                  <Field label="Section name" hint="optional">
+                    <Input
+                      value={r.sectionName}
+                      placeholder="https"
+                      onChange={(e) =>
+                        dirty(setParentRefs)((rs) =>
+                          rs.map((x, idx) => (idx === i ? { ...x, sectionName: e.target.value } : x))
+                        )
+                      }
+                    />
+                  </Field>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="mt-6"
+                    title="Remove parentRef"
+                    onClick={() => dirty(setParentRefs)((rs) => rs.filter((_, idx) => idx !== i))}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              ))}
+              <Button
+                variant="secondary"
+                onClick={() => dirty(setParentRefs)((rs) => [...rs, { name: "", namespace: "", sectionName: "" }])}
+              >
+                <Plus className="h-4 w-4" /> Add parentRef
+              </Button>
+            </div>
+          ) : (
+            <div className="max-w-sm">
+              <Field label="Ingress class name" hint="blank keeps the chart default (nginx)">
+                <Input value={ingressClassName} placeholder="nginx" onChange={(e) => dirty(setIngressClassName)(e.target.value)} />
+              </Field>
+            </div>
+          )}
+
+          <KeyValueList title="Additional labels" addLabel="Add label" rows={labels} onChange={dirty(setLabels)} />
+          <KeyValueList
+            title="Additional annotations"
+            addLabel="Add annotation"
+            rows={annotations}
+            onChange={dirty(setAnnotations)}
+          />
+        </div>
+      )}
+    </SettingsTile>
+  );
+}
+
+function KeyValueList({ title, addLabel, rows, onChange }) {
+  return (
+    <div className="space-y-3">
+      <h4 className="text-sm font-medium">{title}</h4>
+      {rows.length === 0 && <p className="text-sm text-muted-foreground">None.</p>}
+      {rows.map((r, i) => (
+        <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_1.5fr_auto] gap-3 items-start">
+          <Input
+            aria-label={`${title} key ${i + 1}`}
+            value={r.key}
+            placeholder="key"
+            onChange={(e) => onChange((rs) => rs.map((x, idx) => (idx === i ? { ...x, key: e.target.value } : x)))}
+          />
+          <Input
+            aria-label={`${title} value ${i + 1}`}
+            value={r.value}
+            placeholder="value"
+            onChange={(e) => onChange((rs) => rs.map((x, idx) => (idx === i ? { ...x, value: e.target.value } : x)))}
+          />
+          <Button
+            variant="ghost"
+            size="icon"
+            title="Remove"
+            onClick={() => onChange((rs) => rs.filter((_, idx) => idx !== i))}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      ))}
+      <Button variant="secondary" onClick={() => onChange((rs) => [...rs, { key: "", value: "" }])}>
+        <Plus className="h-4 w-4" /> {addLabel}
+      </Button>
+    </div>
   );
 }
 

@@ -92,6 +92,13 @@ export const api = {
       body: JSON.stringify({ storageClassName }),
     }),
 
+  getRoutingSettings: () => request("/api/settings/routing"),
+  setRoutingSettings: (settings) =>
+    request("/api/settings/routing", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(settings),
+    }),
   getDomainSettings: () => request("/api/settings/domain"),
   setDomainSettings: (domain) =>
     request("/api/settings/domain", {
