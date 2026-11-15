@@ -186,6 +186,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	spec := StoredSpec{
 		Name:                        req.Name,
 		AgentType:                   agentType,
+		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:            req.RuntimeClassName,
 		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
 		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
@@ -273,7 +274,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err := p.ensureQuota(ctx, req.Name); err != nil {
 		return nil, err
 	}
-	if err := p.ensureNetworkPolicies(ctx, req.Name); err != nil {
+	if err := p.ensureNetworkPolicies(ctx, req.Name, spec.workloadName()); err != nil {
 		return nil, err
 	}
 
@@ -552,7 +553,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, err
 	}
 
-	serverPassword, err := p.resolvePassword(ctx, req.ServerPassword, p.existingServerPassword, name)
+	serverPassword, err := p.resolvePassword(ctx, req.ServerPassword, func(ctx context.Context, _ string) (string, bool) {
+		return p.existingServerPassword(ctx, spec)
+	}, name)
 	if err != nil {
 		return nil, err
 	}
@@ -576,7 +579,7 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if err := p.ensureQuota(ctx, name); err != nil {
 		return nil, err
 	}
-	if err := p.ensureNetworkPolicies(ctx, name); err != nil {
+	if err := p.ensureNetworkPolicies(ctx, name, spec.workloadName()); err != nil {
 		return nil, err
 	}
 
@@ -746,6 +749,14 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 
 	values := map[string]interface{}{
 		"agentType": string(spec.AgentType),
+		// Always the resolved name, never left to the chart's own
+		// <agentType>-<NN> derivation -- see workload.go. Pre-#38
+		// instances resolve to "opencode" here, which keeps their
+		// immutable StatefulSet and its PVCs exactly as they were.
+		"agentInstance": map[string]interface{}{
+			"index": firstAgentIndex,
+			"name":  spec.workloadName(),
+		},
 		// "persistent" (default, the StatefulSet below) or "task" (a
 		// one-shot Job instead -- see templates/task-job.yaml and
 		// templates/statefulset.yaml's own top-of-file guard).
@@ -830,6 +841,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	if spec.Mode == "task" {
 		values["task"] = map[string]interface{}{
 			"instructions": spec.TaskInstructions,
+			"jobName":      spec.taskJobName(),
 		}
 	}
 

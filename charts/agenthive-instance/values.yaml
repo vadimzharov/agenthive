@@ -15,6 +15,17 @@
 # of its own.
 agentType: opencode
 
+# Workload naming (issue #38) -- see templates/_helpers.tpl's
+# agenthive-instance.agentName. The StatefulSet, its pod/PVCs, Service,
+# Ingress/HTTPRoute, server-auth Secret and `app` label are all named
+# <agentType>-<NN> (opencode-01, claude-01, codex-01), NN being `index`
+# zero-padded to two digits. `name`, when set, replaces that derivation
+# entirely -- AgentHive sets it to "opencode" for instances created before
+# this naming existed, whose StatefulSet/PVC names can't change in place.
+agentInstance:
+  index: 1
+  name: ""
+
 # "persistent" (default): today's always-on StatefulSet behind an
 # Ingress -- see templates/statefulset.yaml, which renders exactly as it
 # always has whenever mode != "task". "task": a one-shot Job
@@ -32,6 +43,10 @@ mode: persistent
 # templates/task-job.yaml). Ignored entirely when mode: persistent.
 task:
   instructions: ""
+  # The Job's name -- empty means <agentName>-task (see
+  # templates/_helpers.tpl). AgentHive sets "task-run" for instances
+  # created before issue #38.
+  jobName: ""
 
 # The *unmodified upstream vendor image* -- no custom Dockerfile, no
 # wrapper. For agentType: opencode that's ghcr.io/anomalyco/opencode

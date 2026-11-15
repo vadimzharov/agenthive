@@ -22,11 +22,11 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: opencode-terminal
+  name: {{ include "agenthive-instance.agentName" . }}-terminal
   namespace: {{ .Release.Namespace }}
 spec:
   selector:
-    app: opencode
+    app: {{ include "agenthive-instance.agentName" . }}
   ports:
     - name: http
       port: 80

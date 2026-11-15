@@ -1,17 +1,17 @@
 {{- if ne .Values.mode "task" }}
 # Nothing to front for mode: task -- its Job's pod (templates/task-job.yaml)
-# doesn't carry the "app: opencode" label this Service selects on, has no
+# doesn't carry the agent `app` label this Service selects on, has no
 # "http" port, and exits once the task finishes; an Ingress/httpRoute
 # already can't target it either, since buildValues never sets
 # ingressHost for a task-mode instance.
 apiVersion: v1
 kind: Service
 metadata:
-  name: opencode
+  name: {{ include "agenthive-instance.agentName" . }}
   namespace: {{ .Release.Namespace }}
 spec:
   selector:
-    app: opencode
+    app: {{ include "agenthive-instance.agentName" . }}
   ports:
     - name: http
       port: 80

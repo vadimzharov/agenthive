@@ -5,12 +5,12 @@ metadata:
   name: code-server
   namespace: {{ .Release.Namespace }}
 spec:
-  # Same pod-label selector as the main opencode Service (service.yaml) --
+  # Same pod-label selector as the main agent Service (service.yaml) --
   # code-server is a second container in that same pod, not a separate
   # workload, so it's reached through the same StatefulSet pod via a
   # different port.
   selector:
-    app: opencode
+    app: {{ include "agenthive-instance.agentName" . }}
   ports:
     - name: http
       port: 80

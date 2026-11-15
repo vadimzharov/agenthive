@@ -80,7 +80,7 @@ func (w *TaskWatcher) reconcileOnce(ctx context.Context) error {
 }
 
 func (w *TaskWatcher) reconcileOne(ctx context.Context, spec StoredSpec) error {
-	job, err := w.k8s.BatchV1().Jobs(spec.Name).Get(ctx, taskJobName, metav1.GetOptions{})
+	job, err := w.k8s.BatchV1().Jobs(spec.Name).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("getting task Job: %w", err)
 	}
@@ -95,7 +95,7 @@ func (w *TaskWatcher) reconcileOne(ctx context.Context, spec StoredSpec) error {
 		return nil // still running -- nothing to do this tick
 	}
 
-	output, err := w.taskPodLog(ctx, spec.Name)
+	output, err := w.taskPodLog(ctx, spec)
 	if err != nil {
 		// Still record the terminal status even if the log couldn't be
 		// fetched -- an admin seeing "Succeeded, no output captured" is
@@ -118,13 +118,13 @@ func (w *TaskWatcher) reconcileOne(ctx context.Context, spec StoredSpec) error {
 
 // taskPodLog finds the task Job's own pod (see findTaskPod, status.go)
 // and returns its log, truncated to taskOutputCap.
-func (w *TaskWatcher) taskPodLog(ctx context.Context, namespace string) (string, error) {
-	pod, err := findTaskPod(ctx, w.k8s, namespace)
+func (w *TaskWatcher) taskPodLog(ctx context.Context, spec StoredSpec) (string, error) {
+	pod, err := findTaskPod(ctx, w.k8s, spec)
 	if err != nil {
 		return "", err
 	}
 
-	raw, err := w.k8s.CoreV1().Pods(namespace).GetLogs(pod.Name, &corev1.PodLogOptions{}).DoRaw(ctx)
+	raw, err := w.k8s.CoreV1().Pods(spec.Name).GetLogs(pod.Name, &corev1.PodLogOptions{}).DoRaw(ctx)
 	if err != nil {
 		return "", fmt.Errorf("fetching pod %q log: %w", pod.Name, err)
 	}

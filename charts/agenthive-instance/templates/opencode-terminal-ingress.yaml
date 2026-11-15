@@ -20,7 +20,7 @@
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: opencode-terminal
+  name: {{ include "agenthive-instance.agentName" . }}-terminal
   namespace: {{ .Release.Namespace }}
   {{- if .Values.opencodeTerminalIngress.labels }}
   labels:
@@ -41,7 +41,7 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: opencode-terminal
+                name: {{ include "agenthive-instance.agentName" . }}-terminal
                 port:
                   name: http
 {{- end }}

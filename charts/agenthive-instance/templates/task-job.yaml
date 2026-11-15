@@ -29,14 +29,14 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: task-run
+  name: {{ include "agenthive-instance.taskJobName" . }}
   namespace: {{ .Release.Namespace }}
 spec:
   backoffLimit: 0
   template:
     metadata:
       labels:
-        app: task-run
+        app: {{ include "agenthive-instance.taskJobName" . }}
     spec:
       restartPolicy: Never
       serviceAccountName: agent-sa
@@ -70,7 +70,7 @@ spec:
             - /etc/agent-entrypoint/claude-entrypoint.sh
           envFrom:
             - secretRef:
-                name: opencode-server-auth
+                name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
             - secretRef:
                 name: {{ .Values.envSecretName }}
@@ -164,7 +164,7 @@ spec:
             - /etc/agent-entrypoint/codex-entrypoint.sh
           envFrom:
             - secretRef:
-                name: opencode-server-auth
+                name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
             - secretRef:
                 name: {{ .Values.envSecretName }}
@@ -256,7 +256,7 @@ spec:
             - /etc/agent-entrypoint/opencode-entrypoint.sh
           envFrom:
             - secretRef:
-                name: opencode-server-auth
+                name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
             - secretRef:
                 name: {{ .Values.envSecretName }}

@@ -471,13 +471,10 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   increment ships agent-type-determines-interface instead (opencode is
   always native, Claude is always terminal) -- simpler to ship and verify
   first; the shared-sidecar refactor is the natural next step once a
-  third agent type makes the duplication actually annoying. Also
-  cosmetic-only, not fixed: the StatefulSet/Service/Ingress/HTTPRoute
-  objects are still literally named/labeled `opencode` regardless of
-  `agentType` (`internal/instances/status.go`'s `statefulSetName`
-  constant and the chart's own hardcoded object names) -- functionally
-  harmless, just a `kubectl get statefulset` in a Claude instance's
-  namespace shows a name that doesn't match what's actually running.
+  third agent type makes the duplication actually annoying. (The
+  StatefulSet/Service/Ingress/HTTPRoute objects being literally named
+  `opencode` regardless of `agentType` was later fixed by issue #38 --
+  see "Per-agent workload names" below.)
 - **Settings panel: admin-overridable per-agent-type default image.**
   Picking an agent type in the create form used to leave the Image
   fields blank, forcing you to type the right repository/tag by hand
@@ -1058,6 +1055,24 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   apk root (v0.1.4+), with `TERMINFO_DIRS`/`VIMRUNTIME` pointed at the
   prefixed paths. No endpoint returns file contents -- the terminal is the
   only way in, since these tarballs hold login tokens.
+- **Per-agent workload names (issue #38)** -- an instance's agent
+  workload is named `<agentType>-<NN>` (`opencode-01`, `claude-01`,
+  `codex-01`) instead of always `opencode`: the StatefulSet (so pod
+  `claude-01-0`, PVCs `config-claude-01-0`/`data-claude-01-0`), its
+  Service, Ingress/HTTPRoute, `<name>-server-auth` Secret, `app` label
+  and NetworkPolicy selector, `<name>-terminal` for opencode's optional
+  terminal, and `<name>-task` for a task-mode Job. One helper each side
+  -- the chart's `agenthive-instance.agentName` (`_helpers.tpl`, from
+  `agentInstance.index`) and Go's `agentWorkloadName`
+  (`internal/instances/workload.go`) -- with the index as a parameter, so
+  a future multi-agent hive can render `-02`, `-03` side by side. Go
+  resolves the name once at Create, stores it as `StoredSpec.WorkloadName`
+  and always passes it to the chart explicitly (`agentInstance.name`).
+  Instances created before this have no `WorkloadName` and keep the old
+  `opencode`/`opencode-server-auth`/`task-run` names: StatefulSet names
+  and the PVC names derived from them are immutable, and renaming would
+  orphan their config/data volumes. Container names (`opencode`/`agent`/
+  `task`) are unchanged.
 
 ## UI
 
