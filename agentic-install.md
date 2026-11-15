@@ -167,7 +167,7 @@ imagePullSecrets:
 instanceDefaults:
   toolsImage:
     repository: registry.example.com/agent-tools
-    tag: v0.1.4
+    tag: v0.1.5
   gatewayParentRefs:            # omit for Ingress-routed agent instances
     - name: main-gateway
       namespace: gateway-system
