@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
+import { RestartBadge } from "./RestartDialog";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -320,7 +321,7 @@ function CapabilityHex({ cap, abbr, pos, w, h }) {
   return <Hex left={pos.left} top={pos.top} w={w} h={h} style={{ background: "hsl(var(--card))" }} />;
 }
 
-function HubHex({ instance, pos, w, h }) {
+function HubHex({ instance, pos, w, h, onRestart }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   return (
@@ -338,11 +339,12 @@ function HubHex({ instance, pos, w, h }) {
         {agentLabel}
       </span>
       <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
+      <RestartBadge inst={instance} onRestart={onRestart} compact />
     </Hex>
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, labels, hovered, dimmed, onHoverChange, reducedMotion }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels, hovered, dimmed, onHoverChange, reducedMotion }) {
   const layout = computeClusterLayout(instance);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
@@ -383,13 +385,13 @@ function AgentCluster({ instance, index, pos, scale, onSelect, labels, hovered, 
             h={layout.h}
           />
         ))}
-        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} />
+        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} />
       </div>
     </div>
   );
 }
 
-export function HiveMap({ instances, loading, error, onSelect }) {
+export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
   // Admin-overridable hex labels (Harness > Capabilities > "Hive map
   // labels") -- fetched once here rather than threaded in as a prop,
   // same reasoning each Harness tile fetches its own settings. Falls
@@ -449,6 +451,7 @@ export function HiveMap({ instances, loading, error, onSelect }) {
             pos={pos}
             scale={scale}
             onSelect={onSelect}
+            onRestart={onRestart}
             labels={labels}
             hovered={hoverIndex === i}
             dimmed={hoverIndex !== null && hoverIndex !== i}

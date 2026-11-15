@@ -51,6 +51,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/instances/{name}", s.handleGet)
 	s.mux.HandleFunc("PUT /api/instances/{name}", s.handleUpdate)
 	s.mux.HandleFunc("DELETE /api/instances/{name}", s.handleDelete)
+	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
+	// edit made (the "Restart pending" badge) -- issue #48.
+	s.mux.HandleFunc("POST /api/instances/{name}/restart", s.handleRestart)
 
 	// Subtree pattern (trailing slash): matches this path and everything
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc

@@ -402,9 +402,13 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 
 // Update applies changed fields to an existing instance: merges non-empty
 // fields from req over the stored spec, re-applies secrets that were
-// resupplied, and re-runs Helm (an upgrade in place -- opencode.json/image
-// tag changes take effect once the StatefulSet's pod is replaced, which the
-// chart's own rollout handles).
+// resupplied, and re-runs Helm (an upgrade in place). Changes that alter
+// the pod template (image tag, capabilities, resources) roll the pod
+// right away. Changes that only rewrite a Secret/ConfigMap's contents
+// (credentials, passwords, opencode.json, skills) do NOT -- the running
+// pod keeps its old values, and the returned Instance reports
+// RestartPending until the admin calls Restart (see restart.go, issue
+// #48).
 func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest) (*Instance, error) {
 	existing, err := p.store.Get(ctx, name)
 	if apierrors.IsNotFound(err) {
@@ -684,6 +688,7 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 	inst.TaskStatus = spec.TaskStatus
 	inst.TaskOutput = spec.TaskOutput
 	inst.TaskCompletedAt = spec.TaskCompletedAt
+	inst.RestartState = p.computeRestartState(ctx, spec)
 	return inst
 }
 

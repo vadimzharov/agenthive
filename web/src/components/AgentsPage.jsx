@@ -1,11 +1,12 @@
-import React, { useState } from "react";
-import { Plus, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Plus, RotateCw, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { InstanceTable } from "./InstanceTable";
 import { HiveMap } from "./HiveMap";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
+import { RestartDialog } from "./RestartDialog";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 
@@ -30,6 +31,19 @@ export function AgentsPage({
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState("table");
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [restartTarget, setRestartTarget] = useState(null);
+  // Name of an instance whose last save left it restart-pending -- shown
+  // as a note above the table/Hive until dismissed or restarted.
+  const [savedPendingName, setSavedPendingName] = useState("");
+
+  // While a restart is rolling out, poll so "Restarting…" turns back into
+  // a plain phase (and the badge clears) without a manual reload.
+  const anyRestarting = instances.some((inst) => inst.restarting);
+  useEffect(() => {
+    if (!anyRestarting) return;
+    const id = setInterval(onRefresh, 3000);
+    return () => clearInterval(id);
+  }, [anyRestarting, onRefresh]);
 
   function openCreate() {
     setEditingInstance(null);
@@ -39,8 +53,13 @@ export function AgentsPage({
     setEditingInstance(inst);
     setInstanceDialogOpen(true);
   }
-  async function handleSaved() {
+  async function handleSaved(updated) {
     setInstanceDialogOpen(false);
+    setSavedPendingName(updated?.restartPending ? updated.spec.name : "");
+    await onRefresh();
+  }
+  async function handleRestarted() {
+    setSavedPendingName("");
     await onRefresh();
   }
   function handleCreate(payload) {
@@ -102,6 +121,19 @@ export function AgentsPage({
         </div>
       )}
 
+      {savedPendingName && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          <span className="inline-flex items-center gap-1.5">
+            <RotateCw className="h-3.5 w-3.5 shrink-0" />
+            Saved "{savedPendingName}". Some changes only apply after a restart -- use its "Restart pending" badge when
+            convenient.
+          </span>
+          <button type="button" onClick={() => setSavedPendingName("")} className="shrink-0 hover:opacity-70">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {view === "table" ? (
         <Card className="overflow-hidden">
           <InstanceTable
@@ -111,6 +143,7 @@ export function AgentsPage({
             onEdit={openEdit}
             onDelete={handleDelete}
             onViewTaskOutput={onViewTaskOutput}
+            onRestart={setRestartTarget}
           />
         </Card>
       ) : (
@@ -120,7 +153,13 @@ export function AgentsPage({
         // make that worthwhile instead of being capped to one
         // cluster's height the way a plain flex-wrap row would be.
         <Card className="min-h-[70vh]">
-          <HiveMap instances={instances} loading={loading} error={error} onSelect={openEdit} />
+          <HiveMap
+            instances={instances}
+            loading={loading}
+            error={error}
+            onSelect={openEdit}
+            onRestart={setRestartTarget}
+          />
         </Card>
       )}
 
@@ -138,6 +177,12 @@ export function AgentsPage({
         title={`Delete "${deleteTarget}"?`}
         description="This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
         onConfirm={confirmDelete}
+      />
+
+      <RestartDialog
+        instance={restartTarget}
+        onOpenChange={(v) => !v && setRestartTarget(null)}
+        onRestarted={handleRestarted}
       />
     </div>
   );

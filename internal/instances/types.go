@@ -738,4 +738,8 @@ type Instance struct {
 	TaskStatus      string     `json:"taskStatus,omitempty"`
 	TaskOutput      string     `json:"taskOutput,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+
+	// Embedded so restartPending/pendingReasons/restarting sit at the top
+	// level of the JSON, next to phase -- see restart.go (issue #48).
+	RestartState
 }

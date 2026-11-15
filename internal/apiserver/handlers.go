@@ -134,6 +134,21 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	inst, err := s.provisioner.Restart(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrRestartTaskMode):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusOK, inst)
+	}
+}
+
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	// Requires an explicit confirmation query param -- a bare DELETE from a
