@@ -820,29 +820,16 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 		values["dockerConfigSecretName"] = dockerConfigSecretName(spec.Name)
 	}
 
-	parentRefs := p.gatewayParentRefValues()
-
-	// The chart's own ingress.enabled defaults to true (it's meant to work
-	// out of the box for a plain `helm install`, no AgentHive
-	// involved) -- AgentHive always overrides it explicitly here, in
-	// both directions, so it never silently renders a placeholder-host
-	// Ingress nobody asked for AND never collides with httpRoute (the
-	// chart refuses to render if both end up enabled -- see
-	// templates/ingress.yaml's own guard).
-	if spec.IngressHost != "" && parentRefs != nil {
-		values["ingress"] = map[string]interface{}{"enabled": false}
-		values["httpRoute"] = map[string]interface{}{
-			"enabled":    true,
-			"host":       spec.IngressHost,
-			"parentRefs": parentRefs,
-		}
-	} else if spec.IngressHost != "" {
-		// No Gateway configured (ProvisionerConfig.GatewayParentRefs
-		// empty) -- fall back to the chart's classic-Ingress path.
-		values["ingress"] = map[string]interface{}{"enabled": true, "host": spec.IngressHost}
-	} else {
-		values["ingress"] = map[string]interface{}{"enabled": false}
+	// One fleet-wide routing choice (Settings -> Routing, issue #19) for
+	// every exposed host, main UI and capabilities alike -- see
+	// routeValues.apply, which also always overrides the chart's own
+	// `ingress.enabled: true` default explicitly, in both directions.
+	routing, err := p.RoutingSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving routing settings: %w", err)
 	}
+	routes := newRouteValues(routing)
+	routes.apply(values, "ingress", "httpRoute", spec.IngressHost, true)
 
 	// Each registered capability contributes its own chart-values entries
 	// (and, for the three that ship a SKILL.md, its own `skills.<name>`
@@ -854,7 +841,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness skills: %w", err)
 	}
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, parentRefs: parentRefs, harness: harness, resources: capResources}
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
@@ -868,29 +855,6 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	values["skills"] = skills
 
 	return values, nil
-}
-
-// gatewayParentRefValues converts ProvisionerConfig.GatewayParentRefs into
-// the shape the chart's httpRoute.parentRefs/codeServerHttpRoute.parentRefs
-// values expect. Returns nil if none are configured -- callers use that to
-// skip setting httpRoute values entirely rather than rendering an HTTPRoute
-// with an empty parentRefs list, which the Gateway API rejects.
-func (p *Provisioner) gatewayParentRefValues() []map[string]interface{} {
-	if len(p.cfg.GatewayParentRefs) == 0 {
-		return nil
-	}
-	refs := make([]map[string]interface{}, len(p.cfg.GatewayParentRefs))
-	for i, ref := range p.cfg.GatewayParentRefs {
-		m := map[string]interface{}{"name": ref.Name}
-		if ref.Namespace != "" {
-			m["namespace"] = ref.Namespace
-		}
-		if ref.SectionName != "" {
-			m["sectionName"] = ref.SectionName
-		}
-		refs[i] = m
-	}
-	return refs
 }
 
 func firstNonEmpty(values ...string) string {

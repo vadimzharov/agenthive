@@ -792,6 +792,23 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   admin actually typed" convenience, the same contract the Image fields'
   auto-fill already has, just driven by a continuously-typed field (the
   instance name) instead of a one-shot selection.
+- **Settings: Routing -- HTTPRoute vs Ingress for every agent URL (#19).**
+  One fleet-wide `RoutingSettings` (`global.routing` JSON key in the same
+  `agent-settings` ConfigMap; `GET/PUT /api/settings/routing`) picks the
+  route type for the main UI and every capability host (code-server,
+  browser, opencode terminal), plus Gateway `parentRefs` (HTTPRoute) or
+  `ingressClassName` (Ingress), plus extra labels/annotations on every
+  route. All route values go through one helper
+  (`internal/instances/routing.go`'s `routeValues.apply`), which always
+  sets both the Ingress and HTTPRoute keys explicitly, so a new capability
+  can't skip the setting. Ingress annotations merge with the chart
+  defaults (cert-manager issuer, nginx timeouts), and a key you set
+  overrides that default. Validated on save (e.g. HTTPRoute with no
+  parentRefs is a 400). With nothing saved, `ProvisionerConfig.
+  GatewayParentRefs` still applies, so upgrades don't change existing
+  deployments. A saved change reaches an existing instance on its next
+  Update, which swaps HTTPRoutes for Ingresses (or back) cleanly.
+  Verified live on k8s-03 in both modes, including swaps in both directions.
 - **Create is non-blocking.** A real `Create` (namespace + quota +
   NetworkPolicy + Secrets + Helm install) genuinely takes ~10-15s against
   a real cluster; the dialog used to just sit on "Creating…" for that

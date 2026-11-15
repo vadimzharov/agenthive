@@ -18,17 +18,12 @@ type ProvisionerConfig struct {
 	DefaultResourceRequestsMemory string
 	DefaultResourceLimitsMemory   string
 
-	// GatewayParentRefs is where every instance's (and code-server's own)
-	// HTTPRoute points its parentRefs -- see namespace.go/provisioner.go.
-	// This is inherently cluster-specific (there's no portable default the
-	// way DefaultImageRepository at least has a plausible one): it names
-	// the actual Gateway object your cluster's Gateway API implementation
-	// provides. Leave empty to not set httpRoute at all in the values
-	// AgentHive sends the chart -- classic Ingress (see the chart's
-	// own ingress.enabled default) stays the fallback a cluster without
-	// Gateway API can still use by installing directly with
-	// `helm install charts/agenthive-instance` rather than through
-	// AgentHive.
+	// GatewayParentRefs is only the out-of-the-box DEFAULT for where
+	// every agent HTTPRoute points its parentRefs -- what applies until an
+	// admin saves Settings -> Routing (see routing.go's
+	// defaultRoutingSettings / AgentSettingsStore.GetRoutingSettings),
+	// which can replace these refs or switch to classic Ingress entirely.
+	// Leaving this empty makes the unsaved default Ingress instead.
 	GatewayParentRefs []GatewayParentRef
 
 	// Per-namespace ResourceQuota/LimitRange ceilings -- see
@@ -46,9 +41,9 @@ type ProvisionerConfig struct {
 // codeServerHttpRoute.parentRefs list (see charts/agenthive-instance/
 // values.yaml) -- Namespace/SectionName are optional there too.
 type GatewayParentRef struct {
-	Name        string
-	Namespace   string
-	SectionName string
+	Name        string `json:"name"`
+	Namespace   string `json:"namespace,omitempty"`
+	SectionName string `json:"sectionName,omitempty"`
 }
 
 // DefaultConfig returns sane out-of-the-box values -- generous enough for

@@ -35,7 +35,11 @@ type capabilityContext struct {
 	spec               StoredSpec
 	codeServerPassword string
 	browserPassword    string
-	parentRefs         []map[string]interface{}
+	// routes is the fleet-wide Ingress-vs-HTTPRoute choice plus extra
+	// labels/annotations (see routing.go) -- every capability that
+	// exposes a host calls routes.apply rather than building its own
+	// route values, so none of them can apply it inconsistently.
+	routes routeValues
 	// harness is the fleet-wide buildkitd/registry/code-server images
 	// (see AgentSettingsStore.GetHarnessCapabilityImages) -- resolved once
 	// per buildValues call, read by buildkitCapability/registryCapability/
@@ -243,15 +247,7 @@ func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[stri
 			},
 		},
 	}
-	if ctx.spec.CodeServerEnabled && ctx.spec.CodeServerHost != "" && ctx.parentRefs != nil {
-		values["codeServerHttpRoute"] = map[string]interface{}{
-			"enabled":    true,
-			"host":       ctx.spec.CodeServerHost,
-			"parentRefs": ctx.parentRefs,
-		}
-	} else if ctx.spec.CodeServerEnabled && ctx.spec.CodeServerHost != "" {
-		values["codeServerIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.CodeServerHost}
-	}
+	ctx.routes.apply(values, "codeServerIngress", "codeServerHttpRoute", ctx.spec.CodeServerHost, ctx.spec.CodeServerEnabled)
 }
 
 // browserCapability: a real Chromium browser (jlesage/chromium) as another
@@ -286,15 +282,7 @@ func (c browserCapability) ApplyValues(ctx capabilityContext, values map[string]
 			},
 		},
 	}
-	if ctx.spec.BrowserEnabled && ctx.spec.BrowserHost != "" && ctx.parentRefs != nil {
-		values["browserHttpRoute"] = map[string]interface{}{
-			"enabled":    true,
-			"host":       ctx.spec.BrowserHost,
-			"parentRefs": ctx.parentRefs,
-		}
-	} else if ctx.spec.BrowserEnabled && ctx.spec.BrowserHost != "" {
-		values["browserIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.BrowserHost}
-	}
+	ctx.routes.apply(values, "browserIngress", "browserHttpRoute", ctx.spec.BrowserHost, ctx.spec.BrowserEnabled)
 }
 func (browserCapability) isSkillProvider() {}
 
@@ -324,13 +312,5 @@ func (opencodeTerminalCapability) Validate(spec StoredSpec, agentType AgentType)
 }
 func (c opencodeTerminalCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
 	values["opencodeTerminal"] = map[string]interface{}{"enabled": c.Enabled(ctx.spec)}
-	if ctx.spec.OpencodeTerminalEnabled && ctx.spec.OpencodeTerminalHost != "" && ctx.parentRefs != nil {
-		values["opencodeTerminalHttpRoute"] = map[string]interface{}{
-			"enabled":    true,
-			"host":       ctx.spec.OpencodeTerminalHost,
-			"parentRefs": ctx.parentRefs,
-		}
-	} else if ctx.spec.OpencodeTerminalEnabled && ctx.spec.OpencodeTerminalHost != "" {
-		values["opencodeTerminalIngress"] = map[string]interface{}{"enabled": true, "host": ctx.spec.OpencodeTerminalHost}
-	}
+	ctx.routes.apply(values, "opencodeTerminalIngress", "opencodeTerminalHttpRoute", ctx.spec.OpencodeTerminalHost, ctx.spec.OpencodeTerminalEnabled)
 }

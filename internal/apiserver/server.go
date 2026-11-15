@@ -106,6 +106,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/settings/domain", s.handleGetDomainSettings)
 	s.mux.HandleFunc("PUT /api/settings/domain", s.handleSetDomainSettings)
 
+	s.mux.HandleFunc("GET /api/settings/routing", s.handleGetRoutingSettings)
+	s.mux.HandleFunc("PUT /api/settings/routing", s.handleSetRoutingSettings)
+
 	s.mux.HandleFunc("GET /api/settings/k8s-sandbox", s.handleGetK8sSandboxSettings)
 	s.mux.HandleFunc("PUT /api/settings/k8s-sandbox", s.handleSetK8sSandboxSettings)
 

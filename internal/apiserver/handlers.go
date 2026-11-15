@@ -595,6 +595,40 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	s.handleGetDomainSettings(w, r)
 }
 
+// handleGetRoutingSettings returns the fleet-wide Ingress-vs-HTTPRoute
+// choice (Settings -> Routing, issue #19) -- the saved one, or
+// ProvisionerConfig's defaults with isDefault set if none is saved yet.
+func (s *Server) handleGetRoutingSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.provisioner.RoutingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+// handleSetRoutingSettings validates and saves the routing settings. A
+// validation failure (HTTPRoute with no parentRefs, a malformed label
+// key, ...) is a 400. Existing instances pick the change up on their next
+// Update, not immediately.
+func (s *Server) handleSetRoutingSettings(w http.ResponseWriter, r *http.Request) {
+	var req instances.RoutingSettings
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.provisioner.SetRoutingSettings(r.Context(), req); err != nil {
+		var verr *instances.ValidationError
+		if errors.As(err, &verr) {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetRoutingSettings(w, r)
+}
+
 func (s *Server) handleGetK8sSandboxSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.agentSettings.GetK8sSandboxSettings(r.Context())
 	if err != nil {
