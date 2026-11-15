@@ -1,14 +1,42 @@
+# AgentHive control-plane image, built from this repo's Dockerfile. No
+# default: build and push it to a registry your cluster can pull from
+# (see README's "Deploying for real" or agentic-install.md), then set both
+# fields -- the render fails if either is empty.
 image:
-  # Pushed to the in-cluster Harbor (anonymous pull confirmed -- the
-  # "default-registry" project is public) rather than ghcr.io: the PAT in
-  # this environment's docker config doesn't have write:packages scope to
-  # create a new ghcr.io package, Harbor was already there and working.
-  # Switch back to ghcr.io/vadimzharov/agenthive (matching
-  # agenthive-instance's own image convention) once that's sorted out.
-  repository: harbor.apps.vadimtx.com/default-registry/agenthive
-  tag: v1.0.57-patch2
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
 
+# Names of existing kubernetes.io/dockerconfigjson Secrets in the release
+# namespace, for a private registry. Only covers pulling the AgentHive
+# image itself -- agent instances use their own per-instance registry
+# settings.
+imagePullSecrets: []
+#  - name: my-registry-creds
+
+# Keep at 1: savedConfigs below is a ReadWriteOnce PVC, and AgentHive's
+# in-memory session state (shells, config editors) isn't shared between
+# replicas.
 replicas: 1
+
+# Fleet-wide defaults for the agent instances AgentHive creates. These are
+# cluster-specific, so nothing is baked into the binary; each one only
+# applies until an admin saves the matching page in the UI (Harness /
+# Settings -> Routing), which then wins.
+instanceDefaults:
+  # The shared "agent-tools" toolbox image (agents/agent-tools/Dockerfile)
+  # copied into every agent pod. Seeds the Harness page's catalog on first
+  # use. Leave empty to configure it only in the UI -- creating an instance
+  # fails with a clear error until one exists.
+  toolsImage:
+    repository: ""
+    tag: ""
+  # Gateway API parentRefs every agent HTTPRoute points at. Empty means
+  # agent routes default to classic Ingress instead.
+  gatewayParentRefs: []
+  #  - name: my-gateway
+  #    namespace: gateway-system
+  #    sectionName: https
 
 # Where saved Claude/Codex config tarballs live (see issue #3's
 # save/restore feature, internal/instances/savedconfigs.go) -- a PVC
@@ -31,36 +59,55 @@ resources:
   limits:
     memory: 512Mi
 
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
 service:
   port: 80
-  targetPort: 8080
 
-# No auth of its own (see README) -- this Ingress is a thin guard at best.
-# Put a real authenticating proxy in front (oauth2-proxy, Cloudflare Access,
-# Tailscale, your SSO's forward-auth) before exposing this beyond a
-# VPN/cluster-internal network: whoever can reach this UI can create SSH
-# secrets and env-var secrets (API tokens) in any namespace it provisions,
-# and read back which instances exist.
+# No auth of its own (see README) -- neither Ingress nor HTTPRoute below is
+# a guard. Put a real authenticating proxy in front (oauth2-proxy,
+# Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
+# this beyond a VPN/cluster-internal network: whoever can reach this UI can
+# create SSH secrets and env-var secrets (API tokens) in any namespace it
+# provisions, and read back which instances exist.
+#
+# Enable at most one of ingress/httpRoute (the render fails if both are
+# on), or neither and reach it via `kubectl port-forward svc/agenthive
+# 8080:80`.
 ingress:
   enabled: false
-  className: nginx
+  # Empty uses the cluster's default IngressClass.
+  className: ""
   host: agenthive.example.com
+  labels: {}
+  # e.g. cert-manager.io/cluster-issuer: letsencrypt, or for ingress-nginx
+  # the browser shell/terminal websockets need longer timeouts than the
+  # 60s default:
+  #   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+  #   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
   annotations: {}
   tls:
+    # Off when TLS is terminated upstream (a load balancer, Cloudflare...).
+    enabled: false
+    # An existing TLS Secret, or the one cert-manager should create.
     secretName: agenthive-tls
 
 # Gateway API HTTPRoute, as an alternative to the classic Ingress above --
 # see charts/agenthive-instance/values.yaml's httpRoute for the same
-# ingress-vs-httpRoute choice there. Enable at most one of ingress/httpRoute
-# -- see templates/httproute.yaml, which fails the render if both are on.
+# ingress-vs-httpRoute choice there. Needs the Gateway API CRDs and an
+# existing Gateway; TLS is configured on that Gateway's listener.
 httpRoute:
   enabled: false
   host: agenthive.example.com
+  labels: {}
   annotations: {}
-  parentRefs:
-    - name: my-gateway
-      # namespace: gateway-system
-      # sectionName: https
+  # Required when enabled.
+  parentRefs: []
+  #  - name: my-gateway
+  #    namespace: gateway-system
+  #    sectionName: https
 
 # RBAC: see templates/clusterrole.yaml for exactly what's granted and why.
 # This is a ClusterRole/ClusterRoleBinding (not a Role scoped to one

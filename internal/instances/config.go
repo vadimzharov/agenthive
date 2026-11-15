@@ -62,15 +62,10 @@ func DefaultConfig() ProvisionerConfig {
 		DefaultResourceRequestsMemory: "512Mi",
 		DefaultResourceLimitsMemory:   "2Gi",
 
-		// This deployment's own cluster convention (see
-		// charts/agenthive's README section "Deployed on k8s-02") --
-		// every *.apps.vadimtx.com HTTPRoute on this cluster points at
-		// this same Gateway. Override when deploying elsewhere.
-		GatewayParentRefs: []GatewayParentRef{{
-			Name:        "cilium-gw",
-			Namespace:   "cilium-system",
-			SectionName: "https-gw",
-		}},
+		// No GatewayParentRefs: cluster-specific, so it comes from the
+		// agenthive chart's instanceDefaults.gatewayParentRefs (env
+		// AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS, see cmd/agenthive).
+		// Unset means agent routes default to Ingress.
 
 		QuotaMaxPods:         "10",
 		QuotaCPURequests:     "4",

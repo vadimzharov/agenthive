@@ -1,0 +1,284 @@
+# Agentic install: AgentHive on Kubernetes
+
+This file is written for an AI coding agent (Claude Code, Codex, opencode,
+...). A user hands it to you with something like *"Install AgentHive on my
+cluster, follow agentic-install.md"*. Follow the steps in order. Only the
+user can answer the questions in step 3, so ask them. Don't guess.
+
+What you are installing: the `charts/agenthive` Helm chart from this
+repository. It deploys AgentHive's control plane, a single Deployment that
+serves the admin UI and REST API, plus a Service, a PVC, RBAC and,
+optionally, an Ingress or a Gateway API HTTPRoute. AgentHive then creates
+coding-agent instances in their own namespaces when the user asks it to.
+See `README.md` for the architecture.
+
+## Ground rules
+
+- **Read-only until the user confirms.** Steps 1 and 2 only inspect the
+  cluster. Don't create or modify anything until the user approves the
+  generated `values.yaml` in step 5.
+- **The chart grants cluster-wide RBAC.** It creates a `ClusterRole` and a
+  `ClusterRoleBinding` (see `charts/agenthive/templates/clusterrole.yaml`)
+  that can create and delete namespaces, Secrets, workloads and
+  RoleBindings. Tell the user this before installing.
+- **Never handle secret values.** Don't ask for registry passwords, tokens
+  or TLS private keys in chat, and never write them into `values.yaml`.
+  When a Secret is needed (image pull credentials, a TLS certificate), give
+  the user the command to run themselves (in Claude Code they can prefix it
+  with `!`). Afterwards, check only that the Secret exists, by name.
+- **AgentHive has no authentication.** Anyone who can reach the UI can
+  create agents and store credentials. Make sure the user understands this
+  before you expose it beyond the cluster (question 6).
+- Use the user's current kubeconfig context unless they name another one.
+  Pass `--kube-context`/`--context` explicitly if they do.
+
+## Step 1: Check prerequisites
+
+Run these and report any failures before going further:
+
+```sh
+kubectl version
+helm version                           # Helm 3.x is required
+kubectl config current-context
+kubectl auth can-i create clusterroles  # must be "yes"
+kubectl auth can-i create namespaces    # must be "yes"
+```
+
+Confirm the context name with the user: *"I'm about to install into
+context `<name>`. Is that the right cluster?"*
+
+You also need this repository checked out (for `charts/agenthive`). If
+you aren't already running inside it, ask the user where it is, or clone
+it.
+
+## Step 2: Discover the cluster (read-only)
+
+Gather facts so you can offer concrete choices instead of open questions:
+
+```sh
+# Existing install? If so, this becomes an upgrade. Reuse the namespace and
+# release name, and start from the current values: helm get values ...
+helm list -A | grep -i agenthive
+
+# Ingress options
+kubectl get ingressclass
+#   the default class has annotation ingressclass.kubernetes.io/is-default-class=true
+
+# Gateway API options (only if the CRDs exist)
+kubectl api-resources --api-group=gateway.networking.k8s.io
+kubectl get gateway -A -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,CLASS:.spec.gatewayClassName,LISTENERS:.spec.listeners[*].name,HOSTNAMES:.spec.listeners[*].hostname'
+
+# TLS automation
+kubectl get clusterissuer 2>/dev/null
+
+# Storage for the saved-configs PVC
+kubectl get storageclass
+```
+
+## Step 3: Ask the user
+
+Ask everything in one message, numbered, with the options you discovered
+and a suggested default for each. Then ask follow-ups only for answers that
+are missing or ambiguous.
+
+1. **Namespace and release name.** Default: `agenthive` for both.
+
+2. **AgentHive image** (`<registry>/<repo>:<tag>`, required). The chart
+   has no default image. If the user has none yet, offer to build and push
+   it from this repo's root `Dockerfile`. That needs `docker buildx` (or
+   podman) and a registry they're already logged in to:
+   ```sh
+   docker buildx build --platform linux/amd64 -t <registry>/agenthive:<tag> --push .
+   ```
+   Use the cluster nodes' architecture (`kubectl get nodes -o wide`). If
+   the registry is private, ask for the name of an existing
+   `kubernetes.io/dockerconfigjson` Secret, or have the user create one in
+   the target namespace (step 6 creates the namespace first):
+   ```sh
+   kubectl -n <namespace> create secret docker-registry <name> \
+     --docker-server=<registry> --docker-username=<user> --docker-password=<password>
+   ```
+
+3. **Agent-tools image** (`<registry>/<repo>:<tag>`, strongly recommended).
+   This toolbox is copied into every agent pod. Without it, creating an
+   instance fails until an admin adds one on the UI's Harness page. If the
+   user has none, offer to build it the same way:
+   ```sh
+   docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
+   ```
+   Agent pods pull this image in their own namespaces, so it should be
+   pullable without credentials, or the user must set up registry
+   credentials for agent namespaces separately.
+
+4. **How to expose the AgentHive UI.** Offer only what step 2 found:
+   - **Ingress.** Ask for the hostname and the IngressClass (default: the
+     cluster's default class). Ask about TLS: none (terminated upstream),
+     an existing TLS Secret (name), or cert-manager (which ClusterIssuer;
+     it becomes the `cert-manager.io/cluster-issuer` annotation and the
+     chart's `tls.secretName` is where cert-manager stores the
+     certificate).
+   - **HTTPRoute** (Gateway API). Ask for the hostname and which Gateway:
+     name, namespace and listener `sectionName`, from the discovered list.
+     TLS is configured on that Gateway's listener, not in this chart.
+   - **None.** The UI is only reachable with
+     `kubectl -n <ns> port-forward svc/agenthive 8080:80`. This is the
+     safest choice when no auth proxy is available.
+
+5. **Labels and annotations** for the Ingress or HTTPRoute: any the
+   cluster needs, such as external-dns, auth-proxy annotations, or team
+   labels. For ingress-nginx, suggest these annotations so the browser
+   shell and terminal websockets aren't cut off after 60s:
+   ```yaml
+   nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+   nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+   ```
+
+6. **Access control.** If exposing via Ingress or HTTPRoute: *"AgentHive
+   has no login. What will protect this URL? (oauth2-proxy / SSO
+   forward-auth annotations, VPN-only DNS, Cloudflare Access, ...)"* If the
+   answer is "nothing" and the host is publicly resolvable, warn the user
+   clearly and recommend port-forward (option "None") instead. Their
+   decision stands, but record it in your final report.
+
+7. **Routing for agent instances.** Each agent instance gets its own
+   hostnames. Should those use an HTTPRoute on a Gateway (which one) or
+   classic Ingress? This sets `instanceDefaults.gatewayParentRefs`; empty
+   means Ingress. An admin can change it later under Settings -> Routing.
+
+8. **Storage for saved configs.** StorageClass (default: the cluster
+   default) and size (default `5Gi`).
+
+## Step 4: Generate `values.yaml`
+
+Write the answers to a file. Default: `agenthive-values.yaml` in the
+user's current directory. Ask before overwriting an existing file. Include
+only keys that differ from `charts/agenthive/values.yaml`'s defaults. That
+file's comments document every key.
+
+Example with every option filled in; drop what the user didn't choose:
+
+```yaml
+image:
+  repository: registry.example.com/agenthive
+  tag: v1.0.0
+imagePullSecrets:
+  - name: regcred
+
+instanceDefaults:
+  toolsImage:
+    repository: registry.example.com/agent-tools
+    tag: v0.1.4
+  gatewayParentRefs:            # omit for Ingress-routed agent instances
+    - name: main-gateway
+      namespace: gateway-system
+      sectionName: https
+
+savedConfigs:
+  size: 5Gi
+  storageClassName: ""          # "" = cluster default
+
+# Exactly one of these two, or neither (port-forward only):
+ingress:
+  enabled: true
+  className: nginx
+  host: agenthive.example.com
+  labels: {}
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+  tls:
+    enabled: true
+    secretName: agenthive-tls
+
+httpRoute:
+  enabled: false
+  host: agenthive.example.com
+  labels: {}
+  annotations: {}
+  parentRefs:
+    - name: main-gateway
+      namespace: gateway-system
+      sectionName: https
+```
+
+Validate the file before showing it to the user:
+
+```sh
+helm lint charts/agenthive -f agenthive-values.yaml
+helm template agenthive charts/agenthive -n <namespace> -f agenthive-values.yaml > /dev/null
+```
+
+The chart's own checks fail the render, with a clear message, when the
+image is unset, when both Ingress and HTTPRoute are enabled, or when
+HTTPRoute is enabled without `parentRefs`. Fix the values file rather than
+working around them.
+
+## Step 5: Confirm
+
+Show the user the full `values.yaml`, the exact `helm` command you'll run,
+and a reminder that it creates a cluster-wide ClusterRole. Wait for an
+explicit yes.
+
+## Step 6: Install
+
+```sh
+kubectl create namespace <namespace> --dry-run=client -o yaml | kubectl apply -f -
+# (now have the user create any pull Secret from question 2, then check it:)
+kubectl -n <namespace> get secret <pull-secret-name>
+
+helm upgrade --install <release> charts/agenthive \
+  -n <namespace> -f agenthive-values.yaml --wait --timeout 5m
+```
+
+## Step 7: Verify
+
+Don't report success until all of these pass:
+
+```sh
+kubectl -n <namespace> rollout status deploy/agenthive
+kubectl -n <namespace> get pod -l app=agenthive
+kubectl -n <namespace> get pvc agenthive-saved-configs     # Bound
+
+# Health check through the Service, independent of Ingress/HTTPRoute
+kubectl -n <namespace> port-forward svc/agenthive 18080:80 &
+curl -fsS http://127.0.0.1:18080/healthz
+curl -fsS http://127.0.0.1:18080/api/instances    # JSON list, [] on a fresh install
+kill %1
+```
+
+Then check the external route, if there is one:
+
+- **Ingress:** `kubectl -n <ns> get ingress agenthive` shows an ADDRESS.
+  `curl -fsS https://<host>/healthz` works once DNS resolves.
+- **HTTPRoute:** `kubectl -n <ns> get httproute agenthive -o
+  jsonpath='{.status.parents[*].conditions}'` shows `Accepted=True` and
+  `ResolvedRefs=True`. Then `curl -fsS https://<host>/healthz`.
+
+If DNS doesn't resolve yet, say so. Don't treat that as an install failure.
+
+Common failures:
+
+| Symptom | Likely cause |
+|---|---|
+| `ImagePullBackOff` on the agenthive pod | Wrong image ref, or private registry without `imagePullSecrets` |
+| Pod `Pending`, PVC `Pending` | No default StorageClass. Set `savedConfigs.storageClassName` |
+| HTTPRoute `Accepted=False` / `NotAllowedByListeners` | Gateway listener doesn't allow routes from this namespace (`allowedRoutes`), or wrong `sectionName` |
+| Ingress has no ADDRESS | Wrong `className`, or the controller isn't running |
+| Browser shell disconnects after ~60s | Missing proxy timeout annotations (question 5) |
+
+## Step 8: Report back
+
+Tell the user:
+
+- The URL (or the port-forward command) and the namespace and release.
+- Where the generated values file is. They'll need it for
+  `helm upgrade --install ... -f <file>` later.
+- What to do next in the UI: if no agent-tools image was set, add one on
+  the **Harness** page first. Optionally review **Settings -> Routing**,
+  then create a first instance.
+- The access-control decision from question 6.
+- How to uninstall: `helm uninstall <release> -n <namespace>`. Delete the
+  agent instances from the UI first, because each one lives in its own
+  namespace and Helm release that the uninstall doesn't remove. The
+  `agenthive-saved-configs` PVC is deleted with the release.

@@ -12,6 +12,8 @@ Claude Code, Codex CLI) as per-tenant Helm releases in Kubernetes, each in
 its own isolated namespace. `cmd/agenthive` is the Go binary (REST API +
 static admin UI); `charts/agenthive-instance` is the per-tenant chart it
 installs; `charts/agenthive` is the chart that deploys AgentHive itself.
+If you've been asked to *install* AgentHive on a cluster (not change this
+code), follow `agentic-install.md` instead of this file.
 
 ## Build and check before calling anything done
 

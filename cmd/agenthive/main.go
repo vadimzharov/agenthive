@@ -12,6 +12,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -65,8 +67,20 @@ func run() error {
 	store := instances.NewStore(clientset, storeNamespace)
 	credsManager := credentials.NewManager(clientset, storeNamespace)
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
+	// Fleet-wide defaults that are inherently cluster-specific, so they
+	// come from the agenthive chart's instanceDefaults (see
+	// charts/agenthive/templates/deployment.yaml) rather than being baked
+	// in here. Both only apply until an admin saves the corresponding
+	// Harness/Settings -> Routing entry.
+	agentSettings.SetDefaultToolsImage(os.Getenv("AGENTHIVE_DEFAULT_TOOLS_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_TOOLS_IMAGE_TAG"))
+	cfg := instances.DefaultConfig()
+	if raw := os.Getenv("AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cfg.GatewayParentRefs); err != nil {
+			return fmt.Errorf("parsing AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS (expected a JSON array of {name, namespace, sectionName}): %w", err)
+		}
+	}
 	savedConfigs := instances.NewSavedConfigStore(savedConfigsDir)
-	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, instances.DefaultConfig())
+	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg)
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, webDir)
 	httpServer := &http.Server{

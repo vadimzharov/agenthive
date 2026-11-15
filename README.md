@@ -81,8 +81,8 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   creation -- decide at create time if you can. Exposed via its own
   hostname (`codeServerHost`), not a path under the main UI's host.
 - **Instance exposure uses HTTPRoute, not classic Ingress**, whenever
-  `ProvisionerConfig.GatewayParentRefs` is configured (it is, for this
-  repo's own k8s-02 deployment -- see below). `buildValues` in
+  `ProvisionerConfig.GatewayParentRefs` is configured (the agenthive
+  chart's `instanceDefaults.gatewayParentRefs`). `buildValues` in
   `internal/instances/provisioner.go` explicitly toggles `ingress.enabled`
   off whenever it sets `httpRoute.enabled` on, since the chart's own
   `ingress.enabled` defaults to `true` (meant for a standalone
@@ -1129,55 +1129,56 @@ resistance; don't do that against a shared cluster.
 
 ## Deploying for real
 
-1. Build and push the image:
+Prefer a guided install? Point your AI coding agent at
+[`agentic-install.md`](agentic-install.md). It asks you a few questions,
+generates a `values.yaml`, and installs the chart for you.
+
+1. Build and push both images to a registry your cluster can pull from.
+   The chart has no default image, so you supply both:
    ```sh
-   docker buildx build --platform linux/amd64 -t ghcr.io/<you>/agenthive:<tag> --push .
+   docker buildx build --platform linux/amd64 -t <registry>/agenthive:<tag> --push .
+   docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
    ```
-2. Install AgentHive itself. Via classic Ingress:
+2. Install AgentHive itself. The `charts/agenthive/values.yaml` comments
+   document every option. Via classic Ingress:
    ```sh
    helm install agenthive charts/agenthive \
      -n agenthive --create-namespace \
-     --set image.repository=ghcr.io/<you>/agenthive \
-     --set image.tag=<tag> \
-     --set ingress.enabled=true --set ingress.host=<your-host>
+     --set image.repository=<registry>/agenthive --set image.tag=<tag> \
+     --set instanceDefaults.toolsImage.repository=<registry>/agent-tools \
+     --set instanceDefaults.toolsImage.tag=<tag> \
+     --set ingress.enabled=true --set ingress.host=<your-host> \
+     --set ingress.className=<ingress-class>
    ```
-   ...or via Gateway API `HTTPRoute` (what this repo's own `k8s-02` deployment
-   uses -- see `charts/agenthive/templates/httproute.yaml`):
+   ...or via Gateway API `HTTPRoute`:
    ```sh
    helm install agenthive charts/agenthive \
      -n agenthive --create-namespace \
+     --set image.repository=<registry>/agenthive --set image.tag=<tag> \
+     --set instanceDefaults.toolsImage.repository=<registry>/agent-tools \
+     --set instanceDefaults.toolsImage.tag=<tag> \
      --set httpRoute.enabled=true --set httpRoute.host=<your-host> \
      --set httpRoute.parentRefs[0].name=<your-gateway> \
      --set httpRoute.parentRefs[0].namespace=<gateway-namespace> \
      --set httpRoute.parentRefs[0].sectionName=<https-listener-name>
    ```
+   Both `ingress` and `httpRoute` accept `labels` and `annotations`.
+   `instanceDefaults.gatewayParentRefs` sets the Gateway that agent
+   instances' own HTTPRoutes attach to. Leave it empty and agent instances
+   use Ingress. Settings -> Routing in the UI overrides it.
 3. Create an instance from the UI (or `POST /api/instances`). AgentHive
    creates the target namespace, applies a
    `ResourceQuota`/`LimitRange`/default-deny `NetworkPolicy`, writes any
    SSH/env secrets, and installs `charts/agenthive-instance` into it as a
    Helm release named after the instance.
 
-### Deployed on k8s-02
-
-Running at <https://ocfm.apps.vadimtx.com> (namespace
-`agenthive`, release `agenthive` -- the hostname itself was deliberately
-left unchanged across the AgentHive rebrand, even though it no longer
-matches the new name, to avoid breaking any existing bookmarks/links),
-image at `harbor.apps.vadimtx.com/default-registry/agenthive:v1.0.0`
-(ghcr.io push failed -- the PAT in this environment's docker config lacks
-`write:packages` to create a new ghcr.io package; Harbor's
-`default-registry` project is public, so cluster nodes pull it anonymously).
-`GatewayParentRefs`/`httpRoute.parentRefs` point at this cluster's existing
-`cilium-gw` Gateway in `cilium-system` (`sectionName: https-gw`), the same
-one every other `*.apps.vadimtx.com` HTTPRoute on this cluster already
-uses -- TLS is terminated there against a pre-existing wildcard cert, so
-the chart itself needed no TLS config of its own.
+### Gateway API and the default NetworkPolicy
 
 The default `allow-exposed-ports` NetworkPolicy (see
-`internal/instances/namespace.go`) was specifically verified against this
-Gateway: an earlier version scoped the allow-rule to a `NamespaceSelector`
+`internal/instances/namespace.go`) was specifically verified against a
+Cilium Gateway: an earlier version scoped the allow-rule to a `NamespaceSelector`
 matching an `ingress-nginx` namespace (a reasonable default for a classic
-ingress-nginx setup, but this cluster's Gateway API traffic is terminated
+ingress-nginx setup, but Cilium's Gateway API traffic is terminated
 by Cilium itself, not routed through a pod in some separate, selectable
 namespace) -- that would have left every exposed instance's port
 unreachable despite its HTTPRoute showing `Accepted`. Caught and fixed by
@@ -1188,7 +1189,7 @@ timeout) before trusting it.
 
 Full create → provision → Running → shared-workspace write (confirmed
 bidirectionally between the opencode and code-server containers) → delete
-→ namespace gone cycle was verified end to end against this cluster.
+→ namespace gone cycle was verified end to end against that cluster.
 
 ## Security notes -- read before exposing this beyond your own workstation
 

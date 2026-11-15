@@ -65,10 +65,13 @@ image:
 # alternate-root install, for anything with real shared-library
 # dependencies) -- see templates/statefulset.yaml's agent-tools-copy
 # initContainer and the PATH/LD_LIBRARY_PATH built from it, and
-# agents/agent-tools/Dockerfile for what's actually in there.
+# agents/agent-tools/Dockerfile for what's actually in there. No default:
+# AgentHive always sets both from the Harness catalog (seeded from the
+# agenthive chart's instanceDefaults.toolsImage) -- build and push
+# agents/agent-tools to your own registry.
 toolsImage:
-  repository: harbor.apps.vadimtx.com/default-registry/agent-tools
-  tag: v0.1.4
+  repository: ""
+  tag: ""
 
 # How the agent-tools image's contents reach the main agent container.
 # "copy" (default): an agent-tools-copy initContainer `cp -a`s the
