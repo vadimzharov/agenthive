@@ -124,6 +124,15 @@ rules:
     resources: ["runtimeclasses"]
     verbs: ["get", "list"]
 
+  # Read-only: the browser capability checks every node's
+  # .status.features.supplementalGroupsPolicy before setting the instance
+  # pod's supplementalGroupsPolicy: Strict (see internal/instances/
+  # nodefeatures.go, issue #35) -- a node without support would reject
+  # the pod outright. Cluster-scoped; never written by AgentHive.
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+
   # k8sSandbox feature (internal/instances/namespace.go's
   # ensureK8sSandbox/teardownK8sSandbox): each instance's chart gets a
   # dedicated agent-sa ServiceAccount (templates/agent-serviceaccount.yaml,

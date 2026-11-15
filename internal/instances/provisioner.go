@@ -877,6 +877,21 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	}
 	values["skills"] = skills
 
+	// Browser only (issue #35): Strict keeps containerd 2.2+ from
+	// resolving jlesage/chromium's symlinked /etc/group, which otherwise
+	// fails the whole pod -- see supplementalGroupsPolicyStrictSupported.
+	// Left unset everywhere else so instances without the browser keep
+	// their image-derived supplementary groups exactly as before.
+	if spec.BrowserEnabled {
+		strict, err := p.supplementalGroupsPolicyStrictSupported(ctx)
+		if err != nil {
+			log.Printf("buildValues %s: checking node supplementalGroupsPolicy support (leaving it unset): %v", spec.Name, err)
+		}
+		if strict {
+			values["supplementalGroupsPolicy"] = "Strict"
+		}
+	}
+
 	return values, nil
 }
 
