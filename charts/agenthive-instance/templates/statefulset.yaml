@@ -146,6 +146,13 @@ spec:
               value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            # Redirect Claude Code's entire config tree (.claude.json,
+            # sessions/, projects/, plugins/, backups/) into the PVC
+            # mount at /home/claude/.claude so it survives pod restarts.
+            # Without this, .claude.json lands in the ephemeral $HOME
+            # overlay and is lost on every restart (issue #51).
+            - name: CLAUDE_CONFIG_DIR
+              value: /home/claude/.claude
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd:1234"

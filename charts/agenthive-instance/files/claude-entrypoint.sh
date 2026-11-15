@@ -45,6 +45,41 @@ if [ "$(id -u)" = "0" ]; then
 
     for d in /home/claude/.claude /home/claude/.cache; do
         mkdir -p "$d"
+    done
+
+    # Migrate .claude.json into the PVC so it survives pod restarts.
+    # With CLAUDE_CONFIG_DIR=/home/claude/.claude set, Claude Code writes
+    # .claude.json inside ~/.claude/ (the PVC mount) instead of the
+    # ephemeral $HOME overlay. On first boot after the fix, the PVC may
+    # not have .claude.json yet -- restore it from the overlay or from
+    # the newest backup that is above the size threshold.
+    if [ ! -f /home/claude/.claude/.claude.json ]; then
+        if [ -f /home/claude/.claude.json ]; then
+            cp /home/claude/.claude.json /home/claude/.claude/.claude.json
+        else
+            # Pick the newest backup (highest epoch-ms suffix) that is
+            # larger than 1024 bytes, to skip tiny post-restart files.
+            best=""
+            for f in /home/claude/.claude/backups/.claude.json.backup.*; do
+                [ -f "$f" ] || continue
+                sz=$(wc -c < "$f")
+                [ "$sz" -gt 1024 ] || continue
+                suffix="${f##*.}"
+                if [ -z "$best" ]; then
+                    best="$f"
+                    best_suffix="$suffix"
+                elif [ "$suffix" -gt "$best_suffix" ] 2>/dev/null; then
+                    best="$f"
+                    best_suffix="$suffix"
+                fi
+            done
+            if [ -n "$best" ]; then
+                cp "$best" /home/claude/.claude/.claude.json
+            fi
+        fi
+    fi
+
+    for d in /home/claude/.claude /home/claude/.cache; do
         chown -R claude:claude "$d" 2>/dev/null || true
     done
 
