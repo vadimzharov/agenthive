@@ -55,10 +55,25 @@ type AgentImageDefault struct {
 type AgentSettingsStore struct {
 	client    kubernetes.Interface
 	namespace string
+
+	// defaultToolsRepository/defaultToolsTag seed the Harness catalog the
+	// first time it's read with nothing saved -- see SetDefaultToolsImage.
+	defaultToolsRepository string
+	defaultToolsTag        string
 }
 
 func NewAgentSettingsStore(client kubernetes.Interface, namespace string) *AgentSettingsStore {
 	return &AgentSettingsStore{client: client, namespace: namespace}
+}
+
+// SetDefaultToolsImage sets the operator-supplied agent-tools image (the
+// agenthive chart's instanceDefaults.toolsImage, passed in as env vars --
+// see cmd/agenthive) that seeds an empty Harness catalog. There is no
+// built-in default: with neither this nor a saved catalog entry, Create
+// refuses with a "no agent-tools image configured" error.
+func (s *AgentSettingsStore) SetDefaultToolsImage(repository, tag string) {
+	s.defaultToolsRepository = strings.TrimSpace(repository)
+	s.defaultToolsTag = strings.TrimSpace(tag)
 }
 
 func (s *AgentSettingsStore) rawOverrides(ctx context.Context) (map[string]string, error) {
@@ -290,10 +305,6 @@ func (s *AgentSettingsStore) SetDomain(ctx context.Context, domain string) error
 const toolsImageRepositoryKey = "global.toolsImage.repository"
 const toolsImageTagKey = "global.toolsImage.tag"
 
-// Hardcoded fallback when no admin override is saved.
-const defaultToolsImageRepository = "harbor.apps.vadimtx.com/default-registry/agent-tools"
-const defaultToolsImageTag = "v0.1.4"
-
 // HarnessToolImage is one admin-catalogued "agent-tools" image (see
 // agents/agent-tools/Dockerfile) -- the shared toolbox copied/mounted into
 // every agent pod. Name is purely a UI label for the New Instance dialog's
@@ -328,8 +339,10 @@ const legacyHarnessToolImagesKey = "agentTools.images"
 // already-upgraded cluster's catalog under its old name), else from
 // whatever the original single-override scalar keys held
 // (toolsImageRepositoryKey/toolsImageTagKey -- the only place this shape
-// existed before any catalog), else the hardcoded defaults -- persisting
-// under the current key immediately so each tier only runs once.
+// existed before any catalog), else the operator-supplied default (see
+// SetDefaultToolsImage) -- persisting under the current key immediately so
+// each tier only runs once. With none of those, the catalog is empty and
+// nothing is persisted, so a default configured later still seeds it.
 func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]HarnessToolImage, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
@@ -353,12 +366,15 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 		return images, nil
 	}
 
-	repository, tag := defaultToolsImageRepository, defaultToolsImageTag
+	repository, tag := s.defaultToolsRepository, s.defaultToolsTag
 	if v, ok := data[toolsImageRepositoryKey]; ok && v != "" {
 		repository = v
 	}
 	if v, ok := data[toolsImageTagKey]; ok && v != "" {
 		tag = v
+	}
+	if repository == "" || tag == "" {
+		return []HarnessToolImage{}, nil
 	}
 	seeded := []HarnessToolImage{{Name: "Default", Repository: repository, Tag: tag, IsDefault: true}}
 	if err := s.SetHarnessToolImages(ctx, seeded); err != nil {
@@ -410,7 +426,10 @@ func (s *AgentSettingsStore) SetHarnessToolImages(ctx context.Context, images []
 // GetToolsImage returns the effective fleet-wide agent-tools image -- the
 // catalog's default entry. Used by Provisioner.Create/Update so a saved
 // default actually takes effect on every new instance that doesn't pick a
-// different catalog entry, not just in what the UI displays.
+// different catalog entry, not just in what the UI displays. Both are
+// empty (not an error) when nothing is configured anywhere -- callers that
+// actually need an image check with requireToolsImage, so a request that
+// names its own tools image still works.
 func (s *AgentSettingsStore) GetToolsImage(ctx context.Context) (repository, tag string, err error) {
 	images, err := s.GetHarnessToolImages(ctx)
 	if err != nil {
@@ -424,7 +443,17 @@ func (s *AgentSettingsStore) GetToolsImage(ctx context.Context) (repository, tag
 	if len(images) > 0 {
 		return images[0].Repository, images[0].Tag, nil
 	}
-	return defaultToolsImageRepository, defaultToolsImageTag, nil
+	return s.defaultToolsRepository, s.defaultToolsTag, nil
+}
+
+// requireToolsImage rejects an empty resolved agent-tools image up front --
+// otherwise the chart renders the agent-tools-copy initContainer as image
+// ":" and the pod fails with InvalidImageName long after Create returned.
+func requireToolsImage(repository, tag string) error {
+	if repository == "" || tag == "" {
+		return validationErrorf("no agent-tools image configured: add one on the Harness page (or set the agenthive chart's instanceDefaults.toolsImage)")
+	}
+	return nil
 }
 
 // HarnessCapabilityImages is the fleet-wide repository/tag for each optional

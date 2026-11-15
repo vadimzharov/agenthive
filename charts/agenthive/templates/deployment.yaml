@@ -14,6 +14,22 @@ spec:
         app: agenthive
     spec:
       serviceAccountName: {{ .Values.serviceAccount.name }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -27,7 +43,8 @@ spec:
         fsGroup: 1000
       containers:
         - name: agenthive
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: "{{ required "image.repository is required -- build this repo's Dockerfile and push it to a registry the cluster can pull from" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http
               containerPort: 8080
@@ -44,6 +61,20 @@ spec:
             # issue #3.
             - name: AGENTHIVE_SAVED_CONFIGS_DIR
               value: /var/lib/agenthive/saved-configs
+            # values.yaml's instanceDefaults -- read once at startup by
+            # cmd/agenthive.
+            {{- with .Values.instanceDefaults.toolsImage }}
+            {{- if and .repository .tag }}
+            - name: AGENTHIVE_DEFAULT_TOOLS_IMAGE_REPOSITORY
+              value: {{ .repository | quote }}
+            - name: AGENTHIVE_DEFAULT_TOOLS_IMAGE_TAG
+              value: {{ .tag | quote }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.instanceDefaults.gatewayParentRefs }}
+            - name: AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS
+              value: {{ toJson . | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

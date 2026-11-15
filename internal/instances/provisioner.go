@@ -120,6 +120,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err != nil {
 		return nil, fmt.Errorf("resolving default tools image: %w", err)
 	}
+	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository), firstNonEmpty(req.ToolsImageTag, defaultToolsTag)); err != nil {
+		return nil, err
+	}
 	defaultResourceRequestsCPU, defaultResourceRequestsMemory, defaultResourceLimitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
@@ -372,6 +375,14 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return err
 	}
 
+	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
+	if err != nil {
+		return fmt.Errorf("resolving default tools image: %w", err)
+	}
+	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
+		return err
+	}
+
 	if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled {
 		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
 			return err
@@ -427,6 +438,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
 	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
+	if err := requireToolsImage(spec.ToolsImageRepository, spec.ToolsImageTag); err != nil {
+		return nil, err
+	}
 	// firstNonEmpty's third fallback backfills instances created before
 	// this field existed, same reasoning as ToolsImageRepository/Tag
 	// above -- their stored spec has "" (not "deliberately copy"), and

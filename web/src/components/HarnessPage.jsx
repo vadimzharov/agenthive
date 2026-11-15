@@ -177,7 +177,7 @@ function HarnessToolImagesSection() {
                       <Input
                         value={img.repository}
                         onChange={(e) => update(i, "repository", e.target.value)}
-                        placeholder="harbor.apps.vadimtx.com/default-registry/agent-tools"
+                        placeholder="registry.example.com/agent-tools"
                       />
                     </Td>
                     <Td>

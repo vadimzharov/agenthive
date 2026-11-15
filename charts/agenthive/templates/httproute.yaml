@@ -1,4 +1,7 @@
 {{- if .Values.httpRoute.enabled }}
+{{- if not .Values.httpRoute.parentRefs }}
+{{- fail "httpRoute.parentRefs needs at least one Gateway when httpRoute.enabled" }}
+{{- end }}
 # See values.yaml's ingress comment: this UI has no auth of its own. Put an
 # authenticating proxy in front before relying on this for anything beyond a
 # VPN/cluster-internal network. Requires the Gateway API CRDs and a Gateway
@@ -8,15 +11,19 @@ kind: HTTPRoute
 metadata:
   name: agenthive
   namespace: {{ .Release.Namespace }}
-  {{- if .Values.httpRoute.annotations }}
+  {{- with .Values.httpRoute.labels }}
+  labels:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.httpRoute.annotations }}
   annotations:
-    {{- toYaml .Values.httpRoute.annotations | nindent 4 }}
+    {{- toYaml . | nindent 4 }}
   {{- end }}
 spec:
   parentRefs:
     {{- toYaml .Values.httpRoute.parentRefs | nindent 4 }}
   hostnames:
-    - {{ .Values.httpRoute.host | quote }}
+    - {{ required "httpRoute.host is required when httpRoute.enabled" .Values.httpRoute.host | quote }}
   rules:
     - backendRefs:
         - name: agenthive

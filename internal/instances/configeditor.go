@@ -195,6 +195,9 @@ func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditS
 	if err != nil {
 		return nil, fmt.Errorf("resolving tools image: %w", err)
 	}
+	if err := requireToolsImage(toolsRepository, toolsTag); err != nil {
+		return nil, err
+	}
 	p.ensureConfigEditorNetworkPolicy(ctx)
 
 	pod, err := p.k8s.CoreV1().Pods(p.store.namespace).Create(ctx, configEditorPod(p.store.namespace, name, toolsRepository+":"+toolsTag), metav1.CreateOptions{})
