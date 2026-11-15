@@ -270,8 +270,22 @@ type StoredSpec struct {
 	// rendering `workspace` the same way (standalone PVC vs.
 	// volumeClaimTemplate) release-over-release, not because changing
 	// them here would re-trigger anything.
+	//
+	// Legacy (pre-issue-#22) single-repo record: new instances store
+	// Repos/CloneIntoSubdir below instead and leave these empty. Kept so
+	// instances created before the multi-repo change keep displaying
+	// (and keep rendering cloneRepo.enabled) correctly -- see
+	// StoredSpec.cloneRepos.
 	RepoURL string `json:"repoUrl,omitempty"`
 	RepoRef string `json:"repoRef,omitempty"`
+
+	// Repos/CloneIntoSubdir record the repositories cloned into
+	// `workspace` at creation time (issue #22). Same create-only,
+	// display-only shape as RepoURL/RepoRef above. CloneIntoSubdir only
+	// matters for exactly one repo (two or more always get their own
+	// /workspace/<name> subdirectory).
+	Repos           []RepoSpec `json:"repos,omitempty"`
+	CloneIntoSubdir bool       `json:"cloneIntoSubdir,omitempty"`
 
 	// RestoredConfigFrom records which saved config (if any -- see
 	// savedconfigs.go and CreateRequest.RestoreConfigFrom's own doc
@@ -453,8 +467,23 @@ type CreateRequest struct {
 	// For a private repo, attach an SSH credential (SSHCredentialName
 	// below) and use an SSH clone URL -- there's no HTTPS-token auth path
 	// here yet.
+	//
+	// Legacy single-repo form: still accepted (folded into Repos when
+	// Repos is empty), but Repos/CloneIntoSubdir below is the real API.
 	RepoURL string `json:"repoUrl,omitempty"`
 	RepoRef string `json:"repoRef,omitempty"`
+
+	// Repos lists every SSH repository to clone into `workspace` at
+	// creation time (issue #22) -- create-only, same as RepoURL above.
+	// Only SSH URLs are accepted, and an SSH credential
+	// (SSHCredentialName) is required whenever Repos is non-empty; that
+	// one key is used for every repo. With exactly one repo, it lands in
+	// /workspace itself unless CloneIntoSubdir is set
+	// (/workspace/<repo-name>); with two or more, each always gets its
+	// own /workspace/<repo-name>, and two repos producing the same
+	// directory name are rejected.
+	Repos           []RepoSpec `json:"repos,omitempty"`
+	CloneIntoSubdir bool       `json:"cloneIntoSubdir,omitempty"`
 
 	// RestoreConfigFrom optionally names a saved config (see
 	// savedconfigs.go's SavedConfig, saved via SaveConfig/the "Save
@@ -679,6 +708,10 @@ type Instance struct {
 	CodeServerURL       string     `json:"codeServerUrl,omitempty"`
 	BrowserURL          string     `json:"browserUrl,omitempty"`
 	OpencodeTerminalURL string     `json:"opencodeTerminalUrl,omitempty"`
+
+	// CloneTargets is the resolved clone plan (what was cloned where),
+	// derived from Spec.Repos (or the legacy Spec.RepoURL) for display.
+	CloneTargets []CloneTarget `json:"cloneTargets,omitempty"`
 
 	// TaskStatus/TaskOutput/TaskCompletedAt mirror StoredSpec's own
 	// fields of the same name verbatim -- surfaced here too (not just

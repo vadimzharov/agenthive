@@ -1,5 +1,5 @@
 import React from "react";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch } from "lucide-react";
 import { cn } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -44,6 +44,7 @@ function BeeMark({ className }) {
 const NAV_ITEMS = [
   { id: "settings", label: "Settings", icon: Settings },
   { id: "credentials", label: "Credentials", icon: KeyRound },
+  { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
   { id: "harness", label: "Harness", icon: Wrench },
 ];

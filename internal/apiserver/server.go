@@ -79,6 +79,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/credentials", s.handleCreateCredential)
 	s.mux.HandleFunc("DELETE /api/credentials/{name}", s.handleDeleteCredential)
 
+	s.mux.HandleFunc("GET /api/repositories", s.handleListRepositories)
+	s.mux.HandleFunc("POST /api/repositories", s.handleCreateRepository)
+	s.mux.HandleFunc("PUT /api/repositories/{id}", s.handleUpdateRepository)
+	s.mux.HandleFunc("DELETE /api/repositories/{id}", s.handleDeleteRepository)
+
 	s.mux.HandleFunc("GET /api/agent-defaults", s.handleGetAgentDefaults)
 	s.mux.HandleFunc("PUT /api/agent-defaults", s.handleSetAgentDefaults)
 	s.mux.HandleFunc("GET /api/agent-resource-defaults", s.handleGetAgentResourceDefaults)
