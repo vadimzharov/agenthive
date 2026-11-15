@@ -15,18 +15,18 @@
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
-  name: opencode
+  name: {{ include "agenthive-instance.agentName" . }}
   namespace: {{ .Release.Namespace }}
 spec:
-  serviceName: opencode
+  serviceName: {{ include "agenthive-instance.agentName" . }}
   replicas: 1
   selector:
     matchLabels:
-      app: opencode
+      app: {{ include "agenthive-instance.agentName" . }}
   template:
     metadata:
       labels:
-        app: opencode
+        app: {{ include "agenthive-instance.agentName" . }}
     spec:
       # Dedicated identity for just this pod (templates/agent-
       # serviceaccount.yaml) -- never "default", so granting it anything
@@ -106,7 +106,7 @@ spec:
             # real authenticating proxy in front if this is reachable
             # outside a private network.
             - secretRef:
-                name: opencode-server-auth
+                name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
             # ANTHROPIC_API_KEY reaches the container this way -- an env
             # credential named exactly that (see internal/credentials),
@@ -270,7 +270,7 @@ spec:
               containerPort: 7681
           envFrom:
             - secretRef:
-                name: opencode-server-auth
+                name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
             # CODEX_API_KEY reaches the container this way -- an env
             # credential named exactly that (see internal/credentials),
@@ -423,7 +423,7 @@ spec:
             {{- end }}
           envFrom:
             - secretRef:
-                name: opencode-server-auth
+                name: {{ include "agenthive-instance.agentName" . }}-server-auth
             {{- if .Values.envSecretName }}
             - secretRef:
                 name: {{ .Values.envSecretName }}

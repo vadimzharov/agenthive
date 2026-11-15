@@ -33,7 +33,8 @@ type ShellTarget struct {
 
 // ResolveShellTarget finds the running pod+container to exec into for
 // name, and confirms it's actually in a state that can be exec'd into.
-// Container name is a fixed lookup, not read from spec: "task" for a
+// Pod name comes from spec.podName() (workload.go); container name is a
+// fixed lookup: "task" for a
 // task-mode instance (charts/agenthive-instance/templates/task-job.yaml
 // names its one container "task" regardless of agentType), "opencode"
 // for persistent-mode opencode, "agent" for persistent-mode Claude/Codex
@@ -49,14 +50,14 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (Shel
 
 	var podName, containerName string
 	if spec.Mode == "task" {
-		pod, err := findTaskPod(ctx, p.k8s, name)
+		pod, err := findTaskPod(ctx, p.k8s, *spec)
 		if err != nil {
 			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
 		}
 		podName = pod.Name
 		containerName = "task"
 	} else {
-		podName = statefulSetName + "-0"
+		podName = spec.podName()
 		containerName = "agent"
 		if spec.AgentType == AgentOpenCode {
 			containerName = "opencode"

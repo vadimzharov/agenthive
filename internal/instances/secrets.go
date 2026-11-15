@@ -32,8 +32,8 @@ type CredentialReader interface {
 // storage). The chart only ever receives the resulting *Secret names*
 // (sshSecretName/envSecretName in values.yaml), which it wires in via
 // secretRef/envFrom -- see charts/agenthive-instance/templates/
-// statefulset.yaml. opencode's own basic-auth password Secret
-// ("opencode-server-auth") is the one exception: the chart renders that
+// statefulset.yaml. The agent's own basic-auth password Secret
+// ("<workloadName>-server-auth", e.g. "claude-01-server-auth") is the one exception: the chart renders that
 // one itself from values.serverPassword (see templates/secret.yaml) --
 // existingServerPassword below just reads it back across an Update so
 // AgentHive doesn't have to also persist it.
@@ -124,8 +124,8 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 // back into Helm's values -- AgentHive never stores this password in
 // its own Store (see StoredSpec's doc comment), only Kubernetes does, in
 // that Secret.
-func (p *Provisioner) existingServerPassword(ctx context.Context, namespace string) (string, bool) {
-	sec, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, "opencode-server-auth", metav1.GetOptions{})
+func (p *Provisioner) existingServerPassword(ctx context.Context, spec StoredSpec) (string, bool) {
+	sec, err := p.k8s.CoreV1().Secrets(spec.Name).Get(ctx, spec.serverAuthSecretName(), metav1.GetOptions{})
 	if err != nil {
 		return "", false
 	}
@@ -194,7 +194,7 @@ func (p *Provisioner) GetPasswords(ctx context.Context, name string) (InstancePa
 	}
 
 	var out InstancePasswords
-	if pw, ok := p.existingServerPassword(ctx, name); ok {
+	if pw, ok := p.existingServerPassword(ctx, *spec); ok {
 		out.ServerPassword = pw
 	}
 	if spec.CodeServerEnabled {
@@ -308,19 +308,19 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 	// Codex's only Service IS its ttyd -- neither has a native web UI,
 	// both wrap themselves in ttyd+tmux the same way, see their own
 	// entrypoint scripts' tails) vs. opencode-terminal-service.yaml (a
-	// dedicated Service, separate from the main "opencode" one, which is
+	// dedicated Service, separate from the main agent one, which is
 	// opencode's own web UI instead).
 	var serviceName string
 	switch {
 	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
-		serviceName = "opencode"
+		serviceName = spec.workloadName()
 	case spec.OpencodeTerminalEnabled:
-		serviceName = "opencode-terminal"
+		serviceName = spec.terminalServiceName()
 	default:
 		return TerminalTarget{}, ErrNoTerminal
 	}
 
-	pw, ok := p.existingServerPassword(ctx, name)
+	pw, ok := p.existingServerPassword(ctx, *spec)
 	if !ok {
 		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", name)
 	}

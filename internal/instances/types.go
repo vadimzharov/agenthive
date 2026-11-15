@@ -45,6 +45,16 @@ type StoredSpec struct {
 	// edit; recreate the instance instead.
 	AgentType AgentType `json:"agentType"`
 
+	// WorkloadName is the base name of this instance's agent workload --
+	// StatefulSet, pod (<name>-0), Service, server-auth Secret, `app`
+	// label -- resolved once at Create via agentWorkloadName (e.g.
+	// "claude-01") and never changed after: a StatefulSet's name and its
+	// PVC names are immutable. Empty means the instance predates issue
+	// #38 and still runs under the old fixed "opencode" name -- see
+	// workloadName(), which every lookup goes through instead of reading
+	// this field directly.
+	WorkloadName string `json:"workloadName,omitempty"`
+
 	// RuntimeClassName optionally names a Kubernetes RuntimeClass (e.g.
 	// "gvisor", "kata-qemu") to run this instance's pod under, instead of
 	// the cluster's default container runtime (normally runc) -- see

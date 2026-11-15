@@ -168,7 +168,7 @@ func (p *Provisioner) ensureQuota(ctx context.Context, namespace string) error {
 // provider-specific. If your threat model requires locking that down too
 // (e.g. these agents shouldn't reach your internal network), add an egress
 // NetworkPolicy here scoped to your environment.
-func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace string) error {
+func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, workloadName string) error {
 	denyAll := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "default-deny-ingress",
@@ -188,7 +188,7 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace strin
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},
 		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": "opencode"}},
+			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{{
 				// No `From` -- an omitted (not empty-list) selector means

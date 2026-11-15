@@ -10,17 +10,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 )
 
-// statefulSetName matches templates/statefulset.yaml's hardcoded
-// metadata.name -- fine since every instance has its own namespace, so
-// "opencode" never collides across instances.
-const statefulSetName = "opencode"
-
-// taskJobName matches templates/task-job.yaml's hardcoded metadata.name --
-// same reasoning as statefulSetName above (one namespace per instance, so
-// a fixed name never collides). See TaskWatcher (taskwatcher.go), which
-// uses this same constant to find the Job it's watching.
-const taskJobName = "task-run"
-
 // computeStatus derives a live Phase (and a human-readable message) for one
 // instance by reading its namespace and (depending on spec.Mode) either its
 // StatefulSet or its task Job -- never cached, recomputed on every API call
@@ -43,7 +32,7 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 		return computeTaskStatus(ctx, client, spec)
 	}
 
-	sts, err := client.AppsV1().StatefulSets(spec.Name).Get(ctx, statefulSetName, metav1.GetOptions{})
+	sts, err := client.AppsV1().StatefulSets(spec.Name).Get(ctx, spec.workloadName(), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return PhaseProvisioning, "StatefulSet not created yet"
 	}
@@ -68,15 +57,15 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 // TaskWatcher.taskPodLog (taskwatcher.go) and ResolveShellTarget
 // (shell.go) -- both need the same lookup, for different reasons (reading
 // its log once finished vs. exec'ing into it while running).
-func findTaskPod(ctx context.Context, client kubernetes.Interface, namespace string) (*corev1.Pod, error) {
-	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: "job-name=" + taskJobName,
+func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (*corev1.Pod, error) {
+	pods, err := client.CoreV1().Pods(spec.Name).List(ctx, metav1.ListOptions{
+		LabelSelector: "job-name=" + spec.taskJobName(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing task pod: %w", err)
 	}
 	if len(pods.Items) == 0 {
-		return nil, fmt.Errorf("no pod found for task Job %q", taskJobName)
+		return nil, fmt.Errorf("no pod found for task Job %q", spec.taskJobName())
 	}
 	return &pods.Items[0], nil
 }
@@ -99,7 +88,7 @@ func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec St
 		return PhaseFailed, ""
 	}
 
-	job, err := client.BatchV1().Jobs(spec.Name).Get(ctx, taskJobName, metav1.GetOptions{})
+	job, err := client.BatchV1().Jobs(spec.Name).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return PhaseProvisioning, "task Job not created yet"
 	}

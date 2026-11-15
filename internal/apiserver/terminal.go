@@ -55,10 +55,9 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Namespace == instance name throughout this project; ServiceName is
-	// either "opencode" (Claude's only Service, which IS its ttyd) or
-	// "opencode-terminal" (opencode's dedicated terminal Service -- see
-	// instances.ResolveTerminalTarget) -- never a namespace collision
-	// since each instance gets its own.
+	// either the agent's own Service (e.g. "claude-01" -- Claude's/Codex's
+	// only Service, which IS its ttyd) or "<workload>-terminal" (opencode's
+	// dedicated terminal Service -- see instances.ResolveTerminalTarget).
 	upstream, err := url.Parse("http://" + target.ServiceName + "." + target.Namespace + ".svc.cluster.local")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
