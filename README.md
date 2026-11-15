@@ -1041,6 +1041,23 @@ in this repo are local to this repo and don't flow back to opencode-docker.
   wider blast radius than the agent process itself ever gets, so the
   dashboard's shell page says so directly rather than leaving an admin to
   assume shell access matches the agent's own restricted permissions.
+- **"Access files" on a saved config (issue #25)** -- the same exec
+  WebSocket bridge (`serveExecWebSocket`), pointed at a short-lived
+  helper pod instead of an instance. A saved config is a tarball on
+  AgentHive's own RWO PVC, not a volume another pod can mount, so
+  `internal/instances/configeditor.go` streams it into a
+  `config-editor-<name>` pod in AgentHive's own namespace (tools image,
+  uid 1000, no service-account token, no capabilities, a deny-all
+  `NetworkPolicy`, `activeDeadlineSeconds` 1h), extracted into an
+  `emptyDir`. **Save changes** re-tars it over the same saved config
+  (`SavedConfigStore.Overwrite`); **Save as…** writes a new one;
+  **Discard** just deletes the pod. One session per saved config: opening
+  it again reattaches; Delete returns 409 while one is open; a session
+  with no terminal attached for 5 minutes is reaped, and AgentHive deletes
+  leftover editor pods on startup. vim/less come from agent-tools'
+  apk root (v0.1.4+), with `TERMINFO_DIRS`/`VIMRUNTIME` pointed at the
+  prefixed paths. No endpoint returns file contents -- the terminal is the
+  only way in, since these tarballs hold login tokens.
 
 ## UI
 

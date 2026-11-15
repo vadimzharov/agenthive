@@ -205,6 +205,8 @@ func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request)
 	switch {
 	case errors.Is(err, instances.ErrSavedConfigNotFound):
 		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrEditSessionOpen):
+		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:

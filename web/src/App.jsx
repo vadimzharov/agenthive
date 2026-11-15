@@ -6,6 +6,7 @@ import { TaskOutputPage } from "./components/TaskOutputPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { CredentialsPage } from "./components/CredentialsPage";
 import { SavedConfigsPage } from "./components/SavedConfigsPage";
+import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { api } from "./lib/api";
@@ -30,6 +31,17 @@ export default function App() {
   // removed on failure) once the request resolves.
   const [pendingInstances, setPendingInstances] = useState([]);
   const [createError, setCreateError] = useState("");
+  // Set by a page with something to lose on leaving (ConfigFilesPage's
+  // open "Access files" session): returns false to cancel navigation.
+  const [leaveGuard, setLeaveGuard] = useState(null);
+
+  const navigate = useCallback(
+    (next, { force = false } = {}) => {
+      if (!force && leaveGuard && !leaveGuard()) return;
+      setView(next);
+    },
+    [leaveGuard]
+  );
 
   const refreshInstances = useCallback(async () => {
     try {
@@ -87,7 +99,7 @@ export default function App() {
         loading={instancesLoading && !instance}
         tab={view.tab}
         onTabChange={(tab) => setView({ type: "agent", name: view.name, tab })}
-        onBack={() => setView({ type: "agents" })}
+        onBack={() => navigate({ type: "agents" })}
       />
     );
   } else if (view.type === "task-output") {
@@ -96,7 +108,7 @@ export default function App() {
       <TaskOutputPage
         instance={instance}
         loading={instancesLoading && !instance}
-        onBack={() => setView({ type: "agents" })}
+        onBack={() => navigate({ type: "agents" })}
       />
     );
   } else if (view.type === "settings") {
@@ -106,7 +118,16 @@ export default function App() {
   } else if (view.type === "repositories") {
     page = <RepositoriesPage />;
   } else if (view.type === "saved-configs") {
-    page = <SavedConfigsPage />;
+    page = <SavedConfigsPage onAccessFiles={(name) => navigate({ type: "saved-config-files", name })} />;
+  } else if (view.type === "saved-config-files") {
+    page = (
+      <ConfigFilesPage
+        key={view.name}
+        name={view.name}
+        onBack={(opts) => navigate({ type: "saved-configs" }, opts)}
+        setLeaveGuard={setLeaveGuard}
+      />
+    );
   } else if (view.type === "harness") {
     page = <HarnessPage />;
   } else {
@@ -119,7 +140,7 @@ export default function App() {
         onCreate={handleCreate}
         createError={createError}
         onDismissCreateError={() => setCreateError("")}
-        onViewTaskOutput={(inst) => setView({ type: "task-output", name: inst.spec.name })}
+        onViewTaskOutput={(inst) => navigate({ type: "task-output", name: inst.spec.name })}
       />
     );
   }
@@ -127,11 +148,15 @@ export default function App() {
   // The agent page (TTY/Shell tabs) wants the full viewport (no centered
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
-  const isFullBleed = view.type === "agent";
+  const isFullBleed = view.type === "agent" || view.type === "saved-config-files";
 
   return (
     <div className="flex min-h-screen bg-background">
-      <Sidebar active={view} onNavigate={setView} instances={instances} />
+      <Sidebar
+        active={view.type === "saved-config-files" ? { type: "saved-configs" } : view}
+        onNavigate={navigate}
+        instances={instances}
+      />
       <main className="flex-1 overflow-y-auto">
         {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}
       </main>

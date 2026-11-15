@@ -93,7 +93,9 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         nodejs \
         npm \
         tmux \
-        ttyd
+        ttyd \
+        vim \
+        less
 # apk --initdb's alpine-baselayout pulls in a handful of device special
 # files here (null/zero/random/urandom/console) as part of a normal
 # minimal root skeleton -- never actually used by anything this image's

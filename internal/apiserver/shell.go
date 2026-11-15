@@ -59,9 +59,20 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	serveExecWebSocket(w, r, "shell for "+name, func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+		return s.provisioner.Exec(r.Context(), name, stdin, stdout, sizeQueue)
+	})
+}
+
+// serveExecWebSocket upgrades to the shell WebSocket protocol (wsMessage)
+// and bridges it to exec -- shared by the instance Shell tab and the
+// saved-config editor (configeditor.go), which only differ in which pod
+// exec targets. Callers run their pre-flight checks before calling this:
+// once upgraded, errors can only be written into the terminal itself.
+func serveExecWebSocket(w http.ResponseWriter, r *http.Request, logName string, exec func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error) {
 	conn, err := shellUpgrader.Upgrade(w, r, nil)
 	if err != nil {
-		log.Printf("shell for %q: websocket upgrade: %v", name, err)
+		log.Printf("%s: websocket upgrade: %v", logName, err)
 		return
 	}
 	defer conn.Close()
@@ -78,7 +89,7 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Reads browser->server messages (keystrokes, resize events) until
-	// the connection closes, feeding stdinW/sizeCh. Exec's Stream call
+	// the connection closes, feeding stdinW/sizeCh. exec's Stream call
 	// below blocks reading stdinR, so this has to run concurrently with
 	// it, not before.
 	go func() {
@@ -109,15 +120,15 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 	stdout := &wsWriter{write: writeJSON}
 	sizeQueue := &wsSizeQueue{ch: sizeCh}
 
-	if err := s.provisioner.Exec(r.Context(), name, stdinR, stdout, sizeQueue); err != nil {
-		log.Printf("shell for %q: exec: %v", name, err)
+	if err := exec(stdinR, stdout, sizeQueue); err != nil {
+		log.Printf("%s: exec: %v", logName, err)
 		_ = writeJSON(wsMessage{Type: "stdout", Data: "\r\n[session ended: " + err.Error() + "]\r\n"})
 	}
 }
 
 // wsWriter adapts the shell WebSocket connection to an io.Writer for
 // Exec's Stdout -- every Write becomes one "stdout" message. Goes
-// through the same mutex-guarded writeJSON handleInstanceShell builds,
+// through the same mutex-guarded writeJSON serveExecWebSocket builds,
 // since gorilla/websocket connections don't allow concurrent writers.
 type wsWriter struct {
 	write func(wsMessage) error

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Archive, Trash2 } from "lucide-react";
+import { Archive, FolderOpen, Trash2 } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
@@ -22,10 +22,11 @@ function formatSize(bytes) {
 // created via each instance row's own "Save config" action
 // (InstanceTable.jsx), restored into a brand-new instance from the
 // create-instance dialog's "Restore saved config" field. This page is
-// just the list/delete half -- see issue #3 for why there's no "save"
-// action here: a save always starts from a specific running instance,
-// not from this page.
-export function SavedConfigsPage() {
+// the list/delete half, plus "Access files" (issue #25, ConfigFilesPage.
+// jsx) for editing one in a terminal -- see issue #3 for why there's no
+// "save from instance" action here: that always starts from a specific
+// running instance, not from this page.
+export function SavedConfigsPage({ onAccessFiles }) {
   const [configs, setConfigs] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -110,9 +111,14 @@ export function SavedConfigsPage() {
                   <Td className="text-muted-foreground">{formatSize(c.sizeBytes)}</Td>
                   <Td className="text-muted-foreground">{c.savedAt ? new Date(c.savedAt).toLocaleString() : "—"}</Td>
                   <Td className="text-right">
-                    <Button variant="danger" size="sm" onClick={() => handleDelete(c.name)}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </Button>
+                    <div className="inline-flex gap-2">
+                      <Button variant="secondary" size="sm" onClick={() => onAccessFiles(c.name)}>
+                        <FolderOpen className="h-3.5 w-3.5" /> Access files
+                      </Button>
+                      <Button variant="danger" size="sm" onClick={() => handleDelete(c.name)}>
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </Button>
+                    </div>
                   </Td>
                 </Tr>
               ))

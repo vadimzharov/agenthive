@@ -292,7 +292,7 @@ const toolsImageTagKey = "global.toolsImage.tag"
 
 // Hardcoded fallback when no admin override is saved.
 const defaultToolsImageRepository = "harbor.apps.vadimtx.com/default-registry/agent-tools"
-const defaultToolsImageTag = "v0.1.2"
+const defaultToolsImageTag = "v0.1.4"
 
 // HarnessToolImage is one admin-catalogued "agent-tools" image (see
 // agents/agent-tools/Dockerfile) -- the shared toolbox copied/mounted into
