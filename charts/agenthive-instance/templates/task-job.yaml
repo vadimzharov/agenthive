@@ -86,6 +86,11 @@ spec:
               value: {{ $toolsRoot }}/usr/libexec/git-core
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            # Same as statefulset.yaml -- for consistency. Task mode uses
+            # an emptyDir for config so nothing persists, making this a
+            # no-op, but it prevents confusion if the env var is missing.
+            - name: CLAUDE_CONFIG_DIR
+              value: /home/claude/.claude
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: BUILDKIT_HOST
