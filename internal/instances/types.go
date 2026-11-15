@@ -719,6 +719,13 @@ type Instance struct {
 	BrowserURL          string     `json:"browserUrl,omitempty"`
 	OpencodeTerminalURL string     `json:"opencodeTerminalUrl,omitempty"`
 
+	// TerminalEnabled says whether this instance has a ttyd+tmux
+	// terminal at all: always for agent types whose profile sets
+	// TerminalAlwaysOn (Claude Code, Codex CLI), otherwise only when
+	// Spec.OpencodeTerminalEnabled is set. Display-only -- the Hive map's
+	// terminal hex reads it instead of hardcoding agent type names.
+	TerminalEnabled bool `json:"terminalEnabled"`
+
 	// CloneTargets is the resolved clone plan (what was cloned where),
 	// derived from Spec.Repos (or the legacy Spec.RepoURL) for display.
 	CloneTargets []CloneTarget `json:"cloneTargets,omitempty"`

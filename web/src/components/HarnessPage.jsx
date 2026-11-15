@@ -232,16 +232,18 @@ function HarnessToolImagesSection() {
 // Settings for each optional capability an instance can individually
 // enable -- shown as a list of cards, one per capability, matching
 // internal/instances/capabilities.go's capabilityRegistry (buildkit,
-// registry, codeServer, k8sSandbox, k8sAwareness, opencodeTerminal).
+// registry, codeServer, k8sSandbox, k8sAwareness, opencodeTerminal) --
+// the last one shown as the generic "Terminal" card, since its hex label
+// covers every agent type's terminal, not just opencode's.
 // Every card also carries that capability's own Hive map hex label field
 // (HarnessCapabilityLabels) -- it lives inside the capability's own
 // settings, not a separate tile, since it's just another fleet-wide
 // setting of that capability, saved by that card's own Save button.
-// opencodeTerminal otherwise has no fleet-wide settings of its own, so
+// The terminal otherwise has no fleet-wide settings of its own, so
 // its card exists purely to hold that one field. Each card has a
 // Settings/Skill toggle for the capabilities that have a skill
 // (buildkitd, registry, k8s-sandbox, k8s-awareness) -- code-server and
-// opencodeTerminal don't, neither is a SkillProvider. All backend
+// the terminal don't, neither is a SkillProvider. All backend
 // resources involved (the shared HarnessCapabilityImages struct behind
 // buildkitd/registry/code-server's image fields, HarnessCapabilityLabels
 // behind every card's hex label field, the HarnessSkill map behind every
@@ -282,7 +284,7 @@ function HarnessCapabilitiesSection() {
   // field is saved by that card's own Save button, alongside whatever
   // else that card already saves (see handleSaveImages/handleSaveSandbox
   // below, and handleSaveLabelOnly for the two cards -- k8s-awareness,
-  // opencodeTerminal -- that have nothing else to save).
+  // terminal -- that have nothing else to save).
   const [labelsSaving, setLabelsSaving] = useState(false);
   const [labelsJustSaved, setLabelsJustSaved] = useState(false);
   const [labelsError, setLabelsError] = useState("");
@@ -381,7 +383,7 @@ function HarnessCapabilitiesSection() {
     }
   }
 
-  // For the two cards (k8s-awareness, opencodeTerminal) whose only
+  // For the two cards (k8s-awareness, terminal) whose only
   // fleet-wide setting is their own hex label -- everything else here
   // saves labels as a side effect of saving what else is on that card
   // (see handleSaveImages/handleSaveSandbox).
@@ -778,11 +780,11 @@ function HarnessCapabilitiesSection() {
         </SettingsTile>
 
         <SettingsTile
-          title="opencode terminal"
-          description="The bare opencode TUI in a ttyd+tmux terminal -- opencode instances only, since every other agent type already runs its own terminal as the pod's sole UI. No image or skill of its own."
-          footer={labelsFooter("opencodeTerminal")}
+          title="Terminal"
+          description="The agent's ttyd+tmux terminal in the browser. Always on for Claude Code and Codex CLI, where it's the pod's only UI. Optional for opencode, where it runs the bare opencode TUI (the instance's opencode terminal toggle). This hex label is used on the Hive map for every agent type. No image or skill of its own."
+          footer={labelsFooter("terminal")}
         >
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">{hexLabelField("opencodeTerminalLabel")}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">{hexLabelField("terminalLabel")}</div>
         </SettingsTile>
       </div>
     </div>
