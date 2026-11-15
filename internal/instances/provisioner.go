@@ -32,6 +32,7 @@ type Provisioner struct {
 	savedConfigs  *SavedConfigStore
 	cfg           ProvisionerConfig
 	restConfig    *rest.Config
+	configEditors configEditors
 }
 
 func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig) *Provisioner {

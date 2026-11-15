@@ -74,6 +74,12 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/saved-configs", s.handleListSavedConfigs)
 	s.mux.HandleFunc("DELETE /api/saved-configs/{name}", s.handleDeleteSavedConfig)
+	// "Access files" on a saved config -- a terminal into a helper pod
+	// holding its extracted files (configeditor.go, issue #25).
+	s.mux.HandleFunc("POST /api/saved-configs/{name}/edit-session", s.handleStartEditSession)
+	s.mux.HandleFunc("DELETE /api/saved-configs/{name}/edit-session", s.handleDiscardEditSession)
+	s.mux.HandleFunc("GET /api/saved-configs/{name}/edit-session/shell", s.handleEditSessionShell)
+	s.mux.HandleFunc("POST /api/saved-configs/{name}/edit-session/save", s.handleSaveEditSession)
 
 	s.mux.HandleFunc("GET /api/credentials", s.handleListCredentials)
 	s.mux.HandleFunc("POST /api/credentials", s.handleCreateCredential)

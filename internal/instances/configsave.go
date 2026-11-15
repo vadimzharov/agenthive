@@ -84,7 +84,17 @@ func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, erro
 	return p.savedConfigs.List(ctx)
 }
 
+// DeleteSavedConfig refuses while an "Access files" session is open on
+// name (configeditor.go) -- saving that session back would otherwise
+// resurrect a half-deleted record, or fail confusingly.
 func (p *Provisioner) DeleteSavedConfig(ctx context.Context, name string) error {
+	open, err := p.hasEditSession(ctx, name)
+	if err != nil {
+		return err
+	}
+	if open {
+		return ErrEditSessionOpen
+	}
 	return p.savedConfigs.Delete(ctx, name)
 }
 
@@ -168,7 +178,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 		}
 	}()
 
-	if err := p.waitForPodRunning(ctx, name, podName); err != nil {
+	if err := p.waitForPodRunning(ctx, name, podName, 2*time.Minute); err != nil {
 		return fmt.Errorf("waiting for config-restore helper pod: %w", err)
 	}
 
@@ -190,8 +200,8 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 // poll loop is simpler and this is a one-off helper pod on a fast local
 // path (no image pull in the common case, toolsImage is already resident
 // from every other instance's own agent-tools-copy init container).
-func (p *Provisioner) waitForPodRunning(ctx context.Context, namespace, podName string) error {
-	return wait.PollUntilContextTimeout(ctx, 2*time.Second, 2*time.Minute, true, func(ctx context.Context) (bool, error) {
+func (p *Provisioner) waitForPodRunning(ctx context.Context, namespace, podName string, timeout time.Duration) error {
+	return wait.PollUntilContextTimeout(ctx, 2*time.Second, timeout, true, func(ctx context.Context) (bool, error) {
 		pod, err := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
 		if err != nil {
 			return false, err

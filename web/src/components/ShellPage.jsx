@@ -1,8 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import "@xterm/xterm/css/xterm.css";
+import React, { useState } from "react";
 import { TriangleAlert } from "lucide-react";
+import { ExecTerminal } from "./ExecTerminal";
 
 // A real shell inside the instance's own container -- AgentHive's
 // backend acting as its own `kubectl exec` client (see internal/apiserver/
@@ -17,63 +15,7 @@ import { TriangleAlert } from "lucide-react";
 // live in AgentPage.jsx, which hosts this as one of its tabs alongside
 // AgentTerminalPage's content.
 export function ShellPage({ instance }) {
-  const containerRef = useRef(null);
   const [status, setStatus] = useState("connecting"); // connecting | open | closed
-
-  useEffect(() => {
-    if (!instance || instance.phase !== "Running") return;
-    const name = instance.spec.name;
-
-    const term = new Terminal({ cursorBlink: true, convertEol: true });
-    const fitAddon = new FitAddon();
-    term.loadAddon(fitAddon);
-    term.open(containerRef.current);
-    fitAddon.fit();
-
-    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(`${proto}//${window.location.host}/api/instances/${encodeURIComponent(name)}/shell`);
-
-    function sendResize() {
-      ws.send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
-    }
-
-    ws.onopen = () => {
-      setStatus("open");
-      sendResize();
-    };
-    ws.onclose = () => setStatus("closed");
-    ws.onerror = () => setStatus("closed");
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        if (msg.type === "stdout") term.write(msg.data);
-      } catch {
-        // Not a message we understand -- ignore rather than crash the
-        // session over one bad frame.
-      }
-    };
-
-    const dataSub = term.onData((data) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: "stdin", data }));
-      }
-    });
-    const resizeSub = term.onResize(() => {
-      if (ws.readyState === WebSocket.OPEN) sendResize();
-    });
-
-    const resizeObserver = new ResizeObserver(() => fitAddon.fit());
-    resizeObserver.observe(containerRef.current);
-
-    return () => {
-      resizeObserver.disconnect();
-      dataSub.dispose();
-      resizeSub.dispose();
-      ws.close();
-      term.dispose();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [instance?.spec?.name, instance?.phase]);
 
   const isRunning = instance.phase === "Running";
 
@@ -97,7 +39,11 @@ export function ShellPage({ instance }) {
             </p>
           </div>
         ) : (
-          <div ref={containerRef} className="h-full w-full p-2" />
+          <ExecTerminal
+            key={instance.spec.name}
+            wsPath={`/api/instances/${encodeURIComponent(instance.spec.name)}/shell`}
+            onStatus={setStatus}
+          />
         )}
       </div>
       {isRunning && (

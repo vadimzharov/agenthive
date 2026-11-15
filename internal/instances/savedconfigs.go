@@ -148,28 +148,11 @@ func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType Agen
 		return nil, err
 	}
 
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
-		return nil, fmt.Errorf("creating saved-configs directory: %w", err)
-	}
-
-	tmp, err := os.CreateTemp(s.dir, name+".tar.gz.tmp-*")
+	tmpPath, size, err := s.writeTempTarball(name, tarball)
 	if err != nil {
-		return nil, fmt.Errorf("creating temp file: %w", err)
+		return nil, err
 	}
-	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath) // no-op once the rename below succeeds
-
-	size, err := io.Copy(tmp, tarball)
-	closeErr := tmp.Close()
-	if err != nil {
-		return nil, fmt.Errorf("writing tarball: %w", err)
-	}
-	if closeErr != nil {
-		return nil, fmt.Errorf("writing tarball: %w", closeErr)
-	}
-	if size == 0 {
-		return nil, fmt.Errorf("saved config tarball is empty -- the source instance's config directory may not exist")
-	}
 
 	cfg := SavedConfig{Name: name, AgentType: agentType, SourceInstance: sourceInstance, SizeBytes: size, SavedAt: time.Now()}
 	metaData, err := json.Marshal(cfg)
@@ -186,6 +169,88 @@ func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType Agen
 		return nil, fmt.Errorf("writing metadata: %w", err)
 	}
 	return &cfg, nil
+}
+
+// Overwrite replaces an existing saved config's tarball in place --
+// the config editor's "Save changes" (configeditor.go), the one path
+// that writes back under a name that already exists. AgentType and
+// SourceInstance carry over from the existing metadata; only SizeBytes
+// and SavedAt change. Same temp-file-then-rename shape as Save, and the
+// metadata is renamed into place too, so a reader never sees a new
+// tarball paired with half-written metadata.
+func (s *SavedConfigStore) Overwrite(ctx context.Context, name string, tarball io.Reader) (*SavedConfig, error) {
+	existing, err := s.Get(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	tmpPath, size, err := s.writeTempTarball(name, tarball)
+	if err != nil {
+		return nil, err
+	}
+	defer os.Remove(tmpPath) // no-op once the rename below succeeds
+
+	cfg := *existing
+	cfg.SizeBytes = size
+	cfg.SavedAt = time.Now()
+	metaData, err := json.Marshal(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("encoding metadata: %w", err)
+	}
+	metaTmp, err := os.CreateTemp(s.dir, name+".json.tmp-*")
+	if err != nil {
+		return nil, fmt.Errorf("creating temp metadata file: %w", err)
+	}
+	metaTmpPath := metaTmp.Name()
+	defer os.Remove(metaTmpPath)
+	_, err = metaTmp.Write(metaData)
+	closeErr := metaTmp.Close()
+	if err != nil {
+		return nil, fmt.Errorf("writing metadata: %w", err)
+	}
+	if closeErr != nil {
+		return nil, fmt.Errorf("writing metadata: %w", closeErr)
+	}
+
+	if err := os.Rename(tmpPath, s.tarPath(name)); err != nil {
+		return nil, fmt.Errorf("finalizing tarball: %w", err)
+	}
+	if err := os.Rename(metaTmpPath, s.metaPath(name)); err != nil {
+		return nil, fmt.Errorf("finalizing metadata: %w", err)
+	}
+	return &cfg, nil
+}
+
+// writeTempTarball streams tarball into a temp file next to name's
+// final path and returns that temp path for the caller to rename into
+// place (and to os.Remove on every other path out). An empty stream is
+// an error: `tar czf -` always emits a gzip header even for an empty
+// directory, so zero bytes means the exec never produced anything.
+func (s *SavedConfigStore) writeTempTarball(name string, tarball io.Reader) (string, int64, error) {
+	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+		return "", 0, fmt.Errorf("creating saved-configs directory: %w", err)
+	}
+
+	tmp, err := os.CreateTemp(s.dir, name+".tar.gz.tmp-*")
+	if err != nil {
+		return "", 0, fmt.Errorf("creating temp file: %w", err)
+	}
+	tmpPath := tmp.Name()
+
+	size, err := io.Copy(tmp, tarball)
+	closeErr := tmp.Close()
+	if err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("writing tarball: %w", err)
+	}
+	if size == 0 {
+		_ = os.Remove(tmpPath)
+		return "", 0, fmt.Errorf("saved config tarball is empty -- the source config directory may not exist")
+	}
+	return tmpPath, size, nil
 }
 
 // Open returns a reader over a saved config's tarball, for

@@ -92,6 +92,12 @@ func run() error {
 	taskWatcher := instances.NewTaskWatcher(clientset, store)
 	go taskWatcher.Run(ctx)
 
+	// Saved-config "Access files" sessions (issue #25): anything left from
+	// a previous process has no in-memory session state anymore, so it's
+	// removed up front; the reaper then discards idle/expired ones.
+	provisioner.CleanupConfigEditors(ctx)
+	go provisioner.RunConfigEditorReaper(ctx)
+
 	select {
 	case err := <-errCh:
 		if err != nil && err != http.ErrServerClosed {

@@ -53,6 +53,21 @@ export const api = {
     }),
   listSavedConfigs: () => request("/api/saved-configs"),
   deleteSavedConfig: (name) => request(`/api/saved-configs/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  // "Access files" on a saved config (issue #25). Start opens (or
+  // reattaches to) the session; the terminal itself is the
+  // .../edit-session/shell WebSocket (ExecTerminal). None of these return
+  // file contents. saveAs, if given, saves as a new saved config instead
+  // of overwriting this one. Both save and discard end the session.
+  startConfigEditSession: (name) =>
+    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session`, { method: "POST" }),
+  saveConfigEditSession: (name, saveAs) =>
+    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session/save`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ saveAs: saveAs || "" }),
+    }),
+  discardConfigEditSession: (name) =>
+    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session`, { method: "DELETE" }),
 
   // Saved repositories (Repositories page, issue #22) -- SSH URLs only,
   // no secrets; keys stay in Credentials.
