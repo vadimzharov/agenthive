@@ -728,7 +728,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <Input
                         required
                         disabled={!!editingName}
-                        pattern="[a-z0-9]([-a-z0-9]*[a-z0-9])?"
+                        pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                         maxLength={63}
                         placeholder="my-team-opencode"
                         value={form.name}
