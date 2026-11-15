@@ -679,6 +679,7 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 	if spec.OpencodeTerminalHost != "" {
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
+	inst.TerminalEnabled = agentProfiles[spec.AgentType].TerminalAlwaysOn || spec.OpencodeTerminalEnabled
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
 	inst.TaskStatus = spec.TaskStatus
 	inst.TaskOutput = spec.TaskOutput

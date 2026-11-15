@@ -187,10 +187,12 @@ const AGENT_TYPE_LABEL = {
 // capabilityRegistry), in registry order -- the order enabled ones are
 // walked into hex positions (RING1_AXIAL, then RING2_AXIAL), so the
 // layout is deterministic. Position is not fixed per capability: the
-// label identifies it, not where it sits. `onlyFor` mirrors
-// opencodeTerminalCapability.Validate: that capability can only ever be
-// on for an opencode instance, so it's never counted for any other
-// agent type. `labelKey` is the matching field in HarnessCapabilityLabels
+// label identifies it, not where it sits. An entry with `isOn` decides
+// from the whole instance instead of a single spec flag: the terminal
+// hex reads the server-computed `terminalEnabled`, which is always true
+// for agent types whose only UI is the terminal (Claude Code, Codex CLI
+// -- AgentProfile.TerminalAlwaysOn) and otherwise follows
+// spec.opencodeTerminalEnabled. `labelKey` is the matching field in HarnessCapabilityLabels
 // (see internal/instances/agent_settings.go) -- an admin override of
 // `abbr`, fetched once below; `abbr` itself is just the fallback shown
 // before that fetch resolves (or if it fails).
@@ -201,11 +203,11 @@ const CAPABILITIES = [
   { key: "k8sAwarenessEnabled", abbr: "K8S", labelKey: "k8sAwarenessLabel", label: "k8s-awareness" },
   { key: "codeServerEnabled", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server" },
   {
-    key: "opencodeTerminalEnabled",
+    key: "terminal",
     abbr: "TTY",
-    labelKey: "opencodeTerminalLabel",
-    label: "opencodeTerminal",
-    onlyFor: "opencode",
+    labelKey: "terminalLabel",
+    label: "terminal",
+    isOn: (inst) => !!inst.terminalEnabled,
   },
   { key: "browserEnabled", abbr: "WEB", labelKey: "browserLabel", label: "browser" },
 ];
@@ -232,9 +234,9 @@ const PHASE_DOT = {
   Failed: "text-red-400",
 };
 
-function isCapabilityOn(spec, cap) {
-  if (cap.onlyFor && spec.agentType !== cap.onlyFor) return false;
-  return !!spec[cap.key];
+function isCapabilityOn(instance, cap) {
+  if (cap.isOn) return cap.isOn(instance);
+  return !!instance.spec[cap.key];
 }
 
 function toPos(q, r, w, h, cx, cy) {
@@ -248,8 +250,8 @@ function toPos(q, r, w, h, cx, cy) {
 // marks an empty position -- while ring 2 only gets the hexes actually
 // filled, so the box only grows for those. Hexes are always HEX_W/HEX_H;
 // a ring-1-only box is the original CLUSTER_W/CLUSTER_H.
-function computeClusterLayout(spec) {
-  const on = CAPABILITIES.filter((cap) => isCapabilityOn(spec, cap));
+function computeClusterLayout(instance) {
+  const on = CAPABILITIES.filter((cap) => isCapabilityOn(instance, cap));
   const ring1 = RING1_AXIAL.map((axial, i) => ({ cap: on[i] || null, axial }));
   const ring2 = on.slice(RING1_AXIAL.length, RING1_AXIAL.length + RING2_AXIAL.length).map((cap, i) => ({
     cap,
@@ -341,8 +343,7 @@ function HubHex({ instance, pos, w, h }) {
 }
 
 function AgentCluster({ instance, index, pos, scale, onSelect, labels, hovered, dimmed, onHoverChange, reducedMotion }) {
-  const spec = instance.spec;
-  const layout = computeClusterLayout(spec);
+  const layout = computeClusterLayout(instance);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
   const hoverScale = hovered && !reducedMotion ? 1.045 : 1;
@@ -413,7 +414,7 @@ export function HiveMap({ instances, loading, error, onSelect }) {
   const baseR = useMemo(
     () =>
       instances.reduce((m, inst) => {
-        const { clusterW, clusterH } = computeClusterLayout(inst.spec);
+        const { clusterW, clusterH } = computeClusterLayout(inst);
         return Math.max(m, Math.hypot(clusterW, clusterH) / 2);
       }, SCATTER_BASE_R),
     [instances]

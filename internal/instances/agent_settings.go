@@ -733,13 +733,19 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 // maxHexLabelLen caps each field so a long label can't overflow the
 // hex shape it's centered in.
 type HarnessCapabilityLabels struct {
-	BuildkitLabel         string `json:"buildkitLabel"`
-	RegistryLabel         string `json:"registryLabel"`
-	K8sSandboxLabel       string `json:"k8sSandboxLabel"`
-	K8sAwarenessLabel     string `json:"k8sAwarenessLabel"`
-	CodeServerLabel       string `json:"codeServerLabel"`
-	BrowserLabel          string `json:"browserLabel"`
-	OpencodeTerminalLabel string `json:"opencodeTerminalLabel"`
+	BuildkitLabel     string `json:"buildkitLabel"`
+	RegistryLabel     string `json:"registryLabel"`
+	K8sSandboxLabel   string `json:"k8sSandboxLabel"`
+	K8sAwarenessLabel string `json:"k8sAwarenessLabel"`
+	CodeServerLabel   string `json:"codeServerLabel"`
+	BrowserLabel      string `json:"browserLabel"`
+	// TerminalLabel is the hex label for the ttyd+tmux terminal on every
+	// agent type -- optional for opencode (opencodeTerminalEnabled), always
+	// on for agent types whose profile sets TerminalAlwaysOn (Claude
+	// Code, Codex CLI). Stored as harnessTerminalLabelKey; a value saved
+	// under the pre-#34 harnessLegacyOpencodeTerminalLabelKey is still
+	// read as a fallback so an earlier customization isn't lost.
+	TerminalLabel string `json:"terminalLabel"`
 }
 
 // maxHexLabelLen is the longest a hex label can be -- long enough for
@@ -750,23 +756,27 @@ const maxHexLabelLen = 6
 // Hardcoded fallback when no admin override is saved -- the same literal
 // abbreviations the Hive map used before this was overridable.
 const (
-	defaultBuildkitLabel         = "BK"
-	defaultRegistryLabel         = "REG"
-	defaultK8sSandboxLabel       = "SBX"
-	defaultK8sAwarenessLabel     = "K8S"
-	defaultCodeServerLabel       = "IDE"
-	defaultBrowserLabel          = "WEB"
-	defaultOpencodeTerminalLabel = "TTY"
+	defaultBuildkitLabel     = "BK"
+	defaultRegistryLabel     = "REG"
+	defaultK8sSandboxLabel   = "SBX"
+	defaultK8sAwarenessLabel = "K8S"
+	defaultCodeServerLabel   = "IDE"
+	defaultBrowserLabel      = "WEB"
+	defaultTerminalLabel     = "TTY"
 )
 
 const (
-	harnessBuildkitLabelKey         = "harness.labels.buildkit"
-	harnessRegistryLabelKey         = "harness.labels.registry"
-	harnessK8sSandboxLabelKey       = "harness.labels.k8sSandbox"
-	harnessK8sAwarenessLabelKey     = "harness.labels.k8sAwareness"
-	harnessCodeServerLabelKey       = "harness.labels.codeServer"
-	harnessBrowserLabelKey          = "harness.labels.browser"
-	harnessOpencodeTerminalLabelKey = "harness.labels.opencodeTerminal"
+	harnessBuildkitLabelKey     = "harness.labels.buildkit"
+	harnessRegistryLabelKey     = "harness.labels.registry"
+	harnessK8sSandboxLabelKey   = "harness.labels.k8sSandbox"
+	harnessK8sAwarenessLabelKey = "harness.labels.k8sAwareness"
+	harnessCodeServerLabelKey   = "harness.labels.codeServer"
+	harnessBrowserLabelKey      = "harness.labels.browser"
+	harnessTerminalLabelKey     = "harness.labels.terminal"
+	// harnessLegacyOpencodeTerminalLabelKey is where the terminal label
+	// lived when it was opencode-only (before issue #34). Read as a
+	// fallback, and removed once a save writes harnessTerminalLabelKey.
+	harnessLegacyOpencodeTerminalLabelKey = "harness.labels.opencodeTerminal"
 )
 
 // GetHarnessCapabilityLabels returns the effective fleet-wide hex labels,
@@ -778,13 +788,13 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 		return HarnessCapabilityLabels{}, err
 	}
 	out := HarnessCapabilityLabels{
-		BuildkitLabel:         defaultBuildkitLabel,
-		RegistryLabel:         defaultRegistryLabel,
-		K8sSandboxLabel:       defaultK8sSandboxLabel,
-		K8sAwarenessLabel:     defaultK8sAwarenessLabel,
-		CodeServerLabel:       defaultCodeServerLabel,
-		BrowserLabel:          defaultBrowserLabel,
-		OpencodeTerminalLabel: defaultOpencodeTerminalLabel,
+		BuildkitLabel:     defaultBuildkitLabel,
+		RegistryLabel:     defaultRegistryLabel,
+		K8sSandboxLabel:   defaultK8sSandboxLabel,
+		K8sAwarenessLabel: defaultK8sAwarenessLabel,
+		CodeServerLabel:   defaultCodeServerLabel,
+		BrowserLabel:      defaultBrowserLabel,
+		TerminalLabel:     defaultTerminalLabel,
 	}
 	if v, ok := data[harnessBuildkitLabelKey]; ok && v != "" {
 		out.BuildkitLabel = v
@@ -804,8 +814,14 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 	if v, ok := data[harnessBrowserLabelKey]; ok && v != "" {
 		out.BrowserLabel = v
 	}
-	if v, ok := data[harnessOpencodeTerminalLabelKey]; ok && v != "" {
-		out.OpencodeTerminalLabel = v
+	if v, ok := data[harnessTerminalLabelKey]; ok && v != "" {
+		out.TerminalLabel = v
+	} else if _, saved := data[harnessTerminalLabelKey]; !saved {
+		// Never saved under the new key yet: carry forward a label
+		// customized back when it was the opencode-terminal label.
+		if v := data[harnessLegacyOpencodeTerminalLabelKey]; v != "" {
+			out.TerminalLabel = v
+		}
 	}
 	return out, nil
 }
@@ -817,13 +833,13 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 // rejected so an admin can't save a label that would overflow its hex.
 func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, labels HarnessCapabilityLabels) error {
 	fields := map[string]string{
-		"buildkit label":          labels.BuildkitLabel,
-		"registry label":          labels.RegistryLabel,
-		"k8s-sandbox label":       labels.K8sSandboxLabel,
-		"k8s-awareness label":     labels.K8sAwarenessLabel,
-		"code-server label":       labels.CodeServerLabel,
-		"browser label":           labels.BrowserLabel,
-		"opencode-terminal label": labels.OpencodeTerminalLabel,
+		"buildkit label":      labels.BuildkitLabel,
+		"registry label":      labels.RegistryLabel,
+		"k8s-sandbox label":   labels.K8sSandboxLabel,
+		"k8s-awareness label": labels.K8sAwarenessLabel,
+		"code-server label":   labels.CodeServerLabel,
+		"browser label":       labels.BrowserLabel,
+		"terminal label":      labels.TerminalLabel,
 	}
 	for name, v := range fields {
 		if len(v) > maxHexLabelLen {
@@ -838,7 +854,8 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 		data[harnessK8sAwarenessLabelKey] = labels.K8sAwarenessLabel
 		data[harnessCodeServerLabelKey] = labels.CodeServerLabel
 		data[harnessBrowserLabelKey] = labels.BrowserLabel
-		data[harnessOpencodeTerminalLabelKey] = labels.OpencodeTerminalLabel
+		data[harnessTerminalLabelKey] = labels.TerminalLabel
+		delete(data, harnessLegacyOpencodeTerminalLabelKey)
 	})
 }
 

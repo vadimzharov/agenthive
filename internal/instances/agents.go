@@ -48,6 +48,13 @@ type AgentProfile struct {
 	// enforced, by SaveConfig/restoreConfig simply having no path to work
 	// with for opencode, rather than a separate explicit check.
 	ConfigHomePath string
+
+	// TerminalAlwaysOn marks agent types whose only UI is the ttyd+tmux
+	// terminal (statefulset.yaml's Claude/Codex branches), so the
+	// terminal can't be turned off. opencode's terminal is optional
+	// instead (StoredSpec.OpencodeTerminalEnabled). See
+	// Instance.TerminalEnabled, which the Hive map reads.
+	TerminalAlwaysOn bool
 }
 
 // agentProfiles is the whole registry. Adding a third agent type (Codex,
@@ -82,6 +89,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,
 		ConfigHomePath:         "/home/claude/.claude",
+		TerminalAlwaysOn:       true,
 	},
 	AgentCodex: {
 		DisplayName: "Codex CLI",
@@ -94,6 +102,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		SupportsOpencodeConfig: false,
 		SupportsCodexConfig:    true,
 		ConfigHomePath:         "/home/codex/.codex",
+		TerminalAlwaysOn:       true,
 	},
 }
 

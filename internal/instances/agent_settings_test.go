@@ -1,0 +1,54 @@
+package instances
+
+import (
+	"context"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+// A terminal label customized before issue #34 (stored under the legacy
+// opencode-only key) must survive the rename, and the first save under
+// the new key must retire the legacy one.
+func TestTerminalLabelLegacyMigration(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data:       map[string]string{harnessLegacyOpencodeTerminalLabelKey: "SHELL"},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+
+	got, err := s.GetHarnessCapabilityLabels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TerminalLabel != "SHELL" {
+		t.Fatalf("legacy label not carried forward: got %q, want SHELL", got.TerminalLabel)
+	}
+
+	got.TerminalLabel = "TERM"
+	if err := s.SetHarnessCapabilityLabels(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cm.Data[harnessLegacyOpencodeTerminalLabelKey]; ok {
+		t.Fatalf("legacy key still present after save: %v", cm.Data)
+	}
+	if got, _ := s.GetHarnessCapabilityLabels(ctx); got.TerminalLabel != "TERM" {
+		t.Fatalf("after save: got %q, want TERM", got.TerminalLabel)
+	}
+
+	// Clearing the field means "default", not "fall back to legacy".
+	got.TerminalLabel = ""
+	if err := s.SetHarnessCapabilityLabels(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetHarnessCapabilityLabels(ctx); got.TerminalLabel != defaultTerminalLabel {
+		t.Fatalf("after clearing: got %q, want %q", got.TerminalLabel, defaultTerminalLabel)
+	}
+}
