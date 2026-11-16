@@ -862,6 +862,7 @@ function CustomSkillsSection() {
   const [skills, setSkills] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null); // skill being edited/created
   const [editForm, setEditForm] = useState({ name: "", description: "", body: "" });
   const [saving, setSaving] = useState(false);
@@ -888,12 +889,14 @@ function CustomSkillsSection() {
     setEditing(null);
     setEditForm({ name: "", description: "", body: "" });
     setError("");
+    setDialogOpen(true);
   }
 
   function openEdit(skill) {
     setEditing(skill);
     setEditForm({ name: skill.name, description: skill.description, body: skill.body });
     setError("");
+    setDialogOpen(true);
   }
 
   async function handleSave() {
@@ -912,6 +915,7 @@ function CustomSkillsSection() {
         result = await api.createCustomSkill(payload);
       }
       setJustSaved(true);
+      setDialogOpen(false);
       setEditing(null);
       setEditForm({ name: "", description: "", body: "" });
       // Update or add in list
@@ -1014,9 +1018,10 @@ function CustomSkillsSection() {
 
       {/* Create/Edit dialog */}
       <Dialog
-        open={!!editing || !!editForm.name || (editing === null && editForm.name !== "" ? false : !!editing || (editing === null && editForm.description !== ""))}
+        open={dialogOpen}
         onOpenChange={(open) => {
           if (!open) {
+            setDialogOpen(false);
             setEditing(null);
             setEditForm({ name: "", description: "", body: "" });
             setError("");
@@ -1057,7 +1062,7 @@ function CustomSkillsSection() {
             {error && <p className="text-sm text-destructive mt-2">{error}</p>}
           </DialogBody>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => { setEditing(null); setEditForm({ name: "", description: "", body: "" }); setError(""); }}>
+            <Button variant="secondary" onClick={() => { setDialogOpen(false); setEditing(null); setEditForm({ name: "", description: "", body: "" }); setError(""); }}>
               Cancel
             </Button>
             <Button onClick={handleSave} disabled={saving || !editForm.name || !editForm.description}>
