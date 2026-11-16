@@ -287,10 +287,6 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// referencingInstances lists which instances currently have the named
-// credential attached (as SSHCredentialName, or in EnvCredentialNames or
-// DockerConfigCredentialNames), so handleDeleteCredential can refuse to
-// delete out from under them.
 type CustomSkillResponse struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
@@ -311,6 +307,11 @@ type updateCustomSkillRequest struct {
 	Description string `json:"description"`
 	Body        string `json:"body"`
 }
+
+// referencingInstances lists which instances currently have the named
+// credential attached (as SSHCredentialName, or in EnvCredentialNames or
+// DockerConfigCredentialNames), so handleDeleteCredential can refuse to
+// delete out from under them.
 
 func (s *Server) handleListCustomSkills(w http.ResponseWriter, r *http.Request) {
 	skills, err := s.customSkills.List(r.Context())
@@ -403,42 +404,39 @@ func (s *Server) handleDeleteCustomSkill(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) customSkillResponses(ctx context.Context, skills []*instances.CustomSkill) ([]CustomSkillResponse, error) {
-	all, err := s.provisioner.List(ctx)
+	usedByMap, outdatedMap, err := s.provisioner.SkillUsageAll(ctx)
 	if err != nil {
 		return nil, err
 	}
 	responses := make([]CustomSkillResponse, 0, len(skills))
 	for _, skill := range skills {
-		responses = append(responses, customSkillResponseForInstances(skill, all))
+		responses = append(responses, CustomSkillResponse{
+			Name:        skill.Name,
+			Description: skill.Description,
+			Body:        skill.Body,
+			ContentHash: skill.ContentHash,
+			CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
+			UsedBy:      usedByMap[skill.Name],
+			OutdatedIn:  outdatedMap[skill.Name],
+		})
 	}
 	return responses, nil
 }
 
 func (s *Server) customSkillResponse(ctx context.Context, skill *instances.CustomSkill) (CustomSkillResponse, error) {
-	all, err := s.provisioner.List(ctx)
+	usedBy, outdatedIn, err := s.provisioner.SkillUsage(ctx, skill.Name)
 	if err != nil {
 		return CustomSkillResponse{}, err
 	}
-	return customSkillResponseForInstances(skill, all), nil
-}
-
-func customSkillResponseForInstances(skill *instances.CustomSkill, all []*instances.Instance) CustomSkillResponse {
-	response := CustomSkillResponse{Name: skill.Name, Description: skill.Description, Body: skill.Body, ContentHash: skill.ContentHash, CreatedAt: skill.CreatedAt.Format(time.RFC3339), UsedBy: []string{}, OutdatedIn: []string{}}
-	for _, inst := range all {
-		for _, name := range inst.Spec.CustomSkills {
-			if name == skill.Name {
-				response.UsedBy = append(response.UsedBy, inst.Spec.Name)
-				for _, outdated := range inst.SkillsOutdated {
-					if outdated == skill.Name {
-						response.OutdatedIn = append(response.OutdatedIn, inst.Spec.Name)
-						break
-					}
-				}
-				break
-			}
-		}
-	}
-	return response
+	return CustomSkillResponse{
+		Name:        skill.Name,
+		Description: skill.Description,
+		Body:        skill.Body,
+		ContentHash: skill.ContentHash,
+		CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
+		UsedBy:      usedBy,
+		OutdatedIn:  outdatedIn,
+	}, nil
 }
 
 func referencingInstances(ctx context.Context, provisioner *instances.Provisioner, name string) ([]string, error) {

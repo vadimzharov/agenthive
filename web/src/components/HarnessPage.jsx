@@ -8,6 +8,7 @@ import { Field, Hint } from "./ui/label";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 
@@ -868,6 +869,7 @@ function CustomSkillsSection() {
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
 
   useEffect(() => {
     api.listCustomSkills()
@@ -936,6 +938,11 @@ function CustomSkillsSection() {
   }
 
   async function handleDelete(skill) {
+    setConfirmDelete(skill);
+  }
+
+  async function confirmDeleteSkill() {
+    const skill = confirmDelete;
     setDeleting(skill.name);
     setError("");
     try {
@@ -946,6 +953,8 @@ function CustomSkillsSection() {
     } catch (err) {
       setError(err.message);
       setDeleting(null);
+    } finally {
+      setConfirmDelete(null);
     }
   }
 
@@ -1071,6 +1080,14 @@ function CustomSkillsSection() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        title="Delete skill"
+        description={`Are you sure you want to delete "${confirmDelete?.name}"? This cannot be undone.`}
+        onConfirm={confirmDeleteSkill}
+      />
     </div>
   );
 }

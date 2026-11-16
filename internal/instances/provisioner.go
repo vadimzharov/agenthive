@@ -455,6 +455,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	spec := *existing
 	customSkills := spec.CustomSkills
 	if req.CustomSkills != nil {
+		if spec.Mode == "task" && !slicesEqualStrings(req.CustomSkills, spec.CustomSkills) {
+			return nil, fmt.Errorf("custom skills can only be set when a task is created")
+		}
 		customSkills = req.CustomSkills
 	}
 	resolvedSkills, err := p.resolveCustomSkills(ctx, customSkills)
@@ -682,7 +685,7 @@ func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
 	}
 	library, err := p.customSkillLibrary(ctx)
 	if err != nil {
-		return nil, err
+		log.Printf("warning: could not load custom skill library for %s: %v", name, err)
 	}
 	return p.toInstanceWithLibrary(ctx, *spec, library), nil
 }
@@ -694,7 +697,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	}
 	library, err := p.customSkillLibrary(ctx)
 	if err != nil {
-		return nil, err
+		log.Printf("warning: could not load custom skill library for instance list: %v", err)
 	}
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
@@ -782,7 +785,7 @@ func (p *Provisioner) customSkillLibrary(ctx context.Context) (map[string]string
 }
 
 func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string {
-	if spec.Mode == "task" {
+	if spec.Mode == "task" || library == nil {
 		return nil
 	}
 	outdated := make([]string, 0)
@@ -794,22 +797,73 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 	return outdated
 }
 
-func (p *Provisioner) DeleteCustomSkill(ctx context.Context, skillName string) ([]string, error) {
-	instances, err := p.List(ctx)
-	if err != nil {
-		return nil, err
+func slicesEqualStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
 	}
-	var names []string
-	for _, instance := range instances {
-		for _, name := range instance.Spec.CustomSkills {
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// SkillUsage returns which instances use a given custom skill and which
+// have an outdated version, using only the lightweight Store + library
+// lookup (no Kubernetes API calls per instance).
+func (p *Provisioner) SkillUsage(ctx context.Context, skillName string) (usedBy, outdatedIn []string, err error) {
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	library, libErr := p.customSkillLibrary(ctx)
+	if libErr != nil {
+		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
+	}
+	for _, spec := range specs {
+		for _, name := range spec.CustomSkills {
 			if name == skillName {
-				names = append(names, instance.Spec.Name)
+				usedBy = append(usedBy, spec.Name)
+				if library != nil && library[name] != spec.AppliedCustomSkills[name] {
+					outdatedIn = append(outdatedIn, spec.Name)
+				}
 				break
 			}
 		}
 	}
-	if len(names) > 0 {
-		return names, nil
+	return usedBy, outdatedIn, nil
+}
+
+func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, map[string][]string, error) {
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	library, libErr := p.customSkillLibrary(ctx)
+	if libErr != nil {
+		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
+	}
+	usedByMap := make(map[string][]string)
+	outdatedMap := make(map[string][]string)
+	for _, spec := range specs {
+		for _, name := range spec.CustomSkills {
+			usedByMap[name] = append(usedByMap[name], spec.Name)
+			if library != nil && library[name] != spec.AppliedCustomSkills[name] {
+				outdatedMap[name] = append(outdatedMap[name], spec.Name)
+			}
+		}
+	}
+	return usedByMap, outdatedMap, nil
+}
+
+func (p *Provisioner) DeleteCustomSkill(ctx context.Context, skillName string) ([]string, error) {
+	usedBy, _, err := p.SkillUsage(ctx, skillName)
+	if err != nil {
+		return nil, err
+	}
+	if len(usedBy) > 0 {
+		return usedBy, nil
 	}
 	if p.customSkills == nil {
 		return nil, fmt.Errorf("custom skill library is not configured")

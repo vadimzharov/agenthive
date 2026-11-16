@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"regexp"
 	"sort"
 	"strings"
@@ -44,6 +45,13 @@ func NewCustomSkillManager(clientset kubernetes.Interface, namespace string) *Cu
 
 func customSkillObjectName(name string) string { return "agenthive-skill-" + name }
 
+func validateCustomSkillName(name string) error {
+	if len(name) > 57 || !customSkillNameRE.MatchString(name) {
+		return fmt.Errorf("name must match %q and be at most 57 characters", customSkillNameRE.String())
+	}
+	return nil
+}
+
 func validateCustomSkill(name, description, body string) error {
 	if len(name) > 57 || !customSkillNameRE.MatchString(name) {
 		return fmt.Errorf("name must match %q and be at most 57 characters", customSkillNameRE.String())
@@ -58,6 +66,11 @@ func validateCustomSkill(name, description, body string) error {
 	}
 	if strings.ContainsAny(description, "\r\n") {
 		return fmt.Errorf("description must be a single line")
+	}
+	for _, r := range description {
+		if r < 0x20 && r != '\t' {
+			return fmt.Errorf("description must not contain control characters")
+		}
 	}
 	if len(description) > 1024 {
 		return fmt.Errorf("description must be at most 1024 characters")
@@ -93,6 +106,9 @@ func (m *CustomSkillManager) Create(ctx context.Context, name, description, body
 }
 
 func (m *CustomSkillManager) Get(ctx context.Context, name string) (*CustomSkill, error) {
+	if err := validateCustomSkillName(name); err != nil {
+		return nil, err
+	}
 	cm, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Get(ctx, customSkillObjectName(name), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, ErrCustomSkillNotFound
@@ -112,7 +128,8 @@ func (m *CustomSkillManager) List(ctx context.Context) ([]*CustomSkill, error) {
 	for i := range list.Items {
 		skill, err := decodeCustomSkill(&list.Items[i])
 		if err != nil {
-			return nil, err
+			log.Printf("warning: skipping corrupt custom skill ConfigMap %q: %v", list.Items[i].Name, err)
+			continue
 		}
 		skills = append(skills, skill)
 	}
@@ -136,6 +153,9 @@ func (m *CustomSkillManager) Update(ctx context.Context, name, description, body
 }
 
 func (m *CustomSkillManager) Delete(ctx context.Context, name string) error {
+	if err := validateCustomSkillName(name); err != nil {
+		return err
+	}
 	err := m.k8s.CoreV1().ConfigMaps(m.namespace).Delete(ctx, customSkillObjectName(name), metav1.DeleteOptions{})
 	if apierrors.IsNotFound(err) {
 		return ErrCustomSkillNotFound
@@ -175,6 +195,9 @@ func (m *CustomSkillManager) save(ctx context.Context, skill *CustomSkill, creat
 }
 
 func decodeCustomSkill(cm *corev1.ConfigMap) (*CustomSkill, error) {
+	if cm.Labels == nil || cm.Labels[customSkillLabel] != "true" {
+		return nil, fmt.Errorf("custom skill ConfigMap %q missing label %q", cm.Name, customSkillLabel)
+	}
 	raw, ok := cm.Data[customSkillDataKey]
 	if !ok {
 		return nil, fmt.Errorf("custom skill ConfigMap %q is missing %q", cm.Name, customSkillDataKey)

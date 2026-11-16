@@ -473,7 +473,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "llm", label: "LLM provider", visible: true },
     { id: "opencodeJson", label: "opencode.json", visible: showOpencodeOnly },
     { id: "secrets", label: "Secrets", visible: true },
-    { id: "customSkills", label: "Custom skills", visible: true },
+    { id: "customSkills", label: "Custom skills", visible: form.mode !== "task" },
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
 
@@ -1291,7 +1291,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {/* Outdated warning for edit mode */}
                     {editingName && instance?.skillsOutdated && instance.skillsOutdated.length > 0 && (
                       <div className="rounded-md border px-3 py-2 text-xs mb-3" style={{ background: "#2e1065", borderColor: "#7c3aed", color: "#c084fc" }}>
-                        <strong>{instance.skillsOutdated.length} skill(s) have been updated:</strong> {instance.skillsOutdated.join(", ")}. Saving will apply the new versions and restart the pod.
+                        <strong>{instance.skillsOutdated.length} skill(s) have been updated:</strong> {instance.skillsOutdated.join(", ")}. Saving applies the new versions (no restart needed unless you also add or remove skills).
                       </div>
                     )}
 
