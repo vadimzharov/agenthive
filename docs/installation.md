@@ -92,6 +92,11 @@ curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z"}
 
 ## Upgrading
 
+**Prefer a guided upgrade?** Point your AI coding agent at
+[`agentic-upgrade.md`](../agentic-upgrade.md). It finds your install, reads
+the release notes of every version you skip, proposes the values-file
+changes, and upgrades and verifies after you confirm.
+
 ### 1. Read the release notes
 
 Read the [GitHub Release](https://github.com/vadimzharov/agenthive/releases)

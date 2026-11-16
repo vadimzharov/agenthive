@@ -12,8 +12,9 @@
 
 Also in the repo root:
 
-- [`agentic-install.md`](../agentic-install.md): an install guide written for AI
-  coding agents.
+- [`agentic-install.md`](../agentic-install.md) and
+  [`agentic-upgrade.md`](../agentic-upgrade.md): install and upgrade guides
+  written for AI coding agents.
 - [`AGENTS.md`](../AGENTS.md): rules for coding agents (and humans) changing
   this repo.
 - [`RELEASING.md`](../RELEASING.md): how releases are cut and published.
