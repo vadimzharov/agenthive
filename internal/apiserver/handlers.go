@@ -13,6 +13,26 @@ import (
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
+// mutatingHandlerTimeout bounds how long a mutating operation (Create,
+// Update, Delete, Restart) may run before being forcibly cancelled.
+// Must be comfortably above helmutil.hookTimeout (5m) plus any
+// restoreConfig time, so that a slow clone hook is not the thing that
+// trips the deadline and recreates the race from issue #26
+// (RunWithContext returns early, Helm keeps going, rollback runs
+// concurrently). 15m gives a wide margin.
+const mutatingHandlerTimeout = 15 * time.Minute
+
+// detachedContext creates a context that survives client disconnect.
+// r.Context() is cancelled when the HTTP client goes away, which would
+// abort mid-flight provisioning and leave orphaned resources.
+// context.WithoutCancel strips the cancellation signal while preserving
+// any values (trace IDs, etc.), and a timeout prevents runaway operations.
+// The caller must call the returned cancel function when done.
+func detachedContext(r *http.Request, timeout time.Duration) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), timeout)
+	return ctx, cancel
+}
+
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -77,7 +97,10 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inst, err := s.provisioner.Create(r.Context(), req)
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.Create(ctx, req)
 	switch {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrPartiallyProvisioned), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
@@ -122,7 +145,10 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inst, err := s.provisioner.Update(r.Context(), name, req)
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.Update(ctx, name, req)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -137,7 +163,10 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	inst, err := s.provisioner.Restart(r.Context(), name)
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.Restart(ctx, name)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -162,7 +191,10 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.provisioner.Delete(r.Context(), name)
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	err := s.provisioner.Delete(ctx, name)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
