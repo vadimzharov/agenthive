@@ -19,8 +19,10 @@ func TestManagedConfigSkillsExistInChart(t *testing.T) {
 			t.Errorf("chart values.yaml has no skills.%s", name)
 			continue
 		}
-		if !strings.HasPrefix(content, "---\nname: ") || !strings.Contains(content, "\ndescription: ") {
-			t.Errorf("skills.%s content lacks name/description frontmatter:\n%.200s", name, content)
+		// opencode's skill spec: frontmatter name matches the folder name
+		// (the skills.<key> the chart mounts it under).
+		if !strings.HasPrefix(content, "---\nname: "+name+"\n") || !strings.Contains(content, "\ndescription: ") {
+			t.Errorf("skills.%s frontmatter must start with name: %s and have a description:\n%.200s", name, name, content)
 		}
 	}
 }
