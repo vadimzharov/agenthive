@@ -116,6 +116,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          prerelease=""; case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease";; esac
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes $prerelease \
+          # Check the version, not the tag: "agent-tools-v..." always has a "-".
+          # --latest=false: the repo's "Latest" badge belongs to app releases.
+          prerelease=""; case "${{ steps.v.outputs.version }}" in *-*) prerelease="--prerelease";; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --latest=false $prerelease \
             --title "agent-tools ${{ steps.v.outputs.version }}"
