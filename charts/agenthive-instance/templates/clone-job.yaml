@@ -188,6 +188,12 @@ spec:
               value: "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/sbin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/sbin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/sbin:/opt/agent-tools/root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "/opt/agent-tools/root/lib:/opt/agent-tools/root/usr/lib"
+            - name: C_INCLUDE_PATH
+              value: /opt/agent-tools/root/usr/include
+            - name: CPLUS_INCLUDE_PATH
+              value: /opt/agent-tools/root/usr/include
+            - name: LIBRARY_PATH
+              value: "/opt/agent-tools/root/usr/lib:/opt/agent-tools/root/lib"
             - name: GIT_EXEC_PATH
               value: /opt/agent-tools/root/usr/libexec/git-core
           securityContext:

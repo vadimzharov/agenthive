@@ -89,6 +89,12 @@ spec:
               value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/claude-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
+            - name: C_INCLUDE_PATH
+              value: {{ $toolsRoot }}/usr/include
+            - name: CPLUS_INCLUDE_PATH
+              value: {{ $toolsRoot }}/usr/include
+            - name: LIBRARY_PATH
+              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
             # agent-tools' Node/npm use Alpine's shared ICU, whose data
@@ -203,6 +209,12 @@ spec:
               value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/codex-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
+            - name: C_INCLUDE_PATH
+              value: {{ $toolsRoot }}/usr/include
+            - name: CPLUS_INCLUDE_PATH
+              value: {{ $toolsRoot }}/usr/include
+            - name: LIBRARY_PATH
+              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
             # agent-tools' Node/npm use Alpine's shared ICU, whose data
@@ -309,6 +321,12 @@ spec:
               value: "{{ $toolsBin }}/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
             - name: LD_LIBRARY_PATH
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
+            - name: C_INCLUDE_PATH
+              value: {{ $toolsRoot }}/usr/include
+            - name: CPLUS_INCLUDE_PATH
+              value: {{ $toolsRoot }}/usr/include
+            - name: LIBRARY_PATH
+              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
             # agent-tools' Node/npm use Alpine's shared ICU, whose data
