@@ -75,6 +75,7 @@ version** and **app version**.
 NS=<namespace>; REL=<release>
 helm get values "$REL" -n "$NS" -o yaml          # what the user set
 helm history "$REL" -n "$NS" --max 5             # last revisions, for rollback
+helm get metadata "$REL" -n "$NS"                # APPLY_METHOD (step 7); no such line = Helm 3, client-side
 kubectl -n "$NS" get deploy,pods,pvc
 kubectl -n "$NS" get deploy agenthive -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}{.spec.strategy.type}{"\n"}'
 kubectl get nodes --no-headers | wc -l           # >1 matters for step 6
@@ -187,12 +188,13 @@ Only ask what step 3 actually raised. A typical message:
    `agenthive-agent-tools:vX.Y.Z` on the Harness page and make it the
    default after the upgrade? New instances will use it; existing ones keep
    theirs until edited."*
-6. **Multi-node clusters only**, while issue #50 is open (check the
-   release notes for a fix): *"On multi-node clusters the AgentHive upgrade
-   can hang (the new pod can't attach the saved-configs volume while the old
-   pod still has it). I can switch the Deployment to the `Recreate` strategy
-   first: a short UI outage instead of a possible hang. OK?"* Skip this
-   question if step 2 showed strategy `Recreate` already, or a single node.
+6. **Only if the target version is 0.1.0 and the cluster has more than one
+   node** (issue #50, fixed in every later version): *"Upgrading to 0.1.0 can
+   hang on multi-node clusters (the new pod can't attach the saved-configs
+   volume while the old pod still has it). I can switch the Deployment to
+   the `Recreate` strategy first: a short UI outage instead of a possible
+   hang. OK?"* For any later target, skip this: the new chart already
+   stops the old pod first, starting with the upgrade that installs it.
 
 ## Step 5: Update the values file
 
@@ -217,8 +219,8 @@ Show the user:
 - if the `helm diff` plugin is installed, the rendered change:
   `helm diff upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive --version <target> -n "$NS" -f agenthive-values.yaml`;
 - the exact commands you'll run (step 7);
-- the impact: AgentHive's UI and API restart (seconds to a minute; longer
-  with `Recreate`). Agent instances keep running. Existing instances pick
+- the impact: AgentHive's UI and API restart (seconds to a minute). Agent
+  instances keep running. Existing instances pick
   up chart changes only when next edited.
 - the rollback command (step 9).
 
@@ -226,7 +228,7 @@ Wait for an explicit yes.
 
 ## Step 7: Upgrade
 
-If the user agreed to it in step 4 (question 6):
+If the user agreed to it in step 4 (question 6, target 0.1.0 only):
 
 ```sh
 kubectl -n "$NS" patch deploy agenthive --type merge \
@@ -240,10 +242,18 @@ helm upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive \
   --version <target> -n "$NS" -f agenthive-values.yaml --wait --timeout 5m
 ```
 
-If it times out with the new pod stuck in `ContainerCreating` and a
-`Multi-Attach error` event (`kubectl -n "$NS" get events`), that's issue
-#50. Tell the user, and with their OK apply the patch above. The rollout
-then finishes. Don't uninstall or delete the PVC.
+**Add `--force-conflicts`** when both are true: step 2 showed the Deployment
+strategy as `Recreate` (someone applied the old #50 workaround with `kubectl
+patch`), and `APPLY_METHOD` is `server-side apply`. Without it, Helm 4 fails
+with `conflict with "kubectl-patch" … .spec.strategy.type`. Mention this in
+step 6. It's only needed once; the chart owns the field afterwards.
+
+A `Multi-Attach error` event for a few seconds while the old pod shuts
+down is normal on multi-node clusters. If the upgrade instead times out
+with the new pod stuck in `ContainerCreating` and that event repeating
+(`kubectl -n "$NS" get events`), the target is 0.1.0 and you hit issue #50.
+Tell the user, and with their OK apply the patch above. The rollout then
+finishes. Don't uninstall or delete the PVC.
 
 ## Step 8: Verify and follow up
 
@@ -290,7 +300,8 @@ Common problems:
 
 | Symptom | Likely cause |
 |---|---|
-| New pod `ContainerCreating`, event `Multi-Attach error` | Issue #50: RWO PVC + RollingUpdate on a multi-node cluster. Patch to `Recreate` (step 7). |
+| New pod `ContainerCreating`, event `Multi-Attach error` | For a few seconds: normal, the old pod is releasing the volume. Stuck: target 0.1.0 on a multi-node cluster (issue #50). Patch to `Recreate` (step 7). |
+| `conflict with "kubectl-patch" … .spec.strategy.type` | The old #50 workaround was applied and Helm 4 uses server-side apply. Rerun with `--force-conflicts` (step 7). |
 | `ImagePullBackOff` on the new pod | Image override points at a tag that doesn't exist, or a private registry without `imagePullSecrets`. |
 | `/api/version` still shows the old version | `image.tag` is still pinned in the values file. |
 | `helm template` fails after the upgrade notes said to rename a key | The old key is still in the values file next to the new one. |

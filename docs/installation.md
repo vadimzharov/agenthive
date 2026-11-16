@@ -137,18 +137,32 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
   PVC.
 
 > [!NOTE]
-> On a multi-node cluster the upgrade can hang with a `Multi-Attach error`
-> when the new AgentHive pod lands on a different node than the old one
-> ([#50](https://github.com/vadimzharov/agenthive/issues/50)). The old pod keeps
-> serving. Until that's fixed, switch the Deployment to the `Recreate`
-> strategy, either before upgrading or while it's stuck:
+> **Multi-node clusters.** Chart versions after 0.1.0 stop the old AgentHive
+> pod before they start the new one, because its saved-configs volume can
+> only be attached to one node at a time
+> ([#50](https://github.com/vadimzharov/agenthive/issues/50)). This already
+> applies to the upgrade that installs such a version, so no workaround is
+> needed. A `Multi-Attach error` event for a few seconds while the old pod
+> shuts down is normal.
+>
+> Only chart **0.1.0** can hang on a multi-node cluster (the new pod waits
+> for the volume, the old pod never stops). If you're installing or
+> upgrading to 0.1.0 itself, switch the Deployment to `Recreate` first, or
+> while it's stuck:
 >
 > ```sh
 > kubectl -n agenthive patch deploy agenthive --type merge \
 >   -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
 > ```
->
-> The chart doesn't set a strategy, so later upgrades keep this setting.
+
+> [!IMPORTANT]
+> **Did you apply that `kubectl patch` earlier, and do you use Helm 4?** Helm 4
+> installs with server-side apply by default (`helm get metadata agenthive -n
+> agenthive` shows `APPLY_METHOD: server-side apply`). Then the next upgrade
+> fails with `conflict with "kubectl-patch" … .spec.strategy.type`, because
+> the patch now owns that field. Run that one upgrade with `--force-conflicts`;
+> later upgrades don't need it. Helm 3 (no `APPLY_METHOD` line) and Helm 4
+> client-side apply aren't affected.
 
 Check the result:
 
