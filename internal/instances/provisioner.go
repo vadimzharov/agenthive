@@ -797,6 +797,13 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 	return outdated
 }
 
+func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {
+	if spec.Mode == "task" || library == nil {
+		return false
+	}
+	return library[skillName] != spec.AppliedCustomSkills[skillName]
+}
+
 func slicesEqualStrings(a, b []string) bool {
 	if len(a) != len(b) {
 		return false
@@ -813,6 +820,7 @@ func slicesEqualStrings(a, b []string) bool {
 // have an outdated version, using only the lightweight Store + library
 // lookup (no Kubernetes API calls per instance).
 func (p *Provisioner) SkillUsage(ctx context.Context, skillName string) (usedBy, outdatedIn []string, err error) {
+	usedBy, outdatedIn = []string{}, []string{}
 	specs, err := p.store.List(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -825,7 +833,7 @@ func (p *Provisioner) SkillUsage(ctx context.Context, skillName string) (usedBy,
 		for _, name := range spec.CustomSkills {
 			if name == skillName {
 				usedBy = append(usedBy, spec.Name)
-				if library != nil && library[name] != spec.AppliedCustomSkills[name] {
+				if isSkillOutdated(spec, library, skillName) {
 					outdatedIn = append(outdatedIn, spec.Name)
 				}
 				break
@@ -849,7 +857,7 @@ func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, m
 	for _, spec := range specs {
 		for _, name := range spec.CustomSkills {
 			usedByMap[name] = append(usedByMap[name], spec.Name)
-			if library != nil && library[name] != spec.AppliedCustomSkills[name] {
+			if isSkillOutdated(spec, library, name) {
 				outdatedMap[name] = append(outdatedMap[name], spec.Name)
 			}
 		}

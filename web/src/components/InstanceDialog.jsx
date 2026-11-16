@@ -473,7 +473,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "llm", label: "LLM provider", visible: true },
     { id: "opencodeJson", label: "opencode.json", visible: showOpencodeOnly },
     { id: "secrets", label: "Secrets", visible: true },
-    { id: "customSkills", label: "Custom skills", visible: form.mode !== "task" },
+    { id: "customSkills", label: "Custom skills", visible: !(editingName && form.mode === "task") },
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
 

@@ -308,11 +308,6 @@ type updateCustomSkillRequest struct {
 	Body        string `json:"body"`
 }
 
-// referencingInstances lists which instances currently have the named
-// credential attached (as SSHCredentialName, or in EnvCredentialNames or
-// DockerConfigCredentialNames), so handleDeleteCredential can refuse to
-// delete out from under them.
-
 func (s *Server) handleListCustomSkills(w http.ResponseWriter, r *http.Request) {
 	skills, err := s.customSkills.List(r.Context())
 	if err != nil {
@@ -439,6 +434,10 @@ func (s *Server) customSkillResponse(ctx context.Context, skill *instances.Custo
 	}, nil
 }
 
+// referencingInstances lists which instances currently have the named
+// credential attached (as SSHCredentialName, or in EnvCredentialNames or
+// DockerConfigCredentialNames), so handleDeleteCredential can refuse to
+// delete out from under them.
 func referencingInstances(ctx context.Context, provisioner *instances.Provisioner, name string) ([]string, error) {
 	all, err := provisioner.List(ctx)
 	if err != nil {

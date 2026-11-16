@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -68,7 +69,7 @@ func validateCustomSkill(name, description, body string) error {
 		return fmt.Errorf("description must be a single line")
 	}
 	for _, r := range description {
-		if r < 0x20 && r != '\t' {
+		if unicode.IsControl(r) && r != '\t' {
 			return fmt.Errorf("description must not contain control characters")
 		}
 	}
