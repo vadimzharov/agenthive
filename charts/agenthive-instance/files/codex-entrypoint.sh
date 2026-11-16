@@ -50,6 +50,14 @@ fi
 
 git config --global --add safe.directory '*'
 
+# Start in the workspace, not / (issue #46): the vendor node:22-alpine
+# image has no WORKDIR, so without this tmux -- and the agent inside it --
+# inherits cwd / and never sees the cloned repo. AGENT_WORKDIR comes from
+# the chart (agenthive-instance.agentWorkdir: a single repo's clone
+# subdirectory, else /workspace); fall back to /workspace if it's unset or
+# doesn't exist (e.g. a clone that was later deleted by hand).
+cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || true
+
 # Task mode (see templates/task-job.yaml): same presence-check idiom as
 # opencode-entrypoint.sh/claude-entrypoint.sh's own task-mode branches.
 # --dangerously-bypass-approvals-and-sandbox: no human in this pod to

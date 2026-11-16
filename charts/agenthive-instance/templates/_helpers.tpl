@@ -31,3 +31,20 @@ new name).
 {{- printf "%s-task" (include "agenthive-instance.agentName" .) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+agenthive-instance.agentWorkdir is where the claude/codex terminal (and
+task-mode run) starts (issue #46). The vendor node:22-alpine image has no
+WORKDIR, so without this the agent starts in / and can't see the cloned
+repo. A single repo cloned into a subdirectory (cloneRepo.repos[0].dir
+set) starts inside that repo; anything else -- no clone, a repo cloned
+straight into the workspace root, or several repos side by side -- starts
+in /workspace itself.
+*/}}
+{{- define "agenthive-instance.agentWorkdir" -}}
+{{- if and .Values.cloneRepo.enabled (eq (len .Values.cloneRepo.repos) 1) (index .Values.cloneRepo.repos 0).dir -}}
+{{- printf "/workspace/%s" (index .Values.cloneRepo.repos 0).dir -}}
+{{- else -}}
+/workspace
+{{- end -}}
+{{- end -}}
