@@ -9,6 +9,7 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { RepoPicker } from "./RepoPicker";
+import { OpencodeJsonEditor, validateOpencodeJson } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn } from "../lib/utils";
 
@@ -126,6 +127,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // `disabled` check reads, so re-checking the box in the same editing
   // session doesn't quietly make the namespace editable again.
   const [originalK8sSandboxEnabled, setOriginalK8sSandboxEnabled] = useState(false);
+  // The opencode.json the editor was prefilled with -- the instance's
+  // effective, rendered file (issue #65), not just spec.opencodeConfigJson,
+  // which is empty whenever the whole file came from the LLM provider
+  // section. Update sends opencodeConfigJson only when the editor differs
+  // from this, so an untouched editor never rewrites the stored config.
+  const [originalOpencodeJson, setOriginalOpencodeJson] = useState("");
   // Fleet-wide suggestion domain (Settings panel) -- see
   // SettingsPage.jsx's DomainTile. "Touched" tracks whether the admin has
   // typed into that specific host field directly, so the name-driven
@@ -218,7 +225,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
         ingressHost: s.ingressHost || "",
-        opencodeConfigJson: s.opencodeConfigJson || "",
+        opencodeConfigJson: instance.opencodeConfigEffective || s.opencodeConfigJson || "",
         litellmBaseUrl: s.litellmBaseUrl || "",
         litellmModels: (s.litellmModels || []).join("\n"),
         litellmSetDefault: s.litellmSetDefault === true,
@@ -239,9 +246,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         customSkills: s.customSkills || [],
       });
       setOriginalK8sSandboxEnabled(s.k8sSandboxEnabled === true);
+      setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
       setOriginalK8sSandboxEnabled(false);
+      setOriginalOpencodeJson("");
       autoFillImage("opencode");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -350,6 +359,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     ev.preventDefault();
     setError("");
 
+    if (opencodeJsonError) {
+      setActiveSection("opencodeJson");
+      setError("opencode.json is not valid JSON -- fix it before saving.");
+      return;
+    }
+
     const payload = {
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       imageRepository: form.imageRepository,
@@ -385,6 +400,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     };
 
     if (editingName) {
+      // Only when changed: nil on the backend means "leave as-is", while
+      // an explicit "" clears the custom config.
+      payload.opencodeConfigJson =
+        form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
       // Update stays blocking: it's editing a row already visible in the
       // list, in place -- there's no "appears in the list" moment to
       // decouple from, unlike Create below, and the admin is often
@@ -460,6 +479,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.
   // "visible" mirrors exactly the conditions those elements used to be
   // shown/hidden under; a hidden section simply doesn't appear in the nav.
+  const opencodeJsonError =
+    form.agentType === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
+  const opencodeManagedKeys = [];
+  if (form.litellmBaseUrl.trim()) {
+    opencodeManagedKeys.push({ key: "provider.litellm", note: "regenerated on every save" });
+    if (form.litellmSetDefault) {
+      opencodeManagedKeys.push({ key: "model", note: "filled in only when you don't set it" });
+    }
+  }
+
   const sectionDefs = [
     { id: "basics", label: "Basics", visible: true },
     { id: "image", label: "Image & tools", visible: true },
@@ -663,8 +692,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           <p>
             Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
             covered by the LLM provider tab: additional providers, custom agents, system instructions, and so
-            on. This is merged with the generated <code>provider.litellm</code> block from the LLM provider
-            tab, not a replacement for it, so setting both doesn't lose either one. opencode only -- Claude
+            on. When editing an existing agent, the editor shows the whole file the agent currently gets. The{" "}
+            <code>provider.litellm</code> block is always regenerated from the LLM provider tab, so edits to
+            it here are replaced; a <code>"model"</code> key you set here wins over "Make this the default
+            model". opencode only -- Claude
             Code and Codex CLI have no equivalent config file here (Codex's own generated config lives
             entirely in the LLM provider tab instead).
           </p>
@@ -1227,8 +1258,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </label>
                       ) : form.litellmSetDefault ? (
                         <p className="text-xs text-muted-foreground mt-1">
-                          Set as opencode's default model at creation -- not editable (edit the opencode.json field below
-                          by hand, including its "model" key, if you need to change it).
+                          Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
+                          key in the opencode.json section; a "model" set there always wins.
                         </p>
                       ) : null)}
                   </>
@@ -1236,11 +1267,26 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "opencodeJson" && (
                   <>
-                    <Textarea
-                      rows={8}
-                      placeholder="{}"
+                    <Hint>
+                      {editingName ? (
+                        <>
+                          The agent's current <code>~/.config/opencode/opencode.json</code>. It's read-only inside
+                          the pod, so edit it here. Saving doesn't restart the agent: it's marked{" "}
+                          <span className="font-medium">Restart pending</span> and picks the change up when you
+                          restart it.
+                        </>
+                      ) : (
+                        <>
+                          Becomes the agent's <code>~/.config/opencode/opencode.json</code> (read-only inside the
+                          pod -- edit it here later).
+                        </>
+                      )}
+                    </Hint>
+                    <OpencodeJsonEditor
                       value={form.opencodeConfigJson}
-                      onChange={(e) => setForm((f) => ({ ...f, opencodeConfigJson: e.target.value }))}
+                      original={originalOpencodeJson}
+                      onChange={(v) => setForm((f) => ({ ...f, opencodeConfigJson: v }))}
+                      managedKeys={opencodeManagedKeys}
                     />
                   </>
                 )}
@@ -1356,7 +1402,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
+            <Button type="submit" disabled={submitting || !!opencodeJsonError}>
               {submitting ? (editingName ? "Saving…" : "Checking…") : editingName ? "Save" : "Create"}
             </Button>
           </DialogFooter>

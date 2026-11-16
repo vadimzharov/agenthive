@@ -3,7 +3,24 @@ package instances
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
+
+// validateOpencodeConfigJSON rejects admin-supplied opencode.json content
+// that isn't a JSON object, before anything touches the cluster (issue
+// #65) -- previously this only surfaced from buildOpencodeConfigJSON,
+// after credentials and the namespace had already been re-applied.
+// Empty (or whitespace-only) means "no custom config" and is valid.
+func validateOpencodeConfigJSON(content string) error {
+	if strings.TrimSpace(content) == "" {
+		return nil
+	}
+	var obj map[string]interface{}
+	if err := json.Unmarshal([]byte(content), &obj); err != nil {
+		return fmt.Errorf("opencodeConfigJson is not a valid JSON object: %w", err)
+	}
+	return nil
+}
 
 // buildOpencodeConfigJSON produces the actual opencode.json content that
 // reaches the chart (charts/agenthive-instance/templates/
@@ -26,12 +43,12 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 	// opencode.json at all with no obvious reason why. BaseURL presence
 	// alone is both necessary and sufficient.
 	useLiteLLM := spec.LiteLLMBaseURL != ""
-	if spec.OpencodeConfigJSON == "" && !useLiteLLM {
+	if strings.TrimSpace(spec.OpencodeConfigJSON) == "" && !useLiteLLM {
 		return "", nil
 	}
 
 	base := map[string]interface{}{}
-	if spec.OpencodeConfigJSON != "" {
+	if strings.TrimSpace(spec.OpencodeConfigJSON) != "" {
 		if err := json.Unmarshal([]byte(spec.OpencodeConfigJSON), &base); err != nil {
 			return "", fmt.Errorf("opencode.json is not valid JSON: %w", err)
 		}
@@ -48,12 +65,13 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 		// LiteLLMSetDefault (create-time only -- see StoredSpec's doc
 		// comment) sets opencode's own top-level "model" key so this
 		// provider is what a brand-new session actually starts with,
-		// not just one the admin picks by hand at least once. Same
-		// "overwrite unconditionally" posture as provider.litellm
-		// above: an admin-authored "model" key in OpencodeConfigJSON
-		// loses to this when the checkbox was on, same as an admin-
-		// authored provider.litellm would.
-		if spec.LiteLLMSetDefault {
+		// not just one the admin picks by hand at least once. Unlike
+		// provider.litellm above, this only fills the key in when the
+		// admin's JSON doesn't set "model" itself (issue #65): the Edit
+		// dialog shows the effective file, so a "model" the admin
+		// changes there has to stick, not be silently reset on every
+		// save. Removing the key brings the default back.
+		if _, hasModel := base["model"]; spec.LiteLLMSetDefault && !hasModel {
 			if m := firstOrEmpty(spec.LiteLLMModels); m != "" {
 				base["model"] = "litellm/" + m
 			}

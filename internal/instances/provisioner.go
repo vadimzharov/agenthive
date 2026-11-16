@@ -139,6 +139,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	// Validated before anything is created -- same checks
 	// CheckCreateAvailable runs for the dialog's pre-flight.
 	repos := normalizeRepos(req.Repos, req.RepoURL, req.RepoRef)
+	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
+		return nil, err
+	}
 	if err := validateClonePlan(repos, req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
 		return nil, err
 	}
@@ -385,6 +388,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
 		return err
 	}
+	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
+		return err
+	}
 
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
@@ -451,6 +457,11 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if req.ToolsDeliveryMode != "" && req.ToolsDeliveryMode != "copy" && req.ToolsDeliveryMode != "image-volume" {
 		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, req.ToolsDeliveryMode)
 	}
+	if req.OpencodeConfigJSON != nil {
+		if err := validateOpencodeConfigJSON(*req.OpencodeConfigJSON); err != nil {
+			return nil, err
+		}
+	}
 
 	spec := *existing
 	customSkills := spec.CustomSkills
@@ -480,8 +491,8 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
-	if req.OpencodeConfigJSON != "" {
-		spec.OpencodeConfigJSON = req.OpencodeConfigJSON
+	if req.OpencodeConfigJSON != nil {
+		spec.OpencodeConfigJSON = *req.OpencodeConfigJSON
 	}
 	spec.LiteLLMBaseURL = firstNonEmpty(req.LiteLLMBaseURL, spec.LiteLLMBaseURL)
 	if req.LiteLLMModels != nil {
@@ -736,6 +747,11 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	inst.TaskCompletedAt = spec.TaskCompletedAt
 	inst.RestartState = p.computeRestartState(ctx, spec)
 	inst.SkillsOutdated = computeSkillsOutdated(spec, library)
+	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+		// Can only fail on invalid stored JSON, which Create/Update now
+		// reject up front; an empty effective file is the safe fallback.
+		inst.OpencodeConfigEffective, _ = buildOpencodeConfigJSON(spec)
+	}
 	return inst
 }
 
