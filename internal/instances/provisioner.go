@@ -47,6 +47,12 @@ var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
 var ErrPartiallyProvisioned = fmt.Errorf("a previous create for this name failed partway through and left a Helm release behind -- delete this instance first, then retry")
 
+// rollbackTimeout bounds how long a Create rollback (Helm uninstall +
+// namespace/sandbox teardown) may run. Must be long enough for Helm's
+// uninstall and the sandbox teardown to complete on a loaded cluster — a
+// rollback that times out is the very orphan we are fixing.
+const rollbackTimeout = 2 * time.Minute
+
 // Create provisions a brand new instance end to end: validates the name,
 // creates its namespace with quotas/network policies, writes any ssh/env
 // Secrets, installs the Helm release, and persists the (secret-free) desired
@@ -187,7 +193,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		// "a namespace with that name already exists".
 		defer func() {
 			if err != nil {
-				if cleanupErr := p.teardownK8sSandbox(ctx, req.K8sSandboxNamespace, true); cleanupErr != nil {
+				rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+				defer cancel()
+				if cleanupErr := p.teardownK8sSandbox(rbCtx, req.K8sSandboxNamespace, true); cleanupErr != nil {
 					log.Printf("Create %q: failed to roll back sandbox namespace %q after error: %v", req.Name, req.K8sSandboxNamespace, cleanupErr)
 				}
 			}
@@ -277,10 +285,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		if err == nil {
 			return
 		}
-		if uninstallErr := p.helm.Uninstall(ctx, req.Name, req.Name); uninstallErr != nil {
+		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
+		if uninstallErr := p.helm.Uninstall(rbCtx, req.Name, req.Name); uninstallErr != nil {
 			log.Printf("Create %q: failed to roll back Helm release after error: %v", req.Name, uninstallErr)
 		}
-		if nsErr := p.k8s.CoreV1().Namespaces().Delete(ctx, req.Name, metav1.DeleteOptions{}); nsErr != nil && !apierrors.IsNotFound(nsErr) {
+		if nsErr := p.k8s.CoreV1().Namespaces().Delete(rbCtx, req.Name, metav1.DeleteOptions{}); nsErr != nil && !apierrors.IsNotFound(nsErr) {
 			log.Printf("Create %q: failed to roll back namespace %q after error: %v", req.Name, req.Name, nsErr)
 		}
 	}()
