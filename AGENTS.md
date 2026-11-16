@@ -239,7 +239,8 @@ asks for that instead.
 
 Don't tag releases, push `v*`/`agent-tools-v*` tags, or bump release
 versions unless the user explicitly asks for a release. When they do,
-follow `RELEASING.md` exactly.
+follow `RELEASING.md` exactly, starting with its "Running a release with
+an agent" section.
 
 ## Before committing
 
