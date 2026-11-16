@@ -104,7 +104,7 @@ toolsImage:
 toolsDeliveryMode: copy
 
 # opencode web/serve HTTP basic-auth password -- a thin guard, not a real
-# auth layer. See README for why you want an authenticating ingress/proxy
+# auth layer. See docs/security.md for why you want an authenticating ingress/proxy
 # (oauth2-proxy, cloudflare access, ...) in front of this too if the
 # Ingress is reachable from outside your network.
 serverPassword: changeme

@@ -1,0 +1,19 @@
+# AgentHive documentation
+
+| Page | What's in it |
+|---|---|
+| [Installation](installation.md) | Install, upgrade and uninstall with Helm; Ingress vs. HTTPRoute; the default NetworkPolicy. |
+| [UI guide](ui-guide.md) | A tour of the admin UI with screenshots. |
+| [API reference](api.md) | Every `/api/...` route: request and response bodies, status codes, examples. |
+| [Security notes](security.md) | What to know before exposing AgentHive: no built-in auth, RBAC, root shells. |
+| [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
+| [Development](development.md) | Running from source, repo layout, frontend stack. |
+| [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
+
+Also in the repo root:
+
+- [`agentic-install.md`](../agentic-install.md): an install guide written for AI
+  coding agents.
+- [`AGENTS.md`](../AGENTS.md): rules for coding agents (and humans) changing
+  this repo.
+- [`RELEASING.md`](../RELEASING.md): how releases are cut and published.

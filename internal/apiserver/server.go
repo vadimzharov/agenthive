@@ -1,6 +1,6 @@
 // Package apiserver exposes instances.Provisioner over a small JSON REST
 // API, plus serves the static admin UI (web/dist, a React+Vite build) at
-// "/". No auth/session layer of its own -- see this repo's README for why
+// "/". No auth/session layer of its own -- see this repo's docs/security.md for why
 // that's deliberately left to whatever sits in front of AgentHive (an
 // authenticating ingress/oauth2-proxy/SSO), not reimplemented here.
 package apiserver

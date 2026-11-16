@@ -3,7 +3,7 @@
 // coding-agent instances, each as its own Helm release of
 // charts/agenthive-instance in its own Kubernetes namespace.
 //
-// See this repo's README for the overall architecture. Run via
+// See docs/architecture.md for the overall architecture. Run via
 // charts/agenthive in a real cluster; for local development against
 // whatever cluster your kubeconfig points at:
 //
@@ -52,7 +52,7 @@ func run() error {
 	// own Deployment (charts/agenthive/templates/deployment.yaml), not
 	// AgentHive's ConfigMap-backed Store. Defaults to a plain local
 	// directory for `go run` against a real cluster without that PVC --
-	// see README's "Running locally".
+	// see docs/development.md's "Running locally".
 	savedConfigsDir := envOr("AGENTHIVE_SAVED_CONFIGS_DIR", "/var/lib/agenthive/saved-configs")
 
 	restConfig, clientset, err := k8sutil.NewClientset()
