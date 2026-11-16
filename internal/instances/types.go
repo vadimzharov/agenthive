@@ -125,7 +125,11 @@ type StoredSpec struct {
 	// charts/agenthive-instance/templates/opencode-config-configmap.yaml).
 	// Empty (and no LiteLLMBaseURL either) means "don't override --
 	// whatever's already on the config PVC, or opencode's own built-in
-	// defaults".
+	// defaults". Since issue #65 the Edit dialog prefills its editor with
+	// the effective file (Instance.OpencodeConfigEffective), so once an
+	// admin saves an edit this usually holds the whole file, including a
+	// copy of provider.litellm that buildOpencodeConfigJSON replaces again
+	// on every render.
 	OpencodeConfigJSON string `json:"opencodeConfigJson"`
 
 	// LiteLLMBaseURL/LiteLLMModels describe a LiteLLM (or any OpenAI-/
@@ -180,9 +184,10 @@ type StoredSpec struct {
 	// Create-only by deliberate product decision, not a technical
 	// constraint the way StorageClassName/AgentType are -- there's no
 	// UpdateRequest field for this at all, so once an instance exists
-	// this can't be flipped through the API; only a fresh
-	// opencodeConfigJson edit that happens to also set "model" by hand
-	// can still change it after the fact. Only meaningful alongside a
+	// this can't be flipped through the API; an opencodeConfigJson that
+	// sets "model" itself always wins over it (buildOpencodeConfigJSON
+	// only fills "model" in when absent), so that's how to change it
+	// after the fact. Only meaningful alongside a
 	// non-empty LiteLLMBaseURL and at least one LiteLLMModels entry;
 	// otherwise it's simply a no-op.
 	LiteLLMSetDefault bool `json:"litellmSetDefault,omitempty"`
@@ -611,7 +616,11 @@ type UpdateRequest struct {
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
 
-	OpencodeConfigJSON string `json:"opencodeConfigJson"`
+	// OpencodeConfigJSON: nil means "leave as-is"; a non-nil empty
+	// string clears the custom config (issue #65 -- with a plain string
+	// there was no way to remove it once set). The UI sends it only when
+	// the admin actually changed the editor's content.
+	OpencodeConfigJSON *string `json:"opencodeConfigJson,omitempty"`
 
 	// LiteLLMBaseURL: empty means "leave as-is" (same firstNonEmpty
 	// convention as IngressHost -- same limitation too: there's no way
@@ -766,6 +775,14 @@ type Instance struct {
 	// attached skills are up to date. Only meaningful for persistent instances
 	// (task mode is one-shot, never reports outdated).
 	SkillsOutdated []string `json:"skillsOutdated,omitempty"`
+
+	// OpencodeConfigEffective is the opencode.json this instance's
+	// ConfigMap is rendered with -- Spec.OpencodeConfigJSON merged with
+	// what the LLM provider fields inject (see buildOpencodeConfigJSON).
+	// The Edit dialog prefills its editor with this, since Spec's field
+	// alone is empty whenever the whole file came from the LLM provider
+	// section (issue #65). Empty for agent types without opencode.json.
+	OpencodeConfigEffective string `json:"opencodeConfigEffective,omitempty"`
 
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).

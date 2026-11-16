@@ -8,10 +8,14 @@
 # configured.
 #
 # Re-applying a changed opencode.json means a `helm upgrade` (AgentHive
-# does this on "edit instance"), which updates the ConfigMap and, via the
-# kubelet's periodic sync, the mounted file -- opencode itself must still be
-# restarted (AgentHive rolls the StatefulSet) to pick up a changed
-# config, since it reads opencode.json at startup, not on a watch.
+# does this on "edit instance"), which updates this ConfigMap only. The
+# kubelet never refreshes a subPath mount, so the file in the running pod
+# keeps its old content until the pod restarts. AgentHive doesn't restart
+# on save: it reports the instance as "Restart pending (opencode config
+# changed)" and the admin restarts when convenient (see
+# internal/instances/restart.go, issue #48/#65). Because the mount is
+# read-only, the agent itself can't edit this file -- it's edited in the
+# instance's Edit dialog.
 apiVersion: v1
 kind: ConfigMap
 metadata:
