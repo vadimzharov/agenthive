@@ -43,7 +43,7 @@ spec:
         fsGroup: 1000
       containers:
         - name: agenthive
-          image: "{{ required "image.repository is required -- build this repo's Dockerfile and push it to a registry the cluster can pull from" .Values.image.repository }}:{{ required "image.tag is required" .Values.image.tag }}"
+          image: "{{ required "image.repository is required" .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - name: http

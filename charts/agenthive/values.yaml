@@ -1,9 +1,9 @@
-# AgentHive control-plane image, built from this repo's Dockerfile. No
-# default: build and push it to a registry your cluster can pull from
-# (see README's "Deploying for real" or agentic-install.md), then set both
-# fields -- the render fails if either is empty.
+# AgentHive control-plane image, built from this repo's Dockerfile.
+# Defaults to the public release image on GHCR; tag defaults to this
+# chart's appVersion (the release it was published with). Point both at
+# your own registry for a dev build (e.g. tag: sha-<shortsha>).
 image:
-  repository: ""
+  repository: ghcr.io/vadimzharov/agenthive
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -26,11 +26,13 @@ replicas: 1
 instanceDefaults:
   # The shared "agent-tools" toolbox image (agents/agent-tools/Dockerfile)
   # copied into every agent pod. Seeds the Harness page's catalog on first
-  # use. Leave empty to configure it only in the UI -- creating an instance
-  # fails with a clear error until one exists.
+  # use. Versioned independently of AgentHive itself (git tags
+  # agent-tools-vX.Y.Z) -- this pins the release a chart ships with. Set
+  # repository to "" to configure it only in the UI instead -- creating an
+  # instance then fails with a clear error until one exists.
   toolsImage:
-    repository: ""
-    tag: ""
+    repository: ghcr.io/vadimzharov/agenthive-agent-tools
+    tag: v0.1.0
   # Gateway API parentRefs every agent HTTPRoute points at. Empty means
   # agent routes default to classic Ingress instead.
   gatewayParentRefs: []

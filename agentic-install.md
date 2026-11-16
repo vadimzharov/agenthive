@@ -83,12 +83,17 @@ are missing or ambiguous.
 
 1. **Namespace and release name.** Default: `agenthive` for both.
 
-2. **AgentHive image** (`<registry>/<repo>:<tag>`, required). The chart
-   has no default image. If the user has none yet, offer to build and push
-   it from this repo's root `Dockerfile`. That needs `docker buildx` (or
-   podman) and a registry they're already logged in to:
+2. **Chart version / images.** Default: the latest release of
+   `oci://ghcr.io/vadimzharov/charts/agenthive` (list them with `gh release
+   list -R vadimzharov/agenthive` or ask the user), which pulls the public
+   GHCR images (`ghcr.io/vadimzharov/agenthive`,
+   `ghcr.io/vadimzharov/agenthive-agent-tools`) -- nothing to build. Release
+   images are linux/amd64 only. Only if the user wants their own build,
+   build and push it from this repo's root `Dockerfile` (needs `docker
+   buildx` or podman and a registry they're logged in to) and set
+   `image.repository`/`image.tag`:
    ```sh
-   docker buildx build --platform linux/amd64 -t <registry>/agenthive:<tag> --push .
+   docker buildx build --platform linux/amd64 --build-arg VERSION=<tag> -t <registry>/agenthive:<tag> --push .
    ```
    Use the cluster nodes' architecture (`kubectl get nodes -o wide`). If
    the registry is private, ask for the name of an existing
@@ -99,10 +104,10 @@ are missing or ambiguous.
      --docker-server=<registry> --docker-username=<user> --docker-password=<password>
    ```
 
-3. **Agent-tools image** (`<registry>/<repo>:<tag>`, strongly recommended).
-   This toolbox is copied into every agent pod. Without it, creating an
-   instance fails until an admin adds one on the UI's Harness page. If the
-   user has none, offer to build it the same way:
+3. **Agent-tools image.** Default: the public
+   `ghcr.io/vadimzharov/agenthive-agent-tools` release the chart pins in
+   `instanceDefaults.toolsImage` -- keep it unless the user wants their own.
+   This toolbox is copied into every agent pod. To use a custom build:
    ```sh
    docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
    ```
@@ -158,16 +163,16 @@ file's comments document every key.
 Example with every option filled in; drop what the user didn't choose:
 
 ```yaml
-image:
+image:                          # omit to use the chart's GHCR release image
   repository: registry.example.com/agenthive
-  tag: v1.0.0
+  tag: v0.1.0
 imagePullSecrets:
   - name: regcred
 
 instanceDefaults:
-  toolsImage:
+  toolsImage:                   # omit to use the chart's pinned GHCR release
     repository: registry.example.com/agent-tools
-    tag: v0.1.5
+    tag: v0.1.0
   gatewayParentRefs:            # omit for Ingress-routed agent instances
     - name: main-gateway
       namespace: gateway-system

@@ -12,6 +12,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	"github.com/vadimzharov/agenthive/internal/version"
 )
 
 type Server struct {
@@ -41,6 +42,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
+	})
+
+	// Which build is running -- lets anyone tell a release (v0.1.0) from
+	// a dev image (sha-<shortsha>) on a given cluster without kubectl.
+	s.mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
 	})
 
 	s.mux.HandleFunc("GET /api/instances", s.handleList)

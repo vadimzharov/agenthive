@@ -3,7 +3,8 @@
 Instructions for Claude Code (and other coding agents) working in this repo.
 See `README.md` for the full architecture, chart layout, and deployment
 docs -- this file is the short version: how to build, verify, and ship a
-change here without breaking the live deployment.
+change here without breaking the live deployment. Releasing is covered
+separately in `RELEASING.md`.
 
 ## What this is
 
@@ -20,8 +21,12 @@ code), follow `agentic-install.md` instead of this file.
 Go side:
 
 ```sh
-go build ./... && go vet ./... && gofmt -l .
+export CGO_ENABLED=0
+go build ./... && go vet ./... && gofmt -l . && go test ./...
 ```
+
+(`CGO_ENABLED=0` matches the Dockerfile and sidesteps missing C headers
+in agent pods -- issue #58.)
 
 Frontend (`web/`) -- if there's no local Node, build inside a container
 exactly like the Dockerfile's own build stage does:
@@ -39,8 +44,9 @@ Neither of these alone proves a change works -- see "Verify live" below.
 `.content`, for instance) or a capability silently failing to render into
 the pod it's supposed to. Before calling a change done:
 
-1. Run the real binary against a real cluster: `KUBECONFIG=<path> go run
-   ./cmd/agenthive`, binds `:8080`. See `README.md`'s "Running locally"
+1. Run the real binary against k8s03 (never production): `KUBECONFIG=<path>
+   go run ./cmd/agenthive`, binds `:8080` -- or deploy a dev image there
+   (see "Versioning" below). See `README.md`'s "Running locally"
    for `AGENTHIVE_NAMESPACE`/`WEB_DIR` details.
 2. Drive it -- create/edit/delete a real instance through the actual API
    or UI, not just a dry-run. For UI changes, a headless browser (e.g.
@@ -108,34 +114,105 @@ pipe it somewhere for convenience.
   validation, extend this precheck rather than letting it surface only
   after the real (slow) `Create` call.
 
-## Versioning
+## Environments and images
 
-Image tags default to a patch bump (`vX.Y.Z` -> `vX.Y.Z+1`) for ordinary
-changes. Ask before a minor/major bump.
+| Where | What runs there | Images |
+|---|---|---|
+| **k8s03** (dev/test cluster) | whatever build is being verified right now | internal Harbor, `sha-<shortsha>` tags |
+| **production** | released versions only | public GHCR, `vX.Y.Z` tags |
 
-Within one deployment/verification loop -- e.g. fixing something found
-while testing a change live before it's merged -- don't bump the real
-patch number again for each follow-up fix. Append `-patchN` to the
-current tag instead (`vX.Y.Z` -> `vX.Y.Z-patch1` -> `vX.Y.Z-patch2`, ...),
-and only move to a real `vX.Y.Z+1` bump for the next distinct change or
-issue.
+- **k8s03 is the only cluster you deploy to.** Never touch production;
+  it's upgraded by the maintainer from GHCR releases (see `RELEASING.md`).
+  Only one agent works on k8s03 at a time, so you can redeploy AgentHive
+  there freely -- but delete every instance you created before you finish.
+- **Dev images go to the internal Harbor registry**, built with `buildctl`
+  as before, as `$HARBOR/agenthive` and `$HARBOR/agent-tools`. `$HARBOR`
+  stands for the Harbor host plus project (`<harbor-host>/<project>`). Take
+  the host from the registry your Docker config is already logged in to
+  (`~/.docker/config.json`), or ask the user. Never write the real hostname
+  into this repo.
+- **GHCR (`ghcr.io/vadimzharov/...`) is release-only.** Only the release
+  workflow (`.github/workflows/release.yml`) pushes there. Never push to it
+  yourself.
+
+## Versioning: agents don't pick version numbers
+
+Versions are decided once, at release time, by the maintainer -- not per
+issue. So:
+
+- **Tag dev images by commit, not by version.** Commit first, then build
+  with tag `sha-$(git rev-parse --short HEAD)`, and pass the same value as
+  the `VERSION` build arg so `GET /api/version` reports it:
+  ```sh
+  TAG=sha-$(git rev-parse --short HEAD)
+  # buildctl build ... --opt build-arg:VERSION=$TAG \
+  #   --output type=image,name=$HARBOR/agenthive:$TAG,push=true
+  ```
+  Each follow-up fix during verification is a new commit and therefore a
+  new tag -- no `-patchN` suffixes, no `vX.Y.Z` bumps. The old
+  `v1.0.x` tags in Harbor are legacy; don't continue that sequence.
+- **Don't edit `version`/`appVersion` in `charts/agenthive/Chart.yaml`**
+  or `instanceDefaults.toolsImage.tag` in its `values.yaml` -- those change
+  only in a release PR.
+- **Deploy a dev build to k8s03** by overriding the chart's GHCR defaults:
+  ```sh
+  helm upgrade --install agenthive charts/agenthive -n agenthive \
+    --reuse-values \
+    --set image.repository=$HARBOR/agenthive \
+    --set image.tag=$TAG
+  ```
+  Then `curl <agenthive-url>/api/version` to confirm the right build is
+  live. If you changed `agents/agent-tools`, build/push it the same way
+  and point the Harness page (or `PUT /api/settings/tools-image`) at the
+  new tag -- `instanceDefaults.toolsImage` only seeds the catalog on first
+  use, so a chart value change alone won't switch an existing install.
+- **The agenthive app and agent-tools are versioned independently**
+  (git tags `vX.Y.Z` and `agent-tools-vX.Y.Z`). A change to one doesn't
+  imply a release of the other.
 
 ## Working on a GitHub issue
 
 Don't commit straight to `main` for issue work. Per issue:
 
-1. Create a branch off `main` (e.g. `issue-<n>-short-description`).
-2. Commit the change there, build/verify live per the sections above.
-3. Push the branch and open a PR with `gh pr create` that references the
-   issue (`Closes #<n>` in the body, so merging closes it automatically
-   -- don't also run `gh issue close` separately once that's in place).
-4. Merge the PR (ask first if it's not obvious the user wants it merged
-   immediately rather than reviewed first).
+1. **Claim it** before starting: `gh issue edit <n> --add-label
+   in-progress`, and check nobody else already has it (look for the label
+   or an open PR/branch for that issue).
+2. Branch off an up-to-date `main`: `issue-<n>-short-description`.
+3. Commit there; build and verify per the sections above (local checks,
+   then a `sha-<shortsha>` image deployed to k8s03 and driven for real).
+4. Push and open a PR with `gh pr create`:
+   - **Title in Conventional Commits form** -- `fix(claude): ...`,
+     `feat(ui): ...`, `docs: ...`, `chore: ...`; add `!` (`feat!:`) for a
+     breaking change. PRs are squash-merged, so the title becomes the
+     commit on `main` and the line in the release notes.
+   - Body: `Closes #<n>`, and a **Verified** section saying which image tag
+     you deployed to k8s03 and what you actually exercised (API calls, UI
+     flows, screenshots for UI changes).
+5. **Merge it yourself once it's green**: the local checks pass (`go build`,
+   `go vet`, `gofmt -l .` empty, `go test ./...`, the web build, `helm
+   lint` on any chart you touched) and the k8s03 verification is written
+   up in the PR. Then:
+   ```sh
+   gh pr merge <pr> --squash --delete-branch
+   ```
+   Don't merge if the change touches something you couldn't verify on
+   k8s03 -- say so in the PR and leave it for the maintainer.
+6. Remove the `in-progress` label if the issue stays open.
+
+There is no PR CI on GitHub -- the only workflow runs on release tags. So
+"green" means you ran the checks above yourself; don't claim it otherwise.
 
 Only commit directly to `main` with no branch/PR when the user explicitly
 asks for that instead.
 
+## Releases
+
+Don't tag releases, push `v*`/`agent-tools-v*` tags, or bump release
+versions unless the user explicitly asks for a release. When they do,
+follow `RELEASING.md` exactly.
+
 ## Before committing
 
-Don't run `git commit`/`git push` unless explicitly asked to. Review
+Outside the issue workflow above, don't run `git commit`/`git push` unless
+explicitly asked to. Review
 `git status`/`git diff` for anything secret-shaped before staging.

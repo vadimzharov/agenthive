@@ -14,7 +14,12 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /out/agenthive ./cmd/agenthive
+# Release builds pass the git tag (v0.1.0); dev builds pass sha-<shortsha>.
+# Shown at GET /api/version and in the startup log line.
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build \
+    -ldflags "-s -w -X github.com/vadimzharov/agenthive/internal/version.Version=${VERSION}" \
+    -o /out/agenthive ./cmd/agenthive
 
 FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
