@@ -42,25 +42,50 @@ import (
 //     "audit"/"warn" stay at "restricted" regardless, purely so a
 //     `kubectl describe`/apply against this namespace surfaces a warning
 //     for anything beyond what's actually enforced, without blocking it.
-func (p *Provisioner) ensureNamespace(ctx context.Context, name string, buildkitEnabled bool) error {
+func (p *Provisioner) ensureNamespace(ctx context.Context, spec StoredSpec, buildkitEnabled bool) error {
+	return p.applyNamespace(ctx, spec, buildkitEnabled, false)
+}
+
+// createNamespace is ensureNamespace for Create: it refuses to adopt a
+// namespace that already exists (ErrNamespaceTaken). Create picks a fresh
+// random hive-<id>, so an existing one is either an astronomically
+// unlikely ID collision or something AgentHive must not take over.
+func (p *Provisioner) createNamespace(ctx context.Context, spec StoredSpec, buildkitEnabled bool) error {
+	return p.applyNamespace(ctx, spec, buildkitEnabled, true)
+}
+
+// ErrNamespaceTaken: see createNamespace.
+var ErrNamespaceTaken = fmt.Errorf("the generated namespace for this instance already exists -- retry the create")
+
+func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, buildkitEnabled, mustCreate bool) error {
 	enforceLevel := "baseline"
 	if buildkitEnabled {
 		enforceLevel = "privileged"
 	}
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
-		instanceNameLabel:                    name,
+		instanceNameLabel:                    spec.Name,
+		instanceIDLabel:                      spec.ID,
 		"pod-security.kubernetes.io/enforce": enforceLevel,
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
 	}
 
+	name := spec.Namespace
 	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
 	_, err := p.k8s.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
+		if mustCreate {
+			return ErrNamespaceTaken
+		}
 		existing, getErr := p.k8s.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
 		if getErr != nil {
 			return fmt.Errorf("fetching existing namespace: %w", getErr)
+		}
+		if existing.Labels[instanceIDLabel] != spec.ID {
+			// Never relabel (and so adopt) a namespace that isn't this
+			// instance's own.
+			return fmt.Errorf("namespace %q exists but isn't labeled as instance %q's -- refusing to touch it", name, spec.ID)
 		}
 		if existing.Labels == nil {
 			existing.Labels = map[string]string{}
@@ -206,8 +231,8 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, work
 	}
 
 	// buildkitd (templates/buildkitd-deployment.yaml, labeled
-	// `app: <release>-buildkitd` -- release name == namespace name
-	// throughout AgentHive) is also caught by denyAll above, since
+	// `app: <release>-buildkitd` -- release name == namespace name,
+	// see StoredSpec.releaseName) is also caught by denyAll above, since
 	// that policy's empty PodSelector matches every pod in the namespace,
 	// not just the opencode one. Without this, opencode's own `buildctl`
 	// calls to it over the Service ClusterIP would time out -- confirmed
@@ -274,16 +299,15 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, work
 
 func ptrIntOrString(v intstr.IntOrString) *intstr.IntOrString { return &v }
 
-// ErrSandboxNamespaceExists means the admin-chosen k8sSandbox namespace
-// name collides with something that already exists on the cluster --
-// another managed instance's own namespace, AgentHive's own
-// namespace, or anything else. Deliberately a hard refusal, not a
-// "use it anyway": granting `admin` ClusterRole access to a namespace
-// AgentHive didn't create itself (or, worse, one another instance
-// already owns) would be a direct break of the per-instance isolation
-// every other namespace this package manages is built around. The API
-// handler maps this to 409, same status as ErrAlreadyExists.
-var ErrSandboxNamespaceExists = fmt.Errorf("a namespace with that name already exists -- choose a different one")
+// ErrSandboxNamespaceExists means this instance's derived sandbox
+// namespace (hive-<id>-sandbox) already exists but doesn't belong to this
+// instance -- never adopted: granting `admin` access to a namespace
+// AgentHive didn't create for this instance would break the per-instance
+// isolation everything else here is built around. A namespace left behind
+// by this same instance (sandbox disabled with auto-delete off, then
+// re-enabled) carries its instance-id label and IS re-used. The API
+// handler maps this to 409.
+var ErrSandboxNamespaceExists = fmt.Errorf("this instance's sandbox namespace already exists and belongs to something else")
 
 // agentServiceAccountName is the ServiceAccount every instance's agent
 // container runs as (charts/agenthive-instance/templates/
@@ -295,9 +319,25 @@ const agentServiceAccountName = "agent-sa"
 
 // k8sSandboxRoleBindingName is fixed, not instance-prefixed: a sandbox
 // namespace belongs to exactly one instance at a time (ensureK8sSandbox
-// refuses to adopt one that already exists), so there's never a second
+// refuses to adopt one that isn't this instance's own), so there's never a second
 // RoleBinding in the same namespace to collide with.
 const k8sSandboxRoleBindingName = "agent-sa-admin"
+
+// checkSandboxNamespaceFree returns ErrSandboxNamespaceExists if
+// spec's sandbox namespace exists and isn't labeled as this instance's own.
+func (p *Provisioner) checkSandboxNamespaceFree(ctx context.Context, spec StoredSpec) error {
+	ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.sandboxNamespace(), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("checking for existing sandbox namespace: %w", err)
+	}
+	if ns.Labels[instanceIDLabel] != spec.ID {
+		return ErrSandboxNamespaceExists
+	}
+	return nil
+}
 
 // ensureK8sSandbox grants instanceNamespace's own agent-sa ServiceAccount
 // `admin` ClusterRole access to sandboxNamespace -- admin-level, but
@@ -313,41 +353,25 @@ const k8sSandboxRoleBindingName = "agent-sa-admin"
 // starve the cluster any more than an instance's own namespace can.
 //
 // requireAbsent distinguishes first-time setup (true: refuse with
-// ErrSandboxNamespaceExists if sandboxNamespace already exists -- the
-// whole point of the check requested for this feature) from a later
+// ErrSandboxNamespaceExists if the sandbox namespace exists and isn't
+// this instance's own -- see checkSandboxNamespaceFree) from a later
 // idempotent re-apply (false: used on every Update while
 // K8sSandboxEnabled is already true, so a fleet-wide quota change in
 // Settings actually reaches an already-enabled sandbox without erroring
 // on the namespace AgentHive itself already created).
-// sandboxNamespaceExists reports whether a namespace named sandboxNamespace
-// already exists in the cluster -- a single read-only API call, shared by
-// ensureK8sSandbox's requireAbsent guard above and by Provisioner.
-// CheckCreateAvailable (provisioner.go), which needs the identical check
-// without any of ensureK8sSandbox's side effects (it must never create the
-// namespace it's only being asked to check).
-func (p *Provisioner) sandboxNamespaceExists(ctx context.Context, sandboxNamespace string) (bool, error) {
-	if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNamespace, metav1.GetOptions{}); err == nil {
-		return true, nil
-	} else if !apierrors.IsNotFound(err) {
-		return false, fmt.Errorf("checking for existing sandbox namespace: %w", err)
-	}
-	return false, nil
-}
-
-func (p *Provisioner) ensureK8sSandbox(ctx context.Context, instanceNamespace, sandboxNamespace string, quota K8sSandboxSettings, requireAbsent bool) error {
+func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quota K8sSandboxSettings, requireAbsent bool) error {
+	sandboxNamespace := spec.sandboxNamespace()
+	instanceNamespace := spec.Namespace
 	if requireAbsent {
-		exists, err := p.sandboxNamespaceExists(ctx, sandboxNamespace)
-		if err != nil {
+		if err := p.checkSandboxNamespaceFree(ctx, spec); err != nil {
 			return err
-		}
-		if exists {
-			return ErrSandboxNamespaceExists
 		}
 	}
 
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
-		instanceNameLabel:                    instanceNamespace,
+		instanceNameLabel:                    spec.Name,
+		instanceIDLabel:                      spec.ID,
 		"pod-security.kubernetes.io/enforce": "baseline",
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
@@ -360,6 +384,9 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, instanceNamespace, s
 		existing, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNamespace, metav1.GetOptions{})
 		if err != nil {
 			return err
+		}
+		if existing.Labels[instanceIDLabel] != spec.ID {
+			return ErrSandboxNamespaceExists
 		}
 		if existing.Labels == nil {
 			existing.Labels = map[string]string{}

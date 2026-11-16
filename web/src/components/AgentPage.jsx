@@ -117,6 +117,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
           <span className="font-medium text-sm">{name}</span>
+          {instance.spec.namespace && (
+            <span className="font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
+              {instance.spec.namespace}
+            </span>
+          )}
           <PhaseBadge phase={instance.phase} title={instance.message || ""} />
         </div>
 

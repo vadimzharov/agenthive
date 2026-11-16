@@ -94,39 +94,6 @@ func debugLogf(format string, v ...interface{}) {
 	log.Printf("[helm] "+format, v...)
 }
 
-// HasReleaseHistory reports whether Helm already has *any* release record
-// for `name` in `namespace` -- including a failed one from a previous,
-// incomplete Install. instances.Provisioner.Create checks this before ever
-// attempting an install, specifically to catch the case a plain
-// driver.ErrReleaseNotFound check inside InstallOrUpgrade can't: if a
-// first Create's Install failed partway (e.g. a pre-install hook Job
-// erroring out), Helm still leaves a "failed" revision behind. A second
-// Create with the same name would otherwise sail right past
-// InstallOrUpgrade's err == driver.ErrReleaseNotFound check (history
-// found something, even though it's a failure) and fall through to its
-// upgrade branch instead -- which, for a release whose pre-install hook
-// never fires on upgrades, silently skips the hook rather than erroring.
-// Confirmed the hard way against a real cluster: a failed clone-repo hook
-// followed by a same-name retry produced a "Running" instance with a
-// completely empty, never-cloned workspace -- no error anywhere to catch
-// it.
-func (in *Installer) HasReleaseHistory(ctx context.Context, namespace, name string) (bool, error) {
-	cfg, err := in.newConfiguration(namespace)
-	if err != nil {
-		return false, fmt.Errorf("initializing helm: %w", err)
-	}
-	hist := action.NewHistory(cfg)
-	hist.Max = 1
-	_, err = hist.Run(name)
-	if err == driver.ErrReleaseNotFound {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
 // InstallOrUpgrade installs the chart as release `name` into `namespace` if
 // no such release exists yet, or upgrades it in place otherwise ("edit
 // instance" in the UI maps to this same call with a changed values map).

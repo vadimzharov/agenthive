@@ -109,7 +109,12 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
 
   return (
     <Tr>
-      <Td className="font-medium">{inst.spec.name}</Td>
+      <Td className="font-medium">
+        {inst.spec.name}
+        {inst.spec.namespace && (
+          <div className="font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
+        )}
+      </Td>
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">

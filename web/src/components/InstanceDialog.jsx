@@ -27,6 +27,49 @@ const CUSTOM_ENDPOINT = "__custom__";
 // discards its actual image just because the picker is now dropdown-only.
 const CUSTOM_HARNESS_IMAGE = "__custom_harness_image__";
 
+// [request field, hostTouched key] for the four public hostnames. On
+// Create, a field the user never edited is omitted from the request so the
+// server assigns hive-<id>-<suffix>.<domain> (issue #110); see HostField.
+const HOST_FIELDS = [
+  ["ingressHost", "ingress"],
+  ["codeServerHost", "codeServer"],
+  ["browserHost", "browser"],
+  ["opencodeTerminalHost", "terminal"],
+];
+const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, terminal: false };
+
+// HostField is one public-hostname input. Editing an existing instance it
+// is a plain text field. Creating one, an untouched field shows the
+// default the server will assign (the instance ID doesn't exist yet, so
+// it's previewed as "<id>"); once edited, the typed value is used as-is --
+// empty meaning "no public hostname" -- until "Use default" resets it.
+function HostField({ label, value, onChange, touched, onReset, editing, domain, suffix, note }) {
+  const preview = domain ? `hive-<id>-${suffix}.${domain}` : "";
+  let hint;
+  if (editing) {
+    hint = note;
+  } else if (!touched) {
+    hint = preview
+      ? `Default: ${preview} -- the ID is assigned on create. Type to override.`
+      : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+  } else {
+    hint = value ? "Custom hostname." : "No public hostname.";
+  }
+  if (!editing && note) hint = `${hint} ${note}`;
+  return (
+    <Field label={label} hint={hint}>
+      <div className="flex items-center gap-2">
+        <Input placeholder={editing ? "" : preview} value={value} onChange={(e) => onChange(e.target.value)} />
+        {!editing && touched && (
+          <Button type="button" variant="ghost" size="sm" onClick={onReset}>
+            Use default
+          </Button>
+        )}
+      </div>
+    </Field>
+  );
+}
+
 const AGENT_TYPE_OPTIONS = [
   { value: "opencode", label: "opencode", icon: AGENT_TYPE_ICON.opencode },
   { value: "claude", label: "Claude Code", icon: AGENT_TYPE_ICON.claude },
@@ -74,7 +117,6 @@ const EMPTY_FORM = {
   buildkitEnabled: false,
   registryEnabled: false,
   k8sSandboxEnabled: false,
-  k8sSandboxNamespace: "",
   k8sAwarenessEnabled: false,
   litellmBaseUrl: "",
   litellmModels: "",
@@ -120,35 +162,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  // Captured once per dialog-open, from what the server already has --
-  // not part of `form` itself, since it's never sent back. Once a
-  // sandbox is enabled, its namespace is create-only (see the
-  // k8sSandboxNamespace Field below): this is what that Field's
-  // `disabled` check reads, so re-checking the box in the same editing
-  // session doesn't quietly make the namespace editable again.
-  const [originalK8sSandboxEnabled, setOriginalK8sSandboxEnabled] = useState(false);
   // The opencode.json the editor was prefilled with -- the instance's
   // effective, rendered file (issue #65), not just spec.opencodeConfigJson,
   // which is empty whenever the whole file came from the LLM provider
   // section. Update sends opencodeConfigJson only when the editor differs
   // from this, so an untouched editor never rewrites the stored config.
   const [originalOpencodeJson, setOriginalOpencodeJson] = useState("");
-  // Fleet-wide suggestion domain (Settings panel) -- see
-  // SettingsPage.jsx's DomainTile. "Touched" tracks whether the admin has
-  // typed into that specific host field directly, so the name-driven
-  // auto-fill below (ingressHost: <name>-ui.<domain> for opencode's web
-  // UI / <name>-tui.<domain> for Claude's terminal; opencodeTerminalHost:
-  // <name>-tui.<domain>) only ever proposes a value, never fights a
-  // manual edit -- same "suggest once, defer to the user after" contract
-  // autoFillImage already has for the Image fields, just driven by a
-  // continuously-typed field (name) instead of a one-shot selection
-  // (agent type), hence needing this extra bit instead of reusing that
-  // same unconditional-overwrite shape.
+  // Fleet-wide default domain (Settings panel) -- only used to preview
+  // the server-assigned default hostnames (hive-<id>-<suffix>.<domain>,
+  // issue #110). The instance ID doesn't exist until Create, so the
+  // server fills in every host field the user left untouched; hostTouched
+  // tracks which ones they edited (an edited-to-empty field means "no
+  // public hostname").
   const [domain, setDomain] = useState("");
-  const [ingressHostTouched, setIngressHostTouched] = useState(false);
-  const [terminalHostTouched, setTerminalHostTouched] = useState(false);
-  const [browserHostTouched, setBrowserHostTouched] = useState(false);
-  const [k8sSandboxNamespaceTouched, setK8sSandboxNamespaceTouched] = useState(false);
+  const [hostTouched, setHostTouched] = useState(NO_HOSTS_TOUCHED);
   // Which section of the left nav rail is showing in the content pane --
   // replaces the old single long scrolling form. Always starts on
   // "basics" when the dialog opens (see the reset effect below), same
@@ -170,10 +197,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!open) return;
     setError("");
     setSelectedEndpoint(CUSTOM_ENDPOINT);
-    setIngressHostTouched(false);
-    setTerminalHostTouched(false);
-    setBrowserHostTouched(false);
-    setK8sSandboxNamespaceTouched(false);
+    setHostTouched(NO_HOSTS_TOUCHED);
     setActiveSection("basics");
     setHelpOpen(true);
     api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
@@ -238,14 +262,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         buildkitEnabled: s.buildkitEnabled === true,
         registryEnabled: s.registryEnabled === true,
         k8sSandboxEnabled: s.k8sSandboxEnabled === true,
-        k8sSandboxNamespace: s.k8sSandboxNamespace || "",
         k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialNames: s.envCredentialNames || [],
         dockerConfigCredentialNames: s.dockerConfigCredentialNames || [],
         customSkills: s.customSkills || [],
       });
-      setOriginalK8sSandboxEnabled(s.k8sSandboxEnabled === true);
       setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
@@ -255,46 +277,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, instance]);
-
-  // Suggests ingressHost/opencodeTerminalHost from <name> + the Settings
-  // panel's default domain, for a brand-new instance only (never touches
-  // an existing one's saved values -- same boundary codeServerHost etc.
-  // already respect by simply not having an equivalent auto-fill at
-  // all). The suffix on ingressHost depends on what that one host
-  // actually exposes: opencode's own web UI ("-ui") vs. a ttyd terminal,
-  // which is the ONLY UI either Claude or Codex has ("-tui") --
-  // opencodeTerminalHost is always "-tui" since it's only ever a
-  // terminal, for opencode's separate optional one.
-  useEffect(() => {
-    if (editingName || !open) return;
-    if (!domain || !form.name) return;
-    setForm((f) => {
-      const next = { ...f };
-      if (!ingressHostTouched) {
-        next.ingressHost = `${f.name}-${f.agentType === "opencode" ? "ui" : "tui"}.${domain}`;
-      }
-      if (!terminalHostTouched) {
-        next.opencodeTerminalHost = `${f.name}-tui.${domain}`;
-      }
-      if (!browserHostTouched) {
-        next.browserHost = `${f.name}-browser.${domain}`;
-      }
-      return next;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editingName, domain, form.name, form.agentType, ingressHostTouched, terminalHostTouched, browserHostTouched]);
-
-  // Same "suggest once, defer to the user after" contract as ingressHost/
-  // opencodeTerminalHost above, but unconditional on the Settings panel's
-  // domain (a sandbox namespace is just a Kubernetes namespace name, not a
-  // hostname) -- so it fills in as soon as a brand-new instance has a name,
-  // whether or not a default domain is configured.
-  useEffect(() => {
-    if (editingName || !open) return;
-    if (!form.name || k8sSandboxNamespaceTouched) return;
-    setForm((f) => ({ ...f, k8sSandboxNamespace: `${f.name}-k8s-sandbox` }));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, editingName, form.name, k8sSandboxNamespaceTouched]);
 
   async function autoFillImage(agentType) {
     try {
@@ -355,6 +337,23 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }));
   }
 
+  function hostFieldProps(field, key) {
+    return {
+      value: form[field],
+      onChange: (v) => {
+        setHostTouched((t) => ({ ...t, [key]: true }));
+        setForm((f) => ({ ...f, [field]: v }));
+      },
+      touched: hostTouched[key],
+      onReset: () => {
+        setHostTouched((t) => ({ ...t, [key]: false }));
+        setForm((f) => ({ ...f, [field]: "" }));
+      },
+      editing: !!editingName,
+      domain,
+    };
+  }
+
   async function handleSubmit(ev) {
     ev.preventDefault();
     setError("");
@@ -391,7 +390,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       buildkitEnabled: form.buildkitEnabled,
       registryEnabled: form.registryEnabled,
       k8sSandboxEnabled: form.k8sSandboxEnabled,
-      k8sSandboxNamespace: form.k8sSandboxNamespace,
       k8sAwarenessEnabled: form.k8sAwarenessEnabled,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialNames: form.envCredentialNames,
@@ -423,6 +421,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     payload.name = form.name;
     payload.agentType = form.agentType;
+    // Untouched host fields are omitted so the server assigns the
+    // default hive-<id>-<suffix>.<domain> (see HostField).
+    for (const [field, key] of HOST_FIELDS) {
+      if (!hostTouched[key]) delete payload[field];
+    }
     payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
     payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
     payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
@@ -527,9 +530,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       case "basics":
         return (
           <p>
-            Every instance needs a unique name -- it becomes both the Kubernetes namespace AgentHive creates
-            for it and the Helm release name, so it has to be a valid DNS label and can't collide with
-            anything already on the cluster. Agent and Mode are both locked in at creation: Agent picks which
+            Every instance needs a unique name (a valid DNS label). The name is only a label: AgentHive
+            deploys the instance into its own namespace, <code>hive-&lt;id&gt;</code>, where the ID is
+            random and assigned on create. Agent and Mode are both locked in at creation: Agent picks which
             coding CLI actually runs (opencode has its own web UI; Claude Code and Codex CLI each expose only
             a terminal), and Mode decides whether this becomes an always-on instance with a persistent UI, or
             a one-time task that runs a single instruction to completion and then exits. Runtime class is the
@@ -641,8 +644,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             and test real manifests against the cluster itself, not just build locally against a
             kind/minikube. Access is strictly confined to that one namespace (a RoleBinding, not a
             ClusterRoleBinding), and a ResourceQuota/LimitRange keep it from starving the rest of the cluster.
-            The namespace name is locked in once enabled -- to point this at a different namespace, disable
-            it, save, then re-enable with the new name.
+            The sandbox namespace is assigned automatically (<code>hive-&lt;id&gt;-sandbox</code>).
             <br />
             <br />
             <strong>Kubernetes awareness</strong> below is unrelated -- a purely informational skill (no namespace,
@@ -771,7 +773,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "basics" && (
                   <>
-                    <Field label="Name (namespace + release name)">
+                    <Field label="Name">
                       <Input
                         required
                         disabled={!!editingName}
@@ -965,19 +967,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {showPersistentOnly && (
                       <>
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>
-                        <Field
+                        <HostField
                           label="Ingress host"
-                          hint={!editingName ? "(suggested from the Settings panel's default domain; edit freely)" : undefined}
-                        >
-                          <Input
-                            placeholder="my-team.opencode.example.com"
-                            value={form.ingressHost}
-                            onChange={(e) => {
-                              setIngressHostTouched(true);
-                              setForm((f) => ({ ...f, ingressHost: e.target.value }));
-                            }}
-                          />
-                        </Field>
+                          suffix={form.agentType === "opencode" ? "ui" : "tty"}
+                          {...hostFieldProps("ingressHost", "ingress")}
+                        />
                         <Field label="Server password" hint="(leave empty to auto-generate; basic-auth only, put a real authenticating proxy in front)">
                           <Input
                             type="password"
@@ -1027,13 +1021,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Enable code-server
                     </label>
-                    <Field label="IDE host">
-                      <Input
-                        placeholder="my-team-ide.opencode.example.com"
-                        value={form.codeServerHost}
-                        onChange={(e) => setForm((f) => ({ ...f, codeServerHost: e.target.value }))}
-                      />
-                    </Field>
+                    <HostField label="IDE host" suffix="code" {...hostFieldProps("codeServerHost", "codeServer")} />
                     <Field label="IDE password" hint="(leave empty to auto-generate)">
                       <Input
                         type="password"
@@ -1054,23 +1042,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Enable in-pod browser
                     </label>
-                    <Field
+                    <HostField
                       label="Browser host"
-                      hint={
-                        !editingName
-                          ? "(suggested from the Settings panel's default domain; edit freely. The agent's CDP access needs no host)"
-                          : "(the human-facing web view; the agent's CDP access needs no host)"
-                      }
-                    >
-                      <Input
-                        placeholder="my-team-browser.opencode.example.com"
-                        value={form.browserHost}
-                        onChange={(e) => {
-                          setBrowserHostTouched(true);
-                          setForm((f) => ({ ...f, browserHost: e.target.value }));
-                        }}
-                      />
-                    </Field>
+                      suffix="browser"
+                      note="(the human-facing web view; the agent's CDP access needs no host)"
+                      {...hostFieldProps("browserHost", "browser")}
+                    />
                     <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
                       <Input
                         type="password"
@@ -1091,19 +1068,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Enable terminal
                     </label>
-                    <Field
-                      label="Terminal host"
-                      hint={!editingName ? "(suggested from the Settings panel's default domain; edit freely)" : undefined}
-                    >
-                      <Input
-                        placeholder="my-team-terminal.opencode.example.com"
-                        value={form.opencodeTerminalHost}
-                        onChange={(e) => {
-                          setTerminalHostTouched(true);
-                          setForm((f) => ({ ...f, opencodeTerminalHost: e.target.value }));
-                        }}
-                      />
-                    </Field>
+                    <HostField label="Terminal host" suffix="tty" {...hostFieldProps("opencodeTerminalHost", "terminal")} />
                   </>
                 )}
 
@@ -1161,24 +1126,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       Enable Kubernetes sandbox
                     </label>
                     {form.k8sSandboxEnabled && (
-                      <Field
-                        label="Namespace"
-                        hint={
-                          originalK8sSandboxEnabled
-                            ? "Can't be changed while enabled -- uncheck, save, then re-enable with a new name if you want a different one."
-                            : !editingName
-                            ? "(suggested from the instance name; edit freely) Must not already exist -- creation fails with a clear error if it does, so just pick another name and retry."
-                            : "Must not already exist -- creation fails with a clear error if it does, so just pick another name and retry."
-                        }
-                      >
+                      <Field label="Namespace" hint="(assigned automatically -- one per instance)">
                         <Input
-                          placeholder="my-sandbox"
-                          value={form.k8sSandboxNamespace}
-                          disabled={originalK8sSandboxEnabled}
-                          onChange={(e) => {
-                            setK8sSandboxNamespaceTouched(true);
-                            setForm((f) => ({ ...f, k8sSandboxNamespace: e.target.value }));
-                          }}
+                          disabled
+                          value={(editingName && instance?.spec?.namespace ? instance.spec.namespace : "hive-<id>") + "-sandbox"}
                         />
                       </Field>
                     )}

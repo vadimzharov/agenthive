@@ -80,7 +80,7 @@ func (w *TaskWatcher) reconcileOnce(ctx context.Context) error {
 }
 
 func (w *TaskWatcher) reconcileOne(ctx context.Context, spec StoredSpec) error {
-	job, err := w.k8s.BatchV1().Jobs(spec.Name).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
+	job, err := w.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("getting task Job: %w", err)
 	}
@@ -124,7 +124,7 @@ func (w *TaskWatcher) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 		return "", err
 	}
 
-	raw, err := w.k8s.CoreV1().Pods(spec.Name).GetLogs(pod.Name, &corev1.PodLogOptions{}).DoRaw(ctx)
+	raw, err := w.k8s.CoreV1().Pods(spec.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{}).DoRaw(ctx)
 	if err != nil {
 		return "", fmt.Errorf("fetching pod %q log: %w", pod.Name, err)
 	}

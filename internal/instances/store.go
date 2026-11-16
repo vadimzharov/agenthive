@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
+	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -22,6 +24,7 @@ const (
 	managedByLabel     = "app.kubernetes.io/managed-by"
 	managedByValue     = "agenthive"
 	instanceNameLabel  = "agenthive.io/instance"
+	instanceIDLabel    = "agenthive.io/instance-id"
 	storeConfigMapKind = "spec.json"
 )
 
@@ -47,34 +50,77 @@ func configMapName(instanceName string) string {
 	return "instance-" + instanceName
 }
 
-func (s *Store) Save(ctx context.Context, spec StoredSpec) error {
+// ErrLegacyInstance means a store record predates issue #110: it has no
+// Namespace, because its namespace was its name. AgentHive no longer
+// manages those -- see docs for the migration runbook. The record (and the
+// namespace and volumes it points at) is left untouched so it can be
+// migrated; List skips it and every by-name operation refuses it.
+var loggedLegacyRecords sync.Map
+
+var ErrLegacyInstance = fmt.Errorf("this instance was created by an AgentHive version before namespaces were decoupled from names (issue #110) and is no longer managed -- migrate it, or remove its record manually")
+
+func (s *Store) configMap(spec StoredSpec) (*corev1.ConfigMap, error) {
 	data, err := json.Marshal(spec)
 	if err != nil {
-		return fmt.Errorf("encoding stored spec: %w", err)
+		return nil, fmt.Errorf("encoding stored spec: %w", err)
 	}
-
-	cm := &corev1.ConfigMap{
+	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      configMapName(spec.Name),
 			Namespace: s.namespace,
 			Labels: map[string]string{
 				managedByLabel:    managedByValue,
 				instanceNameLabel: spec.Name,
+				instanceIDLabel:   spec.ID,
 			},
 		},
 		Data: map[string]string{storeConfigMapKind: string(data)},
-	}
+	}, nil
+}
 
+// Reserve writes spec as a brand-new record, failing with ErrAlreadyExists
+// if any record (current or legacy) already has this name. The ConfigMap
+// create is atomic, so of two concurrent Creates for the same name exactly
+// one wins -- this is what makes names unique now that namespaces no
+// longer collide on their own (issue #110).
+func (s *Store) Reserve(ctx context.Context, spec StoredSpec) error {
+	cm, err := s.configMap(spec)
+	if err != nil {
+		return err
+	}
 	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
-		existing, getErr := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
-		if getErr != nil {
-			return fmt.Errorf("fetching existing store record: %w", getErr)
-		}
-		existing.Data = cm.Data
-		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, existing, metav1.UpdateOptions{})
+		return ErrAlreadyExists
 	}
 	if err != nil {
+		return fmt.Errorf("reserving store record for %q: %w", spec.Name, err)
+	}
+	return nil
+}
+
+// Save overwrites an existing record. It never creates one: a record that
+// vanished (an instance deleted while its Create or Update was still
+// running) returns ErrNotFound instead of being resurrected. It also
+// refuses to overwrite a record that now belongs to a different instance
+// ID (deleted and re-created under the same name in the meantime).
+func (s *Store) Save(ctx context.Context, spec StoredSpec) error {
+	cm, err := s.configMap(spec)
+	if err != nil {
+		return err
+	}
+	existing, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("fetching existing store record: %w", err)
+	}
+	if existing.Labels[instanceIDLabel] != spec.ID {
+		return ErrNotFound
+	}
+	existing.Data = cm.Data
+	existing.Labels = cm.Labels
+	if _, err := s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, existing, metav1.UpdateOptions{}); err != nil {
 		return fmt.Errorf("writing store record for %q: %w", spec.Name, err)
 	}
 	return nil
@@ -85,7 +131,14 @@ func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 	if err != nil {
 		return nil, err // callers check apierrors.IsNotFound
 	}
-	return decodeStoredSpec(cm)
+	spec, err := decodeStoredSpec(cm)
+	if err != nil {
+		return nil, err
+	}
+	if spec.Namespace == "" {
+		return nil, ErrLegacyInstance
+	}
+	return spec, nil
 }
 
 func (s *Store) Delete(ctx context.Context, name string) error {
@@ -110,6 +163,14 @@ func (s *Store) List(ctx context.Context) ([]StoredSpec, error) {
 		if err != nil {
 			// A corrupt/manually-edited record shouldn't take the whole
 			// list down for every other instance.
+			continue
+		}
+		if spec.Namespace == "" {
+			// Pre-#110 record -- see ErrLegacyInstance. Logged once per
+			// record per process, not on every (frequent) List.
+			if _, seen := loggedLegacyRecords.LoadOrStore(list.Items[i].Name, true); !seen {
+				log.Printf("store: skipping legacy instance record %q (created before issue #110; migrate it)", list.Items[i].Name)
+			}
 			continue
 		}
 		specs = append(specs, *spec)

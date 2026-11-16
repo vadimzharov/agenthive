@@ -54,7 +54,7 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Namespace == instance name throughout this project; ServiceName is
+	// Namespace is the instance's own hive-<id> namespace; ServiceName is
 	// either the agent's own Service (e.g. "claude-01" -- Claude's/Codex's
 	// only Service, which IS its ttyd) or "<workload>-terminal" (opencode's
 	// dedicated terminal Service -- see instances.ResolveTerminalTarget).

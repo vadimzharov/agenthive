@@ -102,7 +102,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	inst, err := s.provisioner.Create(ctx, req)
 	switch {
-	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrPartiallyProvisioned), errors.Is(err, instances.ErrSandboxNamespaceExists):
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
@@ -113,8 +113,8 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 // handleCheckCreate runs only Create's read-only pre-flight checks (see
 // Provisioner.CheckCreateAvailable) -- the create-instance dialog awaits
-// this before closing itself, so a fast rejection (name taken, a sandbox
-// namespace orphaned by an earlier failed Create) shows up with the
+// this before closing itself, so a fast rejection (name taken, an invalid
+// clone plan) shows up with the
 // dialog still open and the admin's typed fields intact, rather than only
 // surfacing ~10-15s later via the real (backgrounded) Create's own error.
 // Same status-code mapping as handleCreate for the errors they share;
@@ -130,7 +130,7 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
-	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrPartiallyProvisioned), errors.Is(err, instances.ErrSandboxNamespaceExists):
+	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	default:
 		writeError(w, http.StatusBadRequest, err)
@@ -152,7 +152,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrSandboxNamespaceExists):
+	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrLegacyInstance):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
@@ -170,7 +170,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrRestartTaskMode):
+	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrLegacyInstance):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
@@ -195,9 +195,19 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	err := s.provisioner.Delete(ctx, name)
+	if err == nil {
+		// The browser proxy caches a login per instance name, pointing at
+		// that instance's namespace. A later instance re-using the name
+		// gets a different (random) namespace, so drop the stale entry.
+		s.browserAuthMu.Lock()
+		delete(s.browserAuth, name)
+		s.browserAuthMu.Unlock()
+	}
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrLegacyInstance):
+		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:

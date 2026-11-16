@@ -20,8 +20,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  // Read-only pre-flight for Create -- name taken, a stale Helm release, a
-  // sandbox namespace already existing -- so InstanceDialog can await just
+  // Read-only pre-flight for Create -- name taken, an invalid clone plan,
+  // etc. -- so InstanceDialog can await just
   // this (fast) before closing itself, leaving the real Create to still
   // run in the background afterward. Resolves to null on 204, throws the
   // same way createInstance does otherwise.

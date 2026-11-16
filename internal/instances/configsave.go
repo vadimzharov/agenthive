@@ -99,13 +99,14 @@ func (p *Provisioner) DeleteSavedConfig(ctx context.Context, name string) error 
 }
 
 // restoreConfig is Create's own helper (see provisioner.go): creates a
-// standalone `<name>-config` PVC directly (never through the chart --
+// standalone `<release>-config` PVC directly (never through the chart --
 // see values.yaml's restoreConfig comment for why), restores
 // savedConfigName's tarball into it via a short-lived helper pod, then
 // returns -- the chart install that follows references this same PVC by
 // name (restoreConfig.enabled: true) instead of its usual
 // volumeClaimTemplate.
-func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType AgentType, savedConfigName, storageClassName, size, toolsRepository, toolsTag string) error {
+func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedConfigName string) error {
+	ns, agentType := spec.Namespace, spec.AgentType
 	cfg, err := p.savedConfigs.Get(ctx, savedConfigName)
 	if err != nil {
 		return fmt.Errorf("resolving saved config %q: %w", savedConfigName, err)
@@ -114,24 +115,26 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 		return fmt.Errorf("saved config %q was saved from a %q instance, can't restore it into a %q instance", savedConfigName, cfg.AgentType, agentType)
 	}
 
-	pvcName := name + "-config"
+	// Must match statefulset.yaml's `{{ .Release.Name }}-config`.
+	pvcName := spec.releaseName() + "-config"
 	pvc := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      pvcName,
-			Namespace: name,
+			Namespace: ns,
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},
 		Spec: corev1.PersistentVolumeClaimSpec{
 			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 			Resources: corev1.VolumeResourceRequirements{
-				Requests: corev1.ResourceList{corev1.ResourceStorage: quantity(size)},
+				Requests: corev1.ResourceList{corev1.ResourceStorage: quantity(spec.StorageConfigSize)},
 			},
 		},
 	}
-	if storageClassName != "" {
+	if spec.StorageClassName != "" {
+		storageClassName := spec.StorageClassName
 		pvc.Spec.StorageClassName = &storageClassName
 	}
-	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(name).Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
+	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(ns).Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
 		return fmt.Errorf("creating config PVC: %w", err)
 	}
 
@@ -139,7 +142,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      podName,
-			Namespace: name,
+			Namespace: ns,
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},
 		Spec: corev1.PodSpec{
@@ -151,7 +154,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 			RestartPolicy: corev1.RestartPolicyNever,
 			Containers: []corev1.Container{{
 				Name:  "restore",
-				Image: toolsRepository + ":" + toolsTag,
+				Image: spec.ToolsImageRepository + ":" + spec.ToolsImageTag,
 				// Idles until the exec below runs its real command --
 				// same reasoning statefulset.yaml's own agent-tools-copy
 				// stage has no long-running process of its own: this
@@ -169,16 +172,16 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 			}},
 		},
 	}
-	if _, err := p.k8s.CoreV1().Pods(name).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+	if _, err := p.k8s.CoreV1().Pods(ns).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 		return fmt.Errorf("creating config-restore helper pod: %w", err)
 	}
 	defer func() {
-		if delErr := p.k8s.CoreV1().Pods(name).Delete(context.Background(), podName, metav1.DeleteOptions{}); delErr != nil && !apierrors.IsNotFound(delErr) {
-			log.Printf("restoreConfig %q: failed to clean up helper pod %q: %v", name, podName, delErr)
+		if delErr := p.k8s.CoreV1().Pods(ns).Delete(context.Background(), podName, metav1.DeleteOptions{}); delErr != nil && !apierrors.IsNotFound(delErr) {
+			log.Printf("restoreConfig %q: failed to clean up helper pod %q: %v", spec.Name, podName, delErr)
 		}
 	}()
 
-	if err := p.waitForPodRunning(ctx, name, podName, 2*time.Minute); err != nil {
+	if err := p.waitForPodRunning(ctx, ns, podName, 2*time.Minute); err != nil {
 		return fmt.Errorf("waiting for config-restore helper pod: %w", err)
 	}
 
@@ -188,7 +191,7 @@ func (p *Provisioner) restoreConfig(ctx context.Context, name string, agentType 
 	}
 	defer tarball.Close()
 
-	if err := p.execWithStdin(ctx, name, podName, "restore", []string{"tar", "xzf", "-", "-C", "/config"}, tarball); err != nil {
+	if err := p.execWithStdin(ctx, ns, podName, "restore", []string{"tar", "xzf", "-", "-C", "/config"}, tarball); err != nil {
 		return fmt.Errorf("restoring saved config %q: %w", savedConfigName, err)
 	}
 	return nil

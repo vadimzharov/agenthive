@@ -17,7 +17,10 @@ import (
 // dozens of instances, not a public self-service fleet); revisit if List
 // ever needs to page.
 func computeStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
-	ns, err := client.CoreV1().Namespaces().Get(ctx, spec.Name, metav1.GetOptions{})
+	if spec.Provisioning {
+		return PhaseProvisioning, "being created (if this persists, the create was interrupted -- delete the instance and retry)"
+	}
+	ns, err := client.CoreV1().Namespaces().Get(ctx, spec.Namespace, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return PhaseUnknown, "namespace not found"
 	}
@@ -32,7 +35,7 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 		return computeTaskStatus(ctx, client, spec)
 	}
 
-	sts, err := client.AppsV1().StatefulSets(spec.Name).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+	sts, err := client.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return PhaseProvisioning, "StatefulSet not created yet"
 	}
@@ -58,7 +61,7 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 // (shell.go) -- both need the same lookup, for different reasons (reading
 // its log once finished vs. exec'ing into it while running).
 func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (*corev1.Pod, error) {
-	pods, err := client.CoreV1().Pods(spec.Name).List(ctx, metav1.ListOptions{
+	pods, err := client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "job-name=" + spec.taskJobName(),
 	})
 	if err != nil {
@@ -88,7 +91,7 @@ func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec St
 		return PhaseFailed, ""
 	}
 
-	job, err := client.BatchV1().Jobs(spec.Name).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
+	job, err := client.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return PhaseProvisioning, "task Job not created yet"
 	}
