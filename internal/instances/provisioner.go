@@ -47,10 +47,12 @@ var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
 var ErrPartiallyProvisioned = fmt.Errorf("a previous create for this name failed partway through and left a Helm release behind -- delete this instance first, then retry")
 
-// rollbackTimeout bounds how long a Create rollback (Helm uninstall +
-// namespace/sandbox teardown) may run. Must be long enough for Helm's
-// uninstall and the sandbox teardown to complete on a loaded cluster — a
-// rollback that times out is the very orphan we are fixing.
+// rollbackTimeout bounds the namespace Delete and teardownK8sSandbox calls
+// in Create's rollback defers. helm.Uninstall ignores its ctx (it calls
+// uninstall.Run(name) with no context), so rbCtx only bounds the Kubernetes
+// API calls, not the Helm side. Must be long enough for namespace deletion
+// and sandbox teardown to complete on a loaded cluster — a rollback that
+// times out is the very orphan we are fixing.
 const rollbackTimeout = 2 * time.Minute
 
 // Create provisions a brand new instance end to end: validates the name,
