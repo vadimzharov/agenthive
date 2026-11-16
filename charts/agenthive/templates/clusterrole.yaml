@@ -6,7 +6,7 @@
 # agenthive-instance chart it installs with Helm) actually touches today --
 # narrower than "edit cluster role on everything", but still real
 # cluster-wide power over these specific kinds. Review before granting this
-# in a shared/production cluster; see this repo's README for the isolation
+# in a shared/production cluster; see this repo's docs/architecture.md for the isolation
 # model this is meant to support (namespace-per-instance, Pod Security
 # Standards, NetworkPolicy, ResourceQuota) and its limits.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -75,7 +75,7 @@ rules:
   # TaskWatcher (internal/instances/taskwatcher.go): finding a finished
   # task Job's pod (get/list, via the Job's own job-name label selector)
   # and capturing its output (pods/log, get) once the Job reaches a
-  # terminal state. This is also README's own already-documented "Known
+  # terminal state. This is also docs/roadmap.md's own already-documented "Known
   # gaps" item -- no log/event viewer existed in the UI at all before
   # this, for the same missing-RBAC reason. "create"/"delete" are for the
   # config-restore helper pod (internal/instances/configsave.go's

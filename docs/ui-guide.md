@@ -1,0 +1,132 @@
+# UI guide
+
+A tour of the admin UI. The sidebar lists every page, plus each running
+instance under **Agents** for one-click access to its terminal.
+
+The screenshots come from a demo install with throwaway data (`example.com`
+hostnames, fake credentials).
+
+## Agents
+
+![Agents table](images/agents.png)
+
+The **Agents** page lists every instance: one Helm release in its own
+namespace. Each row shows the agent type, the live phase, the image, the
+public URLs (agent UI, IDE, browser, terminal) and actions:
+
+- **Copy password** copies the instance's generated basic-auth password, for
+  opening its public URLs directly. It is fetched only when you click.
+- **Save config** (Claude Code and Codex) saves the agent's login and session
+  history so a future instance can start from it. See
+  [Saved configs](#saved-configs).
+- **Edit** opens the same dialog as create, with create-only fields locked.
+- **Delete** removes the instance **and its namespace, including all
+  volumes**. You have to confirm.
+- **View output** (task instances) shows the captured log of a finished task.
+
+An amber **Restart pending** badge means an edit changed something the
+running pod only reads at startup. Click it to restart the pod when it suits
+you; AgentHive never restarts an agent in the middle of your work on its own.
+
+### Hive view
+
+![Hive view](images/hive.png)
+
+**Hive** shows the same instances as a map: each agent in the middle, with
+its enabled capabilities around it (terminal, registry, Kubernetes awareness,
+browser, IDE, ...). You can change the hex labels on the Harness page.
+
+## Creating an instance
+
+![New instance dialog](images/new-instance.png)
+
+**New instance** opens a dialog with sections down the left side. Each has a
+help panel on the right.
+
+| Section | What you set |
+|---|---|
+| Basics | Name (also the namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
+| Image & tools | Agent image and agent-tools image (pre-filled from the defaults), and how tools are delivered. |
+| Storage & exposure | PVC sizes, and the public hostname (suggested from the Settings domain). |
+| Repository | SSH repositories to clone into `/workspace` once, at creation. |
+| code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames. |
+| Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
+| Kubernetes sandbox | Give the agent admin rights on a separate, new namespace. |
+| LLM provider | Pick a LiteLLM endpoint from Settings, or type a base URL and models. |
+| opencode.json | Raw opencode config (opencode only). |
+| Secrets | Attach SSH, env and registry credentials, and custom skills. |
+
+Name, agent type, mode, repositories and restored config can't be changed
+after creation. Everything else can be changed with **Edit**.
+
+## Working with an instance
+
+![Embedded terminal](images/terminal.png)
+
+Click an instance under **Agents** in the sidebar to open it:
+
+- **TTY** is the agent's own terminal (Claude Code and Codex always; opencode
+  when its terminal is enabled), embedded with no extra login.
+- **Shell** is a root shell in the agent container, started in `/workspace`.
+  It runs as root, not as the agent's user.
+- **Browser** (when enabled) is the Chromium sidecar's desktop, the same
+  browser the agent drives over CDP.
+
+**Open in new tab** opens the current view full-screen.
+
+## Harness
+
+![Harness page](images/harness.png)
+
+Everything AgentHive deploys alongside the agent itself:
+
+- **Toolbox**: the catalog of agent-tools images (git, kubectl, helm, the
+  agent CLIs, ...). One is the default; the create dialog can pick another.
+- **Capabilities**: images, CPU/memory and Hive labels for the optional
+  sidecars (buildkitd, registry, code-server, browser), and the Kubernetes
+  sandbox quota and auto-delete setting.
+- **Skills**: the built-in `SKILL.md` files each capability mounts into
+  agents (edit or revert to the default), and your own **custom skills**,
+  which you can attach to any instance.
+
+## Credentials
+
+![Credentials page](images/credentials.png)
+
+Secrets you create once and attach to many instances: SSH deploy keys, env
+var bundles (`ANTHROPIC_API_KEY`, `LITELLM_API_KEY`, `GH_TOKEN`, ...) and
+registry logins. Values are never shown again after creation, only the name
+and, for env bundles, the variable names. A credential that's still attached
+to an instance can't be deleted.
+
+## Repositories
+
+![Repositories page](images/repositories.png)
+
+A shared list of git repositories (SSH URL, display name, default branch)
+that the create dialog's **Repository** section offers. Access keys stay in
+Credentials.
+
+## Saved configs
+
+Saved logins and session histories from Claude Code and Codex instances. Pick
+one in the create dialog to start a new instance already logged in.
+**Access files** opens a terminal on a temporary copy of the files, so you can
+inspect or edit them. Then **Save changes**, **Save as** a new saved config,
+or **Discard**.
+
+## Settings
+
+![Settings page](images/settings.png)
+
+Fleet-wide settings:
+
+- **Agent images** and **Agent resources**: defaults per agent type.
+- **Storage**: the StorageClass for new instances' volumes.
+- **Domain**: used to suggest hostnames in the create dialog.
+- **Routing**: whether instance URLs use Gateway API HTTPRoutes (and which
+  Gateway) or Ingress, plus extra labels and annotations for every route.
+- **LiteLLM endpoints**: named LLM proxies the create dialog can fill in.
+
+Changes to defaults affect new instances. Routing, sandbox quota and
+capability images reach an existing instance on its next edit.

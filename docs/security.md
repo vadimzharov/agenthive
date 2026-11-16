@@ -1,0 +1,50 @@
+# Security notes
+
+Read this before exposing AgentHive beyond your own workstation.
+
+- **AgentHive has no authentication of its own.** Whoever can reach its
+  UI/API can create SSH deploy keys and API-token secrets in any namespace
+  it provisions, and see which instances exist. Put a real authenticating
+  proxy in front (oauth2-proxy, Cloudflare Access, Tailscale, your SSO's
+  forward-auth) before exposing it past a private network -- this is called
+  out again in `charts/agenthive/values.yaml`.
+- **opencode's own basic auth (`serverPassword`) is a thin guard**, inherited
+  from the original opencode-docker chart's own assessment of it -- fine
+  behind a VPN, not a substitute for a real auth layer on anything
+  internet-reachable.
+- **AgentHive's ServiceAccount is powerful.** It needs cluster-scoped
+  create/delete on Namespaces (it provisions new ones on demand) plus
+  create/update/delete on Secrets, ConfigMaps, StatefulSets, etc. *within*
+  whatever namespace it's operating on -- including, as of [Raw container
+  shell](architecture.md#raw-container-shell), `pods/exec` (`create`), meaning AgentHive's own
+  backend can open a root shell in *any* pod matching that rule,
+  cluster-wide, not just the ones it provisions itself. See
+  `charts/agenthive/templates/clusterrole.yaml` for the exact,
+  wildcard-free list -- review it for your own cluster's risk tolerance
+  before installing.
+- **A dashboard shell session runs as root, not the agent's own
+  unprivileged user.** `kubectl exec`-style access (what the dashboard's
+  "Shell" link does) starts a brand-new process directly in the
+  container, bypassing the image's `ENTRYPOINT` -- so none of the
+  per-agent entrypoint script's own chown-then-`su-exec`-down dance runs
+  for it. Whoever can reach the dashboard and open a shell has root in
+  that container, a materially wider blast radius than the agent process
+  itself ever gets; the shell page itself says this too, not just this
+  document.
+- **Deleting an instance is not recoverable.** It deletes the whole
+  namespace, which takes its PVCs (and, with most StorageClasses'
+  `reclaimPolicy: Delete`, the underlying volumes) down with it. The UI
+  requires an explicit confirm click; the API requires `?confirm=true`.
+- **Egress from instance namespaces is intentionally left open.** The
+  default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
+  -- opencode needs outbound access to git remotes, package registries, and
+  whatever LLM API `opencode.json` points at, and a safe default egress
+  allowlist for that is cluster/provider-specific. Add one yourself in
+  `internal/instances/namespace.go` if your threat model needs it (e.g.
+  these agents should never reach your internal network).
+
+## See also
+
+- [Installation](installation.md): access-control choices when exposing the UI.
+- [API reference](api.md#conventions): which endpoints return secret values (only one does).
+- `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive gets.

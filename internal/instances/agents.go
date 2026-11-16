@@ -66,8 +66,8 @@ var agentProfiles = map[AgentType]AgentProfile{
 	AgentOpenCode: {
 		DisplayName: "opencode",
 		// The unmodified upstream vendor image, not a custom-built
-		// wrapper -- see README's "Agent pods can run the unmodified
-		// upstream vendor image" section. Missing tools come from the
+		// wrapper -- see docs/architecture.md's "Vendor images plus the
+		// agent-tools toolbox" section. Missing tools come from the
 		// toolsImage init container instead (AgentSettingsStore.
 		// GetToolsImage), not a rebuilt image. agents/claude/Dockerfile's
 		// older sibling, ghcr.io/vadimzharov/opencode-container (built

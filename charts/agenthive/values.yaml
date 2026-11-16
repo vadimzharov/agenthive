@@ -68,7 +68,7 @@ affinity: {}
 service:
   port: 80
 
-# No auth of its own (see README) -- neither Ingress nor HTTPRoute below is
+# No auth of its own (see docs/security.md) -- neither Ingress nor HTTPRoute below is
 # a guard. Put a real authenticating proxy in front (oauth2-proxy,
 # Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
 # this beyond a VPN/cluster-internal network: whoever can reach this UI can

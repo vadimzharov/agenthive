@@ -10,7 +10,8 @@ repository. It deploys AgentHive's control plane, a single Deployment that
 serves the admin UI and REST API, plus a Service, a PVC, RBAC and,
 optionally, an Ingress or a Gateway API HTTPRoute. AgentHive then creates
 coding-agent instances in their own namespaces when the user asks it to.
-See `README.md` for the architecture.
+See `docs/architecture.md` for the architecture and `docs/installation.md`
+for the same install described for humans.
 
 ## Ground rules
 

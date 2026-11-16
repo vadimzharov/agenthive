@@ -1,8 +1,9 @@
 # AGENTS.md
 
 Instructions for Claude Code (and other coding agents) working in this repo.
-See `README.md` for the full architecture, chart layout, and deployment
-docs -- this file is the short version: how to build, verify, and ship a
+See `docs/` for the full documentation (`docs/architecture.md` for the
+design, `docs/api.md` for the REST API, `docs/installation.md` for
+deployment) -- this file is the short version: how to build, verify, and ship a
 change here without breaking the live deployment. Releasing is covered
 separately in `RELEASING.md`.
 
@@ -46,8 +47,8 @@ the pod it's supposed to. Before calling a change done:
 
 1. Run the real binary against k8s03 (never production): `KUBECONFIG=<path>
    go run ./cmd/agenthive`, binds `:8080` -- or deploy a dev image there
-   (see "Versioning" below). See `README.md`'s "Running locally"
-   for `AGENTHIVE_NAMESPACE`/`WEB_DIR` details.
+   (see "Versioning" below). See `docs/development.md`'s "Running
+   locally" for `AGENTHIVE_NAMESPACE`/`WEB_DIR` details.
 2. Drive it -- create/edit/delete a real instance through the actual API
    or UI, not just a dry-run. For UI changes, a headless browser (e.g.
    Playwright in Docker, same pattern as the Node build above) against
@@ -163,7 +164,7 @@ issue. So:
   ```
   Then `curl <agenthive-url>/api/version` to confirm the right build is
   live. If you changed `agents/agent-tools`, build/push it the same way
-  and point the Harness page (or `PUT /api/settings/tools-image`) at the
+  and point the Harness page (or `PUT /api/settings/harness-tool-images`) at the
   new tag -- `instanceDefaults.toolsImage` only seeds the catalog on first
   use, so a chart value change alone won't switch an existing install.
 - **The agenthive app and agent-tools are versioned independently**
@@ -197,7 +198,26 @@ Don't commit straight to `main` for issue work. Per issue:
    ```
    Don't merge if the change touches something you couldn't verify on
    k8s03 -- say so in the PR and leave it for the maintainer.
-6. Remove the `in-progress` label if the issue stays open.
+6. **Check whether the docs need an update.** Every issue, before you
+   finish: does the change add, remove or alter anything a user or API
+   client sees? Typical cases: an `/api/...` route or field
+   (`docs/api.md`), a UI page or flow (`docs/ui-guide.md`, screenshots in
+   `docs/images/`), a chart value or install/upgrade step
+   (`docs/installation.md`, `agentic-install.md`), a security-relevant
+   behavior (`docs/security.md`), a design decision
+   (`docs/architecture.md`), or a feature worth listing in `README.md`.
+   If so, don't leave it unmentioned: open a follow-up issue for it
+   with the `documentation` label, so another agent can pick it up:
+   ```sh
+   gh issue create --label documentation \
+     --title "docs: <what changed> (follow-up to #<n>)" \
+     --body "<which pages need what, and a link to the PR>"
+   ```
+   Link that issue in your PR body (or in a comment if the PR is already
+   merged). Skip this only when nothing user-visible changed, and say so
+   in the PR ("Docs: no update needed"). Issues that are themselves
+   `documentation` work don't need a follow-up.
+7. Remove the `in-progress` label if the issue stays open.
 
 There is no PR CI on GitHub -- the only workflow runs on release tags. So
 "green" means you ran the checks above yourself; don't claim it otherwise.
