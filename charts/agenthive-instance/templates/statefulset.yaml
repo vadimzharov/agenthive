@@ -94,6 +94,11 @@ spec:
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/claude-entrypoint.sh
+          # The vendor image has no WORKDIR (the old custom image's
+          # `WORKDIR /workspace` went away with it) -- issue #46. The
+          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
+          # subdirectory, when there's exactly one) before starting tmux.
+          workingDir: /workspace
           ports:
             - name: http
               containerPort: 7681
@@ -116,6 +121,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENT_WORKDIR
+              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             # Everything from here down through GIT_EXEC_PATH is what
             # used to be baked into agents/claude/Dockerfile's own ENV
             # lines -- moved to pod env since none of it needs a rebuild
@@ -272,6 +279,11 @@ spec:
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/codex-entrypoint.sh
+          # The vendor image has no WORKDIR (the old custom image's
+          # `WORKDIR /workspace` went away with it) -- issue #46. The
+          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
+          # subdirectory, when there's exactly one) before starting tmux.
+          workingDir: /workspace
           ports:
             - name: http
               containerPort: 7681
@@ -287,6 +299,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENT_WORKDIR
+              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/codex
             - name: PATH

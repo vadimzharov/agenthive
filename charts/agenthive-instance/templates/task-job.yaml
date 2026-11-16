@@ -68,6 +68,11 @@ spec:
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/claude-entrypoint.sh
+          # The vendor image has no WORKDIR (the old custom image's
+          # `WORKDIR /workspace` went away with it) -- issue #46. The
+          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
+          # subdirectory, when there's exactly one) before starting tmux.
+          workingDir: /workspace
           envFrom:
             - secretRef:
                 name: {{ include "agenthive-instance.agentName" . }}-server-auth
@@ -76,6 +81,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENT_WORKDIR
+              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/claude
             - name: PATH
@@ -167,6 +174,11 @@ spec:
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/codex-entrypoint.sh
+          # The vendor image has no WORKDIR (the old custom image's
+          # `WORKDIR /workspace` went away with it) -- issue #46. The
+          # entrypoint then cd's into AGENT_WORKDIR (a cloned repo's own
+          # subdirectory, when there's exactly one) before starting tmux.
+          workingDir: /workspace
           envFrom:
             - secretRef:
                 name: {{ include "agenthive-instance.agentName" . }}-server-auth
@@ -175,6 +187,8 @@ spec:
                 name: {{ .Values.envSecretName }}
             {{- end }}
           env:
+            - name: AGENT_WORKDIR
+              value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/codex
             - name: PATH
