@@ -91,6 +91,14 @@ spec:
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
+            # agent-tools' Node/npm use Alpine's shared ICU, whose data
+            # file sits under $toolsRoot, not the compiled-in
+            # /usr/share/icu -- without this, anything touching Intl
+            # aborts and `npm install` fails with "Internal error. Icu
+            # error." (issue #61). `current` is a version-independent
+            # symlink the agent-tools image creates.
+            - name: ICU_DATA
+              value: {{ $toolsRoot }}/usr/share/icu/current
             - name: TZ
               value: {{ .Values.timezone | quote }}
             # Same as statefulset.yaml -- for consistency. Task mode uses
@@ -197,6 +205,14 @@ spec:
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
+            # agent-tools' Node/npm use Alpine's shared ICU, whose data
+            # file sits under $toolsRoot, not the compiled-in
+            # /usr/share/icu -- without this, anything touching Intl
+            # aborts and `npm install` fails with "Internal error. Icu
+            # error." (issue #61). `current` is a version-independent
+            # symlink the agent-tools image creates.
+            - name: ICU_DATA
+              value: {{ $toolsRoot }}/usr/share/icu/current
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: AGENT_TASK_INSTRUCTIONS
@@ -295,6 +311,14 @@ spec:
               value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
             - name: GIT_EXEC_PATH
               value: {{ $toolsRoot }}/usr/libexec/git-core
+            # agent-tools' Node/npm use Alpine's shared ICU, whose data
+            # file sits under $toolsRoot, not the compiled-in
+            # /usr/share/icu -- without this, anything touching Intl
+            # aborts and `npm install` fails with "Internal error. Icu
+            # error." (issue #61). `current` is a version-independent
+            # symlink the agent-tools image creates.
+            - name: ICU_DATA
+              value: {{ $toolsRoot }}/usr/share/icu/current
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: GOPATH

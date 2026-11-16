@@ -4,6 +4,13 @@
 # one entry under values.yaml's `skills:` map; it doesn't need a new
 # template file here, or a new volume/volumeMount block in statefulset.yaml
 # (see that file's own matching `range` loops).
+#
+# Helper files: anything under files/skills/<name>/ ships next to that
+# skill's SKILL.md (same directory in the pod), e.g. the browser skill's
+# zero-dependency cdpshot.mjs (issue #61). Kept as real files rather than
+# values.yaml strings so they stay lintable/runnable, and not part of the
+# Harness page's SKILL.md override -- an admin-edited SKILL.md still gets
+# them.
 {{- range $name, $skill := .Values.skills }}
 {{- if $skill.enabled }}
 apiVersion: v1
@@ -14,6 +21,10 @@ metadata:
 data:
   SKILL.md: |
     {{- $skill.content | nindent 4 }}
+  {{- range $path, $_ := $.Files.Glob (printf "files/skills/%s/*" $name) }}
+  {{ base $path }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
 ---
 {{- end }}
 {{- end }}

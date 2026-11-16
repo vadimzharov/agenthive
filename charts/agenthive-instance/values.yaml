@@ -840,7 +840,7 @@ skills:
     content: |
       ---
       name: Using the in-pod Chromium browser
-      description: How to see a rendered web page, read browser console errors, take screenshots, and interactively drive a real Chromium browser running in this environment -- use this whenever you need to visually verify or debug a frontend/web app you're working on, instead of only reading source and server logs.
+      description: How to see a rendered web page, read browser console errors, take screenshots, and interactively drive a real Chromium browser running in this environment -- use this whenever you need to visually verify or debug a frontend/web app you're working on, or show/validate an HTML mockup or other local file (file:// does not work here), instead of only reading source and server logs.
       ---
 
       This environment has a real Chromium browser running as another
@@ -856,34 +856,93 @@ skills:
       isn't enabled here -- stop and ask rather than assuming a
       host/port of your own.
 
-      ## 2. Your dev servers are directly reachable
+      ## 2. Your dev servers are reachable -- your files are not
 
-      The browser shares this pod's network namespace: anything you
-      start here (`npm run dev`, a Go server on :8000, ...) is reachable
-      in it at `http://localhost:<port>` directly -- no Service,
-      port-forward, or public URL needed.
+      The browser shares this pod's **network** namespace, not its
+      **filesystem**. So:
+
+      - Anything you start here (`npm run dev`, a Go server on :8000,
+        ...) is reachable in the browser at `http://localhost:<port>`
+        directly -- no Service, port-forward, or public URL needed.
+      - **`file://` never works.** A path that exists for you doesn't
+        exist in the browser's container; `file:///.../index.html` fails
+        with `net::ERR_FILE_NOT_FOUND` ("Your file couldn't be accessed").
+        Don't retry it with other paths or copy files around.
+
+      ### Showing local files / mockups
+
+      To show an HTML mockup, image, or any static file, serve its
+      directory over localhost and open the `http://` URL instead:
+
+      ```
+      cd /path/to/mockup && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &
+      # then open http://localhost:8765/index.html
+      ```
+
+      Pick an unused port; one server per directory is enough, and it
+      keeps picking up file edits (just reload).
 
       ## 3. Quick operations -- plain HTTP, no dependencies
 
       ```
       curl -s "$BROWSER_CDP_URL/json/version"          # is it up / which Chromium
       curl -s "$BROWSER_CDP_URL/json/list"             # open tabs + webSocketDebuggerUrl per tab
-      curl -s -X PUT "$BROWSER_CDP_URL/json/new?url=http://localhost:3000"   # open a page
+      curl -s -X PUT "$BROWSER_CDP_URL/json/new?url=http://localhost:3000"   # open a page (the human sees it too)
       curl -s "$BROWSER_CDP_URL/json/activate/<targetId>"                    # focus a tab
       curl -s "$BROWSER_CDP_URL/json/close/<targetId>"                       # close a tab
       ```
 
-      ## 4. Full control -- console errors, screenshots, DOM
+      ## 4. Screenshots + console errors -- use the bundled `cdpshot.mjs`
 
-      Anything beyond tab management speaks CDP over the
-      `webSocketDebuggerUrl` from `/json/list`. If `node` is available
-      (`which node`), the practical route is `puppeteer-core` (the
-      CDP-client-only package -- it never downloads its own Chromium,
-      which is exactly right here since the browser already exists):
+      A zero-dependency script ships right next to this SKILL.md. It needs
+      only `node` (Node 22+ has `fetch` and `WebSocket` built in) -- no
+      `npm install`, no Python packages, and **don't write your own CDP
+      client**. Find it once:
 
       ```
-      npm install puppeteer-core   # in your workspace, once
+      CDPSHOT=$(ls ~/.claude/skills/browser/cdpshot.mjs ~/.config/opencode/skills/browser/cdpshot.mjs ~/.agents/skills/browser/cdpshot.mjs 2>/dev/null | head -1)
+      node "$CDPSHOT" <url> <out.png> [width] [height]
       ```
+
+      It opens its own tab, sets the viewport (width <= 480 also turns on
+      mobile emulation), waits for load, takes a **full-page** PNG, prints
+      the page title + start of its text, and lists console
+      errors/warnings, uncaught exceptions and failed resource loads (or
+      `no console errors`). Then it closes only its own tab. Exit code 1
+      means navigation itself failed. Example output:
+
+      ```
+      text: Mockup | Pricing Start free ...
+      [log] Failed to load resource: ... 404 (File not found) http://localhost:8765/favicon.ico
+      saved desktop.png (1280x800)
+      ```
+
+      (A missing `favicon.ico` 404 is harmless noise.)
+
+      ### Validation loop for a mockup or UI change
+
+      1. Write/edit the HTML (or start the dev server).
+      2. Serve it over localhost (section 2) if it's static files.
+      3. Screenshot at desktop and mobile widths:
+         ```
+         node "$CDPSHOT" http://localhost:8765/index.html /tmp/desktop.png 1280 800
+         node "$CDPSHOT" http://localhost:8765/index.html /tmp/mobile.png 390 844
+         ```
+      4. **Read both PNGs with your image-reading tool** and actually look
+         at them -- layout, overflow, contrast, missing images.
+      5. Fix anything the script reported as an error/exception, and
+         anything that looks wrong; repeat from 1.
+      6. When it's good, open it for the human in the shared browser
+         (`curl -s -X PUT "$BROWSER_CDP_URL/json/new?url=..."`) so they see
+         the same page live.
+
+      ### Going further (optional)
+
+      For clicking, typing, or multi-step flows, either extend a copy of
+      `cdpshot.mjs` (it's plain CDP: `send("Runtime.evaluate", ...)`,
+      `send("Input.dispatchMouseEvent", ...)`), or, if `npm install`
+      works in your workspace, use `puppeteer-core` (the CDP-client-only
+      package; it never downloads its own Chromium):
 
       ```js
       const puppeteer = require("puppeteer-core");
@@ -896,20 +955,21 @@ skills:
       page.on("pageerror", (e) => console.log("[pageerror]", e.message));
       await page.goto("http://localhost:3000", { waitUntil: "networkidle2" });
       await page.screenshot({ path: "screenshot.png", fullPage: true });
+      await page.close();
       await browser.disconnect();   // disconnect, never browser.close()
       ```
-
-      Write screenshots into the workspace and read the image file to
-      inspect it. The same connect-pattern works from Python
-      (`pip install websockets` + raw CDP JSON) if node isn't available.
 
       ## Working principles
 
       1. **Never guess the endpoint.** Read `BROWSER_CDP_URL`, or ask.
-      2. **`disconnect()`, never `close()`/killing the browser** -- the
-         browser outlives your session on purpose (a human may be
-         mid-look); closing tabs you opened is fine and polite.
-      3. **A human may be watching the same browser live.** That's a
+      2. **`http://localhost`, never `file://`.** Serve local files
+         (section 2).
+      3. **Don't hand-roll CDP clients or hunt for packages** -- run
+         `cdpshot.mjs` first.
+      4. **Never close/kill the browser itself** -- it outlives your
+         session on purpose (a human may be mid-look); closing tabs you
+         opened is fine and polite.
+      5. **A human may be watching the same browser live.** That's a
          feature -- use it to show rendered results -- not something to
          work around.
 
