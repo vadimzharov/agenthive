@@ -78,6 +78,9 @@ try {
   // Full page: clip to the content size, not just the viewport.
   const m = (await send("Page.getLayoutMetrics")).result;
   const size = m.cssContentSize || m.contentSize;
+  if (Math.ceil(size.width) > width + 1)
+    errs.push(`[layout] page is ${Math.ceil(size.width)}px wide in a ${width}px viewport -- horizontal overflow` +
+      (mobile ? ', or no <meta name="viewport" content="width=device-width, initial-scale=1">' : ""));
   const shot = await send("Page.captureScreenshot", {
     format: "png",
     captureBeyondViewport: true,

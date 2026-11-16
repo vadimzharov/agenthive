@@ -907,8 +907,10 @@ skills:
       It opens its own tab, sets the viewport (width <= 480 also turns on
       mobile emulation), waits for load, takes a **full-page** PNG, prints
       the page title + start of its text, and lists console
-      errors/warnings, uncaught exceptions and failed resource loads (or
-      `no console errors`). Then it closes only its own tab. Exit code 1
+      errors/warnings, uncaught exceptions, failed resource loads and a
+      `[layout]` line if the page is wider than the viewport (horizontal
+      overflow, or a missing `<meta name="viewport" ...>` at mobile
+      widths) -- or `no console errors`. Then it closes only its own tab. Exit code 1
       means navigation itself failed. Example output:
 
       ```
