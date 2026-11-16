@@ -57,10 +57,8 @@ func validateCustomSkill(name, description, body string) error {
 	if len(name) > 57 || !customSkillNameRE.MatchString(name) {
 		return fmt.Errorf("name must match %q and be at most 57 characters", customSkillNameRE.String())
 	}
-	for _, cap := range capabilityRegistry {
-		if cap.Name() == name {
-			return fmt.Errorf("name %q collides with built-in capability", name)
-		}
+	if isBuiltinSkillName(name) {
+		return fmt.Errorf("name %q collides with a built-in skill", name)
 	}
 	if description == "" {
 		return fmt.Errorf("description is required")
@@ -208,4 +206,26 @@ func decodeCustomSkill(cm *corev1.ConfigMap) (*CustomSkill, error) {
 		return nil, fmt.Errorf("decoding custom skill ConfigMap %q: %w", cm.Name, err)
 	}
 	return &skill, nil
+}
+
+// Built-in skills that aren't capability toggles: buildValues enables
+// each one when its agent type has a managed, read-only config file
+// (issue #67). See charts/agenthive-instance/values.yaml's skills map.
+const (
+	opencodeConfigSkill = "opencode-config"
+	codexConfigSkill    = "codex-config"
+)
+
+// isBuiltinSkillName reports whether a custom skill would collide with a
+// skill AgentHive ships itself -- same mount directory, same ConfigMap.
+func isBuiltinSkillName(name string) bool {
+	if name == opencodeConfigSkill || name == codexConfigSkill {
+		return true
+	}
+	for _, cap := range capabilityRegistry {
+		if cap.Name() == name {
+			return true
+		}
+	}
+	return false
 }
