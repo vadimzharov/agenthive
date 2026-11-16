@@ -189,6 +189,14 @@ Don't commit straight to `main` for issue work. Per issue:
    - Body: `Closes #<n>`, and a **Verified** section saying which image tag
      you deployed to k8s03 and what you actually exercised (API calls, UI
      flows, screenshots for UI changes).
+   - An **`## Upgrade notes`** section whenever someone upgrading needs to
+     know or do something: a chart value renamed, removed or with a new
+     meaning, an incompatible API change, a manual migration step, a
+     behavior change on existing instances. Say what changed and what to do.
+     The release workflow copies these sections into the release notes
+     (`RELEASING.md`, "Release notes"), and agents upgrading an install read
+     them there. Omit the section, or write "None", when there's nothing to
+     say. Breaking changes also get `!` in the title.
 5. **Merge it yourself once it's green**: the local checks pass (`go build`,
    `go vet`, `gofmt -l .` empty, `go test ./...`, the web build, `helm
    lint` on any chart you touched) and the k8s03 verification is written

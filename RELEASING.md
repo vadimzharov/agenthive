@@ -27,14 +27,50 @@ release workflow fails if they don't match the tag.
 Use GitHub milestones (`v0.2.0`, ...) to collect the issues meant for the
 next release.
 
+## Release notes
+
+The release workflow writes the GitHub Release notes with
+[`.github/scripts/release_notes.py`](.github/scripts/release_notes.py), not
+GitHub's `--generate-notes`. For a tag it:
+
+- compares against the **previous release of the same kind**: app tags with
+  app tags, `agent-tools-v*` with `agent-tools-v*`. A stable release skips
+  pre-releases, so `v0.2.0` is compared with `v0.1.0`, not `v0.2.0-rc.1`;
+- groups the commits in that range (squash-merged PR titles) by Conventional
+  Commit type: Features, Fixes, Documentation, Other. agent-tools releases
+  only list commits that touched `agents/agent-tools/`, and the release PR
+  (`chore(release): ...`) is left out;
+- puts an **Upgrade notes** section first. It holds every breaking change
+  (`!` in the title or `BREAKING CHANGE:` in the commit body) and the
+  `## Upgrade notes` section of each PR body (see `AGENTS.md`). Sections that
+  are empty or say "None" are skipped;
+- for app releases, adds a collapsed diff of `charts/agenthive/values.yaml`
+  when it changed;
+- starts with `release-notes/<tag>.md` if that file exists at the tag. Use it
+  for highlights or upgrade steps no single PR covers.
+
+If the script fails, the workflow falls back to `--generate-notes` with a
+warning, so a notes bug never blocks a release.
+
+Preview the notes before pushing a tag. Create the tag locally, run the
+script, and delete the tag again if you're not ready to push:
+
+```sh
+git tag -a vX.Y.Z -m "AgentHive vX.Y.Z"
+python3 .github/scripts/release_notes.py vX.Y.Z
+```
+
+Tests: `python3 -m unittest discover -s .github/scripts`.
+
 ## Checklist: agent-tools release (only when `agents/agent-tools` changed)
 
 1. Make sure the change is on `main` and was verified on k8s03 from a
    Harbor `sha-<shortsha>` image.
-2. Tag and push:
+2. Tag, preview the [release notes](#release-notes), and push:
    ```sh
    git switch main && git pull --ff-only
    git tag -a agent-tools-vX.Y.Z -m "agent-tools vX.Y.Z"
+   python3 .github/scripts/release_notes.py agent-tools-vX.Y.Z
    git push origin agent-tools-vX.Y.Z
    ```
 3. Wait for the `release` workflow to pass (`gh run watch`).
@@ -52,22 +88,28 @@ next release.
      `charts/agenthive/values.yaml` if a newer agent-tools release should
      ship with it (it must already exist on GHCR);
    - bumps `charts/agenthive-instance/Chart.yaml`'s `version` if that
-     chart changed since the last release.
+     chart changed since the last release;
+   - optionally adds `release-notes/vX.Y.Z.md` with highlights or upgrade
+     steps that no single PR's "Upgrade notes" covers. Check the milestone's
+     PRs: anything breaking or that renames chart values should already have
+     Upgrade notes; add them here if one doesn't.
    Squash-merge it.
 3. Optional release candidate: tag `vX.Y.Z-rc.1` from `main` (bump
    `appVersion`/`version` to match in the release PR first), install it on
    k8s03 from GHCR, then continue.
-4. Tag the release-PR merge commit and push:
+4. Tag the release-PR merge commit, preview the
+   [release notes](#release-notes), and push:
    ```sh
    git switch main && git pull --ff-only
    git tag -a vX.Y.Z -m "AgentHive vX.Y.Z"
+   python3 .github/scripts/release_notes.py vX.Y.Z
    git push origin vX.Y.Z
    ```
 5. Wait for the workflow (`gh run watch`), then check:
    ```sh
    helm show chart oci://ghcr.io/vadimzharov/charts/agenthive --version X.Y.Z
    ```
-   and edit the generated GitHub Release notes if needed.
+   and read the published release notes; edit them on GitHub if needed.
 6. Upgrade production:
    ```sh
    helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
