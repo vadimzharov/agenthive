@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive, PencilRuler } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -115,6 +115,9 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <PhaseBadge phase={inst.phase} title={inst.message || ""} />
           <RestartBadge inst={inst} onRestart={onRestart} />
+          {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
+            <SkillsOutdatedBadge outdated={inst.skillsOutdated} />
+          )}
         </div>
       </Td>
       <Td className="font-mono text-xs text-muted-foreground">{image}</Td>
@@ -219,5 +222,19 @@ function LinkOrDash({ href }) {
     >
       {href} <ExternalLink className="h-3 w-3" />
     </a>
+  );
+}
+
+// SkillsOutdatedBadge: shown when one or more attached custom skills have
+// been updated in the library and the instance needs an update to apply them.
+// Purple/violet to distinguish from the amber "Restart pending" badge.
+export function SkillsOutdatedBadge({ outdated }) {
+  return (
+    <span
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[#2e1065] text-[#c084fc] font-medium px-2.5 py-0.5 text-xs"
+      title={`Outdated skills: ${outdated.join(", ")}`}
+    >
+      <PencilRuler className="h-3 w-3" /> Skills outdated
+    </span>
   );
 }

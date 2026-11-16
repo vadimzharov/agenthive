@@ -80,9 +80,10 @@ func run() error {
 		}
 	}
 	savedConfigs := instances.NewSavedConfigStore(savedConfigsDir)
-	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg)
+	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
+	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
 
-	srv := apiserver.New(provisioner, credsManager, agentSettings, webDir)
+	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir)
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           srv.Handler(),
