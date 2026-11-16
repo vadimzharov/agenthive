@@ -1231,3 +1231,38 @@ gVisor-specific image -- one image now works under every runtime.
 Verified live end to end post-fix: a real opencode instance with
 `runtimeClassName: gvisor` reached Running, `git`/`/dev/null` both
 confirmed working via `kubectl exec` inside the sandboxed container.
+
+### Rollout strategy for Deployments with an RWO volume
+
+**Every Deployment with a ReadWriteOnce volume must stop its old pod before
+starting the new one (issue #50).** The Kubernetes default (`RollingUpdate`,
+which for one replica means `maxSurge: 1`, `maxUnavailable: 0`) starts the
+new pod first and stops the old one only once the new one is Ready. If the
+new pod lands on another node, it can't attach the RWO volume while the old
+pod holds it, and the old pod is never stopped: a permanent deadlock on
+multi-node clusters.
+
+- **AgentHive's own Deployment** (`charts/agenthive`, saved-configs PVC)
+  keeps `type: RollingUpdate` with `maxSurge: 0` / `maxUnavailable: 1`, not
+  `Recreate`. Admins upgrade this chart with their own Helm, and Helm 4's
+  default server-side apply can't switch an existing Deployment to
+  `Recreate`. The API server keeps the defaulted `strategy.rollingUpdate`
+  block, which Helm's field manager doesn't own, and rejects the result
+  (`spec.strategy.rollingUpdate: Forbidden`). `rollingUpdate: null` in the
+  template doesn't help either. Tested on k8s03 with Helm 3.19 and 4.3 in
+  every apply mode. Side effect: the new pod is created while the old one is
+  still terminating, so a `Multi-Attach error` event for a few seconds is
+  expected.
+- **Instance-chart Deployments** (`buildkitd`, `registry`) use `Recreate`.
+  That chart is only ever applied by AgentHive's embedded Helm v3 SDK, whose
+  client-side three-way merge switches the type cleanly. Verified by
+  updating an instance created before the change: its registry went from
+  `RollingUpdate` to `Recreate` and rolled out normally.
+- The strategy in the new manifest already governs the rollout that
+  installs it. Upgrading from a chart without the fix to one with it never
+  runs two pods at once, so no manual step is needed. Verified on k8s03:
+  the same template change ran two pods side by side under the old default
+  and never more than one under the new strategy.
+- Admins who applied the old workaround (`kubectl patch … Recreate`) and use
+  Helm 4 server-side apply need `--force-conflicts` once, because the patch
+  owns `.spec.strategy.type`. See `docs/installation.md`.
