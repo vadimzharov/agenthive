@@ -82,6 +82,7 @@ const EMPTY_FORM = {
   sshCredentialName: NONE,
   envCredentialNames: [],
   dockerConfigCredentialNames: [],
+  customSkills: [],
 };
 
 export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate }) {
@@ -97,6 +98,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // selected agent type make sense to restore.
   const [savedConfigs, setSavedConfigs] = useState([]);
   const [savedRepos, setSavedRepos] = useState([]);
+  const [customSkills, setCustomSkills] = useState([]);
   // Which catalog entry (by name) is currently selected in the Agent
   // tools image dropdown -- CUSTOM_HARNESS_IMAGE when editing an instance
   // whose stored repository/tag matches no catalog entry, "" when the
@@ -171,6 +173,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
     api.listSavedConfigs().then(setSavedConfigs).catch(() => setSavedConfigs([]));
     api.listRepositories().then((r) => setSavedRepos(r || [])).catch(() => setSavedRepos([]));
+    api.listCustomSkills().then(setCustomSkills).catch(() => setCustomSkills([]));
     api
       .getLiteLLMEndpoints()
       .then(setLitellmEndpoints)
@@ -233,6 +236,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialNames: s.envCredentialNames || [],
         dockerConfigCredentialNames: s.dockerConfigCredentialNames || [],
+        customSkills: s.customSkills || [],
       });
       setOriginalK8sSandboxEnabled(s.k8sSandboxEnabled === true);
     } else {
@@ -377,6 +381,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialNames: form.envCredentialNames,
       dockerConfigCredentialNames: form.dockerConfigCredentialNames,
+      customSkills: form.customSkills,
     };
 
     if (editingName) {
@@ -468,6 +473,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "llm", label: "LLM provider", visible: true },
     { id: "opencodeJson", label: "opencode.json", visible: showOpencodeOnly },
     { id: "secrets", label: "Secrets", visible: true },
+    { id: "customSkills", label: "Custom skills", visible: !(editingName && form.mode === "task") },
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
 
@@ -672,6 +678,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             later bundle in the list wins on a key collision, e.g. if two bundles both set the same variable
             name). These are references, not copies: rotating a saved credential's value takes effect here
             automatically on the next save, with nothing to re-enter.
+          </p>
+        );
+      case "customSkills":
+        return (
+          <p>
+            Attaches custom skills from the library (manage them from the Harness page, Skills tab) -- each skill
+            is a single <strong>SKILL.md</strong> file that gets mounted into the agent's discovery directory,
+            teaching it to do something specific. Adding or removing a skill changes the pod's volume mounts, so
+            the pod restarts on that update. If a library skill is edited after it's attached, the instance will
+            show a "Skills outdated" badge — saving the instance applies the new version.
           </p>
         );
       default:
@@ -1265,6 +1281,53 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             {c.name} ({(c.envKeys || []).join(", ")})
                           </label>
                         ))}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {activeSection === "customSkills" && (
+                  <>
+                    {/* Outdated warning for edit mode */}
+                    {editingName && instance?.skillsOutdated && instance.skillsOutdated.length > 0 && (
+                      <div className="rounded-md border px-3 py-2 text-xs mb-3" style={{ background: "#2e1065", borderColor: "#7c3aed", color: "#c084fc" }}>
+                        <strong>{instance.skillsOutdated.length} skill(s) have been updated:</strong> {instance.skillsOutdated.join(", ")}. Saving applies the new versions (no restart needed unless you also add or remove skills).
+                      </div>
+                    )}
+
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Attach custom skills</p>
+                    <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
+                    {customSkills.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No custom skills in the library yet. Create one on the Harness page, Skills tab.</p>
+                    ) : (
+                      <div className="rounded-md border border-border p-2 max-h-48 overflow-y-auto space-y-1.5">
+                        {customSkills.map((skill) => {
+                          const isOutdated = editingName && instance?.skillsOutdated?.includes(skill.name);
+                          return (
+                            <label key={skill.name} className="flex items-start gap-2 text-sm">
+                              <Checkbox
+                                checked={form.customSkills.includes(skill.name)}
+                                onCheckedChange={(v) => {
+                                  setForm((f) => ({
+                                    ...f,
+                                    customSkills: v
+                                      ? [...f.customSkills, skill.name]
+                                      : f.customSkills.filter((n) => n !== skill.name),
+                                  }));
+                                }}
+                              />
+                              <div>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-medium">{skill.name}</span>
+                                  {isOutdated && (
+                                    <span className="rounded-full px-1.5 py-0 text-[9px] font-semibold" style={{ background: "#2e1065", color: "#c084fc" }}>changed</span>
+                                  )}
+                                </div>
+                                <div className="text-xs text-muted-foreground">{skill.description}</div>
+                              </div>
+                            </label>
+                          );
+                        })}
                       </div>
                     )}
                   </>

@@ -2,6 +2,9 @@ package instances
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -33,10 +36,11 @@ type Provisioner struct {
 	cfg           ProvisionerConfig
 	restConfig    *rest.Config
 	configEditors configEditors
+	customSkills  *CustomSkillManager
 }
 
-func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig) *Provisioner {
-	return &Provisioner{k8s: k8s, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg}
+func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
+	return &Provisioner{k8s: k8s, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 }
 
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
@@ -60,6 +64,10 @@ var ErrPartiallyProvisioned = fmt.Errorf("a previous create for this name failed
 // happen quietly. Confirmed this exact failure mode against a real
 // cluster before adding the check.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Instance, err error) {
+	resolvedSkills, err := p.resolveCustomSkills(ctx, req.CustomSkills)
+	if err != nil {
+		return nil, err
+	}
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return nil, err
 	}
@@ -221,6 +229,8 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		SSHCredentialName:           req.SSHCredentialName,
 		EnvCredentialNames:          req.EnvCredentialNames,
 		DockerConfigCredentialNames: req.DockerConfigCredentialNames,
+		CustomSkills:                req.CustomSkills,
+		AppliedCustomSkills:         customSkillContentHashes(resolvedSkills),
 		CreatedAt:                   time.Now(),
 	}
 	if mode == "task" {
@@ -310,7 +320,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		return nil, err
 	}
 
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword)
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, resolvedSkills)
 	if err != nil {
 		return nil, err
 	}
@@ -383,6 +393,11 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
 		return err
 	}
+	if len(req.CustomSkills) > 0 {
+		if _, err := p.resolveCustomSkills(ctx, req.CustomSkills); err != nil {
+			return err
+		}
+	}
 
 	if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled {
 		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
@@ -438,6 +453,17 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	}
 
 	spec := *existing
+	customSkills := spec.CustomSkills
+	if req.CustomSkills != nil {
+		if spec.Mode == "task" && !slicesEqualStrings(req.CustomSkills, spec.CustomSkills) {
+			return nil, fmt.Errorf("custom skills can only be set when a task is created")
+		}
+		customSkills = req.CustomSkills
+	}
+	resolvedSkills, err := p.resolveCustomSkills(ctx, customSkills)
+	if err != nil {
+		return nil, err
+	}
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
@@ -539,6 +565,10 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if req.DockerConfigCredentialNames != nil {
 		spec.DockerConfigCredentialNames = req.DockerConfigCredentialNames
 	}
+	if req.CustomSkills != nil {
+		spec.CustomSkills = req.CustomSkills
+	}
+	spec.AppliedCustomSkills = customSkillContentHashes(resolvedSkills)
 	spec.UpdatedAt = time.Now()
 
 	// One pass over every registered capability's validation rule --
@@ -587,7 +617,7 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, err
 	}
 
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword)
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, resolvedSkills)
 	if err != nil {
 		return nil, err
 	}
@@ -653,7 +683,11 @@ func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	return p.toInstance(ctx, *spec), nil
+	library, err := p.customSkillLibrary(ctx)
+	if err != nil {
+		log.Printf("warning: could not load custom skill library for %s: %v", name, err)
+	}
+	return p.toInstanceWithLibrary(ctx, *spec, library), nil
 }
 
 func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
@@ -661,14 +695,26 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
+	library, err := p.customSkillLibrary(ctx)
+	if err != nil {
+		log.Printf("warning: could not load custom skill library for instance list: %v", err)
+	}
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
-		out = append(out, p.toInstance(ctx, spec))
+		out = append(out, p.toInstanceWithLibrary(ctx, spec, library))
 	}
 	return out, nil
 }
 
 func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
+	library, err := p.customSkillLibrary(ctx)
+	if err != nil {
+		library = nil
+	}
+	return p.toInstanceWithLibrary(ctx, spec, library)
+}
+
+func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
 	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
 	if spec.IngressHost != "" {
@@ -689,7 +735,148 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 	inst.TaskOutput = spec.TaskOutput
 	inst.TaskCompletedAt = spec.TaskCompletedAt
 	inst.RestartState = p.computeRestartState(ctx, spec)
+	inst.SkillsOutdated = computeSkillsOutdated(spec, library)
 	return inst
+}
+
+func (p *Provisioner) resolveCustomSkills(ctx context.Context, names []string) (map[string]string, error) {
+	resolved := make(map[string]string, len(names))
+	for _, name := range names {
+		if _, exists := resolved[name]; exists {
+			return nil, fmt.Errorf("custom skill %q is listed more than once", name)
+		}
+		if p.customSkills == nil {
+			return nil, fmt.Errorf("custom skill library is not configured")
+		}
+		skill, err := p.customSkills.Get(ctx, name)
+		if errors.Is(err, ErrCustomSkillNotFound) {
+			return nil, fmt.Errorf("custom skill %q does not exist", name)
+		}
+		if err != nil {
+			return nil, err
+		}
+		resolved[name] = BuildSkillMarkdown(skill.Name, skill.Description, skill.Body)
+	}
+	return resolved, nil
+}
+
+func customSkillContentHashes(content map[string]string) map[string]string {
+	hashes := make(map[string]string, len(content))
+	for name, skillContent := range content {
+		sum := sha256.Sum256([]byte(skillContent))
+		hashes[name] = hex.EncodeToString(sum[:])
+	}
+	return hashes
+}
+
+func (p *Provisioner) customSkillLibrary(ctx context.Context) (map[string]string, error) {
+	if p.customSkills == nil {
+		return map[string]string{}, nil
+	}
+	skills, err := p.customSkills.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	library := make(map[string]string, len(skills))
+	for _, skill := range skills {
+		library[skill.Name] = skill.ContentHash
+	}
+	return library, nil
+}
+
+func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string {
+	if spec.Mode == "task" || library == nil {
+		return nil
+	}
+	outdated := make([]string, 0)
+	for _, name := range spec.CustomSkills {
+		if library[name] != spec.AppliedCustomSkills[name] {
+			outdated = append(outdated, name)
+		}
+	}
+	return outdated
+}
+
+func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {
+	if spec.Mode == "task" || library == nil {
+		return false
+	}
+	return library[skillName] != spec.AppliedCustomSkills[skillName]
+}
+
+func slicesEqualStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// SkillUsage returns which instances use a given custom skill and which
+// have an outdated version, using only the lightweight Store + library
+// lookup (no Kubernetes API calls per instance).
+func (p *Provisioner) SkillUsage(ctx context.Context, skillName string) (usedBy, outdatedIn []string, err error) {
+	usedBy, outdatedIn = []string{}, []string{}
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	library, libErr := p.customSkillLibrary(ctx)
+	if libErr != nil {
+		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
+	}
+	for _, spec := range specs {
+		for _, name := range spec.CustomSkills {
+			if name == skillName {
+				usedBy = append(usedBy, spec.Name)
+				if isSkillOutdated(spec, library, skillName) {
+					outdatedIn = append(outdatedIn, spec.Name)
+				}
+				break
+			}
+		}
+	}
+	return usedBy, outdatedIn, nil
+}
+
+func (p *Provisioner) SkillUsageAll(ctx context.Context) (map[string][]string, map[string][]string, error) {
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	library, libErr := p.customSkillLibrary(ctx)
+	if libErr != nil {
+		log.Printf("warning: could not load custom skill library for usage lookup: %v", libErr)
+	}
+	usedByMap := make(map[string][]string)
+	outdatedMap := make(map[string][]string)
+	for _, spec := range specs {
+		for _, name := range spec.CustomSkills {
+			usedByMap[name] = append(usedByMap[name], spec.Name)
+			if isSkillOutdated(spec, library, name) {
+				outdatedMap[name] = append(outdatedMap[name], spec.Name)
+			}
+		}
+	}
+	return usedByMap, outdatedMap, nil
+}
+
+func (p *Provisioner) DeleteCustomSkill(ctx context.Context, skillName string) ([]string, error) {
+	usedBy, _, err := p.SkillUsage(ctx, skillName)
+	if err != nil {
+		return nil, err
+	}
+	if len(usedBy) > 0 {
+		return usedBy, nil
+	}
+	if p.customSkills == nil {
+		return nil, fmt.Errorf("custom skill library is not configured")
+	}
+	return nil, p.customSkills.Delete(ctx, skillName)
 }
 
 // resolvePassword implements the "explicit value wins; otherwise carry
@@ -718,7 +905,7 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword, browserPassword string) (map[string]interface{}, error) {
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
 	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness capability images: %w", err)
@@ -891,6 +1078,19 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 				"enabled": cap.Enabled(spec),
 				"content": skillContent[cap.Name()].Content,
 			}
+		}
+	}
+	// Merge custom skills into the skills map. Key = skill name (no
+	// "custom-" prefix -- directory must match frontmatter name).
+	for name, content := range resolvedCustomSkills {
+		for _, cap := range capabilityRegistry {
+			if cap.Name() == name {
+				return nil, fmt.Errorf("custom skill name %q collides with built-in capability %q", name, name)
+			}
+		}
+		skills[name] = map[string]interface{}{
+			"enabled": true,
+			"content": content,
 		}
 	}
 	values["skills"] = skills

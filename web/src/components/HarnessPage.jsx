@@ -1,18 +1,21 @@
 import React, { useEffect, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2, Pencil } from "lucide-react";
 import { Card } from "./ui/card";
 import { SettingsTile } from "./ui/settings-tile";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input, Textarea } from "./ui/input";
-import { Field } from "./ui/label";
+import { Field, Hint } from "./ui/label";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 
 const TABS = [
   { id: "tools", label: "Toolbox" },
   { id: "capabilities", label: "Capabilities" },
+  { id: "skills", label: "Skills" },
 ];
 
 // Longest a hex label can be -- mirrors the Go backend's maxHexLabelLen
@@ -63,6 +66,7 @@ export function HarnessPage() {
 
       {tab === "tools" && <HarnessToolImagesSection />}
       {tab === "capabilities" && <HarnessCapabilitiesSection />}
+      {tab === "skills" && <CustomSkillsSection />}
     </div>
   );
 }
@@ -850,4 +854,240 @@ function parseSkill(content) {
 
 function buildSkillContent({ name, description, body }) {
   return `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}`;
+}
+
+// Custom skills library (issue #27) — user-defined SKILL.md files,
+// attachable per instance. CRUD via /api/custom-skills, stored as
+// individual ConfigMaps (agenthive-skill-<name>).
+function CustomSkillsSection() {
+  const [skills, setSkills] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState(null); // skill being edited/created
+  const [editForm, setEditForm] = useState({ name: "", description: "", body: "" });
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+  const [deleting, setDeleting] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+
+  useEffect(() => {
+    api.listCustomSkills()
+      .then(setSkills)
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  function reload() {
+    setLoading(true);
+    setError("");
+    api.listCustomSkills()
+      .then(setSkills)
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }
+
+  function openCreate() {
+    setEditing(null);
+    setEditForm({ name: "", description: "", body: "" });
+    setError("");
+    setDialogOpen(true);
+  }
+
+  function openEdit(skill) {
+    setEditing(skill);
+    setEditForm({ name: skill.name, description: skill.description, body: skill.body });
+    setError("");
+    setDialogOpen(true);
+  }
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      const payload = {
+        name: editForm.name.trim(),
+        description: editForm.description.trim(),
+        body: editForm.body,
+      };
+      let result;
+      if (editing) {
+        result = await api.updateCustomSkill(editing.name, { description: payload.description, body: payload.body });
+      } else {
+        result = await api.createCustomSkill(payload);
+      }
+      setJustSaved(true);
+      setDialogOpen(false);
+      setEditing(null);
+      setEditForm({ name: "", description: "", body: "" });
+      // Update or add in list
+      setSkills((prev) => {
+        const idx = prev.findIndex((s) => s.name === result.name);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = result;
+          return next;
+        }
+        return [...prev, result];
+      });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(skill) {
+    setConfirmDelete(skill);
+  }
+
+  async function confirmDeleteSkill() {
+    const skill = confirmDelete;
+    setDeleting(skill.name);
+    setError("");
+    try {
+      await api.deleteCustomSkill(skill.name);
+      setSkills((prev) => prev.filter((s) => s.name !== skill.name));
+      setDeleting(null);
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+      setDeleting(null);
+    } finally {
+      setConfirmDelete(null);
+    }
+  }
+
+  if (loading) {
+    return <p className="text-sm text-muted-foreground py-4">Loading…</p>;
+  }
+
+  return (
+    <div>
+      <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+        User-defined skills, attachable to individual instances. Each skill is a single SKILL.md file that gets
+        mounted into the agent's discovery directory.
+      </p>
+      {error && <p className="text-sm text-destructive mb-3">{error}</p>}
+      <Card className="overflow-hidden">
+        <Table>
+          <Thead>
+            <Tr>
+              <Th>Name</Th>
+              <Th>Description</Th>
+              <Th>Body (preview)</Th>
+              <Th>Instances</Th>
+              <Th></Th>
+            </Tr>
+          </Thead>
+          <Tbody>
+            {skills.length === 0 ? (
+              <Tr>
+                <Td colSpan={5} className="text-muted-foreground">
+                  No custom skills yet. Click "Add skill" to create one.
+                </Td>
+              </Tr>
+            ) : (
+              skills.map((skill) => (
+                <Tr key={skill.name}>
+                  <Td className="font-medium">{skill.name}</Td>
+                  <Td className="text-muted-foreground" style={{ maxWidth: 280 }}>{skill.description}</Td>
+                  <Td className="font-mono text-xs text-muted-foreground" style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {skill.body.split("\n")[0]}
+                  </Td>
+                  <Td>
+                    <span className="text-xs text-muted-foreground">{skill.usedBy?.length || 0} instance{skill.usedBy?.length !== 1 ? "s" : ""}</span>
+                    {skill.outdatedIn && skill.outdatedIn.length > 0 && (
+                      <span className="ml-1 text-xs" style={{ color: "#c084fc" }}>{skill.outdatedIn.length} need update</span>
+                    )}
+                  </Td>
+                  <Td className="text-right whitespace-nowrap">
+                    <Button variant="secondary" size="sm" onClick={() => openEdit(skill)}>
+                      <Pencil className="h-3 w-3" /> Edit
+                    </Button>
+                    <Button variant="ghost" size="icon" onClick={() => handleDelete(skill)} disabled={deleting === skill.name} title="Delete skill">
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </Td>
+                </Tr>
+              ))
+            )}
+          </Tbody>
+        </Table>
+        <div className="flex items-center justify-between gap-3 border-t border-border bg-muted/40 p-4">
+          <Button variant="secondary" onClick={openCreate}>
+            <Plus className="h-4 w-4" /> Add skill
+          </Button>
+          <div className="flex items-center gap-2">
+            {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+            {error && <span className="text-sm text-destructive">{error}</span>}
+          </div>
+        </div>
+      </Card>
+
+      {/* Create/Edit dialog */}
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDialogOpen(false);
+            setEditing(null);
+            setEditForm({ name: "", description: "", body: "" });
+            setError("");
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader title={editing ? `Edit "${editing.name}"` : "Create custom skill"} />
+          <DialogBody>
+            <Field label="Name" hint="DNS label — used in ConfigMap and mount paths. Cannot match a built-in skill name.">
+              <Input
+                required
+                disabled={!!editing}
+                pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                maxLength={57}
+                placeholder="my-skill-name"
+                value={editForm.name}
+                onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
+              />
+            </Field>
+            <Field label="Description" hint="Required — determines when the agent uses this skill. Rendered into SKILL.md frontmatter.">
+              <Input
+                required
+                maxLength={1024}
+                placeholder="Review Kubernetes manifests before deploying"
+                value={editForm.description}
+                onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+              />
+            </Field>
+            <Field label="Body (Markdown)" hint="The skill instructions the agent reads.">
+              <Textarea
+                className="w-full min-h-[160px] resize-y font-mono text-xs"
+                placeholder="## My Skill&#10;&#10;Instructions for the agent..."
+                value={editForm.body}
+                onChange={(e) => setEditForm((f) => ({ ...f, body: e.target.value }))}
+              />
+            </Field>
+            {error && <p className="text-sm text-destructive mt-2">{error}</p>}
+          </DialogBody>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => { setDialogOpen(false); setEditing(null); setEditForm({ name: "", description: "", body: "" }); setError(""); }}>
+              Cancel
+            </Button>
+            <Button onClick={handleSave} disabled={saving || !editForm.name || !editForm.description}>
+              {saving ? "Saving…" : editing ? "Save changes" : "Create skill"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmDelete}
+        onOpenChange={(open) => !open && setConfirmDelete(null)}
+        title="Delete skill"
+        description={`Are you sure you want to delete "${confirmDelete?.name}"? This cannot be undone.`}
+        onConfirm={confirmDeleteSkill}
+      />
+    </div>
+  );
 }

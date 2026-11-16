@@ -19,6 +19,7 @@ type Server struct {
 	provisioner   *instances.Provisioner
 	creds         *credentials.Manager
 	agentSettings *instances.AgentSettingsStore
+	customSkills  *instances.CustomSkillManager
 	webDir        string
 	mux           *http.ServeMux
 
@@ -28,8 +29,8 @@ type Server struct {
 	browserAuth   map[string]browserAuthEntry
 }
 
-func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, webDir string) *Server {
-	s := &Server{provisioner: p, creds: creds, agentSettings: agentSettings, webDir: webDir, mux: http.NewServeMux(), browserAuth: map[string]browserAuthEntry{}}
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string) *Server {
+	s := &Server{provisioner: p, creds: creds, agentSettings: agentSettings, customSkills: customSkills, webDir: webDir, mux: http.NewServeMux(), browserAuth: map[string]browserAuthEntry{}}
 	s.routes()
 	return s
 }
@@ -94,6 +95,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/credentials", s.handleListCredentials)
 	s.mux.HandleFunc("POST /api/credentials", s.handleCreateCredential)
 	s.mux.HandleFunc("DELETE /api/credentials/{name}", s.handleDeleteCredential)
+
+	s.mux.HandleFunc("GET /api/custom-skills", s.handleListCustomSkills)
+	s.mux.HandleFunc("POST /api/custom-skills", s.handleCreateCustomSkill)
+	s.mux.HandleFunc("GET /api/custom-skills/{name}", s.handleGetCustomSkill)
+	s.mux.HandleFunc("PUT /api/custom-skills/{name}", s.handleUpdateCustomSkill)
+	s.mux.HandleFunc("DELETE /api/custom-skills/{name}", s.handleDeleteCustomSkill)
 
 	s.mux.HandleFunc("GET /api/repositories", s.handleListRepositories)
 	s.mux.HandleFunc("POST /api/repositories", s.handleCreateRepository)

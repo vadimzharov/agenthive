@@ -333,6 +333,18 @@ type StoredSpec struct {
 	// immutable).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
 
+	// CustomSkills lists the names of custom skills attached to this instance.
+	// Unlike the capability booleans, this is a list of user-defined skill names
+	// from the custom skill library (one SKILL.md each, managed via Harness).
+	// Nil/empty means no custom skills attached.
+	CustomSkills []string `json:"customSkills,omitempty"`
+
+	// AppliedCustomSkills records the contentHash of each attached custom skill
+	// at the time it was last applied (create or update). Used to detect when
+	// a library skill has been edited and the instance needs an update to pick
+	// up the change. Keyed by skill name.
+	AppliedCustomSkills map[string]string `json:"appliedCustomSkills,omitempty"`
+
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 
@@ -550,6 +562,10 @@ type CreateRequest struct {
 	// e.g. this instance's own RegistryEnabled one, until this is set).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
 
+	// CustomSkills lists the names of custom skills to attach.
+	// These must exist in the custom skill library (400 if any name doesn't exist).
+	CustomSkills []string `json:"customSkills,omitempty"`
+
 	// Mode: empty/"persistent" (the default) is today's always-on
 	// StatefulSet; "task" is a one-shot Job -- see StoredSpec.Mode.
 	// Create-only, like AgentType -- no UpdateRequest counterpart.
@@ -687,6 +703,12 @@ type UpdateRequest struct {
 	// present/absent convention as EnvCredentialNames above, for the
 	// same reason.
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames"`
+
+	// CustomSkills: nil (field omitted) means "leave the current set alone";
+	// a non-nil slice -- including an empty one -- REPLACES the full attached
+	// set (not merged/appended). Same present/absent convention as
+	// EnvCredentialNames above.
+	CustomSkills []string `json:"customSkills"`
 }
 
 // Phase is the coarse lifecycle state reported to the UI. Always computed
@@ -738,6 +760,12 @@ type Instance struct {
 	TaskStatus      string     `json:"taskStatus,omitempty"`
 	TaskOutput      string     `json:"taskOutput,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+
+	// SkillsOutdated lists custom skill names whose current library content hash
+	// differs from the hash recorded in AppliedCustomSkills. Empty means all
+	// attached skills are up to date. Only meaningful for persistent instances
+	// (task mode is one-shot, never reports outdated).
+	SkillsOutdated []string `json:"skillsOutdated,omitempty"`
 
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).

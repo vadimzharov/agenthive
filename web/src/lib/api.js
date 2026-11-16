@@ -197,4 +197,21 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+
+  // Custom skills library (Harness -> Skills tab, issue #27)
+  listCustomSkills: () => request("/api/custom-skills"),
+  createCustomSkill: (payload) =>
+    request("/api/custom-skills", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getCustomSkill: (name) => request(`/api/custom-skills/${encodeURIComponent(name)}`),
+  updateCustomSkill: (name, payload) =>
+    request(`/api/custom-skills/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  deleteCustomSkill: (name) => request(`/api/custom-skills/${encodeURIComponent(name)}`, { method: "DELETE" }),
 };

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"time"
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -284,6 +285,161 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+type CustomSkillResponse struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Body        string   `json:"body"`
+	ContentHash string   `json:"contentHash"`
+	CreatedAt   string   `json:"createdAt"`
+	UsedBy      []string `json:"usedBy"`
+	OutdatedIn  []string `json:"outdatedIn"`
+}
+
+type createCustomSkillRequest struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Body        string `json:"body"`
+}
+
+type updateCustomSkillRequest struct {
+	Description string `json:"description"`
+	Body        string `json:"body"`
+}
+
+func (s *Server) handleListCustomSkills(w http.ResponseWriter, r *http.Request) {
+	skills, err := s.customSkills.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	responses, err := s.customSkillResponses(r.Context(), skills)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, responses)
+}
+
+func (s *Server) handleCreateCustomSkill(w http.ResponseWriter, r *http.Request) {
+	var req createCustomSkillRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	skill, err := s.customSkills.Create(r.Context(), req.Name, req.Description, req.Body)
+	switch {
+	case errors.Is(err, instances.ErrCustomSkillAlreadyExists):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		response, err := s.customSkillResponse(r.Context(), skill)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusCreated, response)
+	}
+}
+
+func (s *Server) handleGetCustomSkill(w http.ResponseWriter, r *http.Request) {
+	skill, err := s.customSkills.Get(r.Context(), r.PathValue("name"))
+	switch {
+	case errors.Is(err, instances.ErrCustomSkillNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		response, err := s.customSkillResponse(r.Context(), skill)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, response)
+	}
+}
+
+func (s *Server) handleUpdateCustomSkill(w http.ResponseWriter, r *http.Request) {
+	var req updateCustomSkillRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	skill, err := s.customSkills.Update(r.Context(), r.PathValue("name"), req.Description, req.Body)
+	switch {
+	case errors.Is(err, instances.ErrCustomSkillNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		response, err := s.customSkillResponse(r.Context(), skill)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, response)
+	}
+}
+
+func (s *Server) handleDeleteCustomSkill(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	inUse, err := s.provisioner.DeleteCustomSkill(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrCustomSkillNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	case len(inUse) > 0:
+		writeError(w, http.StatusConflict, fmt.Errorf("still attached to instance(s): %v -- detach it from each first", inUse))
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) customSkillResponses(ctx context.Context, skills []*instances.CustomSkill) ([]CustomSkillResponse, error) {
+	usedByMap, outdatedMap, err := s.provisioner.SkillUsageAll(ctx)
+	if err != nil {
+		return nil, err
+	}
+	responses := make([]CustomSkillResponse, 0, len(skills))
+	for _, skill := range skills {
+		ub := usedByMap[skill.Name]
+		if ub == nil {
+			ub = []string{}
+		}
+		oi := outdatedMap[skill.Name]
+		if oi == nil {
+			oi = []string{}
+		}
+		responses = append(responses, CustomSkillResponse{
+			Name:        skill.Name,
+			Description: skill.Description,
+			Body:        skill.Body,
+			ContentHash: skill.ContentHash,
+			CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
+			UsedBy:      ub,
+			OutdatedIn:  oi,
+		})
+	}
+	return responses, nil
+}
+
+func (s *Server) customSkillResponse(ctx context.Context, skill *instances.CustomSkill) (CustomSkillResponse, error) {
+	usedBy, outdatedIn, err := s.provisioner.SkillUsage(ctx, skill.Name)
+	if err != nil {
+		return CustomSkillResponse{}, err
+	}
+	return CustomSkillResponse{
+		Name:        skill.Name,
+		Description: skill.Description,
+		Body:        skill.Body,
+		ContentHash: skill.ContentHash,
+		CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
+		UsedBy:      usedBy,
+		OutdatedIn:  outdatedIn,
+	}, nil
 }
 
 // referencingInstances lists which instances currently have the named
