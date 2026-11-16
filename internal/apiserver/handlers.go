@@ -44,6 +44,13 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
+	// A pre-#110 record reached through any by-name route (instance,
+	// terminal, shell, browser, password, save-config...) is a conflict
+	// with the request, not a server fault -- mapped once here instead
+	// of in every handler.
+	if errors.Is(err, instances.ErrLegacyInstance) {
+		status = http.StatusConflict
+	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 

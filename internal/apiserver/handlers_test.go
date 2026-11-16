@@ -2,9 +2,14 @@ package apiserver
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
 func TestDetachedContextSurvivesCancellation(t *testing.T) {
@@ -33,5 +38,18 @@ func TestDetachedContextSurvivesCancellation(t *testing.T) {
 	elapsed := time.Until(deadline)
 	if elapsed < timeout*9/10 || elapsed > timeout {
 		t.Fatalf("deadline should be ~%v from now, got %v", timeout, elapsed)
+	}
+}
+
+func TestWriteErrorLegacyInstanceIsConflict(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeError(w, http.StatusInternalServerError, fmt.Errorf("loading: %w", instances.ErrLegacyInstance))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409", w.Code)
+	}
+	w = httptest.NewRecorder()
+	writeError(w, http.StatusInternalServerError, errors.New("boom"))
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", w.Code)
 	}
 }
