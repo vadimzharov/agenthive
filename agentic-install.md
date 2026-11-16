@@ -57,8 +57,9 @@ it.
 Gather facts so you can offer concrete choices instead of open questions:
 
 ```sh
-# Existing install? If so, this becomes an upgrade. Reuse the namespace and
-# release name, and start from the current values: helm get values ...
+# Existing install? Then stop here and follow agentic-upgrade.md instead.
+# (Instances show up too, as chart agenthive-instance-*; only a chart
+# named agenthive-<version> is AgentHive itself.)
 helm list -A | grep -i agenthive
 
 # Ingress options

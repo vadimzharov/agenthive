@@ -14,8 +14,9 @@ Claude Code, Codex CLI) as per-tenant Helm releases in Kubernetes, each in
 its own isolated namespace. `cmd/agenthive` is the Go binary (REST API +
 static admin UI); `charts/agenthive-instance` is the per-tenant chart it
 installs; `charts/agenthive` is the chart that deploys AgentHive itself.
-If you've been asked to *install* AgentHive on a cluster (not change this
-code), follow `agentic-install.md` instead of this file.
+If you've been asked to *install* or *upgrade* AgentHive on a cluster (not
+change this code), follow `agentic-install.md` or `agentic-upgrade.md`
+instead of this file.
 
 ## Build and check before calling anything done
 
@@ -211,7 +212,8 @@ Don't commit straight to `main` for issue work. Per issue:
    client sees? Typical cases: an `/api/...` route or field
    (`docs/api.md`), a UI page or flow (`docs/ui-guide.md`, screenshots in
    `docs/images/`), a chart value or install/upgrade step
-   (`docs/installation.md`, `agentic-install.md`), a security-relevant
+   (`docs/installation.md`, `agentic-install.md`, `agentic-upgrade.md`),
+   a security-relevant
    behavior (`docs/security.md`), a design decision
    (`docs/architecture.md`), or a feature worth listing in `README.md`.
    If so, don't leave it unmentioned: open a follow-up issue for it

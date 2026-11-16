@@ -64,6 +64,9 @@ To expose the UI with an Ingress or a Gateway API HTTPRoute, see
 [Installation](docs/installation.md). Or let your AI coding agent do it:
 point Claude Code or Codex at [`agentic-install.md`](agentic-install.md) and
 it will inspect your cluster, ask a few questions and install the chart.
+To upgrade later, point it at [`agentic-upgrade.md`](agentic-upgrade.md): it
+reads the release notes for every version you skip, updates your values file
+with you, upgrades, and checks the result.
 
 > [!WARNING]
 > **AgentHive has no login.** Anyone who can reach the UI or API can create

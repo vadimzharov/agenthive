@@ -1,0 +1,309 @@
+# Agentic upgrade: AgentHive on Kubernetes
+
+This file is written for an AI coding agent (Claude Code, Codex, opencode,
+...). A user hands it to you with something like *"Upgrade AgentHive on my
+cluster, follow agentic-upgrade.md"*. Follow the steps in order. Only the
+user can answer the questions in step 4, so ask them. Don't guess.
+
+What you are upgrading: an existing Helm release of the `agenthive` chart
+(published as `oci://ghcr.io/vadimzharov/charts/agenthive`). Upgrading it
+replaces AgentHive's own pod: the admin UI and REST API. Agent instances are
+separate Helm releases in their own namespaces. The upgrade doesn't touch
+them, and they keep running. If there's no existing install, follow
+[`agentic-install.md`](agentic-install.md) instead.
+
+## Ground rules
+
+- **Read-only until the user confirms.** Steps 1 to 5 only inspect the
+  cluster and edit a local values file. Don't run `helm upgrade`, `kubectl
+  patch`, or anything else that changes the cluster before the user says yes
+  in step 6.
+- **Never uninstall to upgrade.** `helm uninstall` deletes the
+  `agenthive-saved-configs` PVC (saved agent logins and session histories)
+  and AgentHive's settings, and orphans the running instances. Always upgrade
+  in place, with the same release name and namespace.
+- **Never handle secret values.** Don't ask for tokens, registry passwords or
+  keys in chat, and never write them into the values file. If a new Secret is
+  needed (e.g. image pull credentials), give the user the command to run
+  themselves (in Claude Code they can prefix it with `!`), then check only
+  that it exists, by name. Don't call
+  `GET /api/instances/{name}/password`.
+- **The values file is the source of truth.** Upgrade with `-f <values
+  file>`, not `--reuse-values`. `--reuse-values` keeps every old override,
+  including old image tags, and ignores the new chart's defaults.
+- **Read every release you skip.** Upgrading from 0.1.0 to 0.4.0 means
+  reading 0.2.0, 0.3.0 and 0.4.0, not just 0.4.0. On 0.x, minor versions can
+  contain breaking changes.
+- Use the user's current kubeconfig context unless they name another one.
+  Pass `--kube-context`/`--context` explicitly if they do.
+
+## Step 1: Check prerequisites
+
+Run these and report any failures before going further:
+
+```sh
+kubectl version
+helm version                           # Helm 3.8+ (OCI charts)
+kubectl config current-context
+kubectl auth can-i update clusterroles          # must be "yes": the chart owns a ClusterRole
+kubectl auth can-i update clusterrolebindings   # must be "yes"
+```
+
+After step 2, also check the AgentHive namespace:
+`kubectl auth can-i patch deployments -n <namespace>` must be "yes".
+
+Confirm the context with the user: *"I'm about to inspect and upgrade
+AgentHive in context `<name>`. Is that the right cluster?"*
+
+Optional tools that make step 3 better: `gh` (logged in, with access to
+`vadimzharov/agenthive`) for release notes, and the `helm diff` plugin for
+step 6. The upgrade works without them.
+
+## Step 2: Discover the existing install (read-only)
+
+```sh
+# Find the release. Match the chart name "agenthive-<version>" exactly:
+# agent instances show up too, as "agenthive-instance-<version>".
+helm list -A | awk 'NR==1 || $(NF-1) ~ /^agenthive-[0-9]/'
+```
+
+If nothing matches, stop and suggest `agentic-install.md`. If more than one
+matches, ask which one. Record **namespace**, **release name**, **chart
+version** and **app version**.
+
+```sh
+NS=<namespace>; REL=<release>
+helm get values "$REL" -n "$NS" -o yaml          # what the user set
+helm history "$REL" -n "$NS" --max 5             # last revisions, for rollback
+kubectl -n "$NS" get deploy,pods,pvc
+kubectl -n "$NS" get deploy agenthive -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}{.spec.strategy.type}{"\n"}'
+kubectl get nodes --no-headers | wc -l           # >1 matters for step 6
+```
+
+Check the running build and record what exists, so step 7 can compare:
+
+```sh
+kubectl -n "$NS" port-forward svc/agenthive 18080:80 &
+curl -fsS http://127.0.0.1:18080/api/version
+curl -fsS http://127.0.0.1:18080/api/instances    | jq -r '.[].spec.name' | sort > /tmp/agenthive-instances-before.txt
+curl -fsS http://127.0.0.1:18080/api/saved-configs | jq -r '.[].name'     | sort > /tmp/agenthive-saved-configs-before.txt
+curl -fsS http://127.0.0.1:18080/api/settings/harness-tool-images
+kill %1
+```
+
+(No `jq`? `python3 -c 'import json,sys; ...'` does the same.)
+
+If the pod isn't Running or the PVC isn't Bound **before** the upgrade, stop
+and report it. Don't upgrade a broken install.
+
+Now find the user's **values file**. Ask: *"Do you have the values file this
+was installed with (e.g. `agenthive-values.yaml`)? Where is it?"*
+
+- If they have it, compare it with `helm get values` (ignore key order). If
+  they differ, show the difference and ask which one is current.
+- If they don't, offer to create `agenthive-values.yaml` from
+  `helm get values "$REL" -n "$NS" -o yaml` (drop the `USER-SUPPLIED VALUES:`
+  header).
+
+Note anything unusual in the user-supplied values:
+
+- **`image.repository` / `image.tag`** set: the install runs a custom or
+  mirrored image, not the chart's release image. Upgrading the chart won't
+  change the image unless you change these. Ask about it in step 4.
+- **`instanceDefaults.toolsImage`** set: same idea. And see step 3, last
+  bullet.
+
+## Step 3: Pick the target version and find out what changed
+
+List the published chart versions. The chart is public, so this works
+without credentials:
+
+```sh
+TOKEN=$(curl -fsS "https://ghcr.io/token?scope=repository:vadimzharov/charts/agenthive:pull" | jq -r .token)
+curl -fsS -H "Authorization: Bearer $TOKEN" https://ghcr.io/v2/vadimzharov/charts/agenthive/tags/list
+# or: crane ls ghcr.io/vadimzharov/charts/agenthive
+```
+
+The default target is the **highest stable version** (no `-rc`/`-beta`
+suffix). If the installed version is already the latest, tell the user and
+stop, unless they asked for a specific version.
+
+Make the list of every version **after** the installed one, up to and
+including the target. Then, for each version in that list:
+
+1. **Read its release notes** (tag `vX.Y.Z`):
+   ```sh
+   gh release view vX.Y.Z -R vadimzharov/agenthive --json body --jq .body
+   ```
+   If `gh` isn't available or has no access, ask the user to paste the notes
+   from the project's GitHub Releases page. Don't skip this. Releases from
+   v0.2.0 on start with up to two sections that matter here:
+   - **⚠️ Upgrade notes**: breaking changes and the steps each change needs.
+     Every item there must turn into either a values change (step 5), a
+     question (step 4), or a post-upgrade action (step 8). Items that only
+     say "None." need nothing.
+   - **Chart values changes**: the `charts/agenthive/values.yaml` diff.
+
+2. **Diff the chart's default values** against the previous version. This
+   works even without release notes:
+   ```sh
+   helm show values oci://ghcr.io/vadimzharov/charts/agenthive --version <prev> > /tmp/ah-values-prev.yaml
+   helm show values oci://ghcr.io/vadimzharov/charts/agenthive --version <this> > /tmp/ah-values-this.yaml
+   diff -u /tmp/ah-values-prev.yaml /tmp/ah-values-this.yaml
+   ```
+
+Then cross-check against the user's values file:
+
+- **Keys the user sets that were renamed or removed.** These must change, or
+  the setting is silently ignored. Propose the new key.
+- **Keys the user sets whose default changed.** Their value still wins; mention
+  it only if the release notes say the old value is now wrong.
+- **New keys** that need a decision (not just a sensible default). Ask about
+  them.
+- **Image overrides** (`image.*`): with a pinned tag the upgrade changes the
+  chart but not the app. Usually the right answer is to remove the override
+  so the chart's release image is used. Ask.
+- **Agent-tools image.** `instanceDefaults.toolsImage` only seeds the Harness
+  catalog while that catalog is empty, so a newer default in the chart does
+  **not** reach an existing install. Compare the target chart's
+  `instanceDefaults.toolsImage.tag` with the catalog you printed in step 2.
+  If the chart ships a newer one, plan to add it on the **Harness** page
+  after the upgrade (step 8). It's a UI change, not a values change.
+
+## Step 4: Ask the user
+
+Ask everything in one message, numbered, with a suggested answer for each.
+Only ask what step 3 actually raised. A typical message:
+
+1. **Target version.** *"Upgrade from 0.1.0 to 0.3.0 (latest stable)?"* List
+   the versions in between.
+2. **Each upgrade note or values change that needs a decision.** Quote the
+   note, say what you propose to change in their values file, and why.
+3. **Image overrides**, if any: *"Your install pins `image.tag: sha-1234` from
+   `registry.example.com`. Remove the override and use the release image
+   (recommended), or keep your own image and give me the new tag?"*
+4. **Drift**, if step 2 found any: which values to keep.
+5. **Agent-tools image**, if the target ships a newer one: *"Add
+   `agenthive-agent-tools:vX.Y.Z` on the Harness page and make it the
+   default after the upgrade? New instances will use it; existing ones keep
+   theirs until edited."*
+6. **Multi-node clusters only**, while issue #50 is open (check the
+   release notes for a fix): *"On multi-node clusters the AgentHive upgrade
+   can hang (the new pod can't attach the saved-configs volume while the old
+   pod still has it). I can switch the Deployment to the `Recreate` strategy
+   first: a short UI outage instead of a possible hang. OK?"* Skip this
+   question if step 2 showed strategy `Recreate` already, or a single node.
+
+## Step 5: Update the values file
+
+1. Back it up: `cp agenthive-values.yaml agenthive-values.yaml.bak-$(date +%Y%m%d)`.
+2. Apply only the agreed changes. Keep the file minimal: only keys that
+   differ from the target chart's defaults. Don't copy the whole default
+   values file in.
+3. Validate against the **target** chart:
+   ```sh
+   helm template "$REL" oci://ghcr.io/vadimzharov/charts/agenthive --version <target> \
+     -n "$NS" -f agenthive-values.yaml > /dev/null
+   ```
+   The chart's own checks fail the render, with a clear message, on invalid
+   combinations (both Ingress and HTTPRoute enabled, HTTPRoute without
+   `parentRefs`, ...). Fix the values file; don't work around them.
+
+## Step 6: Confirm
+
+Show the user:
+
+- the values-file diff (`diff -u agenthive-values.yaml.bak-* agenthive-values.yaml`);
+- if the `helm diff` plugin is installed, the rendered change:
+  `helm diff upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive --version <target> -n "$NS" -f agenthive-values.yaml`;
+- the exact commands you'll run (step 7);
+- the impact: AgentHive's UI and API restart (seconds to a minute; longer
+  with `Recreate`). Agent instances keep running. Existing instances pick
+  up chart changes only when next edited.
+- the rollback command (step 9).
+
+Wait for an explicit yes.
+
+## Step 7: Upgrade
+
+If the user agreed to it in step 4 (question 6):
+
+```sh
+kubectl -n "$NS" patch deploy agenthive --type merge \
+  -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+```
+
+Then:
+
+```sh
+helm upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive \
+  --version <target> -n "$NS" -f agenthive-values.yaml --wait --timeout 5m
+```
+
+If it times out with the new pod stuck in `ContainerCreating` and a
+`Multi-Attach error` event (`kubectl -n "$NS" get events`), that's issue
+#50. Tell the user, and with their OK apply the patch above. The rollout
+then finishes. Don't uninstall or delete the PVC.
+
+## Step 8: Verify and follow up
+
+Don't report success until all of these pass:
+
+```sh
+kubectl -n "$NS" rollout status deploy/agenthive
+kubectl -n "$NS" get pvc agenthive-saved-configs          # Bound
+kubectl -n "$NS" port-forward svc/agenthive 18080:80 &
+curl -fsS http://127.0.0.1:18080/healthz                   # ok
+curl -fsS http://127.0.0.1:18080/api/version               # "v<target>", or the custom tag the user chose
+curl -fsS http://127.0.0.1:18080/api/instances    | jq -r '.[].spec.name' | sort | diff /tmp/agenthive-instances-before.txt -
+curl -fsS http://127.0.0.1:18080/api/saved-configs | jq -r '.[].name'     | sort | diff /tmp/agenthive-saved-configs-before.txt -
+kill %1
+```
+
+Both `diff`s must print nothing: the same instances and saved configs as
+before. Then check the external route as in
+[`agentic-install.md`](agentic-install.md) step 7 (Ingress ADDRESS, or
+HTTPRoute `Accepted=True`), if there is one.
+
+Post-upgrade actions agreed in step 4:
+
+- **Agent-tools image:** tell the user to add it on the Harness page
+  (Toolbox tab, then **Save**). Or, with their OK, do it through the API:
+  read `GET /api/settings/harness-tool-images`, append the new entry with
+  `isDefault: true` (set the old one to `false`), and `PUT` the whole list
+  back.
+- Anything else the **Upgrade notes** listed as a manual step.
+
+## Step 9: Rolling back
+
+If verification fails and you can't fix it quickly, offer to roll back:
+
+```sh
+helm history "$REL" -n "$NS"
+helm rollback "$REL" <previous-revision> -n "$NS" --wait --timeout 5m
+```
+
+Then repeat the step 8 checks against the old version. Restore the backed-up
+values file too, so it matches what's running.
+
+Common problems:
+
+| Symptom | Likely cause |
+|---|---|
+| New pod `ContainerCreating`, event `Multi-Attach error` | Issue #50: RWO PVC + RollingUpdate on a multi-node cluster. Patch to `Recreate` (step 7). |
+| `ImagePullBackOff` on the new pod | Image override points at a tag that doesn't exist, or a private registry without `imagePullSecrets`. |
+| `/api/version` still shows the old version | `image.tag` is still pinned in the values file. |
+| `helm template` fails after the upgrade notes said to rename a key | The old key is still in the values file next to the new one. |
+| Instances missing from `/api/instances` | AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
+
+## Step 10: Report back
+
+Tell the user:
+
+- old → new version (chart and `/api/version`), namespace and release;
+- where the values file is, what changed in it, and where the backup is;
+- what the release notes required and what you did about each item;
+- follow-ups left for them (Harness tools image, editing instances to pick up
+  chart changes, anything else from the Upgrade notes);
+- that instances and saved configs are all still there;
+- the rollback command: `helm rollback <release> <previous-revision> -n <namespace>`.
