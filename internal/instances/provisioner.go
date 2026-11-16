@@ -1096,13 +1096,22 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 			}
 		}
 	}
+	// Managed-config skills (issue #67): tell the agent its own config
+	// file is a read-only mount and where it's edited instead. Set
+	// explicitly either way so the chart default never decides.
+	skills[opencodeConfigSkill] = map[string]interface{}{
+		"enabled": opencodeConfigJSON != "",
+		"content": skillContent[opencodeConfigSkill].Content,
+	}
+	skills[codexConfigSkill] = map[string]interface{}{
+		"enabled": codexConfigTOML != "",
+		"content": skillContent[codexConfigSkill].Content,
+	}
 	// Merge custom skills into the skills map. Key = skill name (no
 	// "custom-" prefix -- directory must match frontmatter name).
 	for name, content := range resolvedCustomSkills {
-		for _, cap := range capabilityRegistry {
-			if cap.Name() == name {
-				return nil, fmt.Errorf("custom skill name %q collides with built-in capability %q", name, name)
-			}
+		if isBuiltinSkillName(name) {
+			return nil, fmt.Errorf("custom skill name %q collides with a built-in skill", name)
 		}
 		skills[name] = map[string]interface{}{
 			"enabled": true,
