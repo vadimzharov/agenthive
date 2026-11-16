@@ -42,11 +42,11 @@ function BeeMark({ className }) {
 }
 
 const NAV_ITEMS = [
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "harness", label: "Harness", icon: Wrench },
   { id: "credentials", label: "Credentials", icon: KeyRound },
   { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
-  { id: "harness", label: "Harness", icon: Wrench },
+  { id: "settings", label: "Settings", icon: Settings },
 ];
 
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
