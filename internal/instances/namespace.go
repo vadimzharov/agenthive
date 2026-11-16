@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -362,6 +363,12 @@ func (p *Provisioner) checkSandboxNamespaceFree(ctx context.Context, spec Stored
 func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quota K8sSandboxSettings, requireAbsent bool) error {
 	sandboxNamespace := spec.sandboxNamespace()
 	instanceNamespace := spec.Namespace
+	// The sandbox name is fixed per instance, so re-enabling right after
+	// disabling (with auto-delete on) finds the old namespace still
+	// Terminating -- wait for it instead of failing on "being terminated".
+	if err := p.waitForNamespaceNotTerminating(ctx, sandboxNamespace, sandboxTerminatingWait); err != nil {
+		return err
+	}
 	if requireAbsent {
 		if err := p.checkSandboxNamespaceFree(ctx, spec); err != nil {
 			return err
@@ -491,6 +498,40 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		return fmt.Errorf("granting sandbox access: %w", err)
 	}
 	return nil
+}
+
+// sandboxTerminatingWait bounds how long ensureK8sSandbox waits for a
+// previous incarnation of the sandbox namespace to finish deleting.
+const sandboxTerminatingWait = 2 * time.Minute
+
+// ErrSandboxNamespaceTerminating: the previous sandbox namespace is still
+// being deleted after sandboxTerminatingWait. Mapped to 409.
+var ErrSandboxNamespaceTerminating = fmt.Errorf("this instance's previous sandbox namespace is still being deleted -- try again in a minute")
+
+// waitForNamespaceNotTerminating returns once name either doesn't exist or
+// isn't Terminating, polling up to timeout.
+func (p *Provisioner) waitForNamespaceNotTerminating(ctx context.Context, name string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("checking namespace %q: %w", name, err)
+		}
+		if ns.Status.Phase != corev1.NamespaceTerminating {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return ErrSandboxNamespaceTerminating
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // teardownK8sSandbox revokes instanceNamespace's access to

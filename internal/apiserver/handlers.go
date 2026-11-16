@@ -159,7 +159,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrLegacyInstance):
+	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrLegacyInstance):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)

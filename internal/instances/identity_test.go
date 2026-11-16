@@ -263,3 +263,18 @@ func TestSandboxNamespaceOwnership(t *testing.T) {
 		t.Fatalf("own leftover sandbox namespace should be reusable: %v", err)
 	}
 }
+
+func TestWaitForNamespaceNotTerminating(t *testing.T) {
+	ctx := context.Background()
+	terminating := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+		Status:     corev1.NamespaceStatus{Phase: corev1.NamespaceTerminating},
+	}
+	p := &Provisioner{k8s: fake.NewSimpleClientset(terminating)}
+	if err := p.waitForNamespaceNotTerminating(ctx, terminating.Name, 0); !errors.Is(err, ErrSandboxNamespaceTerminating) {
+		t.Fatalf("still terminating: want ErrSandboxNamespaceTerminating, got %v", err)
+	}
+	if err := p.waitForNamespaceNotTerminating(ctx, "absent", 0); err != nil {
+		t.Fatalf("absent namespace: %v", err)
+	}
+}
