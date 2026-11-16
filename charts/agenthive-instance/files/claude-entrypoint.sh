@@ -119,8 +119,10 @@ fi
 # -t rendererType=dom: not load-bearing for the actual bug -- see
 # opencode-entrypoint.sh's own comment on this flag and on the LANG/
 # LC_ALL export above it.
+# Clipboard flags (macOptionClickForcesSelection, set-clipboard on): see
+# opencode-entrypoint.sh's own comment on them (issue #60).
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-    exec ttyd --writable -t rendererType=dom -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude
+    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent claude \; set -g set-clipboard on
 else
-    exec ttyd --writable -t rendererType=dom tmux new-session -A -s agent claude
+    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true tmux new-session -A -s agent claude \; set -g set-clipboard on
 fi

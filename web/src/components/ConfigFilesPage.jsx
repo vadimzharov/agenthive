@@ -6,6 +6,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { ExecTerminal } from "./ExecTerminal";
+import { COPY_HINT } from "../lib/terminalClipboard";
 import { api } from "../lib/api";
 
 // "Access files" on a saved config (issue #25): a terminal into a short-
@@ -143,6 +144,9 @@ export function ConfigFilesPage({ name, onBack, setLeaveGuard }) {
         </span>
       </div>
 
+      {session && (
+        <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">{COPY_HINT}</div>
+      )}
       <div className="flex-1 overflow-hidden bg-black">
         {startError ? (
           <div className="max-w-xl mx-auto px-8 py-8">

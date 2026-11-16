@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { ExecTerminal } from "./ExecTerminal";
+import { COPY_HINT } from "../lib/terminalClipboard";
 
 // A real shell inside the instance's own container -- AgentHive's
 // backend acting as its own `kubectl exec` client (see internal/apiserver/
@@ -29,6 +30,9 @@ export function ShellPage({ instance }) {
         </div>
       )}
 
+      {isRunning && (
+        <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">{COPY_HINT}</div>
+      )}
       <div className="flex-1 overflow-hidden bg-black">
         {!isRunning ? (
           <div className="max-w-xl mx-auto px-8 py-8">

@@ -82,11 +82,33 @@ git config --global --add safe.directory '*'
 # characters -- this flag was a dead end chased before finding it, left
 # on dom since it's a perfectly reasonable renderer and there's no
 # reason to churn it back to the webgl default).
+#
+# Clipboard (issue #60; the claude/codex entrypoints use the same flags):
+# - macOptionClickForcesSelection=true: lets Option+drag force a terminal
+#   (xterm.js) selection on macOS even while the app has mouse tracking
+#   on, the Mac equivalent of Shift+drag. ttyd defaults it to false.
+# - `set -g set-clipboard on`: tmux's default ("external") drops OSC 52
+#   clipboard writes coming from the app inside it, which is how the
+#   opencode TUI copies its own (plain-drag) selection. "on" forwards
+#   them to ttyd's xterm.js, where AgentHive's terminal page handles
+#   OSC 52 (web/src/lib/terminalClipboard.js). Chained onto new-session
+#   so it also applies when -A attaches to an already-running session.
+# - OPENCODE_TUI_CONFIG: opencode's default app_exit keybind is
+#   "ctrl+c,ctrl+d,<leader>q", and quitting the TUI ends the tmux session
+#   (it's the session's only process) -- so Ctrl+C meant as "copy" killed
+#   the whole terminal. Exit on <leader>q (ctrl+x q) only. opencode merges
+#   this file over the global tui.json, but under project-level ones; set
+#   OPENCODE_TUI_CONFIG yourself (an env credential) to replace it.
 if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
+    if [ -z "${OPENCODE_TUI_CONFIG:-}" ]; then
+        OPENCODE_TUI_CONFIG="$XDG_STATE_HOME/opencode/agenthive-tui.json"
+        printf '%s\n' '{"$schema":"https://opencode.ai/tui.json","keybinds":{"app_exit":"<leader>q"}}' >"$OPENCODE_TUI_CONFIG"
+        export OPENCODE_TUI_CONFIG
+    fi
     if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-        ttyd --writable -t rendererType=dom -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode \; set -g set-clipboard on &
     else
-        ttyd --writable -t rendererType=dom -p 7681 tmux new-session -A -s agent opencode &
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux new-session -A -s agent opencode \; set -g set-clipboard on &
     fi
 fi
 

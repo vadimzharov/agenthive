@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { clipboardKeyHandler, copyOnSelect } from "../lib/terminalClipboard";
 
 // xterm.js bridged to one of the backend's exec WebSockets (internal/
 // apiserver/shell.go's serveExecWebSocket protocol: JSON "stdin"/"resize"
@@ -24,6 +25,10 @@ export function ExecTerminal({ wsPath, onStatus }) {
     term.open(containerRef.current);
     fitAddon.fit();
     term.focus();
+    // Ctrl+C-with-selection copies, copy-on-select (issue #60) -- see
+    // lib/terminalClipboard.js.
+    term.attachCustomKeyEventHandler(clipboardKeyHandler(term));
+    const selectionSub = copyOnSelect(term);
 
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(`${proto}//${window.location.host}${wsPath}`);
@@ -63,6 +68,7 @@ export function ExecTerminal({ wsPath, onStatus }) {
     return () => {
       resizeObserver.disconnect();
       dataSub.dispose();
+      selectionSub.dispose();
       resizeSub.dispose();
       ws.close();
       term.dispose();
