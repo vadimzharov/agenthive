@@ -49,6 +49,23 @@ class UpgradeSection(unittest.TestCase):
         body = "## Upgrade notes\nA\n### Details\nB\n## Verified\nC"
         self.assertEqual(rn.upgrade_section(body), "A\n### Details\nB")
 
+    def test_agent_pr_footers_end_the_section(self):
+        # Issue #88: real PR bodies follow the section with a Docs line and a footer.
+        body = ("## Upgrade notes\n\nNone.\n\nDocs: this PR is the docs follow-up itself.\n\n"
+                "🤖 Generated with [Claude Code](https://claude.com/claude-code)")
+        self.assertEqual(rn.upgrade_section(body), "")
+        body = ("## Upgrade notes\n\nNone. This only changes how future releases are described.\n\n"
+                "Docs: `RELEASING.md` is updated here.\n")
+        self.assertEqual(rn.upgrade_section(body), "")
+        body = ("## Upgrade notes\n\n- **Copying changed.** Use Shift+drag.\n- Existing instances need a restart.\n\n"
+                "Docs follow-up: https://example.com/issues/84\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)")
+        self.assertEqual(rn.upgrade_section(body), "- **Copying changed.** Use Shift+drag.\n- Existing instances need a restart.")
+        self.assertEqual(rn.upgrade_section("## Upgrade notes\nRename x.\n---\nfooter"), "Rename x.")
+
+    def test_none_must_be_a_word(self):
+        self.assertEqual(rn.upgrade_section("## Upgrade notes\nNonexistent keys are now rejected."),
+                         "Nonexistent keys are now rejected.")
+
     def test_empty_none_and_placeholder(self):
         self.assertEqual(rn.upgrade_section("no section here"), "")
         self.assertEqual(rn.upgrade_section("## Upgrade notes\n\nNone.\n## Verified"), "")

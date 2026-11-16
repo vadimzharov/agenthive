@@ -29,6 +29,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 APP_PREFIX = "v"
 TOOLS_PREFIX = "agent-tools-v"
@@ -39,7 +40,11 @@ SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 CONVENTIONAL = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>.+)$")
 PR_REF = re.compile(r"\s*\(#(\d+)\)\s*$")
 UPGRADE_HEADING = re.compile(r"^(#{1,6})\s*upgrade notes\s*:?\s*$", re.I)
-EMPTY_NOTE = re.compile(r"^(none|n/?a|no|-+|nothing)\.?$", re.I)
+EMPTY_NOTE = re.compile(r"^(none|n/?a|no|-+|nothing)\b", re.I)
+# Lines that end an "Upgrade notes" section even without a heading: agent PR
+# bodies follow it with a "Docs: ..." line (AGENTS.md step 6) and a
+# "Generated with" footer (issue #88).
+SECTION_END = re.compile(r"^(🤖\s*Generated with|Co-Authored-By:|Docs( follow-up)?:|(-{3,}|\*{3,}|_{3,})\s*$)", re.I)
 
 GROUPS = [
     ("feat", "Features"),
@@ -132,8 +137,9 @@ def classify(subject, body):
 
 def upgrade_section(body):
     """The text under an "Upgrade notes" heading, up to the next heading of the
-    same or a higher level. HTML comments (template placeholders) and
-    "None"-style answers count as empty."""
+    same or a higher level, or a SECTION_END line (footer, "Docs:" line,
+    horizontal rule). HTML comments (template placeholders) and sections whose
+    first paragraph starts with "None"/"N/A" count as empty."""
     lines = (body or "").replace("\r\n", "\n").split("\n")
     for i, line in enumerate(lines):
         m = UPGRADE_HEADING.match(line.strip())
@@ -143,26 +149,36 @@ def upgrade_section(body):
         section = []
         for nxt in lines[i + 1:]:
             h = re.match(r"^(#{1,6})\s", nxt.strip())
-            if h and len(h.group(1)) <= level:
+            if (h and len(h.group(1)) <= level) or SECTION_END.match(nxt.strip()):
                 break
             section.append(nxt)
         text = re.sub(r"<!--.*?-->", "", "\n".join(section), flags=re.S).strip()
-        if not text or EMPTY_NOTE.match(text):
+        first_paragraph = text.split("\n\n", 1)[0].strip()
+        if not text or EMPTY_NOTE.match(first_paragraph):
             return ""
         return text
     return ""
 
 
-def pr_body(repo, number):
-    try:
-        out = subprocess.run(
-            ["gh", "pr", "view", str(number), "--repo", repo, "--json", "body"],
-            check=True, capture_output=True, text=True,
-        ).stdout
-        return json.loads(out).get("body") or ""
-    except (subprocess.CalledProcessError, FileNotFoundError, json.JSONDecodeError) as e:
-        print(f"warning: couldn't read PR #{number}: {e}", file=sys.stderr)
-        return ""
+def pr_body(repo, number, attempts=3):
+    """A PR's body via gh. Retried, since a transient API error here would
+    silently drop that PR's upgrade notes from the release."""
+    err = None
+    for attempt in range(attempts):
+        try:
+            out = subprocess.run(
+                ["gh", "pr", "view", str(number), "--repo", repo, "--json", "body"],
+                check=True, capture_output=True, text=True,
+            ).stdout
+            return json.loads(out).get("body") or ""
+        except FileNotFoundError as e:
+            err = e
+            break  # no gh at all: retrying won't help
+        except (subprocess.CalledProcessError, json.JSONDecodeError) as e:
+            err = e
+            time.sleep(2 * (attempt + 1))
+    print(f"warning: couldn't read PR #{number}, its upgrade notes are missing: {err}", file=sys.stderr)
+    return ""
 
 
 def entry(c):
