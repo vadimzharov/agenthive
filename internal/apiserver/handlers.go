@@ -405,14 +405,22 @@ func (s *Server) customSkillResponses(ctx context.Context, skills []*instances.C
 	}
 	responses := make([]CustomSkillResponse, 0, len(skills))
 	for _, skill := range skills {
+		ub := usedByMap[skill.Name]
+		if ub == nil {
+			ub = []string{}
+		}
+		oi := outdatedMap[skill.Name]
+		if oi == nil {
+			oi = []string{}
+		}
 		responses = append(responses, CustomSkillResponse{
 			Name:        skill.Name,
 			Description: skill.Description,
 			Body:        skill.Body,
 			ContentHash: skill.ContentHash,
 			CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
-			UsedBy:      usedByMap[skill.Name],
-			OutdatedIn:  outdatedMap[skill.Name],
+			UsedBy:      ub,
+			OutdatedIn:  oi,
 		})
 	}
 	return responses, nil
