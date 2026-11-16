@@ -92,17 +92,84 @@ curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z"}
 
 ## Upgrading
 
-Upgrade in place with the same release name and namespace, and your values
-file:
+### 1. Read the release notes
+
+Read the [GitHub Release](https://github.com/vadimzharov/agenthive/releases)
+of **every** version between the one you run and the one you're upgrading to,
+not only the latest. Check your current version with
+`curl <agenthive-url>/api/version` or `helm list -n agenthive`.
+
+Each release starts with the sections that matter for an upgrade:
+
+- **⚠️ Upgrade notes**: breaking changes, and the steps each change needs
+  (renamed or removed chart values, API changes, manual migrations). If a
+  release has no such section, it needs nothing special.
+- **Chart values changes** (app releases): a diff of
+  `charts/agenthive/values.yaml` since the previous release. If you set a key
+  that was renamed or removed, update your values file before upgrading.
+
+Below those is the full list of changes. agent-tools releases
+(`agent-tools-vX.Y.Z`) are published separately. See
+[step 3](#3-after-the-upgrade) for when they affect you.
+
+### 2. Upgrade
+
+Upgrade in place, with the same release name and namespace, and pass your
+values file explicitly:
 
 ```sh
 helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
   --version <x.y.z> -n agenthive -f agenthive-values.yaml
 ```
 
-Read the release notes of every version you skip. Running agent instances
-keep running during the upgrade; only the AgentHive pod restarts. Never
-uninstall and reinstall to upgrade: that deletes the saved-configs PVC.
+- Prefer `-f <your values file>` over `--reuse-values`. `--reuse-values`
+  keeps every value from the previous install, including old image
+  overrides, and ignores new chart defaults.
+- If you lost your values file, `helm get values agenthive -n agenthive`
+  prints the values you set.
+- Only the AgentHive pod restarts. Running agent instances aren't touched.
+- Never uninstall and reinstall to upgrade: that deletes the saved-configs
+  PVC.
+
+> [!NOTE]
+> On a multi-node cluster the upgrade can hang with a `Multi-Attach error`
+> when the new AgentHive pod lands on a different node than the old one
+> ([#50](https://github.com/vadimzharov/agenthive/issues/50)). The old pod keeps
+> serving. Until that's fixed, switch the Deployment to the `Recreate`
+> strategy, either before upgrading or while it's stuck:
+>
+> ```sh
+> kubectl -n agenthive patch deploy agenthive --type merge \
+>   -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}'
+> ```
+>
+> The chart doesn't set a strategy, so later upgrades keep this setting.
+
+Check the result:
+
+```sh
+kubectl -n agenthive rollout status deploy/agenthive
+curl -fsS <agenthive-url>/api/version    # the new version
+```
+
+### 3. After the upgrade
+
+- **Agent-tools image.** The chart's `instanceDefaults.toolsImage` only seeds
+  the **Harness** catalog while that catalog is still empty, so upgrading
+  the chart doesn't change the tools image of an existing install. If the release
+  notes recommend a newer agent-tools release, add it on the Harness page
+  (Toolbox tab) and make it the default.
+- **Existing instances** keep running the configuration they were created
+  with. Changes that apply on an instance's next update (routing, capability
+  images, sandbox quotas) reach it when you edit and save it; the instance
+  shows **Restart pending** if the change needs a pod restart.
+
+### Rolling back
+
+```sh
+helm history agenthive -n agenthive
+helm rollback agenthive <revision> -n agenthive
+```
 
 ## Uninstalling
 

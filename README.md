@@ -118,5 +118,8 @@ Details: [Architecture](docs/architecture.md).
 | [Development](docs/development.md) | Run from source, repo layout |
 | [Known gaps](docs/roadmap.md) | Limitations and next steps |
 
+What's new in each version, with upgrade notes:
+[GitHub Releases](https://github.com/vadimzharov/agenthive/releases).
+
 Contributing (humans and agents): [`AGENTS.md`](AGENTS.md). Releases:
 [`RELEASING.md`](RELEASING.md).
