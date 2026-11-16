@@ -15,37 +15,50 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// "Restart pending" (issue #48). Editing an instance rewrites the Secrets
-// and ConfigMaps its pods consume (env/ssh/registry credentials via
-// applyCredentials, passwords and configs via Helm), but a pod only
-// references those by name -- the pod template doesn't change, so nothing
-// rolls, and env vars from envFrom stay whatever they were when the
-// container started. AgentHive deliberately doesn't roll the pod on save
-// either (that would kill a live tmux session mid-work); instead it
-// reports the instance as restart-pending and lets the admin restart it
-// when convenient (Provisioner.Restart).
+// "Restart pending" (issue #48, extended by #56). Editing an instance
+// rewrites the Secrets and ConfigMaps its pods consume (env/ssh/registry
+// credentials via applyCredentials, passwords and configs via Helm), and
+// may also change the pod template (first credential attached, skills
+// added/removed, sidecars toggled, image/runtime changes). A pod only
+// references those by name, so the template may change but the pod keeps
+// running. AgentHive deliberately doesn't roll the pod on save (that
+// would kill a live tmux session mid-work); instead it reports the
+// instance as restart-pending and lets the admin restart it when
+// convenient (Provisioner.Restart).
 //
-// "Pending" is derived live, never stored: a container is stale when any
-// Secret/ConfigMap it consumes was last written after the container
-// started. That needs no bookkeeping that could drift -- it stays right
-// across edits made straight through the API, AgentHive restarts, and
-// pod rollouts that happened for some other reason (an image change, a
-// crashed container that came back with fresh env). It relies on writes
-// only happening when content actually changes -- see replaceSecret's
-// no-op check; Helm already skips unchanged objects.
+// The agent StatefulSet uses updateStrategy OnDelete
+// (charts/agenthive-instance/templates/statefulset.yaml, issue #56) so
+// Helm upgrades never roll the pod by themselves. Pending is derived
+// live, never stored: a container is stale when any Secret/ConfigMap it
+// consumes was last written after the container started, or when the
+// pod's controller-revision-hash doesn't match the StatefulSet's
+// updateRevision. That needs no bookkeeping that could drift -- it stays
+// right across edits made straight through the API, AgentHive restarts,
+// and pod rollouts that happened for some other reason. It relies on
+// writes only happening when content actually changes -- see
+// replaceSecret's no-op check; Helm already skips unchanged objects.
+
+// controllerRevisionHashLabel is the label Kubernetes sets on pods to
+// track which ControllerRevision they were created from.
+const controllerRevisionHashLabel = "controller-revision-hash"
 
 // restartedAtAnnotation is the same pod-template annotation `kubectl
 // rollout restart` sets. Helm's three-way merge leaves it alone on later
 // upgrades, since neither the old nor the new chart manifest mentions it.
 const restartedAtAnnotation = "kubectl.kubernetes.io/restartedAt"
 
+// podConfigChanged is the pending reason for an OnDelete StatefulSet
+// whose pod template has changed but hasn't been applied yet.
+const podConfigChanged = "Agent pod configuration changed"
+
 // RestartState is the restart-related part of an Instance.
 type RestartState struct {
 	// RestartPending: at least one running container predates a change
-	// to a Secret/ConfigMap it consumes.
+	// to a Secret/ConfigMap it consumes, or the pod template has
+	// changed (OnDelete StatefulSet) and hasn't been applied yet.
 	RestartPending bool `json:"restartPending"`
 	// PendingReasons says what changed, e.g. "Env credentials changed",
-	// "Registry credentials changed (buildkitd)". Names only, never values.
+	// "Agent pod configuration changed". Names only, never values.
 	PendingReasons []string `json:"pendingReasons,omitempty"`
 	// Restarting: a rollout of one of this instance's workloads is in
 	// progress (typically one Restart started).
@@ -59,6 +72,10 @@ type workloadRestartState struct {
 	pending    bool
 	reasons    []string
 	restarting bool
+	// onDelete is true when this StatefulSet uses OnDelete update strategy.
+	onDelete bool
+	// selector is the pod label selector for StatefulSets (nil for Deployments).
+	selector *metav1.LabelSelector
 }
 
 // objectRef is one Secret or ConfigMap a container consumes.
@@ -153,7 +170,13 @@ func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec
 	var out []workloadRestartState
 	for i := range stsList.Items {
 		sts := &stsList.Items[i]
-		w := workloadRestartState{kind: "StatefulSet", name: sts.Name, restarting: statefulSetRollingOut(sts)}
+		onDelete := sts.Spec.UpdateStrategy.Type == appsv1.OnDeleteStatefulSetStrategyType
+		w := workloadRestartState{kind: "StatefulSet", name: sts.Name, onDelete: onDelete, selector: sts.Spec.Selector}
+		if onDelete {
+			w.pending, w.reasons, w.restarting = statefulSetOnDeleteState(sts, pods.Items, spec)
+		} else {
+			w.restarting = statefulSetRollingOut(sts)
+		}
 		p.fillPending(&w, spec, sts.Spec.Selector, sts.Spec.Template.Spec, pods.Items, lastChanged)
 		out = append(out, w)
 	}
@@ -164,6 +187,74 @@ func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec
 		out = append(out, w)
 	}
 	return out, nil
+}
+
+// statefulSetOnDeleteState computes pending and restarting for an
+// OnDelete StatefulSet based on per-pod controller-revision-hash labels
+// and the StatefulSet's status. Rules (issue #56):
+//
+//	pending  = any non-terminating pod has hash != updateRevision, OR
+//	           observedGeneration < generation (controller hasn't processed the new spec yet)
+//	restarting = any pod has DeletionTimestamp, OR fewer non-terminating
+//	             pods than spec.replicas, OR a non-terminating pod has
+//	             hash == updateRevision but is not Ready.
+func statefulSetOnDeleteState(sts *appsv1.StatefulSet, pods []corev1.Pod, spec StoredSpec) (pending bool, reasons []string, restarting bool) {
+	replicas := int32(1)
+	if sts.Spec.Replicas != nil {
+		replicas = *sts.Spec.Replicas
+	}
+	updateRev := sts.Status.UpdateRevision
+	sel, err := metav1.LabelSelectorAsSelector(sts.Spec.Selector)
+	if err != nil || sel.Empty() {
+		return
+	}
+
+	// observedGeneration < generation: controller hasn't processed the
+	// new template yet; updateRevision hasn't been advanced, so pod
+	// hashes still match. Treat as pending, not restarting.
+	if sts.Status.ObservedGeneration < sts.Generation {
+		pending = true
+		reasons = append(reasons, podConfigChanged)
+	}
+
+	nonTerminating := 0
+	for i := range pods {
+		pod := &pods[i]
+		if ownedByJob(pod) || !sel.Matches(labels.Set(pod.Labels)) {
+			continue
+		}
+		if pod.DeletionTimestamp != nil {
+			restarting = true
+			continue
+		}
+		nonTerminating++
+
+		podHash := pod.Labels[controllerRevisionHashLabel]
+		if !pending && updateRev != "" && podHash != updateRev {
+			pending = true
+			reasons = append(reasons, podConfigChanged)
+		} else if podHash == updateRev && !podReady(pod) {
+			// Pod is on the correct revision but not ready —
+			// it's in the middle of a restart.
+			restarting = true
+		}
+	}
+
+	if nonTerminating < int(replicas) {
+		restarting = true
+	}
+
+	return
+}
+
+// podReady checks if the pod's Ready condition is True.
+func podReady(pod *corev1.Pod) bool {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
+			return true
+		}
+	}
+	return false
 }
 
 // fillPending checks each live pod of one workload, container by
@@ -376,9 +467,15 @@ var ErrRestartTaskMode = fmt.Errorf("task-mode instances can't be restarted")
 // Restart rolls this instance's workloads so they pick up current
 // Secret/ConfigMap contents. With a restart pending, it restarts exactly
 // the workloads that are stale (the agent, buildkitd, ...); with nothing
-// pending, it restarts the agent itself. The rollout is the same one
-// `kubectl rollout restart` triggers: a new pod-template annotation, so
-// the StatefulSet/Deployment controller replaces pods normally.
+// pending, it restarts the agent itself.
+//
+// For OnDelete StatefulSets (agent pod, issue #56): deletes the live
+// pod(s) directly instead of patching the template annotation. The
+// controller recreates them from the current template, picking up all
+// current Secrets/ConfigMaps.
+//
+// For Deployments (buildkitd, registry): patches the restartedAt
+// annotation as before, triggering a normal rolling replacement.
 func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, error) {
 	spec, err := p.store.Get(ctx, name)
 	if apierrors.IsNotFound(err) {
@@ -401,9 +498,22 @@ func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, erro
 		}
 	}
 	if len(targets) == 0 {
-		targets = []workloadRestartState{{kind: "StatefulSet", name: spec.workloadName()}}
+		// Nothing pending — restart the agent directly. Need to look up
+		// the StatefulSet to know if it's OnDelete and get its selector.
+		sts, getErr := p.k8s.AppsV1().StatefulSets(name).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+		if getErr != nil && !apierrors.IsNotFound(getErr) {
+			return nil, fmt.Errorf("looking up agent StatefulSet: %w", getErr)
+		}
+		onDelete := getErr == nil && sts.Spec.UpdateStrategy.Type == appsv1.OnDeleteStatefulSetStrategyType
+		var sel *metav1.LabelSelector
+		if getErr == nil {
+			sel = sts.Spec.Selector
+		}
+		targets = []workloadRestartState{{kind: "StatefulSet", name: spec.workloadName(), onDelete: onDelete, selector: sel}}
 	}
 
+	// Annotation patch for Deployments and any RollingUpdate StatefulSet;
+	// OnDelete StatefulSets are restarted by deleting their pods instead.
 	patch, err := json.Marshal(map[string]interface{}{
 		"spec": map[string]interface{}{
 			"template": map[string]interface{}{
@@ -418,15 +528,62 @@ func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, erro
 	if err != nil {
 		return nil, err
 	}
+
 	for _, w := range targets {
-		if w.kind == "StatefulSet" {
+		if w.kind == "StatefulSet" && w.onDelete {
+			// OnDelete StatefulSet: delete the live pod(s) directly.
+			// The controller recreates them from the current template.
+			sel := w.selector
+			if sel == nil {
+				// Fallback path: look up the selector from the StatefulSet.
+				sts, getErr := p.k8s.AppsV1().StatefulSets(name).Get(ctx, w.name, metav1.GetOptions{})
+				if getErr != nil {
+					return nil, fmt.Errorf("getting StatefulSet %s: %w", w.name, getErr)
+				}
+				sel = sts.Spec.Selector
+			}
+			selParsed, err := metav1.LabelSelectorAsSelector(sel)
+			if err != nil {
+				return nil, fmt.Errorf("parsing StatefulSet %s selector: %w", w.name, err)
+			}
+			if err := p.deleteAgentPods(ctx, name, selParsed); err != nil {
+				return nil, fmt.Errorf("deleting agent pods: %w", err)
+			}
+		} else if w.kind == "StatefulSet" {
+			// RollingUpdate StatefulSet: patch annotation.
 			_, err = p.k8s.AppsV1().StatefulSets(name).Patch(ctx, w.name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+			if err != nil {
+				return nil, fmt.Errorf("restarting StatefulSet %s: %w", w.name, err)
+			}
 		} else {
+			// Deployment: patch annotation.
 			_, err = p.k8s.AppsV1().Deployments(name).Patch(ctx, w.name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
-		}
-		if err != nil {
-			return nil, fmt.Errorf("restarting %s %s: %w", w.kind, w.name, err)
+			if err != nil {
+				return nil, fmt.Errorf("restarting Deployment %s: %w", w.name, err)
+			}
 		}
 	}
 	return p.toInstance(ctx, *spec), nil
+}
+
+// deleteAgentPods deletes all non-Job pods in ns matching sel, so the
+// OnDelete StatefulSet controller recreates them from the current
+// template. Uses a normal delete (graceful) so the kubelet can confirm
+// containers stopped before the controller creates a replacement —
+// preserving the RWO PVC exclusivity guarantee.
+func (p *Provisioner) deleteAgentPods(ctx context.Context, ns string, sel labels.Selector) error {
+	pods, err := p.k8s.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: sel.String()})
+	if err != nil {
+		return fmt.Errorf("listing agent pods: %w", err)
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if ownedByJob(pod) {
+			continue
+		}
+		if err := p.k8s.CoreV1().Pods(ns).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("deleting pod %s: %w", pod.Name, err)
+		}
+	}
+	return nil
 }

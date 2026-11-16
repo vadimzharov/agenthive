@@ -636,6 +636,12 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, fmt.Errorf("upgrading opencode-instance release: %w", err)
 	}
 
+	// Wait for the StatefulSet controller to process the new generation
+	// so computeRestartState sees the updated updateRevision. Without
+	// this, the save response can miss the pending state when the
+	// controller is slow (issue #56, step 3).
+	p.waitForStatefulSetGeneration(ctx, name, spec)
+
 	if err := p.store.Save(ctx, spec); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
@@ -1157,4 +1163,31 @@ func firstOrEmpty(values []string) string {
 		return ""
 	}
 	return values[0]
+}
+
+// waitForStatefulSetGeneration polls the agent StatefulSet until
+// observedGeneration >= generation (meaning the controller has processed
+// the new template and advanced updateRevision). With upgrade.Wait=false
+// the Helm upgrade returns before the controller has caught up, so
+// computeRestartState would miss the pending state. See issue #56, step 3.
+func (p *Provisioner) waitForStatefulSetGeneration(ctx context.Context, ns string, spec StoredSpec) {
+	if spec.Mode == "task" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		sts, err := p.k8s.AppsV1().StatefulSets(ns).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return
+		}
+		if err == nil && sts.Status.ObservedGeneration >= sts.Generation {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }

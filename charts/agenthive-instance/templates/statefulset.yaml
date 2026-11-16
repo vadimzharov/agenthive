@@ -20,6 +20,21 @@ metadata:
 spec:
   serviceName: {{ include "agenthive-instance.agentName" . }}
   replicas: 1
+  # OnDelete: Helm updates the pod template on every save, but the
+  # controller won't replace the running pod until AgentHive explicitly
+  # deletes it (see internal/instances/restart.go, issue #56). This
+  # prevents an immediate RollingUpdate that kills the tmux session
+  # mid-work when the template changes (first env credential attached,
+  # skills added/removed, sidecar toggles, image/runtime changes).
+  # Capability Deployments (buildkitd, registry) keep their own strategy
+  # — they don't hold the tmux session.
+  updateStrategy:
+    type: OnDelete
+    # Explicitly clear rollingUpdate: switching from RollingUpdate to OnDelete
+    # fails if the old rollingUpdate params persist in the live object
+    # (K8s validates they match the strategy type). Setting to null removes
+    # them from the server-side object on the first upgrade.
+    rollingUpdate: null
   selector:
     matchLabels:
       app: {{ include "agenthive-instance.agentName" . }}

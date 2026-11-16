@@ -7,8 +7,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func TestComputeRestartState(t *testing.T) {
@@ -80,6 +82,364 @@ func TestComputeRestartState(t *testing.T) {
 
 	if state := p.computeRestartState(context.Background(), StoredSpec{Name: ns, Mode: "task"}); state.RestartPending || state.Restarting {
 		t.Fatalf("task mode should never be pending: %+v", state)
+	}
+}
+
+func TestOnDeleteRevisionMismatch(t *testing.T) {
+	// OnDelete StatefulSet with a pod whose hash != updateRevision →
+	// pending with "Agent pod configuration changed", not restarting.
+	const ns = "ah-ondelete"
+	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	sel := map[string]string{"app": "claude-01"}
+
+	onDelete := appsv1.OnDeleteStatefulSetStrategyType
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: ns, Generation: 2},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas:       func() *int32 { r := int32(1); return &r }(),
+			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: onDelete},
+			Selector:       &metav1.LabelSelector{MatchLabels: sel},
+			Template:       corev1.PodTemplateSpec{},
+		},
+		Status: appsv1.StatefulSetStatus{
+			ObservedGeneration: 2, UpdatedReplicas: 0,
+			CurrentRevision: "r-old", UpdateRevision: "r-new",
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "claude-01-0", Namespace: ns,
+			Labels: map[string]string{"app": "claude-01", controllerRevisionHashLabel: "r-old"},
+		},
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "agent",
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}},
+			}},
+		},
+	}
+
+	client := fake.NewSimpleClientset(sts, pod)
+	p := &Provisioner{k8s: client}
+	state := p.computeRestartState(context.Background(), spec)
+	if !state.RestartPending {
+		t.Fatalf("want pending: %+v", state)
+	}
+	if state.Restarting {
+		t.Fatalf("want not restarting: %+v", state)
+	}
+	found := false
+	for _, r := range state.PendingReasons {
+		if r == podConfigChanged {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("missing %q in reasons: %v", podConfigChanged, state.PendingReasons)
+	}
+}
+
+func TestOnDeleteObservedGenBehind(t *testing.T) {
+	// OnDelete StatefulSet with observedGeneration < generation →
+	// pending, not restarting. Controller hasn't processed the new spec.
+	const ns = "ah-obs"
+	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	sel := map[string]string{"app": "claude-01"}
+
+	onDelete := appsv1.OnDeleteStatefulSetStrategyType
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: ns, Generation: 2},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas:       func() *int32 { r := int32(1); return &r }(),
+			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: onDelete},
+			Selector:       &metav1.LabelSelector{MatchLabels: sel},
+			Template:       corev1.PodTemplateSpec{},
+		},
+		Status: appsv1.StatefulSetStatus{
+			ObservedGeneration: 1, // behind generation 2
+			CurrentRevision:    "r1", UpdateRevision: "r1",
+			UpdatedReplicas: 0,
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01-0", Namespace: ns, Labels: sel},
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "agent",
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}},
+			}},
+		},
+	}
+	pod.Labels[controllerRevisionHashLabel] = "r1"
+
+	client := fake.NewSimpleClientset(sts, pod)
+	p := &Provisioner{k8s: client}
+	state := p.computeRestartState(context.Background(), spec)
+	if !state.RestartPending {
+		t.Fatalf("want pending: %+v", state)
+	}
+	if state.Restarting {
+		t.Fatalf("want not restarting: %+v", state)
+	}
+}
+
+func TestOnDeletePodTerminating(t *testing.T) {
+	// OnDelete StatefulSet with pod DeletionTimestamp → restarting.
+	const ns = "ah-term"
+	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	sel := map[string]string{"app": "claude-01"}
+
+	onDelete := appsv1.OnDeleteStatefulSetStrategyType
+	now := metav1.Now()
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: ns, Generation: 2},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas:       func() *int32 { r := int32(1); return &r }(),
+			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: onDelete},
+			Selector:       &metav1.LabelSelector{MatchLabels: sel},
+			Template:       corev1.PodTemplateSpec{},
+		},
+		Status: appsv1.StatefulSetStatus{
+			ObservedGeneration: 2,
+			CurrentRevision:    "r-new", UpdateRevision: "r-new",
+			UpdatedReplicas: 0,
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "claude-01-0", Namespace: ns, Labels: sel,
+			DeletionTimestamp: &now,
+		},
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "agent",
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}},
+			}},
+		},
+	}
+	pod.Labels[controllerRevisionHashLabel] = "r-new"
+
+	client := fake.NewSimpleClientset(sts, pod)
+	p := &Provisioner{k8s: client}
+	state := p.computeRestartState(context.Background(), spec)
+	if !state.Restarting {
+		t.Fatalf("want restarting: %+v", state)
+	}
+	if state.RestartPending {
+		t.Fatalf("want not pending: %+v", state)
+	}
+}
+
+func TestOnDeleteUpdatedReplicasZeroNotRestarting(t *testing.T) {
+	// OnDelete StatefulSet with updatedReplicas=0 and a stale Ready pod
+	// should NOT be restarting (regression guard for old UpdatedReplicas < replicas rule).
+	const ns = "ah-upd0"
+	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	sel := map[string]string{"app": "claude-01"}
+
+	onDelete := appsv1.OnDeleteStatefulSetStrategyType
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: ns, Generation: 2},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas:       func() *int32 { r := int32(1); return &r }(),
+			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: onDelete},
+			Selector:       &metav1.LabelSelector{MatchLabels: sel},
+			Template:       corev1.PodTemplateSpec{},
+		},
+		Status: appsv1.StatefulSetStatus{
+			ObservedGeneration: 2,
+			CurrentRevision:    "r-old", UpdateRevision: "r-new",
+			UpdatedReplicas: 0, // would trigger old statefulSetRollingOut
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01-0", Namespace: ns, Labels: sel},
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "agent",
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}},
+			}},
+		},
+	}
+	pod.Labels[controllerRevisionHashLabel] = "r-old"
+
+	client := fake.NewSimpleClientset(sts, pod)
+	p := &Provisioner{k8s: client}
+	state := p.computeRestartState(context.Background(), spec)
+	if !state.RestartPending {
+		t.Fatalf("want pending: %+v", state)
+	}
+	if state.Restarting {
+		t.Fatalf("want not restarting (updatedReplicas=0 shouldn't trigger it): %+v", state)
+	}
+}
+
+func TestOnDeleteRestartDeletesPod(t *testing.T) {
+	// Restart() on an OnDelete StatefulSet should delete the pod, not
+	// patch the StatefulSet annotation.
+	const ns = "ah-restart"
+	spec := StoredSpec{
+		Name:         ns,
+		WorkloadName: "claude-01",
+		AgentType:    AgentClaude,
+		Mode:         "persistent",
+	}
+	sel := map[string]string{"app": "claude-01"}
+
+	onDelete := appsv1.OnDeleteStatefulSetStrategyType
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: ns, Generation: 2},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas:       func() *int32 { r := int32(1); return &r }(),
+			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: onDelete},
+			Selector:       &metav1.LabelSelector{MatchLabels: sel},
+			Template:       corev1.PodTemplateSpec{},
+		},
+		Status: appsv1.StatefulSetStatus{
+			ObservedGeneration: 2,
+			CurrentRevision:    "r-old", UpdateRevision: "r-new",
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01-0", Namespace: ns, Labels: map[string]string{
+			"app": "claude-01", controllerRevisionHashLabel: "r-old",
+		}},
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "agent",
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}},
+			}},
+		},
+	}
+
+	client := fake.NewSimpleClientset(sts, pod)
+	store := NewStore(client, "agenthive")
+	ctx := context.Background()
+
+	p := &Provisioner{k8s: client, store: store}
+	if err := store.Save(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := p.Restart(ctx, ns)
+	if err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+
+	// Pod should be deleted (NotFound from Get).
+	_, err = client.CoreV1().Pods(ns).Get(ctx, "claude-01-0", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("pod should be deleted, got: %v", err)
+	}
+
+	// No patch on StatefulSet.
+	for _, a := range client.Actions() {
+		if a.GetVerb() == "patch" && a.GetResource().Resource == "statefulsets" {
+			t.Fatal("StatefulSet should not be patched for OnDelete restart")
+		}
+	}
+
+	// Delete should have no GracePeriodSeconds override.
+	for _, a := range client.Actions() {
+		if a.GetVerb() == "delete" && a.GetResource().Resource == "pods" {
+			da := a.(k8stesting.DeleteAction)
+			if da.GetDeleteOptions().GracePeriodSeconds != nil {
+				t.Fatal("pod delete should not override GracePeriodSeconds")
+			}
+		}
+	}
+}
+
+func TestOnDeleteRestartNothingPending(t *testing.T) {
+	// Restart on an idle OnDelete StatefulSet (nothing pending) must
+	// still delete the pod — not just patch the annotation.
+	const ns = "ah-idle"
+	spec := StoredSpec{
+		Name:         ns,
+		WorkloadName: "claude-01",
+		AgentType:    AgentClaude,
+		Mode:         "persistent",
+	}
+	sel := map[string]string{"app": "claude-01"}
+	onDelete := appsv1.OnDeleteStatefulSetStrategyType
+
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: ns, Generation: 1},
+		Spec: appsv1.StatefulSetSpec{
+			Replicas:       func() *int32 { r := int32(1); return &r }(),
+			UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: onDelete},
+			Selector:       &metav1.LabelSelector{MatchLabels: sel},
+			Template:       corev1.PodTemplateSpec{},
+		},
+		Status: appsv1.StatefulSetStatus{
+			ObservedGeneration: 1,
+			CurrentRevision:    "r1", UpdateRevision: "r1",
+		},
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01-0", Namespace: ns, Labels: map[string]string{
+			"app": "claude-01", controllerRevisionHashLabel: "r1",
+		}},
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}},
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "agent",
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{StartedAt: metav1.Now()}},
+			}},
+		},
+	}
+
+	client := fake.NewSimpleClientset(sts, pod)
+	store := NewStore(client, "agenthive")
+	ctx := context.Background()
+
+	p := &Provisioner{k8s: client, store: store}
+	if err := store.Save(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := p.Restart(ctx, ns)
+	if err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+
+	// Pod should be deleted.
+	_, err = client.CoreV1().Pods(ns).Get(ctx, "claude-01-0", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("pod should be deleted, got: %v", err)
+	}
+
+	// No patch on StatefulSet.
+	for _, a := range client.Actions() {
+		if a.GetVerb() == "patch" && a.GetResource().Resource == "statefulsets" {
+			t.Fatal("StatefulSet should not be patched for OnDelete restart")
+		}
+	}
+}
+
+func TestWaitForStatefulSetGenerationSkip(t *testing.T) {
+	// Task-mode spec returns immediately; NotFound StatefulSet also
+	// returns immediately.
+	p := &Provisioner{k8s: fake.NewSimpleClientset()}
+
+	// Task mode: should return instantly.
+	start := time.Now()
+	p.waitForStatefulSetGeneration(context.Background(), "ns", StoredSpec{Name: "ns", Mode: "task"})
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("task mode should return instantly, took %v", d)
+	}
+
+	// NotFound: should return instantly.
+	start = time.Now()
+	p.waitForStatefulSetGeneration(context.Background(), "ns", StoredSpec{Name: "ns", Mode: "persistent"})
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("NotFound should return instantly, took %v", d)
 	}
 }
 

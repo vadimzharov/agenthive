@@ -55,7 +55,9 @@ export function AgentsPage({
   }
   async function handleSaved(updated) {
     setInstanceDialogOpen(false);
-    setSavedPendingName(updated?.restartPending ? updated.spec.name : "");
+    const pending = updated?.restartPending && updated.spec.mode !== "task";
+    setSavedPendingName(pending ? updated.spec.name : "");
+    if (pending) setRestartTarget(updated);
     await onRefresh();
   }
   async function handleRestarted() {
