@@ -66,13 +66,33 @@ after creation. Everything else can be changed with **Edit**.
 Click an instance under **Agents** in the sidebar to open it:
 
 - **TTY** is the agent's own terminal (Claude Code and Codex always; opencode
-  when its terminal is enabled), embedded with no extra login.
+  when its terminal is enabled), embedded with no extra login. The session
+  keeps running when you close the tab, and everyone who opens it shares
+  the same session.
 - **Shell** is a root shell in the agent container, started in `/workspace`.
   It runs as root, not as the agent's user.
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
   browser the agent drives over CDP.
 
-**Open in new tab** opens the current view full-screen.
+**Open in new tab** opens the instance's own public URL for that view (its
+hostname from the create dialog). That page asks for the instance password;
+**Copy password** on the Agents page gets it, and the Browser tab has its own
+**Copy password** button.
+
+### Scrolling and copying in the TTY
+
+| To | Do |
+|---|---|
+| Scroll back through output | Mouse wheel or touchpad. The terminal keeps the last 20,000 lines. Scroll back down to the bottom, or press `q`, to return to the live view. Full-screen views (opencode, some Codex screens) handle the wheel themselves. |
+| Copy | Drag across the text. It's copied when you release the mouse. |
+| Select exactly what's on screen | **Shift**+drag (**Option**+drag on macOS), then Ctrl+C or Ctrl+Shift+C. |
+| Paste | Ctrl+V or Ctrl+Shift+V. |
+
+On the instance's own public URL (**Open in new tab**), a plain drag doesn't
+reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
+
+The **Shell** tab is a plain terminal: select text to copy it, and scroll
+with the wheel as usual.
 
 ## Harness
 
