@@ -15,7 +15,10 @@ export function validateOpencodeJson(text) {
     }
     return null;
   } catch (err) {
-    return { message: err.message, ...errorPosition(text, err.message) };
+    // The position is shown separately, so drop the browser's own
+    // " in JSON at position 11 (line 2 column 10)" tail.
+    const message = err.message.replace(/\s*(in JSON\s*)?at (position \d+|line \d+ column \d+).*$/i, "");
+    return { message: message || err.message, ...errorPosition(text, err.message) };
   }
 }
 
