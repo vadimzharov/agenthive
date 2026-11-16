@@ -1102,6 +1102,29 @@ disagreeing right after a create/delete. The terminal view also skips
 the dashboard's usual centered-column layout -- an iframe'd terminal
 should fill the space it's given, not sit in a narrow reading column.
 
+**Scrolling and copying (issue #83).** Every agent terminal is ttyd →
+tmux, and tmux draws on xterm.js's alternate screen, so xterm.js has no
+scrollback of its own: whatever scrolls off the top lives only in tmux's
+history. With tmux's default `mouse off`, the wheel never reached that
+history, so Claude Code (which prints to the normal screen and never asks
+for the mouse) couldn't be scrolled at all. opencode could only because
+its TUI turns on mouse tracking itself. The entrypoints now start tmux
+with `mouse on` and `history-limit 20000` (default 2000), set before
+`new-session`. tmux's default wheel binding then decides per pane: if the
+app is on the alternate screen or asked for the mouse (the opencode TUI,
+and Codex while it shows a full-screen view such as its login screen), the
+wheel goes to the app; otherwise it enters copy-mode and scrolls tmux's
+history (Claude Code, and anything printed inline). A plain drag is a tmux selection; `set-clipboard on` sends it out as
+OSC 52 on release, and the TTY tab routes that to the clipboard
+(`web/src/lib/terminalClipboard.js`). Shift/Option+drag forces a raw
+xterm.js selection, which is the only way to copy on the instance's own
+public ttyd URL, since that page doesn't handle OSC 52. Verified on k8s03:
+the wheel scrolls tmux's history for normal-screen output in Claude and
+Codex instances and reaches the opencode TUI, and both copy paths reach
+the clipboard. Not verified: a logged-in Claude or Codex session (no API
+key in the test environment). See the comment
+in `charts/agenthive-instance/files/opencode-entrypoint.sh`.
+
 ### Raw container shell
 
 **Raw container shell access -- a real `sh` inside an instance's
