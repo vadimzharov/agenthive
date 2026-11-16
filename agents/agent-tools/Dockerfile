@@ -121,6 +121,16 @@ RUN set -eu; \
         target="$(readlink "$link")"; \
         case "$target" in /*) if [ -e ".$target" ]; then echo "absolute in-root symlink left: $link -> $target"; exit 1; fi ;; esac; \
     done
+# Alpine's nodejs links the shared system ICU, which looks for its data
+# file only in the compiled-in /usr/share/icu/<ver> -- absent in the
+# vendor image, so Intl aborts and `npm install` fails with "Icu error"
+# (issue #61). The chart points ICU_DATA at this version-independent
+# `current` link so it never has to know the ICU version.
+RUN set -eu; \
+    cd /opt/agent-tools-root/usr/share/icu; \
+    test "$(ls | wc -l)" -eq 1; \
+    ln -s "$(ls)" current; \
+    ls current/icudt*.dat
 # apk --initdb's alpine-baselayout pulls in a handful of device special
 # files here (null/zero/random/urandom/console) as part of a normal
 # minimal root skeleton -- never actually used by anything this image's
