@@ -25,6 +25,13 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   replicas: 1
+  # Recreate (not RollingUpdate): the registry-data PVC (above) is
+  # ReadWriteOnce.  Same deadlock as buildkitd-deployment.yaml when the
+  # new pod lands on a different node (#50).  Safe to use Recreate here
+  # because this chart is only ever applied by AgentHive's embedded Helm
+  # v3 SDK (client-side three-way merge), which transitions cleanly.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: {{ .Release.Name }}-registry

@@ -5,6 +5,29 @@ metadata:
   namespace: {{ .Release.Namespace }}
 spec:
   replicas: {{ .Values.replicas }}
+  # RollingUpdate with maxSurge: 0 / maxUnavailable: 1 (not Recreate):
+  # the saved-configs PVC (pvc.yaml) is ReadWriteOnce.  With the default
+  # RollingUpdate (maxSurge 1, maxUnavailable 0 for a single-replica
+  # Deployment) the new pod must be Ready before the old one terminates.
+  # If the scheduler places the new pod on a different node it cannot
+  # attach the RWO PVC while the old pod still holds it — a permanent
+  # deadlock (#50).  Setting maxSurge: 0 stops the old pod first.  The
+  # new pod is created while the old one is still terminating, so on
+  # another node it may briefly show Multi-Attach error until the volume
+  # detaches, then recovers by itself — same short outage as Recreate
+  # but works with every Helm version and apply mode.
+  #
+  # Recreate was considered but rejected: Helm 4's default server-side
+  # apply cannot switch an existing Deployment from the defaulted
+  # RollingUpdate to Recreate — the API server retains the
+  # strategy.rollingUpdate block, Helm's field manager doesn't own it,
+  # and the upgrade fails with "Forbidden: may not be specified when
+  # strategy type is 'Recreate'".
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: agenthive
