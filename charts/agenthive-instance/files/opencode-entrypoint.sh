@@ -91,8 +91,23 @@ git config --global --add safe.directory '*'
 #   clipboard writes coming from the app inside it, which is how the
 #   opencode TUI copies its own (plain-drag) selection. "on" forwards
 #   them to ttyd's xterm.js, where AgentHive's terminal page handles
-#   OSC 52 (web/src/lib/terminalClipboard.js). Chained onto new-session
-#   so it also applies when -A attaches to an already-running session.
+#   OSC 52 (web/src/lib/terminalClipboard.js).
+# - `set -g mouse on` (issue #83): with tmux's default (off), the mouse
+#   wheel never reaches tmux's own scrollback -- and xterm.js has none of
+#   its own, since tmux draws on its alternate screen. Agents that print
+#   to the normal screen (Claude Code, Codex) therefore couldn't be
+#   scrolled at all; opencode only could because its TUI turns on mouse
+#   tracking itself. With "on", the wheel enters copy-mode and scrolls
+#   tmux's history, and a plain drag becomes a tmux selection that
+#   set-clipboard turns into OSC 52 on release. tmux still hands mouse
+#   events to an app that asks for them (the opencode TUI), so opencode
+#   behaves as before. Shift+drag (Option+drag on Mac) still forces a raw
+#   xterm.js selection -- the way to copy on a page that doesn't handle
+#   OSC 52, such as the instance's own public ttyd URL.
+# - `set -g history-limit 20000`: tmux's default keeps only 2000 lines.
+# The options are set before new-session (a new pane's history size comes
+# from history-limit when the pane is created), and re-set harmlessly when
+# -A attaches to an already-running session.
 # - OPENCODE_TUI_CONFIG: opencode's default app_exit keybind is
 #   "ctrl+c,ctrl+d,<leader>q", and quitting the TUI ends the tmux session
 #   (it's the session's only process) -- so Ctrl+C meant as "copy" killed
@@ -106,9 +121,9 @@ if [ "${OPENCODE_ENABLE_TERMINAL:-false}" = "true" ]; then
         export OPENCODE_TUI_CONFIG
     fi
     if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent opencode \; set -g set-clipboard on &
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 -c "$TTYD_CREDENTIAL" tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
     else
-        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux new-session -A -s agent opencode \; set -g set-clipboard on &
+        ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -p 7681 tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent opencode &
     fi
 fi
 
