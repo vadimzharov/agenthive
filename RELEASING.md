@@ -117,6 +117,113 @@ Tests: `python3 -m unittest discover -s .github/scripts`.
    ```
    and confirm `GET /api/version` returns `vX.Y.Z`.
 
+## Running a release with an agent
+
+The v0.2.0 release (`agent-tools-v0.1.1` → `v0.2.0-rc.1` → `v0.2.0`) was run
+this way. The maintainer decides; the agent prepares, checks and reports.
+Only start when the user explicitly asks for a release (`AGENTS.md`).
+
+**1. Survey and propose.** Report, then ask the maintainer to decide:
+
+```sh
+git switch main && git pull --ff-only && git fetch --tags
+gh release list --limit 5
+git log --oneline <last-app-tag>..HEAD                                  # what ships
+git log --oneline <last-agent-tools-tag>..HEAD -- agents/agent-tools/    # agent-tools release needed?
+git log --oneline <last-app-tag>..HEAD -- charts/agenthive-instance/     # bump that chart's version?
+gh issue list --milestone vX.Y.Z --state open                           # milestone done?
+```
+
+Ask, with a recommendation for each:
+- the app version (any `feat` → minor while on 0.x);
+- whether to release agent-tools first, and its version (patch if fixes only);
+- the instance chart's new version (v0.2.0 kept it equal to the app);
+- whether to cut an rc first. Recommend one whenever
+  `.github/workflows/release.yml` or `.github/scripts/` changed since the
+  last release.
+
+Preview the notes for the proposed tag on a local tag, and delete it
+afterwards (`git tag -a vX.Y.Z -m preview && python3
+.github/scripts/release_notes.py vX.Y.Z; git tag -d vX.Y.Z`). Show the
+Upgrade notes to the maintainer.
+
+**2. agent-tools (if agreed).** Tag `main`, preview, push. After the
+workflow passes, check:
+
+```sh
+crane digest ghcr.io/vadimzharov/agenthive-agent-tools:vX.Y.Z    # same digest as :latest
+gh release view agent-tools-vX.Y.Z --json isPrerelease,body
+```
+
+**3. Release PR.** Branch `release-vX.Y.Z[-rc.N]`, title `chore(release):
+vX.Y.Z[-rc.N]`. It contains only:
+- `charts/agenthive/Chart.yaml`: `version: X.Y.Z[-rc.N]`, `appVersion:
+  "vX.Y.Z[-rc.N]"`. **An rc needs the rc version here**: the workflow fails
+  if they don't match the tag. Run its check locally:
+  ```sh
+  tag=vX.Y.Z-rc.1; app=$(sed -n 's/^appVersion: *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' charts/agenthive/Chart.yaml)
+  ver=$(sed -n 's/^version: *//p' charts/agenthive/Chart.yaml); [ "$app" = "$tag" ] && [ "v$ver" = "$tag" ] && echo PASS
+  ```
+- `instanceDefaults.toolsImage.tag` in `charts/agenthive/values.yaml`, if
+  agent-tools was released;
+- `charts/agenthive-instance/Chart.yaml` `version`, if that chart changed;
+- `release-notes/<exact tag>.md` (one file per tag; the rc's file isn't
+  reused for the final): highlights, plus anything release-wide. The
+  generator skips the release PR, so **its own "Upgrade notes" are never
+  published**. When the tools pin changes, say here that existing installs
+  must add the new image on the Harness page, because the chart value only
+  seeds an empty catalog.
+
+`helm lint charts/agenthive charts/agenthive-instance`, then squash-merge.
+
+**4. Tag.** On the release PR's merge commit: create the tag, preview the
+notes, push.
+
+```sh
+git switch main && git pull --ff-only
+git tag -a vX.Y.Z -m "AgentHive vX.Y.Z"
+python3 .github/scripts/release_notes.py vX.Y.Z > /tmp/notes.md   # check: right base tag, no release PR, Upgrade notes
+git push origin vX.Y.Z
+gh run watch <run-id> --exit-status
+```
+
+(`gh run watch` may end with "requesting annotations returned 403": that's
+the local token, not the workflow.)
+
+**5. Check what was published.** All of these, for every tag:
+
+```sh
+crane digest ghcr.io/vadimzharov/agenthive:vX.Y.Z
+crane digest ghcr.io/vadimzharov/agenthive:latest     # rc: unchanged (previous release); final: same as vX.Y.Z
+helm show chart oci://ghcr.io/vadimzharov/charts/agenthive --version X.Y.Z
+gh release view vX.Y.Z --json isPrerelease,assets      # rc: true; chart .tgz attached
+gh release list --limit 5                              # final: "Latest" badge moved
+diff <(sed '/^$/d' /tmp/notes.md) <(gh release view vX.Y.Z --json body --jq .body | sed '/^$/d')   # same as the preview
+```
+
+If the body starts with `## What's Changed`, the generator failed and the
+workflow fell back to GitHub's notes (look for the `::warning::` in the
+"Create GitHub Release" step). Regenerate locally and edit the release.
+
+**6. Test an rc on k8s03.** Follow [`agentic-upgrade.md`](agentic-upgrade.md)
+against the k8s03 dev install, with `--version X.Y.Z-rc.N`. That covers the
+published notes (via `gh`) and the published chart. Its Harbor
+`image.repository`/`image.tag` override is what the guide flags; removing
+it is what moves k8s03 onto the GHCR rc. Then smoke-test: create an
+instance, check it reaches Running with the new instance chart version and
+any change the release is about, delete it, and confirm the namespace is
+gone.
+
+**7. Final release.** Second release PR (`version: X.Y.Z`, `appVersion:
+"vX.Y.Z"`, `release-notes/vX.Y.Z.md`), then steps 4 and 5 again.
+
+**8. Wrap up.**
+- Move k8s03 to the final release (`helm upgrade … --version X.Y.Z -f <values>`)
+  and check `/api/version`.
+- Close the milestone: `gh api -X PATCH repos/vadimzharov/agenthive/milestones/<n> -f state=closed`.
+- Tell the maintainer to upgrade production (agents never do). They can
+  point their own agent at `agentic-upgrade.md`.
+
 ## Hotfix on an older release
 
 If `main` already has unreleased features and an urgent fix is needed:
