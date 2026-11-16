@@ -946,8 +946,16 @@ skills:
          AgentHive UI: **Agents → this instance → Edit → opencode.json**.
          Give the user the complete, valid JSON to paste -- start from the
          current file and show the full result (or the exact keys to add),
-         not a vague description. The editor validates JSON before saving.
-      2. **Saving doesn't restart anything.** The instance is marked
+         not a vague description.
+      2. **Check every key's shape first.** The editor only checks that
+         it's valid JSON, but opencode refuses to start on an invalid
+         config, and a broken global config here means the agent doesn't
+         come back after Restart until an admin fixes it. Load the
+         `customize-opencode` skill for the exact shape (e.g. an MCP
+         server is `"mcp": {"<name>": {"type": "remote", "url": "..."}}`
+         or `{"type": "local", "command": [...]}`), or fetch the schema
+         at https://opencode.ai/config.json when unsure.
+      3. **Saving doesn't restart anything.** The instance is marked
          **Restart pending** in the agent list, and the change reaches this
          file only after the user presses **Restart**. That restarts this
          whole environment, ending the current session -- say so, so the
