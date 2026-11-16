@@ -26,6 +26,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/k8sutil"
+	"github.com/vadimzharov/agenthive/internal/version"
 )
 
 func main() {
@@ -96,7 +97,7 @@ func run() error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Printf("AgentHive listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", addr, webDir, storeNamespace, savedConfigsDir)
+		log.Printf("AgentHive %s listening on %s (web dir: %s, store namespace: %s, saved configs: %s)", version.Version, addr, webDir, storeNamespace, savedConfigsDir)
 		errCh <- httpServer.ListenAndServe()
 	}()
 

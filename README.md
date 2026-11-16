@@ -1148,40 +1148,39 @@ Prefer a guided install? Point your AI coding agent at
 [`agentic-install.md`](agentic-install.md). It asks you a few questions,
 generates a `values.yaml`, and installs the chart for you.
 
-1. Build and push both images to a registry your cluster can pull from.
-   The chart has no default image, so you supply both:
+1. Install AgentHive from the published chart. Release images are public
+   on GHCR (`ghcr.io/vadimzharov/agenthive`,
+   `ghcr.io/vadimzharov/agenthive-agent-tools`) and are the chart's
+   defaults, so you don't need to build anything. The
+   `charts/agenthive/values.yaml` comments document every option. Via
+   classic Ingress:
    ```sh
-   docker buildx build --platform linux/amd64 -t <registry>/agenthive:<tag> --push .
-   docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
-   ```
-2. Install AgentHive itself. The `charts/agenthive/values.yaml` comments
-   document every option. Via classic Ingress:
-   ```sh
-   helm install agenthive charts/agenthive \
-     -n agenthive --create-namespace \
-     --set image.repository=<registry>/agenthive --set image.tag=<tag> \
-     --set instanceDefaults.toolsImage.repository=<registry>/agent-tools \
-     --set instanceDefaults.toolsImage.tag=<tag> \
+   helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+     --version <x.y.z> -n agenthive --create-namespace \
      --set ingress.enabled=true --set ingress.host=<your-host> \
      --set ingress.className=<ingress-class>
    ```
    ...or via Gateway API `HTTPRoute`:
    ```sh
-   helm install agenthive charts/agenthive \
-     -n agenthive --create-namespace \
-     --set image.repository=<registry>/agenthive --set image.tag=<tag> \
-     --set instanceDefaults.toolsImage.repository=<registry>/agent-tools \
-     --set instanceDefaults.toolsImage.tag=<tag> \
+   helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
+     --version <x.y.z> -n agenthive --create-namespace \
      --set httpRoute.enabled=true --set httpRoute.host=<your-host> \
      --set httpRoute.parentRefs[0].name=<your-gateway> \
      --set httpRoute.parentRefs[0].namespace=<gateway-namespace> \
      --set httpRoute.parentRefs[0].sectionName=<https-listener-name>
    ```
+   To run your own build instead, build and push both images and override
+   `image.repository`/`image.tag` and
+   `instanceDefaults.toolsImage.repository`/`.tag`:
+   ```sh
+   docker buildx build --platform linux/amd64 --build-arg VERSION=<tag> -t <registry>/agenthive:<tag> --push .
+   docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
+   ```
    Both `ingress` and `httpRoute` accept `labels` and `annotations`.
    `instanceDefaults.gatewayParentRefs` sets the Gateway that agent
    instances' own HTTPRoutes attach to. Leave it empty and agent instances
    use Ingress. Settings -> Routing in the UI overrides it.
-3. Create an instance from the UI (or `POST /api/instances`). AgentHive
+2. Create an instance from the UI (or `POST /api/instances`). AgentHive
    creates the target namespace, applies a
    `ResourceQuota`/`LimitRange`/default-deny `NetworkPolicy`, writes any
    SSH/env secrets, and installs `charts/agenthive-instance` into it as a
