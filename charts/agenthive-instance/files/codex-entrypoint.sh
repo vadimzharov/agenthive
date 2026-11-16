@@ -75,10 +75,12 @@ fi
 # -t rendererType=dom: not load-bearing for the actual bug -- see
 # opencode-entrypoint.sh's own comment on this flag and on the LANG/
 # LC_ALL export above it.
-# Clipboard flags (macOptionClickForcesSelection, set-clipboard on): see
-# opencode-entrypoint.sh's own comment on them (issue #60).
+# Clipboard and mouse flags (macOptionClickForcesSelection, set-clipboard
+# on, mouse on, history-limit): see opencode-entrypoint.sh's own comment on
+# them (issues #60, #83). `mouse on` is what makes the wheel scroll here:
+# this agent prints to the normal screen and never asks for the mouse.
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
-    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -c "$TTYD_CREDENTIAL" tmux new-session -A -s agent codex \; set -g set-clipboard on
+    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -c "$TTYD_CREDENTIAL" tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent codex
 else
-    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true tmux new-session -A -s agent codex \; set -g set-clipboard on
+    exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent codex
 fi

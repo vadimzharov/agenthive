@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { COPY_HINT, TUI_COPY_HINT, clipboardKeyHandler, registerOsc52 } from "../lib/terminalClipboard";
+import { TTY_HINT, clipboardKeyHandler, registerOsc52 } from "../lib/terminalClipboard";
 
 // ttyd creates its xterm.js Terminal (exposed as window.term) only after
 // its own page has loaded, so poll briefly for it after the iframe's
@@ -104,8 +104,7 @@ export function AgentTerminalPage({ instance }) {
   return (
     <div className="flex h-full flex-col">
       <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">
-        {COPY_HINT}
-        {alwaysHasTerminal ? "" : ` · ${TUI_COPY_HINT}`}
+        {TTY_HINT}
       </div>
       <iframe
         key={name}
