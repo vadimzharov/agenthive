@@ -43,6 +43,9 @@ const (
 	// namespaceGoneRequeue is how often a create waits for a namespace
 	// from an earlier attempt to finish terminating.
 	namespaceGoneRequeue = 5 * time.Second
+	// uninitializedGrace is how long a new record may go without its
+	// initial status before the controller writes it itself.
+	uninitializedGrace = time.Minute
 	// maxReconcileErrorLen keeps status small.
 	maxReconcileErrorLen = 4096
 )
@@ -102,6 +105,26 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 
 	request := cr.Annotations[requestAnnotation]
 	st := cr.Status
+	// The Store writes a new record's status (provisioning, createdAt) in
+	// a second call right after creating it -- the API server ignores
+	// status on create. Until then a new instance would look like an
+	// existing one and get the update path, which skips create-only steps
+	// such as restoring a saved config. So wait for it; if it never comes
+	// (the API died between the two writes), write it here.
+	if st.CreatedAt == nil && request != "" {
+		if age := time.Since(cr.CreationTimestamp.Time); age < uninitializedGrace {
+			return reconcile.Result{RequeueAfter: time.Second}, nil
+		}
+		log.Printf("controller: instance %q (%s): its record was never initialized; initializing it as a create", cr.Spec.Name, cr.Name)
+		created := cr.CreationTimestamp
+		return reconcile.Result{Requeue: true}, p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+			s.Provisioning = true
+			s.CreatedAt = &created
+			if cr.Spec.Mode == "task" && s.TaskStatus == "" {
+				s.TaskStatus = "Running"
+			}
+		})
+	}
 	// A record migrated from a ConfigMap (#139) is already applied: it
 	// has never been through the controller and no request is pending.
 	// Adopt it as is, without a Helm run.

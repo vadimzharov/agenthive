@@ -123,6 +123,8 @@ func TestReconcileRecordsFailure(t *testing.T) {
 	createTestCR(t, p, spec, 1, "req-1")
 	cr, _ := p.store.GetCR(ctx, spec.ID)
 	cr.Status.Provisioning = true
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
 	if _, err := p.store.updateStatus(ctx, cr); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +150,48 @@ func TestReconcileRecordsFailure(t *testing.T) {
 	// A failed create can be edited (to fix it); one still running can't.
 	if got.ReconcileError == "" {
 		t.Fatal("ReconcileError not read back")
+	}
+}
+
+// A new record whose initial status (written right after the CR, in a
+// second call) isn't there yet must not be treated as an existing
+// instance: that ran the update path for a create and skipped restoring
+// its saved config. helm is nil, so applying anything would panic.
+func TestReconcileWaitsForNewRecordStatus(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, RestoredConfigFrom: "cfg"}
+	cr := specToCR(spec, storeTestNS)
+	cr.Status = v1alpha1.AgentInstanceStatus{}
+	cr.Annotations = map[string]string{requestAnnotation: "req-1"}
+	cr.CreationTimestamp = metav1.Now()
+	u, _ := toUnstructured(cr)
+	if _, err := p.store.crs().Create(ctx, u, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	res, err := (&instanceReconciler{p: p}).Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Namespace: storeTestNS, Name: spec.ID}})
+	if err != nil || res.RequeueAfter == 0 {
+		t.Fatalf("Reconcile = %+v, %v; want a requeue and no work", res, err)
+	}
+
+	// Never initialized, past the grace period: the controller writes
+	// the initial status itself, as a create.
+	old := spec
+	old.ID, old.Namespace = "qrstvwxz2456", "hive-qrstvwxz2456"
+	cr = specToCR(old, storeTestNS)
+	cr.Status = v1alpha1.AgentInstanceStatus{}
+	cr.Annotations = map[string]string{requestAnnotation: "req-2"}
+	cr.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Hour))
+	u, _ = toUnstructured(cr)
+	if _, err := p.store.crs().Create(ctx, u, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := reconcileOnce(t, p, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := p.store.GetCR(ctx, old.ID)
+	if !got.Status.Provisioning || got.Status.CreatedAt == nil {
+		t.Fatalf("status = %+v, want an initialized create", got.Status)
 	}
 }
 
