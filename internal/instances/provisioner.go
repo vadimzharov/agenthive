@@ -644,37 +644,24 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if req.K8sSandboxNamespace != "" && req.K8sSandboxNamespace != spec.sandboxNamespace() {
 		return nil, fmt.Errorf("k8sSandboxNamespace can't be chosen -- it's always %q for this instance; omit it", spec.sandboxNamespace())
 	}
+	// Only the intent is merged here. The sandbox namespace and its admin
+	// RoleBinding are created or removed further down, after every
+	// validation has passed (issue #126): a rejected update must not leave
+	// cluster objects that the unsaved spec doesn't know about.
+	var sandbox sandboxChange
 	if req.K8sSandboxEnabled != nil {
 		switch {
 		case *req.K8sSandboxEnabled && spec.K8sSandboxEnabled:
 			// Idempotent re-apply, not skipped -- this is how a
 			// fleet-wide quota change in Settings actually reaches an
 			// already-enabled sandbox.
-			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-			}
-			if err := p.ensureK8sSandbox(ctx, spec, quota, false); err != nil {
-				return nil, err
-			}
+			sandbox = sandboxReapply
 		case *req.K8sSandboxEnabled && !spec.K8sSandboxEnabled:
-			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-			}
-			if err := p.ensureK8sSandbox(ctx, spec, quota, true); err != nil {
-				return nil, err
-			}
+			sandbox = sandboxEnable
 			spec.K8sSandboxEnabled = true
 			spec.K8sSandboxNamespace = spec.sandboxNamespace()
 		case !*req.K8sSandboxEnabled && spec.K8sSandboxEnabled:
-			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-			}
-			if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), settings.AutoDeleteNamespace); err != nil {
-				return nil, err
-			}
+			sandbox = sandboxDisable
 			spec.K8sSandboxEnabled = false
 			spec.K8sSandboxNamespace = ""
 		}
@@ -734,6 +721,40 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, err
 	}
 
+	// First cluster side effect of an Update that changes the sandbox:
+	// everything above only reads (issue #126). Enabling grants the agent
+	// admin in the sandbox, so if any later step fails -- the record that
+	// would own the sandbox is then never saved -- the deferred rollback
+	// puts the sandbox back the way it was. The guard is a plain bool set
+	// right before the success return, not a check of err, so no `:=`
+	// below can shadow it (see AGENTS.md).
+	var sandboxSettings K8sSandboxSettings
+	if sandbox != sandboxNone {
+		if sandboxSettings, err = p.agentSettings.GetK8sSandboxSettings(ctx); err != nil {
+			return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+		}
+	}
+	updateSucceeded := false
+	switch sandbox {
+	case sandboxReapply:
+		if err := p.ensureK8sSandbox(ctx, spec, sandboxSettings, false); err != nil {
+			return nil, err
+		}
+	case sandboxEnable:
+		prior, err := p.sandboxStateBefore(ctx, spec)
+		if err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !updateSucceeded {
+				p.rollbackSandboxEnable(ctx, spec, prior)
+			}
+		}()
+		if err := p.ensureK8sSandbox(ctx, spec, sandboxSettings, true); err != nil {
+			return nil, err
+		}
+	}
+
 	// Re-applied every time, not just when something actually changed --
 	// cheap and idempotent, and it's how a BuildkitEnabled flip (namespace
 	// PSS level) or a ProvisionerConfig change (a AgentHive redeploy
@@ -768,12 +789,81 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	// (issue #37, see stuckpod.go).
 	replaced := p.replaceStuckAgentPods(ctx, spec)
 
+	// Disabling only revokes access once the release no longer renders
+	// the sandbox. If this fails, or the save below does, the record still
+	// says enabled, and the next update re-applies or retries it -- the
+	// sandbox is never left unowned.
+	if sandbox == sandboxDisable {
+		if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), sandboxSettings.AutoDeleteNamespace); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := p.store.Save(ctx, spec); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
+	updateSucceeded = true
 	inst := p.toInstance(ctx, spec)
 	inst.ReplacedStuckPods = replaced
 	return inst, nil
+}
+
+// sandboxChange is what an Update does to the k8s sandbox. It's decided
+// while merging the request, and applied only after validation (#126).
+type sandboxChange int
+
+const (
+	sandboxNone    sandboxChange = iota
+	sandboxReapply               // stays on: refresh labels, quota, RoleBinding
+	sandboxEnable                // off → on
+	sandboxDisable               // on → off
+)
+
+// sandboxPrior is the state of an instance's sandbox namespace before an
+// Update enabled it, so a failed Update can restore exactly that.
+type sandboxPrior int
+
+const (
+	// sandboxAbsent: no namespace (or one still terminating, which
+	// ensureK8sSandbox waits out and then recreates) -- rollback deletes it.
+	sandboxAbsent sandboxPrior = iota
+	// sandboxKept: this instance's own namespace, kept after an earlier
+	// disable with auto-delete off. It may hold the agent's workloads, so
+	// rollback only revokes the RoleBinding again.
+	sandboxKept
+	// sandboxForeign: a namespace this instance doesn't own.
+	// ensureK8sSandbox refuses it, and rollback must not touch it.
+	sandboxForeign
+)
+
+func (p *Provisioner) sandboxStateBefore(ctx context.Context, spec StoredSpec) (sandboxPrior, error) {
+	ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.sandboxNamespace(), metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		return sandboxAbsent, nil
+	case err != nil:
+		return 0, fmt.Errorf("checking for existing sandbox namespace: %w", err)
+	case ns.Labels[instanceIDLabel] != spec.ID:
+		return sandboxForeign, nil
+	case ns.Status.Phase == "Terminating":
+		return sandboxAbsent, nil
+	default:
+		return sandboxKept, nil
+	}
+}
+
+// rollbackSandboxEnable undoes ensureK8sSandbox after an Update that
+// enabled the sandbox failed. Best-effort: a failure is logged, since the
+// Update already returns its own error.
+func (p *Provisioner) rollbackSandboxEnable(ctx context.Context, spec StoredSpec, prior sandboxPrior) {
+	if prior == sandboxForeign {
+		return
+	}
+	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+	defer cancel()
+	if err := p.teardownK8sSandbox(rbCtx, spec.sandboxNamespace(), prior == sandboxAbsent); err != nil {
+		log.Printf("Update %q (%s): failed to roll back the k8s sandbox it enabled: %v", spec.Name, spec.sandboxNamespace(), err)
+	}
 }
 
 // Delete uninstalls the Helm release and deletes the whole namespace --
