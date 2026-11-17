@@ -39,7 +39,7 @@ type stepRecorder struct {
 
 // newSteps starts recording an apply with these steps, all Pending, and
 // marks the instance as being created or updated.
-func (p *Provisioner) newSteps(ctx context.Context, id string, creating bool, names ...string) *stepRecorder {
+func (p *Provisioner) newSteps(ctx context.Context, id, request string, creating bool, names ...string) *stepRecorder {
 	r := &stepRecorder{p: p, id: id}
 	for _, n := range names {
 		r.steps = append(r.steps, v1alpha1.Step{Name: n, State: v1alpha1.StepPending})
@@ -48,7 +48,9 @@ func (p *Provisioner) newSteps(ctx context.Context, id string, creating bool, na
 	if creating {
 		phase, msg = PhaseProvisioning, "being created"
 	}
-	r.write(ctx, func(s *v1alpha1.AgentInstanceStatus) { s.Phase, s.Message = string(phase), msg })
+	r.write(ctx, func(s *v1alpha1.AgentInstanceStatus) {
+		s.Phase, s.Message, s.StepsRequest = string(phase), msg, request
+	})
 	return r
 }
 

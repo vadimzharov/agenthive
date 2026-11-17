@@ -271,6 +271,9 @@ type AgentInstanceStatus struct {
 	// +optional
 	// +listType=atomic
 	Steps []Step `json:"steps,omitempty"`
+	// StepsRequest is the request (agenthive.io/request) Steps belong to.
+	// +optional
+	StepsRequest string `json:"stepsRequest,omitempty"`
 
 	// Conditions are the detailed state: Applied (the spec is applied) and
 	// Ready (the workload is up), with reasons (#141).

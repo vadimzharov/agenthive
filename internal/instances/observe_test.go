@@ -135,9 +135,9 @@ func TestStepRecorder(t *testing.T) {
 	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
 	createTestCR(t, p, spec, 1, "req-1")
 
-	steps := p.newSteps(ctx, spec.ID, false, stepSandbox, stepCredentials, stepRelease)
+	steps := p.newSteps(ctx, spec.ID, "req-1", false, stepSandbox, stepCredentials, stepRelease)
 	cr, _ := p.store.GetCR(ctx, spec.ID)
-	if cr.Status.Phase != string(PhaseUpdating) || len(cr.Status.Steps) != 3 || cr.Status.Steps[0].State != v1alpha1.StepPending {
+	if cr.Status.Phase != string(PhaseUpdating) || cr.Status.StepsRequest != "req-1" || len(cr.Status.Steps) != 3 || cr.Status.Steps[0].State != v1alpha1.StepPending {
 		t.Fatalf("start: phase %q, steps %+v", cr.Status.Phase, cr.Status.Steps)
 	}
 	steps.skip(stepSandbox)

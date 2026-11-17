@@ -448,6 +448,10 @@ spec:
                   type: object
                 type: array
                 x-kubernetes-list-type: atomic
+              stepsRequest:
+                description: StepsRequest is the request (agenthive.io/request) Steps
+                  belong to.
+                type: string
               taskCompletedAt:
                 format: date-time
                 type: string

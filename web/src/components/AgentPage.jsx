@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
+import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { api } from "../lib/api";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
@@ -47,6 +48,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
     { id: "terminal", label: "TTY" },
     { id: "shell", label: "Shell" },
     ...(hasBrowser ? [{ id: "browser", label: "Browser" }] : []),
+    { id: "status", label: "Status" },
   ];
   const activeTab = tabs.some((t) => t.id === tab) ? tab : "terminal";
 
@@ -122,7 +124,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
               {instance.spec.namespace}
             </span>
           )}
-          <PhaseBadge phase={instance.phase} title={instance.message || ""} />
+          <PhaseBadge phase={instance.phase} title={[instance.message, stepSummary(instance)].filter(Boolean).join("\n")} />
         </div>
 
         <div className="flex items-center rounded-md bg-muted p-0.5">
@@ -148,6 +150,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+        {activeTab === "status" && <InstanceStatusPanel instance={instance} />}
       </div>
     </div>
   );

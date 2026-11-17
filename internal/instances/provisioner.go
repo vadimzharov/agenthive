@@ -755,6 +755,7 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	inst.ObservedRequestID = spec.ObservedRequest
 	inst.ApplyError = spec.ReconcileError
 	inst.Steps = spec.Steps
+	inst.StepsRequestID = spec.StepsRequest
 	inst.Conditions = spec.Conditions
 	if spec.RequestID == spec.ObservedRequest && spec.ReconcileError == "" {
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods

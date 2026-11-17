@@ -76,7 +76,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 		f := v.Type().Field(i).Name
 		switch f {
 		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "RequestID", "ObservedRequest", "ReplacedStuckPods",
-			"WorkloadPhase", "WorkloadMessage", "Steps", "Conditions":
+			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions":
 			continue
 		}
 		if v.Field(i).IsZero() {

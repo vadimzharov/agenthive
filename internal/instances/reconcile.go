@@ -250,7 +250,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	case err != nil:
 		return applyResult{}, fmt.Errorf("checking namespace: %w", err)
 	case ns.Labels[instanceIDLabel] != spec.ID:
-		steps := p.newSteps(ctx, cr.Name, true, stepNamespace)
+		steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace)
 		return applyResult{}, steps.run(ctx, stepNamespace, func() error {
 			return fmt.Errorf("%w: %s", ErrNamespaceTaken, spec.Namespace)
 		})
@@ -258,7 +258,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
 	default:
 		log.Printf("controller: instance %q (%s): starting the create over, removing what an earlier attempt left", spec.Name, cr.Name)
-		steps := p.newSteps(ctx, cr.Name, true, stepCleanup)
+		steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepCleanup)
 		err := steps.run(ctx, stepCleanup, func() error {
 			leftover := spec
 			leftover.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
@@ -277,7 +277,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, true, stepNamespace, stepSandbox, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -376,7 +376,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, false, stepSandbox, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, last)
 
 	var sandboxSettings K8sSandboxSettings
 	if spec.K8sSandboxEnabled || recorded {

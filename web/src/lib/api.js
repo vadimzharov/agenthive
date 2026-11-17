@@ -31,10 +31,11 @@ export const api = {
   // the instance, or throws its applyError (err.instance is the instance;
   // AgentHive keeps retrying). Pass an AbortSignal to stop waiting -- the
   // change still gets applied.
-  waitForRequest: async (name, requestId, { signal, intervalMs = 1000 } = {}) => {
+  waitForRequest: async (name, requestId, { signal, intervalMs = 1000, onProgress } = {}) => {
     for (;;) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
       const inst = await request(`/api/instances/${encodeURIComponent(name)}`);
+      onProgress?.(inst);
       if (inst.observedRequestId === requestId) {
         if (inst.applyError) {
           const err = new Error(inst.applyError);

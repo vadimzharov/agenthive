@@ -427,6 +427,7 @@ type StoredSpec struct {
 	WorkloadPhase   string             `json:"-"`
 	WorkloadMessage string             `json:"-"`
 	Steps           []v1alpha1.Step    `json:"-"`
+	StepsRequest    string             `json:"-"`
 	Conditions      []metav1.Condition `json:"-"`
 }
 
@@ -866,8 +867,9 @@ type Instance struct {
 
 	// Steps are the latest apply's progress, and Conditions the detailed
 	// state (Applied, Ready), from the controller (issue #141).
-	Steps      []v1alpha1.Step    `json:"steps,omitempty"`
-	Conditions []metav1.Condition `json:"conditions,omitempty"`
+	Steps          []v1alpha1.Step    `json:"steps,omitempty"`
+	StepsRequestID string             `json:"stepsRequestId,omitempty"`
+	Conditions     []metav1.Condition `json:"conditions,omitempty"`
 
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).

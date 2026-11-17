@@ -154,6 +154,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		WorkloadPhase:               st.WorkloadPhase,
 		WorkloadMessage:             st.WorkloadMessage,
 		Steps:                       st.Steps,
+		StepsRequest:                st.StepsRequest,
 		Conditions:                  st.Conditions,
 	}
 	for _, r := range st.ReplacedStuckPods {
