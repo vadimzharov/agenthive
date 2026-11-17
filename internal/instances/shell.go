@@ -64,7 +64,7 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (Shel
 		}
 	}
 
-	pod, err := p.k8s.CoreV1().Pods(name).Get(ctx, podName, metav1.GetOptions{})
+	pod, err := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, podName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return ShellTarget{}, ErrPodNotRunning
 	}
@@ -80,7 +80,7 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (Shel
 		}
 	}
 
-	return ShellTarget{Namespace: name, PodName: podName, ContainerName: containerName}, nil
+	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName}, nil
 }
 
 // Exec opens an interactive shell inside name's main container, bridging

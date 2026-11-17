@@ -1,0 +1,84 @@
+package instances
+
+import (
+	"crypto/rand"
+	"fmt"
+	"math/big"
+)
+
+// Instance identity (issue #110). An instance's name is a display and
+// lookup attribute only. Everything AgentHive creates in the cluster for
+// it lives in namespace hive-<id>, where <id> is random and assigned once
+// at Create, so a user-chosen name never becomes a cluster-scoped object
+// name and two instances can never contend for the same namespace.
+
+const (
+	// instanceNamespacePrefix is the prefix of every instance namespace.
+	instanceNamespacePrefix = "hive-"
+	// sandboxNamespaceSuffix is appended to an instance's namespace to
+	// form its k8s-sandbox namespace (hive-<id>-sandbox).
+	sandboxNamespaceSuffix = "-sandbox"
+
+	// instanceIDAlphabet is the same alphabet Kubernetes uses for
+	// generateName suffixes: lowercase, DNS-safe, no vowels (so an ID can't
+	// spell a word) and no look-alike characters (0/o, 1/l).
+	instanceIDAlphabet = "bcdfghjklmnpqrstvwxz2456789"
+	// instanceIDLength gives 27^12 ~= 1.5e17 possible IDs. Collisions are
+	// caught anyway (Create checks the namespace is free before using an
+	// ID), so this only has to make retries rare. The longest derived name,
+	// hive-<id>-sandbox, is 25 chars -- well within the 63-char limit.
+	instanceIDLength = 12
+)
+
+// newInstanceID returns a fresh random instance ID.
+func newInstanceID() (string, error) {
+	max := big.NewInt(int64(len(instanceIDAlphabet)))
+	buf := make([]byte, instanceIDLength)
+	for i := range buf {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", fmt.Errorf("generating instance ID: %w", err)
+		}
+		buf[i] = instanceIDAlphabet[n.Int64()]
+	}
+	return string(buf), nil
+}
+
+// instanceNamespace is the namespace an instance with this ID lives in.
+func instanceNamespace(id string) string { return instanceNamespacePrefix + id }
+
+// releaseName is this instance's Helm release name. Same as its namespace:
+// unique cluster-wide, immutable, and independent of the display name, so
+// the chart's {{ .Release.Name }}-derived object names never go stale.
+func (s StoredSpec) releaseName() string { return s.Namespace }
+
+// sandboxNamespace is the namespace this instance's k8s sandbox uses when
+// enabled. Derived, never user-chosen (see issue #110 / #111).
+func (s StoredSpec) sandboxNamespace() string { return s.Namespace + sandboxNamespaceSuffix }
+
+// defaultHost returns the suggested public hostname for one of this
+// instance's exposed endpoints, hive-<id>-<suffix>.<domain>, or "" when no
+// default domain is configured.
+func (s StoredSpec) defaultHost(suffix, domain string) string {
+	if domain == "" {
+		return ""
+	}
+	return s.Namespace + "-" + suffix + "." + domain
+}
+
+// Hostname suffixes for defaultHost.
+const (
+	hostSuffixUI         = "ui"      // opencode's own web UI
+	hostSuffixTerminal   = "tty"     // a ttyd terminal (Claude/Codex main UI, opencode's extra terminal)
+	hostSuffixBrowser    = "browser" // browser sidecar's web UI
+	hostSuffixCodeServer = "code"    // code-server
+)
+
+// mainHostSuffix is the suffix of IngressHost's default: opencode's main
+// UI is its web app, Claude's and Codex's is their ttyd terminal.
+func mainHostSuffix(agentType AgentType) string {
+	if agentType == AgentOpenCode {
+		return hostSuffixUI
+	}
+	return hostSuffixTerminal
+}

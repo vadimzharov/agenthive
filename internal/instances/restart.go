@@ -122,7 +122,7 @@ func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) 
 // instance, so listing it is the full set without a per-capability list
 // to keep in sync.
 func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec) ([]workloadRestartState, error) {
-	ns := spec.Name
+	ns := spec.Namespace
 	stsList, err := p.k8s.AppsV1().StatefulSets(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing StatefulSets: %w", err)
@@ -396,7 +396,7 @@ func ownedByJob(pod *corev1.Pod) bool {
 // Workloads other than the agent's own StatefulSet get a suffix, e.g.
 // "(buildkitd)".
 func pendingReason(ref objectRef, spec StoredSpec, workload string) string {
-	release := spec.Name
+	release := spec.releaseName()
 	var what string
 	switch {
 	case ref.kind == "Secret" && ref.name == envSecretName(release):
@@ -486,6 +486,9 @@ func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, erro
 	if spec.Mode == "task" {
 		return nil, ErrRestartTaskMode
 	}
+	if spec.Provisioning {
+		return nil, ErrProvisioning
+	}
 
 	workloads, err := p.workloadRestartStates(ctx, *spec)
 	if err != nil {
@@ -500,7 +503,7 @@ func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, erro
 	if len(targets) == 0 {
 		// Nothing pending — restart the agent directly. Need to look up
 		// the StatefulSet to know if it's OnDelete and get its selector.
-		sts, getErr := p.k8s.AppsV1().StatefulSets(name).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+		sts, getErr := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
 		if getErr != nil && !apierrors.IsNotFound(getErr) {
 			return nil, fmt.Errorf("looking up agent StatefulSet: %w", getErr)
 		}
@@ -536,7 +539,7 @@ func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, erro
 			sel := w.selector
 			if sel == nil {
 				// Fallback path: look up the selector from the StatefulSet.
-				sts, getErr := p.k8s.AppsV1().StatefulSets(name).Get(ctx, w.name, metav1.GetOptions{})
+				sts, getErr := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, w.name, metav1.GetOptions{})
 				if getErr != nil {
 					return nil, fmt.Errorf("getting StatefulSet %s: %w", w.name, getErr)
 				}
@@ -546,18 +549,18 @@ func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, erro
 			if err != nil {
 				return nil, fmt.Errorf("parsing StatefulSet %s selector: %w", w.name, err)
 			}
-			if err := p.deleteAgentPods(ctx, name, selParsed); err != nil {
+			if err := p.deleteAgentPods(ctx, spec.Namespace, selParsed); err != nil {
 				return nil, fmt.Errorf("deleting agent pods: %w", err)
 			}
 		} else if w.kind == "StatefulSet" {
 			// RollingUpdate StatefulSet: patch annotation.
-			_, err = p.k8s.AppsV1().StatefulSets(name).Patch(ctx, w.name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+			_, err = p.k8s.AppsV1().StatefulSets(spec.Namespace).Patch(ctx, w.name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
 			if err != nil {
 				return nil, fmt.Errorf("restarting StatefulSet %s: %w", w.name, err)
 			}
 		} else {
 			// Deployment: patch annotation.
-			_, err = p.k8s.AppsV1().Deployments(name).Patch(ctx, w.name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+			_, err = p.k8s.AppsV1().Deployments(spec.Namespace).Patch(ctx, w.name, types.StrategicMergePatchType, patch, metav1.PatchOptions{})
 			if err != nil {
 				return nil, fmt.Errorf("restarting Deployment %s: %w", w.name, err)
 			}

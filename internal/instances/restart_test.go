@@ -16,7 +16,7 @@ import (
 func TestComputeRestartState(t *testing.T) {
 	const ns = "ah-test"
 	started := time.Date(2026, 11, 15, 4, 9, 0, 0, time.UTC)
-	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	spec := StoredSpec{Name: ns, Namespace: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
 	sel := map[string]string{"app": "claude-01"}
 
 	sts := &appsv1.StatefulSet{
@@ -80,7 +80,7 @@ func TestComputeRestartState(t *testing.T) {
 		t.Fatalf("want not pending after restart: %+v", state)
 	}
 
-	if state := p.computeRestartState(context.Background(), StoredSpec{Name: ns, Mode: "task"}); state.RestartPending || state.Restarting {
+	if state := p.computeRestartState(context.Background(), StoredSpec{Name: ns, Namespace: ns, Mode: "task"}); state.RestartPending || state.Restarting {
 		t.Fatalf("task mode should never be pending: %+v", state)
 	}
 }
@@ -89,7 +89,7 @@ func TestOnDeleteRevisionMismatch(t *testing.T) {
 	// OnDelete StatefulSet with a pod whose hash != updateRevision →
 	// pending with "Agent pod configuration changed", not restarting.
 	const ns = "ah-ondelete"
-	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	spec := StoredSpec{Name: ns, Namespace: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
 	sel := map[string]string{"app": "claude-01"}
 
 	onDelete := appsv1.OnDeleteStatefulSetStrategyType
@@ -145,7 +145,7 @@ func TestOnDeleteObservedGenBehind(t *testing.T) {
 	// OnDelete StatefulSet with observedGeneration < generation →
 	// pending, not restarting. Controller hasn't processed the new spec.
 	const ns = "ah-obs"
-	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	spec := StoredSpec{Name: ns, Namespace: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
 	sel := map[string]string{"app": "claude-01"}
 
 	onDelete := appsv1.OnDeleteStatefulSetStrategyType
@@ -189,7 +189,7 @@ func TestOnDeleteObservedGenBehind(t *testing.T) {
 func TestOnDeletePodTerminating(t *testing.T) {
 	// OnDelete StatefulSet with pod DeletionTimestamp → restarting.
 	const ns = "ah-term"
-	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	spec := StoredSpec{Name: ns, Namespace: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
 	sel := map[string]string{"app": "claude-01"}
 
 	onDelete := appsv1.OnDeleteStatefulSetStrategyType
@@ -238,7 +238,7 @@ func TestOnDeleteUpdatedReplicasZeroNotRestarting(t *testing.T) {
 	// OnDelete StatefulSet with updatedReplicas=0 and a stale Ready pod
 	// should NOT be restarting (regression guard for old UpdatedReplicas < replicas rule).
 	const ns = "ah-upd0"
-	spec := StoredSpec{Name: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
+	spec := StoredSpec{Name: ns, Namespace: ns, WorkloadName: "claude-01", AgentType: AgentClaude}
 	sel := map[string]string{"app": "claude-01"}
 
 	onDelete := appsv1.OnDeleteStatefulSetStrategyType
@@ -285,6 +285,8 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	const ns = "ah-restart"
 	spec := StoredSpec{
 		Name:         ns,
+		ID:           "testid01",
+		Namespace:    ns,
 		WorkloadName: "claude-01",
 		AgentType:    AgentClaude,
 		Mode:         "persistent",
@@ -323,7 +325,7 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
-	if err := store.Save(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
 
@@ -362,6 +364,8 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 	const ns = "ah-idle"
 	spec := StoredSpec{
 		Name:         ns,
+		ID:           "testid01",
+		Namespace:    ns,
 		WorkloadName: "claude-01",
 		AgentType:    AgentClaude,
 		Mode:         "persistent",
@@ -400,7 +404,7 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
-	if err := store.Save(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
 
@@ -430,21 +434,21 @@ func TestWaitForStatefulSetGenerationSkip(t *testing.T) {
 
 	// Task mode: should return instantly.
 	start := time.Now()
-	p.waitForStatefulSetGeneration(context.Background(), "ns", StoredSpec{Name: "ns", Mode: "task"})
+	p.waitForStatefulSetGeneration(context.Background(), StoredSpec{Name: "ns", Namespace: "ns", Mode: "task"})
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("task mode should return instantly, took %v", d)
 	}
 
 	// NotFound: should return instantly.
 	start = time.Now()
-	p.waitForStatefulSetGeneration(context.Background(), "ns", StoredSpec{Name: "ns", Mode: "persistent"})
+	p.waitForStatefulSetGeneration(context.Background(), StoredSpec{Name: "ns", Namespace: "ns", Mode: "persistent"})
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("NotFound should return instantly, took %v", d)
 	}
 }
 
 func TestPendingReasonWorkloadSuffix(t *testing.T) {
-	spec := StoredSpec{Name: "ah-x", WorkloadName: "claude-01"}
+	spec := StoredSpec{Name: "ah-x", Namespace: "ah-x", WorkloadName: "claude-01"}
 	got := pendingReason(objectRef{"Secret", "ah-x-docker-config"}, spec, "ah-x-buildkitd")
 	if got != "Registry credentials changed (buildkitd)" {
 		t.Fatalf("got %q", got)

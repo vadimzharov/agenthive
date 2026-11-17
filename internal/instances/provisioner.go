@@ -45,32 +45,38 @@ func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *hel
 
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
-var ErrPartiallyProvisioned = fmt.Errorf("a previous create for this name failed partway through and left a Helm release behind -- delete this instance first, then retry")
 
-// rollbackTimeout bounds the namespace Delete and teardownK8sSandbox calls
-// in Create's rollback defers. helm.Uninstall ignores its ctx (it calls
-// uninstall.Run(name) with no context), so rbCtx only bounds the Kubernetes
-// API calls, not the Helm side. Must be long enough for namespace deletion
-// and sandbox teardown to complete on a loaded cluster — a rollback that
-// times out is the very orphan we are fixing.
+// ErrProvisioning means the instance's Create is still running (or was
+// interrupted -- see StoredSpec.Provisioning). Only Delete is allowed.
+var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait for it to finish, or delete it if its create was interrupted")
+
+// rollbackTimeout bounds the Kubernetes calls in Create's rollback defer.
+// helm.Uninstall ignores its ctx (it calls uninstall.Run(name) with no
+// context), so rbCtx only bounds the Kubernetes API calls, not the Helm
+// side. Must be long enough for namespace deletion and sandbox teardown to
+// complete on a loaded cluster -- a rollback that times out leaves an
+// orphan behind.
 const rollbackTimeout = 2 * time.Minute
 
-// Create provisions a brand new instance end to end: validates the name,
-// creates its namespace with quotas/network policies, writes any ssh/env
-// Secrets, installs the Helm release, and persists the (secret-free) desired
-// spec to the Store. Each step is individually idempotent, but Create
-// itself is not resumable: a failure partway through leaves a partially
-// provisioned namespace behind with no Store record for it (so a retry
-// with the same name doesn't 409 against ErrAlreadyExists) -- but Helm's
-// own release history still remembers the failed attempt. A naive retry
-// would otherwise sail past that: InstallOrUpgrade's own
-// driver.ErrReleaseNotFound check sees history and falls through to its
-// *upgrade* branch, which never re-runs a pre-install hook (e.g.
-// cloneRepo's one-time clone Job) -- silently "succeeding" while skipping
-// whatever that hook was supposed to do. The HasReleaseHistory check below
-// catches that case explicitly and refuses instead, rather than let it
-// happen quietly. Confirmed this exact failure mode against a real
-// cluster before adding the check.
+// Create provisions a brand new instance end to end. Order matters:
+//
+//  1. Every validation that needs no cluster writes.
+//  2. Pick a random ID whose namespace (and sandbox namespace) is free.
+//  3. Reserve the name by writing the Store record (Provisioning: true)
+//     with a create-only write. This is what keeps names unique: two
+//     concurrent Creates for the same name both pass checkNameAvailable,
+//     but only one Reserve succeeds. Before issue #110 the shared
+//     namespace name did that job implicitly; random namespaces don't.
+//  4. Namespace, sandbox, quotas, policies, secrets, restored config, the
+//     Helm release.
+//  5. Clear Provisioning.
+//
+// Because the record exists before anything in the cluster does, a failed
+// or interrupted Create never leaves an orphan AgentHive can't see: the
+// rollback defer tears the cluster side down and only then drops the
+// record, and if AgentHive dies mid-create the record stays (Provisioning)
+// and Delete cleans up from it. Every namespace is also labeled with
+// agenthive.io/instance-id for manual inventory.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Instance, err error) {
 	resolvedSkills, err := p.resolveCustomSkills(ctx, req.CustomSkills)
 	if err != nil {
@@ -99,7 +105,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		// None of these have meaning with no human ever looking at the
 		// instance -- same "reject, don't silently ignore" precedent as
 		// opencodeTerminal+Claude.
-		if req.IngressHost != "" {
+		if req.IngressHost != nil && *req.IngressHost != "" {
 			return nil, fmt.Errorf(`ingressHost is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
 		if req.CodeServerEnabled != nil && *req.CodeServerEnabled {
@@ -143,6 +149,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
 	}
+	domain, err := p.agentSettings.GetDomain(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving default domain: %w", err)
+	}
 
 	// Validated before anything is created -- same checks
 	// CheckCreateAvailable runs for the dialog's pre-flight.
@@ -155,57 +165,26 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	}
 
 	k8sSandboxEnabled := req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled
+	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
+		return nil, err
+	}
+	var sandboxQuota K8sSandboxSettings
 	if k8sSandboxEnabled {
-		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
-			return nil, err
+		if sandboxQuota, err = p.agentSettings.GetK8sSandboxSettings(ctx); err != nil {
+			return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
 		}
-		// Checked (and, on success, fully set up) before anything else
-		// in this instance's own namespace is touched -- a conflict here
-		// should fail Create cleanly, not leave a half-provisioned
-		// instance namespace behind just because its sandbox namespace
-		// happened to collide with something.
-		// Named settingsErr, deliberately not err: this is a plain
-		// (non-if-scoped) ":=" statement, so an "err" here would shadow
-		// Create's own named return for the rest of this block -- including
-		// inside the defer below, which closes over whatever "err"
-		// identifier is lexically in scope at the point it's defined, not
-		// necessarily the named return. That exact shadowing is what made
-		// this rollback a no-op since it was added: the defer silently
-		// closed over this block-local variable (always nil by the time
-		// the defer runs, since a non-nil value here returns immediately
-		// above) instead of Create's real error, so a later failure
-		// (confirmed against this exact bug, repeatedly) never actually
-		// triggered the rollback the comment below describes -- it just
-		// looked like it should have.
-		quota, settingsErr := p.agentSettings.GetK8sSandboxSettings(ctx)
-		if settingsErr != nil {
-			return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", settingsErr)
-		}
-		if err := p.ensureK8sSandbox(ctx, req.Name, req.K8sSandboxNamespace, quota, true); err != nil {
-			return nil, err
-		}
-		// Rolled back if anything from here on fails -- without this, a
-		// later failure (bad clone URL, quota conflict, anything in the
-		// rest of Create) leaves this sandbox namespace behind with no
-		// instance and no Store record to ever notice it again (Delete's
-		// own sandbox teardown is keyed off a Store record, which Create
-		// hasn't written yet at this point). Confirmed the hard way: a
-		// failed Create (clone job failure) orphaned "<name>-sandbox",
-		// which then blocked every retry of the same instance name with
-		// "a namespace with that name already exists".
-		defer func() {
-			if err != nil {
-				rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
-				defer cancel()
-				if cleanupErr := p.teardownK8sSandbox(rbCtx, req.K8sSandboxNamespace, true); cleanupErr != nil {
-					log.Printf("Create %q: failed to roll back sandbox namespace %q after error: %v", req.Name, req.K8sSandboxNamespace, cleanupErr)
-				}
-			}
-		}()
+	}
+
+	id, err := p.allocateInstanceID(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	spec := StoredSpec{
 		Name:                        req.Name,
+		ID:                          id,
+		Namespace:                   instanceNamespace(id),
+		Provisioning:                true,
 		AgentType:                   agentType,
 		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:            req.RuntimeClassName,
@@ -222,13 +201,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		LiteLLMBaseURL:              req.LiteLLMBaseURL,
 		LiteLLMModels:               req.LiteLLMModels,
 		LiteLLMSetDefault:           req.LiteLLMSetDefault != nil && *req.LiteLLMSetDefault,
-		IngressHost:                 req.IngressHost,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
-		CodeServerHost:              req.CodeServerHost,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
-		BrowserHost:                 req.BrowserHost,
 		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
-		OpencodeTerminalHost:        req.OpencodeTerminalHost,
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
 		K8sSandboxEnabled:           k8sSandboxEnabled,
@@ -244,154 +219,267 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		DockerConfigCredentialNames: req.DockerConfigCredentialNames,
 		CustomSkills:                req.CustomSkills,
 		AppliedCustomSkills:         customSkillContentHashes(resolvedSkills),
+		RestoredConfigFrom:          req.RestoreConfigFrom,
 		CreatedAt:                   time.Now(),
 	}
+	applyCreateHosts(&spec, req, domain)
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
 		spec.TaskStatus = "Running"
 	}
 	if k8sSandboxEnabled {
-		spec.K8sSandboxNamespace = req.K8sSandboxNamespace
+		spec.K8sSandboxNamespace = spec.sandboxNamespace()
 	}
 
-	// Moved here (was an inline req-based check before spec existed): one
-	// pass over every registered capability instead of a check hand-
-	// written per capability -- today still just the one real rule
-	// (opencodeTerminal + Claude), but adding a second doesn't mean
-	// touching this call site again. Safe to run this late -- nothing
-	// between request-parsing and spec construction above depends on
-	// this failing first.
+	// One pass over every registered capability's validation rule. Safe
+	// to run this late -- nothing above has touched the cluster yet.
 	if err := validateCapabilities(spec, agentType); err != nil {
 		return nil, err
 	}
 
-	if err := p.ensureNamespace(ctx, req.Name, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
-		return nil, fmt.Errorf("creating namespace: %w", err)
+	if err := p.store.Reserve(ctx, spec); err != nil {
+		return nil, err
 	}
-	// Rolled back if anything from here on fails -- the same reasoning,
-	// and in fact the same bug, as the k8s-sandbox rollback above: a
-	// clone-job failure during InstallOrUpgrade (or any later step) used
-	// to leave this namespace behind with no Store record to ever notice
-	// it again (Create never reaches store.Save), which blocks every
-	// retry of the same name on checkNameAvailable's own HasReleaseHistory
-	// check -- confirmed in practice, twice, requiring manual `helm
-	// uninstall` + `kubectl delete namespace` before a retry could even
-	// start. Uninstall first, then delete the namespace: Helm 3 keeps a
-	// release's own tracking Secret inside its target namespace (this
-	// same one), so the namespace delete alone would sweep that away too,
-	// but Uninstall also runs any chart-defined pre-delete hook that a
-	// bare namespace delete wouldn't. Both are best-effort (logged, not
-	// returned) -- Uninstall legitimately errors when Helm never got far
-	// enough to install anything yet, which is not itself a problem.
+	// Rolls back everything below if Create fails from here on. Order:
+	// Helm first (runs any pre-delete hook; its release Secret lives in
+	// the namespace anyway), then the namespace, then the sandbox, and the
+	// Store record last -- and only if the cluster side was actually
+	// cleaned up, so a failed rollback leaves a visible Provisioning
+	// record for Delete to retry from instead of an invisible orphan.
+	// Every call in this function that can fail returns through the named
+	// err (no `:=` of err in a nested block above this defer's use), so
+	// the defer sees the real outcome -- see AGENTS.md's shadowing note.
 	defer func() {
 		if err == nil {
 			return
 		}
 		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 		defer cancel()
-		if uninstallErr := p.helm.Uninstall(rbCtx, req.Name, req.Name); uninstallErr != nil {
-			log.Printf("Create %q: failed to roll back Helm release after error: %v", req.Name, uninstallErr)
+		if cleanupErr := p.teardownInstance(rbCtx, spec, true); cleanupErr != nil {
+			log.Printf("Create %q (%s): rollback incomplete, keeping its record so Delete can retry: %v", spec.Name, spec.Namespace, cleanupErr)
+			return
 		}
-		if nsErr := p.k8s.CoreV1().Namespaces().Delete(rbCtx, req.Name, metav1.DeleteOptions{}); nsErr != nil && !apierrors.IsNotFound(nsErr) {
-			log.Printf("Create %q: failed to roll back namespace %q after error: %v", req.Name, req.Name, nsErr)
+		if delErr := p.store.Delete(rbCtx, spec.Name); delErr != nil {
+			log.Printf("Create %q (%s): failed to remove reserved record after rollback: %v", spec.Name, spec.Namespace, delErr)
 		}
 	}()
-	if err := p.ensureQuota(ctx, req.Name); err != nil {
-		return nil, err
-	}
-	if err := p.ensureNetworkPolicies(ctx, req.Name, spec.workloadName()); err != nil {
-		return nil, err
-	}
 
-	if err := p.applyCredentials(ctx, req.Name, spec); err != nil {
+	if err = p.createNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		return nil, fmt.Errorf("creating namespace: %w", err)
+	}
+	if k8sSandboxEnabled {
+		if err = p.ensureK8sSandbox(ctx, spec, sandboxQuota, true); err != nil {
+			return nil, err
+		}
+	}
+	if err = p.ensureQuota(ctx, spec.Namespace); err != nil {
+		return nil, err
+	}
+	if err = p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
+		return nil, err
+	}
+	if err = p.applyCredentials(ctx, spec); err != nil {
 		return nil, err
 	}
 
 	// Must run before buildValues/InstallOrUpgrade below: restoreConfig
-	// creates and fully populates the standalone `<name>-config` PVC the
+	// creates and fully populates the standalone `<release>-config` PVC the
 	// chart's own restoreConfig.enabled branch (statefulset.yaml) just
 	// references by name -- see values.yaml's restoreConfig comment for
 	// why this can't be a Helm-templated/hook resource the way cloneRepo's
-	// workspace PVC is. Covered by the namespace/Helm rollback defer
-	// above like everything else in this function: a failure here still
-	// tears the whole namespace (and this PVC with it) back down.
+	// workspace PVC is.
 	if req.RestoreConfigFrom != "" {
-		spec.RestoredConfigFrom = req.RestoreConfigFrom
-		if err := p.restoreConfig(ctx, req.Name, agentType, req.RestoreConfigFrom, spec.StorageClassName, spec.StorageConfigSize, spec.ToolsImageRepository, spec.ToolsImageTag); err != nil {
+		if err = p.restoreConfig(ctx, spec, req.RestoreConfigFrom); err != nil {
 			return nil, fmt.Errorf("restoring saved config %q: %w", req.RestoreConfigFrom, err)
 		}
 	}
 
-	serverPassword, err := firstNonEmptyOrRandom(req.ServerPassword)
-	if err != nil {
+	var serverPassword, codeServerPassword, browserPassword string
+	if serverPassword, err = firstNonEmptyOrRandom(req.ServerPassword); err != nil {
 		return nil, err
 	}
-	codeServerPassword, err := firstNonEmptyOrRandom(req.CodeServerPassword)
-	if err != nil {
+	if codeServerPassword, err = firstNonEmptyOrRandom(req.CodeServerPassword); err != nil {
 		return nil, err
 	}
-	browserPassword, err := firstNonEmptyOrRandom(req.BrowserPassword)
-	if err != nil {
+	if browserPassword, err = firstNonEmptyOrRandom(req.BrowserPassword); err != nil {
 		return nil, err
 	}
 
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, resolvedSkills)
-	if err != nil {
+	var values map[string]interface{}
+	if values, err = p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, resolvedSkills); err != nil {
 		return nil, err
 	}
-	if _, err := p.helm.InstallOrUpgrade(ctx, req.Name, req.Name, values); err != nil {
-		return nil, fmt.Errorf("installing opencode-instance release: %w", err)
+	if _, err = p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+		return nil, fmt.Errorf("installing agenthive-instance release: %w", err)
 	}
 
+	spec.Provisioning = false
 	spec.UpdatedAt = spec.CreatedAt
-	if err := p.store.Save(ctx, spec); err != nil {
-		return nil, fmt.Errorf("saving instance record (release was installed, but AgentHive won't know about it until you retry): %w", err)
+	if err = p.store.Save(ctx, spec); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			err = fmt.Errorf("instance was deleted while it was being created")
+		}
+		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
 
 	return p.toInstance(ctx, spec), nil
 }
 
-// checkNameAvailable is Create's own first three checks (name shape,
-// duplicate instance, a stale Helm release left behind by an earlier
-// failed Create), factored out so CheckCreateAvailable below can run
-// exactly the same checks without duplicating them.
+// maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
+// single retry is already vanishingly rare; this only guards a loop.
+const maxIDAttempts = 5
+
+// allocateInstanceID picks a random ID whose namespace and sandbox
+// namespace don't exist yet. createNamespace still refuses an existing
+// namespace, so a race between this check and the create fails safely.
+func (p *Provisioner) allocateInstanceID(ctx context.Context) (string, error) {
+	for i := 0; i < maxIDAttempts; i++ {
+		id, err := newInstanceID()
+		if err != nil {
+			return "", err
+		}
+		candidate := StoredSpec{ID: id, Namespace: instanceNamespace(id)}
+		free := true
+		for _, ns := range []string{candidate.Namespace, candidate.sandboxNamespace()} {
+			_, getErr := p.k8s.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{})
+			if getErr == nil {
+				free = false
+				break
+			}
+			if !apierrors.IsNotFound(getErr) {
+				return "", fmt.Errorf("checking namespace %q: %w", ns, getErr)
+			}
+		}
+		if free {
+			return id, nil
+		}
+	}
+	return "", fmt.Errorf("could not find a free instance namespace after %d attempts", maxIDAttempts)
+}
+
+// applyCreateHosts resolves the four public hostnames on Create from the
+// request's tri-state fields (see CreateRequest.IngressHost): omitted
+// means hive-<id>-<suffix>.<domain> when a default domain is set, "" means
+// none, anything else is used as-is. A capability's default host is only
+// filled in when that capability is enabled. Task-mode instances get no
+// defaults -- they have no UI to expose.
+func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string) {
+	resolve := func(requested *string, enabled bool, suffix string) string {
+		if requested != nil {
+			return *requested
+		}
+		if !enabled || spec.Mode == "task" {
+			return ""
+		}
+		return spec.defaultHost(suffix, domain)
+	}
+	spec.IngressHost = resolve(req.IngressHost, true, mainHostSuffix(spec.AgentType))
+	spec.CodeServerHost = resolve(req.CodeServerHost, spec.CodeServerEnabled, hostSuffixCodeServer)
+	spec.BrowserHost = resolve(req.BrowserHost, spec.BrowserEnabled, hostSuffixBrowser)
+	spec.OpencodeTerminalHost = resolve(req.OpencodeTerminalHost, spec.OpencodeTerminalEnabled, hostSuffixTerminal)
+}
+
+// applyUpdateDefaultHosts fills in the default hostname of a capability
+// that this Update turns on, when no host was given for it. UpdateRequest's
+// host fields can't express "explicitly none" (an empty string means
+// "leave as-is"), so this only ever fires on the off-to-on transition.
+func (p *Provisioner) applyUpdateDefaultHosts(ctx context.Context, before *StoredSpec, spec *StoredSpec) error {
+	type capHost struct {
+		wasOn, isOn bool
+		host        *string
+		suffix      string
+	}
+	caps := []capHost{
+		{before.CodeServerEnabled, spec.CodeServerEnabled, &spec.CodeServerHost, hostSuffixCodeServer},
+		{before.BrowserEnabled, spec.BrowserEnabled, &spec.BrowserHost, hostSuffixBrowser},
+		{before.OpencodeTerminalEnabled, spec.OpencodeTerminalEnabled, &spec.OpencodeTerminalHost, hostSuffixTerminal},
+	}
+	var domain string
+	var domainLoaded bool
+	for _, c := range caps {
+		if c.wasOn || !c.isOn || *c.host != "" {
+			continue
+		}
+		if !domainLoaded {
+			d, err := p.agentSettings.GetDomain(ctx)
+			if err != nil {
+				return fmt.Errorf("resolving default domain: %w", err)
+			}
+			domain, domainLoaded = d, true
+		}
+		*c.host = spec.defaultHost(c.suffix, domain)
+	}
+	return nil
+}
+
+// teardownInstance removes everything spec owns in the cluster: the Helm
+// release, its namespace and, if enabled, its sandbox. The sandbox
+// namespace itself is deleted when the fleet-wide auto-delete setting says
+// so, or always when forceSandboxDelete is set (a Create that never
+// finished has nothing in its sandbox worth keeping). NotFound is never an
+// error -- this is also how Delete recovers an interrupted Create.
+func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, forceSandboxDelete bool) error {
+	if err := p.helm.Uninstall(ctx, spec.Namespace, spec.releaseName()); err != nil {
+		return fmt.Errorf("uninstalling release: %w", err)
+	}
+	if err := p.k8s.CoreV1().Namespaces().Delete(ctx, spec.Namespace, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting namespace: %w", err)
+	}
+	if spec.K8sSandboxEnabled {
+		deleteNamespace := forceSandboxDelete
+		if !deleteNamespace {
+			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			if err != nil {
+				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+			}
+			deleteNamespace = settings.AutoDeleteNamespace
+		}
+		if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), deleteNamespace); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkNameAvailable is Create's own first checks (name shape, duplicate
+// instance), factored out so CheckCreateAvailable below can run exactly
+// the same checks without duplicating them. Store.Reserve re-checks the
+// duplicate atomically at the point of no return.
 func (p *Provisioner) checkNameAvailable(ctx context.Context, name string) error {
 	if err := ValidateName(name); err != nil {
 		return err
 	}
-
 	if _, err := p.store.Get(ctx, name); err == nil {
 		return ErrAlreadyExists
+	} else if errors.Is(err, ErrLegacyInstance) {
+		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
 	} else if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("checking for existing instance: %w", err)
 	}
+	return nil
+}
 
-	if hasHistory, err := p.helm.HasReleaseHistory(ctx, name, name); err != nil {
-		return fmt.Errorf("checking for a stale release: %w", err)
-	} else if hasHistory {
-		return ErrPartiallyProvisioned
+// validateCreateSandboxNamespace rejects a client-chosen sandbox namespace
+// on Create: it's always derived from the instance ID now (issue #110),
+// which doesn't exist yet when the request is made.
+func validateCreateSandboxNamespace(requested string) error {
+	if requested != "" {
+		return fmt.Errorf("k8sSandboxNamespace can no longer be chosen -- it's assigned automatically (hive-<id>-sandbox); omit it")
 	}
-
 	return nil
 }
 
 // CheckCreateAvailable runs only Create's read-only, side-effect-free
-// pre-flight checks -- name shape, a duplicate instance, a stale Helm
-// release, and (if a k8s sandbox is requested) whether its namespace
-// already exists -- without performing any of Create's mutating steps
-// (no namespace/quota/secret/Helm-release is touched). It exists so the
-// create-instance dialog can surface a fast rejection (a name already
-// taken, or a sandbox namespace orphaned by an earlier failed Create --
-// see the rollback comment on Create's own k8sSandbox branch for how that
-// happens) while the dialog is still open and the admin's typed fields
-// are still intact, instead of only finding out ~10-15s later once the
-// backgrounded real Create fails and the dialog has already closed.
+// pre-flight checks without performing any of Create's mutating steps. It
+// exists so the create-instance dialog can surface a fast rejection (a
+// name already taken, an invalid clone plan) while the dialog is still
+// open and the typed fields are still intact, instead of only finding out
+// once the backgrounded real Create fails and the dialog has closed.
 //
 // This is a convenience, not a replacement for Create's own authoritative
-// checks -- it re-validates the identical conditions right before each
-// matching mutation, so a name taken between this call and the real one
-// (same check-then-act race any such pre-flight has) still fails there,
-// just later than the admin would like.
+// checks -- a name taken between this call and the real one still fails
+// there (Store.Reserve), just later than the user would like. Namespace
+// collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) error {
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return err
@@ -401,6 +489,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return err
 	}
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
+		return err
+	}
+	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
 		return err
 	}
 
@@ -416,20 +507,6 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 			return err
 		}
 	}
-
-	if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled {
-		if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, req.Name); err != nil {
-			return err
-		}
-		exists, err := p.sandboxNamespaceExists(ctx, req.K8sSandboxNamespace)
-		if err != nil {
-			return err
-		}
-		if exists {
-			return ErrSandboxNamespaceExists
-		}
-	}
-
 	return nil
 }
 
@@ -448,6 +525,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		return nil, ErrNotFound
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	if existing.Provisioning {
+		return nil, ErrProvisioning
 	}
 
 	// Resolved even though most Updates won't need it, specifically for
@@ -529,15 +609,12 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if req.RegistryEnabled != nil {
 		spec.RegistryEnabled = *req.RegistryEnabled
 	}
+	if req.K8sSandboxNamespace != "" && req.K8sSandboxNamespace != spec.sandboxNamespace() {
+		return nil, fmt.Errorf("k8sSandboxNamespace can't be chosen -- it's always %q for this instance; omit it", spec.sandboxNamespace())
+	}
 	if req.K8sSandboxEnabled != nil {
 		switch {
 		case *req.K8sSandboxEnabled && spec.K8sSandboxEnabled:
-			// Already enabled -- the namespace itself is create-only;
-			// see StoredSpec.K8sSandboxNamespace's doc comment on why
-			// renaming isn't handled in place.
-			if req.K8sSandboxNamespace != "" && req.K8sSandboxNamespace != spec.K8sSandboxNamespace {
-				return nil, fmt.Errorf("k8sSandboxNamespace can't be changed while enabled (currently %q) -- disable it first, then re-enable with the new name", spec.K8sSandboxNamespace)
-			}
 			// Idempotent re-apply, not skipped -- this is how a
 			// fleet-wide quota change in Settings actually reaches an
 			// already-enabled sandbox.
@@ -545,28 +622,25 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 			if err != nil {
 				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
 			}
-			if err := p.ensureK8sSandbox(ctx, name, spec.K8sSandboxNamespace, quota, false); err != nil {
+			if err := p.ensureK8sSandbox(ctx, spec, quota, false); err != nil {
 				return nil, err
 			}
 		case *req.K8sSandboxEnabled && !spec.K8sSandboxEnabled:
-			if err := validateK8sSandboxNamespace(req.K8sSandboxNamespace, name); err != nil {
-				return nil, err
-			}
 			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
 			}
-			if err := p.ensureK8sSandbox(ctx, name, req.K8sSandboxNamespace, quota, true); err != nil {
+			if err := p.ensureK8sSandbox(ctx, spec, quota, true); err != nil {
 				return nil, err
 			}
 			spec.K8sSandboxEnabled = true
-			spec.K8sSandboxNamespace = req.K8sSandboxNamespace
+			spec.K8sSandboxNamespace = spec.sandboxNamespace()
 		case !*req.K8sSandboxEnabled && spec.K8sSandboxEnabled:
 			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
 			if err != nil {
 				return nil, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
 			}
-			if err := p.teardownK8sSandbox(ctx, spec.K8sSandboxNamespace, settings.AutoDeleteNamespace); err != nil {
+			if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), settings.AutoDeleteNamespace); err != nil {
 				return nil, err
 			}
 			spec.K8sSandboxEnabled = false
@@ -575,6 +649,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	}
 	if req.K8sAwarenessEnabled != nil {
 		spec.K8sAwarenessEnabled = *req.K8sAwarenessEnabled
+	}
+	if err := p.applyUpdateDefaultHosts(ctx, existing, &spec); err != nil {
+		return nil, err
 	}
 	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
 	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
@@ -606,21 +683,21 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	// changed this call: this is also how an instance picks up a
 	// credential's value being rotated in the library since it last
 	// attached it (see applyCredentials's doc comment).
-	if err := p.applyCredentials(ctx, name, spec); err != nil {
+	if err := p.applyCredentials(ctx, spec); err != nil {
 		return nil, err
 	}
 
 	serverPassword, err := p.resolvePassword(ctx, req.ServerPassword, func(ctx context.Context, _ string) (string, bool) {
 		return p.existingServerPassword(ctx, spec)
-	}, name)
+	}, spec.Namespace)
 	if err != nil {
 		return nil, err
 	}
-	codeServerPassword, err := p.resolvePassword(ctx, req.CodeServerPassword, p.existingCodeServerPassword, name)
+	codeServerPassword, err := p.resolvePassword(ctx, req.CodeServerPassword, p.existingCodeServerPassword, spec.Namespace)
 	if err != nil {
 		return nil, err
 	}
-	browserPassword, err := p.resolvePassword(ctx, req.BrowserPassword, p.existingBrowserPassword, name)
+	browserPassword, err := p.resolvePassword(ctx, req.BrowserPassword, p.existingBrowserPassword, spec.Namespace)
 	if err != nil {
 		return nil, err
 	}
@@ -630,13 +707,13 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	// PSS level) or a ProvisionerConfig change (a AgentHive redeploy
 	// with new quota defaults) actually takes effect on an existing
 	// instance.
-	if err := p.ensureNamespace(ctx, name, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+	if err := p.ensureNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
 		return nil, fmt.Errorf("updating namespace: %w", err)
 	}
-	if err := p.ensureQuota(ctx, name); err != nil {
+	if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
 		return nil, err
 	}
-	if err := p.ensureNetworkPolicies(ctx, name, spec.workloadName()); err != nil {
+	if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
 		return nil, err
 	}
 
@@ -644,15 +721,15 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if err != nil {
 		return nil, err
 	}
-	if _, err := p.helm.InstallOrUpgrade(ctx, name, name, values); err != nil {
-		return nil, fmt.Errorf("upgrading opencode-instance release: %w", err)
+	if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+		return nil, fmt.Errorf("upgrading agenthive-instance release: %w", err)
 	}
 
 	// Wait for the StatefulSet controller to process the new generation
 	// so computeRestartState sees the updated updateRevision. Without
 	// this, the save response can miss the pending state when the
 	// controller is slow (issue #56, step 3).
-	p.waitForStatefulSetGeneration(ctx, name, spec)
+	p.waitForStatefulSetGeneration(ctx, spec)
 
 	if err := p.store.Save(ctx, spec); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
@@ -663,41 +740,24 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 // Delete uninstalls the Helm release and deletes the whole namespace --
 // which takes every Secret/ConfigMap/PVC in it down too. PVC deletion
 // typically also deletes the underlying volume (most StorageClasses default
-// to reclaimPolicy: Delete), so this is NOT recoverable: the opencode
-// session history, auth.json, and workspace repos for this instance are
-// gone. The API handler is expected to make the caller confirm that
-// explicitly -- this method does not ask twice.
+// to reclaimPolicy: Delete), so this is NOT recoverable: the session
+// history, auth.json, and workspace repos for this instance are gone. The
+// API handler is expected to make the caller confirm that explicitly --
+// this method does not ask twice.
 //
-// Checks the namespace directly, not just the Store: a Create that failed
-// partway through (see ErrPartiallyProvisioned) leaves a namespace behind
-// with no Store record for it at all -- checking the Store alone would
-// 404 on exactly the instance an admin most needs to be able to delete to
-// recover. Only ErrNotFound if genuinely neither exists.
+// Works the same on an instance whose Create failed or was interrupted
+// (Provisioning still set): Create writes the record before touching the
+// cluster, so there's always a record to find the namespace from -- the
+// name alone no longer identifies a namespace (issue #110).
 func (p *Provisioner) Delete(ctx context.Context, name string) error {
-	spec, storeErr := p.store.Get(ctx, name)
-	_, nsErr := p.k8s.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
-	if apierrors.IsNotFound(storeErr) && apierrors.IsNotFound(nsErr) {
+	spec, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
 		return ErrNotFound
+	} else if err != nil {
+		return fmt.Errorf("loading instance: %w", err)
 	}
-
-	if err := p.helm.Uninstall(ctx, name, name); err != nil {
-		return fmt.Errorf("uninstalling release: %w", err)
-	}
-	if err := p.k8s.CoreV1().Namespaces().Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting namespace: %w", err)
-	}
-	// spec is nil if storeErr was NotFound (a partially-provisioned
-	// instance with no Store record -- see this func's own doc comment)
-	// -- nothing to tear down in that case, since a k8s sandbox is only
-	// ever granted after Create has already written the Store record.
-	if spec != nil && spec.K8sSandboxEnabled {
-		settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-		if err != nil {
-			return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-		}
-		if err := p.teardownK8sSandbox(ctx, spec.K8sSandboxNamespace, settings.AutoDeleteNamespace); err != nil {
-			return err
-		}
+	if err := p.teardownInstance(ctx, *spec, spec.Provisioning); err != nil {
+		return err
 	}
 	if err := p.store.Delete(ctx, name); err != nil {
 		return fmt.Errorf("removing instance record: %w", err)
@@ -1073,13 +1133,13 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	}
 
 	if spec.SSHCredentialName != "" {
-		values["sshSecretName"] = sshSecretName(spec.Name)
+		values["sshSecretName"] = sshSecretName(spec.releaseName())
 	}
 	if len(spec.EnvCredentialNames) > 0 {
-		values["envSecretName"] = envSecretName(spec.Name)
+		values["envSecretName"] = envSecretName(spec.releaseName())
 	}
 	if len(spec.DockerConfigCredentialNames) > 0 {
-		values["dockerConfigSecretName"] = dockerConfigSecretName(spec.Name)
+		values["dockerConfigSecretName"] = dockerConfigSecretName(spec.releaseName())
 	}
 
 	// One fleet-wide routing choice (Settings -> Routing, issue #19) for
@@ -1182,14 +1242,14 @@ func firstOrEmpty(values []string) string {
 // the new template and advanced updateRevision). With upgrade.Wait=false
 // the Helm upgrade returns before the controller has caught up, so
 // computeRestartState would miss the pending state. See issue #56, step 3.
-func (p *Provisioner) waitForStatefulSetGeneration(ctx context.Context, ns string, spec StoredSpec) {
+func (p *Provisioner) waitForStatefulSetGeneration(ctx context.Context, spec StoredSpec) {
 	if spec.Mode == "task" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for {
-		sts, err := p.k8s.AppsV1().StatefulSets(ns).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+		sts, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			return
 		}

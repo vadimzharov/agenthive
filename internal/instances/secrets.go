@@ -37,9 +37,11 @@ type CredentialReader interface {
 // one itself from values.serverPassword (see templates/secret.yaml) --
 // existingServerPassword below just reads it back across an Update so
 // AgentHive doesn't have to also persist it.
-func sshSecretName(instance string) string          { return instance + "-ssh" }
-func envSecretName(instance string) string          { return instance + "-env" }
-func dockerConfigSecretName(instance string) string { return instance + "-docker-config" }
+//
+// The argument is the instance's Helm release name (StoredSpec.releaseName).
+func sshSecretName(release string) string          { return release + "-ssh" }
+func envSecretName(release string) string          { return release + "-env" }
+func dockerConfigSecretName(release string) string { return release + "-docker-config" }
 
 // applyCredentials copies the current value of whatever credentials spec
 // references (from the library, via reader) into this instance's own
@@ -51,13 +53,14 @@ func dockerConfigSecretName(instance string) string { return instance + "-docker
 // credential-related changed) also naturally re-syncs it against the
 // library -- e.g. if a credential's value was rotated since this instance
 // last picked it up.
-func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, spec StoredSpec) error {
+func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) error {
+	namespace, release := spec.Namespace, spec.releaseName()
 	if spec.SSHCredentialName != "" {
 		data, err := p.creds.SSHMaterial(ctx, spec.SSHCredentialName)
 		if err != nil {
 			return fmt.Errorf("fetching ssh credential %q: %w", spec.SSHCredentialName, err)
 		}
-		if err := p.replaceSecret(ctx, namespace, sshSecretName(namespace), corev1.SecretTypeOpaque, data); err != nil {
+		if err := p.replaceSecret(ctx, namespace, sshSecretName(release), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing ssh secret: %w", err)
 		}
 	}
@@ -67,7 +70,7 @@ func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, sp
 		if err != nil {
 			return fmt.Errorf("fetching env credentials %v: %w", spec.EnvCredentialNames, err)
 		}
-		if err := p.replaceSecret(ctx, namespace, envSecretName(namespace), corev1.SecretTypeOpaque, data); err != nil {
+		if err := p.replaceSecret(ctx, namespace, envSecretName(release), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing env secret: %w", err)
 		}
 	}
@@ -78,7 +81,7 @@ func (p *Provisioner) applyCredentials(ctx context.Context, namespace string, sp
 			return fmt.Errorf("fetching registry credentials %v: %w", spec.DockerConfigCredentialNames, err)
 		}
 		data := map[string]string{corev1.DockerConfigJsonKey: blob}
-		if err := p.replaceSecret(ctx, namespace, dockerConfigSecretName(namespace), corev1.SecretTypeDockerConfigJson, data); err != nil {
+		if err := p.replaceSecret(ctx, namespace, dockerConfigSecretName(release), corev1.SecretTypeDockerConfigJson, data); err != nil {
 			return fmt.Errorf("writing docker-config secret: %w", err)
 		}
 	}
@@ -145,7 +148,7 @@ func secretDataEqual(have map[string][]byte, want map[string]string) bool {
 // its own Store (see StoredSpec's doc comment), only Kubernetes does, in
 // that Secret.
 func (p *Provisioner) existingServerPassword(ctx context.Context, spec StoredSpec) (string, bool) {
-	sec, err := p.k8s.CoreV1().Secrets(spec.Name).Get(ctx, spec.serverAuthSecretName(), metav1.GetOptions{})
+	sec, err := p.k8s.CoreV1().Secrets(spec.Namespace).Get(ctx, spec.serverAuthSecretName(), metav1.GetOptions{})
 	if err != nil {
 		return "", false
 	}
@@ -218,12 +221,12 @@ func (p *Provisioner) GetPasswords(ctx context.Context, name string) (InstancePa
 		out.ServerPassword = pw
 	}
 	if spec.CodeServerEnabled {
-		if pw, ok := p.existingCodeServerPassword(ctx, name); ok {
+		if pw, ok := p.existingCodeServerPassword(ctx, spec.Namespace); ok {
 			out.CodeServerPassword = pw
 		}
 	}
 	if spec.BrowserEnabled {
-		if pw, ok := p.existingBrowserPassword(ctx, name); ok {
+		if pw, ok := p.existingBrowserPassword(ctx, spec.Namespace); ok {
 			out.BrowserPassword = pw
 		}
 	}
@@ -274,12 +277,12 @@ func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (Br
 	if !spec.BrowserEnabled {
 		return BrowserTarget{}, ErrNoBrowser
 	}
-	pw, ok := p.existingBrowserPassword(ctx, name)
+	pw, ok := p.existingBrowserPassword(ctx, spec.Namespace)
 	if !ok {
 		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", name)
 	}
 	// Username is fixed to "admin" by the chart -- see browser-secret.yaml.
-	return BrowserTarget{Namespace: name, Username: "admin", Password: pw}, nil
+	return BrowserTarget{Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
 }
 
 // ErrNoTerminal means this instance has no embedded terminal to proxy --
@@ -296,11 +299,8 @@ var ErrNoTerminal = fmt.Errorf("this agent type has no embedded terminal")
 // Basic-auth header to inject so the proxy can present already-valid
 // credentials on the admin's behalf, the same way it never asks the
 // admin to separately log into code-server or re-enter credentials for
-// anything else AgentHive already generated. namespace == instance
-// name throughout this package, same as everywhere else; spelled out as
-// its own field here anyway since "namespace" reads clearer than "name"
-// at the call site in apiserver, which is about to use it to build a
-// Service DNS name.
+// anything else AgentHive already generated. Namespace is the
+// instance's StoredSpec.Namespace (hive-<id>), never its name.
 type TerminalTarget struct {
 	Namespace   string
 	ServiceName string
@@ -348,5 +348,5 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 	// convention either way (see templates/secret.yaml) -- ttyd's Basic
 	// auth doesn't care which agent type is running behind it.
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
-	return TerminalTarget{Namespace: name, ServiceName: serviceName, AuthHeader: auth}, nil
+	return TerminalTarget{Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth}, nil
 }

@@ -31,10 +31,25 @@ import "time"
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	// Name is both the target namespace and the Helm release name. Must be
-	// a valid DNS-1123 label (lowercase alphanumeric and '-', <=63 chars) --
-	// see Validate.
+	// Name is the instance's display and lookup name (the {name} in
+	// /api/instances/{name}, and the Store key). It is NOT a cluster object
+	// name any more (issue #110) -- see ID/Namespace. Must still be a valid
+	// DNS-1123 label (see ValidateName) since it appears in URLs and labels.
 	Name string `json:"name"`
+
+	// ID is a random identifier assigned once at Create (see identity.go)
+	// and never changed. Namespace is always hive-<ID>: the namespace every
+	// cluster object of this instance lives in, and its Helm release name
+	// (releaseName). Every cluster-facing call uses Namespace, never Name.
+	ID        string `json:"id"`
+	Namespace string `json:"namespace"`
+
+	// Provisioning is true from the moment Create reserves the name (by
+	// writing this record, before touching the cluster) until the Helm
+	// install finishes. A record stuck at true means Create was
+	// interrupted (e.g. AgentHive restarted mid-create); Delete cleans it
+	// up. Update/Restart/etc. refuse while it's set.
+	Provisioning bool `json:"provisioning,omitempty"`
 
 	// AgentType selects which coding agent this instance runs (see
 	// agents.go) -- create-only, deliberately absent from UpdateRequest.
@@ -251,19 +266,16 @@ type StoredSpec struct {
 	// K8sSandboxEnabled/K8sSandboxNamespace grant this instance's own
 	// agent-sa ServiceAccount (see charts/agenthive-instance/templates/
 	// agent-serviceaccount.yaml) `admin` ClusterRole access to a SEPARATE
-	// namespace, chosen by the admin at enable time -- see namespace.go's
+	// namespace, always <Namespace>-sandbox (see sandboxNamespace) -- never
+	// user-chosen since issue #110. See namespace.go's
 	// ensureK8sSandbox. Unlike every other field here, this isn't just a
 	// chart value: creating/tearing down K8sSandboxNamespace and its
 	// RBAC is AgentHive's own job (ensureK8sSandbox/
 	// teardownK8sSandbox), done directly against the Kubernetes API, not
 	// through this instance's Helm release.
 	//
-	// K8sSandboxNamespace is create-only once K8sSandboxEnabled is true:
-	// Update refuses to change it to a different value while already
-	// enabled (renaming would mean tearing down one RoleBinding and
-	// deciding what happens to the old namespace -- simpler to just
-	// disable, then re-enable with the new name you want). Disabling
-	// always clears K8sSandboxNamespace back to "".
+	// K8sSandboxNamespace is read-only: set to sandboxNamespace() when the
+	// sandbox is enabled, cleared back to "" when it's disabled.
 	K8sSandboxEnabled   bool   `json:"k8sSandboxEnabled"`
 	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
 
@@ -441,26 +453,31 @@ type CreateRequest struct {
 	// this is a create-time-only decision, by design.
 	LiteLLMSetDefault *bool `json:"litellmSetDefault,omitempty"`
 
-	IngressHost string `json:"ingressHost"`
+	// IngressHost and the three capability hosts below are tri-state
+	// (issue #110): omitted/null means "use the default"
+	// (hive-<id>-<suffix>.<domain>, when a default domain is configured --
+	// see applyDefaultHosts), "" means "no public hostname", anything else
+	// is used as-is.
+	IngressHost *string `json:"ingressHost,omitempty"`
 
 	// CodeServerEnabled: nil defaults to false (matching the chart's own
 	// codeServer.enabled default) -- it's an opt-in extra. A pointer here,
 	// unlike StoredSpec's plain bool, so an explicit `false` and an
 	// omitted field are distinguishable if that ever matters, even though
 	// today they behave the same.
-	CodeServerEnabled *bool  `json:"codeServerEnabled,omitempty"`
-	CodeServerHost    string `json:"codeServerHost,omitempty"`
+	CodeServerEnabled *bool   `json:"codeServerEnabled,omitempty"`
+	CodeServerHost    *string `json:"codeServerHost,omitempty"`
 
 	// BrowserEnabled: nil defaults to false -- an opt-in extra, same
 	// reasoning as CodeServerEnabled.
-	BrowserEnabled *bool  `json:"browserEnabled,omitempty"`
-	BrowserHost    string `json:"browserHost,omitempty"`
+	BrowserEnabled *bool   `json:"browserEnabled,omitempty"`
+	BrowserHost    *string `json:"browserHost,omitempty"`
 
 	// OpencodeTerminalEnabled: nil defaults to false -- an opt-in extra,
 	// same reasoning as CodeServerEnabled. Rejected (not just ignored) if
 	// AgentType resolves to AgentClaude -- see StoredSpec's doc comment.
-	OpencodeTerminalEnabled *bool  `json:"opencodeTerminalEnabled,omitempty"`
-	OpencodeTerminalHost    string `json:"opencodeTerminalHost,omitempty"`
+	OpencodeTerminalEnabled *bool   `json:"opencodeTerminalEnabled,omitempty"`
+	OpencodeTerminalHost    *string `json:"opencodeTerminalHost,omitempty"`
 
 	// BuildkitEnabled: nil defaults to false -- an opt-in extra, same
 	// reasoning as CodeServerEnabled.
@@ -470,10 +487,10 @@ type CreateRequest struct {
 	// BuildkitEnabled.
 	RegistryEnabled *bool `json:"registryEnabled,omitempty"`
 
-	// K8sSandboxEnabled/K8sSandboxNamespace: nil/"" means not enabled.
-	// K8sSandboxNamespace is required when K8sSandboxEnabled is true --
-	// see StoredSpec.K8sSandboxNamespace's doc comment for why there's no
-	// fleet-wide default to fall back to the way other fields have.
+	// K8sSandboxEnabled: nil means not enabled. The sandbox namespace is
+	// always derived (hive-<id>-sandbox) -- see StoredSpec.
+	// K8sSandboxNamespace. A non-empty K8sSandboxNamespace in the request
+	// is rejected rather than silently ignored, so an old client finds out.
 	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
 	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
 
@@ -668,14 +685,12 @@ type UpdateRequest struct {
 	RegistryEnabled *bool `json:"registryEnabled,omitempty"`
 
 	// K8sSandboxEnabled: nil means "leave as-is"; true enables (creating
-	// K8sSandboxNamespace if not already enabled) and false disables
-	// (tearing down the RoleBinding, and the namespace itself if the
-	// fleet-wide auto-delete setting says to -- see
+	// the derived sandbox namespace if not already enabled) and false
+	// disables (tearing down the RoleBinding, and the namespace itself if
+	// the fleet-wide auto-delete setting says to -- see
 	// AgentSettingsStore.GetK8sSandboxSettings). K8sSandboxNamespace is
-	// only honored when transitioning from disabled to enabled; Update
-	// rejects a request that tries to change it while already enabled --
-	// see StoredSpec.K8sSandboxNamespace's doc comment on why that's
-	// create-only rather than something to handle in place.
+	// accepted only if empty or equal to the derived name, so a client
+	// echoing back the spec it read keeps working.
 	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
 	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
 
