@@ -252,7 +252,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// From here on the controller provisions the instance (issue #140). A
 	// failure leaves it listed as Failed with the reason, to fix or delete
 	// -- no rollback.
-	return p.finishRequest(ctx, spec, reqID, wait)
+	inst, err := p.finishRequest(ctx, spec, reqID, wait)
+	if err == nil && req.OpencodeConfigJSON != "" && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, "")
+	}
+	return inst, err
 }
 
 // maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
@@ -620,7 +624,12 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
-	return p.finishRequest(ctx, spec, reqID, wait)
+	inst, err := p.finishRequest(ctx, spec, reqID, wait)
+	if err == nil && req.OpencodeConfigJSON != nil && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
+		previous, _ := buildOpencodeConfigJSON(*existing)
+		inst.OpencodeConfigRegenerated = opencodeConfigRegenerated(spec, previous)
+	}
+	return inst, err
 }
 
 // finishRequest returns the instance once its change is accepted. With

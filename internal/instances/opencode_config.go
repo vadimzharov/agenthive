@@ -3,6 +3,8 @@ package instances
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
+	"sort"
 	"strings"
 )
 
@@ -25,15 +27,24 @@ func validateOpencodeConfigJSON(content string) error {
 // buildOpencodeConfigJSON produces the actual opencode.json content that
 // reaches the chart (charts/agenthive-instance/templates/
 // opencode-config-configmap.yaml), by taking whatever the admin typed into
-// OpencodeConfigJSON and, if an LLM gateway is configured, injecting/
-// overwriting just the `provider.llm` entry -- every other top-level key
-// the admin wrote (agents, instructions, other providers, ...) survives
-// untouched.
+// OpencodeConfigJSON and, if an LLM gateway is configured, merging the
+// generated `provider.llm` entry into it -- every other key the admin
+// wrote (agents, instructions, other providers, per-model settings under
+// provider.llm.models.<id>, ...) survives untouched.
 //
 // Returns "" (meaning "don't template a ConfigMap at all", same as always)
 // when there's neither custom JSON nor LLM gateway settings -- unchanged
 // from before the gateway existed.
 func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
+	out, _, err := mergeOpencodeConfig(spec)
+	return out, err
+}
+
+// mergeOpencodeConfig is buildOpencodeConfigJSON plus the paths of every
+// key in spec.OpencodeConfigJSON the merge overwrote or removed because
+// the LLM provider section owns it (issue #128). See
+// opencodeConfigRegenerated for how that's reported back to the admin.
+func mergeOpencodeConfig(spec StoredSpec) (string, [][]string, error) {
 	// Deliberately no separate "enabled" flag: unlike codeServer/buildkit
 	// (which gate real infrastructure -- containers, PVCs, a namespace's
 	// Pod Security level -- where a standing on/off switch independent
@@ -45,22 +56,28 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 	// alone is both necessary and sufficient.
 	useLLM := spec.LLMBaseURL != ""
 	if strings.TrimSpace(spec.OpencodeConfigJSON) == "" && !useLLM {
-		return "", nil
+		return "", nil, nil
 	}
 
 	base := map[string]interface{}{}
 	if strings.TrimSpace(spec.OpencodeConfigJSON) != "" {
 		if err := json.Unmarshal([]byte(spec.OpencodeConfigJSON), &base); err != nil {
-			return "", fmt.Errorf("opencode.json is not valid JSON: %w", err)
+			return "", nil, fmt.Errorf("opencode.json is not valid JSON: %w", err)
 		}
 	}
 
+	var regenerated [][]string
 	if useLLM {
-		provider, _ := base["provider"].(map[string]interface{})
-		if provider == nil {
+		provider, ok := base["provider"].(map[string]interface{})
+		if !ok {
+			if _, present := base["provider"]; present {
+				regenerated = append(regenerated, []string{"provider"})
+			}
 			provider = map[string]interface{}{}
 		}
-		provider[llmProviderID] = llmProviderBlock(spec)
+		var block map[string]interface{}
+		block, regenerated = mergeLLMProviderBlock(provider[llmProviderID], spec, regenerated)
+		provider[llmProviderID] = block
 		// Issue #5: before the rename this block was generated as
 		// provider.litellm, and since issue #65 an admin's saved JSON
 		// usually holds a copy of the whole effective file -- so drop that
@@ -68,7 +85,10 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 		// render while the gateway was configured) and repoint a "model"
 		// that still names it, instead of leaving opencode a second,
 		// keyless provider at the old URL.
-		delete(provider, legacyLLMProviderID)
+		if _, present := provider[legacyLLMProviderID]; present {
+			regenerated = append(regenerated, []string{"provider", legacyLLMProviderID})
+			delete(provider, legacyLLMProviderID)
+		}
 		if m, ok := base["model"].(string); ok && strings.HasPrefix(m, legacyLLMProviderID+"/") {
 			base["model"] = llmProviderID + strings.TrimPrefix(m, legacyLLMProviderID)
 		}
@@ -77,12 +97,12 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 		// LLMSetDefault (create-time only -- see StoredSpec's doc
 		// comment) sets opencode's own top-level "model" key so this
 		// provider is what a brand-new session actually starts with,
-		// not just one the admin picks by hand at least once. Unlike
-		// provider.llm above, this only fills the key in when the
-		// admin's JSON doesn't set "model" itself (issue #65): the Edit
-		// dialog shows the effective file, so a "model" the admin
-		// changes there has to stick, not be silently reset on every
-		// save. Removing the key brings the default back.
+		// not just one the admin picks by hand at least once. This only
+		// fills the key in when the admin's JSON doesn't set "model"
+		// itself (issue #65): the Edit dialog shows the effective file,
+		// so a "model" the admin changes there has to stick, not be
+		// silently reset on every save. Removing the key brings the
+		// default back.
 		if _, hasModel := base["model"]; spec.LLMSetDefault && !hasModel {
 			if m := firstOrEmpty(spec.LLMModels); m != "" {
 				base["model"] = llmProviderID + "/" + m
@@ -92,9 +112,136 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 
 	encoded, err := json.MarshalIndent(base, "", "  ")
 	if err != nil {
-		return "", fmt.Errorf("encoding opencode.json: %w", err)
+		return "", nil, fmt.Errorf("encoding opencode.json: %w", err)
 	}
-	return string(encoded), nil
+	return string(encoded), regenerated, nil
+}
+
+// mergeLLMProviderBlock merges the generated provider.llm entry into the
+// admin's own copy of it (existing, which may be nil or not an object).
+// AgentHive owns only npm, name, options.baseURL, options.apiKey and the
+// set of model IDs (exactly spec.LLMModels); everything else -- per-model
+// settings under models.<id> (name, limit, options, ...), other options
+// keys (timeout, headers, ...), other block keys -- comes from the admin
+// (issue #128). Before that the whole block was replaced on every render,
+// so an edit inside it saved fine and then never reached the agent.
+//
+// A model the admin lists that isn't in spec.LLMModels is dropped: the
+// editor saves back a copy of the effective file, so keeping such entries
+// would mean a model removed in the LLM provider section never actually
+// goes away. Every overwritten or dropped key's path is appended to
+// regenerated.
+func mergeLLMProviderBlock(existing interface{}, spec StoredSpec, regenerated [][]string) (map[string]interface{}, [][]string) {
+	path := func(p ...string) []string { return append([]string{"provider", llmProviderID}, p...) }
+	gen := llmProviderBlock(spec)
+
+	block, ok := existing.(map[string]interface{})
+	if !ok {
+		if existing != nil {
+			regenerated = append(regenerated, path())
+		}
+		return gen, regenerated
+	}
+
+	// setOwned writes an owned key into m, recording it when the admin's
+	// value was present and different.
+	setOwned := func(m map[string]interface{}, key string, value interface{}, p []string) {
+		if old, present := m[key]; present && !reflect.DeepEqual(old, value) {
+			regenerated = append(regenerated, p)
+		}
+		m[key] = value
+	}
+	setOwned(block, "npm", gen["npm"], path("npm"))
+	setOwned(block, "name", gen["name"], path("name"))
+
+	genOptions := gen["options"].(map[string]interface{})
+	options, ok := block["options"].(map[string]interface{})
+	if !ok {
+		if _, present := block["options"]; present {
+			regenerated = append(regenerated, path("options"))
+		}
+		options = map[string]interface{}{}
+	}
+	setOwned(options, "baseURL", genOptions["baseURL"], path("options", "baseURL"))
+	setOwned(options, "apiKey", genOptions["apiKey"], path("options", "apiKey"))
+	block["options"] = options
+
+	userModels, ok := block["models"].(map[string]interface{})
+	if !ok {
+		if _, present := block["models"]; present {
+			regenerated = append(regenerated, path("models"))
+		}
+		userModels = map[string]interface{}{}
+	}
+	models := map[string]interface{}{}
+	for id := range gen["models"].(map[string]interface{}) {
+		settings, ok := userModels[id].(map[string]interface{})
+		if !ok {
+			if _, present := userModels[id]; present {
+				regenerated = append(regenerated, path("models", id))
+			}
+			settings = map[string]interface{}{}
+		}
+		models[id] = settings
+	}
+	var dropped []string
+	for id := range userModels {
+		if _, kept := models[id]; !kept {
+			dropped = append(dropped, id)
+		}
+	}
+	sort.Strings(dropped)
+	for _, id := range dropped {
+		regenerated = append(regenerated, path("models", id))
+	}
+	block["models"] = models
+	return block, regenerated
+}
+
+// opencodeConfigRegenerated lists, for a Create/Update response, the keys
+// of the submitted opencode.json that the LLM provider section overwrote
+// or removed (issue #128: "never silently drop an edit"). A key only
+// counts when the admin actually changed it: if the submitted value is
+// the same as in the instance's previous effective file (previous, ""
+// on Create), it's just the editor's stale copy of a value AgentHive
+// generated -- e.g. the old baseURL after the admin changed it in the
+// LLM provider section -- and not worth a warning.
+//
+// Paths are dot-joined for display ("provider.llm.models.gpt-4.1"); a
+// model ID can itself contain dots, which only matters to a reader.
+func opencodeConfigRegenerated(spec StoredSpec, previous string) []string {
+	_, paths, err := mergeOpencodeConfig(spec)
+	if err != nil || len(paths) == 0 {
+		return nil
+	}
+	var submitted, prev map[string]interface{}
+	_ = json.Unmarshal([]byte(spec.OpencodeConfigJSON), &submitted)
+	if strings.TrimSpace(previous) != "" {
+		_ = json.Unmarshal([]byte(previous), &prev)
+	}
+	var out []string
+	for _, p := range paths {
+		value, _ := lookupJSONPath(submitted, p)
+		if old, ok := lookupJSONPath(prev, p); ok && reflect.DeepEqual(old, value) {
+			continue
+		}
+		out = append(out, strings.Join(p, "."))
+	}
+	return out
+}
+
+func lookupJSONPath(m map[string]interface{}, path []string) (interface{}, bool) {
+	var cur interface{} = m
+	for _, key := range path {
+		obj, ok := cur.(map[string]interface{})
+		if !ok {
+			return nil, false
+		}
+		if cur, ok = obj[key]; !ok {
+			return nil, false
+		}
+	}
+	return cur, true
 }
 
 // llmProviderBlock is opencode's own documented shape for a custom
@@ -117,6 +264,8 @@ func buildOpencodeConfigJSON(spec StoredSpec) (string, error) {
 //
 // The provider id is llmProviderID ("llm"), so models show up in opencode
 // as "llm/<model>"; legacyLLMProviderID is the id it had before issue #5.
+// mergeLLMProviderBlock merges this into the admin's own copy of the
+// block rather than replacing it.
 func llmProviderBlock(spec StoredSpec) map[string]interface{} {
 	models := map[string]interface{}{}
 	for _, m := range spec.LLMModels {

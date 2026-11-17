@@ -10,7 +10,7 @@ import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { RepoPicker } from "./RepoPicker";
-import { OpencodeJsonEditor, validateOpencodeJson } from "./OpencodeJsonEditor";
+import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn } from "../lib/utils";
 
@@ -551,11 +551,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     form.agentType === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
   const opencodeManagedKeys = [];
   if (form.llmBaseUrl.trim()) {
-    opencodeManagedKeys.push({ key: "provider.llm", note: "regenerated on every save" });
+    opencodeManagedKeys.push({
+      key: "provider.llm",
+      note: "npm, name, options.baseURL, options.apiKey and the model list are regenerated; per-model settings and other options are kept",
+    });
     if (form.llmSetDefault) {
       opencodeManagedKeys.push({ key: "model", note: "filled in only when you don't set it" });
     }
   }
+
+  const opencodeRegenerated =
+    form.agentType === "opencode" && !opencodeJsonError && form.opencodeConfigJson !== originalOpencodeJson
+      ? regeneratedOpencodeKeys(
+          form.opencodeConfigJson,
+          originalOpencodeJson,
+          form.llmBaseUrl.trim(),
+          form.llmModels.split("\n").map((l) => l.trim()),
+        )
+      : [];
 
   const sectionDefs = [
     { id: "basics", label: "Basics", visible: true },
@@ -763,9 +776,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
             covered by the LLM provider tab: additional providers, custom agents, system instructions, and so
             on. When editing an existing agent, the editor shows the whole file the agent currently gets. The{" "}
-            <code>provider.llm</code> block is always regenerated from the LLM provider tab, so edits to
-            it here are replaced; a <code>"model"</code> key you set here wins over "Make this the default
-            model". opencode only -- Claude
+            LLM provider tab owns <code>provider.llm</code>'s <code>npm</code>, <code>name</code>,{" "}
+            <code>options.baseURL</code>, <code>options.apiKey</code> and which models exist; per-model
+            settings (<code>name</code>, <code>limit</code>, ...) and other options you add there are kept.
+            A model that isn't in the LLM provider's model list is removed. A <code>"model"</code> key you
+            set here wins over "Make this the default model". opencode only -- Claude
             Code and Codex CLI have no equivalent config file here (Codex's own generated config lives
             entirely in the LLM provider tab instead).
           </p>
@@ -1340,6 +1355,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       original={originalOpencodeJson}
                       onChange={(v) => setForm((f) => ({ ...f, opencodeConfigJson: v }))}
                       managedKeys={opencodeManagedKeys}
+                      regenerated={opencodeRegenerated}
                     />
                   </>
                 )}
