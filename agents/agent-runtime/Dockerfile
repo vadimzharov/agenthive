@@ -30,11 +30,19 @@
 #   claude-cli/  codex-cli/   npm installs of the agent CLIs
 #
 # Library isolation: the wrappers in bin/ start each binary through
-# root/'s own musl loader with --library-path pointing at root/ only. The
-# pod-wide LD_LIBRARY_PATH (the toolbox's, when there is one) is never
-# consulted for them, and nothing of the runtime's is added to it -- so a
-# toolbox with different library versions can't break the terminal, and
-# the runtime's libraries never leak into the agent's own shell.
+# root/'s own musl loader with --library-path pointing at root/ only, so
+# the pod-wide LD_LIBRARY_PATH (the toolbox's, when there is one) never
+# decides which libraries they link -- a toolbox with different library
+# versions, or none, can't break the terminal. One exception needs the env
+# var itself: ttyd's libwebsockets dlopen()s its event-loop plugin
+# (libwebsockets-evlib_uv.so), and --library-path doesn't cover that
+# lookup ("lws_create_context: failed to load evlib_uv" -- found on k8s03
+# with the toolbox off, where only a toolbox's LD_LIBRARY_PATH had been
+# masking it). So the ttyd wrapper points LD_LIBRARY_PATH at the runtime,
+# after stashing the pod's own value in AGENT_RUNTIME_OUTER_LDLP; every
+# wrapper restores that stashed value first, so the tmux ttyd spawns -- and
+# the agent shell inside it -- gets the pod's LD_LIBRARY_PATH back, never
+# the runtime's.
 FROM alpine:3.24 AS build
 RUN mkdir -p /opt/agent-runtime/root/etc/apk \
     && cp -r /etc/apk/repositories /etc/apk/keys /opt/agent-runtime/root/etc/apk/ \
@@ -81,12 +89,21 @@ RUN set -eu; \
             if [ -e "$R/$d/$tool" ] && ! [ -L "$R/$d/$tool" ]; then real="$d/$tool"; break; fi; \
         done; \
         [ -n "$real" ] || { echo "no real $tool binary in the runtime root"; exit 1; }; \
-        printf '%s\n' \
-            '#!/bin/sh' \
-            '# agent-runtime wrapper: run with the runtime'"'"'s own loader and libraries only.' \
-            'r="${0%/*}/../root"' \
-            "exec \"\$r/lib/ld-musl-x86_64.so.1\" --library-path \"\$r/lib:\$r/usr/lib\" \"\$r/$real\" \"\$@\"" \
-            > "$B/$tool"; \
+        { \
+            echo '#!/bin/sh'; \
+            echo '# agent-runtime wrapper (see agents/agent-runtime/Dockerfile): run with'; \
+            echo '# the runtime'"'"'s own loader and libraries, never the toolbox'"'"'s.'; \
+            echo 'r="${0%/*}/../root"'; \
+            echo 'if [ -n "${AGENT_RUNTIME_OUTER_LDLP+x}" ]; then'; \
+            echo '    if [ -n "$AGENT_RUNTIME_OUTER_LDLP" ]; then export LD_LIBRARY_PATH="$AGENT_RUNTIME_OUTER_LDLP"; else unset LD_LIBRARY_PATH; fi'; \
+            echo '    unset AGENT_RUNTIME_OUTER_LDLP'; \
+            echo 'fi'; \
+            if [ "$tool" = ttyd ]; then \
+                echo 'export AGENT_RUNTIME_OUTER_LDLP="${LD_LIBRARY_PATH-}"'; \
+                echo 'export LD_LIBRARY_PATH="$r/lib:$r/usr/lib"'; \
+            fi; \
+            echo "exec \"\$r/lib/ld-musl-x86_64.so.1\" --library-path \"\$r/lib:\$r/usr/lib\" \"\$r/$real\" \"\$@\""; \
+        } > "$B/$tool"; \
         chmod +x "$B/$tool"; \
     done; \
     printf '#!/bin/sh\nexit 0\n' > "$B/xdg-open"; chmod +x "$B/xdg-open"; \
@@ -111,6 +128,9 @@ RUN set -eu; B=/mnt/x/opt/agent-runtime/bin; \
     "$B/tini" --version; \
     "$B/tmux" -V; \
     "$B/ttyd" --version; \
+    ( "$B/ttyd" -p 7999 sleep 30 >/tmp/ttyd.log 2>&1 & ); sleep 2; \
+    if ! wget -q -O /tmp/page http://127.0.0.1:7999/; then cat /tmp/ttyd.log; exit 1; fi; \
+    grep -qi "ttyd" /tmp/page; \
     "$B/ps" -o lstart= -p 1; \
     "$B/su-exec" nobody true; \
     touch /verified
