@@ -9,6 +9,7 @@
 | [Architecture](architecture.md) | How it works inside, design decisions, and how each feature was verified. |
 | [Development](development.md) | Running from source, repo layout, frontend stack. |
 | [Known gaps](roadmap.md) | Accepted limitations and the natural next steps. |
+| [Design: CRDs and a reconcile loop](design/operator.md) | Proposal (#135): move instance state to CRDs with a controller, keep Helm and no external DB. |
 
 Also in the repo root:
 
