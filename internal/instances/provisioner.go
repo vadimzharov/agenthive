@@ -754,6 +754,8 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	inst.RequestID = spec.RequestID
 	inst.ObservedRequestID = spec.ObservedRequest
 	inst.ApplyError = spec.ReconcileError
+	inst.Steps = spec.Steps
+	inst.Conditions = spec.Conditions
 	if spec.RequestID == spec.ObservedRequest && spec.ReconcileError == "" {
 		inst.ReplacedStuckPods = spec.ReplacedStuckPods
 	}
@@ -971,7 +973,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	}
 
 	values := map[string]interface{}{
-		"agentType": string(spec.AgentType),
+		"instanceId": spec.ID,
+		"agentType":  string(spec.AgentType),
 		// Always the resolved name, never left to the chart's own
 		// <agentType>-<NN> derivation -- see workload.go. Pre-#38
 		// instances resolve to "opencode" here, which keeps their

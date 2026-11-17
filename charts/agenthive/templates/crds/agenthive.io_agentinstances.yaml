@@ -294,7 +294,9 @@ spec:
                   pod last got, to flag outdated skills.
                 type: object
               conditions:
-                description: Conditions are the detailed state (#141).
+                description: |-
+                  Conditions are the detailed state: Applied (the spec is applied) and
+                  Ready (the workload is up), with reasons (#141).
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -412,6 +414,40 @@ spec:
               sandboxNamespace:
                 description: SandboxNamespace is the k8s sandbox namespace while enabled.
                 type: string
+              steps:
+                description: 'Steps are the progress of the latest apply, in order
+                  (#141, #42).'
+                items:
+                  description: |-
+                    Step is one step of applying an instance's spec, e.g. "Namespace" or
+                    "Helm release".
+                  properties:
+                    error:
+                      description: Error is why the step failed.
+                      type: string
+                    finishedAt:
+                      format: date-time
+                      type: string
+                    name:
+                      type: string
+                    startedAt:
+                      format: date-time
+                      type: string
+                    state:
+                      description: StepState is where one apply step is.
+                      enum:
+                      - Pending
+                      - Running
+                      - Done
+                      - Failed
+                      - Skipped
+                      type: string
+                  required:
+                  - name
+                  - state
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               taskCompletedAt:
                 format: date-time
                 type: string
@@ -428,6 +464,16 @@ spec:
               updatedAt:
                 description: UpdatedAt is the last successful edit.
                 format: date-time
+                type: string
+              workloadMessage:
+                type: string
+              workloadPhase:
+                description: |-
+                  WorkloadPhase and WorkloadMessage are what the agent's workload
+                  (StatefulSet, or Job in task mode) itself says, as last observed by
+                  the controller: Running, Degraded, Provisioning, Succeeded, Failed or
+                  Unknown. Phase combines this with the record's own state (being
+                  created, updated or deleted, a failed change).
                 type: string
             type: object
         required:

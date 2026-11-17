@@ -1,0 +1,197 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+func observeTestInstance(t *testing.T, p *Provisioner, client *fake.Clientset, spec StoredSpec, steps []v1alpha1.Step) {
+	t.Helper()
+	ctx := context.Background()
+	createTestCR(t, p, spec, 1, "req-1")
+	if err := p.store.UpdateStatus(ctx, spec.ID, func(s *v1alpha1.AgentInstanceStatus) {
+		now := metav1.Now()
+		s.CreatedAt, s.ObservedRequest, s.ObservedGeneration, s.Steps = &now, "req-1", 1, steps
+		s.TaskStatus = spec.TaskStatus
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// observe writes the workload's phase, the combined phase, the Applied and
+// Ready conditions, finishes the apply's pod-ready step, and labels a
+// StatefulSet created before the chart set the instance-ID label.
+func TestObservePersistentInstance(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, WorkloadName: "claude-01"}
+	observeTestInstance(t, p, client, spec, []v1alpha1.Step{{Name: stepRelease, State: v1alpha1.StepDone}, {Name: stepPodReady, State: v1alpha1.StepRunning}})
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: spec.Namespace}, Status: appsv1.StatefulSetStatus{Replicas: 1}}
+	if _, err := client.AppsV1().StatefulSets(spec.Namespace).Create(ctx, sts, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	cr, _ := p.store.GetCR(ctx, spec.ID)
+	if cr.Status.WorkloadPhase != string(PhaseDegraded) || cr.Status.Phase != string(PhaseDegraded) {
+		t.Fatalf("not ready yet: workload %q, phase %q", cr.Status.WorkloadPhase, cr.Status.Phase)
+	}
+	if c := meta.FindStatusCondition(cr.Status.Conditions, ConditionReady); c == nil || c.Status != metav1.ConditionFalse {
+		t.Fatalf("Ready = %+v, want False", c)
+	}
+	if c := meta.FindStatusCondition(cr.Status.Conditions, ConditionApplied); c == nil || c.Status != metav1.ConditionTrue {
+		t.Fatalf("Applied = %+v, want True", c)
+	}
+	got, _ := client.AppsV1().StatefulSets(spec.Namespace).Get(ctx, "claude-01", metav1.GetOptions{})
+	if got.Labels[instanceIDLabel] != spec.ID {
+		t.Fatalf("StatefulSet labels = %v, want the instance ID", got.Labels)
+	}
+
+	got.Status.ReadyReplicas = 1
+	if _, err := client.AppsV1().StatefulSets(spec.Namespace).UpdateStatus(ctx, got, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	cr, _ = p.store.GetCR(ctx, spec.ID)
+	if cr.Status.Phase != string(PhaseRunning) {
+		t.Fatalf("phase = %q, want Running", cr.Status.Phase)
+	}
+	if c := meta.FindStatusCondition(cr.Status.Conditions, ConditionReady); c.Status != metav1.ConditionTrue {
+		t.Fatalf("Ready = %+v, want True", c)
+	}
+	if st := cr.Status.Steps[1]; st.State != v1alpha1.StepDone || st.FinishedAt == nil {
+		t.Fatalf("pod-ready step = %+v, want Done", st)
+	}
+
+	// The API reads the phase from status: no cluster lookup needed.
+	inst, err := p.Get(ctx, "dev")
+	if err != nil || inst.Phase != PhaseRunning || len(inst.Steps) != 2 || len(inst.Conditions) != 2 {
+		t.Fatalf("Get = %+v, %v", inst, err)
+	}
+	empty := &Provisioner{k8s: fake.NewSimpleClientset()} // no namespace, no StatefulSet
+	if phase, _ := computeStatus(ctx, empty.k8s, crToSpec(cr)); phase != PhaseRunning {
+		t.Fatalf("computeStatus from status = %s, want Running", phase)
+	}
+}
+
+// A task's result is captured when its Job finishes, from the Job and its
+// pod's log -- what TaskWatcher used to poll for.
+func TestObserveCapturesTaskResult(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running", WorkloadName: "claude-01"}
+	observeTestInstance(t, p, client, spec, []v1alpha1.Step{{Name: stepTaskRunning, State: v1alpha1.StepRunning}})
+	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Succeeded: 1}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}}}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.observe(ctx, spec.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.store.Get(ctx, "job")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fake clientset's pod log is the fixed string "fake logs".
+	if got.TaskStatus != "Succeeded" || got.TaskOutput != "fake logs" || got.TaskCompletedAt == nil {
+		t.Fatalf("task result = %q / %q / %v", got.TaskStatus, got.TaskOutput, got.TaskCompletedAt)
+	}
+	cr, _ := p.store.GetCR(ctx, spec.ID)
+	if cr.Status.Phase != string(PhaseSucceeded) || cr.Status.Steps[0].State != v1alpha1.StepDone {
+		t.Fatalf("phase %q, step %+v", cr.Status.Phase, cr.Status.Steps[0])
+	}
+	j, _ := client.BatchV1().Jobs(spec.Namespace).Get(ctx, job.Name, metav1.GetOptions{})
+	if j.Labels[instanceIDLabel] != spec.ID {
+		t.Fatalf("Job labels = %v", j.Labels)
+	}
+}
+
+func TestStepRecorder(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	createTestCR(t, p, spec, 1, "req-1")
+
+	steps := p.newSteps(ctx, spec.ID, false, stepSandbox, stepCredentials, stepRelease)
+	cr, _ := p.store.GetCR(ctx, spec.ID)
+	if cr.Status.Phase != string(PhaseUpdating) || len(cr.Status.Steps) != 3 || cr.Status.Steps[0].State != v1alpha1.StepPending {
+		t.Fatalf("start: phase %q, steps %+v", cr.Status.Phase, cr.Status.Steps)
+	}
+	steps.skip(stepSandbox)
+	if err := steps.run(ctx, stepCredentials, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	boom := errors.New("boom")
+	if err := steps.run(ctx, stepRelease, func() error { return boom }); !errors.Is(err, boom) {
+		t.Fatalf("run err = %v", err)
+	}
+	cr, _ = p.store.GetCR(ctx, spec.ID)
+	want := []v1alpha1.StepState{v1alpha1.StepSkipped, v1alpha1.StepDone, v1alpha1.StepFailed}
+	for i, st := range cr.Status.Steps {
+		if st.State != want[i] {
+			t.Fatalf("step %d = %+v, want %s", i, st, want[i])
+		}
+	}
+	if cr.Status.Steps[2].Error != "boom" || cr.Status.Steps[2].StartedAt == nil || cr.Status.Steps[2].FinishedAt == nil {
+		t.Fatalf("failed step = %+v", cr.Status.Steps[2])
+	}
+}
+
+// A status update that changes nothing isn't written: observe runs on
+// every workload event, and each write would otherwise bump the CR.
+func TestUpdateStatusSkipsNoOp(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	createTestCR(t, p, spec, 1, "")
+	set := func(s *v1alpha1.AgentInstanceStatus) { s.Phase = "Running" }
+	if err := p.store.UpdateStatus(ctx, spec.ID, set); err != nil {
+		t.Fatal(err)
+	}
+	dyn := p.store.dyn.(*dynamicfake.FakeDynamicClient)
+	dyn.ClearActions()
+	if err := p.store.UpdateStatus(ctx, spec.ID, set); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range dyn.Actions() {
+		if a.GetVerb() == "update" {
+			t.Fatalf("a no-op status update was written: %v", a)
+		}
+	}
+}
+
+func TestWorkloadToInstance(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: "hive-x", Labels: map[string]string{instanceIDLabel: "bcdfghjklmnp"}}}
+	got := p.instanceFor(sts)
+	if len(got) != 1 || got[0].Name != "bcdfghjklmnp" || got[0].Namespace != storeTestNS {
+		t.Fatalf("mapped to %+v", got)
+	}
+	unlabelled := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "x"}}
+	if got := p.instanceFor(unlabelled); got != nil {
+		t.Fatalf("unlabelled object mapped to %+v", got)
+	}
+}

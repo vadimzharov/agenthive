@@ -19,7 +19,22 @@ import (
 //
 // What the controller reports (issue #140) comes first: a deletion in
 // progress, an unfinished create, and a change that failed to apply.
+//
+// The workload part comes from status.workloadPhase, which the controller
+// keeps current by watching the StatefulSet / task Job (issue #141), and
+// from the cluster directly only until it has observed the instance once.
 func computeStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
+	if spec.WorkloadPhase != "" || spec.Provisioning || spec.Deleting {
+		return phaseFor(spec, Phase(spec.WorkloadPhase), spec.WorkloadMessage)
+	}
+	live, msg := computeLiveStatus(ctx, client, spec)
+	return phaseFor(spec, live, msg)
+}
+
+// phaseFor combines the record's own state (being created, updated or
+// deleted, a failed change) with the workload's phase. Shared by the API
+// and the controller's status.phase, so both always agree.
+func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, string) {
 	switch {
 	case spec.Deleting:
 		if spec.ReconcileError != "" {
@@ -33,11 +48,13 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 	case spec.RequestID != spec.ObservedRequest:
 		return PhaseUpdating, "applying the latest change"
 	}
-	phase, msg := computeLiveStatus(ctx, client, spec)
-	if spec.ReconcileError != "" && (phase == PhaseRunning || phase == PhaseProvisioning || phase == PhaseDegraded) {
+	if spec.ReconcileError != "" && (workload == PhaseRunning || workload == PhaseProvisioning || workload == PhaseDegraded) {
 		return PhaseDegraded, "the last change failed to apply (retrying; edit again to fix it): " + spec.ReconcileError
 	}
-	return phase, msg
+	if workload == "" {
+		return PhaseUnknown, "not observed yet"
+	}
+	return workload, workloadMsg
 }
 
 // computeLiveStatus is computeStatus's view of the cluster itself.
@@ -79,7 +96,7 @@ func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec St
 // set automatically on every pod a Job creates, regardless of the Job's
 // own name. With backoffLimit: 0 (see task-job.yaml) there's at most one
 // pod per Job, so no ambiguity about which one to return. Shared by
-// TaskWatcher.taskPodLog (taskwatcher.go) and ResolveShellTarget
+// Provisioner.taskPodLog (taskresult.go) and ResolveShellTarget
 // (shell.go) -- both need the same lookup, for different reasons (reading
 // its log once finished vs. exec'ing into it while running).
 func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (*corev1.Pod, error) {
@@ -95,7 +112,7 @@ func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSp
 	return &pods.Items[0], nil
 }
 
-// computeTaskStatus is computeStatus's task-mode branch. Once TaskWatcher
+// computeTaskStatus is computeStatus's task-mode branch. Once the controller
 // has written a terminal spec.TaskStatus ("Succeeded"/"Failed"), that's
 // returned directly with no live query -- it's the Store's own persisted
 // result and won't change. While still "Running" per the Store (either the
@@ -123,7 +140,7 @@ func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec St
 
 	switch {
 	case job.Status.Succeeded >= 1:
-		// TaskWatcher hasn't ticked yet to persist this -- report it
+		// The controller hasn't recorded this yet -- report it
 		// live anyway rather than show "Running" for up to a full poll
 		// interval after the Job already finished.
 		return PhaseSucceeded, "task finished -- waiting for output to be captured"

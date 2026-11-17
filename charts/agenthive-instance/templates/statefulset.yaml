@@ -13,6 +13,12 @@ kind: StatefulSet
 metadata:
   name: {{ include "agenthive-instance.agentName" . }}
   namespace: {{ .Release.Namespace }}
+  {{- with .Values.instanceId }}
+  # Lets AgentHive's controller watch this workload (#141). On the object
+  # only, not the pod template, so adding it restarts nothing.
+  labels:
+    agenthive.io/instance-id: {{ . | quote }}
+  {{- end }}
 spec:
   serviceName: {{ include "agenthive-instance.agentName" . }}
   replicas: 1

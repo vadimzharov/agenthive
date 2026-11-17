@@ -257,7 +257,23 @@ type AgentInstanceStatus struct {
 	// +listType=atomic
 	ReplacedStuckPods []ReplacedPod `json:"replacedStuckPods,omitempty"`
 
-	// Conditions are the detailed state (#141).
+	// WorkloadPhase and WorkloadMessage are what the agent's workload
+	// (StatefulSet, or Job in task mode) itself says, as last observed by
+	// the controller: Running, Degraded, Provisioning, Succeeded, Failed or
+	// Unknown. Phase combines this with the record's own state (being
+	// created, updated or deleted, a failed change).
+	// +optional
+	WorkloadPhase string `json:"workloadPhase,omitempty"`
+	// +optional
+	WorkloadMessage string `json:"workloadMessage,omitempty"`
+
+	// Steps are the progress of the latest apply, in order (#141, #42).
+	// +optional
+	// +listType=atomic
+	Steps []Step `json:"steps,omitempty"`
+
+	// Conditions are the detailed state: Applied (the spec is applied) and
+	// Ready (the workload is up), with reasons (#141).
 	// +optional
 	// +listType=map
 	// +listMapKey=type
@@ -301,4 +317,30 @@ type AgentInstanceStatus struct {
 type ReplacedPod struct {
 	Pod    string `json:"pod"`
 	Reason string `json:"reason"`
+}
+
+// StepState is where one apply step is.
+// +kubebuilder:validation:Enum=Pending;Running;Done;Failed;Skipped
+type StepState string
+
+const (
+	StepPending StepState = "Pending"
+	StepRunning StepState = "Running"
+	StepDone    StepState = "Done"
+	StepFailed  StepState = "Failed"
+	StepSkipped StepState = "Skipped"
+)
+
+// Step is one step of applying an instance's spec, e.g. "Namespace" or
+// "Helm release".
+type Step struct {
+	Name  string    `json:"name"`
+	State StepState `json:"state"`
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+	// +optional
+	FinishedAt *metav1.Time `json:"finishedAt,omitempty"`
+	// Error is why the step failed.
+	// +optional
+	Error string `json:"error,omitempty"`
 }

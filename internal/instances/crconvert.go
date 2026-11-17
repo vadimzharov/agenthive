@@ -151,6 +151,10 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Deleting:                    cr.DeletionTimestamp != nil,
 		RequestID:                   cr.Annotations[requestAnnotation],
 		ObservedRequest:             st.ObservedRequest,
+		WorkloadPhase:               st.WorkloadPhase,
+		WorkloadMessage:             st.WorkloadMessage,
+		Steps:                       st.Steps,
+		Conditions:                  st.Conditions,
 	}
 	for _, r := range st.ReplacedStuckPods {
 		spec.ReplacedStuckPods = append(spec.ReplacedStuckPods, StuckPodReplacement{Pod: r.Pod, Reason: r.Reason})

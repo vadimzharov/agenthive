@@ -1,0 +1,160 @@
+package instances
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+// Conditions on an AgentInstance (issue #141).
+const (
+	// ConditionApplied: the current spec is applied to the cluster.
+	ConditionApplied = "Applied"
+	// ConditionReady: the agent's workload is up (task mode: running or
+	// finished successfully).
+	ConditionReady = "Ready"
+)
+
+// observe records what the instance's workload looks like now --
+// status.workloadPhase, the combined phase (what `kubectl get agi`
+// shows), the Applied/Ready conditions and the apply's last step -- and
+// captures a finished task's result. Runs after every reconcile, which
+// the controller also triggers on every change to the instance's
+// StatefulSet or task Job (issue #141).
+func (p *Provisioner) observe(ctx context.Context, id string) error {
+	cr, err := p.store.GetCR(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if cr.DeletionTimestamp != nil {
+		return nil // being torn down; the finalizer reports on that
+	}
+	spec := crToSpec(cr)
+	if !spec.Provisioning {
+		p.labelWorkload(ctx, spec)
+		if spec.Mode == "task" && spec.TaskStatus == "Running" {
+			done, err := p.captureTaskResult(ctx, spec)
+			if err != nil {
+				log.Printf("controller: task %q: %v", spec.Name, err)
+			} else if done {
+				if cr, err = p.store.GetCR(ctx, id); err != nil {
+					return err
+				}
+				spec = crToSpec(cr)
+			}
+		}
+	}
+
+	var workload Phase
+	var workloadMsg string
+	if !spec.Provisioning {
+		workload, workloadMsg = computeLiveStatus(ctx, p.k8s, spec)
+	}
+	phase, msg := phaseFor(spec, workload, workloadMsg)
+	request := cr.Annotations[requestAnnotation]
+	gen := cr.Generation
+
+	return p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
+		s.WorkloadPhase, s.WorkloadMessage = string(workload), workloadMsg
+		s.Phase, s.Message = string(phase), msg
+
+		applied := metav1.Condition{Type: ConditionApplied, ObservedGeneration: gen}
+		switch {
+		case s.ReconcileError != "":
+			applied.Status, applied.Reason, applied.Message = metav1.ConditionFalse, "ApplyFailed", s.ReconcileError
+		case s.Provisioning || request != s.ObservedRequest:
+			applied.Status, applied.Reason, applied.Message = metav1.ConditionFalse, "Applying", "a change is being applied"
+		default:
+			applied.Status, applied.Reason, applied.Message = metav1.ConditionTrue, "Applied", "the spec is applied"
+		}
+		meta.SetStatusCondition(&s.Conditions, applied)
+
+		ready := metav1.Condition{Type: ConditionReady, ObservedGeneration: gen, Status: metav1.ConditionFalse, Reason: "NotObserved", Message: workloadMsg}
+		if workload != "" {
+			ready.Reason = string(workload)
+		}
+		if workload == PhaseRunning || workload == PhaseSucceeded {
+			ready.Status = metav1.ConditionTrue
+		}
+		if ready.Message == "" {
+			ready.Message = string(workload)
+		}
+		meta.SetStatusCondition(&s.Conditions, ready)
+
+		// The apply's last step belongs to the workload.
+		for i := range s.Steps {
+			st := &s.Steps[i]
+			if (st.Name != stepPodReady && st.Name != stepTaskRunning) || st.State != v1alpha1.StepRunning {
+				continue
+			}
+			switch {
+			case workload == PhaseRunning || workload == PhaseSucceeded:
+				now := metav1.Now()
+				st.State, st.FinishedAt = v1alpha1.StepDone, &now
+			case workload == PhaseFailed:
+				now := metav1.Now()
+				st.State, st.FinishedAt, st.Error = v1alpha1.StepFailed, &now, workloadMsg
+			}
+		}
+	})
+}
+
+// labelWorkload adds the instance-ID label to an instance's StatefulSet or
+// task Job if it lacks it -- the ones created before the chart set it --
+// so the controller's watch sees them. Only the object's own labels: the
+// pod template (and so the pod) is untouched. Best effort.
+func (p *Provisioner) labelWorkload(ctx context.Context, spec StoredSpec) {
+	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"labels": map[string]string{instanceIDLabel: spec.ID}}})
+	var labels map[string]string
+	var err error
+	if spec.Mode == "task" {
+		job, gerr := p.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
+		if err = gerr; err == nil {
+			if labels = job.Labels; labels[instanceIDLabel] == spec.ID {
+				return
+			}
+			_, err = p.k8s.BatchV1().Jobs(spec.Namespace).Patch(ctx, job.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+		}
+	} else {
+		sts, gerr := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
+		if err = gerr; err == nil {
+			if labels = sts.Labels; labels[instanceIDLabel] == spec.ID {
+				return
+			}
+			_, err = p.k8s.AppsV1().StatefulSets(spec.Namespace).Patch(ctx, sts.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+		}
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		log.Printf("controller: instance %q: labelling its workload: %v", spec.Name, err)
+	}
+}
+
+// workloadToInstance maps a watched StatefulSet or Job to its
+// AgentInstance, by the instance-ID label.
+func (p *Provisioner) workloadToInstance() handler.EventHandler {
+	return handler.EnqueueRequestsFromMapFunc(func(_ context.Context, obj client.Object) []reconcile.Request {
+		return p.instanceFor(obj)
+	})
+}
+
+func (p *Provisioner) instanceFor(obj client.Object) []reconcile.Request {
+	id := obj.GetLabels()[instanceIDLabel]
+	if id == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: p.store.namespace, Name: id}}}
+}

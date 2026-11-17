@@ -134,11 +134,8 @@ func run() error {
 		errCh <- httpServer.ListenAndServe()
 	}()
 
-	// AgentHive's first background loop -- see TaskWatcher's own doc
-	// comment (internal/instances/taskwatcher.go) for why task mode is
-	// the one thing here that needs one.
-	taskWatcher := instances.NewTaskWatcher(clientset, store)
-	go taskWatcher.Run(ctx)
+	// Finished tasks are captured by the AgentInstance controller, which
+	// watches their Jobs (issue #141).
 
 	// Saved-config "Access files" sessions (issue #25): anything left from
 	// a previous process has no in-memory session state anymore, so it's
