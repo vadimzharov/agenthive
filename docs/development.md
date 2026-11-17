@@ -9,6 +9,7 @@ the issue and PR workflow) are in [`AGENTS.md`](../AGENTS.md); releases are in
 
 ```
 cmd/agenthive/        main() -- wires everything together
+api/v1alpha1/             Kubernetes API types (AgentInstance CRD, group agenthive.io) -- see docs/design/operator.md
 internal/apiserver/       REST API + static file serving
 internal/instances/       domain logic: Provisioner, Store, validation
 internal/helmutil/        Helm SDK wrapper (install/upgrade/uninstall)
@@ -21,6 +22,25 @@ agents/agent-tools/       optional toolbox image (kubectl/helm/git/compilers/...
 agents/claude/            legacy, from-scratch Claude Code agent image -- still works if pointed at deliberately, superseded by agent-runtime + agent-tools + the vendor node:22-alpine image
 Dockerfile                builds the AgentHive image
 ```
+
+## Changing the API types
+
+`api/v1alpha1` holds the `AgentInstance` CRD's Go types. The deepcopy code
+(`zz_generated.deepcopy.go`) and the CRD manifest
+(`charts/agenthive/templates/crds/agenthive.io_agentinstances.yaml`) are
+generated from them by [controller-gen](https://book.kubebuilder.io/reference/controller-gen)
+and committed. After changing a type or a `+kubebuilder` marker:
+
+```sh
+go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0
+PATH=$PATH:$(go env GOPATH)/bin go generate ./api/...
+```
+
+`go test ./api/...` fails if the committed CRD no longer matches the Go
+fields. The chart installs the CRD as a regular template, not from Helm's
+`crds/` directory, because Helm never upgrades CRDs in `crds/`. It's
+annotated `helm.sh/resource-policy: keep`, so `helm uninstall` can't delete
+every instance record with it.
 
 ## Running locally
 

@@ -1,0 +1,282 @@
+package v1alpha1
+
+import (
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+// AgentInstance is one agent: the desired state AgentHive provisions into
+// its own namespace (hive-<id>) as a Helm release of
+// charts/agenthive-instance.
+//
+// The object's name is the instance's immutable ID, not its display name
+// (docs/design/operator.md). The display name is spec.name, mirrored in
+// the agenthive.io/instance label. Names stay unique through a separate
+// name-claim object, not through this object's name.
+//
+// Never holds secret material: credentials are referenced by name, and
+// passwords live only in Secrets.
+//
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+// +kubebuilder:resource:shortName=agi,categories=agenthive
+// +kubebuilder:metadata:annotations="helm.sh/resource-policy=keep"
+// +kubebuilder:printcolumn:name="Agent",type=string,JSONPath=`.spec.name`
+// +kubebuilder:printcolumn:name="Type",type=string,JSONPath=`.spec.agentType`
+// +kubebuilder:printcolumn:name="Mode",type=string,JSONPath=`.spec.mode`,priority=1
+// +kubebuilder:printcolumn:name="Namespace",type=string,JSONPath=`.spec.namespace`,priority=1
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
+// +kubebuilder:validation:XValidation:rule="self.metadata.name == self.spec.id",message="metadata.name must equal spec.id"
+type AgentInstance struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	// +required
+	Spec AgentInstanceSpec `json:"spec"`
+	// +optional
+	Status AgentInstanceStatus `json:"status,omitempty"`
+}
+
+// AgentInstanceList is a list of AgentInstance.
+//
+// +kubebuilder:object:root=true
+type AgentInstanceList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []AgentInstance `json:"items"`
+}
+
+// AgentInstanceSpec is the desired state of an agent. Field names and JSON
+// keys follow the REST API (and the StoredSpec records they replace), so
+// the API's "spec" view and this object read the same.
+//
+// Fields that only Create can set are immutable here too.
+//
+// +kubebuilder:validation:XValidation:rule="has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode == oldSelf.mode)",message="mode is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName) || self.workloadName == oldSelf.workloadName)",message="workloadName is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.storageClassName) == has(oldSelf.storageClassName) && (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)",message="storageClassName is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.taskInstructions) == has(oldSelf.taskInstructions) && (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions)",message="taskInstructions is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom) && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)",message="restoredConfigFrom is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.repos) == has(oldSelf.repos) && (!has(self.repos) || self.repos == oldSelf.repos)",message="repos is immutable"
+// +kubebuilder:validation:XValidation:rule="(has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir) && oldSelf.cloneIntoSubdir)",message="cloneIntoSubdir is immutable"
+// +kubebuilder:validation:XValidation:rule="self.namespace == 'hive-' + self.id",message="namespace must be hive-<id>"
+type AgentInstanceSpec struct {
+	// ---- Identity (set at create, never changes except name) ----
+
+	// Name is the display and lookup name: the {name} in
+	// /api/instances/{name}. Unique, enforced by AgentHive's name claims.
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`
+	Name string `json:"name"`
+
+	// ID is the instance's immutable random ID, and this object's name.
+	// +required
+	// +kubebuilder:validation:Pattern=`^[bcdfghjklmnpqrstvwxz2456789]{12}$`
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="id is immutable"
+	ID string `json:"id"`
+
+	// Namespace is the instance's own namespace, always hive-<id>.
+	// +required
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="namespace is immutable"
+	Namespace string `json:"namespace"`
+
+	// AgentType is the coding agent this instance runs.
+	// +required
+	// +kubebuilder:validation:Enum=opencode;claude;codex
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="agentType is immutable"
+	AgentType string `json:"agentType"`
+
+	// Mode is "persistent" (empty means the same) or "task" (a one-shot
+	// Job). Immutable.
+	// +optional
+	// +kubebuilder:validation:Enum="";persistent;task
+	Mode string `json:"mode,omitempty"`
+
+	// WorkloadName is the agent StatefulSet's name. Empty means the
+	// pre-#38 fixed name. Immutable.
+	// +optional
+	WorkloadName string `json:"workloadName,omitempty"`
+
+	// ---- Images and runtime ----
+
+	// +optional
+	RuntimeClassName string `json:"runtimeClassName,omitempty"`
+	// +optional
+	ImageRepository string `json:"imageRepository,omitempty"`
+	// +optional
+	ImageTag string `json:"imageTag,omitempty"`
+	// +optional
+	ToolsImageRepository string `json:"toolsImageRepository,omitempty"`
+	// +optional
+	ToolsImageTag string `json:"toolsImageTag,omitempty"`
+	// ToolsDeliveryMode is how the toolbox reaches the pod. Empty means
+	// "copy".
+	// +optional
+	// +kubebuilder:validation:Enum="";copy;image-volume
+	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
+	// ToolboxDisabled runs the agent on the minimal runtime only (#102).
+	// +optional
+	ToolboxDisabled bool `json:"toolboxDisabled,omitempty"`
+
+	// ---- Storage ----
+
+	// +optional
+	StorageConfigSize string `json:"storageConfigSize,omitempty"`
+	// +optional
+	StorageDataSize string `json:"storageDataSize,omitempty"`
+	// +optional
+	StorageWorkspaceSize string `json:"storageWorkspaceSize,omitempty"`
+	// StorageClassName is the StorageClass of every PVC, resolved at
+	// create. Empty means the cluster default. Immutable.
+	// +optional
+	StorageClassName string `json:"storageClassName,omitempty"`
+
+	// ---- Agent configuration and LLM ----
+
+	// OpencodeConfigJSON is opencode.json's content (opencode only).
+	// +optional
+	OpencodeConfigJSON string `json:"opencodeConfigJson,omitempty"`
+	// +optional
+	LLMBaseURL string `json:"llmBaseUrl,omitempty"`
+	// +optional
+	LLMModels []string `json:"llmModels,omitempty"`
+	// +optional
+	LLMSetDefault bool `json:"llmSetDefault,omitempty"`
+
+	// ---- Routing ----
+
+	// +optional
+	IngressHost string `json:"ingressHost,omitempty"`
+
+	// ---- Capabilities ----
+
+	// +optional
+	CodeServerEnabled bool `json:"codeServerEnabled,omitempty"`
+	// +optional
+	CodeServerHost string `json:"codeServerHost,omitempty"`
+	// +optional
+	BrowserEnabled bool `json:"browserEnabled,omitempty"`
+	// +optional
+	BrowserHost string `json:"browserHost,omitempty"`
+	// +optional
+	OpencodeTerminalEnabled bool `json:"opencodeTerminalEnabled,omitempty"`
+	// +optional
+	OpencodeTerminalHost string `json:"opencodeTerminalHost,omitempty"`
+	// +optional
+	BuildkitEnabled bool `json:"buildkitEnabled,omitempty"`
+	// +optional
+	RegistryEnabled bool `json:"registryEnabled,omitempty"`
+	// K8sSandboxEnabled gives the agent admin in its own sandbox
+	// namespace, hive-<id>-sandbox.
+	// +optional
+	K8sSandboxEnabled bool `json:"k8sSandboxEnabled,omitempty"`
+	// +optional
+	K8sAwarenessEnabled bool `json:"k8sAwarenessEnabled,omitempty"`
+
+	// ---- Workspace (create-only) ----
+
+	// Repos are cloned into the workspace once, at create. Immutable.
+	// +optional
+	// +listType=atomic
+	Repos []RepoSpec `json:"repos,omitempty"`
+	// CloneIntoSubdir clones a single repo into its own subdirectory.
+	// Immutable.
+	// +optional
+	CloneIntoSubdir bool `json:"cloneIntoSubdir,omitempty"`
+	// RestoredConfigFrom is the saved config restored at create.
+	// Immutable.
+	// +optional
+	RestoredConfigFrom string `json:"restoredConfigFrom,omitempty"`
+
+	// ---- Resources ----
+
+	// +optional
+	ResourceRequestsCPU string `json:"resourceRequestsCpu,omitempty"`
+	// +optional
+	ResourceRequestsMemory string `json:"resourceRequestsMemory,omitempty"`
+	// +optional
+	ResourceLimitsMemory string `json:"resourceLimitsMemory,omitempty"`
+
+	// ---- References (by name, never values) ----
+
+	// +optional
+	SSHCredentialName string `json:"sshCredentialName,omitempty"`
+	// +optional
+	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
+	// +optional
+	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
+	// +optional
+	CustomSkills []string `json:"customSkills,omitempty"`
+
+	// ---- Task mode ----
+
+	// TaskInstructions is the prompt a task-mode instance runs. Immutable.
+	// +optional
+	TaskInstructions string `json:"taskInstructions,omitempty"`
+}
+
+// RepoSpec is one repository cloned into the workspace at create.
+type RepoSpec struct {
+	// +required
+	// +kubebuilder:validation:MinLength=1
+	URL string `json:"url"`
+	// Ref is a branch, tag or commit. Empty means the default branch.
+	// +optional
+	Ref string `json:"ref,omitempty"`
+}
+
+// AgentInstanceStatus is the observed state, written by AgentHive (the
+// store until #140, the controller after it), never by users.
+type AgentInstanceStatus struct {
+	// ObservedGeneration is the spec generation the status describes.
+	// +optional
+	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+
+	// Phase is the summary shown in the UI: Provisioning, Running,
+	// Degraded, Failed, Succeeded, Deleting or Unknown.
+	// +optional
+	Phase string `json:"phase,omitempty"`
+	// Message explains Phase, when there's something to say.
+	// +optional
+	Message string `json:"message,omitempty"`
+
+	// Conditions are the detailed state (#141).
+	// +optional
+	// +listType=map
+	// +listMapKey=type
+	Conditions []metav1.Condition `json:"conditions,omitempty"`
+
+	// Provisioning is set while a create hasn't finished. Before the
+	// controller (#140), an instance still Provisioning after AgentHive
+	// restarts was interrupted, and Delete cleans it up.
+	// +optional
+	Provisioning bool `json:"provisioning,omitempty"`
+
+	// SandboxNamespace is the k8s sandbox namespace while enabled.
+	// +optional
+	SandboxNamespace string `json:"sandboxNamespace,omitempty"`
+
+	// AppliedCustomSkills maps each custom skill to the content hash the
+	// pod last got, to flag outdated skills.
+	// +optional
+	AppliedCustomSkills map[string]string `json:"appliedCustomSkills,omitempty"`
+
+	// CreatedAt is when the instance was first created. Kept separately
+	// from metadata.creationTimestamp so records migrated from ConfigMaps
+	// keep their original time.
+	// +optional
+	CreatedAt *metav1.Time `json:"createdAt,omitempty"`
+	// UpdatedAt is the last successful edit.
+	// +optional
+	UpdatedAt *metav1.Time `json:"updatedAt,omitempty"`
+
+	// TaskStatus is a task-mode instance's result: Running, Succeeded or
+	// Failed. Its captured output is kept outside this object.
+	// +optional
+	// +kubebuilder:validation:Enum="";Running;Succeeded;Failed
+	TaskStatus string `json:"taskStatus,omitempty"`
+	// +optional
+	TaskCompletedAt *metav1.Time `json:"taskCompletedAt,omitempty"`
+}

@@ -1,0 +1,31 @@
+# Namespaced access to AgentHive's own records (docs/design/operator.md).
+# AgentInstance objects only ever live in AgentHive's own namespace, so
+# this is a Role here, not another rule on the cluster-wide ClusterRole.
+# The status subresource is listed separately: from #140 on, the API writes
+# spec and the controller writes status.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: agenthive
+  namespace: {{ .Release.Namespace }}
+rules:
+  - apiGroups: ["agenthive.io"]
+    resources: ["agentinstances"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["agenthive.io"]
+    resources: ["agentinstances/status"]
+    verbs: ["get", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: agenthive
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: agenthive
+subjects:
+  - kind: ServiceAccount
+    name: {{ .Values.serviceAccount.name }}
+    namespace: {{ .Release.Namespace }}
