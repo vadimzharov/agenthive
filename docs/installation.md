@@ -95,8 +95,8 @@ curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z"}
    **Agent runtime** card shows the runtime image from
    `instanceDefaults.runtimeImage`.
 2. Review **Settings**: routing for instance URLs (HTTPRoute or Ingress), the
-   default domain, the StorageClass, and LiteLLM endpoints if you use one.
-3. Add **Credentials** (an `ANTHROPIC_API_KEY` or `LITELLM_API_KEY` env
+   default domain, the StorageClass, and LLM gateway endpoints if you use one.
+3. Add **Credentials** (an `ANTHROPIC_API_KEY` or `LLM_API_KEY` env
    bundle, an SSH deploy key for private repositories).
 4. Create an instance. See the [UI guide](ui-guide.md).
 

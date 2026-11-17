@@ -114,8 +114,8 @@ request.
     "storageWorkspaceSize": "20Gi",
     "storageClassName": "",
     "opencodeConfigJson": "",
-    "litellmBaseUrl": "https://litellm.example.com",
-    "litellmModels": ["claude-sonnet"],
+    "llmBaseUrl": "https://llm-gateway.example.com",
+    "llmModels": ["claude-sonnet"],
     "ingressHost": "hive-k7x2mq9dbr4z-tty.agents.example.com",
     "codeServerEnabled": false,
     "browserEnabled": false,
@@ -160,7 +160,7 @@ Top-level fields:
 | `cloneTargets` | array | What was cloned where at creation: `[{url, ref, dir, path}]`. |
 | `taskStatus`, `taskOutput`, `taskCompletedAt` | | Task mode only. Status is `Running`, `Succeeded` or `Failed`. Output is the captured pod log, truncated to the last 64 KB. |
 | `skillsOutdated` | string[] | Attached custom skills whose library version changed since they were applied. Run an update to apply them. |
-| `opencodeConfigEffective` | string | opencode only: the `opencode.json` actually rendered, i.e. `spec.opencodeConfigJson` plus the generated LiteLLM provider. |
+| `opencodeConfigEffective` | string | opencode only: the `opencode.json` actually rendered, i.e. `spec.opencodeConfigJson` plus the generated LLM gateway provider. |
 | `restartPending` | bool | A Secret/ConfigMap the pod uses, or the pod template, changed and the pod hasn't been restarted to pick it up. See [restart](#restart-an-instance). |
 | `pendingReasons` | string[] | What changed, e.g. `Env credentials changed`, `Agent pod configuration changed`. Names only, never values. |
 | `restarting` | bool | A rollout is in progress. |
@@ -193,8 +193,8 @@ curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
   "agentType": "claude",
   "envCredentialNames": ["demo-llm-keys"],
   "k8sAwarenessEnabled": true,
-  "litellmBaseUrl": "https://litellm.example.com",
-  "litellmModels": ["claude-sonnet"]
+  "llmBaseUrl": "https://llm-gateway.example.com",
+  "llmModels": ["claude-sonnet"]
 }'
 ```
 
@@ -237,9 +237,9 @@ afterwards; recreate the instance instead.
 | `k8sSandboxEnabled` | bool | Give the agent `admin` on a separate namespace, `hive-<id>-sandbox`, created for it. |
 | `k8sSandboxNamespace` | string | Read-only since v0.3.0: always `hive-<id>-sandbox`. Omit it; any other value is a `400`. |
 | `k8sAwarenessEnabled` | bool | Adds a skill that tells the agent it runs in a Kubernetes pod. |
-| `litellmBaseUrl`, `litellmModels` | string, string[] | An OpenAI/Anthropic-compatible proxy (e.g. LiteLLM). A non-empty URL turns it on. opencode gets a generated `provider.litellm`; Claude gets `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`; Codex gets a generated `config.toml`. Attach the API key as an env credential (`LITELLM_API_KEY` for opencode, `ANTHROPIC_API_KEY` for Claude). |
-| `litellmSetDefault` | bool | **Create-only.** opencode: start sessions on `litellm/<first model>`. |
-| `opencodeConfigJson` | string | opencode only: raw `opencode.json`. The LiteLLM provider is merged into it. |
+| `llmBaseUrl`, `llmModels` | string, string[] | An LLM gateway: any OpenAI/Anthropic-compatible proxy, e.g. LiteLLM. A non-empty URL turns it on. opencode gets a generated `provider.llm`; Claude gets `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`; Codex gets a generated `config.toml` with `model_providers.llm`. Attach the API key as an env credential (`LLM_API_KEY` for opencode and Codex, `ANTHROPIC_API_KEY` for Claude). The old names from before the LLM gateway rename, `litellmBaseUrl`/`litellmModels`, are still accepted; the new names win if both are sent. |
+| `llmSetDefault` | bool | **Create-only.** opencode: start sessions on `llm/<first model>`. Also accepted as `litellmSetDefault`. |
+| `opencodeConfigJson` | string | opencode only: raw `opencode.json`. The LLM gateway provider (`provider.llm`) is merged into it, replacing any `provider.llm` or legacy `provider.litellm` already there. |
 | `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires `sshCredentialName`. |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
@@ -324,11 +324,11 @@ and the merge rules differ by field type:
 
 | Field kind | Omitted / empty | Set |
 |---|---|---|
-| Strings (`imageTag`, `ingressHost`, `runtimeClassName`, `litellmBaseUrl`, …) | Keep the current value. There's no way to clear these back to empty. | Replace. |
+| Strings (`imageTag`, `ingressHost`, `runtimeClassName`, `llmBaseUrl`, …) | Keep the current value. There's no way to clear these back to empty. | Replace. |
 | Booleans (`toolboxEnabled`, `codeServerEnabled`, `buildkitEnabled`, `k8sSandboxEnabled`, …) | Omitted: keep. | `true`/`false`: set. |
 | `opencodeConfigJson` | Omitted: keep. | `""` clears it; any other string replaces it. |
 | `sshCredentialName` | Omitted: keep. | `""` detaches; a name replaces. |
-| Lists (`envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `litellmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. |
+| Lists (`envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `llmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. |
 
 `k8sSandboxNamespace` can't be chosen: omit it, or send the current value
 (`hive-<id>-sandbox`). Turning a capability (`codeServerEnabled`,
@@ -504,7 +504,7 @@ a value.**
 ### The `Credential` object
 
 ```json
-{"name": "demo-llm-keys", "kind": "env", "envKeys": ["ANTHROPIC_API_KEY", "LITELLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z"}
+{"name": "demo-llm-keys", "kind": "env", "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z"}
 ```
 
 `envKeys` is set for `env` credentials and `registryServer` for `registry`
@@ -778,17 +778,20 @@ update.
 {"quotaMaxPods": "10", "quotaCpuRequests": "4", "quotaMemoryRequests": "8Gi", "quotaMemoryLimits": "16Gi", "quotaStorageRequests": "50Gi", "quotaMaxPvcs": "10", "autoDeleteNamespace": true}
 ```
 
-### LiteLLM endpoints
+### LLM endpoints
 
-`GET`/`PUT /api/settings/litellm-endpoints`: named LLM proxy endpoints that the
-create dialog can copy into `litellmBaseUrl`/`litellmModels`. Instances keep
+`GET`/`PUT /api/settings/llm-endpoints`: named LLM gateway endpoints that the
+create dialog can copy into `llmBaseUrl`/`llmModels`. Instances keep
 their own copy, so editing an endpoint doesn't change existing instances.
 `name` and `baseUrl` are required and names must be unique (`400`
 otherwise).
 
 ```json
-[{"name": "team-proxy", "baseUrl": "https://litellm.example.com", "models": ["claude-sonnet", "gpt-large"]}]
+[{"name": "team-proxy", "baseUrl": "https://llm-gateway.example.com", "models": ["claude-sonnet", "gpt-large"]}]
 ```
+
+The old path from before the rename, `/api/settings/litellm-endpoints`, still serves the same
+data.
 
 ## Route index
 
@@ -829,4 +832,5 @@ otherwise).
 | GET, PUT | `/api/settings/domain` | [Settings](#domain) |
 | GET, PUT | `/api/settings/routing` | [Settings](#routing) |
 | GET, PUT | `/api/settings/k8s-sandbox` | [Settings](#k8s-sandbox) |
-| GET, PUT | `/api/settings/litellm-endpoints` | [Settings](#litellm-endpoints) |
+| GET, PUT | `/api/settings/llm-endpoints` | [Settings](#llm-endpoints) |
+| GET, PUT | `/api/settings/litellm-endpoints` | Legacy alias of `llm-endpoints` |
