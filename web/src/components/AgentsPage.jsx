@@ -35,6 +35,9 @@ export function AgentsPage({
   // Name of an instance whose last save left it restart-pending -- shown
   // as a note above the table/Hive until dismissed or restarted.
   const [savedPendingName, setSavedPendingName] = useState("");
+  // Set when a save replaced a pod that was stuck on the old template
+  // (issue #37) -- { name, pods: [{pod, reason}] }, shown until dismissed.
+  const [savedReplaced, setSavedReplaced] = useState(null);
 
   // While a restart is rolling out, poll so "Restarting…" turns back into
   // a plain phase (and the badge clears) without a manual reload.
@@ -57,6 +60,8 @@ export function AgentsPage({
     setInstanceDialogOpen(false);
     const pending = updated?.restartPending && updated.spec.mode !== "task";
     setSavedPendingName(pending ? updated.spec.name : "");
+    const replaced = updated?.replacedStuckPods || [];
+    setSavedReplaced(replaced.length ? { name: updated.spec.name, pods: replaced } : null);
     if (pending) setRestartTarget(updated);
     await onRefresh();
   }
@@ -131,6 +136,19 @@ export function AgentsPage({
             convenient.
           </span>
           <button type="button" onClick={() => setSavedPendingName("")} className="shrink-0 hover:opacity-70">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {savedReplaced && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-sm text-sky-300">
+          <span className="inline-flex items-center gap-1.5">
+            <RotateCw className="h-3.5 w-3.5 shrink-0" />
+            Saved "{savedReplaced.name}". Restarted its stuck pod to apply the update (
+            {savedReplaced.pods.map((r) => `${r.pod}: ${r.reason}`).join("; ")}).
+          </span>
+          <button type="button" onClick={() => setSavedReplaced(null)} className="shrink-0 hover:opacity-70">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>

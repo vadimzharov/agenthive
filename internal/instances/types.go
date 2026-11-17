@@ -827,6 +827,12 @@ type Instance struct {
 	// section (issue #65). Empty for agent types without opencode.json.
 	OpencodeConfigEffective string `json:"opencodeConfigEffective,omitempty"`
 
+	// ReplacedStuckPods is only set on an Update response: agent pods
+	// that were stuck in a failure state on the old template and were
+	// deleted so the StatefulSet recreates them from the new one (issue
+	// #37, stuckpod.go). Empty on every other response.
+	ReplacedStuckPods []StuckPodReplacement `json:"replacedStuckPods,omitempty"`
+
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).
 	RestartState

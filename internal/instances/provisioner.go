@@ -763,10 +763,17 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	// controller is slow (issue #56, step 3).
 	p.waitForStatefulSetGeneration(ctx, spec)
 
+	// A pod that never came up on the old template won't be replaced by
+	// the OnDelete StatefulSet on its own -- the save is likely its fix
+	// (issue #37, see stuckpod.go).
+	replaced := p.replaceStuckAgentPods(ctx, spec)
+
 	if err := p.store.Save(ctx, spec); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
-	return p.toInstance(ctx, spec), nil
+	inst := p.toInstance(ctx, spec)
+	inst.ReplacedStuckPods = replaced
+	return inst, nil
 }
 
 // Delete uninstalls the Helm release and deletes the whole namespace --
