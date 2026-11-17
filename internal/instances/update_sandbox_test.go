@@ -8,23 +8,23 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
-// missingCreds fails every lookup, like a credential deleted from the
-// library: applyCredentials is the first step after the sandbox is enabled.
-type missingCreds struct{}
+// errQuotaRejected is injected on the instance namespace's ResourceQuota,
+// the first Update step after the sandbox is enabled (ensureQuota), to
+// stand in for any later failure (quota, NetworkPolicy, Helm, save).
+var errQuotaRejected = errors.New("injected: quota write rejected")
 
-var errCredGone = errors.New("credential not found")
-
-func (missingCreds) SSHMaterial(context.Context, string) (map[string]string, error) {
-	return nil, errCredGone
-}
-func (missingCreds) EnvMaterial(context.Context, []string) (map[string]string, error) {
-	return nil, errCredGone
-}
-func (missingCreds) MergedDockerConfigJSON(context.Context, []string) (string, error) {
-	return "", errCredGone
+func failInstanceQuota(client *fake.Clientset) {
+	client.PrependReactor("*", "resourcequotas", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.GetNamespace() == testInstanceNS && (a.GetVerb() == "create" || a.GetVerb() == "update") {
+			return true, nil, errQuotaRejected
+		}
+		return false, nil, nil
+	})
 }
 
 const (
@@ -58,12 +58,7 @@ func newSandboxUpdateProvisioner(t *testing.T, spec StoredSpec, objects ...metav
 		k8s:           client,
 		store:         store,
 		agentSettings: settings,
-		creds:         missingCreds{},
-		cfg: ProvisionerConfig{
-			DefaultResourceRequestsCPU:    "100m",
-			DefaultResourceRequestsMemory: "128Mi",
-			DefaultResourceLimitsMemory:   "1Gi",
-		},
+		cfg:           DefaultConfig(),
 	}
 	return p, client
 }
@@ -103,6 +98,31 @@ func sandboxNamespace(t *testing.T, client *fake.Clientset) *corev1.Namespace {
 	return ns
 }
 
+// countSandboxCreates counts namespace creates of the sandbox, from the
+// fake client's action log.
+func countSandboxCreates(client *fake.Clientset) int {
+	n := 0
+	for _, a := range client.Actions() {
+		if c, ok := a.(k8stesting.CreateAction); ok && a.GetResource().Resource == "namespaces" {
+			if ns, ok := c.GetObject().(*corev1.Namespace); ok && ns.Name == testSandboxNS {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// rbCreated reports whether the admin RoleBinding was ever created in the
+// sandbox, from the fake client's action log.
+func rbCreated(client *fake.Clientset) bool {
+	for _, a := range client.Actions() {
+		if a.GetVerb() == "create" && a.GetResource().Resource == "rolebindings" && a.GetNamespace() == testSandboxNS {
+			return true
+		}
+	}
+	return false
+}
+
 func assertNotSaved(t *testing.T, p *Provisioner) {
 	t.Helper()
 	got, err := p.store.Get(context.Background(), testInstanceName)
@@ -134,17 +154,18 @@ func TestUpdateRejectedByValidationCreatesNoSandbox(t *testing.T) {
 	assertNotSaved(t, p)
 }
 
-// A failure after the sandbox was created (here: a missing credential)
-// deletes the sandbox namespace this update created.
+// A failure after the sandbox was created deletes the sandbox namespace
+// this update created.
 func TestUpdateFailingAfterSandboxEnableRollsBackNewNamespace(t *testing.T) {
 	p, client := newSandboxUpdateProvisioner(t, baseSandboxSpec())
+	failInstanceQuota(client)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{
-		K8sSandboxEnabled:  boolPtr(true),
-		EnvCredentialNames: []string{"gone"},
-	})
-	if !errors.Is(err, errCredGone) {
-		t.Fatalf("Update err = %v; want the credential error", err)
+	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)})
+	if !errors.Is(err, errQuotaRejected) {
+		t.Fatalf("Update err = %v; want the injected failure", err)
+	}
+	if n := countSandboxCreates(client); n != 1 {
+		t.Fatalf("sandbox namespace created %d times; want 1 (the rollback must have something to undo)", n)
 	}
 	if ns := sandboxNamespace(t, client); ns != nil {
 		t.Fatalf("sandbox namespace %q still exists after rollback", ns.Name)
@@ -161,13 +182,14 @@ func TestUpdateFailingAfterSandboxEnableKeepsKeptNamespace(t *testing.T) {
 		Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: testInstanceID},
 	}}
 	p, client := newSandboxUpdateProvisioner(t, baseSandboxSpec(), kept)
+	failInstanceQuota(client)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{
-		K8sSandboxEnabled:  boolPtr(true),
-		EnvCredentialNames: []string{"gone"},
-	})
-	if !errors.Is(err, errCredGone) {
-		t.Fatalf("Update err = %v; want the credential error", err)
+	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)})
+	if !errors.Is(err, errQuotaRejected) {
+		t.Fatalf("Update err = %v; want the injected failure", err)
+	}
+	if !rbCreated(client) {
+		t.Fatal("RoleBinding was never created, so the rollback wasn't exercised")
 	}
 	if sandboxNamespace(t, client) == nil {
 		t.Fatal("kept sandbox namespace was deleted by the rollback")
