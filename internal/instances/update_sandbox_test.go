@@ -143,7 +143,7 @@ func TestUpdateRejectedByValidationCreatesNoSandbox(t *testing.T) {
 	spec.ToolboxDisabled = true
 	p, client := newSandboxUpdateProvisioner(t, spec)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)})
+	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)}, false)
 	if err == nil {
 		t.Fatal("Update succeeded; want the toolbox validation error")
 	}

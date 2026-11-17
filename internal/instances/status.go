@@ -30,6 +30,8 @@ func computeStatus(ctx context.Context, client kubernetes.Interface, spec Stored
 		return PhaseFailed, "creating failed (retrying; edit the instance to fix it, or delete it): " + spec.ReconcileError
 	case spec.Provisioning:
 		return PhaseProvisioning, "being created"
+	case spec.RequestID != spec.ObservedRequest:
+		return PhaseUpdating, "applying the latest change"
 	}
 	phase, msg := computeLiveStatus(ctx, client, spec)
 	if spec.ReconcileError != "" && (phase == PhaseRunning || phase == PhaseProvisioning || phase == PhaseDegraded) {

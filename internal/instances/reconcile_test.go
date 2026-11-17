@@ -234,7 +234,7 @@ func TestCreateAndUpdateWaitForController(t *testing.T) {
 	defer cancel()
 	go fakeController(ctx, p.store)
 
-	inst, err := p.Create(ctx, CreateRequest{Name: "dev", AgentType: "claude", ServerPassword: "create-s3cret"})
+	inst, err := p.Create(ctx, CreateRequest{Name: "dev", AgentType: "claude", ServerPassword: "create-s3cret"}, true)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -247,7 +247,7 @@ func TestCreateAndUpdateWaitForController(t *testing.T) {
 		t.Fatalf("pending credentials = %+v, %v", sec, err)
 	}
 
-	if _, err := p.Update(ctx, "dev", UpdateRequest{BrowserPassword: "update-s3cret"}); err != nil {
+	if _, err := p.Update(ctx, "dev", UpdateRequest{BrowserPassword: "update-s3cret"}, true); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	sec, _ = client.CoreV1().Secrets(storeTestNS).Get(ctx, pendingCredentialsName(id), metav1.GetOptions{})
@@ -256,6 +256,47 @@ func TestCreateAndUpdateWaitForController(t *testing.T) {
 	}
 	if j := crJSON(t, p, id); strings.Contains(j, "s3cret") {
 		t.Fatalf("a password reached the AgentInstance: %s", j)
+	}
+}
+
+// Without wait (the API's default, issue #147) a change is accepted and
+// returned right away: the instance carries the new requestId, shows
+// Provisioning/Updating until the controller reports it, and then the
+// observed request catches up.
+func TestCreateAndUpdateWithoutWait(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	inst, err := p.Create(ctx, CreateRequest{Name: "dev", AgentType: "claude"}, false)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if inst.Phase != PhaseProvisioning || inst.RequestID == "" || inst.ObservedRequestID != "" {
+		t.Fatalf("accepted create = phase %s, request %q, observed %q", inst.Phase, inst.RequestID, inst.ObservedRequestID)
+	}
+
+	go fakeController(ctx, p.store) // now the "controller" catches up
+	if _, err := p.store.WaitForRequest(ctx, inst.Spec.ID, inst.RequestID); err != nil {
+		t.Fatal(err)
+	}
+
+	upd, err := p.Update(ctx, "dev", UpdateRequest{BrowserEnabled: boolPtr(true)}, false)
+	if err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+	if upd.RequestID == inst.RequestID || upd.RequestID == "" {
+		t.Fatalf("update reused or lacks a request ID: %q", upd.RequestID)
+	}
+	if _, err := p.store.WaitForRequest(ctx, inst.Spec.ID, upd.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := p.Get(ctx, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ObservedRequestID != upd.RequestID || got.Phase == PhaseUpdating {
+		t.Fatalf("after apply: observed %q (want %q), phase %s", got.ObservedRequestID, upd.RequestID, got.Phase)
 	}
 }
 
