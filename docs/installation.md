@@ -209,14 +209,17 @@ curl -fsS <agenthive-url>/api/version    # the new version
   runtime**) overrides it, field by field: clear the tag there to follow
   the chart again. If you mirror images to your own registry, mirror the
   new agent-runtime tag too, and set `instanceDefaults.runtimeImage`.
-- **Instance records moved to `AgentInstance` resources.** On the first
-  start of a release that includes the CRD migration, AgentHive moves each
+- **Instance records are `AgentInstance` resources.** v0.4.0 moved each
   instance's record from its `instance-<name>` ConfigMap into an
-  `AgentInstance` (same ID and namespace; no pod restarts) and logs
-  `store: migrated instance ...` per instance. A line starting
-  `store: ERROR migrating` means that instance is hidden until the cause is
-  fixed and AgentHive restarted. `kubectl -n agenthive get agentinstances`
-  should then list every instance.
+  `AgentInstance` on its first start (same ID and namespace; no pod
+  restarts), logging `store: migrated instance ...` per instance, and kept
+  the ConfigMaps as its rollback path. **Releases after v0.4.0 can't do
+  that migration**: from an older version, upgrade to v0.4.0 first, check
+  that `kubectl -n agenthive get agentinstances` lists every instance, then
+  upgrade further. Later releases delete the migrated ConfigMaps on their
+  first start (`store: deleted old instance record ...`). If they find a
+  record that was never migrated, they don't start (the pod crash-loops),
+  change nothing, and name the records in the log.
 - **Existing instances** keep running the configuration they were created
   with. Changes that apply on an instance's next update (routing, capability
   images, sandbox quotas) reach it when you edit and save it; the instance
@@ -229,14 +232,10 @@ helm history agenthive -n agenthive
 helm rollback agenthive <revision> -n agenthive
 ```
 
-Rolling back to a release from before the `AgentInstance` migration brings
-the old `instance-<name>` ConfigMaps back into use, as they were when they
-were migrated (they're kept, labelled `agenthive.io/migrated=true`, for
-exactly this). Changes made since are lost, and instances created since
-are invisible to the old version -- their namespaces keep running, but you'd
-manage them with `kubectl`. Rolling back to a release from before the
-asynchronous API also changes what scripts get back from create, update and
-delete (see that release's upgrade notes).
+Rolling back to v0.4.0 or later works. Rolling back to a release from
+before the `AgentInstance` migration (v0.3.x or older) isn't possible once
+a release after v0.4.0 has started: it deletes the old `instance-<name>`
+ConfigMaps those versions read, so they would see no instances at all.
 
 ## Backing up
 

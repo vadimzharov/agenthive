@@ -247,7 +247,7 @@ curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
 | `202` | Accepted. Body is the new [`Instance`](#the-instance-object) (`phase: Provisioning`) with its `requestId`. See [Following a change](#following-a-change). |
 | `201` | With `?wait=true`: created. Body is the new instance. |
 | `400` | Validation failed (bad name, unknown credential or skill, incompatible options). With `?wait=true`, also when provisioning it failed. |
-| `409` | The name is taken (also by an instance created before v0.3.0 that hasn't been migrated yet). |
+| `409` | The name is taken. |
 
 Two creates of the same name at the same time: exactly one succeeds, the
 other gets `409`. A create that fails while provisioning is **not** rolled

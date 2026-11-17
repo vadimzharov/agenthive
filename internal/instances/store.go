@@ -8,7 +8,6 @@ import (
 	"log"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -50,10 +49,12 @@ const (
 	taskOutputKey    = "output"
 	taskOutputLabel  = "agenthive.io/task-output"
 
-	// migratedLabel marks a pre-CR "instance-<name>" ConfigMap whose
-	// record now lives in an AgentInstance. Kept for one release as the
-	// downgrade fallback (issue #142 removes them).
-	migratedLabel = "agenthive.io/migrated"
+	// oldRecordPrefix/migratedLabel: a pre-CR record was a ConfigMap
+	// "instance-<name>"; v0.4.0 migrated each to an AgentInstance and
+	// labelled the ConfigMap migrated. RemoveConfigMapRecords deletes
+	// them (issue #142).
+	oldRecordPrefix = "instance-"
+	migratedLabel   = "agenthive.io/migrated"
 
 	// staleClaimAge is how old a name claim with no AgentInstance must be
 	// before Reserve treats it as left over from a Create that died
@@ -85,10 +86,9 @@ var agentInstanceGVR = schema.GroupVersionResource{Group: v1alpha1.GroupVersion.
 //   - A task's captured output lives in "agenthive-task-output-<id>",
 //     also owned by the CR.
 //
-// Records from before CRs (ConfigMaps "instance-<name>") are moved over
-// once, at startup, by MigrateConfigMapRecords. Pre-v0.3.0 records (no
-// namespace) stay ConfigMaps and keep their names reserved
-// (ErrLegacyInstance).
+// Records from before CRs (ConfigMaps "instance-<name>") were migrated
+// by v0.4.0; this version deletes them at startup and refuses to start if
+// any was never migrated (RemoveConfigMapRecords).
 //
 // This never stores secret material (see StoredSpec's doc comment).
 type Store struct {
@@ -105,23 +105,8 @@ func (s *Store) crs() dynamic.ResourceInterface {
 	return s.dyn.Resource(agentInstanceGVR).Namespace(s.namespace)
 }
 
-// configMapName is the pre-CR record's name, still read for migration and
-// for legacy (pre-v0.3.0) records.
-func configMapName(instanceName string) string {
-	return "instance-" + instanceName
-}
-
 func nameClaimName(instanceName string) string { return nameClaimPrefix + instanceName }
 func taskOutputName(id string) string          { return taskOutputPrefix + id }
-
-// ErrLegacyInstance means a store record predates issue #110: it has no
-// Namespace, because its namespace was its name. AgentHive no longer
-// manages those -- see docs for the migration runbook. The record (and the
-// namespace and volumes it points at) is left untouched so it can be
-// migrated; List skips it and every by-name operation refuses it.
-var loggedLegacyRecords sync.Map
-
-var ErrLegacyInstance = fmt.Errorf("this instance was created by an AgentHive version before namespaces were decoupled from names (issue #110) and is no longer managed -- migrate it, or remove its record manually")
 
 // ---- AgentInstance encode/decode ----
 
@@ -156,14 +141,9 @@ func ownerRefTo(cr *v1alpha1.AgentInstance) metav1.OwnerReference {
 // ---- Store API ----
 
 // Reserve writes spec as a brand-new record, failing with ErrAlreadyExists
-// if the name is taken (by a current or a legacy record). requestID is the
+// if the name is taken. requestID is the
 // change the controller should report back on (see SaveSpec).
 func (s *Store) Reserve(ctx context.Context, spec StoredSpec, requestID string) error {
-	if legacy, err := s.legacyRecord(ctx, spec.Name); err != nil {
-		return err
-	} else if legacy {
-		return ErrAlreadyExists
-	}
 	if err := s.claimName(ctx, spec); err != nil {
 		return err
 	}
@@ -230,13 +210,6 @@ func (s *Store) SaveSpec(ctx context.Context, spec StoredSpec, requestID string)
 // NotFound error (callers check apierrors.IsNotFound).
 func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 	cr, err := s.getCR(ctx, name)
-	if apierrors.IsNotFound(err) {
-		if legacy, lerr := s.legacyRecord(ctx, name); lerr != nil {
-			return nil, lerr
-		} else if legacy {
-			return nil, ErrLegacyInstance
-		}
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -257,8 +230,8 @@ func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 // down and then calls FinalizeRecord. requestID stamps the request, so the
 // caller can tell a failed teardown attempt apart (WaitForDeletion).
 func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, requestID string) error {
-	// The finalizer is set at create (and added by the controller to
-	// migrated records), but make sure: without it the CR would vanish
+	// The finalizer is set at create (and by the controller on every
+	// reconcile), but make sure: without it the CR would vanish
 	// with nothing torn down.
 	if err := s.patchMeta(ctx, cr, true, requestID); err != nil {
 		return err
@@ -271,8 +244,7 @@ func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, r
 }
 
 // FinalizeRecord removes everything the record owns in AgentHive's
-// namespace -- task output, pending credentials, the migrated ConfigMap,
-// the name claim -- and then the finalizer, letting the CR go. Called by
+// namespace -- task output, pending credentials, the name claim -- and then the finalizer, letting the CR go. Called by
 // the controller once the instance itself is torn down.
 func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) error {
 	cms := s.client.CoreV1().ConfigMaps(s.namespace)
@@ -282,39 +254,10 @@ func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) 
 	if err := s.DeletePendingCredentials(ctx, cr.Name); err != nil {
 		return err
 	}
-	if err := s.deleteMigratedRecord(ctx, cr.Spec.Name, cr.Name); err != nil {
-		return err
-	}
 	if err := s.releaseClaim(ctx, cr.Spec.Name, cr.Name); err != nil {
 		return err
 	}
 	return s.removeFinalizer(ctx, cr)
-}
-
-// deleteMigratedRecord removes the pre-CR ConfigMap a migrated instance
-// came from, so a downgrade can't bring back an instance deleted since.
-// Only a record labelled migrated and carrying the same ID is removed.
-func (s *Store) deleteMigratedRecord(ctx context.Context, name, id string) error {
-	cms := s.client.CoreV1().ConfigMaps(s.namespace)
-	cm, err := cms.Get(ctx, configMapName(name), metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if cm.Labels[migratedLabel] != "true" {
-		return nil
-	}
-	if spec, err := decodeStoredSpec(cm); err != nil || spec.ID != id {
-		return nil
-	}
-	uid := cm.UID
-	err = cms.Delete(ctx, cm.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
-	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-		return nil
-	}
-	return err
 }
 
 // List returns every current record, sorted by name.
@@ -550,24 +493,8 @@ func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance,
 	})
 }
 
-// legacyRecord reports whether name is held by a pre-v0.3.0 ConfigMap
-// record (no namespace), which AgentHive no longer manages but whose name
-// stays taken until it's migrated or removed.
-func (s *Store) legacyRecord(ctx context.Context, name string) (bool, error) {
-	cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, configMapName(name), metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("checking for a legacy record %q: %w", name, err)
-	}
-	spec, err := decodeStoredSpec(cm)
-	if err != nil {
-		return false, nil // not a store record
-	}
-	return spec.Namespace == "", nil
-}
-
+// decodeStoredSpec reads a pre-CR record ConfigMap (see
+// RemoveConfigMapRecords).
 func decodeStoredSpec(cm *corev1.ConfigMap) (*StoredSpec, error) {
 	raw, ok := cm.Data[storeConfigMapKind]
 	if !ok {

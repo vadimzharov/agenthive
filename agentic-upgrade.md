@@ -36,6 +36,14 @@ them, and they keep running. If there's no existing install, follow
   contain breaking changes.
 - Use the user's current kubeconfig context unless they name another one.
   Pass `--kube-context`/`--context` explicitly if they do.
+- **Crossing v0.4.0 needs a stop at v0.4.0.** Only v0.4.0 moves instance
+  records from ConfigMaps to `AgentInstance` resources. Releases after it
+  can't, and refuse to start (crash-loop, nothing changed) if they find a
+  record that was never moved. If the installed version is below 0.4.0 and
+  the target is above it, upgrade to v0.4.0 first, run step 8's checks
+  (every instance listed by `kubectl -n "$NS" get agentinstances`), then
+  upgrade to the target as a second upgrade. Plan both with the user in
+  step 4.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
   disappear from the UI and API) until they're migrated with
@@ -242,6 +250,13 @@ Only ask what step 3 actually raised. A typical message:
    the `Recreate` strategy first: a short UI outage instead of a possible
    hang. OK?"* For any later target, skip this: the new chart already
    stops the old pod first, starting with the upgrade that installs it.
+9. **Only if the installed version is below 0.4.0 and the target is above
+   it:** *"Your instance records still have to move to the new
+   `AgentInstance` format, and only v0.4.0 can do that; newer versions
+   refuse to start until it's done. I'll upgrade to v0.4.0 first, check
+   every agent is still listed, then upgrade to <target> as a second step.
+   OK?"* Combine with item 7 when crossing v0.3.0 too: v0.3.x and its
+   migrations come first.
 
 ## Step 5: Update the values file
 
@@ -323,13 +338,19 @@ kubectl -n "$NS" get agentinstances
 kubectl -n "$NS" logs deploy/agenthive | grep -E 'migrat|acquired lease|ERROR'
 ```
 
-**First upgrade to a version with the `AgentInstance` CRD:** AgentHive moves
+**Upgrading to v0.4.0 (the `AgentInstance` migration):** AgentHive moves
 every instance record from its `instance-<name>` ConfigMap into an
 `AgentInstance` on its first start and logs `store: migrated instance ...`
 per instance plus a summary. A `store: ERROR migrating` line means that
 instance is hidden until the cause is fixed and AgentHive restarted: show it
-to the user. The old ConfigMaps stay, labelled `agenthive.io/migrated=true`;
-don't delete them, they're the rollback path (step 9).
+to the user. The old ConfigMaps stay, labelled `agenthive.io/migrated=true`,
+as v0.4.0's rollback path (step 9).
+
+**Upgrading past v0.4.0:** on its first start AgentHive deletes those
+ConfigMaps and logs `store: deleted old instance record ...` for each. If
+the pod crash-loops with `found instance records ... that were never
+migrated`, the install skipped v0.4.0 (or still has pre-v0.3.0 records):
+roll back (step 9), upgrade to v0.4.0 first, and follow the error's advice.
 
 Both `diff`s must print nothing: the same instances and saved configs as
 before. **Exception, crossing v0.3.0:** the instances diff lists every
@@ -373,13 +394,15 @@ helm rollback "$REL" <previous-revision> -n "$NS" --wait --timeout 5m
 Then repeat the step 8 checks against the old version. Restore the backed-up
 values file too, so it matches what's running.
 
-**Rolling back across the `AgentInstance` migration** brings the old
-`instance-<name>` ConfigMaps back into use as they were at migration time:
-edits made since are lost, and instances created since are invisible to the
-old version (their namespaces keep running). Tell the user before doing it,
-and list what would be affected:
+**Rolling back from v0.4.0 across the `AgentInstance` migration** (to
+v0.3.x) brings the old `instance-<name>` ConfigMaps back into use as they
+were at migration time: edits made since are lost, and instances created
+since are invisible to the old version (their namespaces keep running).
+Tell the user before doing it, and list what would be affected:
 `kubectl -n "$NS" get agentinstances` versus
-`kubectl -n "$NS" get cm -l agenthive.io/migrated=true`.
+`kubectl -n "$NS" get cm -l agenthive.io/migrated=true`. Once a release
+after v0.4.0 has started, those ConfigMaps are gone and rolling back below
+v0.4.0 isn't possible; rolling back to v0.4.0 itself still works.
 
 Common problems:
 

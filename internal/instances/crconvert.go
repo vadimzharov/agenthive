@@ -160,8 +160,9 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	for _, r := range st.ReplacedStuckPods {
 		spec.ReplacedStuckPods = append(spec.ReplacedStuckPods, StuckPodReplacement{Pod: r.Pod, Reason: r.Reason})
 	}
-	// Records migrated from ConfigMaps keep their original creation time
-	// in status; anything else falls back to the object's own.
+	// status.createdAt is the instance's creation time (records migrated
+	// from ConfigMaps by v0.4.0 keep their original one there); fall back
+	// to the object's own.
 	if st.CreatedAt != nil {
 		spec.CreatedAt = st.CreatedAt.Time
 	} else {
