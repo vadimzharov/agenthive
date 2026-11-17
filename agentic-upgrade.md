@@ -36,6 +36,12 @@ them, and they keep running. If there's no existing install, follow
   contain breaking changes.
 - Use the user's current kubeconfig context unless they name another one.
   Pass `--kube-context`/`--context` explicitly if they do.
+- **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
+  stop being managed by AgentHive after the upgrade (they keep running, but
+  disappear from the UI and API) until they're migrated with
+  [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md). If the installed
+  version is below 0.3.0 and the target is 0.3.0 or newer, plan both parts
+  with the user (step 4) and do the migration right after step 8.
 
 ## Step 1: Check prerequisites
 
@@ -188,7 +194,15 @@ Only ask what step 3 actually raised. A typical message:
    `agenthive-agent-tools:vX.Y.Z` on the Harness page and make it the
    default after the upgrade? New instances will use it; existing ones keep
    theirs until edited."*
-6. **Only if the target version is 0.1.0 and the cluster has more than one
+6. **Only if the installed version is below 0.3.0 and the target is 0.3.0
+   or newer:** *"After the upgrade your N existing agents (list them) stop
+   being manageable until they're migrated to their new namespaces. Each
+   migration stops that agent for a few minutes (longer for big
+   workspaces) while its volumes are copied; logins, history and files
+   are kept, hostnames too, passwords are regenerated. Migrate all of them
+   right after the upgrade, one at a time?"* See
+   [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md) for what it does.
+7. **Only if the target version is 0.1.0 and the cluster has more than one
    node** (issue #50, fixed in every later version): *"Upgrading to 0.1.0 can
    hang on multi-node clusters (the new pod can't attach the saved-configs
    volume while the old pod still has it). I can switch the Deployment to
@@ -228,7 +242,7 @@ Wait for an explicit yes.
 
 ## Step 7: Upgrade
 
-If the user agreed to it in step 4 (question 6, target 0.1.0 only):
+If the user agreed to it in step 4 (question 7, target 0.1.0 only):
 
 ```sh
 kubectl -n "$NS" patch deploy agenthive --type merge \
@@ -271,7 +285,12 @@ kill %1
 ```
 
 Both `diff`s must print nothing: the same instances and saved configs as
-before. Then check the external route as in
+before. **Exception, crossing v0.3.0:** the instances diff lists every
+instance created before v0.3.0 as missing. That's expected (see the ground
+rules), and it's the list to migrate: follow
+[`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md) for each, then rerun
+the diff; it must be empty again once all are migrated. Saved configs are
+not affected and must match right away. Then check the external route as in
 [`agentic-install.md`](agentic-install.md) step 7 (Ingress ADDRESS, or
 HTTPRoute `Accepted=True`), if there is one.
 
@@ -282,6 +301,8 @@ Post-upgrade actions agreed in step 4:
   read `GET /api/settings/harness-tool-images`, append the new entry with
   `isDefault: true` (set the old one to `false`), and `PUT` the whole list
   back.
+- **Crossing v0.3.0:** migrate the instances created before it, with
+  [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md).
 - Anything else the **Upgrade notes** listed as a manual step.
 
 ## Step 9: Rolling back
@@ -305,7 +326,7 @@ Common problems:
 | `ImagePullBackOff` on the new pod | Image override points at a tag that doesn't exist, or a private registry without `imagePullSecrets`. |
 | `/api/version` still shows the old version | `image.tag` is still pinned in the values file. |
 | `helm template` fails after the upgrade notes said to rename a key | The old key is still in the values file next to the new one. |
-| Instances missing from `/api/instances` | AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
+| Instances missing from `/api/instances` | Crossing v0.3.0: instances created before it are expected to disappear until migrated (`agentic-migrate-v0.3.md`); AgentHive's log says "skipping legacy instance record". Otherwise: AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
 
 ## Step 10: Report back
 
