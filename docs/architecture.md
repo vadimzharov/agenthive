@@ -782,11 +782,21 @@ down too -- not just that the chart rendered.
 same pod, sharing the `workspace` PVC with opencode, gives a human a real
 VS Code UI on the exact files opencode is editing -- see
 `charts/agenthive-instance/values.yaml`'s `codeServer` block. Off by
-default (`codeServerEnabled` checkbox in the UI, unchecked); turning it
-on for an *existing* instance can fail the next Helm upgrade, since
-Kubernetes won't let a StatefulSet's `volumeClaimTemplates` change after
-creation -- decide at create time if you can. Exposed via its own
-hostname (`codeServerHost`), not a path under the main UI's host.
+default (`codeServerEnabled` checkbox in the UI, unchecked), and can be
+turned on or off on an existing instance like any other pod change
+(Restart pending; the StatefulSet is OnDelete). Its own extensions and
+settings live on a standalone PVC, `<release>-code-server-data`, not a
+StatefulSet `volumeClaimTemplates` entry (issue #40): Kubernetes won't let
+`volumeClaimTemplates` change after creation, so an entry that only
+existed while code-server was on made the toggle fail on every existing
+instance. The PVC is annotated `helm.sh/resource-policy: keep`, so turning
+code-server off leaves it (turning it back on reuses it) and it goes away
+with the namespace. Instances created before #40 keep their old
+`code-server-data` template for good: before every Helm run
+`Provisioner.codeServerDataInTemplate` checks the live StatefulSet and
+sets `codeServer.persistence.inTemplate`, so the chart renders exactly
+what's already there, with no stored flag or migration. Exposed via its
+own hostname (`codeServerHost`), not a path under the main UI's host.
 
 ### buildkitd
 

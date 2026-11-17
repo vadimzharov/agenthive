@@ -3,12 +3,6 @@
 Limitations that are known and accepted for now, and the natural fix for each.
 Open issues on GitHub track work that's actually planned.
 
-- Toggling `codeServerEnabled` on an existing instance can fail the Helm
-  upgrade outright (immutable `volumeClaimTemplates`) -- decide whether an
-  instance needs the IDE at create time; recreate the instance to add it
-  later. If it happens, the change stays saved and the instance shows
-  `Degraded` with the error: turn code-server back off to recover. #40
-  tracks a real fix.
 - No credential rotation UI -- creating a credential with a name that
   already exists is a 409, not an overwrite. To rotate a key/token today:
   delete every instance's reference to it (Update with that field cleared),
