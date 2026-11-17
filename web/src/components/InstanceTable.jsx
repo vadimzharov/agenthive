@@ -3,6 +3,7 @@ import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive, Penci
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
+import { stepSummary } from "./InstanceStatus";
 import { RestartBadge } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -118,7 +119,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">
-          <PhaseBadge phase={inst.phase} title={inst.message || ""} />
+          <PhaseBadge phase={inst.phase} title={[inst.message, stepSummary(inst)].filter(Boolean).join("\n")} />
           <RestartBadge inst={inst} onRestart={onRestart} />
           {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} />

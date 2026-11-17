@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/workqueue"
@@ -55,6 +57,10 @@ func (p *Provisioner) SetupController(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		Named("agentinstance").
 		For(&v1alpha1.AgentInstance{}, builder.WithPredicates(workChanged())).
+		// The agents' workloads, by their instance-ID label (#141): every
+		// change re-observes the instance's phase.
+		Watches(&appsv1.StatefulSet{}, p.workloadToInstance()).
+		Watches(&batchv1.Job{}, p.workloadToInstance()).
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: 4,
 			RateLimiter:             workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](controllerRetryBase, controllerRetryMax),
@@ -129,12 +135,16 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	// has never been through the controller and no request is pending.
 	// Adopt it as is, without a Helm run.
 	if !st.Provisioning && st.ObservedGeneration == 0 && request == "" && st.ReconcileError == "" {
-		return reconcile.Result{}, p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+		if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
 			s.ObservedGeneration = cr.Generation
-		})
+		}); err != nil {
+			return reconcile.Result{}, err
+		}
+		return reconcile.Result{}, p.observe(ctx, cr.Name)
 	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
-		return reconcile.Result{}, nil // nothing new
+		// Nothing to apply; a watched workload (or the CR) changed.
+		return reconcile.Result{}, p.observe(ctx, cr.Name)
 	}
 
 	spec := crToSpec(cr)
@@ -156,6 +166,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		}); serr != nil {
 			log.Printf("controller: instance %q: recording the failure: %v", spec.Name, serr)
 		}
+		if oerr := p.observe(ctx, cr.Name); oerr != nil {
+			log.Printf("controller: instance %q: %v", spec.Name, oerr)
+		}
 		return reconcile.Result{}, err
 	}
 
@@ -169,6 +182,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			s.ReplacedStuckPods = append(s.ReplacedStuckPods, v1alpha1.ReplacedPod{Pod: rp.Pod, Reason: rp.Reason})
 		}
 		s.AppliedCustomSkills = res.appliedSkills
+		s.Steps = res.steps
 		if s.Provisioning {
 			s.Provisioning = false
 			if s.CreatedAt != nil {
@@ -185,7 +199,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if err := p.store.DeletePendingCredentials(ctx, cr.Name); err != nil {
 		log.Printf("controller: instance %q: removing applied pending credentials: %v", spec.Name, err)
 	}
-	return reconcile.Result{}, nil
+	return reconcile.Result{}, p.observe(ctx, cr.Name)
 }
 
 // finalize tears the instance down, then releases the record.
@@ -217,6 +231,7 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 // applyResult is what one successful apply reports back for status.
 type applyResult struct {
 	appliedSkills map[string]string
+	steps         []v1alpha1.Step
 	replaced      []StuckPodReplacement
 	// requeueAfter > 0 means "not done, come back then" (not a failure).
 	requeueAfter time.Duration
@@ -235,82 +250,120 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	case err != nil:
 		return applyResult{}, fmt.Errorf("checking namespace: %w", err)
 	case ns.Labels[instanceIDLabel] != spec.ID:
-		return applyResult{}, fmt.Errorf("%w: %s", ErrNamespaceTaken, spec.Namespace)
+		steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace)
+		return applyResult{}, steps.run(ctx, stepNamespace, func() error {
+			return fmt.Errorf("%w: %s", ErrNamespaceTaken, spec.Namespace)
+		})
 	case ns.Status.Phase == "Terminating":
 		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
 	default:
 		log.Printf("controller: instance %q (%s): starting the create over, removing what an earlier attempt left", spec.Name, cr.Name)
-		leftover := spec
-		leftover.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
-		if err := p.teardownInstance(ctx, leftover, true); err != nil {
-			return applyResult{}, fmt.Errorf("removing the earlier attempt: %w", err)
-		}
-		if err := p.recordSandbox(ctx, cr, ""); err != nil {
+		steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepCleanup)
+		err := steps.run(ctx, stepCleanup, func() error {
+			leftover := spec
+			leftover.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
+			if err := p.teardownInstance(ctx, leftover, true); err != nil {
+				return fmt.Errorf("removing the earlier attempt: %w", err)
+			}
+			return p.recordSandbox(ctx, cr, "")
+		})
+		if err != nil {
 			return applyResult{}, err
 		}
 		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
 	}
 
-	if err := p.createNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
-		return applyResult{}, fmt.Errorf("creating namespace: %w", err)
+	last := stepPodReady
+	if spec.Mode == "task" {
+		last = stepTaskRunning
+	}
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	if err := steps.run(ctx, stepNamespace, func() error {
+		if err := p.createNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+			return fmt.Errorf("creating namespace: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return applyResult{}, err
 	}
 	if spec.K8sSandboxEnabled {
-		quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-		if err != nil {
-			return applyResult{}, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-		}
-		if err := p.ensureK8sSandbox(ctx, spec, quota, true); err != nil {
+		if err := steps.run(ctx, stepSandbox, func() error {
+			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			if err != nil {
+				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+			}
+			if err := p.ensureK8sSandbox(ctx, spec, quota, true); err != nil {
+				return err
+			}
+			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
+		}); err != nil {
 			return applyResult{}, err
 		}
-		if err := p.recordSandbox(ctx, cr, spec.sandboxNamespace()); err != nil {
-			return applyResult{}, err
+	} else {
+		steps.skip(stepSandbox)
+	}
+	if err := steps.run(ctx, stepPolicies, func() error {
+		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+			return err
 		}
-	}
-	if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
+	}); err != nil {
 		return applyResult{}, err
 	}
-	if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
-		return applyResult{}, err
-	}
-	if err := p.applyCredentials(ctx, spec); err != nil {
+	if err := steps.run(ctx, stepCredentials, func() error { return p.applyCredentials(ctx, spec) }); err != nil {
 		return applyResult{}, err
 	}
 	// Before the Helm install: the chart's restoreConfig branch only
 	// references the PVC this creates and fills.
 	if spec.RestoredConfigFrom != "" {
-		if err := p.restoreConfig(ctx, spec, spec.RestoredConfigFrom); err != nil {
-			return applyResult{}, fmt.Errorf("restoring saved config %q: %w", spec.RestoredConfigFrom, err)
+		if err := steps.run(ctx, stepRestore, func() error {
+			if err := p.restoreConfig(ctx, spec, spec.RestoredConfigFrom); err != nil {
+				return fmt.Errorf("restoring saved config %q: %w", spec.RestoredConfigFrom, err)
+			}
+			return nil
+		}); err != nil {
+			return applyResult{}, err
 		}
+	} else {
+		steps.skip(stepRestore)
 	}
 
-	pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
-	if err != nil {
+	var skills map[string]string
+	if err := steps.run(ctx, stepRelease, func() error {
+		pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
+		if err != nil {
+			return err
+		}
+		serverPassword, err := firstNonEmptyOrRandom(pending.Server)
+		if err != nil {
+			return err
+		}
+		codeServerPassword, err := firstNonEmptyOrRandom(pending.CodeServer)
+		if err != nil {
+			return err
+		}
+		browserPassword, err := firstNonEmptyOrRandom(pending.Browser)
+		if err != nil {
+			return err
+		}
+		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
+			return err
+		}
+		values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+		if err != nil {
+			return err
+		}
+		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+			return fmt.Errorf("installing agenthive-instance release: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return applyResult{}, err
 	}
-	serverPassword, err := firstNonEmptyOrRandom(pending.Server)
-	if err != nil {
-		return applyResult{}, err
-	}
-	codeServerPassword, err := firstNonEmptyOrRandom(pending.CodeServer)
-	if err != nil {
-		return applyResult{}, err
-	}
-	browserPassword, err := firstNonEmptyOrRandom(pending.Browser)
-	if err != nil {
-		return applyResult{}, err
-	}
-	skills, err := p.resolveCustomSkills(ctx, spec.CustomSkills)
-	if err != nil {
-		return applyResult{}, err
-	}
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
-	if err != nil {
-		return applyResult{}, err
-	}
-	if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
-		return applyResult{}, fmt.Errorf("installing agenthive-instance release: %w", err)
-	}
-	return applyResult{appliedSkills: customSkillContentHashes(skills)}, nil
+	// The last step (pod ready / task running) is the workload's: observe
+	// moves it on as the controller sees the StatefulSet or Job change.
+	steps.find(last).State = v1alpha1.StepRunning
+	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps}, nil
 }
 
 // applyUpdate brings an existing instance in line with its spec -- what
@@ -319,6 +372,12 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 // revoked only after the release no longer renders it.
 func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
 	recorded := cr.Status.SandboxNamespace != ""
+	last := stepPodReady
+	if spec.Mode == "task" {
+		last = stepTaskRunning
+	}
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, last)
+
 	var sandboxSettings K8sSandboxSettings
 	if spec.K8sSandboxEnabled || recorded {
 		var err error
@@ -329,78 +388,102 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.K8sSandboxEnabled {
 		// Re-applied while enabled too: that's how a fleet-wide quota
 		// change reaches an existing sandbox.
-		if err := p.ensureK8sSandbox(ctx, spec, sandboxSettings, !recorded); err != nil {
+		if err := steps.run(ctx, stepSandbox, func() error {
+			if err := p.ensureK8sSandbox(ctx, spec, sandboxSettings, !recorded); err != nil {
+				return err
+			}
+			if !recorded {
+				return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
+			}
+			return nil
+		}); err != nil {
 			return applyResult{}, err
 		}
-		if !recorded {
-			if err := p.recordSandbox(ctx, cr, spec.sandboxNamespace()); err != nil {
-				return applyResult{}, err
-			}
-		}
+	} else {
+		steps.skip(stepSandbox)
 	}
 
 	// Always re-applied: also how a credential rotated in the library
 	// reaches the instance.
-	if err := p.applyCredentials(ctx, spec); err != nil {
+	if err := steps.run(ctx, stepCredentials, func() error { return p.applyCredentials(ctx, spec) }); err != nil {
 		return applyResult{}, err
 	}
-	pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
-	if err != nil {
-		return applyResult{}, err
-	}
-	serverPassword, err := p.resolvePassword(ctx, pending.Server, func(ctx context.Context, _ string) (string, bool) {
-		return p.existingServerPassword(ctx, spec)
-	}, spec.Namespace)
-	if err != nil {
-		return applyResult{}, err
-	}
-	codeServerPassword, err := p.resolvePassword(ctx, pending.CodeServer, p.existingCodeServerPassword, spec.Namespace)
-	if err != nil {
-		return applyResult{}, err
-	}
-	browserPassword, err := p.resolvePassword(ctx, pending.Browser, p.existingBrowserPassword, spec.Namespace)
-	if err != nil {
-		return applyResult{}, err
-	}
-
 	// Cheap and idempotent: how a buildkit toggle (namespace PSS level) or
 	// new quota defaults reach an existing instance.
-	if err := p.ensureNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
-		return applyResult{}, fmt.Errorf("updating namespace: %w", err)
-	}
-	if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
-		return applyResult{}, err
-	}
-	if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
+	if err := steps.run(ctx, stepPolicies, func() error {
+		if err := p.ensureNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+			return fmt.Errorf("updating namespace: %w", err)
+		}
+		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+			return err
+		}
+		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
+	}); err != nil {
 		return applyResult{}, err
 	}
 
-	skills, err := p.resolveCustomSkills(ctx, spec.CustomSkills)
-	if err != nil {
+	var skills map[string]string
+	if err := steps.run(ctx, stepRelease, func() error {
+		pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
+		if err != nil {
+			return err
+		}
+		serverPassword, err := p.resolvePassword(ctx, pending.Server, func(ctx context.Context, _ string) (string, bool) {
+			return p.existingServerPassword(ctx, spec)
+		}, spec.Namespace)
+		if err != nil {
+			return err
+		}
+		codeServerPassword, err := p.resolvePassword(ctx, pending.CodeServer, p.existingCodeServerPassword, spec.Namespace)
+		if err != nil {
+			return err
+		}
+		browserPassword, err := p.resolvePassword(ctx, pending.Browser, p.existingBrowserPassword, spec.Namespace)
+		if err != nil {
+			return err
+		}
+		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
+			return err
+		}
+		values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+		if err != nil {
+			return err
+		}
+		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return applyResult{}, err
-	}
-	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
-	if err != nil {
-		return applyResult{}, err
-	}
-	if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
-		return applyResult{}, fmt.Errorf("upgrading agenthive-instance release: %w", err)
 	}
 
 	// So the restart-pending state is computed against the new revision
 	// (issue #56), then replace a pod that never came up (issue #37).
-	p.waitForStatefulSetGeneration(ctx, spec)
-	replaced := p.replaceStuckAgentPods(ctx, spec)
+	var replaced []StuckPodReplacement
+	if spec.Mode == "task" {
+		steps.skip(stepStuckPods)
+	} else {
+		_ = steps.run(ctx, stepStuckPods, func() error {
+			p.waitForStatefulSetGeneration(ctx, spec)
+			replaced = p.replaceStuckAgentPods(ctx, spec)
+			return nil
+		})
+	}
 
 	if !spec.K8sSandboxEnabled && recorded {
-		if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), sandboxSettings.AutoDeleteNamespace); err != nil {
+		if err := steps.run(ctx, stepSandboxOff, func() error {
+			if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), sandboxSettings.AutoDeleteNamespace); err != nil {
+				return err
+			}
+			return p.recordSandbox(ctx, cr, "")
+		}); err != nil {
 			return applyResult{}, err
 		}
-		if err := p.recordSandbox(ctx, cr, ""); err != nil {
-			return applyResult{}, err
-		}
+	} else {
+		steps.skip(stepSandboxOff)
 	}
-	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced}, nil
+	steps.find(last).State = v1alpha1.StepRunning
+	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps}, nil
 }
 
 // recordSandbox writes the sandbox namespace (or "" once it's gone) to

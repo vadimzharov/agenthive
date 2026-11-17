@@ -8,6 +8,7 @@ import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
+import { StepList } from "./InstanceStatus";
 import { RepoPicker } from "./RepoPicker";
 import { OpencodeJsonEditor, validateOpencodeJson } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
@@ -188,6 +189,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // shows here with the form intact; waitAbort lets the admin stop
   // waiting -- the change still gets applied.
   const [applying, setApplying] = useState(false);
+  // The apply's steps as the controller reports them (issue #141).
+  const [progress, setProgress] = useState(null);
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
@@ -446,7 +449,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         setApplying(true);
         const ctrl = new AbortController();
         waitAbort.current = ctrl;
-        const updated = await api.waitForRequest(editingName, accepted.requestId, { signal: ctrl.signal });
+        setProgress(null);
+        const updated = await api.waitForRequest(editingName, accepted.requestId, {
+          signal: ctrl.signal,
+          // Only this request's steps: an older apply's would show stale progress.
+          onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
+        });
         onSaved(updated);
       } catch (err) {
         if (err.name === "AbortError") return;
@@ -1443,6 +1451,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               )}
             </div>
 
+            {applying && progress?.length > 0 && (
+              <div className="px-6 py-3 border-t border-border">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Applying</p>
+                <StepList steps={progress} compact />
+              </div>
+            )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
           <DialogFooter>

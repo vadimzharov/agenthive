@@ -5,15 +5,30 @@ import (
 	"log"
 
 	"github.com/go-logr/logr/funcr"
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/selection"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
+
+// instanceLabelled selects objects carrying the agenthive.io/instance-id
+// label.
+var instanceLabelled = func() labels.Selector {
+	req, err := labels.NewRequirement("agenthive.io/instance-id", selection.Exists, nil)
+	if err != nil {
+		panic(err)
+	}
+	return labels.NewSelector().Add(*req)
+}()
 
 // newControllerManager builds the controller-runtime manager for the
 // AgentInstance controller: watches only AgentHive's own namespace,
@@ -38,7 +53,16 @@ func newControllerManager(restConfig *rest.Config, namespace string) (ctrl.Manag
 		LeaderElectionID:              "agenthive-controller",
 		LeaderElectionNamespace:       namespace,
 		LeaderElectionReleaseOnCancel: true,
-		Cache:                         cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}},
+		// AgentInstances live in AgentHive's namespace. The agents'
+		// StatefulSets and task Jobs live in their own namespaces; only
+		// the ones carrying the instance-ID label are cached (#141).
+		Cache: cache.Options{
+			DefaultNamespaces: map[string]cache.Config{namespace: {}},
+			ByObject: map[client.Object]cache.ByObject{
+				&appsv1.StatefulSet{}: {Label: instanceLabelled, Namespaces: map[string]cache.Config{cache.AllNamespaces: {}}},
+				&batchv1.Job{}:        {Label: instanceLabelled, Namespaces: map[string]cache.Config{cache.AllNamespaces: {}}},
+			},
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("creating the controller manager: %w", err)

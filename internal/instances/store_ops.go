@@ -11,6 +11,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -25,7 +26,7 @@ import (
 //     RequestDelete), and passwords into a pending Secret.
 //   - The controller writes status (UpdateStatus) and finalizes deletions
 //     (FinalizeRecord).
-//   - TaskWatcher writes task results (SaveTaskResult).
+//   - The controller also records finished tasks (SaveTaskResult).
 
 const (
 	// pendingCredentialsPrefix names the Secret that carries passwords an
@@ -83,7 +84,11 @@ func (s *Store) UpdateStatus(ctx context.Context, id string, mutate func(*v1alph
 		if err != nil {
 			return err
 		}
+		before := cr.Status.DeepCopy()
 		mutate(&cr.Status)
+		if equality.Semantic.DeepEqual(before, &cr.Status) {
+			return nil // nothing changed; skip the write
+		}
 		_, err = s.updateStatus(ctx, cr)
 		return err
 	})

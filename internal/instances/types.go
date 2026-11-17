@@ -2,24 +2,24 @@
 // an admin's form submission into a namespace + Secrets + a Helm release of
 // charts/agenthive-instance, and reporting back what's running.
 //
-// Every admin-driven operation is still command-driven: the HTTP handler
-// calls Provisioner.Create/Update/Delete once, synchronously, and that's
-// it -- no controller watches Namespaces/StatefulSets correcting drift
-// (still true, still a deliberate choice for an admin-driven internal
-// tool provisioning a handful-to-dozens of instances -- see the design
-// discussion this package came out of). The one exception is task mode
-// (Mode == "task" below): a Job's completion isn't something any HTTP
-// request is still around to observe, so TaskWatcher (taskwatcher.go) is
-// a small, deliberately un-fancy polling loop -- not a CRD, not
-// controller-runtime -- that notices a task Job finishing and writes its
-// result back. If drift correction for *persistent* instances ever
-// becomes a real problem (someone hand-editing them with kubectl), the
-// natural next step is still promoting StoredSpec into a real CRD and
-// growing a proper reconcile loop on top of the same Provisioner methods;
-// TaskWatcher solves a narrower, already-concrete problem instead.
+// Each instance is an AgentInstance custom resource (api/v1alpha1, issue
+// #139). The API validates a change and writes it to the CR's spec; the
+// AgentInstance controller (reconcile.go, #140) applies it and records the
+// outcome, the apply's steps and the workload's phase in status (observe.go,
+// #141). It acts only on new work -- a request, a spec generation, a
+// failure to retry, an unfinished create, a deletion -- and on changes to
+// the agents' StatefulSets and task Jobs, which it watches to keep the phase
+// current and to capture finished tasks. It doesn't correct drift: nothing
+// re-renders an instance unless it's edited. See docs/design/operator.md.
 package instances
 
-import "time"
+import (
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
 
 // StoredSpec is the durable record AgentHive keeps for one instance --
 // everything EXCEPT secret material itself. SSH keys and env-var values
@@ -399,7 +399,7 @@ type StoredSpec struct {
 	// TaskStatus/TaskOutput/TaskCompletedAt are the one deliberate
 	// exception to this struct otherwise being pure admin-set desired
 	// state: a Job's logs are an ephemeral resource (gone once its pod/
-	// namespace is cleaned up), so TaskWatcher (taskwatcher.go) -- not
+	// namespace is cleaned up), so the controller (taskresult.go) -- not
 	// Create/Update's request-merge path -- writes these once the Job
 	// reaches a terminal state. TaskStatus is "Running" (set at Create
 	// time, when Mode == "task"), "Succeeded", or "Failed". TaskOutput is
@@ -422,6 +422,13 @@ type StoredSpec struct {
 	RequestID         string                `json:"-"`
 	ObservedRequest   string                `json:"-"`
 	ReplacedStuckPods []StuckPodReplacement `json:"-"`
+	// WorkloadPhase/Message, Steps and Conditions are the controller's
+	// view (status), for the API's instance view (issue #141).
+	WorkloadPhase   string             `json:"-"`
+	WorkloadMessage string             `json:"-"`
+	Steps           []v1alpha1.Step    `json:"-"`
+	StepsRequest    string             `json:"-"`
+	Conditions      []metav1.Condition `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
@@ -857,6 +864,12 @@ type Instance struct {
 	RequestID         string `json:"requestId,omitempty"`
 	ObservedRequestID string `json:"observedRequestId,omitempty"`
 	ApplyError        string `json:"applyError,omitempty"`
+
+	// Steps are the latest apply's progress, and Conditions the detailed
+	// state (Applied, Ready), from the controller (issue #141).
+	Steps          []v1alpha1.Step    `json:"steps,omitempty"`
+	StepsRequestID string             `json:"stepsRequestId,omitempty"`
+	Conditions     []metav1.Condition `json:"conditions,omitempty"`
 
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).

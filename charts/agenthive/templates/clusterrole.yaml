@@ -62,7 +62,7 @@ rules:
 
   - apiGroups: ["apps"]
     resources: ["statefulsets", "deployments"]
-    verbs: ["get", "list", "create", "update", "patch", "delete"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
   # The pre-install clone Job (templates/clone-job.yaml, only when an
   # instance sets cloneRepo.enabled). "watch" specifically (not just

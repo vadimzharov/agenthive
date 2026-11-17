@@ -1,3 +1,7 @@
+# The AgentInstance ID AgentHive gave this instance. Set by AgentHive;
+# labels the agent's StatefulSet / task Job so its controller can watch them.
+instanceId: ""
+
 # Which coding agent this instance runs. "opencode" (default) keeps every
 # existing behavior exactly as it's always been -- native web UI, the
 # opencode-specific env/mount layout in templates/statefulset.yaml's

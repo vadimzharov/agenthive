@@ -156,6 +156,9 @@ Top-level fields:
 | `observedRequestId` | string | The latest change AgentHive finished applying, successfully or not. The change is done when this equals `requestId`. |
 | `applyError` | string | Why applying the spec last failed. AgentHive keeps retrying with backoff until a later change fixes it. Empty once an attempt succeeds. |
 | `replacedStuckPods` | array | `[{pod, reason}]`: agent pods the last applied change replaced because they never came up (see [update](#put-apiinstancesname)). |
+| `steps` | array | Progress of the latest apply, in order: `[{name, state, startedAt, finishedAt, error}]`, `state` one of `Pending`, `Running`, `Done`, `Failed`, `Skipped`. The last step (`Agent pod ready`, or `Task running` in task mode) follows the workload after the release is applied. |
+| `stepsRequestId` | string | The `requestId` the `steps` belong to. Until it matches the request you're following, the steps are an earlier change's. |
+| `conditions` | array | Kubernetes-style conditions: `Applied` (the spec is applied; reason `Applied`, `Applying` or `ApplyFailed`) and `Ready` (the workload is up; reason is its phase). Also on `kubectl describe agentinstance`. |
 | `message` | string | Why the phase is what it is, e.g. `0/1 replicas ready`. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
 | `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |

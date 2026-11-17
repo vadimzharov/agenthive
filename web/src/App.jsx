@@ -71,7 +71,9 @@ export default function App() {
 
   // Changes are applied in the background now, so keep the list fresh
   // while any instance is mid-change.
-  const busy = instances.some((i) => ["Provisioning", "Updating", "Deleting"].includes(i.phase));
+  const busy = instances.some(
+    (i) => ["Provisioning", "Updating", "Deleting"].includes(i.phase) || (i.steps || []).some((s) => s.state === "Running")
+  );
   useEffect(() => {
     if (!busy) return undefined;
     const t = setTimeout(refreshInstances, 2000);
