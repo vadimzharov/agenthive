@@ -57,7 +57,7 @@ type RoutingSettings struct {
 }
 
 // routingSettingsKey stores RoutingSettings as one JSON blob in the
-// agent-settings ConfigMap -- same convention as litellmEndpointsKey.
+// agent-settings ConfigMap -- same convention as llmEndpointsKey.
 const routingSettingsKey = "global.routing"
 
 // defaultRoutingSettings is what applies until an admin saves anything --

@@ -33,7 +33,7 @@ type Credential struct {
 	Name string `json:"name"`
 	Kind Kind   `json:"kind"`
 	// EnvKeys is only populated for Kind == KindEnv -- the env var names
-	// this bundle sets, so the UI can show e.g. "GH_TOKEN, LITELLM_API_KEY"
+	// this bundle sets, so the UI can show e.g. "GH_TOKEN, LLM_API_KEY"
 	// without ever seeing the values.
 	EnvKeys []string `json:"envKeys,omitempty"`
 	// RegistryServer is only populated for Kind == KindRegistry -- the
@@ -58,7 +58,7 @@ type CreateRequest struct {
 	SSHKnownHosts string `json:"sshKnownHosts,omitempty"`
 
 	// Kind == KindEnv: arbitrary env-var name/value pairs, e.g. GH_TOKEN,
-	// a LiteLLM API key.
+	// an LLM gateway API key.
 	EnvValues map[string]string `json:"envValues,omitempty"`
 
 	// Kind == KindRegistry: a container registry login (e.g. ghcr.io),

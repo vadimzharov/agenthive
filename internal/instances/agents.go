@@ -19,9 +19,9 @@ const (
 // default to, and which (if any) of this package's generated-config-file
 // mechanisms applies. SupportsOpencodeConfig/SupportsCodexConfig are each
 // specific to their own agent (see buildOpencodeConfigJSON/
-// buildCodexConfigTOML) -- neither is a gate on LiteLLM support itself,
-// which every agent type gets (see buildValues' "litellm" values block
-// and StoredSpec's LiteLLM* fields), just via three genuinely different
+// buildCodexConfigTOML) -- neither is a gate on LLM gateway support itself,
+// which every agent type gets (see buildValues' "llm" values block
+// and StoredSpec's LLM* fields), just via three genuinely different
 // mechanisms: opencode gets a generated opencode.json, Codex a generated
 // config.toml, Claude talks to a configured endpoint via
 // ANTHROPIC_BASE_URL/ANTHROPIC_MODEL env vars with no generated file at

@@ -96,12 +96,12 @@ spec:
             - name: K8S_SANDBOX_NAMESPACE
               value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
-            {{- if .Values.litellm.enabled }}
+            {{- if .Values.llm.enabled }}
             - name: ANTHROPIC_BASE_URL
-              value: {{ .Values.litellm.baseUrl | quote }}
-            {{- if .Values.litellm.model }}
+              value: {{ .Values.llm.baseUrl | quote }}
+            {{- if .Values.llm.model }}
             - name: ANTHROPIC_MODEL
-              value: {{ .Values.litellm.model | quote }}
+              value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
           securityContext:

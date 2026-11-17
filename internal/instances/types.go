@@ -146,31 +146,31 @@ type StoredSpec struct {
 
 	// OpencodeConfigJSON is the raw opencode.json content the admin typed
 	// in the UI -- NOT what actually reaches the chart verbatim anymore
-	// once LiteLLM fields below are also set: buildOpencodeConfigJSON (see
+	// once LLM gateway fields below are also set: buildOpencodeConfigJSON (see
 	// provisioner.go) parses this as JSON, injects/overwrites just the
-	// generated provider.litellm entry (leaving every other top-level key
+	// generated provider.llm entry (leaving every other top-level key
 	// here untouched), and re-serializes that as what actually gets
 	// templated into the chart's ConfigMap (see
 	// charts/agenthive-instance/templates/opencode-config-configmap.yaml).
-	// Empty (and no LiteLLMBaseURL either) means "don't override --
+	// Empty (and no LLMBaseURL either) means "don't override --
 	// whatever's already on the config PVC, or opencode's own built-in
 	// defaults". Since issue #65 the Edit dialog prefills its editor with
 	// the effective file (Instance.OpencodeConfigEffective), so once an
 	// admin saves an edit this usually holds the whole file, including a
-	// copy of provider.litellm that buildOpencodeConfigJSON replaces again
+	// copy of provider.llm that buildOpencodeConfigJSON replaces again
 	// on every render.
 	OpencodeConfigJSON string `json:"opencodeConfigJson"`
 
-	// LiteLLMBaseURL/LiteLLMModels describe a LiteLLM (or any OpenAI-/
+	// LLMBaseURL/LLMModels describe an LLM gateway (LiteLLM, or any OpenAI-/
 	// Anthropic-API-compatible) proxy, available to every agent type (see
 	// the "every service should work for all agent types" principle this
 	// repo follows elsewhere -- buildkitd/registry/k8s-sandbox):
-	// opencode's branch generates a provider.litellm block from these
+	// opencode's branch generates a provider.llm block from these
 	// (see buildOpencodeConfigJSON, `@ai-sdk/openai-compatible` per
-	// opencode's own docs); Claude's branch reads buildValues' "litellm"
+	// opencode's own docs); Claude's branch reads buildValues' "llm"
 	// block directly, as ANTHROPIC_BASE_URL (and ANTHROPIC_MODEL, from
-	// LiteLLMModels[0] -- Claude Code has no multi-model provider list).
-	// A non-empty LiteLLMBaseURL is both necessary and sufficient to
+	// LLMModels[0] -- Claude Code has no multi-model provider list).
+	// A non-empty LLMBaseURL is both necessary and sufficient to
 	// enable this for either agent type -- deliberately no separate
 	// enabled flag (see buildOpencodeConfigJSON's doc comment for why one
 	// existed briefly and was removed: it was a pure footgun, confirmed
@@ -179,8 +179,8 @@ type StoredSpec struct {
 	// with no obvious reason why).
 	//
 	// These two fields are typically filled in by the create/edit-
-	// instance form copying a Settings-panel LiteLLMEndpoint the admin
-	// pre-configured (see AgentSettingsStore.GetLiteLLMEndpoints), but
+	// instance form copying a Settings-panel LLMEndpoint the admin
+	// pre-configured (see AgentSettingsStore.GetLLMEndpoints), but
 	// can also be typed by hand -- either way, once copied here, this is
 	// the complete, standalone source of truth; editing or deleting the
 	// saved endpoint afterward never retroactively changes an instance
@@ -189,25 +189,25 @@ type StoredSpec struct {
 	// The API key itself is NOT one of these fields: it's supplied the
 	// same way any other secret env var reaches the container, via an
 	// attached env credential (see SSHCredentialName/EnvCredentialNames
-	// below and internal/credentials) named exactly LITELLM_API_KEY for
+	// below and internal/credentials) named exactly LLM_API_KEY for
 	// opencode (the generated config references it as
-	// `{env:LITELLM_API_KEY}`, opencode's own documented env-var-
+	// `{env:LLM_API_KEY}`, opencode's own documented env-var-
 	// substitution syntax) or ANTHROPIC_API_KEY for Claude (the same env
 	// var Claude already uses to call the real Anthropic API directly --
-	// now just pointed at the proxy's own virtual key instead). LiteLLMModels
-	// are the model_name values your LiteLLM config.yaml actually exposes --
+	// now just pointed at the proxy's own virtual key instead). LLMModels
+	// are the model names the gateway actually exposes (model_name in a LiteLLM config.yaml) --
 	// opencode's own provider.models keys have to match those exactly,
 	// there's no discovery/validation of this done here.
-	LiteLLMBaseURL string   `json:"litellmBaseUrl,omitempty"`
-	LiteLLMModels  []string `json:"litellmModels,omitempty"`
+	LLMBaseURL string   `json:"llmBaseUrl,omitempty"`
+	LLMModels  []string `json:"llmModels,omitempty"`
 
-	// LiteLLMSetDefault, when true, makes buildOpencodeConfigJSON also set
-	// opencode.json's top-level "model" key to "litellm/<first
-	// LiteLLMModels entry>" -- opencode's own mechanism for which
+	// LLMSetDefault, when true, makes buildOpencodeConfigJSON also set
+	// opencode.json's top-level "model" key to "llm/<first
+	// LLMModels entry>" -- opencode's own mechanism for which
 	// provider/model a session starts with, distinct from merely making
 	// the provider available (confirmed the hard way: configuring
-	// provider.litellm alone leaves a brand-new session on whatever
-	// opencode's own default is, requiring the admin to pick LiteLLM's
+	// provider.llm alone leaves a brand-new session on whatever
+	// opencode's own default is, requiring the admin to pick the gateway's
 	// model by hand in the UI/TUI at least once before it's used).
 	//
 	// Create-only by deliberate product decision, not a technical
@@ -217,9 +217,9 @@ type StoredSpec struct {
 	// sets "model" itself always wins over it (buildOpencodeConfigJSON
 	// only fills "model" in when absent), so that's how to change it
 	// after the fact. Only meaningful alongside a
-	// non-empty LiteLLMBaseURL and at least one LiteLLMModels entry;
+	// non-empty LLMBaseURL and at least one LLMModels entry;
 	// otherwise it's simply a no-op.
-	LiteLLMSetDefault bool `json:"litellmSetDefault,omitempty"`
+	LLMSetDefault bool `json:"llmSetDefault,omitempty"`
 
 	// IngressHost is the public hostname for opencode's own UI. Drives the
 	// chart's httpRoute values (see buildValues) -- named "Ingress" for
@@ -458,19 +458,19 @@ type CreateRequest struct {
 	OpencodeConfigJSON string `json:"opencodeConfigJson"`
 
 	// See StoredSpec's doc comment on these same two field names for the
-	// generated config shape, why a non-empty LiteLLMBaseURL alone is
-	// what enables this, and why there's no LiteLLMAPIKey field here --
-	// attach an env credential named LITELLM_API_KEY (EnvCredentialNames
+	// generated config shape, why a non-empty LLMBaseURL alone is
+	// what enables this, and why there's no LLMAPIKey field here --
+	// attach an env credential named LLM_API_KEY (EnvCredentialNames
 	// below) instead.
-	LiteLLMBaseURL string   `json:"litellmBaseUrl,omitempty"`
-	LiteLLMModels  []string `json:"litellmModels,omitempty"`
+	LLMBaseURL string   `json:"llmBaseUrl,omitempty"`
+	LLMModels  []string `json:"llmModels,omitempty"`
 
-	// LiteLLMSetDefault: nil defaults to false, same reasoning as
+	// LLMSetDefault: nil defaults to false, same reasoning as
 	// CodeServerEnabled/BuildkitEnabled above -- an opt-in extra. See
-	// StoredSpec.LiteLLMSetDefault's doc comment for what it actually
+	// StoredSpec.LLMSetDefault's doc comment for what it actually
 	// does and why it's deliberately absent from UpdateRequest below:
 	// this is a create-time-only decision, by design.
-	LiteLLMSetDefault *bool `json:"litellmSetDefault,omitempty"`
+	LLMSetDefault *bool `json:"llmSetDefault,omitempty"`
 
 	// IngressHost and the three capability hosts below are tri-state
 	// (issue #110): omitted/null means "use the default"
@@ -662,16 +662,16 @@ type UpdateRequest struct {
 	// the admin actually changed the editor's content.
 	OpencodeConfigJSON *string `json:"opencodeConfigJson,omitempty"`
 
-	// LiteLLMBaseURL: empty means "leave as-is" (same firstNonEmpty
+	// LLMBaseURL: empty means "leave as-is" (same firstNonEmpty
 	// convention as IngressHost -- same limitation too: there's no way
 	// to explicitly clear it back to disabled through Update, only
-	// change it to a different non-empty URL). LiteLLMModels: nil means
+	// change it to a different non-empty URL). LLMModels: nil means
 	// "leave as-is", a non-nil slice (including empty) replaces the full
 	// set -- same present/absent convention as EnvCredentialNames, for
 	// the same reason (a multi-value UI field needs to be able to
 	// express "none" explicitly, not just "add").
-	LiteLLMBaseURL string   `json:"litellmBaseUrl,omitempty"`
-	LiteLLMModels  []string `json:"litellmModels"`
+	LLMBaseURL string   `json:"llmBaseUrl,omitempty"`
+	LLMModels  []string `json:"llmModels"`
 
 	IngressHost string `json:"ingressHost"`
 

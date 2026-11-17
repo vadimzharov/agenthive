@@ -604,7 +604,7 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 
 // handleSetHarnessToolImages replaces the whole catalog in one call -- the
 // Harness page always sends back the full list it's showing, same
-// convention as handleSetLiteLLMEndpoints. A bad entry (missing name/
+// convention as handleSetLLMEndpoints. A bad entry (missing name/
 // repository/tag, duplicate name, not exactly one default) is a 400, not
 // a 500: it's a validation problem with the request, not a cluster-side
 // failure.
@@ -904,8 +904,8 @@ func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Requ
 	s.handleGetK8sSandboxSettings(w, r)
 }
 
-func (s *Server) handleGetLiteLLMEndpoints(w http.ResponseWriter, r *http.Request) {
-	endpoints, err := s.agentSettings.GetLiteLLMEndpoints(r.Context())
+func (s *Server) handleGetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
+	endpoints, err := s.agentSettings.GetLLMEndpoints(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -913,22 +913,22 @@ func (s *Server) handleGetLiteLLMEndpoints(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, endpoints)
 }
 
-// handleSetLiteLLMEndpoints replaces the whole configured set in one call
+// handleSetLLMEndpoints replaces the whole configured set in one call
 // -- the Settings panel always sends back the full list it's showing, same
 // convention as handleSetK8sSandboxSettings. A bad entry (missing name/
 // base URL, duplicate name) is a 400, not a 500: it's a validation
 // problem with the request, not a cluster-side failure.
-func (s *Server) handleSetLiteLLMEndpoints(w http.ResponseWriter, r *http.Request) {
-	var req []instances.LiteLLMEndpoint
+func (s *Server) handleSetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
+	var req []instances.LLMEndpoint
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.agentSettings.SetLiteLLMEndpoints(r.Context(), req); err != nil {
+	if err := s.agentSettings.SetLLMEndpoints(r.Context(), req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	s.handleGetLiteLLMEndpoints(w, r)
+	s.handleGetLLMEndpoints(w, r)
 }
 
 // Saved repositories (Repositories page, issue #22). Fleet-wide, no

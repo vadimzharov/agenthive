@@ -142,8 +142,12 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/settings/k8s-sandbox", s.handleGetK8sSandboxSettings)
 	s.mux.HandleFunc("PUT /api/settings/k8s-sandbox", s.handleSetK8sSandboxSettings)
 
-	s.mux.HandleFunc("GET /api/settings/litellm-endpoints", s.handleGetLiteLLMEndpoints)
-	s.mux.HandleFunc("PUT /api/settings/litellm-endpoints", s.handleSetLiteLLMEndpoints)
+	s.mux.HandleFunc("GET /api/settings/llm-endpoints", s.handleGetLLMEndpoints)
+	s.mux.HandleFunc("PUT /api/settings/llm-endpoints", s.handleSetLLMEndpoints)
+	// Pre-issue-#5 names for the same two routes, kept so existing API
+	// clients don't break.
+	s.mux.HandleFunc("GET /api/settings/litellm-endpoints", s.handleGetLLMEndpoints)
+	s.mux.HandleFunc("PUT /api/settings/litellm-endpoints", s.handleSetLLMEndpoints)
 
 	// Static admin UI last, as the catch-all.
 	s.mux.Handle("/", http.FileServer(http.Dir(s.webDir)))

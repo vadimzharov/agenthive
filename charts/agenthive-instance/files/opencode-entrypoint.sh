@@ -133,7 +133,7 @@ fi
 
 # Task mode (see templates/task-job.yaml): presence of this env var IS
 # the mode switch, same "data presence drives behavior" idiom
-# buildOpencodeConfigJSON already uses for LiteLLM activation -- not a
+# buildOpencodeConfigJSON already uses for LLM gateway activation -- not a
 # separate flag to keep in sync. --auto: there's no human in this
 # pod to approve anything, same reasoning --dangerously-skip-permissions
 # gets in claude-entrypoint.sh's own task-mode branch. Returns (doesn't
