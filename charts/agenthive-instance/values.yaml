@@ -342,8 +342,22 @@ codeServer:
   # code-server's own extensions + User settings
   # (/home/coder/.local/share/code-server) -- NOT the workspace files
   # themselves, those are the shared `workspace` PVC above.
+  #
+  # A standalone PVC, <release>-code-server-data
+  # (templates/code-server-pvc.yaml), so turning code-server on or off on
+  # an existing instance only changes the pod template (issue #40). It's
+  # kept when code-server is turned off (helm.sh/resource-policy: keep),
+  # so turning it back on gets the same extensions/settings back.
+  #
+  # inTemplate: instances created before #40 have this volume as a
+  # StatefulSet volumeClaimTemplate instead (PVC
+  # code-server-data-<statefulset>-0), and volumeClaimTemplates are
+  # immutable. AgentHive sets this to true when the live StatefulSet
+  # already has that template, so the chart keeps rendering it exactly as
+  # before (whether code-server is on or off) and mounts it from there.
   persistence:
     size: 2Gi
+    inTemplate: false
 
 # Exposure for code-server specifically -- deliberately separate
 # Ingress/HTTPRoute objects (and hostname) from the main opencode UI's

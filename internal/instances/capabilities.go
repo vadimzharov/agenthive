@@ -57,6 +57,11 @@ type capabilityContext struct {
 	// sizing (see AgentSettingsStore.GetHarnessCapabilityResources) --
 	// resolved once per buildValues call alongside harness, same reasoning.
 	resources HarnessCapabilityResources
+	// codeServerDataInTemplate: the live StatefulSet already has
+	// code-server-data as a volumeClaimTemplate (an instance created
+	// before #40), so the chart has to keep it there -- see
+	// codeServerDataInTemplate in provisioner.go.
+	codeServerDataInTemplate bool
 }
 
 // SkillProvider marks a capability that ships a SKILL.md the agent should
@@ -259,6 +264,12 @@ func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[stri
 			"limits": map[string]interface{}{
 				"memory": ctx.resources.CodeServerLimitsMemory,
 			},
+		},
+		// Set whether or not code-server is enabled: a pre-#40 instance
+		// keeps its volumeClaimTemplate even after code-server is turned
+		// off, since removing it would be the same immutable change.
+		"persistence": map[string]interface{}{
+			"inTemplate": ctx.codeServerDataInTemplate,
 		},
 	}
 	ctx.routes.apply(values, "codeServerIngress", "codeServerHttpRoute", ctx.spec.CodeServerHost, ctx.spec.CodeServerEnabled)

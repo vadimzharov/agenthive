@@ -705,6 +705,11 @@ spec:
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-workspace
         {{- end }}
+        {{- if and .Values.codeServer.enabled (not .Values.codeServer.persistence.inTemplate) }}
+        - name: code-server-data
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-code-server-data
+        {{- end }}
         {{- if .Values.browser.enabled }}
         - name: browser-config
           emptyDir: {}
@@ -795,7 +800,10 @@ spec:
           requests:
             storage: {{ .Values.persistence.workspace.size }}
     {{- end }}
-    {{- if .Values.codeServer.enabled }}
+    {{- if .Values.codeServer.persistence.inTemplate }}
+    # Only for instances created before #40 -- see values.yaml's
+    # codeServer.persistence comment. New ones use the standalone
+    # <release>-code-server-data PVC (templates/code-server-pvc.yaml).
     - metadata:
         name: code-server-data
       spec:
