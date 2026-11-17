@@ -31,6 +31,14 @@ Read this before exposing AgentHive beyond your own workstation.
   that container, a materially wider blast radius than the agent process
   itself ever gets; the shell page itself says this too, not just this
   document.
+- **Instance names never become cluster object names** (since v0.3.0).
+  Each instance lives in `hive-<id>`, with a random ID AgentHive picks, and
+  its k8s sandbox (if enabled) in `hive-<id>-sandbox`. Whoever creates an
+  instance can't choose a namespace name, so they can't squat or probe
+  existing namespaces through it. AgentHive also never adopts or relabels a
+  namespace that doesn't carry that instance's own
+  `agenthive.io/instance-id` label: the sandbox `admin` RoleBinding can only
+  ever land in a namespace AgentHive created for that instance.
 - **Deleting an instance is not recoverable.** It deletes the whole
   namespace, which takes its PVCs (and, with most StorageClasses'
   `reclaimPolicy: Delete`, the underlying volumes) down with it. The UI

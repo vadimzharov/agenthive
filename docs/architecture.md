@@ -36,8 +36,9 @@ For a short overview, see the [README](../README.md#how-it-works).
 ```
 
 AgentHive is one Go binary (`cmd/agenthive`) that serves the admin UI and a
-REST API. Each instance an admin creates becomes its own namespace plus one
-Helm release of `charts/agenthive-instance` in it. AgentHive's own state
+REST API. Each instance an admin creates becomes its own namespace,
+`hive-<id>`, plus one Helm release of `charts/agenthive-instance` in it
+(see [Instance identity](#instance-identity-name-id-and-namespace)). AgentHive's own state
 lives in ConfigMaps and Secrets in its namespace, plus a PVC for saved
 configs.
 
@@ -71,6 +72,60 @@ record for each instance is a `ConfigMap` in its own namespace (see
 `internal/instances/store.go`), not a separate DB to run/back up/migrate.
 `kubectl get configmap -n agenthive` gives you the full
 inventory even if the UI is down.
+
+### Instance identity: name, ID and namespace
+
+**An instance's name is a label, not a cluster object name** (since
+v0.3.0, issue #110). At `Create` every instance gets an immutable random
+**ID**: 12 characters from Kubernetes' own `generateName` alphabet
+(`bcdfghjklmnpqrstvwxz2456789`: lowercase, no vowels so it can't spell a
+word, no look-alikes like `0`/`o` or `1`/`l`), about 1.5×10¹⁷ possible
+values. Everything AgentHive creates for the instance derives from the ID,
+never from the name:
+
+| What | Value |
+|---|---|
+| Namespace | `hive-<id>` (`StoredSpec.Namespace`) |
+| Helm release | `hive-<id>`, the same as the namespace (`releaseName()`), so chart object names (`{{ .Release.Name }}-…`) never depend on the name |
+| k8s sandbox namespace | `hive-<id>-sandbox` |
+| Default public hostnames | `hive-<id>-ui` (opencode's UI), `-tty` (Claude/Codex main UI, opencode's terminal), `-browser`, `-code`, on the Settings default domain |
+| Namespace labels | `agenthive.io/instance-id=<id>`, `agenthive.io/instance=<name>`, `app.kubernetes.io/managed-by=agenthive` |
+
+Why: with the name as the namespace, two users could never both have a
+`dev` agent, a user-chosen string became a cluster-scoped object name (so
+names could squat or probe namespaces), and a name could never be changed.
+Every cluster-facing call goes through `spec.Namespace`/`releaseName()`;
+the name is only the API path segment and the Store key
+(`instance-<name>`), so names are still unique.
+
+**The name is reserved before anything is created.** `Create` writes the
+Store record first, with a create-only write and `provisioning: true`, and
+only then creates the namespace, sandbox, quotas, Secrets and Helm
+release; it clears `provisioning` at the end. With random namespaces,
+nothing in the cluster would stop two concurrent creates of one name any
+more, so the atomic ConfigMap create is what does: exactly one wins, the
+other gets 409. The same ordering removes orphans: a failed create rolls
+the cluster side back and only then drops the record (if that rollback
+itself fails, the record stays, visible as Provisioning, for `Delete` to
+retry from), and a create interrupted by an AgentHive restart leaves a
+`Provisioning` instance that refuses edits and that `Delete` cleans up.
+Before, a half-created instance could exist with no record at all, and
+`Delete` had to find it by namespace name; the old stale-Helm-release
+check is also gone, since every create gets a fresh namespace. `Store.Save`
+never creates a record and refuses to overwrite one that now belongs to a
+different ID, so a late write can't resurrect a deleted instance.
+
+**AgentHive never adopts a namespace it didn't create for that
+instance.** The create refuses an existing `hive-<id>` (it picks IDs whose
+namespace and sandbox namespace are free, and the create itself is strict),
+and every later update or sandbox re-enable checks the
+`agenthive.io/instance-id` label before touching an existing namespace.
+
+**Pre-v0.3.0 instances** (Store records without `namespace`) aren't
+managed: `List` skips them (logged once per record), every by-name route
+returns 409 (`ErrLegacyInstance`), and their namespaces and volumes are
+left running so they can be migrated with
+[`agentic-migrate-v0.3.md`](../agentic-migrate-v0.3.md).
 
 ### Secret material never round-trips
 
@@ -516,7 +571,10 @@ this orphaned `<name>-sandbox`, which then blocked every retry of the
 same instance name with "a namespace with that name already exists."
 Fixed with a `defer`-based rollback in `Create` -- roll back the
 sandbox namespace it just created if anything after that point fails,
-not just leave it. Verified live end to end for both agent types,
+not just leave it. (Since v0.3.0 the sandbox name is derived from the
+instance ID and `Create`'s single rollback covers the sandbox too: see
+[Instance identity](#instance-identity-name-id-and-namespace).)
+Verified live end to end for both agent types,
 success and failure paths both: a real opencode task correctly
 discovered `/workspace` was the only writable location (after two
 failed attempts elsewhere) and reported `Succeeded` with the real
@@ -688,7 +746,8 @@ verification step already assumed `crane` was available.
 **Kubernetes sandbox: admin access to a separate namespace (optional,
 opt-in, agent-agnostic from the start).** `k8sSandboxEnabled` +
 `k8sSandboxNamespace` grant this instance's agent `admin` ClusterRole
-access to one admin-chosen namespace, reached over the standard
+access to one separate namespace, `hive-<id>-sandbox` (derived from the
+instance ID since v0.3.0; it used to be admin-chosen), reached over the standard
 in-cluster API (no kubeconfig -- the token's already auto-mounted,
 confirmed against a real cluster with both `kubectl` and a raw `curl`
 fallback) -- for deploying/testing manifests against a real cluster,
@@ -716,16 +775,17 @@ each raised and agreed on before building any of it:
   applies to an already-enabled sandbox on that instance's next Update,
   since a ResourceQuota object itself isn't immutable the way
   `volumeClaimTemplates` is.
-- **Namespace name is create-only, hard refusal on collision.**
-  `ensureK8sSandbox` 409s (`ErrSandboxNamespaceExists`) if the chosen
-  name already exists -- covers another instance's own namespace,
-  AgentHive's own namespace, anything -- rather than silently
-  granting `admin` over something AgentHive doesn't actually own.
-  `Update` refuses to rename it while enabled for the same reason
-  changing it in place is messy; the supported path is disable (which
-  tears down the RoleBinding, and the namespace itself if the
-  fleet-wide auto-delete setting says to) then re-enable with a new
-  name.
+- **Derived name, never adopted unless it's this instance's own.** The
+  name is always `hive-<id>-sandbox`; a request that sets
+  `k8sSandboxNamespace` to anything else is rejected. `ensureK8sSandbox`
+  409s (`ErrSandboxNamespaceExists`) if that namespace exists without
+  this instance's `agenthive.io/instance-id` label, rather than granting
+  `admin` over something AgentHive doesn't own. One left behind by this
+  same instance (disabled with auto-delete off, then re-enabled) carries
+  the label and is reused. Re-enabling right after a disable with
+  auto-delete on finds the old one still Terminating; `ensureK8sSandbox`
+  waits for it to go (up to two minutes, then 409
+  `ErrSandboxNamespaceTerminating`).
 - **The Kubernetes RBAC "escalation" check needed a specific grant,**
   not just "add rolebindings permission": AgentHive's own
   ClusterRole has nothing like `admin`'s own permissions, so the API
@@ -1033,17 +1093,26 @@ Verified live on k8s-03 in both modes, including swaps in both directions.
 
 ### Default domain
 
-**Settings: fleet-wide default domain, suggested into the create form.**
+**Settings: fleet-wide default domain, used for default hostnames.**
 One admin-set `domain` (`AgentSettingsStore.GetDomain`/`SetDomain`, same
-`agent-settings` ConfigMap, a flat key) drives a pure client-side
-suggestion in the create dialog: `<instance-name>-ui.<domain>` for
-opencode's own web UI, `<instance-name>-tui.<domain>` for anything
-whose only UI is a terminal (Claude, Codex, or opencode with its own
-terminal toggle on). Never read by `Provisioner` and never affects a
-deployed instance -- purely a "suggest once, then defer to whatever the
-admin actually typed" convenience, the same contract the Image fields'
-auto-fill already has, just driven by a continuously-typed field (the
-instance name) instead of a one-shot selection.
+`agent-settings` ConfigMap, a flat key). Since v0.3.0 the **server**
+assigns default hostnames from it (`applyCreateHosts`), because they're
+built from the instance ID, which only exists once `Create` runs:
+`hive-<id>-ui.<domain>` for opencode's own web UI, `hive-<id>-tty.<domain>`
+for a terminal (Claude's and Codex's main UI, opencode's optional
+terminal), `hive-<id>-browser.<domain>` and `hive-<id>-code.<domain>` for
+the browser and code-server, the last three only when that capability is
+on. The create request's host fields are tri-state: omitted means the
+default, `""` means no hostname, any other value is used as-is. Turning a
+capability on later in Edit with no host also gets its default. Task-mode
+instances get none. No default domain set means no defaults.
+
+The create dialog shows the default as a preview (`hive-<id>-ui.example.com`,
+ID filled in on create) and leaves the field out of the request unless
+the user edits it; "Use default" undoes an edit. Defaults of different
+instances never collide; overrides still can (#106). Before v0.3.0 this was
+a client-side suggestion built from the instance name
+(`<name>-ui`/`<name>-tui`).
 
 ### Embedded terminal
 

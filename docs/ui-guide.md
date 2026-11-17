@@ -11,8 +11,9 @@ hostnames, fake credentials).
 ![Agents table](images/agents.png)
 
 The **Agents** page lists every instance: one Helm release in its own
-namespace. Each row shows the agent type, the live phase, the image, the
-public URLs (agent UI, IDE, browser, terminal) and actions:
+namespace, `hive-<id>`, shown under the instance name. Each row shows the
+agent type, the live phase, the image, the public URLs (agent UI, IDE,
+browser, terminal) and actions:
 
 - **Copy password** copies the instance's generated basic-auth password, for
   opening its public URLs directly. It is fetched only when you click.
@@ -45,19 +46,32 @@ help panel on the right.
 
 | Section | What you set |
 |---|---|
-| Basics | Name (also the namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
+| Basics | Name (a label; the instance gets its own `hive-<id>` namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
 | Image & tools | Agent image and agent-tools image (pre-filled from the defaults), and how tools are delivered. |
-| Storage & exposure | PVC sizes, and the public hostname (suggested from the Settings domain). |
+| Storage & exposure | PVC sizes, and the public hostname. See [Hostnames](#hostnames). |
 | Repository | SSH repositories to clone into `/workspace` once, at creation. |
-| code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames. |
+| code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames (same defaults as the main hostname). |
 | Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
-| Kubernetes sandbox | Give the agent admin rights on a separate, new namespace. |
+| Kubernetes sandbox | Give the agent admin rights on a separate namespace. Its name is assigned automatically, `hive-<id>-sandbox`, and shown read-only. |
 | LLM provider | Pick a LiteLLM endpoint from Settings, or type a base URL and models. |
 | opencode.json | Raw opencode config (opencode only). |
 | Secrets | Attach SSH, env and registry credentials, and custom skills. |
 
 Name, agent type, mode, repositories and restored config can't be changed
 after creation. Everything else can be changed with **Edit**.
+
+### Hostnames
+
+![Default hostname in the create dialog](images/create-hostname.png)
+
+Leave a hostname field untouched and the instance gets the default on the
+Settings domain: `hive-<id>-ui` for opencode's web UI, `hive-<id>-tty` for
+a terminal (Claude Code's and Codex's main UI, opencode's extra terminal),
+`hive-<id>-browser` and `hive-<id>-code`. The dialog previews it with
+`<id>` in place of the ID, which is assigned when you click **Create**. Type
+to use your own hostname instead; clear the field for no public hostname.
+**Use default** goes back to the default. Without a default domain in
+Settings, there's no default: type a hostname or leave it empty.
 
 ## Working with an instance
 
@@ -143,7 +157,8 @@ Fleet-wide settings:
 
 - **Agent images** and **Agent resources**: defaults per agent type.
 - **Storage**: the StorageClass for new instances' volumes.
-- **Domain**: used to suggest hostnames in the create dialog.
+- **Domain**: new instances get their default hostnames on it
+  (`hive-<id>-ui.<domain>` and so on).
 - **Routing**: whether instance URLs use Gateway API HTTPRoutes (and which
   Gateway) or Ingress, plus extra labels and annotations for every route.
 - **LiteLLM endpoints**: named LLM proxies the create dialog can fill in.
