@@ -271,7 +271,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
-      setOriginalK8sSandboxEnabled(false);
       setOriginalOpencodeJson("");
       autoFillImage("opencode");
     }

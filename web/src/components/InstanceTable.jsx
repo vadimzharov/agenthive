@@ -112,7 +112,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
       <Td className="font-medium">
         {inst.spec.name}
         {inst.spec.namespace && (
-          <div className="font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
+          <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
       </Td>
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
