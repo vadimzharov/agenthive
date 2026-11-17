@@ -29,7 +29,7 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
   a real cluster, Kubernetes-awareness, custom skills.
 - **Credentials library.** Store SSH deploy keys, API tokens and registry
   logins once, attach them to any instance. Values are never shown again.
-- **LLM proxies.** Point agents at LiteLLM or any OpenAI/Anthropic-compatible
+- **LLM gateways.** Point agents at LiteLLM or any OpenAI/Anthropic-compatible
   proxy, configured centrally.
 - **Saved configs.** Keep an agent's login and session history and start new
   instances from it.

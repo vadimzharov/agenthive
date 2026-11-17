@@ -56,7 +56,7 @@ help panel on the right.
 | code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames (same defaults as the main hostname). |
 | Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
 | Kubernetes sandbox | Give the agent admin rights on a separate namespace. Its name is assigned automatically, `hive-<id>-sandbox`, and shown read-only. |
-| LLM provider | Pick a LiteLLM endpoint from Settings, or type a base URL and models. |
+| LLM provider | Pick an LLM gateway endpoint from Settings, or type a base URL and models. |
 | opencode.json | Raw opencode config (opencode only). |
 | Secrets | Attach SSH, env and registry credentials, and custom skills. |
 
@@ -162,7 +162,7 @@ Everything AgentHive deploys alongside the agent itself:
 ![Credentials page](images/credentials.png)
 
 Secrets you create once and attach to many instances: SSH deploy keys, env
-var bundles (`ANTHROPIC_API_KEY`, `LITELLM_API_KEY`, `GH_TOKEN`, ...) and
+var bundles (`ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, ...) and
 registry logins. Values are never shown again after creation, only the name
 and, for env bundles, the variable names. A credential that's still attached
 to an instance can't be deleted.
@@ -195,7 +195,8 @@ Fleet-wide settings:
   (`hive-<id>-ui.<domain>` and so on).
 - **Routing**: whether instance URLs use Gateway API HTTPRoutes (and which
   Gateway) or Ingress, plus extra labels and annotations for every route.
-- **LiteLLM endpoints**: named LLM proxies the create dialog can fill in.
+- **LLM gateway endpoints**: named LLM gateways (LiteLLM or any
+  OpenAI/Anthropic-compatible proxy) the create dialog can fill in.
 
 Changes to defaults affect new instances. Routing, sandbox quota and
 capability images reach an existing instance on its next edit.

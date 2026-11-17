@@ -140,7 +140,7 @@ value" -- there's nowhere AgentHive could show you the old value from.
 ### Credentials library
 
 **Credentials library.** SSH deploy keys and env-var bundles (`GH_TOKEN`,
-a LiteLLM API key, ...) are created once by name (`internal/credentials`,
+an LLM gateway API key, ...) are created once by name (`internal/credentials`,
 "Credentials" button in the UI) and attached to any number of instances
 by reference -- the raw value is typed once, not re-pasted per instance.
 Actual values live as a Secret in AgentHive's own namespace; attaching
@@ -204,7 +204,7 @@ small: `internal/instances/agents.go`'s `agentProfiles` registry holds
 just what AgentHive needs to know *before* values reach the chart
 (default image, and whether this type even has an opencode.json-shaped
 config mechanism -- `SupportsOpencodeConfig`, false for Claude, so the
-LiteLLM/opencode.json UI sections hide themselves and `buildValues`
+opencode.json UI section hide themselves and `buildValues`
 skips generating a ConfigMap nothing would read). The chart itself
 stays almost entirely agent-agnostic: `agentType` only branches the
 StatefulSet's *main container* (image launch mechanism, mount paths,
@@ -223,7 +223,7 @@ so multiple browser tabs/reconnects attach to the *one* live session
 instead of ttyd spawning a fresh `claude` process per connection (ttyd's
 normal behavior, which would otherwise kill/fork the actual working
 session on every reconnect). `ANTHROPIC_API_KEY` reaches it exactly the
-way `LITELLM_API_KEY` already does -- an attached env credential, no
+way `LLM_API_KEY` already does -- an attached env credential, no
 new secret-handling path. ttyd's own `-c user:pass` flag is wired to
 the same per-instance `serverPassword` already used for opencode's
 basic auth (same thin-guard caveat) -- deliberately not left unauthed
@@ -292,7 +292,7 @@ should be, a suggested hostname implying a web UI that was never going
 to exist -- exactly the kind of gap a true third data point catches
 that two never will.
 
-LiteLLM integration turned out to be the one place the existing
+LLM gateway integration turned out to be the one place the existing
 two-mechanism split (opencode's generated JSON config, Claude's plain
 env vars) had no obvious third slot: Codex needs its own generated
 `~/.codex/config.toml` (`internal/instances/codex_config.go`,
@@ -1046,11 +1046,11 @@ only way in, since these tarballs hold login tokens.
 
 ## LLM providers
 
-### LiteLLM as a pre-configured provider
+### An LLM gateway as a pre-configured provider
 
-**LiteLLM (or any OpenAI-compatible proxy) as a pre-configured
-provider.** `litellmBaseUrl`/`litellmModels` on `CreateRequest`/
-`UpdateRequest` generate the actual `provider.litellm` block of
+**An LLM gateway (LiteLLM, or any OpenAI-compatible proxy) as a
+pre-configured provider.** `llmBaseUrl`/`llmModels` on `CreateRequest`/
+`UpdateRequest` generate the actual `provider.llm` block of
 opencode.json server-side (`buildOpencodeConfigJSON` in
 `internal/instances/opencode_config.go`) -- the
 `@ai-sdk/openai-compatible` shape documented at
@@ -1060,14 +1060,14 @@ reconstructed from memory, since getting this schema wrong would mean
 shipping an instance that *looks* configured but silently can't reach
 its model. This is injected into (not a replacement for) whatever the
 admin also wrote in the free-form `opencode.json` textarea: fleet-
-manager parses that as JSON, overwrites just the `provider.litellm`
+manager parses that as JSON, overwrites just the `provider.llm`
 key, and re-serializes -- every other top-level key (agents,
 instructions, other providers) the admin wrote survives untouched.
 The generated config always references the API key as
-`{env:LITELLM_API_KEY}` (opencode's own env-var-substitution syntax);
-there's deliberately no dedicated `LiteLLMAPIKey` field or secret path
+`{env:LLM_API_KEY}` (opencode's own env-var-substitution syntax);
+there's deliberately no dedicated `LLMAPIKey` field or secret path
 for it -- the admin attaches an env credential literally named
-`LITELLM_API_KEY` through the *existing* credentials-library
+`LLM_API_KEY` through the *existing* credentials-library
 mechanism (`EnvCredentialNames`) instead of AgentHive growing a
 second, parallel way to get one more secret into the container.
 There's deliberately no separate "enabled" flag either -- `codeServer`/
@@ -1075,36 +1075,36 @@ There's deliberately no separate "enabled" flag either -- `codeServer`/
 PVCs, a namespace's Pod Security level) where a standing on/off switch
 independent of other fields earns its keep; this is just config
 content, where a separate checkbox was a pure footgun. Confirmed
-against a real instance: an admin filled in `litellmBaseUrl`/
-`litellmModels` through the UI but left the (then-existing) enabled
+against a real instance: an admin filled in `llmBaseUrl`/
+`llmModels` through the UI but left the (then-existing) enabled
 checkbox unchecked, and got no `opencode.json` at all with no obvious
-reason why. A non-empty `litellmBaseUrl` is now both necessary and
+reason why. A non-empty `llmBaseUrl` is now both necessary and
 sufficient.
 
-### Platform-level LiteLLM endpoints
+### Platform-level LLM endpoints
 
-**Platform-level LiteLLM endpoints (Settings), selectable in the create/
+**Platform-level LLM gateway endpoints (Settings), selectable in the create/
 edit-instance form, available to both agent types.** Previously
-`litellmBaseUrl`/`litellmModels` were the *only* way to configure this --
+`llmBaseUrl`/`llmModels` were the *only* way to configure this --
 typed by hand, per instance, every time. `AgentSettingsStore.
-GetLiteLLMEndpoints`/`SetLiteLLMEndpoints` now let an admin pre-register
+GetLLMEndpoints`/`SetLLMEndpoints` now let an admin pre-register
 named endpoints (`name`/`baseUrl`/`models`) once in Settings, stored as
 one JSON-encoded array under a single key in the existing
 `agent-settings` ConfigMap -- unlike every other key there (one flat
 scalar per setting), this is genuinely list-shaped, admin-managed data,
 so a JSON blob was the natural fit rather than inventing a flat-key
-scheme for an arbitrary-length list. `PUT /api/settings/litellm-
+scheme for an arbitrary-length list. `PUT /api/settings/llm-
 endpoints` always replaces the whole set (same full-replace convention
 as the k8s-sandbox settings) and validates each entry (name and base URL
 required, no duplicate names) before writing anything -- a bad entry
 4xxs the whole call rather than partially saving.
 
-The create/edit-instance form's "LLM provider (LiteLLM)" section gets an
+The create/edit-instance form's "LLM provider" section gets an
 "Endpoint" dropdown (only shown once at least one is configured) that
 auto-fills the existing Base URL/Models fields -- same auto-fill-then-
 stays-editable convention the Image fields already use for agent
 defaults. There's deliberately no new field on `StoredSpec` recording
-*which* endpoint was picked: `litellmBaseUrl`/`litellmModels` are the
+*which* endpoint was picked: `llmBaseUrl`/`llmModels` are the
 complete, standalone result once copied, so editing or deleting a saved
 endpoint later never retroactively changes an instance that already
 copied its values.
@@ -1114,38 +1114,67 @@ This also extended the feature to Claude Code for the first time
 `showOpencodeOnly` in the UI) -- following the same "every service
 should reach every agent type" principle as buildkitd/registry/
 k8s-sandbox above. opencode's branch is unchanged (still the generated
-`provider.litellm` block in opencode.json); Claude's branch reads a new
-agent-type-agnostic `litellm` values block directly, setting
+`provider.llm` block in opencode.json); Claude's branch reads a new
+agent-type-agnostic `llm` values block directly, setting
 `ANTHROPIC_BASE_URL` (Claude Code's own env var, no config file
-involved) and, from `litellmModels[0]`, `ANTHROPIC_MODEL` -- Claude Code
+involved) and, from `llmModels[0]`, `ANTHROPIC_MODEL` -- Claude Code
 has no multi-model provider list the way opencode's config does, so only
 the first configured model means anything to it. The API key env var
-name still differs by agent type (`LITELLM_API_KEY` for opencode vs.
-`ANTHROPIC_API_KEY` for Claude, the same one it already uses to call the
-real Anthropic API directly) -- deliberately not unified, since the
+name still differs by agent type (`LLM_API_KEY` for opencode and Codex
+vs. `ANTHROPIC_API_KEY` for Claude, the same one it already uses to call
+the real Anthropic API directly) -- deliberately not unified, since the
 admin still attaches the matching env credential by hand either way;
-unifying it would have meant either renaming opencode's established env
-var or teaching opencode a second one for no real benefit. Verified live
+unifying it would have meant teaching one side a second env var for no
+real benefit. Verified live
 against a real cluster, not just rendered chart YAML: saved two test
 endpoints through the API, created a real Claude instance with one's
 values, and confirmed `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL` were both
 set correctly from inside the running container before cleaning up.
 
-### `litellmSetDefault`
+### `llmSetDefault`
 
-**`litellmSetDefault`: make the configured LiteLLM model opencode's
+**`llmSetDefault`: make the configured gateway model opencode's
 actual starting model, not just an available one (create-only).** Until
-this, `litellmBaseUrl`/`litellmModels` made the provider *available* in
+this, `llmBaseUrl`/`llmModels` made the provider *available* in
 opencode.json, but a brand-new session still started on whatever
-opencode's own default was -- the admin had to pick the LiteLLM model
+opencode's own default was -- the admin had to pick the gateway model
 by hand at least once. The checkbox sets opencode.json's top-level
-`model` key to `litellm/<first configured model>` in
+`model` key to `llm/<first configured model>` in
 `buildOpencodeConfigJSON`, opencode's own mechanism for which
 provider/model a session actually starts with. Create-only by product
 decision (there's no `UpdateRequest` field for it at all, unlike most
 other toggles here) -- same reasoning as `agentType`/`cloneRepo`: once
 the instance exists, there's no later request that could make this
 retroactively change what a session already started with.
+
+### Generic names instead of "LiteLLM" (issue #5)
+
+**Every LiteLLM-specific name became a generic LLM gateway one.** The
+feature never depended on LiteLLM itself -- Claude gets Anthropic's own
+`ANTHROPIC_BASE_URL`, opencode a standard `@ai-sdk/openai-compatible`
+provider, Codex a standard `model_providers` block -- but the fields,
+route, settings key, chart values, generated provider ids and env var
+all said "litellm". Rather than only relabel the UI (zero risk, but
+leaving the code naming something it doesn't actually require), the
+rename went all the way: `llmBaseUrl`/`llmModels`/`llmSetDefault`,
+`/api/settings/llm-endpoints`, the `llm.endpoints` settings key, the
+instance chart's `llm:` values block, `provider.llm` in opencode.json,
+`model_providers.llm` in Codex's config.toml, and `LLM_API_KEY`.
+
+Existing data keeps working without a manual migration, the same way
+`legacyHarnessToolImagesKey` is handled: the old JSON field names are
+still decoded (`internal/instances/llm_legacy.go`; a new-name field wins
+if both are present) and store records switch to the new names on their
+next save; `GetLLMEndpoints` adopts `litellm.endpoints` once if
+`llm.endpoints` is unset, leaving the old key in place so a rollback
+still finds its data; and the old route stays registered as an alias.
+`buildOpencodeConfigJSON` also drops a stale `provider.litellm` (and
+repoints a `litellm/<model>` default) when a gateway is configured,
+since an editor-saved opencode.json usually carries a copy of the old
+generated block -- that block was always AgentHive's, overwritten on
+every render. The one change that can't be migrated automatically is
+the env var: an admin's `LITELLM_API_KEY` credential has to be renamed
+to `LLM_API_KEY`, which the release's upgrade notes say.
 
 ## Networking and access
 
