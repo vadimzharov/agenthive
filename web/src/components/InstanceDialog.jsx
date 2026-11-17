@@ -59,7 +59,7 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
   return (
     <Field label={label} hint={hint}>
       <div className="flex items-center gap-2">
-        <Input placeholder={editing ? "" : preview} value={value} onChange={(e) => onChange(e.target.value)} />
+        <Input placeholder={editing || touched ? "" : preview} value={value} onChange={(e) => onChange(e.target.value)} />
         {!editing && touched && (
           <Button type="button" variant="ghost" size="sm" onClick={onReset}>
             Use default
