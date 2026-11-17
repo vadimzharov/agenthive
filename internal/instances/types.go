@@ -116,19 +116,18 @@ type StoredSpec struct {
 	// shape, not an immutable StatefulSet volumeClaimTemplate.
 	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
 
-	// ToolboxDisabled turns the full agent-tools toolbox off for this
-	// instance (issue #102): the pod's agent-tools volume is filled from
-	// the minimal agent-runtime image instead (AgentSettingsStore.
-	// GetRuntimeImage, agents/agent-runtime/Dockerfile) -- just what the
-	// pod needs to boot and serve its terminal (tini, su-exec, tmux, ttyd,
-	// terminfo, CA certs) plus the Claude/Codex CLIs, with no git, ssh,
-	// compilers, package managers or kubectl/buildctl. Stored inverted
+	// ToolboxDisabled leaves the agent-tools toolbox out of this
+	// instance's pod entirely (issue #102). The agent then has only the
+	// always-mounted agent-runtime image (AgentSettingsStore.
+	// GetRuntimeImage, agents/agent-runtime/Dockerfile) -- what the pod
+	// needs to boot and serve its terminal plus the Claude/Codex CLIs, with
+	// no git, ssh, compilers, package managers or kubectl/buildctl. Stored inverted
 	// (false = toolbox on) so every instance created before this field
 	// existed keeps the toolbox without a migration. Capabilities that
 	// call toolbox binaries (Capability.RequiresToolbox), repo clones and
 	// an SSH credential are rejected while this is set -- see
-	// validateToolbox. Safe to flip on an existing instance: only which
-	// image fills the agent-tools volume changes, not anything immutable.
+	// validateToolbox. Safe to flip on an existing instance: it only adds
+	// or removes a volume/initContainer, not anything immutable.
 	ToolboxDisabled bool `json:"toolboxDisabled,omitempty"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`

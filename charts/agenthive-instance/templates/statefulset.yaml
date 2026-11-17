@@ -8,10 +8,6 @@
 # replica its own PVC automatically and guarantees at most one pod
 # owns them at a time -- a Deployment would need those PVCs hand-created
 # and can still race two pods onto one RWO volume during a rollout.
-{{- $iv := eq .Values.toolsDeliveryMode "image-volume" }}
-{{- $toolsMount := ternary "/mnt/agent-tools-image" "/opt/agent-tools" $iv }}
-{{- $toolsBin := ternary (printf "%s/opt/agent-tools" $toolsMount) $toolsMount $iv }}
-{{- $toolsRoot := ternary (printf "%s/opt/agent-tools-root" $toolsMount) (printf "%s/root" $toolsMount) $iv }}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -66,27 +62,10 @@ spec:
         # See values.yaml's supplementalGroupsPolicy comment (issue #35).
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
-      {{- if not $iv }}
-      initContainers:
-        # Populates the `agent-tools` emptyDir from toolsImage (see
-        # values.yaml and agents/agent-tools/Dockerfile) so the main
-        # container -- the *unmodified* vendor image -- gets kubectl,
-        # helm, git, the claude CLI, tini/su-exec, etc. without needing
-        # any of them baked in. toolsDeliveryMode: image-volume (see
-        # values.yaml) skips this entirely in favor of Kubernetes' native
-        # Image Volume feature -- not every cluster's kubelet supports
-        # it, which is why "copy" (this initContainer) stays the default.
-        - name: agent-tools-copy
-          image: {{ include "agenthive-instance.agentToolsImage" . | quote }}
-          command:
-            - sh
-            - -c
-            - |
-              cp -a /opt/agent-tools/. /mnt/agent-tools/
-              cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
-          volumeMounts:
-            - name: agent-tools
-              mountPath: /mnt/agent-tools
+      # Toolchain delivery (agent-runtime always, agent-tools when the
+      # toolbox is on) -- see _helpers.tpl's toolchain helpers.
+      {{- with include "agenthive-instance.toolchainInitContainers" . }}
+      {{- . | nindent 6 }}
       {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
@@ -105,7 +84,7 @@ spec:
           # injected tini as PID 1 so it still reaps zombie processes the
           # way the old custom image's own ENTRYPOINT did.
           command:
-            - {{ $toolsRoot }}/sbin/tini
+            - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/claude-entrypoint.sh
@@ -144,42 +123,7 @@ spec:
             # to change, now that the image itself is just node:22-alpine.
             - name: HOME
               value: /home/claude
-            - name: PATH
-              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/claude-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-            - name: LD_LIBRARY_PATH
-              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
-            - name: C_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: CPLUS_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: LIBRARY_PATH
-              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
-            # ncurses (tmux, ttyd's own pty, vim, etc.) looks for terminfo
-            # entries in a handful of compiled-in default locations
-            # (/usr/share/terminfo, /etc/terminfo, ...) unless told
-            # otherwise -- none of which exist in the unmodified vendor
-            # image. agent-tools' own apk install pulls in
-            # ncurses-terminfo as a tmux/ttyd dependency, but it lands
-            # under $toolsRoot (a copied/prefixed root, not this
-            # container's real root), so without this, tmux/ttyd fail
-            # outright with "can't find terminfo database" the instant
-            # they try to open a session -- confirmed against a real
-            # instance's "agent terminal" before adding this.
-            - name: TERMINFO_DIRS
-              value: "{{ $toolsRoot }}/etc/terminfo:{{ $toolsRoot }}/usr/share/terminfo"
-            # git's remote-https helper lives outside its normal exec-path
-            # lookup (confirmed empirically) -- without this, `git clone
-            # https://...` fails with "remote helper 'https' aborted".
-            - name: GIT_EXEC_PATH
-              value: {{ $toolsRoot }}/usr/libexec/git-core
-            # agent-tools' Node/npm use Alpine's shared ICU, whose data
-            # file sits under $toolsRoot, not the compiled-in
-            # /usr/share/icu -- without this, anything touching Intl
-            # aborts and `npm install` fails with "Internal error. Icu
-            # error." (issue #61). `current` is a version-independent
-            # symlink the agent-tools image creates.
-            - name: ICU_DATA
-              value: {{ $toolsRoot }}/usr/share/icu/current
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "claude-cli") | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
             # Redirect Claude Code's entire config tree (.claude.json,
@@ -242,9 +186,7 @@ spec:
                 - DAC_OVERRIDE
                 {{- end }}
           volumeMounts:
-            - name: agent-tools
-              mountPath: {{ $toolsMount }}
-              readOnly: true
+            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -304,7 +246,7 @@ spec:
         - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - {{ $toolsRoot }}/sbin/tini
+            - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/codex-entrypoint.sh
@@ -332,39 +274,7 @@ spec:
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/codex
-            - name: PATH
-              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/codex-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-            - name: LD_LIBRARY_PATH
-              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
-            - name: C_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: CPLUS_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: LIBRARY_PATH
-              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
-            # ncurses (tmux, ttyd's own pty, vim, etc.) looks for terminfo
-            # entries in a handful of compiled-in default locations
-            # (/usr/share/terminfo, /etc/terminfo, ...) unless told
-            # otherwise -- none of which exist in the unmodified vendor
-            # image. agent-tools' own apk install pulls in
-            # ncurses-terminfo as a tmux/ttyd dependency, but it lands
-            # under $toolsRoot (a copied/prefixed root, not this
-            # container's real root), so without this, tmux/ttyd fail
-            # outright with "can't find terminfo database" the instant
-            # they try to open a session -- confirmed against a real
-            # instance's "agent terminal" before adding this.
-            - name: TERMINFO_DIRS
-              value: "{{ $toolsRoot }}/etc/terminfo:{{ $toolsRoot }}/usr/share/terminfo"
-            - name: GIT_EXEC_PATH
-              value: {{ $toolsRoot }}/usr/libexec/git-core
-            # agent-tools' Node/npm use Alpine's shared ICU, whose data
-            # file sits under $toolsRoot, not the compiled-in
-            # /usr/share/icu -- without this, anything touching Intl
-            # aborts and `npm install` fails with "Internal error. Icu
-            # error." (issue #61). `current` is a version-independent
-            # symlink the agent-tools image creates.
-            - name: ICU_DATA
-              value: {{ $toolsRoot }}/usr/share/icu/current
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "codex-cli") | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: BUILDKIT_HOST
@@ -406,9 +316,7 @@ spec:
                 - DAC_OVERRIDE
                 {{- end }}
           volumeMounts:
-            - name: agent-tools
-              mountPath: {{ $toolsMount }}
-              readOnly: true
+            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -468,7 +376,7 @@ spec:
           # which `exec`s `opencode "$@"` itself once it's done; `args`
           # below is what fills in that "$@".
           command:
-            - {{ $toolsRoot }}/sbin/tini
+            - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/opencode-entrypoint.sh
@@ -506,39 +414,7 @@ spec:
               value: /home/opencode/.local/share
             - name: XDG_STATE_HOME
               value: /home/opencode/.local/state
-            - name: PATH
-              value: "{{ $toolsBin }}/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-            - name: LD_LIBRARY_PATH
-              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
-            - name: C_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: CPLUS_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: LIBRARY_PATH
-              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
-            # ncurses (tmux, ttyd's own pty, vim, etc.) looks for terminfo
-            # entries in a handful of compiled-in default locations
-            # (/usr/share/terminfo, /etc/terminfo, ...) unless told
-            # otherwise -- none of which exist in the unmodified vendor
-            # image. agent-tools' own apk install pulls in
-            # ncurses-terminfo as a tmux/ttyd dependency, but it lands
-            # under $toolsRoot (a copied/prefixed root, not this
-            # container's real root), so without this, tmux/ttyd fail
-            # outright with "can't find terminfo database" the instant
-            # they try to open a session -- confirmed against a real
-            # instance's "agent terminal" before adding this.
-            - name: TERMINFO_DIRS
-              value: "{{ $toolsRoot }}/etc/terminfo:{{ $toolsRoot }}/usr/share/terminfo"
-            - name: GIT_EXEC_PATH
-              value: {{ $toolsRoot }}/usr/libexec/git-core
-            # agent-tools' Node/npm use Alpine's shared ICU, whose data
-            # file sits under $toolsRoot, not the compiled-in
-            # /usr/share/icu -- without this, anything touching Intl
-            # aborts and `npm install` fails with "Internal error. Icu
-            # error." (issue #61). `current` is a version-independent
-            # symlink the agent-tools image creates.
-            - name: ICU_DATA
-              value: {{ $toolsRoot }}/usr/share/icu/current
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "") | nindent 12 }}
             # Read by opencode-entrypoint.sh to decide whether to also
             # start the optional ttyd+tmux terminal in the background --
             # see values.yaml's opencodeTerminal.
@@ -614,9 +490,7 @@ spec:
                 - DAC_OVERRIDE
                 {{- end }}
           volumeMounts:
-            - name: agent-tools
-              mountPath: {{ $toolsMount }}
-              readOnly: true
+            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -808,30 +682,10 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 20
         {{- end }}
-      # Always rendered now (used to be gated behind the same `or` as the
-      # items below) -- agent-tools/agent-entrypoint are needed
-      # unconditionally, regardless of which of the optional features
-      # further down are turned on.
+      # Always rendered: the toolchain volumes and agent-entrypoint are
+      # needed regardless of which optional features below are on.
       volumes:
-        {{- if $iv }}
-        # toolsDeliveryMode: image-volume -- the kubelet mounts
-        # toolsImage directly, read-only, with no copy step. See the
-        # $toolsMount/$toolsBin/$toolsRoot vars at the top of this file
-        # for how every PATH/mountPath reference above adjusts to this
-        # mounting the whole image rootfs (agent-tools and
-        # agent-tools-root land as siblings here, same as in the image)
-        # rather than the merged tree the copy mode's cp -a produces.
-        - name: agent-tools
-          image:
-            reference: {{ include "agenthive-instance.agentToolsImage" . | quote }}
-            pullPolicy: IfNotPresent
-        {{- else }}
-        # Populated by the agent-tools-copy initContainer above; emptyDir
-        # rather than anything persistent since it's rebuilt fresh from
-        # toolsImage on every pod start anyway.
-        - name: agent-tools
-          emptyDir: {}
-        {{- end }}
+        {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

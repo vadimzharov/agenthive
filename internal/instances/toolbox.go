@@ -6,23 +6,22 @@ import (
 	"strings"
 )
 
-// The toolbox (issue #102). Every agent pod's `agent-tools` volume is
-// filled from exactly one of two images, laid out identically
-// (/opt/agent-tools + /opt/agent-tools-root), so the chart's PATH/
-// TERMINFO_DIRS/tini wiring is the same either way:
+// The toolbox (issue #102). Every agent pod gets two layers -- see
+// charts/agenthive-instance's toolchain helpers (_helpers.tpl):
 //
-//   - the full agent-tools toolbox (agents/agent-tools) -- the default,
-//     and the only option before this existed;
-//   - the minimal agent-runtime image (agents/agent-runtime) when the
-//     instance's toolbox is off -- only what the pod needs to boot and
-//     serve its terminal, plus the Claude/Codex CLIs.
-//
-// The toolbox is a superset of the runtime, so a toolbox-on pod never
-// mounts the runtime image too: nothing changes for existing instances.
+//   - the agent-runtime image (agents/agent-runtime), ALWAYS mounted: the
+//     only source of what the pod needs to boot and serve its terminal
+//     (tini, su-exec, tmux, ttyd, terminfo, ps) plus the Claude/Codex CLIs,
+//     each running on the runtime's own libraries;
+//   - the toolbox (agents/agent-tools, or a user-built image with the same
+//     layout), OPTIONAL: it only adds tools on PATH. Nothing in the pod's
+//     startup depends on it, so a custom toolbox that lacks the runtime's
+//     pieces -- or no toolbox at all -- still gets a working agent and TTY.
 
-// RuntimeImage is the fleet-wide minimal agent-runtime image -- one value,
-// not a catalog like HarnessToolImage: it only has to boot the pod, so
-// there's nothing for an instance to pick a variant of. Read fresh on
+// RuntimeImage is the fleet-wide agent-runtime image, mounted into every
+// agent pod -- one value, not a catalog like HarnessToolImage: it only has
+// to boot the pod and run the agent, so there's nothing for an instance to
+// pick a variant of. Read fresh on
 // every Create/Update, like HarnessCapabilityImages.
 type RuntimeImage struct {
 	Repository string `json:"repository"`
@@ -44,8 +43,7 @@ func (s *AgentSettingsStore) SetDefaultRuntimeImage(repository, tag string) {
 
 // GetRuntimeImage returns the effective agent-runtime image: a saved
 // override, else the chart default, field by field. Both can be empty --
-// requireRuntimeImage turns that into an error only for an instance that
-// actually turns its toolbox off.
+// requireRuntimeImage turns that into an error on Create/Update.
 func (s *AgentSettingsStore) GetRuntimeImage(ctx context.Context) (RuntimeImage, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
@@ -70,12 +68,12 @@ func (s *AgentSettingsStore) SetRuntimeImage(ctx context.Context, img RuntimeIma
 	})
 }
 
-// requireRuntimeImage rejects turning the toolbox off when no runtime
-// image is configured -- otherwise the pod would render with image ":"
-// and fail with InvalidImageName long after the request returned.
+// requireRuntimeImage rejects a Create/Update when no runtime image is
+// configured -- every agent pod needs it to boot, and without it the chart
+// refuses to render, so fail with a clear message up front instead.
 func requireRuntimeImage(img RuntimeImage) error {
 	if img.Repository == "" || img.Tag == "" {
-		return validationErrorf("no agent-runtime image configured: set one on the Harness page (Toolbox tab), or set the agenthive chart's instanceDefaults.runtimeImage, before turning the toolbox off")
+		return validationErrorf("no agent-runtime image configured: every agent pod needs it -- set one on the Harness page (Toolbox tab), or set the agenthive chart's instanceDefaults.runtimeImage")
 	}
 	return nil
 }
@@ -125,8 +123,7 @@ func toolboxCheckSpec(req CreateRequest) StoredSpec {
 }
 
 // checkRuntimeImage resolves the fleet runtime image and fails if none is
-// configured -- the one check every toolbox-off Create/Update/pre-flight
-// shares.
+// configured -- shared by Create, Update and the create pre-flight.
 func (p *Provisioner) checkRuntimeImage(ctx context.Context) error {
 	img, err := p.agentSettings.GetRuntimeImage(ctx)
 	if err != nil {

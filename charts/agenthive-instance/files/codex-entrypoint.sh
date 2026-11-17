@@ -1,8 +1,8 @@
 #!/bin/sh
 # Same shape as claude-entrypoint.sh (see its own comment) -- Codex CLI has
 # no vendor image either, so this also runs on plain node:22-alpine, with
-# the CLI itself, tmux, and ttyd all coming from the agent-tools init
-# container (see agents/agent-tools/Dockerfile's fetch-codex-cli stage).
+# the CLI itself, tmux, and ttyd all coming from the agent-runtime image
+# (see agents/agent-runtime/Dockerfile), never from the optional toolbox.
 set -eu
 
 # No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8

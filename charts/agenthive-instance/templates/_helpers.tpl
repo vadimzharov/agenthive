@@ -50,21 +50,187 @@ in /workspace itself.
 {{- end -}}
 
 {{/*
-agenthive-instance.agentToolsImage is the image that fills the agent pod's
-`agent-tools` volume (issue #102): toolsImage (the full toolbox) by default,
-or runtimeImage (the minimal agent-runtime: boot + terminal + agent CLI,
-nothing else) when toolbox.enabled is false. Both images share one layout
-(/opt/agent-tools + /opt/agent-tools-root), so every PATH/TERMINFO_DIRS/
-tini reference built from it is the same either way -- entries for tools
-the runtime doesn't ship just point at directories that don't exist.
+Agent toolchain (issue #102). Every agent container gets two layers:
+
+- the agent-runtime (runtimeImage, agents/agent-runtime) -- ALWAYS mounted,
+  and the only source of what the pod needs to boot and serve its terminal:
+  tini, su-exec, tmux, ttyd, terminfo, procps ps, the Claude/Codex CLIs.
+  Its binaries run through wrappers that use the runtime's own musl loader
+  and libraries, so nothing of it goes on LD_LIBRARY_PATH and no toolbox
+  (ours, a user-built one, or none) can break the terminal.
+- the toolbox (toolsImage, agents/agent-tools or a user-built image with
+  the same /opt/agent-tools + /opt/agent-tools-root layout) -- OPTIONAL,
+  toolbox.enabled. Only adds tools: its directories go on PATH after the
+  runtime's, and LD_LIBRARY_PATH/GIT_EXEC_PATH/ICU_DATA/include paths point
+  into it. Nothing in the pod's startup depends on what it contains.
+
+Both are delivered the same way (toolsDeliveryMode): copied into an
+emptyDir by an initContainer, or mounted as image volumes.
 */}}
-{{- define "agenthive-instance.agentToolsImage" -}}
-{{- if .Values.toolbox.enabled -}}
-{{- printf "%v:%v" .Values.toolsImage.repository .Values.toolsImage.tag -}}
+{{- define "agenthive-instance.runtimeDir" -}}
+{{- if eq .Values.toolsDeliveryMode "image-volume" -}}
+/mnt/agent-runtime-image/opt/agent-runtime
 {{- else -}}
+/opt/agent-runtime
+{{- end -}}
+{{- end -}}
+
+{{- define "agenthive-instance.runtimeMount" -}}
+{{- ternary "/mnt/agent-runtime-image" "/opt/agent-runtime" (eq .Values.toolsDeliveryMode "image-volume") -}}
+{{- end -}}
+
+{{- define "agenthive-instance.toolsMount" -}}
+{{- ternary "/mnt/agent-tools-image" "/opt/agent-tools" (eq .Values.toolsDeliveryMode "image-volume") -}}
+{{- end -}}
+
+{{- define "agenthive-instance.toolsBin" -}}
+{{- if eq .Values.toolsDeliveryMode "image-volume" -}}
+/mnt/agent-tools-image/opt/agent-tools
+{{- else -}}
+/opt/agent-tools
+{{- end -}}
+{{- end -}}
+
+{{- define "agenthive-instance.toolsRoot" -}}
+{{- if eq .Values.toolsDeliveryMode "image-volume" -}}
+/mnt/agent-tools-image/opt/agent-tools-root
+{{- else -}}
+/opt/agent-tools/root
+{{- end -}}
+{{- end -}}
+
+{{/* PID 1 of every agent container: the runtime's static tini. */}}
+{{- define "agenthive-instance.tini" -}}
+{{- include "agenthive-instance.runtimeDir" . }}/bin/tini
+{{- end -}}
+
+{{- define "agenthive-instance.runtimeImageRef" -}}
 {{- if or (not .Values.runtimeImage.repository) (not .Values.runtimeImage.tag) -}}
-{{- fail "toolbox.enabled is false but runtimeImage.repository/tag is not set -- the pod needs the minimal agent-runtime image to boot without the toolbox" -}}
+{{- fail "runtimeImage.repository/tag is not set -- every agent pod needs the agent-runtime image (agents/agent-runtime) to boot" -}}
 {{- end -}}
 {{- printf "%v:%v" .Values.runtimeImage.repository .Values.runtimeImage.tag -}}
 {{- end -}}
+
+{{- define "agenthive-instance.toolsImageRef" -}}
+{{- printf "%v:%v" .Values.toolsImage.repository .Values.toolsImage.tag -}}
+{{- end -}}
+
+{{/*
+agenthive-instance.toolchainEnv: the env entries every agent container
+shares. Called with (dict "ctx" $ "cli" "claude-cli"|"codex-cli"|"").
+*/}}
+{{- define "agenthive-instance.toolchainEnv" -}}
+{{- $ := .ctx -}}
+{{- $rt := include "agenthive-instance.runtimeDir" $ -}}
+{{- $tb := $.Values.toolbox.enabled -}}
+{{- $bin := include "agenthive-instance.toolsBin" $ -}}
+{{- $root := include "agenthive-instance.toolsRoot" $ -}}
+{{- $path := list (printf "%s/bin" $rt) -}}
+{{- if .cli }}{{ $path = append $path (printf "%s/%s/bin" $rt .cli) }}{{ end -}}
+{{- if $tb -}}
+{{- $path = append $path (printf "%s/bin" $bin) -}}
+{{- range list "usr/local/sbin" "usr/local/bin" "usr/sbin" "usr/bin" "sbin" "bin" }}{{ $path = append $path (printf "%s/%s" $root .) }}{{ end -}}
+{{- end -}}
+{{- $path = concat $path (list "/usr/local/sbin" "/usr/local/bin" "/usr/sbin" "/usr/bin" "/sbin" "/bin") -}}
+# Runtime first (its bin/ holds only tini, the su-exec/tmux/ttyd/ps
+# wrappers, xdg-open and the agent CLI), so the terminal and the agent
+# never depend on what a toolbox ships; toolbox tools after it.
+- name: PATH
+  value: {{ join ":" $path | quote }}
+# ncurses (tmux, ttyd's pty, vim, ...) only looks in compiled-in terminfo
+# locations, none of which exist in the vendor images -- tmux/ttyd fail
+# with "can't find terminfo database" without this (see AGENTS.md).
+- name: TERMINFO_DIRS
+  value: "{{ $rt }}/root/etc/terminfo:{{ $rt }}/root/usr/share/terminfo{{ if $tb }}:{{ $root }}/etc/terminfo:{{ $root }}/usr/share/terminfo{{ end }}"
+{{- if $tb }}
+# The toolbox's binaries are dynamically linked against its own prefixed
+# root -- the runtime's never are (see agents/agent-runtime), so only the
+# toolbox's libraries go here.
+- name: LD_LIBRARY_PATH
+  value: "{{ $root }}/lib:{{ $root }}/usr/lib"
+- name: C_INCLUDE_PATH
+  value: {{ $root }}/usr/include
+- name: CPLUS_INCLUDE_PATH
+  value: {{ $root }}/usr/include
+- name: LIBRARY_PATH
+  value: "{{ $root }}/usr/lib:{{ $root }}/lib"
+# git's remote-https helper lives outside its normal exec-path lookup --
+# without this, `git clone https://...` fails with "remote helper 'https'
+# aborted".
+- name: GIT_EXEC_PATH
+  value: {{ $root }}/usr/libexec/git-core
+# The toolbox's Node/npm use Alpine's shared ICU, whose data sits under the
+# prefixed root -- without this `npm install` fails with "Icu error" (issue
+# #61). `current` is a version-independent symlink agent-tools creates.
+- name: ICU_DATA
+  value: {{ $root }}/usr/share/icu/current
+{{- end }}
+{{- end -}}
+
+{{/* volumeMounts entries for the runtime (always) and toolbox (optional). */}}
+{{- define "agenthive-instance.toolchainMounts" -}}
+- name: agent-runtime
+  mountPath: {{ include "agenthive-instance.runtimeMount" . }}
+  readOnly: true
+{{- if .Values.toolbox.enabled }}
+- name: agent-tools
+  mountPath: {{ include "agenthive-instance.toolsMount" . }}
+  readOnly: true
+{{- end }}
+{{- end -}}
+
+{{/*
+The whole `initContainers:` key for copy delivery (empty for image-volume):
+populates the agent-runtime emptyDir, and the agent-tools one when the
+toolbox is on, so the main container -- the unmodified vendor image --
+gets them without anything baked in.
+*/}}
+{{- define "agenthive-instance.toolchainInitContainers" -}}
+{{- if ne .Values.toolsDeliveryMode "image-volume" }}
+initContainers:
+  - name: agent-runtime-copy
+    image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+    command: ["sh", "-c", "cp -a /opt/agent-runtime/. /mnt/agent-runtime/"]
+    volumeMounts:
+      - name: agent-runtime
+        mountPath: /mnt/agent-runtime
+  {{- if .Values.toolbox.enabled }}
+  - name: agent-tools-copy
+    image: {{ include "agenthive-instance.toolsImageRef" . | quote }}
+    command:
+      - sh
+      - -c
+      - |
+        cp -a /opt/agent-tools/. /mnt/agent-tools/
+        cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
+    volumeMounts:
+      - name: agent-tools
+        mountPath: /mnt/agent-tools
+  {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* `volumes:` entries for the runtime (always) and toolbox (optional). */}}
+{{- define "agenthive-instance.toolchainVolumes" -}}
+{{- $iv := eq .Values.toolsDeliveryMode "image-volume" -}}
+{{- if $iv }}
+- name: agent-runtime
+  image:
+    reference: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+    pullPolicy: IfNotPresent
+{{- else }}
+- name: agent-runtime
+  emptyDir: {}
+{{- end }}
+{{- if .Values.toolbox.enabled }}
+{{- if $iv }}
+- name: agent-tools
+  image:
+    reference: {{ include "agenthive-instance.toolsImageRef" . | quote }}
+    pullPolicy: IfNotPresent
+{{- else }}
+- name: agent-tools
+  emptyDir: {}
+{{- end }}
+{{- end }}
 {{- end -}}

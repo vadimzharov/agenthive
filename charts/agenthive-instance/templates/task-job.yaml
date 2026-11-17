@@ -22,10 +22,6 @@
 # into why. No ports, no readiness/liveness probes: nothing here runs
 # long enough to be worth probing, and nothing else in the cluster
 # connects to it.
-{{- $iv := eq .Values.toolsDeliveryMode "image-volume" }}
-{{- $toolsMount := ternary "/mnt/agent-tools-image" "/opt/agent-tools" $iv }}
-{{- $toolsBin := ternary (printf "%s/opt/agent-tools" $toolsMount) $toolsMount $iv }}
-{{- $toolsRoot := ternary (printf "%s/opt/agent-tools-root" $toolsMount) (printf "%s/root" $toolsMount) $iv }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -45,26 +41,17 @@ spec:
       {{- end }}
       securityContext:
         fsGroup: 1000
-      {{- if not $iv }}
-      initContainers:
-        - name: agent-tools-copy
-          image: {{ include "agenthive-instance.agentToolsImage" . | quote }}
-          command:
-            - sh
-            - -c
-            - |
-              cp -a /opt/agent-tools/. /mnt/agent-tools/
-              cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
-          volumeMounts:
-            - name: agent-tools
-              mountPath: /mnt/agent-tools
+      # Toolchain delivery (agent-runtime always, agent-tools when the
+      # toolbox is on) -- see _helpers.tpl's toolchain helpers.
+      {{- with include "agenthive-instance.toolchainInitContainers" . }}
+      {{- . | nindent 6 }}
       {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - {{ $toolsRoot }}/sbin/tini
+            - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/claude-entrypoint.sh
@@ -85,26 +72,7 @@ spec:
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/claude
-            - name: PATH
-              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/claude-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-            - name: LD_LIBRARY_PATH
-              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
-            - name: C_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: CPLUS_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: LIBRARY_PATH
-              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
-            - name: GIT_EXEC_PATH
-              value: {{ $toolsRoot }}/usr/libexec/git-core
-            # agent-tools' Node/npm use Alpine's shared ICU, whose data
-            # file sits under $toolsRoot, not the compiled-in
-            # /usr/share/icu -- without this, anything touching Intl
-            # aborts and `npm install` fails with "Internal error. Icu
-            # error." (issue #61). `current` is a version-independent
-            # symlink the agent-tools image creates.
-            - name: ICU_DATA
-              value: {{ $toolsRoot }}/usr/share/icu/current
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "claude-cli") | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
             # Same as statefulset.yaml -- for consistency. Task mode uses
@@ -149,9 +117,7 @@ spec:
                 - DAC_OVERRIDE
                 {{- end }}
           volumeMounts:
-            - name: agent-tools
-              mountPath: {{ $toolsMount }}
-              readOnly: true
+            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -184,7 +150,7 @@ spec:
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - {{ $toolsRoot }}/sbin/tini
+            - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/codex-entrypoint.sh
@@ -205,26 +171,7 @@ spec:
               value: {{ include "agenthive-instance.agentWorkdir" . | quote }}
             - name: HOME
               value: /home/codex
-            - name: PATH
-              value: "{{ $toolsBin }}/bin:{{ $toolsBin }}/codex-cli/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-            - name: LD_LIBRARY_PATH
-              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
-            - name: C_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: CPLUS_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: LIBRARY_PATH
-              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
-            - name: GIT_EXEC_PATH
-              value: {{ $toolsRoot }}/usr/libexec/git-core
-            # agent-tools' Node/npm use Alpine's shared ICU, whose data
-            # file sits under $toolsRoot, not the compiled-in
-            # /usr/share/icu -- without this, anything touching Intl
-            # aborts and `npm install` fails with "Internal error. Icu
-            # error." (issue #61). `current` is a version-independent
-            # symlink the agent-tools image creates.
-            - name: ICU_DATA
-              value: {{ $toolsRoot }}/usr/share/icu/current
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "codex-cli") | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
             - name: AGENT_TASK_INSTRUCTIONS
@@ -256,9 +203,7 @@ spec:
                 - DAC_OVERRIDE
                 {{- end }}
           volumeMounts:
-            - name: agent-tools
-              mountPath: {{ $toolsMount }}
-              readOnly: true
+            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -297,7 +242,7 @@ spec:
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
-            - {{ $toolsRoot }}/sbin/tini
+            - {{ include "agenthive-instance.tini" . }}
             - "--"
             - /bin/sh
             - /etc/agent-entrypoint/opencode-entrypoint.sh
@@ -317,26 +262,7 @@ spec:
               value: /home/opencode/.local/share
             - name: XDG_STATE_HOME
               value: /home/opencode/.local/state
-            - name: PATH
-              value: "{{ $toolsBin }}/bin:{{ $toolsRoot }}/usr/local/sbin:{{ $toolsRoot }}/usr/local/bin:{{ $toolsRoot }}/usr/sbin:{{ $toolsRoot }}/usr/bin:{{ $toolsRoot }}/sbin:{{ $toolsRoot }}/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-            - name: LD_LIBRARY_PATH
-              value: "{{ $toolsRoot }}/lib:{{ $toolsRoot }}/usr/lib"
-            - name: C_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: CPLUS_INCLUDE_PATH
-              value: {{ $toolsRoot }}/usr/include
-            - name: LIBRARY_PATH
-              value: "{{ $toolsRoot }}/usr/lib:{{ $toolsRoot }}/lib"
-            - name: GIT_EXEC_PATH
-              value: {{ $toolsRoot }}/usr/libexec/git-core
-            # agent-tools' Node/npm use Alpine's shared ICU, whose data
-            # file sits under $toolsRoot, not the compiled-in
-            # /usr/share/icu -- without this, anything touching Intl
-            # aborts and `npm install` fails with "Internal error. Icu
-            # error." (issue #61). `current` is a version-independent
-            # symlink the agent-tools image creates.
-            - name: ICU_DATA
-              value: {{ $toolsRoot }}/usr/share/icu/current
+            {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "") | nindent 12 }}
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: GOPATH
@@ -378,9 +304,7 @@ spec:
                 - DAC_OVERRIDE
                 {{- end }}
           volumeMounts:
-            - name: agent-tools
-              mountPath: {{ $toolsMount }}
-              readOnly: true
+            {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -417,15 +341,7 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- end }}
       volumes:
-        {{- if $iv }}
-        - name: agent-tools
-          image:
-            reference: {{ include "agenthive-instance.agentToolsImage" . | quote }}
-            pullPolicy: IfNotPresent
-        {{- else }}
-        - name: agent-tools
-          emptyDir: {}
-        {{- end }}
+        {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

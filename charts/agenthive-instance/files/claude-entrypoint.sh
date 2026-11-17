@@ -2,8 +2,8 @@
 # Same shape as opencode-entrypoint.sh (see its own comment for why there's
 # no user-renumbering branch), running on top of the vendor node:22-alpine
 # image instead of the old custom-built claude-agent image -- Claude Code
-# itself, tmux, and ttyd all come from the agent-tools init container now
-# (see agents/agent-tools/Dockerfile), not anything baked into this image.
+# itself, tmux, and ttyd all come from the agent-runtime image now (see
+# agents/agent-runtime/Dockerfile), not this image or the optional toolbox.
 set -eu
 
 # No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8

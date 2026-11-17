@@ -142,14 +142,16 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err != nil {
 		return nil, fmt.Errorf("resolving default tools image: %w", err)
 	}
-	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository), firstNonEmpty(req.ToolsImageTag, defaultToolsTag)); err != nil {
-		return nil, err
-	}
+	// Every pod boots from the agent-runtime image; the toolbox image is
+	// only needed when the toolbox is on (issue #102).
 	toolboxDisabled := req.ToolboxEnabled != nil && !*req.ToolboxEnabled
-	if toolboxDisabled {
-		if err := p.checkRuntimeImage(ctx); err != nil {
+	if !toolboxDisabled {
+		if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository), firstNonEmpty(req.ToolsImageTag, defaultToolsTag)); err != nil {
 			return nil, err
 		}
+	}
+	if err := p.checkRuntimeImage(ctx); err != nil {
+		return nil, err
 	}
 	defaultResourceRequestsCPU, defaultResourceRequestsMemory, defaultResourceLimitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
 	if err != nil {
@@ -506,19 +508,20 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err != nil {
 		return fmt.Errorf("resolving default tools image: %w", err)
 	}
-	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
+	// Toolbox rules (issue #102): fast and knowable, so they belong in
+	// this pre-flight rather than only failing the real Create after the
+	// dialog has closed (see AGENTS.md).
+	checkSpec := toolboxCheckSpec(req)
+	if !checkSpec.ToolboxDisabled {
+		if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
+			return err
+		}
+	}
+	if err := p.checkRuntimeImage(ctx); err != nil {
 		return err
 	}
-	// Toolbox dependency rules (issue #102): fast and knowable, so they
-	// belong in this pre-flight rather than only failing the real Create
-	// after the dialog has closed (see AGENTS.md).
-	if checkSpec := toolboxCheckSpec(req); checkSpec.ToolboxDisabled {
-		if err := p.checkRuntimeImage(ctx); err != nil {
-			return err
-		}
-		if err := validateToolbox(checkSpec); err != nil {
-			return err
-		}
+	if err := validateToolbox(checkSpec); err != nil {
+		return err
 	}
 	if len(req.CustomSkills) > 0 {
 		if _, err := p.resolveCustomSkills(ctx, req.CustomSkills); err != nil {
@@ -590,9 +593,6 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	spec.ImageTag = firstNonEmpty(req.ImageTag, spec.ImageTag)
 	spec.ToolsImageRepository = firstNonEmpty(req.ToolsImageRepository, spec.ToolsImageRepository, defaultToolsRepository)
 	spec.ToolsImageTag = firstNonEmpty(req.ToolsImageTag, spec.ToolsImageTag, defaultToolsTag)
-	if err := requireToolsImage(spec.ToolsImageRepository, spec.ToolsImageTag); err != nil {
-		return nil, err
-	}
 	// firstNonEmpty's third fallback backfills instances created before
 	// this field existed, same reasoning as ToolsImageRepository/Tag
 	// above -- their stored spec has "" (not "deliberately copy"), and
@@ -601,10 +601,16 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if req.ToolboxEnabled != nil {
 		spec.ToolboxDisabled = !*req.ToolboxEnabled
 	}
-	if spec.ToolboxDisabled {
-		if err := p.checkRuntimeImage(ctx); err != nil {
+	// Every pod boots from the agent-runtime image -- including instances
+	// created before it existed, which pick it up on this re-render. The
+	// toolbox image is only needed while the toolbox is on (issue #102).
+	if !spec.ToolboxDisabled {
+		if err := requireToolsImage(spec.ToolsImageRepository, spec.ToolsImageTag); err != nil {
 			return nil, err
 		}
+	}
+	if err := p.checkRuntimeImage(ctx); err != nil {
+		return nil, err
 	}
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
@@ -1087,10 +1093,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 			"repository": spec.ToolsImageRepository,
 			"tag":        spec.ToolsImageTag,
 		},
-		// Which image fills the pod's agent-tools volume: toolsImage
-		// above, or -- with the toolbox off -- the minimal runtimeImage
-		// (issue #102, see toolbox.go). Always passed, so the chart
-		// default never decides for an existing release.
+		// The always-mounted agent-runtime image, and whether the
+		// optional toolbox (toolsImage above) is mounted on top of it
+		// (issue #102, see toolbox.go). Always passed, so the chart default
+		// never decides for an existing release.
 		"toolbox": map[string]interface{}{"enabled": !spec.ToolboxDisabled},
 		"runtimeImage": map[string]interface{}{
 			"repository": runtimeImage.Repository,

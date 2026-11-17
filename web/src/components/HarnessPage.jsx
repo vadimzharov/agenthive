@@ -238,10 +238,10 @@ function HarnessToolImagesSection() {
   );
 }
 
-// The minimal agent-runtime image (issue #102) -- one fleet-wide value,
-// not a catalog: it's what fills the agent-tools volume of instances whose
-// toolbox is turned off (just enough to boot the pod, serve its terminal
-// and run the agent CLI). Also holds the toolbox's own Hive map hex
+// The agent-runtime image (issue #102) -- one fleet-wide value, not a
+// catalog: mounted into every agent pod, toolbox or not, as the only
+// source of what boots the pod, serves its terminal and runs the agent
+// CLI. The toolbox catalog above only adds tools on top of it. Also holds the toolbox's own Hive map hex
 // label, the same per-capability HarnessCapabilityLabels field every
 // Capabilities card carries. Labels are read fresh and written back whole
 // so this card never clobbers a label edited elsewhere.
@@ -280,11 +280,12 @@ function HarnessRuntimeImageSection() {
 
   return (
     <div className="mt-8">
-      <p className="text-sm font-semibold">Minimal runtime</p>
+      <p className="text-sm font-semibold">Agent runtime</p>
       <p className="text-xs text-muted-foreground mt-0.5 mb-3 leading-relaxed">
-        Used instead of the toolbox by instances created or edited with Toolbox turned off: tini, tmux, ttyd and
-        the Claude/Codex CLIs, nothing else -- no git, compilers, package managers or kubectl/buildctl. Leave a
-        field empty to use the agenthive chart's <code>instanceDefaults.runtimeImage</code>.
+        Mounted into every agent pod, with or without a toolbox: tini, tmux, ttyd and the Claude/Codex CLIs --
+        everything the agent and its terminal need to run, nothing else. A toolbox (above) only adds tools on top,
+        so a custom toolbox doesn't need any of these. Applies to an instance when it's next created or edited. Leave
+        a field empty to use the agenthive chart's <code>instanceDefaults.runtimeImage</code>.
       </p>
       {!img ? (
         <p className="text-sm text-muted-foreground py-4">{error || "Loading…"}</p>

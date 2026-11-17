@@ -200,9 +200,9 @@ const AGENT_TYPE_LABEL = {
 //
 // The toolbox (issue #102) comes first: it's part of the harness like the
 // rest, filled whenever the instance has the full agent-tools image, with
-// that image in the tooltip. The minimal runtime that replaces it when
-// it's off is implicit -- every pod has one or the other -- so an
-// instance with the toolbox off simply has no toolbox hex. `tip` overrides
+// that image in the tooltip. The agent-runtime image is implicit -- every
+// pod always has it -- so an instance with the toolbox off simply has no
+// toolbox hex. `tip` overrides
 // the default "<label>: on" tooltip.
 const CAPABILITIES = [
   {

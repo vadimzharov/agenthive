@@ -81,10 +81,12 @@ Tests: `python3 -m unittest discover -s .github/scripts`.
 ## Checklist: agent-runtime release (only when `agents/agent-runtime` changed)
 
 Same steps as agent-tools, with the `agent-runtime-vX.Y.Z` tag (its notes
-only list commits that touched `agents/agent-runtime/`). The app ships with
-it via `instanceDefaults.runtimeImage.tag` in the next app release PR; until
-that tag is set, turning an instance's toolbox off needs the runtime image
-configured on the Harness page.
+only list commits that touched `agents/agent-runtime/`). Every agent pod
+mounts this image, so the app needs it: set
+`instanceDefaults.runtimeImage.tag` in the app release PR, and push the
+agent-runtime tag **before** the app tag (it must already exist on GHCR).
+Without a runtime tag, creating or editing any instance fails until one is
+set on the Harness page.
 
 ## Checklist: AgentHive release
 

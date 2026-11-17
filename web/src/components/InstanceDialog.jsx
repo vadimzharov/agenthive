@@ -587,12 +587,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             default); <strong>Delivery mode</strong> controls how it actually reaches the pod -- Copy runs an
             init container that copies the image's filesystem in (works on any cluster), while Image volume
             mounts the image directly via Kubernetes' own Image Volume feature (no copy step, but only on a
-            cluster whose kubelet actually supports it). Turning <strong>Toolbox</strong> off swaps the
-            toolbox for the minimal agent-runtime image (configured on the Harness page): just enough to
-            boot the pod, serve its terminal and run the agent CLI. Repositories, an SSH key, Docker
-            build, the registry, the Kubernetes sandbox and the browser all need the toolbox and are
-            unavailable while it's off. Toggling it on an existing instance takes effect on its next
-            restart.
+            cluster whose kubelet actually supports it). The agent and its terminal always run from the
+            agent-runtime image (configured on the Harness page), so the toolbox only adds tools.
+            Turning <strong>Toolbox</strong> off leaves it out entirely: repositories, an SSH key, Docker
+            build, the registry, the Kubernetes sandbox and the browser all need it and are unavailable
+            while it's off. Toggling it on an existing instance takes effect on its next restart.
           </p>
         );
       case "storage":

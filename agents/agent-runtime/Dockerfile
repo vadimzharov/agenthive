@@ -1,38 +1,45 @@
-# "agent-runtime" -- the minimal counterpart of agents/agent-tools (issue
-# #102). Not a runnable image either: it fills an agent pod's agent-tools
-# volume exactly the way agent-tools does (the agent-tools-copy
-# initContainer, or an image volume), for instances whose full toolbox is
-# turned off. Same internal layout as agent-tools on purpose --
-# /opt/agent-tools (CLIs, stubs) and /opt/agent-tools-root (an apk
-# alternate root) -- so the chart's PATH/LD_LIBRARY_PATH/TERMINFO_DIRS and
-# the `tini` command path work unchanged with either image; see
-# charts/agenthive-instance's agenthive-instance.agentToolsImage helper.
+# "agent-runtime" -- the minimal, always-attached part of every agent pod
+# (issue #102). Not a runnable image: an agent-runtime-copy initContainer
+# copies /opt/agent-runtime into an emptyDir (or the kubelet mounts the
+# image as an image volume), exactly like agent-tools. Unlike agent-tools,
+# every pod gets this one, whether or not it has a toolbox at all.
 #
-# Contents are only what an agent pod needs to boot and serve its
-# terminal, plus the agent CLI itself:
-#   - tini (PID 1), su-exec (the entrypoints' root -> agent-user drop)
+# It is the ONLY source of what a pod needs to boot and serve its
+# terminal, so an instance works with no toolbox, with ours, or with a
+# user-built toolbox that has none of these:
+#   - tini (PID 1, static), su-exec (the entrypoints' root -> agent-user
+#     drop)
 #   - tmux, ttyd, ncurses terminfo (the claude/codex UI, opencode's
 #     optional terminal)
+#   - procps-ng ps: Codex CLI (0.169+) records its app-server's start time
+#     with `ps -o lstart=`, which busybox ps doesn't support -- without it
+#     `codex` exits at once
 #   - ca-certificates
-#   - procps-ng: Codex CLI (0.169+) starts its background app-server and
-#     records its start time with `ps -o lstart=`, which busybox ps
-#     doesn't support -- without it `codex` exits at once ("failed to read
-#     start time for pid-managed app server")
 #   - the Claude Code and Codex CLIs (claude/codex run on plain
 #     node:22-alpine; opencode's vendor image ships its own binary)
 # Deliberately NOT included: git, openssh-client, curl, compilers,
-# package managers, kubectl/helm/buildctl/crane. The point of this image is
-# that the agent can chat and edit files in /workspace and nothing more;
-# AgentHive refuses repo clones, SSH credentials and the tool-driven
-# capabilities for such an instance (internal/instances/toolbox.go).
+# package managers, kubectl/helm/buildctl/crane -- those are the toolbox's
+# job.
 #
-# Same Alpine branch as agent-tools and the vendor images (see that
-# Dockerfile's header for why the musl ABI has to line up).
-FROM alpine:3.24 AS fetch-apkroot
-RUN mkdir -p /opt/agent-tools-root/etc/apk \
-    && cp -r /etc/apk/repositories /etc/apk/keys /opt/agent-tools-root/etc/apk/ \
-    && apk add --no-cache --root /opt/agent-tools-root --initdb \
-        tini \
+# Layout (the chart mounts this at /opt/agent-runtime, or
+# /mnt/agent-runtime-image/opt/agent-runtime as an image volume):
+#   bin/         what the chart puts first on PATH: tini, and wrappers for
+#                su-exec/tmux/ttyd/ps, plus an xdg-open stub
+#   root/        an apk alternate root holding those binaries and their
+#                whole shared-library closure (musl included)
+#   claude-cli/  codex-cli/   npm installs of the agent CLIs
+#
+# Library isolation: the wrappers in bin/ start each binary through
+# root/'s own musl loader with --library-path pointing at root/ only. The
+# pod-wide LD_LIBRARY_PATH (the toolbox's, when there is one) is never
+# consulted for them, and nothing of the runtime's is added to it -- so a
+# toolbox with different library versions can't break the terminal, and
+# the runtime's libraries never leak into the agent's own shell.
+FROM alpine:3.24 AS build
+RUN mkdir -p /opt/agent-runtime/root/etc/apk \
+    && cp -r /etc/apk/repositories /etc/apk/keys /opt/agent-runtime/root/etc/apk/ \
+    && apk add --no-cache --root /opt/agent-runtime/root --initdb \
+        tini-static \
         su-exec \
         tmux \
         ttyd \
@@ -43,7 +50,7 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
 # absolute links into the alternate root, which dangle once the tree is
 # mounted under a prefix.
 RUN set -eu; \
-    cd /opt/agent-tools-root; \
+    cd /opt/agent-runtime/root; \
     find . -type l | while IFS= read -r link; do \
         target="$(readlink "$link")"; \
         case "$target" in /*) ;; *) continue ;; esac; \
@@ -61,38 +68,56 @@ RUN set -eu; \
     done
 # Same reason as agent-tools: device nodes from alpine-baselayout break
 # the initContainer's `cp -a` under gVisor.
-RUN rm -rf /opt/agent-tools-root/dev
-# The chart's `command` runs $toolsRoot/sbin/tini; the terminal needs a
-# terminfo entry for ttyd's xterm-256color and tmux's own TERM. And the
-# point of the image: no git, no ssh.
+RUN rm -rf /opt/agent-runtime/root/dev
+# bin/: static tini as-is; everything dynamically linked gets a wrapper
+# that locates root/ relative to itself (so it works under any mount
+# prefix) and runs the real binary through root/'s own loader.
 RUN set -eu; \
-    cd /opt/agent-tools-root; \
-    test -x sbin/tini; \
-    test -x sbin/su-exec || test -x usr/bin/su-exec || test -x bin/su-exec; \
-    test -x usr/bin/tmux; test -x usr/bin/ttyd; \
-    ps_bin="$(ls bin/ps usr/bin/ps 2>/dev/null | head -1)"; test -n "$ps_bin" && ! test -L "$ps_bin"; \
-    test -e usr/share/terminfo/x/xterm-256color || test -e etc/terminfo/x/xterm-256color; \
-    test -e usr/share/terminfo/t/tmux-256color || test -e etc/terminfo/t/tmux-256color; \
-    ! test -e usr/bin/git; ! test -e usr/bin/ssh
-
-# Same xdg-open stub as agent-tools -- `opencode web` spams ENOENT
-# without one.
-FROM alpine:3.24 AS stubs
-RUN mkdir -p /opt/agent-tools/bin \
-    && printf '#!/bin/sh\nexit 0\n' > /opt/agent-tools/bin/xdg-open \
-    && chmod +x /opt/agent-tools/bin/xdg-open
+    R=/opt/agent-runtime/root; B=/opt/agent-runtime/bin; mkdir -p "$B"; \
+    cp "$R/sbin/tini-static" "$B/tini"; \
+    for tool in su-exec tmux ttyd ps; do \
+        real=""; \
+        for d in usr/bin bin sbin usr/sbin; do \
+            if [ -e "$R/$d/$tool" ] && ! [ -L "$R/$d/$tool" ]; then real="$d/$tool"; break; fi; \
+        done; \
+        [ -n "$real" ] || { echo "no real $tool binary in the runtime root"; exit 1; }; \
+        printf '%s\n' \
+            '#!/bin/sh' \
+            '# agent-runtime wrapper: run with the runtime'"'"'s own loader and libraries only.' \
+            'r="${0%/*}/../root"' \
+            "exec \"\$r/lib/ld-musl-x86_64.so.1\" --library-path \"\$r/lib:\$r/usr/lib\" \"\$r/$real\" \"\$@\"" \
+            > "$B/$tool"; \
+        chmod +x "$B/$tool"; \
+    done; \
+    printf '#!/bin/sh\nexit 0\n' > "$B/xdg-open"; chmod +x "$B/xdg-open"; \
+    test -e "$R/usr/share/terminfo/x/xterm-256color" || test -e "$R/etc/terminfo/x/xterm-256color"; \
+    test -e "$R/usr/share/terminfo/t/tmux-256color" || test -e "$R/etc/terminfo/t/tmux-256color"; \
+    ! test -e "$R/usr/bin/git"; ! test -e "$R/usr/bin/ssh"
 
 # The agent CLIs, installed exactly as agent-tools installs them (under
 # node:22-alpine, the image claude/codex agents actually run on).
 FROM node:22-alpine AS fetch-claude-cli
-RUN npm install -g --prefix /opt/agent-tools/claude-cli @anthropic-ai/claude-code
+RUN npm install -g --prefix /opt/agent-runtime/claude-cli @anthropic-ai/claude-code
 
 FROM node:22-alpine AS fetch-codex-cli
-RUN npm install -g --prefix /opt/agent-tools/codex-cli @openai/codex
+RUN npm install -g --prefix /opt/agent-runtime/codex-cli @openai/codex
 
-# Not scratch: the copy initContainer needs sh/cp (see agent-tools).
+# Prove the isolation at build time: a bare busybox (musl) image with
+# none of these binaries, and a deliberately poisoned LD_LIBRARY_PATH.
+FROM busybox:musl AS verify
+COPY --from=build /opt/agent-runtime /mnt/x/opt/agent-runtime
+RUN set -eu; B=/mnt/x/opt/agent-runtime/bin; \
+    export LD_LIBRARY_PATH=/nonexistent:/also-missing; \
+    "$B/tini" --version; \
+    "$B/tmux" -V; \
+    "$B/ttyd" --version; \
+    "$B/ps" -o lstart= -p 1; \
+    "$B/su-exec" nobody true; \
+    touch /verified
+
+# Not scratch: the copy initContainer needs sh/cp.
 FROM alpine:3.24
-COPY --from=stubs /opt/agent-tools /opt/agent-tools
-COPY --from=fetch-apkroot /opt/agent-tools-root /opt/agent-tools-root
-COPY --from=fetch-claude-cli /opt/agent-tools/claude-cli /opt/agent-tools/claude-cli
-COPY --from=fetch-codex-cli /opt/agent-tools/codex-cli /opt/agent-tools/codex-cli
+COPY --from=verify /verified /tmp/.agent-runtime-verified
+COPY --from=build /opt/agent-runtime /opt/agent-runtime
+COPY --from=fetch-claude-cli /opt/agent-runtime/claude-cli /opt/agent-runtime/claude-cli
+COPY --from=fetch-codex-cli /opt/agent-runtime/codex-cli /opt/agent-runtime/codex-cli
