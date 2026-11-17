@@ -64,7 +64,12 @@ export function HarnessPage() {
         ))}
       </div>
 
-      {tab === "tools" && <HarnessToolImagesSection />}
+      {tab === "tools" && (
+        <>
+          <HarnessToolImagesSection />
+          <HarnessRuntimeImageSection />
+        </>
+      )}
       {tab === "capabilities" && <HarnessCapabilitiesSection />}
       {tab === "skills" && <CustomSkillsSection />}
     </div>
@@ -226,6 +231,105 @@ function HarnessToolImagesSection() {
                 {saving ? "Saving…" : "Save"}
               </Button>
             </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
+// The minimal agent-runtime image (issue #102) -- one fleet-wide value,
+// not a catalog: it's what fills the agent-tools volume of instances whose
+// toolbox is turned off (just enough to boot the pod, serve its terminal
+// and run the agent CLI). Also holds the toolbox's own Hive map hex
+// label, the same per-capability HarnessCapabilityLabels field every
+// Capabilities card carries. Labels are read fresh and written back whole
+// so this card never clobbers a label edited elsewhere.
+function HarnessRuntimeImageSection() {
+  const [img, setImg] = useState(null);
+  const [toolboxLabel, setToolboxLabel] = useState("");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    Promise.all([api.getHarnessRuntimeImage(), api.getHarnessCapabilityLabels()])
+      .then(([loadedImg, labels]) => {
+        setImg(loadedImg);
+        setToolboxLabel(labels.toolboxLabel || "");
+      })
+      .catch((err) => setError(`Failed to load: ${err.message}`));
+  }, []);
+
+  async function handleSave() {
+    setError("");
+    setJustSaved(false);
+    setSaving(true);
+    try {
+      setImg(await api.setHarnessRuntimeImage({ repository: img.repository.trim(), tag: img.tag.trim() }));
+      const labels = await api.getHarnessCapabilityLabels();
+      const saved = await api.setHarnessCapabilityLabels({ ...labels, toolboxLabel: toolboxLabel.trim() });
+      setToolboxLabel(saved.toolboxLabel || "");
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mt-8">
+      <p className="text-sm font-semibold">Minimal runtime</p>
+      <p className="text-xs text-muted-foreground mt-0.5 mb-3 leading-relaxed">
+        Used instead of the toolbox by instances created or edited with Toolbox turned off: tini, tmux, ttyd and
+        the Claude/Codex CLIs, nothing else -- no git, compilers, package managers or kubectl/buildctl. Leave a
+        field empty to use the agenthive chart's <code>instanceDefaults.runtimeImage</code>.
+      </p>
+      {!img ? (
+        <p className="text-sm text-muted-foreground py-4">{error || "Loading…"}</p>
+      ) : (
+        <Card className="p-4 space-y-3">
+          <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+            <Field label="Repository">
+              <Input
+                value={img.repository}
+                onChange={(e) => {
+                  setJustSaved(false);
+                  setImg((s) => ({ ...s, repository: e.target.value }));
+                }}
+                placeholder="ghcr.io/vadimzharov/agenthive-agent-runtime"
+              />
+            </Field>
+            <Field label="Tag">
+              <Input
+                value={img.tag}
+                onChange={(e) => {
+                  setJustSaved(false);
+                  setImg((s) => ({ ...s, tag: e.target.value }));
+                }}
+                placeholder="v0.1.0"
+              />
+            </Field>
+          </div>
+          <Field label="Toolbox hex label" hint="(shown on the Hive map for instances that have the toolbox on)">
+            <Input
+              className="max-w-[140px]"
+              value={toolboxLabel}
+              maxLength={MAX_HEX_LABEL_LEN}
+              onChange={(e) => {
+                setJustSaved(false);
+                setToolboxLabel(e.target.value.slice(0, MAX_HEX_LABEL_LEN));
+              }}
+              placeholder="TOOLS"
+            />
+          </Field>
+          <div className="flex items-center gap-2">
+            <Button onClick={handleSave} disabled={saving}>
+              {saving ? "Saving…" : "Save"}
+            </Button>
+            {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+            {error && <span className="text-sm text-destructive">{error}</span>}
           </div>
         </Card>
       )}

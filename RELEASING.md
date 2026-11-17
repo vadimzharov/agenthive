@@ -5,12 +5,13 @@ release is a git tag; pushing it runs `.github/workflows/release.yml` on
 GitHub-hosted runners, which builds from that tag and publishes to public
 GHCR. Nothing else runs in GitHub Actions.
 
-Two things are released, independently:
+Three things are released, independently:
 
 | Git tag | Publishes |
 |---|---|
 | `vX.Y.Z` | `ghcr.io/vadimzharov/agenthive:vX.Y.Z` (+ `:latest`), Helm chart `oci://ghcr.io/vadimzharov/charts/agenthive` version `X.Y.Z`, GitHub Release |
 | `agent-tools-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-tools:vX.Y.Z` (+ `:latest`), GitHub Release |
+| `agent-runtime-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-runtime:vX.Y.Z` (+ `:latest`), GitHub Release |
 
 Tags with a suffix (`v0.2.0-rc.1`) are published as pre-releases and don't
 move `:latest`. Images are `linux/amd64` only (agent-tools downloads amd64
@@ -77,6 +78,14 @@ Tests: `python3 -m unittest discover -s .github/scripts`.
 4. If the app should ship with it, set
    `instanceDefaults.toolsImage.tag: vX.Y.Z` in the next app release PR.
 
+## Checklist: agent-runtime release (only when `agents/agent-runtime` changed)
+
+Same steps as agent-tools, with the `agent-runtime-vX.Y.Z` tag (its notes
+only list commits that touched `agents/agent-runtime/`). The app ships with
+it via `instanceDefaults.runtimeImage.tag` in the next app release PR; until
+that tag is set, turning an instance's toolbox off needs the runtime image
+configured on the Harness page.
+
 ## Checklist: AgentHive release
 
 1. `main` contains everything in the milestone, and the current `main`
@@ -84,9 +93,10 @@ Tests: `python3 -m unittest discover -s .github/scripts`.
 2. Open a release PR (`chore(release): vX.Y.Z`) that only:
    - sets `version: X.Y.Z` and `appVersion: "vX.Y.Z"` in
      `charts/agenthive/Chart.yaml`;
-   - updates `instanceDefaults.toolsImage.tag` in
-     `charts/agenthive/values.yaml` if a newer agent-tools release should
-     ship with it (it must already exist on GHCR);
+   - updates `instanceDefaults.toolsImage.tag` (and
+     `instanceDefaults.runtimeImage.tag`) in
+     `charts/agenthive/values.yaml` if a newer agent-tools (agent-runtime)
+     release should ship with it (it must already exist on GHCR);
    - bumps `charts/agenthive-instance/Chart.yaml`'s `version` if that
      chart changed since the last release;
    - optionally adds `release-notes/vX.Y.Z.md` with highlights or upgrade

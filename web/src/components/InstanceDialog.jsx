@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { HelpCircle } from "lucide-react";
+import { HelpCircle, TriangleAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -26,6 +26,26 @@ const CUSTOM_ENDPOINT = "__custom__";
 // changed since this instance was created), so the dialog never silently
 // discards its actual image just because the picker is now dropdown-only.
 const CUSTOM_HARNESS_IMAGE = "__custom_harness_image__";
+
+// What the minimal agent-runtime image can't do (issue #102) -- shown
+// wherever the toolbox is turned off.
+const MINIMAL_RUNTIME_WARNING =
+  "The agent runs in a minimal container (no git, no compilers, no package managers, no kubectl/buildctl). It can chat and edit files in /workspace, but can't build, test or deploy.";
+
+// Inline notice on a section whose feature needs the full toolbox, shown
+// while it's off. Mirrors the backend's validateToolbox rules
+// (internal/instances/toolbox.go, Capability.RequiresToolbox).
+function NeedsToolbox({ what }) {
+  return (
+    <p className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300 my-2">
+      <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
+      <span>
+        {what} needs the full toolbox, which is off for this instance. Turn it on under{" "}
+        <strong>Image &amp; tools</strong> to use this.
+      </span>
+    </p>
+  );
+}
 
 // [request field, hostTouched key] for the four public hostnames. On
 // Create, a field the user never edited is omitted from the request so the
@@ -98,6 +118,7 @@ const EMPTY_FORM = {
   toolsImageRepository: "",
   toolsImageTag: "",
   toolsDeliveryMode: "copy",
+  toolboxEnabled: true,
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
@@ -245,6 +266,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         toolsImageRepository: s.toolsImageRepository || "",
         toolsImageTag: s.toolsImageTag || "",
         toolsDeliveryMode: s.toolsDeliveryMode || "copy",
+        toolboxEnabled: !s.toolboxDisabled,
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
@@ -370,6 +392,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       toolsImageRepository: form.toolsImageRepository,
       toolsImageTag: form.toolsImageTag,
       toolsDeliveryMode: form.toolsDeliveryMode,
+      toolboxEnabled: form.toolboxEnabled,
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
@@ -466,6 +489,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
+  const toolboxOff = !form.toolboxEnabled;
+  // Things turned on that the minimal runtime can't serve -- the backend
+  // rejects saving with any of these while the toolbox is off.
+  const toolboxConflicts = toolboxOff
+    ? [
+        form.repos.length > 0 && !editingName && "repositories",
+        form.sshCredentialName !== NONE && "the SSH deploy key",
+        form.buildkitEnabled && "Docker build (buildkitd)",
+        form.registryEnabled && "the container registry",
+        form.k8sSandboxEnabled && "the Kubernetes sandbox",
+        form.browserEnabled && "the browser",
+      ].filter(Boolean)
+    : [];
   // Read-only clone summary for the edit view -- the server's resolved
   // plan (Instance.cloneTargets), which also covers legacy single-repo
   // instances.
@@ -551,7 +587,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             default); <strong>Delivery mode</strong> controls how it actually reaches the pod -- Copy runs an
             init container that copies the image's filesystem in (works on any cluster), while Image volume
             mounts the image directly via Kubernetes' own Image Volume feature (no copy step, but only on a
-            cluster whose kubelet actually supports it).
+            cluster whose kubelet actually supports it). Turning <strong>Toolbox</strong> off swaps the
+            toolbox for the minimal agent-runtime image (configured on the Harness page): just enough to
+            boot the pod, serve its terminal and run the agent CLI. Repositories, an SSH key, Docker
+            build, the registry, the Kubernetes sandbox and the browser all need the toolbox and are
+            unavailable while it's off. Toggling it on an existing instance takes effect on its next
+            restart.
           </p>
         );
       case "storage":
@@ -901,6 +942,26 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Agent tools image</p>
                     <Hint>The shared toolbox (kubectl, helm, git, the Claude CLI, ...) delivered into this pod -- pick one of the images configured on the Harness page.</Hint>
+                    <label className="flex items-center gap-2 text-sm my-2">
+                      <Checkbox
+                        checked={form.toolboxEnabled}
+                        onCheckedChange={(v) => setForm((f) => ({ ...f, toolboxEnabled: v === true }))}
+                      />
+                      Toolbox
+                    </label>
+                    {toolboxOff && (
+                      <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300 mb-3">
+                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
+                        <div>
+                          <p>{MINIMAL_RUNTIME_WARNING}</p>
+                          {toolboxConflicts.length > 0 && (
+                            <p className="mt-1 font-medium">
+                              Turn off or remove before saving: {toolboxConflicts.join(", ")}.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
                     <Field
                       label="Delivery mode"
                       hint="How the toolbox reaches this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
@@ -912,7 +973,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
                     <Field label="Image">
-                      <Select value={selectedHarnessImage} onValueChange={handleHarnessImageSelect}>
+                      <Select value={selectedHarnessImage} onValueChange={handleHarnessImageSelect} disabled={toolboxOff}>
                         <SelectTrigger>
                           <SelectValue placeholder="Select an agent tools image" />
                         </SelectTrigger>
@@ -986,6 +1047,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "repo" &&
                   (!editingName ? (
+                    toolboxOff && form.repos.length === 0 ? (
+                      <NeedsToolbox what="Cloning a repository (git)" />
+                    ) : (
+                    <>
+                    {toolboxOff && <NeedsToolbox what="Cloning a repository (git)" />}
                     <RepoPicker
                       savedRepos={savedRepos}
                       value={form.repos}
@@ -994,6 +1060,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       onCloneIntoSubdirChange={(v) => setForm((f) => ({ ...f, cloneIntoSubdir: v }))}
                       hasSshCredential={form.sshCredentialName !== NONE}
                     />
+                    </>
+                    )
                   ) : (
                     <div className="text-sm">
                       <p className="text-muted-foreground mb-2">Cloned at creation -- not editable.</p>
@@ -1037,10 +1105,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.browserEnabled}
+                        disabled={toolboxOff && !form.browserEnabled}
                         onCheckedChange={(v) => setForm((f) => ({ ...f, browserEnabled: v === true }))}
                       />
                       Enable in-pod browser
                     </label>
+                    {toolboxOff && <NeedsToolbox what="The browser skill (node, for the agent's CDP access)" />}
                     <HostField
                       label="Browser host"
                       suffix="browser"
@@ -1076,6 +1146,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.buildkitEnabled}
+                        disabled={toolboxOff && !form.buildkitEnabled}
                         onCheckedChange={(v) => setForm((f) => ({ ...f, buildkitEnabled: v === true }))}
                       />
                       Enable Docker build (buildkitd)
@@ -1083,10 +1154,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.registryEnabled}
+                        disabled={toolboxOff && !form.registryEnabled}
                         onCheckedChange={(v) => setForm((f) => ({ ...f, registryEnabled: v === true }))}
                       />
                       Deploy container registry
                     </label>
+                    {toolboxOff && <NeedsToolbox what="Building and pushing images (buildctl, crane)" />}
                     <p className="text-xs text-muted-foreground mt-1">
                       A plain, unauthenticated registry in this instance's own namespace (no public endpoint) --
                       a default push target for buildkitd when no other registry is configured. Safe to toggle
@@ -1120,10 +1193,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.k8sSandboxEnabled}
+                        disabled={toolboxOff && !form.k8sSandboxEnabled}
                         onCheckedChange={(v) => setForm((f) => ({ ...f, k8sSandboxEnabled: v === true }))}
                       />
                       Enable Kubernetes sandbox
                     </label>
+                    {toolboxOff && <NeedsToolbox what="The Kubernetes sandbox (kubectl, helm)" />}
                     {form.k8sSandboxEnabled && (
                       <Field label="Namespace" hint="(assigned automatically -- one per instance)">
                         <Input
@@ -1245,7 +1320,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
                     <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
+                    {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
                     <Select
+                      disabled={toolboxOff && form.sshCredentialName === NONE}
                       value={form.sshCredentialName}
                       onValueChange={(v) => setForm((f) => ({ ...f, sshCredentialName: v }))}
                     >

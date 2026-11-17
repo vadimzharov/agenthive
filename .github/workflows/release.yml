@@ -8,6 +8,8 @@
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
 #   agent-tools-vX.Y.Z  -> ghcr.io/<owner>/agenthive-agent-tools:vX.Y.Z (+ :latest)
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
+#   agent-runtime-vX.Y.Z -> ghcr.io/<owner>/agenthive-agent-runtime:vX.Y.Z (+ :latest)
+#                          GitHub Release (notes: .github/scripts/release_notes.py)
 #
 # See RELEASING.md for the full checklist.
 name: release
@@ -17,6 +19,7 @@ on:
     tags:
       - "v[0-9]+.[0-9]+.[0-9]+*"
       - "agent-tools-v[0-9]+.[0-9]+.[0-9]+*"
+      - "agent-runtime-v[0-9]+.[0-9]+.[0-9]+*"
 
 permissions:
   contents: write       # create the GitHub Release
@@ -140,3 +143,53 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag $notes --latest=false $prerelease \
             --title "agent-tools ${{ steps.v.outputs.version }}"
+
+  agent-runtime:
+    if: startsWith(github.ref_name, 'agent-runtime-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # all tags + history, for release_notes.py
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#agent-runtime-}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # amd64 only, like the toolbox (an instance mounts one or the other).
+      - name: Build and push agent-runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: agents/agent-runtime
+          file: agents/agent-runtime/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/agenthive-agent-runtime:${{ steps.v.outputs.version }}
+            ${{ !contains(steps.v.outputs.version, '-') && format('{0}/{1}/agenthive-agent-runtime:latest', env.REGISTRY, env.OWNER) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Check the version, not the tag: "agent-runtime-v..." always has a "-".
+          # --latest=false: the repo's "Latest" badge belongs to app releases.
+          prerelease=""; case "${{ steps.v.outputs.version }}" in *-*) prerelease="--prerelease";; esac
+          # Images/chart are already pushed at this point -- never let a notes
+          # bug block the release itself; fall back to GitHub's generator.
+          if python3 .github/scripts/release_notes.py "$GITHUB_REF_NAME" > notes.md; then
+            cat notes.md; notes="--notes-file notes.md"
+          else
+            echo "::warning::release_notes.py failed -- falling back to --generate-notes"; notes="--generate-notes"
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag $notes --latest=false $prerelease \
+            --title "agent-runtime ${{ steps.v.outputs.version }}"

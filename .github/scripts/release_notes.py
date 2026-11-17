@@ -33,7 +33,12 @@ import time
 
 APP_PREFIX = "v"
 TOOLS_PREFIX = "agent-tools-v"
-TOOLS_PATH = "agents/agent-tools/"
+RUNTIME_PREFIX = "agent-runtime-v"
+# Image tags only list commits that touched their own directory.
+IMAGE_PATHS = {
+    TOOLS_PREFIX: "agents/agent-tools/",
+    RUNTIME_PREFIX: "agents/agent-runtime/",
+}
 VALUES_PATH = "charts/agenthive/values.yaml"
 
 SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
@@ -62,11 +67,12 @@ def git(*args):
 def kind_of(tag):
     # Order matters: "agent-tools-v1.0.0" doesn't start with "v", but check
     # the longer prefix first anyway in case that ever changes.
-    if tag.startswith(TOOLS_PREFIX):
-        return TOOLS_PREFIX
+    for prefix in IMAGE_PATHS:
+        if tag.startswith(prefix):
+            return prefix
     if tag.startswith(APP_PREFIX):
         return APP_PREFIX
-    sys.exit(f"tag {tag!r} is neither {APP_PREFIX}X.Y.Z nor {TOOLS_PREFIX}X.Y.Z")
+    sys.exit(f"tag {tag!r} is none of {APP_PREFIX}X.Y.Z, " + ", ".join(f"{p}X.Y.Z" for p in IMAGE_PATHS))
 
 
 def parse_version(tag, prefix):
@@ -110,8 +116,8 @@ def previous_tag(tag):
 def commits(base, tag, prefix):
     rng = f"{base}..{tag}" if base else tag
     args = ["log", "--format=%H%x00%s%x00%b%x1e", rng]
-    if prefix == TOOLS_PREFIX:
-        args += ["--", TOOLS_PATH]
+    if prefix in IMAGE_PATHS:
+        args += ["--", IMAGE_PATHS[prefix]]
     out = []
     for rec in git(*args).split("\x1e"):
         rec = rec.strip("\n")

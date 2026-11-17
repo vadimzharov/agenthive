@@ -197,7 +197,23 @@ const AGENT_TYPE_LABEL = {
 // (see internal/instances/agent_settings.go) -- an admin override of
 // `abbr`, fetched once below; `abbr` itself is just the fallback shown
 // before that fetch resolves (or if it fails).
+//
+// The toolbox (issue #102) comes first: it's part of the harness like the
+// rest, filled whenever the instance has the full agent-tools image, with
+// that image in the tooltip. The minimal runtime that replaces it when
+// it's off is implicit -- every pod has one or the other -- so an
+// instance with the toolbox off simply has no toolbox hex. `tip` overrides
+// the default "<label>: on" tooltip.
 const CAPABILITIES = [
+  {
+    key: "toolbox",
+    abbr: "TOOLS",
+    labelKey: "toolboxLabel",
+    label: "toolbox",
+    isOn: (inst) => inst.toolboxEnabled !== false && !inst.spec.toolboxDisabled,
+    tip: (inst) =>
+      `toolbox: on${inst.spec.toolsImageRepository ? ` — ${inst.spec.toolsImageRepository}:${inst.spec.toolsImageTag}` : ""}`,
+  },
   { key: "buildkitEnabled", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd" },
   { key: "registryEnabled", abbr: "REG", labelKey: "registryLabel", label: "registry" },
   { key: "k8sSandboxEnabled", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox" },
@@ -296,7 +312,7 @@ function Hex({ left, top, w = HEX_W, h = HEX_H, className, style, tip, children 
   );
 }
 
-function CapabilityHex({ cap, abbr, pos, w, h }) {
+function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
   if (cap) {
     return (
       <Hex
@@ -305,7 +321,7 @@ function CapabilityHex({ cap, abbr, pos, w, h }) {
         w={w}
         h={h}
         className="bg-accent text-accent-foreground font-bold text-[13px]"
-        tip={`${cap.label}: on`}
+        tip={cap.tip ? cap.tip(instance) : `${cap.label}: on`}
       >
         {abbr}
       </Hex>
@@ -383,6 +399,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels
             pos={pos}
             w={layout.w}
             h={layout.h}
+            instance={instance}
           />
         ))}
         <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} />
