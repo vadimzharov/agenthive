@@ -60,6 +60,11 @@ type AgentSettingsStore struct {
 	// first time it's read with nothing saved -- see SetDefaultToolsImage.
 	defaultToolsRepository string
 	defaultToolsTag        string
+
+	// defaultRuntimeRepository/defaultRuntimeTag are the chart's
+	// instanceDefaults.runtimeImage -- see SetDefaultRuntimeImage.
+	defaultRuntimeRepository string
+	defaultRuntimeTag        string
 }
 
 func NewAgentSettingsStore(client kubernetes.Interface, namespace string) *AgentSettingsStore {
@@ -746,6 +751,9 @@ type HarnessCapabilityLabels struct {
 	// under the pre-#34 harnessLegacyOpencodeTerminalLabelKey is still
 	// read as a fallback so an earlier customization isn't lost.
 	TerminalLabel string `json:"terminalLabel"`
+	// ToolboxLabel is the hex label for the full agent-tools toolbox
+	// (issue #102), drawn on every instance that has it on.
+	ToolboxLabel string `json:"toolboxLabel"`
 }
 
 // maxHexLabelLen is the longest a hex label can be -- long enough for
@@ -763,6 +771,7 @@ const (
 	defaultCodeServerLabel   = "IDE"
 	defaultBrowserLabel      = "WEB"
 	defaultTerminalLabel     = "TTY"
+	defaultToolboxLabel      = "TOOLS"
 )
 
 const (
@@ -773,6 +782,7 @@ const (
 	harnessCodeServerLabelKey   = "harness.labels.codeServer"
 	harnessBrowserLabelKey      = "harness.labels.browser"
 	harnessTerminalLabelKey     = "harness.labels.terminal"
+	harnessToolboxLabelKey      = "harness.labels.toolbox"
 	// harnessLegacyOpencodeTerminalLabelKey is where the terminal label
 	// lived when it was opencode-only (before issue #34). Read as a
 	// fallback, and removed once a save writes harnessTerminalLabelKey.
@@ -795,6 +805,10 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 		CodeServerLabel:   defaultCodeServerLabel,
 		BrowserLabel:      defaultBrowserLabel,
 		TerminalLabel:     defaultTerminalLabel,
+		ToolboxLabel:      defaultToolboxLabel,
+	}
+	if v, ok := data[harnessToolboxLabelKey]; ok && v != "" {
+		out.ToolboxLabel = v
 	}
 	if v, ok := data[harnessBuildkitLabelKey]; ok && v != "" {
 		out.BuildkitLabel = v
@@ -840,6 +854,7 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 		"code-server label":   labels.CodeServerLabel,
 		"browser label":       labels.BrowserLabel,
 		"terminal label":      labels.TerminalLabel,
+		"toolbox label":       labels.ToolboxLabel,
 	}
 	for name, v := range fields {
 		if len(v) > maxHexLabelLen {
@@ -855,6 +870,7 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 		data[harnessCodeServerLabelKey] = labels.CodeServerLabel
 		data[harnessBrowserLabelKey] = labels.BrowserLabel
 		data[harnessTerminalLabelKey] = labels.TerminalLabel
+		data[harnessToolboxLabelKey] = labels.ToolboxLabel
 		delete(data, harnessLegacyOpencodeTerminalLabelKey)
 	})
 }

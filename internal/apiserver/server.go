@@ -119,6 +119,8 @@ func (s *Server) routes() {
 
 	s.mux.HandleFunc("GET /api/settings/harness-tool-images", s.handleListHarnessToolImages)
 	s.mux.HandleFunc("PUT /api/settings/harness-tool-images", s.handleSetHarnessToolImages)
+	s.mux.HandleFunc("GET /api/settings/harness-runtime-image", s.handleGetHarnessRuntimeImage)
+	s.mux.HandleFunc("PUT /api/settings/harness-runtime-image", s.handleSetHarnessRuntimeImage)
 	s.mux.HandleFunc("GET /api/settings/harness-capability-images", s.handleGetHarnessCapabilityImages)
 	s.mux.HandleFunc("PUT /api/settings/harness-capability-images", s.handleSetHarnessCapabilityImages)
 	s.mux.HandleFunc("GET /api/settings/harness-capability-resources", s.handleGetHarnessCapabilityResources)

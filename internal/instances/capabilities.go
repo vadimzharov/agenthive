@@ -27,6 +27,14 @@ type Capability interface {
 	// ApplyValues contributes this capability's entries to the Helm
 	// values map buildValues is assembling.
 	ApplyValues(ctx capabilityContext, values map[string]interface{})
+	// RequiresToolbox reports whether this capability only works with the
+	// full agent-tools toolbox in the agent container (issue #102) --
+	// true when the agent drives it through a toolbox binary (buildctl,
+	// crane, kubectl, node). validateToolbox rejects enabling one on an
+	// instance whose toolbox is off. A plain method on Capability itself,
+	// not a separate marker interface, so every capability has to answer
+	// it explicitly (see AGENTS.md's marker-interface gotcha).
+	RequiresToolbox() bool
 }
 
 // capabilityContext carries the handful of things some capabilities'
@@ -109,14 +117,15 @@ func capabilitiesRequirePrivilegedNamespace(spec StoredSpec) bool {
 
 // validateCapabilities runs every registered capability's Validate against
 // spec/agentType -- the shared replacement for what used to be an inline,
-// duplicated-in-two-places check specific to opencodeTerminal.
+// duplicated-in-two-places check specific to opencodeTerminal -- plus the
+// toolbox dependency rules (validateToolbox).
 func validateCapabilities(spec StoredSpec, agentType AgentType) error {
 	for _, cap := range capabilityRegistry {
 		if err := cap.Validate(spec, agentType); err != nil {
 			return err
 		}
 	}
-	return nil
+	return validateToolbox(spec)
 }
 
 const errOpencodeTerminalUnsupported = "opencodeTerminalEnabled is only supported for agentType %q, which already runs its own terminal as the pod's only UI"
@@ -128,6 +137,7 @@ const errOpencodeTerminalUnsupported = "opencodeTerminalEnabled is only supporte
 // containers run unprivileged workloads of their own).
 type buildkitCapability struct{}
 
+func (buildkitCapability) RequiresToolbox() bool                { return true } // buildctl
 func (buildkitCapability) Name() string                         { return "buildkitd" }
 func (buildkitCapability) Enabled(spec StoredSpec) bool         { return spec.BuildkitEnabled }
 func (buildkitCapability) Validate(StoredSpec, AgentType) error { return nil }
@@ -159,6 +169,7 @@ func (buildkitCapability) isSkillProvider() {}
 // images it builds to -- see templates/registry-deployment.yaml.
 type registryCapability struct{}
 
+func (registryCapability) RequiresToolbox() bool                { return true } // buildctl/crane push to it
 func (registryCapability) Name() string                         { return "registry" }
 func (registryCapability) Enabled(spec StoredSpec) bool         { return spec.RegistryEnabled }
 func (registryCapability) Validate(StoredSpec, AgentType) error { return nil }
@@ -192,6 +203,7 @@ func (registryCapability) isSkillProvider() {}
 // Create/Update/Delete -- see namespace.go.
 type k8sSandboxCapability struct{}
 
+func (k8sSandboxCapability) RequiresToolbox() bool                { return true } // kubectl/helm
 func (k8sSandboxCapability) Name() string                         { return "k8s-sandbox" }
 func (k8sSandboxCapability) Enabled(spec StoredSpec) bool         { return spec.K8sSandboxEnabled }
 func (k8sSandboxCapability) Validate(StoredSpec, AgentType) error { return nil }
@@ -214,6 +226,7 @@ func (k8sSandboxCapability) isSkillProvider() {}
 // charts/agenthive-instance/values.yaml's skills.k8s-awareness content.
 type k8sAwarenessCapability struct{}
 
+func (k8sAwarenessCapability) RequiresToolbox() bool                                 { return false } // a pure skill, no binaries
 func (k8sAwarenessCapability) Name() string                                          { return "k8s-awareness" }
 func (k8sAwarenessCapability) Enabled(spec StoredSpec) bool                          { return spec.K8sAwarenessEnabled }
 func (k8sAwarenessCapability) Validate(StoredSpec, AgentType) error                  { return nil }
@@ -226,6 +239,7 @@ func (k8sAwarenessCapability) isSkillProvider()                                 
 // a human, not something the agent itself calls.
 type codeServerCapability struct{}
 
+func (codeServerCapability) RequiresToolbox() bool                { return false } // its own container and image
 func (codeServerCapability) Name() string                         { return "codeServer" }
 func (codeServerCapability) Enabled(spec StoredSpec) bool         { return spec.CodeServerEnabled }
 func (codeServerCapability) Validate(StoredSpec, AgentType) error { return nil }
@@ -261,6 +275,7 @@ func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[stri
 // and how to call it from its guaranteed bash tool.
 type browserCapability struct{}
 
+func (browserCapability) RequiresToolbox() bool                { return true } // the skill's CDP helper runs on the toolbox's node
 func (browserCapability) Name() string                         { return "browser" }
 func (browserCapability) Enabled(spec StoredSpec) bool         { return spec.BrowserEnabled }
 func (browserCapability) Validate(StoredSpec, AgentType) error { return nil }
@@ -300,7 +315,8 @@ func (browserCapability) isSkillProvider() {}
 // failure. See templates/opencode-terminal-service.yaml.
 type opencodeTerminalCapability struct{}
 
-func (opencodeTerminalCapability) Name() string { return "opencodeTerminal" }
+func (opencodeTerminalCapability) RequiresToolbox() bool { return false } // ttyd/tmux are in the minimal runtime too
+func (opencodeTerminalCapability) Name() string          { return "opencodeTerminal" }
 func (opencodeTerminalCapability) Enabled(spec StoredSpec) bool {
 	return spec.OpencodeTerminalEnabled
 }

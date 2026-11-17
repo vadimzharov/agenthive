@@ -1,8 +1,8 @@
 #!/bin/sh
 # Same shape as claude-entrypoint.sh (see its own comment) -- Codex CLI has
 # no vendor image either, so this also runs on plain node:22-alpine, with
-# the CLI itself, tmux, and ttyd all coming from the agent-tools init
-# container (see agents/agent-tools/Dockerfile's fetch-codex-cli stage).
+# the CLI itself, tmux, and ttyd all coming from the agent-runtime image
+# (see agents/agent-runtime/Dockerfile), never from the optional toolbox.
 set -eu
 
 # No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8
@@ -48,7 +48,11 @@ if [ "$(id -u)" = "0" ]; then
     exec su-exec codex "$0" "$@"
 fi
 
-git config --global --add safe.directory '*'
+# Guarded: with the toolbox off (issue #102) the minimal agent-runtime
+# image has no git at all, and `set -e` would end the container here.
+if command -v git >/dev/null 2>&1; then
+    git config --global --add safe.directory '*'
+fi
 
 # Start in the workspace, not / (issue #46): the vendor node:22-alpine
 # image has no WORKDIR, so without this tmux -- and the agent inside it --

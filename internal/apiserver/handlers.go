@@ -621,6 +621,31 @@ func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Reque
 	s.handleListHarnessToolImages(w, r)
 }
 
+func (s *Server) handleGetHarnessRuntimeImage(w http.ResponseWriter, r *http.Request) {
+	img, err := s.agentSettings.GetRuntimeImage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, img)
+}
+
+// handleSetHarnessRuntimeImage saves the fleet-wide minimal agent-runtime
+// image (issue #102) -- what fills the agent-tools volume of instances
+// whose toolbox is off. Empty fields fall back to the chart default.
+func (s *Server) handleSetHarnessRuntimeImage(w http.ResponseWriter, r *http.Request) {
+	var req instances.RuntimeImage
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetRuntimeImage(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetHarnessRuntimeImage(w, r)
+}
+
 func (s *Server) handleGetHarnessCapabilityImages(w http.ResponseWriter, r *http.Request) {
 	images, err := s.agentSettings.GetHarnessCapabilityImages(r.Context())
 	if err != nil {

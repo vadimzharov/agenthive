@@ -166,6 +166,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getHarnessRuntimeImage: () => request("/api/settings/harness-runtime-image"),
+  setHarnessRuntimeImage: (payload) =>
+    request("/api/settings/harness-runtime-image", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   getHarnessCapabilityImages: () => request("/api/settings/harness-capability-images"),
   setHarnessCapabilityImages: (payload) =>
     request("/api/settings/harness-capability-images", {

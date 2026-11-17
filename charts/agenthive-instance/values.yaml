@@ -57,10 +57,11 @@ task:
 # values ever reach this chart -- this value just gets overridden by it,
 # same values key either way.
 #
-# Everything these vendor images are missing (kubectl, helm, git, the
-# claude CLI, tini/su-exec for the root-then-drop-privileges dance, ...)
-# comes from the toolsImage init container below instead of a rebuilt
-# image -- see agents/agent-tools/Dockerfile for what's in it and why
+# Everything these vendor images are missing comes from two injected
+# images instead of a rebuilt one: runtimeImage (tini/su-exec for the
+# root-then-drop-privileges dance, tmux/ttyd, the claude/codex CLIs) and,
+# optionally, toolsImage (kubectl, helm, git, ...) -- see
+# agents/agent-runtime and agents/agent-tools for what's in them and why
 # this works (short version: Kubernetes Image Volumes would be the
 # cleaner mechanism for this, but need a feature gate this cluster
 # doesn't have enabled; a plain init container copying into a shared
@@ -83,8 +84,31 @@ image:
 # agents/agent-tools/Dockerfile for what's actually in there. No default:
 # AgentHive always sets both from the Harness catalog (seeded from the
 # agenthive chart's instanceDefaults.toolsImage) -- build and push
-# agents/agent-tools to your own registry.
+# agents/agent-tools to your own registry. Only mounted when
+# toolbox.enabled. A user-built toolbox only has to follow the layout:
+# static binaries in /opt/agent-tools/bin, an apk-style root in
+# /opt/agent-tools-root -- it needs none of the runtime's pieces.
 toolsImage:
+  repository: ""
+  tag: ""
+
+# Whether toolsImage is mounted at all (issue #102). The toolbox only ADDS
+# tools (on PATH after the runtime's); nothing the pod needs to boot or
+# serve its terminal comes from it, so a user-built toolbox doesn't have to
+# ship tini/tmux/ttyd/the agent CLIs. With it off the agent has only the
+# runtime below: it can chat and edit files in /workspace, nothing more --
+# AgentHive rejects cloneRepo, an SSH credential and the capabilities that
+# call toolbox binaries (buildkit, registry, k8sSandbox, browser) then.
+toolbox:
+  enabled: true
+
+# The minimal agent-runtime image (agents/agent-runtime), mounted into
+# EVERY agent pod (toolbox on or off) at /opt/agent-runtime: tini, su-exec,
+# tmux, ttyd, terminfo, procps ps and the Claude/Codex CLIs, each running
+# on the runtime's own libraries. Required -- rendering fails without it.
+# No default here: AgentHive sets it from the Harness page's runtime image
+# (seeded from the agenthive chart's instanceDefaults.runtimeImage).
+runtimeImage:
   repository: ""
   tag: ""
 
