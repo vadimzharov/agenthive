@@ -14,6 +14,10 @@
 #   - tmux, ttyd, ncurses terminfo (the claude/codex UI, opencode's
 #     optional terminal)
 #   - ca-certificates
+#   - procps-ng: Codex CLI (0.169+) starts its background app-server and
+#     records its start time with `ps -o lstart=`, which busybox ps
+#     doesn't support -- without it `codex` exits at once ("failed to read
+#     start time for pid-managed app server")
 #   - the Claude Code and Codex CLIs (claude/codex run on plain
 #     node:22-alpine; opencode's vendor image ships its own binary)
 # Deliberately NOT included: git, openssh-client, curl, compilers,
@@ -33,7 +37,8 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         tmux \
         ttyd \
         ncurses-terminfo \
-        ca-certificates
+        ca-certificates \
+        procps-ng
 # Same absolute-symlink rewrite as agent-tools (issue #55): apk writes
 # absolute links into the alternate root, which dangle once the tree is
 # mounted under a prefix.
@@ -65,6 +70,7 @@ RUN set -eu; \
     test -x sbin/tini; \
     test -x sbin/su-exec || test -x usr/bin/su-exec || test -x bin/su-exec; \
     test -x usr/bin/tmux; test -x usr/bin/ttyd; \
+    ps_bin="$(ls bin/ps usr/bin/ps 2>/dev/null | head -1)"; test -n "$ps_bin" && ! test -L "$ps_bin"; \
     test -e usr/share/terminfo/x/xterm-256color || test -e etc/terminfo/x/xterm-256color; \
     test -e usr/share/terminfo/t/tmux-256color || test -e etc/terminfo/t/tmux-256color; \
     ! test -e usr/bin/git; ! test -e usr/bin/ssh
