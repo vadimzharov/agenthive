@@ -579,19 +579,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       case "image":
         return (
           <p>
-            Two separate images make up this pod. <strong>Image</strong> is the agent itself (opencode,
-            Claude Code, or Codex CLI) -- left blank, it uses whatever the Settings panel has configured as
-            the fleet-wide default for this agent type. <strong>Agent tools image</strong> is a shared toolbox
-            (kubectl, helm, git, the Claude/Codex CLIs, and more) every instance needs regardless of agent
-            type, picked from the catalog maintained on the Harness page (one entry there is marked
-            default); <strong>Delivery mode</strong> controls how it actually reaches the pod -- Copy runs an
-            init container that copies the image's filesystem in (works on any cluster), while Image volume
-            mounts the image directly via Kubernetes' own Image Volume feature (no copy step, but only on a
-            cluster whose kubelet actually supports it). The agent and its terminal always run from the
-            agent-runtime image (configured on the Harness page), so the toolbox only adds tools.
-            Turning <strong>Toolbox</strong> off leaves it out entirely: repositories, an SSH key, Docker
-            build, the registry, the Kubernetes sandbox and the browser all need it and are unavailable
-            while it's off. Toggling it on an existing instance takes effect on its next restart.
+            <strong>Image</strong> is the agent itself (opencode, Claude Code, or Codex CLI) -- left blank,
+            it uses whatever the Settings panel has configured as the fleet-wide default for this agent type.
+            Every pod also gets the agent-runtime image (configured on the Harness page), which starts the pod,
+            its terminal and the agent CLI. The <strong>Toolbox</strong> adds tools on top of that: kubectl,
+            helm, git, compilers and more, from the <strong>Agent tools image</strong> you pick here (the
+            Harness page's catalog marks one as default). Turning it off leaves it out entirely: the agent can
+            chat and edit files, but repositories, an SSH key, Docker build, the registry, the Kubernetes
+            sandbox and the browser all need the toolbox and are unavailable while it's off. Toggling it on an
+            existing instance takes effect on its next restart. <strong>Delivery mode</strong> controls how
+            the images reach the pod -- Copy runs init containers that copy them in (works on any cluster),
+            while Image volume mounts them directly via Kubernetes' own Image Volume feature (no copy step, but
+            only on a cluster whose kubelet actually supports it).
           </p>
         );
       case "storage":
@@ -940,7 +939,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
 
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Agent tools image</p>
-                    <Hint>The shared toolbox (kubectl, helm, git, the Claude CLI, ...) delivered into this pod -- pick one of the images configured on the Harness page.</Hint>
+                    <Hint>Optional tools on top of the agent runtime (kubectl, helm, git, compilers, ...) -- pick one of the images configured on the Harness page.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.toolboxEnabled}
@@ -963,7 +962,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     <Field
                       label="Delivery mode"
-                      hint="How the toolbox reaches this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
+                      hint="How the agent runtime and the toolbox reach this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
                     >
                       <TileSelect
                         options={TOOLS_DELIVERY_MODE_OPTIONS}

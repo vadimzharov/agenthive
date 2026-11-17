@@ -49,7 +49,11 @@ the pod it's supposed to. Before calling a change done:
 1. Run the real binary against k8s03 (never production): `KUBECONFIG=<path>
    go run ./cmd/agenthive`, binds `:8080` -- or deploy a dev image there
    (see "Versioning" below). See `docs/development.md`'s "Running
-   locally" for `AGENTHIVE_NAMESPACE`/`WEB_DIR` details.
+   locally" for `AGENTHIVE_NAMESPACE`/`WEB_DIR` details. **Inside a pod
+   (where agents run), `KUBECONFIG` is ignored**: in-cluster config wins
+   while `KUBERNETES_SERVICE_HOST` is set, so the binary talks to the
+   cluster you're running in -- possibly production. Prefix the command
+   with `env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT`.
 2. Drive it -- create/edit/delete a real instance through the actual API
    or UI, not just a dry-run. For UI changes, a headless browser (e.g.
    Playwright in Docker, same pattern as the Node build above) against

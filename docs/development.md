@@ -16,8 +16,9 @@ internal/k8sutil/         Kubernetes client construction
 web/                      admin UI -- React + Vite + Tailwind + Radix ("shadcn/ui"-style), built to web/dist and served at "/"
 charts/agenthive-instance/ the per-tenant chart AgentHive installs
 charts/agenthive/     the chart that deploys AgentHive itself
-agents/agent-tools/       shared toolbox image (kubectl/helm/git/the Claude+Codex CLIs/tini/su-exec/...) copied into every instance by an init container
-agents/claude/            legacy, from-scratch Claude Code agent image -- still works if pointed at deliberately, superseded by agent-tools + the vendor node:22-alpine image
+agents/agent-runtime/     minimal runtime image (tini/su-exec/tmux/ttyd/ps/the Claude+Codex CLIs) mounted into every agent pod -- boots the pod and serves its terminal
+agents/agent-tools/       optional toolbox image (kubectl/helm/git/compilers/...) layered on top of the runtime, per instance
+agents/claude/            legacy, from-scratch Claude Code agent image -- still works if pointed at deliberately, superseded by agent-runtime + agent-tools + the vendor node:22-alpine image
 Dockerfile                builds the AgentHive image
 ```
 
@@ -42,6 +43,25 @@ var if you want to point elsewhere), and uses an `AGENTHIVE_NAMESPACE` of
 `agenthive` for its own store (create that namespace first, or
 point it at one you already have access to:
 `AGENTHIVE_NAMESPACE=default go run ./cmd/agenthive`).
+
+> [!WARNING]
+> **Running it from inside a pod** (an agent instance, a dev container):
+> AgentHive prefers in-cluster config whenever `KUBERNETES_SERVICE_HOST` is
+> set, and then ignores `KUBECONFIG`. It silently talks to the cluster the
+> pod runs in, as the pod's ServiceAccount. Unset those variables to make it
+> use your kubeconfig:
+>
+> ```sh
+> env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT \
+>   KUBECONFIG=<path> AGENTHIVE_NAMESPACE=<store-namespace> go run ./cmd/agenthive
+> ```
+>
+> A separate `AGENTHIVE_NAMESPACE` also gives you a store of your own, so the
+> UI only lists the instances you create from it (handy for screenshots).
+> `AGENTHIVE_DEFAULT_TOOLS_IMAGE_*` and `AGENTHIVE_DEFAULT_RUNTIME_IMAGE_*`
+> set the toolbox and agent-runtime defaults that the chart's
+> `instanceDefaults` would normally provide. Without a runtime image,
+> creating an instance fails.
 
 Iterating on the UI itself is faster with Vite's own dev server
 (`cd web && npm run dev`), which proxies `/api/*` to a `go run

@@ -23,6 +23,7 @@ chart.
 
 1. Install AgentHive from the published chart. Release images are public
    on GHCR (`ghcr.io/vadimzharov/agenthive`,
+   `ghcr.io/vadimzharov/agenthive-agent-runtime`,
    `ghcr.io/vadimzharov/agenthive-agent-tools`) and are the chart's
    defaults, so you don't need to build anything. The
    `charts/agenthive/values.yaml` comments document every option. Via
@@ -42,13 +43,20 @@ chart.
      --set httpRoute.parentRefs[0].namespace=<gateway-namespace> \
      --set httpRoute.parentRefs[0].sectionName=<https-listener-name>
    ```
-   To run your own build instead, build and push both images and override
-   `image.repository`/`image.tag` and
+   To run your own build, or to pull from your own registry, push all
+   three images there and override `image.repository`/`image.tag`,
+   `instanceDefaults.runtimeImage.repository`/`.tag` and
    `instanceDefaults.toolsImage.repository`/`.tag`:
    ```sh
    docker buildx build --platform linux/amd64 --build-arg VERSION=<tag> -t <registry>/agenthive:<tag> --push .
+   docker buildx build --platform linux/amd64 -t <registry>/agent-runtime:<tag> --push agents/agent-runtime
    docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
    ```
+   Every agent pod needs the **agent runtime** (tini, tmux, ttyd, the
+   Claude/Codex CLIs): without a runtime image, creating an instance fails.
+   The **toolbox** (agent-tools) is optional per instance, and can be an
+   image you build yourself. It only needs the same layout:
+   `/opt/agent-tools/bin` and `/opt/agent-tools-root`.
    Both `ingress` and `httpRoute` accept `labels` and `annotations`.
    `instanceDefaults.gatewayParentRefs` sets the Gateway that agent
    instances' own HTTPRoutes attach to. Leave it empty and agent instances
@@ -82,8 +90,10 @@ curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z"}
 
 ## After installing
 
-1. Check the **Harness** page: the default agent-tools image is seeded from
-   the chart's `instanceDefaults.toolsImage`.
+1. Check the **Harness** page (Toolbox tab): the default agent-tools image
+   is seeded from the chart's `instanceDefaults.toolsImage`, and the
+   **Agent runtime** card shows the runtime image from
+   `instanceDefaults.runtimeImage`.
 2. Review **Settings**: routing for instance URLs (HTTPRoute or Ingress), the
    default domain, the StorageClass, and LiteLLM endpoints if you use one.
 3. Add **Credentials** (an `ANTHROPIC_API_KEY` or `LITELLM_API_KEY` env
@@ -123,7 +133,8 @@ Each release starts with the sections that matter for an upgrade:
   that was renamed or removed, update your values file before upgrading.
 
 Below those is the full list of changes. agent-tools releases
-(`agent-tools-vX.Y.Z`) are published separately. See
+(`agent-tools-vX.Y.Z`) and agent-runtime releases (`agent-runtime-vX.Y.Z`)
+are published separately. See
 [step 3](#3-after-the-upgrade) for when they affect you.
 
 ### 2. Upgrade
@@ -187,6 +198,12 @@ curl -fsS <agenthive-url>/api/version    # the new version
   the chart doesn't change the tools image of an existing install. If the release
   notes recommend a newer agent-tools release, add it on the Harness page
   (Toolbox tab) and make it the default.
+- **Agent-runtime image.** Unlike the toolbox, `instanceDefaults.runtimeImage`
+  is read on every start, so a newer chart default takes effect by itself.
+  A runtime image saved on the Harness page (Toolbox tab → **Agent
+  runtime**) overrides it, field by field: clear the tag there to follow
+  the chart again. If you mirror images to your own registry, mirror the
+  new agent-runtime tag too, and set `instanceDefaults.runtimeImage`.
 - **Existing instances** keep running the configuration they were created
   with. Changes that apply on an instance's next update (routing, capability
   images, sandbox quotas) reach it when you edit and save it; the instance

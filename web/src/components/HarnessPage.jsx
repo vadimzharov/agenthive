@@ -24,7 +24,8 @@ const TABS = [
 const MAX_HEX_LABEL_LEN = 6;
 
 // "Harness" -- everything AgentHive deploys around the agent itself: the
-// shared toolbox image catalog (always on, every instance gets it) and
+// toolbox image catalog (optional per instance), the agent-runtime image
+// every instance gets, and
 // settings for each optional Capability an instance can individually
 // enable (buildkitd, registry, code-server, the Kubernetes sandbox -- the
 // same things internal/instances/capabilities.go's capabilityRegistry
@@ -76,8 +77,8 @@ export function HarnessPage() {
   );
 }
 
-// Named agent-tools images (the shared toolbox -- kubectl, helm, git, the
-// Claude CLI, ... -- copied or mounted into every agent pod) available to
+// Named agent-tools images (the optional toolbox -- kubectl, helm, git,
+// ... -- copied or mounted into agent pods that have it on) available to
 // pick from in the New Instance dialog. Exactly one is the default used
 // when an instance doesn't pick a different one. Same bulk-replace-on-Save
 // convention as SettingsPage's LiteLLMEndpointsTile: edits happen to local

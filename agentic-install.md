@@ -89,6 +89,7 @@ are missing or ambiguous.
    `oci://ghcr.io/vadimzharov/charts/agenthive` (list them with `gh release
    list -R vadimzharov/agenthive` or ask the user), which pulls the public
    GHCR images (`ghcr.io/vadimzharov/agenthive`,
+   `ghcr.io/vadimzharov/agenthive-agent-runtime`,
    `ghcr.io/vadimzharov/agenthive-agent-tools`) -- nothing to build. Release
    images are linux/amd64 only. Only if the user wants their own build,
    build and push it from this repo's root `Dockerfile` (needs `docker
@@ -106,14 +107,25 @@ are missing or ambiguous.
      --docker-server=<registry> --docker-username=<user> --docker-password=<password>
    ```
 
-3. **Agent-tools image.** Default: the public
-   `ghcr.io/vadimzharov/agenthive-agent-tools` release the chart pins in
-   `instanceDefaults.toolsImage` -- keep it unless the user wants their own.
-   This toolbox is copied into every agent pod. To use a custom build:
+3. **Agent-runtime and agent-tools images.** Default: the public
+   `ghcr.io/vadimzharov/agenthive-agent-runtime` and
+   `ghcr.io/vadimzharov/agenthive-agent-tools` releases the chart pins in
+   `instanceDefaults.runtimeImage` and `instanceDefaults.toolsImage` --
+   keep them unless the user wants their own or can't pull from GHCR.
+   - The **agent runtime** is mounted into every agent pod: it boots the
+     pod and runs the terminal and the agent CLI. It's required. Without
+     one, creating an instance fails.
+   - The **toolbox** (agent-tools) is optional per instance and only adds
+     tools (git, kubectl, helm, ...). A custom toolbox only needs the layout
+     (`/opt/agent-tools/bin`, `/opt/agent-tools-root`), nothing the runtime
+     provides.
+
+   To use custom builds or a mirror, push them and set both values:
    ```sh
+   docker buildx build --platform linux/amd64 -t <registry>/agent-runtime:<tag> --push agents/agent-runtime
    docker buildx build --platform linux/amd64 -t <registry>/agent-tools:<tag> --push agents/agent-tools
    ```
-   Agent pods pull this image in their own namespaces, so it should be
+   Agent pods pull these images in their own namespaces, so they should be
    pullable without credentials, or the user must set up registry
    credentials for agent namespaces separately.
 
@@ -172,6 +184,9 @@ imagePullSecrets:
   - name: regcred
 
 instanceDefaults:
+  runtimeImage:                 # omit to use the chart's pinned GHCR release
+    repository: registry.example.com/agent-runtime
+    tag: v0.1.0
   toolsImage:                   # omit to use the chart's pinned GHCR release
     repository: registry.example.com/agent-tools
     tag: v0.1.0
@@ -282,7 +297,9 @@ Tell the user:
 - Where the generated values file is. They'll need it for
   `helm upgrade --install ... -f <file>` later.
 - What to do next in the UI: if no agent-tools image was set, add one on
-  the **Harness** page first. Optionally review **Settings -> Routing**,
+  the **Harness** page first. If the chart pins no agent-runtime tag and
+  none was set, set one there too (Toolbox tab → **Agent runtime**), or
+  every create fails. Optionally review **Settings -> Routing**,
   then create a first instance.
 - The access-control decision from question 6.
 - How to uninstall: `helm uninstall <release> -n <namespace>`. Delete the

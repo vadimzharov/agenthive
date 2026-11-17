@@ -102,8 +102,10 @@ flowchart LR
   and installs `charts/agenthive-instance` (embedded in the binary) as a Helm
   release named after the instance. There's no CRD and no reconcile loop.
 - Agent pods run the vendor images (`ghcr.io/anomalyco/opencode`,
-  `node:22-alpine`). A shared **agent-tools** image supplies git, kubectl,
-  helm, the agent CLIs, ttyd and the rest at startup.
+  `node:22-alpine`). A small **agent-runtime** image supplies what every pod
+  needs at startup (tini, tmux, ttyd, the agent CLIs). The **toolbox** on
+  top (git, kubectl, helm, ...) is optional per instance, and can be your
+  own image. Without it the agent can chat and edit files, nothing more.
 - AgentHive's own state is ConfigMaps and Secrets in its namespace, plus one
   PVC for saved configs.
 

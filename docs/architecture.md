@@ -441,6 +441,11 @@ ones, by design -- see `AgentSettingsStore.Get`).
 > (`GET`/`PUT /api/settings/harness-tool-images`, see [api.md](api.md#harness)); the
 > `/api/settings/tools-image` endpoint mentioned above no longer exists. The chart's
 > `instanceDefaults.toolsImage` only seeds that catalog the first time it is read.
+>
+> Since issue #102 the toolbox is also no longer what boots the pod: tini,
+> su-exec, tmux, ttyd and the agent CLIs come from the always-mounted
+> agent-runtime image, and the toolbox is optional. See
+> [Agent runtime and optional toolbox](#agent-runtime-and-optional-toolbox).
 
 ### Agent-tools delivery mode: copy or Image Volume
 
@@ -490,6 +495,91 @@ rewritten PATH/GIT_EXEC_PATH, and confirmed `toolsDeliveryMode: copy`
 (the default, omitted entirely) still works unchanged -- a deliberate
 regression check, not assumed safe just because the diff looked
 mechanical.
+
+### Agent runtime and optional toolbox
+
+**Every agent pod has two layers: an always-mounted agent runtime, and an
+optional toolbox that only adds tools (issue #102).** Before this, the
+agent-tools toolbox was the only injected image, and it supplied the pieces
+every pod needs to start: `tini` as PID 1, `su-exec` for the entrypoints'
+root-to-agent-user drop, `tmux`/`ttyd`/terminfo for the terminal, and the
+Claude and Codex CLIs themselves (they run on plain `node:22-alpine`). So the
+toolbox couldn't be optional, and a user-built toolbox had to carry all of
+that too, or the agent and its TTY stopped working.
+
+The split:
+
+| Layer | Image | Mounted | Provides |
+|---|---|---|---|
+| Agent runtime | `agents/agent-runtime`, fleet-wide (`GET`/`PUT /api/settings/harness-runtime-image`, seeded from `instanceDefaults.runtimeImage`) | Always, at `/opt/agent-runtime` | static `tini`; `su-exec`, `tmux`, `ttyd`, procps `ps` (wrapped, see below); terminfo; CA certificates; the Claude and Codex CLIs |
+| Toolbox | `agents/agent-tools` or any image with its layout, per instance (Harness catalog) | Only when `toolboxEnabled` (default), at `/opt/agent-tools` | everything else: git, ssh, compilers, package managers, kubectl, helm, buildctl, crane, … |
+
+Both are delivered the same way (`toolsDeliveryMode`): one copy init
+container each, or one image volume each. The chart builds all of this in
+shared helpers (`agenthive-instance.toolchainEnv`, `…Mounts`,
+`…InitContainers`, `…Volumes`, `…tini` in `templates/_helpers.tpl`), used by
+all six agent containers of the StatefulSet and the task Job, so they can't
+drift apart.
+
+`PATH` puts the runtime's `bin/` (and the agent's CLI directory) first, then
+the toolbox, then the vendor image. `LD_LIBRARY_PATH`, `GIT_EXEC_PATH`,
+`ICU_DATA` and the include paths point only into the toolbox, and are only
+set when it's mounted. `TERMINFO_DIRS` lists the runtime's terminfo first.
+
+**Library isolation.** Making the runtime always present isn't enough on its
+own: if `tmux`/`ttyd` resolved their shared libraries through the pod-wide
+`LD_LIBRARY_PATH`, a user-built toolbox with different library versions
+could still break the terminal. So `bin/su-exec`, `bin/tmux`, `bin/ttyd` and
+`bin/ps` are small wrappers that run the real binary through the runtime's
+own musl loader with `--library-path` set to the runtime only. They find the
+runtime relative to their own path, so they work under either mount
+location. `tini` is the static build and needs no wrapper.
+
+One exception, found on k8s03: libwebsockets (ttyd) `dlopen()`s its
+event-loop plugin, `libwebsockets-evlib_uv.so`, and `--library-path` doesn't
+cover that lookup ("lws_create_context: failed to load evlib_uv"). With our
+toolbox mounted, the toolbox's `LD_LIBRARY_PATH` had been masking it. The
+ttyd wrapper therefore sets `LD_LIBRARY_PATH` to the runtime's libraries,
+after stashing the pod's own value in `AGENT_RUNTIME_OUTER_LDLP`. Every
+wrapper restores that stashed value before it execs, so the `tmux` ttyd
+spawns, and the agent's shell inside it, get the pod's `LD_LIBRARY_PATH`
+back and never the runtime's.
+
+The image build checks all of this. A `busybox:musl` stage with a
+deliberately broken `LD_LIBRARY_PATH` runs every wrapper and serves a real
+ttyd page, and the build fails if git or ssh end up in the runtime. A
+second finding from k8s03: Codex CLI 0.169 records its app server's start
+time with `ps -o lstart=`, which busybox `ps` doesn't support, so the
+runtime ships procps.
+
+**Toolbox off.** With `toolboxEnabled: false` the agent can chat and edit
+files in `/workspace`, nothing more. AgentHive rejects what can't work
+without the toolbox, in the create pre-flight and on create and update:
+repositories (git), an SSH credential, and every capability whose
+`Capability.RequiresToolbox()` returns `true` (buildkitd, registry,
+k8s-sandbox, browser). `RequiresToolbox` is a method on the `Capability`
+interface itself, so every capability has to answer it (see AGENTS.md on
+marker interfaces). The entrypoints' `git config` is guarded with
+`command -v git`, since under `set -eu` it would otherwise end the container.
+The stored field is inverted (`spec.toolboxDisabled`), so instances created
+before it existed keep their toolbox with no migration. Claude and Codex
+containers still have `node` and `npm`: they come from the vendor
+`node:22-alpine` image, not the toolbox. This is a capability limit, not a
+sandbox (see [security.md](security.md)).
+
+**Upgrading.** An instance created before this keeps running as is. Its
+next Edit re-renders it onto the two-layer layout: one more volume and init
+container, a mutable pod-template change, so no StatefulSet recreation. It
+shows *Restart pending* and switches on restart (agent StatefulSets use the
+`OnDelete` update strategy, issue #56). Verified on k8s03 from an instance
+created by v0.3.0.
+
+Verified on k8s03 with claude, codex and opencode (with its terminal), in
+both delivery modes, against three toolboxes: none, ours, and a throwaway
+user-built one with the right layout but none of the runtime's pieces and
+libraries from Alpine edge. Each TTY came up, the custom toolbox's own tools
+ran, and `/proc/<pid>/environ` of the agent process ttyd spawned showed the
+toolbox's `LD_LIBRARY_PATH` (or none), never the runtime's.
 
 ### Per-agent workload names
 
