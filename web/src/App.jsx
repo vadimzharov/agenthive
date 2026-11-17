@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
@@ -20,16 +20,6 @@ export default function App() {
   const [instances, setInstances] = useState([]);
   const [instancesLoading, setInstancesLoading] = useState(true);
   const [instancesError, setInstancesError] = useState("");
-  // Optimistic rows for a Create that's still running server-side (~10-
-  // 15s against this cluster: namespace + quota + network policies +
-  // secrets + Helm install) -- see InstanceDialog.jsx's handleSubmit,
-  // which now hands off to handleCreate below instead of awaiting the
-  // request itself. AgentHive's own store doesn't record the
-  // instance until Create fully succeeds, so the real list has nothing
-  // to show for this stretch regardless -- this is purely a client-side
-  // placeholder, never sent anywhere, replaced by the real thing (or
-  // removed on failure) once the request resolves.
-  const [pendingInstances, setPendingInstances] = useState([]);
   const [createError, setCreateError] = useState("");
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
@@ -59,36 +49,34 @@ export default function App() {
     refreshInstances();
   }, [refreshInstances]);
 
+  // The dialog closes once the fast pre-flight passes (InstanceDialog's
+  // handleSubmit); Create then returns 202 as soon as the record is
+  // written (issue #147), so the real instance is listed right away as
+  // Provisioning -- no placeholder row. Its failure, if any, shows up as
+  // the instance going Failed and in this banner.
   const handleCreate = useCallback(
     (payload) => {
       setCreateError("");
-      setPendingInstances((p) => [
-        ...p,
-        {
-          spec: { ...payload, agentType: payload.agentType || "opencode" },
-          phase: "Provisioning",
-          message: "Submitted -- creating namespace and installing…",
-          pending: true,
-        },
-      ]);
       api
         .createInstance(payload)
-        .catch((err) => setCreateError(`Failed to create "${payload.name}": ${err.message}`))
-        .finally(() => {
-          setPendingInstances((p) => p.filter((inst) => inst.spec.name !== payload.name));
+        .then((accepted) => {
           refreshInstances();
-        });
+          return api.waitForRequest(payload.name, accepted.requestId);
+        })
+        .catch((err) => setCreateError(`Failed to create "${payload.name}": ${err.message}`))
+        .finally(refreshInstances);
     },
     [refreshInstances]
   );
 
-  // Merged view for both the sidebar's nav list and the Agents table --
-  // a pending row drops out the moment its real counterpart shows up in
-  // `instances` (Create resolved), so there's never a visible duplicate.
-  const displayInstances = useMemo(() => {
-    const known = new Set(instances.map((i) => i.spec.name));
-    return [...instances, ...pendingInstances.filter((p) => !known.has(p.spec.name))];
-  }, [instances, pendingInstances]);
+  // Changes are applied in the background now, so keep the list fresh
+  // while any instance is mid-change.
+  const busy = instances.some((i) => ["Provisioning", "Updating", "Deleting"].includes(i.phase));
+  useEffect(() => {
+    if (!busy) return undefined;
+    const t = setTimeout(refreshInstances, 2000);
+    return () => clearTimeout(t);
+  }, [busy, instances, refreshInstances]);
 
   let page;
   if (view.type === "agent") {
@@ -133,7 +121,7 @@ export default function App() {
   } else {
     page = (
       <AgentsPage
-        instances={displayInstances}
+        instances={instances}
         loading={instancesLoading}
         error={instancesError}
         onRefresh={refreshInstances}

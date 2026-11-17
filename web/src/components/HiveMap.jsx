@@ -244,6 +244,7 @@ const PHASE_GLOW_HUE = {
 const PHASE_DOT = {
   Running: "text-emerald-400",
   Provisioning: "text-sky-400",
+  Updating: "text-indigo-400",
   Degraded: "text-amber-400",
   Unknown: "text-red-400",
   Deleting: "text-zinc-400",

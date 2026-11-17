@@ -33,6 +33,20 @@ func detachedContext(r *http.Request, timeout time.Duration) (context.Context, c
 	return ctx, cancel
 }
 
+// waitRequested reports whether a mutating instance request asked for
+// ?wait=true: answer only once the controller has applied the change
+// (issue #147). Without it the change is accepted with 202 and the caller
+// follows requestId on the instance.
+func waitRequested(r *http.Request) bool { return r.URL.Query().Get("wait") == "true" }
+
+// acceptedOr is the success status: done (wait) or 202 Accepted.
+func acceptedOr(r *http.Request, done int) int {
+	if waitRequested(r) {
+		return done
+	}
+	return http.StatusAccepted
+}
+
 func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -107,14 +121,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Create(ctx, req)
+	inst, err := s.provisioner.Create(ctx, req, waitRequested(r))
 	switch {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeJSON(w, http.StatusCreated, inst)
+		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
 	}
 }
 
@@ -155,7 +169,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Update(ctx, name, req)
+	inst, err := s.provisioner.Update(ctx, name, req, waitRequested(r))
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -164,7 +178,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeJSON(w, http.StatusOK, inst)
+		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
 	}
 }
 
@@ -201,7 +215,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	err := s.provisioner.Delete(ctx, name)
+	inst, err := s.provisioner.Delete(ctx, name, waitRequested(r))
 	if err == nil {
 		// The browser proxy caches a login per instance name, pointing at
 		// that instance's namespace. A later instance re-using the name
@@ -217,8 +231,10 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
-	default:
+	case waitRequested(r) || inst == nil:
 		w.WriteHeader(http.StatusNoContent)
+	default:
+		writeJSON(w, http.StatusAccepted, inst)
 	}
 }
 

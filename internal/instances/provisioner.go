@@ -67,7 +67,7 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // If AgentHive dies at any point after 3, the controller finishes the
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
-func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (*Instance, error) {
+func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
 	resolvedSkills, err := p.resolveCustomSkills(ctx, req.CustomSkills)
 	if err != nil {
 		return nil, err
@@ -252,7 +252,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (*Instance,
 	// From here on the controller provisions the instance (issue #140). A
 	// failure leaves it listed as Failed with the reason, to fix or delete
 	// -- no rollback.
-	return p.waitForRequest(ctx, spec, reqID)
+	return p.finishRequest(ctx, spec, reqID, wait)
 }
 
 // maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
@@ -461,7 +461,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 // pod keeps its old values, and the returned Instance reports
 // RestartPending until the admin calls Restart (see restart.go, issue
 // #48).
-func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest) (*Instance, error) {
+func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest, wait bool) (*Instance, error) {
 	existing, err := p.store.Get(ctx, name)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
@@ -620,26 +620,25 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
-	return p.waitForRequest(ctx, spec, reqID)
+	return p.finishRequest(ctx, spec, reqID, wait)
 }
 
-// waitForRequest waits for the controller to handle requestID and returns
-// the instance as it is then. A failed attempt comes back as the error;
-// the spec stays saved and the controller keeps retrying it (issue #140).
-func (p *Provisioner) waitForRequest(ctx context.Context, spec StoredSpec, requestID string) (*Instance, error) {
-	cr, err := p.store.WaitForRequest(ctx, spec.ID, requestID)
+// finishRequest returns the instance once its change is accepted. With
+// wait, it first waits for the controller to handle requestID: a failed
+// attempt comes back as the error, while the spec stays saved and the
+// controller keeps retrying it (issue #140). Without wait it returns
+// right away; the caller follows requestId on the instance (issue #147).
+func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, requestID string, wait bool) (*Instance, error) {
+	if wait {
+		if _, err := p.store.WaitForRequest(ctx, spec.ID, requestID); err != nil {
+			return nil, err
+		}
+	}
+	latest, err := p.store.Get(ctx, spec.Name)
 	if err != nil {
 		return nil, err
 	}
-	latest, err := p.store.Get(ctx, cr.Spec.Name)
-	if err != nil {
-		return nil, err
-	}
-	inst := p.toInstance(ctx, *latest)
-	for _, r := range cr.Status.ReplacedStuckPods {
-		inst.ReplacedStuckPods = append(inst.ReplacedStuckPods, StuckPodReplacement{Pod: r.Pod, Reason: r.Reason})
-	}
-	return inst, nil
+	return p.toInstance(ctx, *latest), nil
 }
 
 // Delete uninstalls the Helm release and deletes the whole namespace --
@@ -654,31 +653,41 @@ func (p *Provisioner) waitForRequest(ctx context.Context, spec StoredSpec, reque
 // (Provisioning still set): Create writes the record before touching the
 // cluster, so there's always a record to find the namespace from -- the
 // name alone no longer identifies a namespace (issue #110).
-func (p *Provisioner) Delete(ctx context.Context, name string) error {
+func (p *Provisioner) Delete(ctx context.Context, name string, wait bool) (*Instance, error) {
 	spec, err := p.store.Get(ctx, name)
 	if apierrors.IsNotFound(err) {
-		return ErrNotFound
+		return nil, ErrNotFound
 	} else if err != nil {
-		return fmt.Errorf("loading instance: %w", err)
+		return nil, fmt.Errorf("loading instance: %w", err)
 	}
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if errors.Is(err, ErrNotFound) {
-		return nil
+		return nil, nil
 	} else if err != nil {
-		return fmt.Errorf("loading instance: %w", err)
+		return nil, fmt.Errorf("loading instance: %w", err)
 	}
 	reqID := cr.Annotations[requestAnnotation]
 	if cr.DeletionTimestamp == nil {
 		// The controller's finalizer does the teardown (issue #140), so a
 		// delete interrupted by an AgentHive restart still finishes.
 		if reqID, err = newRequestID(); err != nil {
-			return err
+			return nil, err
 		}
 		if err := p.store.RequestDelete(ctx, cr, reqID); err != nil {
-			return fmt.Errorf("deleting instance record: %w", err)
+			return nil, fmt.Errorf("deleting instance record: %w", err)
 		}
 	}
-	return p.store.WaitForDeletion(ctx, spec.ID, reqID)
+	if wait {
+		return nil, p.store.WaitForDeletion(ctx, spec.ID, reqID)
+	}
+	// Accepted: the instance shows as Deleting until it's gone.
+	latest, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return p.toInstance(ctx, *latest), nil
 }
 
 func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
@@ -742,6 +751,12 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	inst.TaskCompletedAt = spec.TaskCompletedAt
 	inst.RestartState = p.computeRestartState(ctx, spec)
 	inst.SkillsOutdated = computeSkillsOutdated(spec, library)
+	inst.RequestID = spec.RequestID
+	inst.ObservedRequestID = spec.ObservedRequest
+	inst.ApplyError = spec.ReconcileError
+	if spec.RequestID == spec.ObservedRequest && spec.ReconcileError == "" {
+		inst.ReplacedStuckPods = spec.ReplacedStuckPods
+	}
 	if agentProfiles[spec.AgentType].SupportsOpencodeConfig {
 		// Can only fail on invalid stored JSON, which Create/Update now
 		// reject up front; an empty effective file is the safe fallback.

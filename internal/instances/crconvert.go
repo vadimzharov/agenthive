@@ -149,6 +149,11 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		TaskStatus:                  st.TaskStatus,
 		ReconcileError:              st.ReconcileError,
 		Deleting:                    cr.DeletionTimestamp != nil,
+		RequestID:                   cr.Annotations[requestAnnotation],
+		ObservedRequest:             st.ObservedRequest,
+	}
+	for _, r := range st.ReplacedStuckPods {
+		spec.ReplacedStuckPods = append(spec.ReplacedStuckPods, StuckPodReplacement{Pod: r.Pod, Reason: r.Reason})
 	}
 	// Records migrated from ConfigMaps keep their original creation time
 	// in status; anything else falls back to the object's own.

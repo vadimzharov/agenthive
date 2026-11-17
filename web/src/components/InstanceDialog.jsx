@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { HelpCircle, TriangleAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
@@ -149,7 +149,7 @@ const EMPTY_FORM = {
   customSkills: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground }) {
   const editingName = instance ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
@@ -183,6 +183,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  // An edit is accepted (202) and the controller is applying it (issue
+  // #147). The dialog waits for that, as Save always has, so a failure
+  // shows here with the form intact; waitAbort lets the admin stop
+  // waiting -- the change still gets applied.
+  const [applying, setApplying] = useState(false);
+  const waitAbort = useRef(null);
+  useEffect(() => {
+    if (!open) waitAbort.current?.abort();
+  }, [open]);
   // The opencode.json the editor was prefilled with -- the instance's
   // effective, rendered file (issue #65), not just spec.opencodeConfigJson,
   // which is empty whenever the whole file came from the LLM provider
@@ -424,18 +433,31 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       // an explicit "" clears the custom config.
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
-      // Update stays blocking: it's editing a row already visible in the
-      // list, in place -- there's no "appears in the list" moment to
-      // decouple from, unlike Create below, and the admin is often
-      // waiting specifically to see whether the save took (e.g. a
-      // password rotation).
+      // Save waits for the change to be applied: it's editing a row
+      // already visible in the list, and the admin is often waiting
+      // specifically to see whether the save took (e.g. a password
+      // rotation). The PUT itself returns 202 once the spec is saved;
+      // the wait is a poll, which "Close, keep applying in background"
+      // can abandon.
       setSubmitting(true);
+      let accepted = null;
       try {
-        const updated = await api.updateInstance(editingName, payload);
+        accepted = await api.updateInstance(editingName, payload);
+        setApplying(true);
+        const ctrl = new AbortController();
+        waitAbort.current = ctrl;
+        const updated = await api.waitForRequest(editingName, accepted.requestId, { signal: ctrl.signal });
         onSaved(updated);
       } catch (err) {
-        setError(err.message);
+        if (err.name === "AbortError") return;
+        setError(
+          accepted
+            ? `Saved, but applying it failed -- AgentHive keeps retrying; fix it here and save again: ${err.message}`
+            : err.message
+        );
       } finally {
+        waitAbort.current = null;
+        setApplying(false);
         setSubmitting(false);
       }
       return;
@@ -1424,11 +1446,32 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
           <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
+            {applying ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  onOpenChange(false);
+                  onApplyingInBackground?.(editingName);
+                }}
+              >
+                Close, keep applying in background
+              </Button>
+            ) : (
+              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+                Cancel
+              </Button>
+            )}
             <Button type="submit" disabled={submitting || !!opencodeJsonError}>
-              {submitting ? (editingName ? "Saving…" : "Checking…") : editingName ? "Save" : "Create"}
+              {submitting
+                ? editingName
+                  ? applying
+                    ? "Applying…"
+                    : "Saving…"
+                  : "Checking…"
+                : editingName
+                  ? "Save"
+                  : "Create"}
             </Button>
           </DialogFooter>
         </form>

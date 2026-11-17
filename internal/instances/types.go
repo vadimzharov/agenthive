@@ -416,6 +416,12 @@ type StoredSpec struct {
 	// part of the record or the API's spec view.
 	ReconcileError string `json:"-"`
 	Deleting       bool   `json:"-"`
+	// RequestID is the latest change asked for (the request annotation),
+	// ObservedRequest the latest the controller handled, and
+	// ReplacedStuckPods what that one replaced (issue #147).
+	RequestID         string                `json:"-"`
+	ObservedRequest   string                `json:"-"`
+	ReplacedStuckPods []StuckPodReplacement `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
@@ -775,7 +781,10 @@ const (
 	PhaseRunning      Phase = "Running"
 	PhaseDegraded     Phase = "Degraded"
 	PhaseDeleting     Phase = "Deleting"
-	PhaseUnknown      Phase = "Unknown"
+	// PhaseUpdating: an accepted change the controller hasn't finished
+	// applying yet (issue #147).
+	PhaseUpdating Phase = "Updating"
+	PhaseUnknown  Phase = "Unknown"
 	// PhaseSucceeded/PhaseFailed are task-mode-only terminal phases (see
 	// status.go's computeTaskStatus) -- a persistent instance never
 	// reports either.
@@ -838,6 +847,16 @@ type Instance struct {
 	// deleted so the StatefulSet recreates them from the new one (issue
 	// #37, stuckpod.go). Empty on every other response.
 	ReplacedStuckPods []StuckPodReplacement `json:"replacedStuckPods,omitempty"`
+
+	// RequestID is the latest change accepted for this instance (every
+	// POST/PUT/DELETE returns it), ObservedRequestID the latest one the
+	// controller finished, and ApplyError why that attempt failed (the
+	// controller keeps retrying). A change is done once
+	// observedRequestId == requestId; ReplacedStuckPods then lists the
+	// pods it replaced (issue #147).
+	RequestID         string `json:"requestId,omitempty"`
+	ObservedRequestID string `json:"observedRequestId,omitempty"`
+	ApplyError        string `json:"applyError,omitempty"`
 
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).
