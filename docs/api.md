@@ -275,7 +275,7 @@ afterwards; recreate the instance instead.
 | `storageConfigSize`, `storageDataSize`, `storageWorkspaceSize` | string | PVC sizes. Defaults `1Gi`, `5Gi`, `20Gi`. The StorageClass comes from [Settings](#storage-class) and is fixed at creation. |
 | `resourceRequestsCpu`, `resourceRequestsMemory`, `resourceLimitsMemory` | string | Agent container resources. Default: the per-agent-type [resource defaults](#agent-resource-defaults). |
 | `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
-| `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Decide at creation: turning it on later can fail the Helm upgrade. |
+| `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Can be turned on or off on an existing instance: it takes effect on the next [restart](#restart-an-instance). Its extensions and settings are on their own PVC, which is kept when code-server is turned off and reused when it's turned back on. |
 | `browserEnabled`, `browserHost` | bool, string | Chromium sidecar with a web VNC UI (hostname) and CDP for the agent. |
 | `opencodeTerminalEnabled`, `opencodeTerminalHost` | bool, string | opencode only: an extra ttyd+tmux terminal alongside opencode's web UI. Rejected for other agent types. |
 | `buildkitEnabled` | bool | buildkitd sidecar, so the agent can build images with `buildctl`. Raises the namespace's Pod Security level to `privileged`. |
