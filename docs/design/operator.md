@@ -1,13 +1,19 @@
 # Design note: CRDs and a reconcile loop for instance state
 
-Status: **proposal**, not implemented. Tracking issue: #135.
+Status: **implemented** (tracking issue #135): the CRD (#138), the CR store
+and migration (#139), the controller (#140), the asynchronous API (#147) and
+status with steps and conditions (#141). Left: removing the migrated
+ConfigMaps and the old store code (#142), after a release. Where the
+implementation differs from this proposal: a cluster-side failure keeps the
+wanted spec rather than being reverted; CRs are named by instance ID with a
+name-claim ConfigMap; `?wait=true` keeps synchronous API calls available.
 
 This note looks at two founding decisions in
 [`docs/architecture.md`](../architecture.md):
 
 - ["The cluster is the database"](../architecture.md#the-cluster-is-the-database):
   no external DB; state lives in ConfigMaps and Secrets.
-- ["No reconcile loop, no CRD"](../architecture.md#no-reconcile-loop-no-crd):
+- "No reconcile loop, no CRD" (now replaced by [The AgentInstance controller](../architecture.md#the-agentinstance-controller)):
   every operation is a synchronous sequence of Kubernetes calls plus one
   Helm action, run inside the HTTP request.
 

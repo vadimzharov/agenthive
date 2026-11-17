@@ -25,6 +25,22 @@ browser, terminal) and actions:
   volumes**. You have to confirm.
 - **View output** (task instances) shows the captured log of a finished task.
 
+The phase badge says where an instance is:
+
+| Phase | Meaning |
+|---|---|
+| **Provisioning** | Being created. |
+| **Updating** | An edit is saved and being applied. |
+| **Running** | Up (for a task: still running). |
+| **Degraded** | Not fully up -- the pod is still starting, or the last edit failed to apply (the message says which). |
+| **Failed** | Creating it failed (or, for a task, the task failed). |
+| **Succeeded** | A task that finished successfully. |
+| **Deleting** | Being deleted; it disappears from the list when it's gone. |
+
+Hover the badge for details, including the step in progress (e.g.
+*Step: Helm release (6/7)*). While any instance is being created, updated or
+deleted, the list refreshes by itself.
+
 An amber **Restart pending** badge means an edit changed something the
 running pod only reads at startup. Click it to restart the pod when it suits
 you; AgentHive never restarts an agent in the middle of your work on its own.
@@ -69,6 +85,20 @@ help panel on the right.
 
 Name, agent type, mode, repositories and restored config can't be changed
 after creation. Everything else can be changed with **Edit**.
+
+**Create** checks the request first (name taken, an invalid repository,
+missing credentials, ...) and shows any problem in the dialog. Then the
+dialog closes and the new instance appears right away as **Provisioning**.
+If creating it fails in the cluster, it stays in the list as **Failed** with
+the reason, and a banner shows the error; AgentHive keeps retrying. Edit it
+to fix the cause, or delete it.
+
+**Save** in the edit dialog keeps it open on **Applying…** and lists the
+steps as AgentHive applies the change. When it's done, the dialog closes. If
+applying fails, the dialog stays open with your changes and the error
+(*Saved, but applying it failed…*): the change is saved, the instance shows
+**Degraded**, and AgentHive keeps retrying, so fix it there and save again.
+**Close, keep applying in background** closes the dialog without waiting.
 
 ### Toolbox on or off
 
@@ -123,6 +153,11 @@ Click an instance under **Agents** in the sidebar to open it:
   It runs as root, not as the agent's user.
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
   browser the agent drives over CDP.
+- **Status** shows the latest change's steps, with how long each took and
+  the error of one that failed, and two conditions: **Applied** (the
+  instance's settings are applied) and **Ready** (its pod, or task, is up).
+
+![Status tab](images/status.png)
 
 **Open in new tab** opens the instance's own public URL for that view (its
 hostname from the create dialog). That page asks for the instance password;

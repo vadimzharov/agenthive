@@ -34,8 +34,9 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
 - **Saved configs.** Keep an agent's login and session history and start new
   instances from it.
 - **Repositories.** Clone SSH repositories into the workspace at creation.
-- **No database, no operator.** AgentHive keeps its state in ConfigMaps and
-  Secrets. `helm install` it and you're done.
+- **No database.** Each instance is an `AgentInstance` custom resource,
+  applied by a built-in controller that survives restarts mid-change and
+  shows each change's progress. `helm install` it and you're done.
 
 | | |
 |---|---|
@@ -81,7 +82,7 @@ flowchart LR
     admin([Admin]) -->|UI / REST API| ah
     subgraph agenthive ["namespace: agenthive"]
         ah["agenthive<br/>UI + API"]
-        state[("ConfigMaps + Secrets<br/>instances, settings, credentials")]
+        state[("AgentInstance CRs + ConfigMaps + Secrets<br/>instances, settings, credentials")]
         ah --- state
     end
     ah -->|"client-go: namespace, quota,<br/>NetworkPolicy, Secrets"| ns1
@@ -96,18 +97,21 @@ flowchart LR
 ```
 
 - **agenthive** is one Go binary that serves the React admin UI and the REST
-  API. It is deployed with `charts/agenthive`.
-- Creating an instance is a single synchronous request. AgentHive creates the
-  namespace and its guardrails, copies the attached credentials into Secrets,
-  and installs `charts/agenthive-instance` (embedded in the binary) as a Helm
-  release named after the instance. There's no CRD and no reconcile loop.
+  API, and runs the AgentInstance controller. It is deployed with
+  `charts/agenthive`.
+- Creating or editing an instance saves it as an `AgentInstance` resource
+  (the API answers `202`, or waits with `?wait=true`). The controller creates
+  the namespace and its guardrails, copies the attached credentials into
+  Secrets, and installs `charts/agenthive-instance` (embedded in the binary)
+  as a Helm release, recording each step and the result in the resource's
+  status. `kubectl get agentinstances` lists them with their phase.
 - Agent pods run the vendor images (`ghcr.io/anomalyco/opencode`,
   `node:22-alpine`). A small **agent-runtime** image supplies what every pod
   needs at startup (tini, tmux, ttyd, the agent CLIs). The **toolbox** on
   top (git, kubectl, helm, ...) is optional per instance, and can be your
   own image. Without it the agent can chat and edit files, nothing more.
-- AgentHive's own state is ConfigMaps and Secrets in its namespace, plus one
-  PVC for saved configs.
+- AgentHive's own state is `AgentInstance` resources, ConfigMaps and Secrets
+  in its namespace, plus one PVC for saved configs.
 
 Details: [Architecture](docs/architecture.md).
 

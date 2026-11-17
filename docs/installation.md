@@ -11,7 +11,10 @@ chart.
 
 ## Before you start
 
-- Kubernetes with permission to create ClusterRoles and namespaces, and Helm 3.
+- Kubernetes with permission to create ClusterRoles, CustomResourceDefinitions
+  and namespaces, and Helm 3. The chart installs the CRD
+  `agentinstances.agenthive.io`: each agent instance is an `AgentInstance`
+  in AgentHive's namespace.
 - A default StorageClass, or set `savedConfigs.storageClassName`.
 - A plan for access control: **AgentHive has no login.** Anyone who can reach
   it has full control. Keep it behind port-forward, a VPN, or an
@@ -86,6 +89,8 @@ kubectl -n agenthive rollout status deploy/agenthive
 kubectl -n agenthive port-forward svc/agenthive 18080:80 &
 curl -fsS http://127.0.0.1:18080/healthz          # ok
 curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z"}
+kubectl get crd agentinstances.agenthive.io       # installed by the chart
+kubectl -n agenthive get agentinstances           # the instances, with their phase ("No resources" on a fresh install)
 ```
 
 ## After installing
@@ -204,6 +209,14 @@ curl -fsS <agenthive-url>/api/version    # the new version
   runtime**) overrides it, field by field: clear the tag there to follow
   the chart again. If you mirror images to your own registry, mirror the
   new agent-runtime tag too, and set `instanceDefaults.runtimeImage`.
+- **Instance records moved to `AgentInstance` resources.** On the first
+  start of a release that includes the CRD migration, AgentHive moves each
+  instance's record from its `instance-<name>` ConfigMap into an
+  `AgentInstance` (same ID and namespace; no pod restarts) and logs
+  `store: migrated instance ...` per instance. A line starting
+  `store: ERROR migrating` means that instance is hidden until the cause is
+  fixed and AgentHive restarted. `kubectl -n agenthive get agentinstances`
+  should then list every instance.
 - **Existing instances** keep running the configuration they were created
   with. Changes that apply on an instance's next update (routing, capability
   images, sandbox quotas) reach it when you edit and save it; the instance
@@ -216,17 +229,54 @@ helm history agenthive -n agenthive
 helm rollback agenthive <revision> -n agenthive
 ```
 
+Rolling back to a release from before the `AgentInstance` migration brings
+the old `instance-<name>` ConfigMaps back into use, as they were when they
+were migrated (they're kept, labelled `agenthive.io/migrated=true`, for
+exactly this). Changes made since are lost, and instances created since
+are invisible to the old version -- their namespaces keep running, but you'd
+manage them with `kubectl`. Rolling back to a release from before the
+asynchronous API also changes what scripts get back from create, update and
+delete (see that release's upgrade notes).
+
+## Backing up
+
+AgentHive's state is in its own namespace: the `AgentInstance` resources
+(one per instance), ConfigMaps (settings, credential metadata, name claims,
+task output), Secrets (credential values) and the saved-configs PVC. An
+etcd backup covers all but the PVC. With a resource-level tool such as
+Velero, include the `agentinstances.agenthive.io` resources and the CRD,
+not just ConfigMaps and Secrets. Each instance's own data lives in its
+`hive-<id>` namespace's PVCs.
+
 ## Uninstalling
 
-Delete the agent instances from the UI first. Each one lives in its own
-namespace and Helm release, and uninstalling AgentHive doesn't remove them.
-Then:
+Delete the agent instances from the UI first, and wait until they're gone
+from the list. Each one lives in its own namespace and Helm release, and
+uninstalling AgentHive doesn't remove them. Then:
 
 ```sh
 helm uninstall agenthive -n agenthive
 ```
 
-The `agenthive-saved-configs` PVC is deleted with the release.
+The `agenthive-saved-configs` PVC is deleted with the release. The CRD
+`agentinstances.agenthive.io` is **kept** (`helm.sh/resource-policy: keep`),
+so an uninstall can never take every instance record with it. Remove it
+yourself once you're sure:
+
+```sh
+kubectl get agentinstances -A        # should be empty
+kubectl delete crd agentinstances.agenthive.io
+```
+
+An `AgentInstance` left behind keeps its `agenthive.io/teardown` finalizer,
+which only AgentHive removes, so deleting the CRD (or the namespace) would
+hang on it. Either reinstall AgentHive and delete the instance properly, or
+drop the finalizer -- this deletes the record only, not the instance's
+`hive-<id>` namespace, which you then delete yourself:
+
+```sh
+kubectl -n agenthive patch agentinstance <id> --type merge -p '{"metadata":{"finalizers":null}}'
+```
 
 ## Gateway API and the default NetworkPolicy
 

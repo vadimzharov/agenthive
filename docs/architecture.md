@@ -21,26 +21,32 @@ For a short overview, see the [README](../README.md#how-it-works).
 ## Overview
 
 ```
-                 ┌─────────────────────────┐
-  admin  ──────► │  agenthive (1 pod)       │
-  (UI)           │  web/  + REST API        │
-                 │  internal/instances:     │
-                 │   - Store (ConfigMaps)   │
-                 │   - Provisioner          │
-                 └────────────┬─────────────┘
-                               │ client-go          │ Helm SDK
-                               ▼                     ▼
+                 ┌──────────────────────────────┐
+  admin  ──────► │  agenthive (1 pod)            │
+  (UI/API)       │  web/ + REST API              │
+                 │  internal/instances:          │
+                 │   - Store (AgentInstance CRs) │
+                 │   - AgentInstance controller  │
+                 └──────────────┬───────────────┘
+                                │ client-go          │ Helm SDK
+                                ▼                     ▼
                  namespace per instance     helm release per instance
                  (quotas, NetworkPolicy,    (charts/agenthive-instance,
                   ssh/env Secrets)           embedded in the binary)
 ```
 
 AgentHive is one Go binary (`cmd/agenthive`) that serves the admin UI and a
-REST API. Each instance an admin creates becomes its own namespace,
-`hive-<id>`, plus one Helm release of `charts/agenthive-instance` in it
-(see [Instance identity](#instance-identity-name-id-and-namespace)). AgentHive's own state
-lives in ConfigMaps and Secrets in its namespace, plus a PVC for saved
-configs.
+REST API, and runs a controller. Each instance is an `AgentInstance` custom
+resource in AgentHive's namespace (named by the instance's ID). It becomes
+its own namespace, `hive-<id>`, plus one Helm release of
+`charts/agenthive-instance` in it (see
+[Instance identity](#instance-identity-name-id-and-namespace)). The API
+validates a change and saves it to the CR; the controller applies it and
+reports back in the CR's status (see
+[The AgentInstance controller](#the-agentinstance-controller)). Other
+AgentHive state lives in ConfigMaps and Secrets in its namespace, plus a
+PVC for saved configs. The design behind the CRD and the controller is in
+[design/operator.md](design/operator.md).
 
 ### History
 
@@ -52,26 +58,67 @@ in this repo are local to this repo and don't flow back to opencode-docker.
 
 ## Design principles
 
-### No reconcile loop, no CRD
+### The AgentInstance controller
 
-**No reconcile loop / no CRD.** Every operation (`Create`/`Update`/
-`Delete`) is a synchronous, command-driven sequence of Kubernetes API
-calls + one Helm action, triggered by an HTTP request. This is
-deliberately simpler than a full operator (no controller-runtime, no
-leader election, no CRD to install) -- reasonable for an admin-driven tool
-provisioning a handful-to-dozens of instances, not a self-healing
-requirement against hundreds of tenants editing things with `kubectl`
-behind AgentHive's back. If drift ever becomes a real problem, the
-natural next step is turning `instances.StoredSpec` into a real CRD and
-adding a reconcile loop on top of the same `Provisioner` methods.
+**The API saves intent; a controller applies it** (issues #138-#141,
+[design/operator.md](design/operator.md)). Creating, editing or deleting an
+instance runs every validation in the API (a bad request is still an
+immediate `400`/`409`), then writes the change to the `AgentInstance`'s
+spec with a fresh request ID (annotation `agenthive.io/request`) and
+returns `202`. The controller, a controller-runtime manager in the same
+binary, leader-elected through the Lease `agenthive-controller`, applies
+it: namespace, sandbox, quotas and policies, credentials, restored config,
+Helm install or upgrade. It records the outcome in status:
+`observedRequest`, `reconcileError`, the apply's `steps`, and the
+`Applied`/`Ready` conditions. Clients follow a change through the request
+ID, or pass `?wait=true` (see [api.md](api.md#following-a-change)).
+
+Because the intent is stored before any work starts, an AgentHive restart
+in the middle of a create, edit or delete doesn't orphan anything (issue
+#108): the controller finishes it. An unfinished create always starts over
+from a clean namespace, since restoring a saved config and the clone hook
+only work on a fresh install.
+
+**A failure keeps the wanted spec.** A cluster-side failure (a Helm error, a
+quota rejection) isn't rolled back: the instance shows `Failed` (a create)
+or `Degraded` (an edit) with the reason, and the controller retries with
+backoff (5s up to 10 minutes) until another edit fixes it or the instance
+is deleted. A failed create can be edited, to fix it.
+
+**It acts only on new work**: a request it hasn't handled, a spec
+generation it hasn't applied (a `kubectl edit`), an earlier failure, an
+unfinished create, a deletion. There's no periodic re-render and no drift
+correction, so a restart or resync never quietly applies fleet settings or
+custom-skill content that only reach an instance when it's edited.
+
+**It keeps the phase current** by watching the agents' StatefulSets and
+task Jobs (labelled `agenthive.io/instance-id` on the object, not the pod
+template). Every change re-observes the instance: `status.workloadPhase`,
+the combined `status.phase` (what `kubectl get agentinstances` shows), the
+`Ready` condition, and, for a task, its result: the Job finishing is what
+triggers capturing its output. The API reads the phase from status.
+
+Deleting goes through the finalizer `agenthive.io/teardown`: the CR stays
+(phase `Deleting`) until the controller has removed the Helm release, the
+namespace and the sandbox, and released the name.
 
 ### The cluster is the database
 
-**"The cluster is the database."** AgentHive's own desired-state
-record for each instance is a `ConfigMap` in its own namespace (see
-`internal/instances/store.go`), not a separate DB to run/back up/migrate.
-`kubectl get configmap -n agenthive` gives you the full
-inventory even if the UI is down.
+**"The cluster is the database."** Each instance's record is an
+`AgentInstance` custom resource in AgentHive's own namespace
+(`internal/instances/store.go`; CRD in
+`charts/agenthive/templates/crds/`), not a row in a separate DB to run,
+back up and migrate. `kubectl get agentinstances -n agenthive` (short name
+`agi`) gives you the full inventory with its phases even if the UI is
+down, and an etcd backup covers it. The CRD gives the records a schema:
+create-only fields are immutable, and `metadata.name` must be the instance
+ID. A task's captured output lives in a ConfigMap
+`agenthive-task-output-<id>` owned by its CR, so CR reads stay small.
+
+Records from before the CRD (ConfigMaps `instance-<name>`) are moved into
+`AgentInstance`s once, at startup, with the same ID and namespace. The old
+ConfigMaps are kept, labelled `agenthive.io/migrated=true`, as the fallback
+for a downgrade, and are removed when their instance is deleted.
 
 ### Instance identity: name, ID and namespace
 
@@ -95,25 +142,19 @@ Why: with the name as the namespace, two users could never both have a
 `dev` agent, a user-chosen string became a cluster-scoped object name (so
 names could squat or probe namespaces), and a name could never be changed.
 Every cluster-facing call goes through `spec.Namespace`/`releaseName()`;
-the name is only the API path segment and the Store key
-(`instance-<name>`), so names are still unique.
+the name is only the API path segment, `spec.name` and the
+`agenthive.io/instance` label. The `AgentInstance` is named by the ID.
 
-**The name is reserved before anything is created.** `Create` writes the
-Store record first, with a create-only write and `provisioning: true`, and
-only then creates the namespace, sandbox, quotas, Secrets and Helm
-release; it clears `provisioning` at the end. With random namespaces,
-nothing in the cluster would stop two concurrent creates of one name any
-more, so the atomic ConfigMap create is what does: exactly one wins, the
-other gets 409. The same ordering removes orphans: a failed create rolls
-the cluster side back and only then drops the record (if that rollback
-itself fails, the record stays, visible as Provisioning, for `Delete` to
-retry from), and a create interrupted by an AgentHive restart leaves a
-`Provisioning` instance that refuses edits and that `Delete` cleans up.
-Before, a half-created instance could exist with no record at all, and
-`Delete` had to find it by namespace name; the old stale-Helm-release
-check is also gone, since every create gets a fresh namespace. `Store.Save`
-never creates a record and refuses to overwrite one that now belongs to a
-different ID, so a late write can't resurrect a deleted instance.
+**The name is reserved before anything is created.** With random
+namespaces and ID-named CRs, nothing in the cluster would stop two
+concurrent creates of one name, so a **name claim** does: a ConfigMap
+`agenthive-name-<name>` holding the ID, created atomically before the CR.
+Of two concurrent creates exactly one wins; the other gets `409`. Once the
+CR exists, the claim gets an ownerReference to it, so deleting the CR
+frees the name even if nothing else does. A claim with no CR that's over a
+minute old is left over from a create that died in between, and is
+replaced. Writes are keyed by ID, so a late write for a deleted instance
+can't land on a newer one that reused its name.
 
 **AgentHive never adopts a namespace it didn't create for that
 instance.** The create refuses an existing `hive-<id>` (it picks IDs whose
@@ -121,7 +162,7 @@ namespace and sandbox namespace are free, and the create itself is strict),
 and every later update or sandbox re-enable checks the
 `agenthive.io/instance-id` label before touching an existing namespace.
 
-**Pre-v0.3.0 instances** (Store records without `namespace`) aren't
+**Pre-v0.3.0 instances** (`instance-<name>` ConfigMap records without `namespace`, never moved to an `AgentInstance`) aren't
 managed: `List` skips them (logged once per record), every by-name route
 returns 409 (`ErrLegacyInstance`), and their namespaces and volumes are
 left running so they can be migrated with
@@ -160,22 +201,18 @@ and loaded with Helm's chart loader. AgentHive ships as one binary +
 the static `web/` assets -- no separate chart ConfigMap/volume to keep in
 sync with the binary.
 
-### Create is non-blocking
+### Changes are applied in the background
 
-**Create is non-blocking.** A real `Create` (namespace + quota +
-NetworkPolicy + Secrets + Helm install) genuinely takes ~10-15s against
-a real cluster; the dialog used to just sit on "Creating…" for that
-whole stretch, which read as stuck rather than busy. It now closes
-immediately and hands the request off to `App.jsx`, which shows an
-optimistic "Provisioning" row in the Agents table (never sent to the
-backend, purely client-side, replaced by the real instance -- or
-removed, with an error banner -- once the request actually resolves)
-and keeps the sidebar's own instance list on the authoritative fetch
-only, so a not-yet-real instance never gets a dead terminal-nav link.
-`Update` (editing an existing instance) deliberately stayed fully
-blocking: there's no "appears in the list" moment to decouple from, and
-an admin editing something already visible is usually waiting
-specifically to see whether the save took.
+Create, update and delete return `202` once the change is saved; the UI
+follows it (issue #147). The create dialog closes as soon as the fast
+pre-flight check passes (`POST /api/instances/check`), and the new instance
+is listed right away as `Provisioning`. The edit dialog stays open on
+"Applying…" and lists the apply's steps until the controller reports, so a
+failure shows in the dialog with the form intact; "Close, keep applying in
+background" leaves it. While any instance is `Provisioning`, `Updating` or
+`Deleting`, or has a step running, the list refreshes every 2 seconds. The
+agent page's Status tab shows the latest change's steps and the
+conditions.
 
 ### Edits don't restart a working pod, except a stuck one
 
@@ -188,7 +225,8 @@ live tmux session the admin is in the middle of, so AgentHive reports
 A pod that never came up on the old template has nothing to lose, and the
 edit is most likely the fix. Making the admin save the fix and then also
 find the restart button was a trap (issue #37). So after the Helm upgrade,
-`replaceStuckAgentPods` (`internal/instances/stuckpod.go`) gracefully
+the controller's `replaceStuckAgentPods` (`internal/instances/stuckpod.go`)
+gracefully
 deletes an agent pod when all of these hold:
 
 - the StatefulSet has observed the new spec (`observedGeneration >=
@@ -207,9 +245,9 @@ A pod that is merely still starting (an init container cloning a repo, a
 readiness probe not passed yet) doesn't match. The delete is graceful, like
 Restart, so the RWO PVCs stay exclusive. It's best-effort: a failure is
 logged and leaves the instance exactly as without this step (restart
-pending), and never fails the save. The deleted pods come back to the UI in
-the Update response's `replacedStuckPods`, which the Agents page shows as a
-notice. Task mode is skipped.
+pending), and never fails the save. The deleted pods are recorded in
+status and come back as the instance's `replacedStuckPods`, which the
+Agents page shows as a notice. Task mode is skipped.
 
 ### Copying an instance's password
 
@@ -659,31 +697,20 @@ regardless of mode; `config`/`data` become plain `emptyDir`s instead of
 PVCs for a task, since there's no "next session" of the same instance
 to persist a cache for.
 
-Watching a Job to completion needed something no HTTP request is still
-around to do -- `TaskWatcher` (`internal/instances/taskwatcher.go`) is
-AgentHive's first background loop ever (everything else is still
-purely request-driven: a handler calls a `Provisioner` method, which
-runs synchronously and returns). A plain 30-second poll, not an
-informer/watch and not a CRD/controller-runtime reconciler -- the
-earlier architecture discussion this came out of concluded
-reconciliation was needed, but not a full operator, for an admin-driven
-tool at this scale. On each tick it lists every instance still recorded
-`Running`, checks its Job, and on a terminal state captures the task
-pod's log (size-capped, truncated to the most recent 64KB) and persists
-`TaskStatus`/`TaskOutput`/`TaskCompletedAt` back to the Store -- the one
-deliberate exception to "`StoredSpec` is pure admin-set desired state,
-`Phase` is always computed live, never stored": a Job's logs are an
-ephemeral resource that's gone once its pod/namespace is cleaned up, so
-the *result* has to be captured once and kept, unlike everything else
-`computeStatus` can just recompute on demand. New `Succeeded`/`Failed`
-phases; granting `pods`/`pods/log` RBAC to read them closes this
-project's own previously-listed "no log viewer" gap, for task-mode
-instances specifically. The dashboard's "New instance" dialog gained a
-Mode toggle (hiding the now-meaningless Exposure/code-server/terminal
-sections when task is picked) and a "View output" page per task
-instance; `InstanceDialog`'s create-only task-instructions field and
-the table's phase badge both ride the same mechanisms every other
-create-only/computed field already uses.
+Watching a Job to completion needs something no HTTP request is still
+around to do. The AgentInstance controller does it: it watches task Jobs,
+and when one reaches a terminal state it captures the task pod's log
+(size-capped to the most recent 64KB) into the ConfigMap
+`agenthive-task-output-<id>` and records `taskStatus`/`taskCompletedAt`
+in status. A Job's logs are gone once its pod or namespace is cleaned up,
+so the result has to be captured once and kept. (This used to be
+`TaskWatcher`, a 30-second poll; the Job watch captures it within a
+second, issue #141.) New `Succeeded`/`Failed` phases; granting
+`pods`/`pods/log` RBAC to read them closes this project's own
+previously-listed "no log viewer" gap, for task-mode instances
+specifically. The dashboard's "New instance" dialog gained a Mode toggle
+(hiding the now-meaningless Exposure/code-server/terminal sections when
+task is picked) and a "View output" page per task instance.
 
 A real failure caught a real bug in `Create`'s own error handling, not
 just task mode's: a k8s-sandbox-enabled instance whose Helm install
@@ -693,11 +720,11 @@ sandbox teardown is keyed off a Store record, which `Create` hadn't
 written yet at the point of failure. Confirmed the hard way: exactly
 this orphaned `<name>-sandbox`, which then blocked every retry of the
 same instance name with "a namespace with that name already exists."
-Fixed with a `defer`-based rollback in `Create` -- roll back the
-sandbox namespace it just created if anything after that point fails,
-not just leave it. (Since v0.3.0 the sandbox name is derived from the
-instance ID and `Create`'s single rollback covers the sandbox too: see
-[Instance identity](#instance-identity-name-id-and-namespace).)
+Fixed at the time with a `defer`-based rollback in `Create`. Today the
+controller records the sandbox in `status.sandboxNamespace` as soon as it
+exists, so it always has an owner, and an unfinished create starts over
+from a clean namespace (see
+[The AgentInstance controller](#the-agentinstance-controller)).
 Verified live end to end for both agent types,
 success and failure paths both: a real opencode task correctly
 discovered `/workspace` was the only writable location (after two

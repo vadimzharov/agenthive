@@ -21,7 +21,21 @@ Read this before exposing AgentHive beyond your own workstation.
   cluster-wide, not just the ones it provisions itself. See
   `charts/agenthive/templates/clusterrole.yaml` for the exact,
   wildcard-free list -- review it for your own cluster's risk tolerance
-  before installing.
+  before installing. Its AgentInstance controller also **watches**
+  StatefulSets and Jobs cluster-wide, but caches only the ones labelled
+  `agenthive.io/instance-id` (the agents' own).
+- **AgentHive's own namespace holds its records and some secret material.**
+  A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the
+  `AgentInstance` resources and their status, the Lease
+  `agenthive-controller` for leader election, and events. Anyone who can
+  edit `AgentInstance`s there effectively controls what AgentHive deploys,
+  so treat write access to that namespace like admin access to AgentHive.
+  Passwords set through the API pass through a short-lived Secret
+  `agenthive-pending-<id>` there on their way to the instance, and are
+  never written into the `AgentInstance` itself; the Secret is deleted
+  once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
+  and kept on `helm uninstall` (see
+  [installation.md](installation.md#uninstalling)).
 - **A dashboard shell session runs as root, not the agent's own
   unprivileged user.** `kubectl exec`-style access (what the dashboard's
   "Shell" link does) starts a brand-new process directly in the
