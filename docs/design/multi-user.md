@@ -8,6 +8,37 @@
 Prerequisite done: #110 (instances live in `hive-<id>`; the name is
 only a label; the store record is reserved before anything is created).
 
+## Decisions and findings so far (paused 2026-11-17)
+
+Decided (in the #110 work, and they carry over here):
+
+- Instance namespace and k8s sandbox namespace are derived from a random
+  12-character ID (`hive-<id>`, `hive-<id>-sandbox`); users never choose
+  a cluster-scoped name. Done in #110.
+- Default public hostnames are `hive-<id>-<suffix>.<domain>`, so the
+  defaults of different users can't collide (overrides still can: #106).
+- Pre-#110 instances are not supported in place; they're migrated with a
+  runbook (#113), not kept working.
+
+Findings:
+
+- The route table (2.2) covers all 58 routes. Four read-only settings
+  routes must stay readable by users (`domain`, `litellm-endpoints`,
+  `harness-tool-images`, `harness-capability-labels`); every other
+  settings route can be admin-only.
+- Five routes are the most sensitive: the three exec-class ones
+  (instance terminal, instance shell, saved-config edit-session shell),
+  the browser proxy and the password read-back.
+
+Open, to decide first when this resumes:
+
+1. Instance names unique globally or per user. Per user forces the API
+   from `{name}` to `{id}` routes (breaking). This decides sections 2.1
+   and 3.
+2. Authentication mode default on fresh installs (`none` vs `proxy`).
+3. Credentials: shared admin credentials only, or personal ones too.
+4. Whether admins can read users' saved configs (they hold logins).
+
 ## Scope
 
 Two roles, **admin** and **user** (see #111 for the definitions). Teams,
