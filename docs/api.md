@@ -52,7 +52,7 @@ Status codes follow one pattern across the API:
 | `204 No Content` | Delete (or check) succeeded; no body. |
 | `400 Bad Request` | Malformed JSON or a validation error. The message says what's wrong. |
 | `404 Not Found` | The named object doesn't exist. |
-| `409 Conflict` | Name already taken, or the object is still in use (the message names who uses it). |
+| `409 Conflict` | Name already taken, the object is still in use (the message names who uses it), an instance is still being created, or an instance was created before v0.3.0 and isn't managed any more ([migrate it](../agentic-migrate-v0.3.md)). |
 | `500 Internal Server Error` | A Kubernetes or Helm call failed. |
 | `502 Bad Gateway` | Only from the terminal/browser proxies: the instance's own UI isn't reachable yet. |
 
@@ -100,6 +100,8 @@ request.
 {
   "spec": {
     "name": "demo-claude",
+    "id": "k7x2mq9dbr4z",
+    "namespace": "hive-k7x2mq9dbr4z",
     "agentType": "claude",
     "workloadName": "claude-01",
     "imageRepository": "node",
@@ -114,7 +116,7 @@ request.
     "opencodeConfigJson": "",
     "litellmBaseUrl": "https://litellm.example.com",
     "litellmModels": ["claude-sonnet"],
-    "ingressHost": "demo-claude-tui.agents.example.com",
+    "ingressHost": "hive-k7x2mq9dbr4z-tty.agents.example.com",
     "codeServerEnabled": false,
     "browserEnabled": false,
     "opencodeTerminalEnabled": false,
@@ -133,7 +135,7 @@ request.
     "mode": "persistent"
   },
   "phase": "Running",
-  "url": "https://demo-claude-tui.agents.example.com",
+  "url": "https://hive-k7x2mq9dbr4z-tty.agents.example.com",
   "terminalEnabled": true,
   "restartPending": false,
   "restarting": false
@@ -144,7 +146,10 @@ Top-level fields:
 
 | Field | Type | Description |
 |---|---|---|
-| `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
+| `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `id`, `namespace`, `provisioning`, `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
+| `spec.id` | string | Read-only. Random 12-character ID assigned at creation, never changes. |
+| `spec.namespace` | string | Read-only. The Kubernetes namespace the instance lives in: `hive-<id>`. Also its Helm release name. Use this (or the namespace label `agenthive.io/instance-id`), never the instance name, to find the instance's objects in the cluster. |
+| `spec.provisioning` | bool | Read-only. `true` while the create is still running. If it stays `true`, the create was interrupted: `phase` is `Provisioning`, edits return `409`, and `DELETE` cleans it up. |
 | `phase` | string | `Provisioning`, `Running`, `Degraded`, `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
 | `message` | string | Why the phase is what it is, e.g. `0/1 replicas ready`. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
@@ -183,7 +188,6 @@ later; poll `GET /api/instances/{name}` until it does.
 curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
   "name": "demo-claude",
   "agentType": "claude",
-  "ingressHost": "demo-claude-tui.agents.example.com",
   "envCredentialNames": ["demo-llm-keys"],
   "k8sAwarenessEnabled": true,
   "litellmBaseUrl": "https://litellm.example.com",
@@ -195,7 +199,11 @@ curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
 |---|---|
 | `201` | Created. Body is the new [`Instance`](#the-instance-object). |
 | `400` | Validation failed (bad name, unknown credential or skill, incompatible options), or the install failed. |
-| `409` | The name is taken, an earlier failed create left a Helm release behind (delete it first), or the sandbox namespace already exists. |
+| `409` | The name is taken (also by an instance created before v0.3.0 that hasn't been migrated yet). |
+
+Two creates of the same name at the same time: exactly one succeeds, the
+other gets `409`. A create that fails cleans up after itself; the name is
+free again right away.
 
 #### Create request fields
 
@@ -206,7 +214,7 @@ afterwards; recreate the instance instead.
 
 | Field | Type | Description |
 |---|---|---|
-| `name` | string | **Required.** A DNS-1123 label (lowercase letters, digits and `-`, at most 63 characters). `default`, `kube-system`, `kube-public`, `kube-node-lease` and any `kube-*` name are reserved. Becomes the namespace and the Helm release name. |
+| `name` | string | **Required.** A DNS-1123 label (lowercase letters, digits and `-`, at most 63 characters), unique among instances. Only a label: the instance lives in namespace `hive-<id>` (see `spec.namespace`), not in a namespace named after it. |
 | `agentType` | string | **Create-only.** `opencode` (default), `claude` or `codex`. |
 | `mode` | string | **Create-only.** `persistent` (default): an always-on StatefulSet. `task`: a one-shot Job that runs `taskInstructions` and exits. |
 | `taskInstructions` | string | **Create-only.** The prompt for a task. Required when `mode` is `task`. |
@@ -216,13 +224,14 @@ afterwards; recreate the instance instead.
 | `runtimeClassName` | string | RuntimeClass for the pod, e.g. `gvisor`. Empty: the cluster's default runtime. See [`GET /api/runtime-classes`](#get-apiruntime-classes). |
 | `storageConfigSize`, `storageDataSize`, `storageWorkspaceSize` | string | PVC sizes. Defaults `1Gi`, `5Gi`, `20Gi`. The StorageClass comes from [Settings](#storage-class) and is fixed at creation. |
 | `resourceRequestsCpu`, `resourceRequestsMemory`, `resourceLimitsMemory` | string | Agent container resources. Default: the per-agent-type [resource defaults](#agent-resource-defaults). |
-| `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). Must be empty for tasks. |
+| `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
 | `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Decide at creation: turning it on later can fail the Helm upgrade. |
 | `browserEnabled`, `browserHost` | bool, string | Chromium sidecar with a web VNC UI (hostname) and CDP for the agent. |
 | `opencodeTerminalEnabled`, `opencodeTerminalHost` | bool, string | opencode only: an extra ttyd+tmux terminal alongside opencode's web UI. Rejected for other agent types. |
 | `buildkitEnabled` | bool | buildkitd sidecar, so the agent can build images with `buildctl`. Raises the namespace's Pod Security level to `privileged`. |
 | `registryEnabled` | bool | In-namespace `registry:2`, an unauthenticated push target for buildkitd. |
-| `k8sSandboxEnabled`, `k8sSandboxNamespace` | bool, string | Give the agent `admin` on a separate, new namespace. The namespace is required, must not exist yet, and can't be the instance's own namespace. |
+| `k8sSandboxEnabled` | bool | Give the agent `admin` on a separate namespace, `hive-<id>-sandbox`, created for it. |
+| `k8sSandboxNamespace` | string | Read-only since v0.3.0: always `hive-<id>-sandbox`. Omit it; any other value is a `400`. |
 | `k8sAwarenessEnabled` | bool | Adds a skill that tells the agent it runs in a Kubernetes pod. |
 | `litellmBaseUrl`, `litellmModels` | string, string[] | An OpenAI/Anthropic-compatible proxy (e.g. LiteLLM). A non-empty URL turns it on. opencode gets a generated `provider.litellm`; Claude gets `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`; Codex gets a generated `config.toml`. Attach the API key as an env credential (`LITELLM_API_KEY` for opencode, `ANTHROPIC_API_KEY` for Claude). |
 | `litellmSetDefault` | bool | **Create-only.** opencode: start sessions on `litellm/<first model>`. |
@@ -237,11 +246,25 @@ afterwards; recreate the instance instead.
 | `customSkills` | string[] | [Custom skills](#custom-skills) to mount. Unknown names are a `400`. |
 | `serverPassword`, `codeServerPassword`, `browserPassword` | string | **Write-only.** Basic-auth passwords for the agent UI/terminal, code-server and the browser UI. Generated when empty. |
 
+#### Hostnames
+
+The four host fields (`ingressHost`, `codeServerHost`, `browserHost`,
+`opencodeTerminalHost`) are **tri-state** on create:
+
+| In the request | Result |
+|---|---|
+| Omitted (or `null`) | The default, `hive-<id>-<suffix>.<domain>` on the [default domain](#domain): `-ui` for opencode's web UI, `-tty` for a terminal (Claude's and Codex's main UI, opencode's extra terminal), `-browser`, `-code`. Capability hosts only when that capability is enabled. No default domain set: no hostname. Task mode: never a default. |
+| `""` | No public hostname. |
+| Any other string | Used as-is. |
+
+Changed in v0.3.0: an omitted host used to mean "no hostname". Send `""`
+explicitly for that now.
+
 ### `POST /api/instances/check`
 
 Runs only the fast pre-flight checks of a create (name validity, name already
-taken, leftover Helm release, sandbox namespace exists) without touching the
-cluster. The UI calls it before closing the create dialog. Same body as
+taken, clone plan, opencode.json, tools image, custom skills) without
+touching the cluster. The UI calls it before closing the create dialog. Same body as
 `POST /api/instances`.
 
 | Status | When |
@@ -259,8 +282,9 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST $AH/api/instances/check \
 
 Update an instance: re-renders its Helm release with the merged spec.
 `200` with the updated [`Instance`](#the-instance-object), `400` on a
-validation or Helm error, `404` if it doesn't exist, `409` if a new sandbox
-namespace already exists.
+validation or Helm error, `404` if it doesn't exist, `409` if the instance
+is still being created, or if its sandbox namespace exists but belongs to
+something else, or is still being deleted after more than two minutes.
 
 Pod-affecting changes don't restart the pod by themselves. They set
 `restartPending`; call [restart](#restart-an-instance) when it suits you.
@@ -276,8 +300,10 @@ and the merge rules differ by field type:
 | `sshCredentialName` | Omitted: keep. | `""` detaches; a name replaces. |
 | Lists (`envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `litellmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. |
 
-`k8sSandboxNamespace` is only read when switching the sandbox from off to on.
-To rename it, disable the sandbox, then enable it again with the new name.
+`k8sSandboxNamespace` can't be chosen: omit it, or send the current value
+(`hive-<id>-sandbox`). Turning a capability (`codeServerEnabled`,
+`browserEnabled`, `opencodeTerminalEnabled`) on without a host for it gives
+it the [default hostname](#hostnames).
 
 ```sh
 # Detach all env credentials and enable the browser sidecar
@@ -296,7 +322,7 @@ template. No body.
 |---|---|
 | `200` | Restart started. Body is the [`Instance`](#the-instance-object), usually with `restarting: true`. |
 | `404` | No such instance. |
-| `409` | Task-mode instances can't be restarted. |
+| `409` | Task-mode instances can't be restarted, or the instance is still being created. |
 
 ### `DELETE /api/instances/{name}?confirm=true`
 
@@ -662,10 +688,10 @@ created afterwards, because a StatefulSet's volume claims can't change.
 
 ### Domain
 
-`GET`/`PUT /api/settings/domain`, body `{"domain": "agents.example.com"}`. The
-create dialog uses it to suggest hostnames: `<name>-ui.<domain>` for
-opencode's web UI, `<name>-tui.<domain>` for terminals. It only fills in the
-form and never changes an existing instance.
+`GET`/`PUT /api/settings/domain`, body `{"domain": "agents.example.com"}`.
+New instances get their default hostnames on this domain,
+`hive-<id>-<suffix>.<domain>` (see [hostnames](#hostnames)). Changing it
+never changes an existing instance's hostnames.
 
 ### Routing
 

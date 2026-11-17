@@ -97,6 +97,15 @@ curl -fsS http://127.0.0.1:18080/api/version      # {"version":"vX.Y.Z"}
 the release notes of every version you skip, proposes the values-file
 changes, and upgrades and verifies after you confirm.
 
+> [!IMPORTANT]
+> **Upgrading from below v0.3.0 to v0.3.0 or newer** needs a second step:
+> instances created before v0.3.0 keep running but are no longer managed
+> (they disappear from the UI and API) until they're moved to their new
+> `hive-<id>` namespaces. Hand
+> [`agentic-migrate-v0.3.md`](../agentic-migrate-v0.3.md) to your agent
+> right after the upgrade; it migrates them one at a time, keeping logins,
+> session history, files and hostnames.
+
 ### 1. Read the release notes
 
 Read the [GitHub Release](https://github.com/vadimzharov/agenthive/releases)

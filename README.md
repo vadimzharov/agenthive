@@ -5,8 +5,8 @@ from one web UI.**
 
 AgentHive is a control plane for [opencode](https://opencode.ai), Claude Code
 and [Codex CLI](https://developers.openai.com/codex). Every agent you create
-gets its own namespace, its own Helm release, its own volumes and its own
-network policy. You manage all of them from an admin UI or a REST API, and
+gets its own namespace (`hive-<id>`, never named after the agent), its own
+Helm release, its own volumes and its own network policy. You manage all of them from an admin UI or a REST API, and
 open each agent's terminal, shell, IDE or browser right in the dashboard.
 
 ![AgentHive agents table](docs/images/agents.png)
@@ -87,10 +87,10 @@ flowchart LR
     ah -->|"client-go: namespace, quota,<br/>NetworkPolicy, Secrets"| ns1
     ah -->|"Helm SDK: install<br/>charts/agenthive-instance"| ns1
     ah --> ns2
-    subgraph ns1 ["namespace: my-claude"]
+    subgraph ns1 ["namespace: hive-k7x2mq9dbr4z (my-claude)"]
         a1["Claude Code pod<br/>+ optional sidecars"]
     end
-    subgraph ns2 ["namespace: my-opencode"]
+    subgraph ns2 ["namespace: hive-p4wz8s2tcn6g (my-opencode)"]
         a2["opencode pod<br/>+ optional sidecars"]
     end
 ```
