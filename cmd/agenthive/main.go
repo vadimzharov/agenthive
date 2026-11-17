@@ -79,6 +79,9 @@ func run() error {
 	if err := store.MigrateConfigMapRecords(context.Background()); err != nil && !instances.IsMigrationIncomplete(err) {
 		return err
 	}
+	if err := store.SweepPendingCredentials(context.Background()); err != nil {
+		log.Printf("warning: sweeping leftover pending credentials: %v", err)
+	}
 	credsManager := credentials.NewManager(clientset, storeNamespace)
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	// Fleet-wide defaults that are inherently cluster-specific, so they
@@ -98,6 +101,18 @@ func run() error {
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
 
+	// The AgentInstance controller (issue #140): applies what the API
+	// saves. Leader-elected, so a second replica (or a local `go run`
+	// against the same cluster) never applies the same change twice --
+	// but only the leader's API requests complete; see docs/development.md.
+	mgr, err := newControllerManager(restConfig, storeNamespace)
+	if err != nil {
+		return err
+	}
+	if err := provisioner.SetupController(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
+	}
+
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir)
 	httpServer := &http.Server{
 		Addr:              addr,
@@ -109,6 +124,9 @@ func run() error {
 	// and the task watcher share the same shutdown signal.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	mgrErr := make(chan error, 1)
+	go func() { mgrErr <- mgr.Start(ctx) }()
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -132,6 +150,12 @@ func run() error {
 	case err := <-errCh:
 		if err != nil && err != http.ErrServerClosed {
 			return err
+		}
+	case err := <-mgrErr:
+		// Includes losing the leader lease: exit, and let the pod
+		// restart rather than serve an API nothing applies.
+		if ctx.Err() == nil {
+			return fmt.Errorf("AgentInstance controller stopped: %w", err)
 		}
 	case <-ctx.Done():
 		log.Println("shutting down")

@@ -3,9 +3,11 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -57,6 +59,13 @@ const (
 	// before Reserve treats it as left over from a Create that died
 	// between claiming the name and creating the CR.
 	staleClaimAge = time.Minute
+
+	// teardownFinalizer holds an AgentInstance until the controller has
+	// torn the instance down (issue #140).
+	teardownFinalizer = "agenthive.io/teardown"
+	// requestAnnotation carries the ID of the latest change the API
+	// asked for; the controller echoes it in status.observedRequest.
+	requestAnnotation = "agenthive.io/request"
 )
 
 // agentInstanceGVR is the AgentInstance resource, for the dynamic client.
@@ -147,8 +156,9 @@ func ownerRefTo(cr *v1alpha1.AgentInstance) metav1.OwnerReference {
 // ---- Store API ----
 
 // Reserve writes spec as a brand-new record, failing with ErrAlreadyExists
-// if the name is taken (by a current or a legacy record).
-func (s *Store) Reserve(ctx context.Context, spec StoredSpec) error {
+// if the name is taken (by a current or a legacy record). requestID is the
+// change the controller should report back on (see SaveSpec).
+func (s *Store) Reserve(ctx context.Context, spec StoredSpec, requestID string) error {
 	if legacy, err := s.legacyRecord(ctx, spec.Name); err != nil {
 		return err
 	} else if legacy {
@@ -157,7 +167,7 @@ func (s *Store) Reserve(ctx context.Context, spec StoredSpec) error {
 	if err := s.claimName(ctx, spec); err != nil {
 		return err
 	}
-	cr, err := s.createCR(ctx, spec)
+	cr, err := s.createCR(ctx, spec, requestID)
 	if err != nil {
 		// Free the name again; this create never happened.
 		_ = s.releaseClaim(context.WithoutCancel(ctx), spec.Name, spec.ID)
@@ -171,38 +181,47 @@ func (s *Store) Reserve(ctx context.Context, spec StoredSpec) error {
 	return nil
 }
 
-// Save overwrites an existing record. It never creates one: a record that
-// vanished (an instance deleted while its Create or Update was still
-// running) returns ErrNotFound instead of being resurrected. Records are
-// keyed by ID, so a late write for a deleted instance can't land on a
-// newer instance that reused its name either.
-func (s *Store) Save(ctx context.Context, spec StoredSpec) error {
-	u, err := s.crs().Get(ctx, spec.ID, metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
+// SaveSpec writes spec's desired state to an existing record, stamped with
+// requestID so the caller can wait for the controller to handle it
+// (WaitForRequest). Status is the controller's and isn't touched.
+//
+// It never creates a record: one that vanished, or is being deleted,
+// returns ErrNotFound instead of being resurrected. Records are keyed by
+// ID, so a late write for a deleted instance can't land on a newer
+// instance that reused its name either.
+func (s *Store) SaveSpec(ctx context.Context, spec StoredSpec, requestID string) error {
+	existing, err := s.GetCR(ctx, spec.ID)
+	if errors.Is(err, ErrNotFound) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("fetching existing store record: %w", err)
 	}
-	existing, err := fromUnstructured(u)
-	if err != nil {
-		return err
-	}
 	if existing.Spec.Name != spec.Name || existing.DeletionTimestamp != nil {
 		return ErrNotFound
 	}
 	want := specToCR(spec, s.namespace)
-	existing.Labels = mergeLabels(existing.Labels, want.Labels)
-	existing.Spec = want.Spec
-	existing.Status = mergeStatus(existing.Status, want.Status)
-	saved, err := s.writeCR(ctx, existing)
-	if err != nil {
-		return fmt.Errorf("writing store record for %q: %w", spec.Name, err)
+	// One JSON patch, no resourceVersion: the controller's status writes
+	// bump it constantly, and the spec is the API's alone. The uid test
+	// keeps a write from landing on a re-created object with this ID.
+	var ops []map[string]any
+	if existing.UID != "" { // only fake clients leave it empty
+		ops = append(ops, map[string]any{"op": "test", "path": "/metadata/uid", "value": string(existing.UID)})
 	}
-	if spec.TaskOutput != "" {
-		if err := s.writeTaskOutput(ctx, saved, spec.TaskOutput); err != nil {
-			return fmt.Errorf("writing task output for %q: %w", spec.Name, err)
+	ops = append(ops, map[string]any{"op": "replace", "path": "/spec", "value": want.Spec})
+	if existing.Annotations == nil {
+		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
+	}
+	ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(requestAnnotation), "value": requestID})
+	patch, err := json.Marshal(ops)
+	if err != nil {
+		return err
+	}
+	if _, err := s.crs().Patch(ctx, spec.ID, types.JSONPatchType, patch, metav1.PatchOptions{}); err != nil {
+		if apierrors.IsNotFound(err) || apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test") {
+			return ErrNotFound
 		}
+		return fmt.Errorf("writing store record for %q: %w", spec.Name, err)
 	}
 	return nil
 }
@@ -233,29 +252,43 @@ func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 	return &spec, nil
 }
 
-// Delete removes the record and frees its name. A missing record is not
-// an error.
-func (s *Store) Delete(ctx context.Context, name string) error {
-	cr, err := s.getCR(ctx, name)
+// RequestDelete starts deleting the record: the CR gets its
+// deletionTimestamp, and the controller's finalizer tears the instance
+// down and then calls FinalizeRecord. requestID stamps the request, so the
+// caller can tell a failed teardown attempt apart (WaitForDeletion).
+func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, requestID string) error {
+	// The finalizer is set at create (and added by the controller to
+	// migrated records), but make sure: without it the CR would vanish
+	// with nothing torn down.
+	if err := s.patchMeta(ctx, cr, true, requestID); err != nil {
+		return err
+	}
+	err := s.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &cr.UID}})
 	if apierrors.IsNotFound(err) {
-		// No record; drop a claim left without one, if any.
-		return s.releaseClaim(ctx, name, "")
+		return nil
 	}
-	if err != nil {
+	return err
+}
+
+// FinalizeRecord removes everything the record owns in AgentHive's
+// namespace -- task output, pending credentials, the migrated ConfigMap,
+// the name claim -- and then the finalizer, letting the CR go. Called by
+// the controller once the instance itself is torn down.
+func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) error {
+	cms := s.client.CoreV1().ConfigMaps(s.namespace)
+	if err := cms.Delete(ctx, taskOutputName(cr.Name), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	// Owned objects (claim, task output) would also go through GC, but
-	// the name is freed right away so a quick re-create doesn't 409.
-	if err := s.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &cr.UID}}); err != nil && !apierrors.IsNotFound(err) {
+	if err := s.DeletePendingCredentials(ctx, cr.Name); err != nil {
 		return err
 	}
-	if err := s.client.CoreV1().ConfigMaps(s.namespace).Delete(ctx, taskOutputName(cr.Name), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+	if err := s.deleteMigratedRecord(ctx, cr.Spec.Name, cr.Name); err != nil {
 		return err
 	}
-	if err := s.deleteMigratedRecord(ctx, name, cr.Name); err != nil {
+	if err := s.releaseClaim(ctx, cr.Spec.Name, cr.Name); err != nil {
 		return err
 	}
-	return s.releaseClaim(ctx, name, cr.Name)
+	return s.removeFinalizer(ctx, cr)
 }
 
 // deleteMigratedRecord removes the pre-CR ConfigMap a migrated instance
@@ -308,9 +341,6 @@ func (s *Store) List(ctx context.Context) ([]StoredSpec, error) {
 			log.Printf("store: skipping %v", err)
 			continue
 		}
-		if cr.DeletionTimestamp != nil {
-			continue
-		}
 		spec := crToSpec(cr)
 		spec.TaskOutput = outputByID[spec.ID]
 		specs = append(specs, spec)
@@ -334,7 +364,7 @@ func (s *Store) getCR(ctx context.Context, name string) (*v1alpha1.AgentInstance
 		if err != nil {
 			return nil, err
 		}
-		if cr.Spec.Name == name && cr.DeletionTimestamp == nil {
+		if cr.Spec.Name == name {
 			found = append(found, cr)
 		}
 	}
@@ -351,8 +381,13 @@ func (s *Store) getCR(ctx context.Context, name string) (*v1alpha1.AgentInstance
 // createCR creates spec's AgentInstance and writes its status. The API
 // server drops status on create (it's a subresource), so that's a second
 // write.
-func (s *Store) createCR(ctx context.Context, spec StoredSpec) (*v1alpha1.AgentInstance, error) {
+func (s *Store) createCR(ctx context.Context, spec StoredSpec, requestID string) (*v1alpha1.AgentInstance, error) {
 	want := specToCR(spec, s.namespace)
+	want.Finalizers = []string{teardownFinalizer}
+	want.Annotations = map[string]string{}
+	if requestID != "" {
+		want.Annotations[requestAnnotation] = requestID
+	}
 	u, err := toUnstructured(want)
 	if err != nil {
 		return nil, err
@@ -375,25 +410,6 @@ func (s *Store) createCR(ctx context.Context, spec StoredSpec) (*v1alpha1.AgentI
 	return cr, nil
 }
 
-// writeCR writes cr's spec and labels, then its status.
-func (s *Store) writeCR(ctx context.Context, cr *v1alpha1.AgentInstance) (*v1alpha1.AgentInstance, error) {
-	status := cr.Status
-	u, err := toUnstructured(cr)
-	if err != nil {
-		return nil, err
-	}
-	updated, err := s.crs().Update(ctx, u, metav1.UpdateOptions{})
-	if err != nil {
-		return nil, err
-	}
-	out, err := fromUnstructured(updated)
-	if err != nil {
-		return nil, err
-	}
-	out.Status = status
-	return s.updateStatus(ctx, out)
-}
-
 func (s *Store) updateStatus(ctx context.Context, cr *v1alpha1.AgentInstance) (*v1alpha1.AgentInstance, error) {
 	u, err := toUnstructured(cr)
 	if err != nil {
@@ -404,31 +420,6 @@ func (s *Store) updateStatus(ctx context.Context, cr *v1alpha1.AgentInstance) (*
 		return nil, fmt.Errorf("writing AgentInstance status: %w", err)
 	}
 	return fromUnstructured(updated)
-}
-
-// mergeStatus keeps the parts of status the Store doesn't own (conditions,
-// phase, observedGeneration -- the controller's, from #140) and replaces
-// the rest.
-func mergeStatus(existing, want v1alpha1.AgentInstanceStatus) v1alpha1.AgentInstanceStatus {
-	want.Conditions = existing.Conditions
-	want.Phase = existing.Phase
-	want.Message = existing.Message
-	want.ObservedGeneration = existing.ObservedGeneration
-	if want.CreatedAt == nil {
-		want.CreatedAt = existing.CreatedAt
-	}
-	return want
-}
-
-func mergeLabels(existing, want map[string]string) map[string]string {
-	out := make(map[string]string, len(existing)+len(want))
-	for k, v := range existing {
-		out[k] = v
-	}
-	for k, v := range want {
-		out[k] = v
-	}
-	return out
 }
 
 // claimName atomically reserves spec.Name for spec.ID. An existing claim

@@ -147,6 +147,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Mode:                        s.Mode,
 		TaskInstructions:            s.TaskInstructions,
 		TaskStatus:                  st.TaskStatus,
+		ReconcileError:              st.ReconcileError,
+		Deleting:                    cr.DeletionTimestamp != nil,
 	}
 	// Records migrated from ConfigMaps keep their original creation time
 	// in status; anything else falls back to the object's own.

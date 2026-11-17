@@ -1,0 +1,359 @@
+package instances
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+// Store operations added with the controller (issue #140): who writes what.
+//
+//   - The API writes spec and the request annotation (Reserve, SaveSpec,
+//     RequestDelete), and passwords into a pending Secret.
+//   - The controller writes status (UpdateStatus) and finalizes deletions
+//     (FinalizeRecord).
+//   - TaskWatcher writes task results (SaveTaskResult).
+
+const (
+	// pendingCredentialsPrefix names the Secret that carries passwords an
+	// API request set, from the API to the controller. Passwords never go
+	// into the AgentInstance (AGENTS.md: never round-trip secrets).
+	pendingCredentialsPrefix = "agenthive-pending-"
+	pendingCredentialsLabel  = "agenthive.io/pending-credentials"
+	// pendingCredentialsMaxAge is how old a pending Secret with no
+	// AgentInstance must be before the startup sweep removes it.
+	pendingCredentialsMaxAge = 10 * time.Minute
+
+	pwKeyServer     = "serverPassword"
+	pwKeyCodeServer = "codeServerPassword"
+	pwKeyBrowser    = "browserPassword"
+
+	// waitPollInterval is how often the API checks whether the
+	// controller handled its request.
+	waitPollInterval = 500 * time.Millisecond
+)
+
+func pendingCredentialsName(id string) string { return pendingCredentialsPrefix + id }
+
+// newRequestID returns a random ID for one API change.
+func newRequestID() (string, error) {
+	b := make([]byte, 8)
+	if _, err := rand.Read(b); err != nil {
+		return "", fmt.Errorf("generating request ID: %w", err)
+	}
+	return hex.EncodeToString(b), nil
+}
+
+// jsonPointerEscape escapes a key for a JSON patch path (RFC 6901).
+func jsonPointerEscape(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
+}
+
+// GetCR reads the AgentInstance with this ID straight from the API server
+// (no cache). ErrNotFound if there's none.
+func (s *Store) GetCR(ctx context.Context, id string) (*v1alpha1.AgentInstance, error) {
+	u, err := s.crs().Get(ctx, id, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return fromUnstructured(u)
+}
+
+// UpdateStatus applies mutate to the latest status of AgentInstance id and
+// writes it, retrying on conflicts.
+func (s *Store) UpdateStatus(ctx context.Context, id string, mutate func(*v1alpha1.AgentInstanceStatus)) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		cr, err := s.GetCR(ctx, id)
+		if err != nil {
+			return err
+		}
+		mutate(&cr.Status)
+		_, err = s.updateStatus(ctx, cr)
+		return err
+	})
+}
+
+// EnsureFinalizer adds the teardown finalizer if it's missing.
+func (s *Store) EnsureFinalizer(ctx context.Context, cr *v1alpha1.AgentInstance) error {
+	if slices.Contains(cr.Finalizers, teardownFinalizer) {
+		return nil
+	}
+	return s.patchMeta(ctx, cr, true, "")
+}
+
+// patchMeta adds the finalizer (if ensureFinalizer) and sets the request
+// annotation (if requestID isn't empty) in one merge patch.
+func (s *Store) patchMeta(ctx context.Context, cr *v1alpha1.AgentInstance, ensureFinalizer bool, requestID string) error {
+	meta := map[string]any{"uid": string(cr.UID)}
+	if ensureFinalizer && !slices.Contains(cr.Finalizers, teardownFinalizer) {
+		meta["finalizers"] = append(slices.Clone(cr.Finalizers), teardownFinalizer)
+	}
+	if requestID != "" {
+		meta["annotations"] = map[string]string{requestAnnotation: requestID}
+	}
+	if len(meta) == 1 {
+		return nil
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": meta})
+	if err != nil {
+		return err
+	}
+	_, err = s.crs().Patch(ctx, cr.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	return err
+}
+
+func (s *Store) removeFinalizer(ctx context.Context, cr *v1alpha1.AgentInstance) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		latest, err := s.GetCR(ctx, cr.Name)
+		if err == ErrNotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(latest.Finalizers, teardownFinalizer) {
+			return nil
+		}
+		latest.Finalizers = slices.DeleteFunc(slices.Clone(latest.Finalizers), func(f string) bool { return f == teardownFinalizer })
+		u, err := toUnstructured(latest)
+		if err != nil {
+			return err
+		}
+		_, err = s.crs().Update(ctx, u, metav1.UpdateOptions{})
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		return err
+	})
+}
+
+// SaveTaskResult records a finished task: its status in the CR and its
+// output in the task-output ConfigMap. Nothing else in the record changes.
+func (s *Store) SaveTaskResult(ctx context.Context, spec StoredSpec) error {
+	cr, err := s.GetCR(ctx, spec.ID)
+	if err != nil {
+		return err
+	}
+	if cr.DeletionTimestamp != nil {
+		return ErrNotFound
+	}
+	if err := s.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.TaskStatus = spec.TaskStatus
+		st.TaskCompletedAt = nil
+		if spec.TaskCompletedAt != nil {
+			st.TaskCompletedAt = metaTime(*spec.TaskCompletedAt)
+		}
+		st.UpdatedAt = metaTime(spec.UpdatedAt)
+	}); err != nil {
+		return err
+	}
+	if spec.TaskOutput == "" {
+		return nil
+	}
+	return s.writeTaskOutput(ctx, cr, spec.TaskOutput)
+}
+
+// ---- Pending credentials ----
+
+// pendingPasswords are the passwords one API request set. Empty means
+// "keep the current one (or generate one, on create)".
+type pendingPasswords struct {
+	Server, CodeServer, Browser string
+}
+
+func (pw pendingPasswords) empty() bool {
+	return pw.Server == "" && pw.CodeServer == "" && pw.Browser == ""
+}
+
+// WritePendingCredentials stores the passwords a request set, for the
+// controller to apply. owner may be nil on create (the CR doesn't exist
+// yet); OwnPendingCredentials links it afterwards.
+func (s *Store) WritePendingCredentials(ctx context.Context, id string, pw pendingPasswords, owner *v1alpha1.AgentInstance) error {
+	if pw.empty() {
+		return nil
+	}
+	data := map[string][]byte{}
+	for k, v := range map[string]string{pwKeyServer: pw.Server, pwKeyCodeServer: pw.CodeServer, pwKeyBrowser: pw.Browser} {
+		if v != "" {
+			data[k] = []byte(v)
+		}
+	}
+	sec := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      pendingCredentialsName(id),
+			Namespace: s.namespace,
+			Labels:    map[string]string{managedByLabel: managedByValue, instanceIDLabel: id, pendingCredentialsLabel: "true"},
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: data,
+	}
+	if owner != nil {
+		sec.OwnerReferences = []metav1.OwnerReference{ownerRefTo(owner)}
+	}
+	secrets := s.client.CoreV1().Secrets(s.namespace)
+	return upsert(ctx, func() error {
+		_, err := secrets.Create(ctx, sec, metav1.CreateOptions{})
+		return err
+	}, func() error {
+		// A second request before the first was applied: its passwords
+		// add to the pending ones rather than replace them.
+		existing, err := secrets.Get(ctx, sec.Name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if existing.Data == nil {
+			existing.Data = map[string][]byte{}
+		}
+		for k, v := range data {
+			existing.Data[k] = v
+		}
+		if owner != nil {
+			existing.OwnerReferences = sec.OwnerReferences
+		}
+		_, err = secrets.Update(ctx, existing, metav1.UpdateOptions{})
+		return err
+	})
+}
+
+// OwnPendingCredentials links a pending Secret written before its CR
+// existed to that CR, so GC removes it with the CR.
+func (s *Store) OwnPendingCredentials(ctx context.Context, cr *v1alpha1.AgentInstance) error {
+	patch, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{"ownerReferences": []metav1.OwnerReference{ownerRefTo(cr)}},
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.client.CoreV1().Secrets(s.namespace).Patch(ctx, pendingCredentialsName(cr.Name), types.MergePatchType, patch, metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// ReadPendingCredentials returns the pending passwords for id (all empty
+// if there are none).
+func (s *Store) ReadPendingCredentials(ctx context.Context, id string) (pendingPasswords, error) {
+	sec, err := s.client.CoreV1().Secrets(s.namespace).Get(ctx, pendingCredentialsName(id), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return pendingPasswords{}, nil
+	}
+	if err != nil {
+		return pendingPasswords{}, fmt.Errorf("reading pending credentials: %w", err)
+	}
+	return pendingPasswords{
+		Server:     string(sec.Data[pwKeyServer]),
+		CodeServer: string(sec.Data[pwKeyCodeServer]),
+		Browser:    string(sec.Data[pwKeyBrowser]),
+	}, nil
+}
+
+// DeletePendingCredentials removes id's pending Secret once applied.
+func (s *Store) DeletePendingCredentials(ctx context.Context, id string) error {
+	err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, pendingCredentialsName(id), metav1.DeleteOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// SweepPendingCredentials deletes pending Secrets whose AgentInstance
+// doesn't exist and that are older than pendingCredentialsMaxAge: left
+// over from a create that died between writing them and the CR.
+func (s *Store) SweepPendingCredentials(ctx context.Context) error {
+	list, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: pendingCredentialsLabel + "=true"})
+	if err != nil {
+		return fmt.Errorf("listing pending credentials: %w", err)
+	}
+	for _, sec := range list.Items {
+		if time.Since(sec.CreationTimestamp.Time) < pendingCredentialsMaxAge {
+			continue
+		}
+		id := sec.Labels[instanceIDLabel]
+		if _, err := s.GetCR(ctx, id); err != ErrNotFound {
+			continue
+		}
+		if err := s.DeletePendingCredentials(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ---- Waiting for the controller ----
+
+// errStillApplying is returned when the API stops waiting before the
+// controller finished; the change is saved and still gets applied.
+var errStillApplying = fmt.Errorf("timed out waiting for the change to be applied -- it's saved, and AgentHive keeps applying it in the background")
+
+// WaitForRequest polls AgentInstance id until the controller has handled
+// requestID, and returns the CR as it was then. A failed attempt is
+// returned as an error (the controller keeps retrying).
+func (s *Store) WaitForRequest(ctx context.Context, id, requestID string) (*v1alpha1.AgentInstance, error) {
+	t := time.NewTicker(waitPollInterval)
+	defer t.Stop()
+	for {
+		cr, err := s.GetCR(ctx, id)
+		if err == ErrNotFound {
+			return nil, fmt.Errorf("the instance was deleted while the change was being applied")
+		}
+		if err != nil {
+			return nil, err
+		}
+		if cr.Status.ObservedRequest == requestID {
+			if cr.Status.ReconcileError != "" {
+				return cr, fmt.Errorf("%s", cr.Status.ReconcileError)
+			}
+			return cr, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, errStillApplying
+		case <-t.C:
+		}
+	}
+}
+
+// WaitForDeletion polls until AgentInstance id is gone. If the
+// controller's teardown attempt for requestID failed, that's returned (it
+// keeps retrying).
+func (s *Store) WaitForDeletion(ctx context.Context, id, requestID string) error {
+	t := time.NewTicker(waitPollInterval)
+	defer t.Stop()
+	for {
+		cr, err := s.GetCR(ctx, id)
+		if err == ErrNotFound {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if cr.Status.ObservedRequest == requestID && cr.Status.ReconcileError != "" {
+			return fmt.Errorf("tearing the instance down failed (AgentInstance keeps retrying): %s", cr.Status.ReconcileError)
+		}
+		select {
+		case <-ctx.Done():
+			return errStillApplying
+		case <-t.C:
+		}
+	}
+}

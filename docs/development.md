@@ -82,6 +82,17 @@ point it at one you already have access to:
 > set the toolbox and agent-runtime defaults that the chart's
 > `instanceDefaults` would normally provide. Without a runtime image,
 > creating an instance fails.
+>
+> The AgentInstance controller is leader-elected through a Lease in the
+> store namespace (`agenthive-controller`). Create, edit and delete wait
+> for the controller to apply the change, so a local run that shares its
+> store namespace with an AgentHive already running in the cluster only
+> completes those requests while it holds the lease: they hang until the
+> handler timeout otherwise. A separate `AGENTHIVE_NAMESPACE` avoids that
+> too. The CRD must be installed on the cluster (`helm upgrade` of
+> `charts/agenthive`, or `kubectl apply -f
+> charts/agenthive/templates/crds/`), and your kubeconfig user needs the
+> Role from `charts/agenthive/templates/role.yaml` in that namespace.
 
 Iterating on the UI itself is faster with Vite's own dev server
 (`cd web && npm run dev`), which proxies `/api/*` to a `go run

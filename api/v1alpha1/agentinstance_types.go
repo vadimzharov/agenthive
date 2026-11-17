@@ -242,6 +242,21 @@ type AgentInstanceStatus struct {
 	// +optional
 	Message string `json:"message,omitempty"`
 
+	// ObservedRequest is the last agenthive.io/request annotation the
+	// controller handled, successfully or not. AgentHive's API sets the
+	// annotation on every change and waits for it to show up here.
+	// +optional
+	ObservedRequest string `json:"observedRequest,omitempty"`
+	// ReconcileError is why the last attempt to apply the spec failed.
+	// Empty once an attempt succeeds. The controller keeps retrying.
+	// +optional
+	ReconcileError string `json:"reconcileError,omitempty"`
+	// ReplacedStuckPods are the agent pods the last applied change
+	// replaced because they never came up on the old template (#37).
+	// +optional
+	// +listType=atomic
+	ReplacedStuckPods []ReplacedPod `json:"replacedStuckPods,omitempty"`
+
 	// Conditions are the detailed state (#141).
 	// +optional
 	// +listType=map
@@ -279,4 +294,11 @@ type AgentInstanceStatus struct {
 	TaskStatus string `json:"taskStatus,omitempty"`
 	// +optional
 	TaskCompletedAt *metav1.Time `json:"taskCompletedAt,omitempty"`
+}
+
+// ReplacedPod is one agent pod a change replaced, and why it counted as
+// stuck.
+type ReplacedPod struct {
+	Pod    string `json:"pod"`
+	Reason string `json:"reason"`
 }
