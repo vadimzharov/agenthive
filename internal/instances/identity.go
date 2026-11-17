@@ -23,10 +23,11 @@ const (
 	// generateName suffixes: lowercase, DNS-safe, no vowels (so an ID can't
 	// spell a word) and no look-alike characters (0/o, 1/l).
 	instanceIDAlphabet = "bcdfghjklmnpqrstvwxz2456789"
-	// instanceIDLength gives 27^8 ~= 2.8e11 possible IDs. Collisions are
+	// instanceIDLength gives 27^12 ~= 1.5e17 possible IDs. Collisions are
 	// caught anyway (Create checks the namespace is free before using an
-	// ID), so this only has to make retries rare.
-	instanceIDLength = 8
+	// ID), so this only has to make retries rare. The longest derived name,
+	// hive-<id>-sandbox, is 25 chars -- well within the 63-char limit.
+	instanceIDLength = 12
 )
 
 // newInstanceID returns a fresh random instance ID.

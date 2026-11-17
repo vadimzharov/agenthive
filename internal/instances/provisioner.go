@@ -325,7 +325,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	return p.toInstance(ctx, spec), nil
 }
 
-// maxIDAttempts bounds allocateInstanceID's retries. With 27^8 IDs a
+// maxIDAttempts bounds allocateInstanceID's retries. With 27^12 IDs a
 // single retry is already vanishingly rare; this only guards a loop.
 const maxIDAttempts = 5
 
