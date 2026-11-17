@@ -95,7 +95,11 @@ if [ "$(id -u)" = "0" ]; then
     exec su-exec claude "$0" "$@"
 fi
 
-git config --global --add safe.directory '*'
+# Guarded: with the toolbox off (issue #102) the minimal agent-runtime
+# image has no git at all, and `set -e` would end the container here.
+if command -v git >/dev/null 2>&1; then
+    git config --global --add safe.directory '*'
+fi
 
 # Start in the workspace, not / (issue #46): the vendor node:22-alpine
 # image has no WORKDIR, so without this tmux -- and the agent inside it --

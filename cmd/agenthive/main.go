@@ -74,6 +74,7 @@ func run() error {
 	// in here. Both only apply until an admin saves the corresponding
 	// Harness/Settings -> Routing entry.
 	agentSettings.SetDefaultToolsImage(os.Getenv("AGENTHIVE_DEFAULT_TOOLS_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_TOOLS_IMAGE_TAG"))
+	agentSettings.SetDefaultRuntimeImage(os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY"), os.Getenv("AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG"))
 	cfg := instances.DefaultConfig()
 	if raw := os.Getenv("AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &cfg.GatewayParentRefs); err != nil {

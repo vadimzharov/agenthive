@@ -48,7 +48,7 @@ spec:
       {{- if not $iv }}
       initContainers:
         - name: agent-tools-copy
-          image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+          image: {{ include "agenthive-instance.agentToolsImage" . | quote }}
           command:
             - sh
             - -c
@@ -420,7 +420,7 @@ spec:
         {{- if $iv }}
         - name: agent-tools
           image:
-            reference: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+            reference: {{ include "agenthive-instance.agentToolsImage" . | quote }}
             pullPolicy: IfNotPresent
         {{- else }}
         - name: agent-tools

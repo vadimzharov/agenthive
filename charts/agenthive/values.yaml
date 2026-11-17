@@ -33,6 +33,16 @@ instanceDefaults:
   toolsImage:
     repository: ghcr.io/vadimzharov/agenthive-agent-tools
     tag: v0.1.1
+  # The minimal "agent-runtime" image (agents/agent-runtime/Dockerfile,
+  # issue #102) that replaces the toolbox for instances created with the
+  # toolbox turned off: tini, su-exec, tmux, ttyd and the Claude/Codex CLIs,
+  # nothing else. Versioned independently (git tags agent-runtime-vX.Y.Z);
+  # the tag is set in a release PR. The Harness page (Toolbox tab) can
+  # override either field. With no tag anywhere, turning an instance's
+  # toolbox off fails with a clear error; toolbox-on instances don't use it.
+  runtimeImage:
+    repository: ghcr.io/vadimzharov/agenthive-agent-runtime
+    tag: ""
   # Gateway API parentRefs every agent HTTPRoute points at. Empty means
   # agent routes default to classic Ingress instead.
   gatewayParentRefs: []

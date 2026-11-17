@@ -48,3 +48,23 @@ in /workspace itself.
 /workspace
 {{- end -}}
 {{- end -}}
+
+{{/*
+agenthive-instance.agentToolsImage is the image that fills the agent pod's
+`agent-tools` volume (issue #102): toolsImage (the full toolbox) by default,
+or runtimeImage (the minimal agent-runtime: boot + terminal + agent CLI,
+nothing else) when toolbox.enabled is false. Both images share one layout
+(/opt/agent-tools + /opt/agent-tools-root), so every PATH/TERMINFO_DIRS/
+tini reference built from it is the same either way -- entries for tools
+the runtime doesn't ship just point at directories that don't exist.
+*/}}
+{{- define "agenthive-instance.agentToolsImage" -}}
+{{- if .Values.toolbox.enabled -}}
+{{- printf "%v:%v" .Values.toolsImage.repository .Values.toolsImage.tag -}}
+{{- else -}}
+{{- if or (not .Values.runtimeImage.repository) (not .Values.runtimeImage.tag) -}}
+{{- fail "toolbox.enabled is false but runtimeImage.repository/tag is not set -- the pod needs the minimal agent-runtime image to boot without the toolbox" -}}
+{{- end -}}
+{{- printf "%v:%v" .Values.runtimeImage.repository .Values.runtimeImage.tag -}}
+{{- end -}}
+{{- end -}}

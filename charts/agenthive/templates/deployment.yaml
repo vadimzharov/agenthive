@@ -94,6 +94,16 @@ spec:
               value: {{ .tag | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.instanceDefaults.runtimeImage }}
+            {{- with .repository }}
+            - name: AGENTHIVE_DEFAULT_RUNTIME_IMAGE_REPOSITORY
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .tag }}
+            - name: AGENTHIVE_DEFAULT_RUNTIME_IMAGE_TAG
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
             {{- with .Values.instanceDefaults.gatewayParentRefs }}
             - name: AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS
               value: {{ toJson . | quote }}

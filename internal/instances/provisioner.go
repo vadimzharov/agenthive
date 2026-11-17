@@ -145,6 +145,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository), firstNonEmpty(req.ToolsImageTag, defaultToolsTag)); err != nil {
 		return nil, err
 	}
+	toolboxDisabled := req.ToolboxEnabled != nil && !*req.ToolboxEnabled
+	if toolboxDisabled {
+		if err := p.checkRuntimeImage(ctx); err != nil {
+			return nil, err
+		}
+	}
 	defaultResourceRequestsCPU, defaultResourceRequestsMemory, defaultResourceLimitsMemory, err := p.agentSettings.GetResourceDefaults(ctx, agentType)
 	if err != nil {
 		return nil, fmt.Errorf("resolving default resources for agentType %q: %w", agentType, err)
@@ -193,6 +199,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
 		ToolsImageTag:               firstNonEmpty(req.ToolsImageTag, defaultToolsTag),
 		ToolsDeliveryMode:           toolsDeliveryMode,
+		ToolboxDisabled:             toolboxDisabled,
 		StorageConfigSize:           firstNonEmpty(req.StorageConfigSize, p.cfg.DefaultStorageConfigSize),
 		StorageDataSize:             firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
 		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
@@ -502,6 +509,17 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
 		return err
 	}
+	// Toolbox dependency rules (issue #102): fast and knowable, so they
+	// belong in this pre-flight rather than only failing the real Create
+	// after the dialog has closed (see AGENTS.md).
+	if checkSpec := toolboxCheckSpec(req); checkSpec.ToolboxDisabled {
+		if err := p.checkRuntimeImage(ctx); err != nil {
+			return err
+		}
+		if err := validateToolbox(checkSpec); err != nil {
+			return err
+		}
+	}
 	if len(req.CustomSkills) > 0 {
 		if _, err := p.resolveCustomSkills(ctx, req.CustomSkills); err != nil {
 			return err
@@ -580,6 +598,14 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	// above -- their stored spec has "" (not "deliberately copy"), and
 	// without a fallback that would stay empty forever.
 	spec.ToolsDeliveryMode = firstNonEmpty(req.ToolsDeliveryMode, spec.ToolsDeliveryMode, "copy")
+	if req.ToolboxEnabled != nil {
+		spec.ToolboxDisabled = !*req.ToolboxEnabled
+	}
+	if spec.ToolboxDisabled {
+		if err := p.checkRuntimeImage(ctx); err != nil {
+			return nil, err
+		}
+	}
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
@@ -819,6 +845,7 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 		inst.OpencodeTerminalURL = "https://" + spec.OpencodeTerminalHost
 	}
 	inst.TerminalEnabled = agentProfiles[spec.AgentType].TerminalAlwaysOn || spec.OpencodeTerminalEnabled
+	inst.ToolboxEnabled = !spec.ToolboxDisabled
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
 	inst.TaskStatus = spec.TaskStatus
 	inst.TaskOutput = spec.TaskOutput
@@ -1008,6 +1035,10 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	if err != nil {
 		return nil, fmt.Errorf("resolving harness capability resources: %w", err)
 	}
+	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving agent-runtime image: %w", err)
+	}
 
 	// opencode.json / LiteLLM provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
@@ -1055,6 +1086,15 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 		"toolsImage": map[string]interface{}{
 			"repository": spec.ToolsImageRepository,
 			"tag":        spec.ToolsImageTag,
+		},
+		// Which image fills the pod's agent-tools volume: toolsImage
+		// above, or -- with the toolbox off -- the minimal runtimeImage
+		// (issue #102, see toolbox.go). Always passed, so the chart
+		// default never decides for an existing release.
+		"toolbox": map[string]interface{}{"enabled": !spec.ToolboxDisabled},
+		"runtimeImage": map[string]interface{}{
+			"repository": runtimeImage.Repository,
+			"tag":        runtimeImage.Tag,
 		},
 		"toolsDeliveryMode": firstNonEmpty(spec.ToolsDeliveryMode, "copy"),
 		"serverPassword":    serverPassword,

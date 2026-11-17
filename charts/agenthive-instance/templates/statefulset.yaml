@@ -77,7 +77,7 @@ spec:
         # Image Volume feature -- not every cluster's kubelet supports
         # it, which is why "copy" (this initContainer) stays the default.
         - name: agent-tools-copy
-          image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+          image: {{ include "agenthive-instance.agentToolsImage" . | quote }}
           command:
             - sh
             - -c
@@ -823,7 +823,7 @@ spec:
         # rather than the merged tree the copy mode's cp -a produces.
         - name: agent-tools
           image:
-            reference: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
+            reference: {{ include "agenthive-instance.agentToolsImage" . | quote }}
             pullPolicy: IfNotPresent
         {{- else }}
         # Populated by the agent-tools-copy initContainer above; emptyDir

@@ -116,6 +116,21 @@ type StoredSpec struct {
 	// shape, not an immutable StatefulSet volumeClaimTemplate.
 	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
 
+	// ToolboxDisabled turns the full agent-tools toolbox off for this
+	// instance (issue #102): the pod's agent-tools volume is filled from
+	// the minimal agent-runtime image instead (AgentSettingsStore.
+	// GetRuntimeImage, agents/agent-runtime/Dockerfile) -- just what the
+	// pod needs to boot and serve its terminal (tini, su-exec, tmux, ttyd,
+	// terminfo, CA certs) plus the Claude/Codex CLIs, with no git, ssh,
+	// compilers, package managers or kubectl/buildctl. Stored inverted
+	// (false = toolbox on) so every instance created before this field
+	// existed keeps the toolbox without a migration. Capabilities that
+	// call toolbox binaries (Capability.RequiresToolbox), repo clones and
+	// an SSH credential are rejected while this is set -- see
+	// validateToolbox. Safe to flip on an existing instance: only which
+	// image fills the agent-tools volume changes, not anything immutable.
+	ToolboxDisabled bool `json:"toolboxDisabled,omitempty"`
+
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
@@ -432,6 +447,11 @@ type CreateRequest struct {
 	// anything immutable.
 	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
 
+	// ToolboxEnabled: nil defaults to true (the full toolbox, as before
+	// this field existed); false runs the agent in the minimal runtime
+	// image. See StoredSpec.ToolboxDisabled.
+	ToolboxEnabled *bool `json:"toolboxEnabled,omitempty"`
+
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
@@ -629,6 +649,10 @@ type UpdateRequest struct {
 	// StoredSpec.ToolsDeliveryMode's doc comment.
 	ToolsDeliveryMode string `json:"toolsDeliveryMode"`
 
+	// ToolboxEnabled: nil means "leave as-is"; a non-nil pointer turns the
+	// full toolbox on or off. See StoredSpec.ToolboxDisabled.
+	ToolboxEnabled *bool `json:"toolboxEnabled,omitempty"`
+
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
@@ -771,6 +795,11 @@ type Instance struct {
 	// Spec.OpencodeTerminalEnabled is set. Display-only -- the Hive map's
 	// terminal hex reads it instead of hardcoding agent type names.
 	TerminalEnabled bool `json:"terminalEnabled"`
+
+	// ToolboxEnabled is !Spec.ToolboxDisabled -- display-only, so the
+	// Hive map's toolbox hex and the edit dialog don't each have to know
+	// the stored field is inverted.
+	ToolboxEnabled bool `json:"toolboxEnabled"`
 
 	// CloneTargets is the resolved clone plan (what was cloned where),
 	// derived from Spec.Repos (or the legacy Spec.RepoURL) for display.

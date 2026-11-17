@@ -66,7 +66,11 @@ fi
 
 # Mounted repos trip git's dubious-ownership check; opencode shells out to
 # git under the hood so this needs to be set before it runs.
-git config --global --add safe.directory '*'
+# Guarded: with the toolbox off (issue #102) the minimal agent-runtime
+# image has no git at all, and `set -e` would end the container here.
+if command -v git >/dev/null 2>&1; then
+    git config --global --add safe.directory '*'
+fi
 
 # Optional second UI (see values.yaml's opencodeTerminal) -- ttyd+tmux
 # running the bare `opencode` TUI (not `opencode web`), using the exact

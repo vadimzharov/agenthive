@@ -88,6 +88,28 @@ toolsImage:
   repository: ""
   tag: ""
 
+# The full toolbox is optional per instance (issue #102). With
+# toolbox.enabled: false the agent-tools volume is filled from
+# runtimeImage instead of toolsImage -- agents/agent-runtime, the minimal
+# image with only what a pod needs to boot and serve its terminal (tini,
+# su-exec, tmux, ttyd, terminfo, CA certificates) plus the Claude/Codex
+# CLIs: no git, ssh, compilers, package managers or kubectl/buildctl. The
+# agent can chat and edit files in /workspace, nothing more. AgentHive
+# rejects cloneRepo, an SSH credential and the capabilities that call
+# toolbox binaries (buildkit, registry, k8sSandbox, browser) for such an
+# instance. Both images share the same internal layout, so nothing else in
+# this chart changes with this toggle.
+toolbox:
+  enabled: true
+
+# Only used when toolbox.enabled is false (rendering fails without it
+# then). No default here: AgentHive sets it from the Harness page's
+# runtime image (seeded from the agenthive chart's
+# instanceDefaults.runtimeImage).
+runtimeImage:
+  repository: ""
+  tag: ""
+
 # How the agent-tools image's contents reach the main agent container.
 # "copy" (default): an agent-tools-copy initContainer `cp -a`s the
 # image's filesystem into a plain emptyDir, which the main container then
