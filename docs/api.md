@@ -168,6 +168,7 @@ Top-level fields:
 | `taskStatus`, `taskOutput`, `taskCompletedAt` | | Task mode only. Status is `Running`, `Succeeded` or `Failed`. Output is the captured pod log, truncated to the last 64 KB. |
 | `skillsOutdated` | string[] | Attached custom skills whose library version changed since they were applied. Run an update to apply them. |
 | `opencodeConfigEffective` | string | opencode only: the `opencode.json` actually rendered, i.e. `spec.opencodeConfigJson` plus the generated LLM gateway provider. |
+| `opencodeConfigRegenerated` | string[] | Only on a create or update response that sent `opencodeConfigJson`: the keys in it that the LLM gateway owns and that were overwritten or removed instead of saved as sent, as dot-joined paths (`provider.llm.options.baseURL`, `provider.llm.models.extra`). See [opencode.json and the LLM gateway](#opencodejson-and-the-llm-gateway). |
 | `restartPending` | bool | A Secret/ConfigMap the pod uses, or the pod template, changed and the pod hasn't been restarted to pick it up. See [restart](#restart-an-instance). |
 | `pendingReasons` | string[] | What changed, e.g. `Env credentials changed`, `Agent pod configuration changed`. Names only, never values. |
 | `restarting` | bool | A rollout is in progress. |
@@ -284,7 +285,7 @@ afterwards; recreate the instance instead.
 | `k8sAwarenessEnabled` | bool | Adds a skill that tells the agent it runs in a Kubernetes pod. |
 | `llmBaseUrl`, `llmModels` | string, string[] | An LLM gateway: any OpenAI/Anthropic-compatible proxy, e.g. LiteLLM. A non-empty URL turns it on. opencode gets a generated `provider.llm`; Claude gets `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`; Codex gets a generated `config.toml` with `model_providers.llm`. Attach the API key as an env credential (`LLM_API_KEY` for opencode and Codex, `ANTHROPIC_API_KEY` for Claude). The old names from before the LLM gateway rename, `litellmBaseUrl`/`litellmModels`, are still accepted; the new names win if both are sent. |
 | `llmSetDefault` | bool | **Create-only.** opencode: start sessions on `llm/<first model>`. Also accepted as `litellmSetDefault`. |
-| `opencodeConfigJson` | string | opencode only: raw `opencode.json`. The LLM gateway provider (`provider.llm`) is merged into it, replacing any `provider.llm` or legacy `provider.litellm` already there. |
+| `opencodeConfigJson` | string | opencode only: raw `opencode.json`. With an LLM gateway set, the generated `provider.llm` is merged into it; see [opencode.json and the LLM gateway](#opencodejson-and-the-llm-gateway). |
 | `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires `sshCredentialName`. |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
@@ -333,6 +334,63 @@ The four host fields (`ingressHost`, `codeServerHost`, `browserHost`,
 
 Changed in v0.3.0: an omitted host used to mean "no hostname". Send `""`
 explicitly for that now.
+
+#### opencode.json and the LLM gateway
+
+With `llmBaseUrl` set, AgentHive merges a generated `provider.llm` block
+into `opencodeConfigJson`. The result is the file opencode reads
+(`opencodeConfigEffective` on the instance). The Edit dialog shows that
+file, so a saved edit usually holds a copy of `provider.llm` too.
+
+AgentHive owns these keys and regenerates them on every render:
+
+| Key | Value |
+|---|---|
+| `provider.llm.npm` | `@ai-sdk/openai-compatible` |
+| `provider.llm.name` | `LLM gateway` |
+| `provider.llm.options.baseURL` | `llmBaseUrl` |
+| `provider.llm.options.apiKey` | `{env:LLM_API_KEY}` |
+| `provider.llm.models` (which IDs exist) | Exactly `llmModels`. A model missing from the JSON gets `{}`; a model not in `llmModels` is removed. |
+| `provider.litellm` | The block's name before v0.4.0. Removed, and a `"model": "litellm/<m>"` becomes `llm/<m>`. |
+
+Everything else in your JSON is kept, including inside `provider.llm`:
+per-model settings under `models.<id>` (`name`, `limit`, `options`, …), other
+`options` keys (`timeout`, `headers`, …), other keys in the block, other
+providers and every top-level key. With `llmSetDefault`, a top-level
+`"model"` is filled in as `llm/<first model>` only when your JSON doesn't
+set one.
+
+```json
+{
+  "provider": {
+    "llm": {
+      "options": {"timeout": 600000},
+      "models": {
+        "hybrid": {"name": "Hybrid", "limit": {"context": 180000, "output": 32000}}
+      }
+    }
+  }
+}
+```
+
+With `llmModels: ["hybrid", "fast"]`, this renders with the generated `npm`,
+`name`, `baseURL` and `apiKey`, keeps `timeout` and `hybrid`'s settings, and
+adds `"fast": {}`.
+
+The response's `opencodeConfigRegenerated` lists the keys you sent that
+were overwritten or removed. A key is only listed if its value differs from
+the previous effective file, so sending back an unchanged copy (for example
+the old `baseURL` after changing `llmBaseUrl`) lists nothing:
+
+```json
+{"opencodeConfigRegenerated": ["provider.llm.options.baseURL", "provider.llm.models.extra"]}
+```
+
+opencode validates the file when it starts, and a pod with an invalid
+`opencode.json` crash-loops (the log names the bad key). A common case is
+a per-model `limit`, which needs both `context` and `output`. Up to v0.4.0,
+edits inside `provider.llm` were discarded. An invalid one saved back then
+takes effect after an upgrade, on the instance's next render and restart.
 
 ### `POST /api/instances/check`
 

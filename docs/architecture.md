@@ -1120,10 +1120,22 @@ integration guide, cross-checked against both rather than
 reconstructed from memory, since getting this schema wrong would mean
 shipping an instance that *looks* configured but silently can't reach
 its model. This is injected into (not a replacement for) whatever the
-admin also wrote in the free-form `opencode.json` textarea: fleet-
-manager parses that as JSON, overwrites just the `provider.llm`
-key, and re-serializes -- every other top-level key (agents,
+admin also wrote in the free-form `opencode.json` textarea: AgentHive
+parses that as JSON, merges the generated block into the admin's own
+`provider.llm`, and re-serializes -- every other top-level key (agents,
 instructions, other providers) the admin wrote survives untouched.
+Inside the block AgentHive owns only `npm`, `name`, `options.baseURL`,
+`options.apiKey` and the set of model IDs (exactly `llmModels`); per-model
+settings under `models.<id>` and any other keys the admin adds there
+survive too (issue #128: the block used to be replaced wholesale, so such
+edits were stored, never rendered, and no restart was offered). A model
+not in `llmModels` is dropped rather than kept: the Edit dialog saves back
+a copy of the effective file, so keeping unknown models would mean one
+removed in the LLM provider section never actually goes away. Create/
+Update report every overwritten or removed key the admin actually changed
+(compared against the previous effective file) as
+`opencodeConfigRegenerated`, and the editor computes the same list live,
+so an edit is never dropped silently.
 The generated config always references the API key as
 `{env:LLM_API_KEY}` (opencode's own env-var-substitution syntax);
 there's deliberately no dedicated `LLMAPIKey` field or secret path

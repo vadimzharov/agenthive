@@ -80,7 +80,7 @@ help panel on the right.
 | Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
 | Kubernetes sandbox | Give the agent admin rights on a separate namespace. Its name is assigned automatically, `hive-<id>-sandbox`, and shown read-only. |
 | LLM provider | Pick an LLM gateway endpoint from Settings, or type a base URL and models. |
-| opencode.json | Raw opencode config (opencode only). |
+| opencode.json | Raw opencode config (opencode only). See [Editing opencode.json](#editing-opencodejson). |
 | Secrets | Attach SSH, env and registry credentials, and custom skills. |
 
 Name, agent type, mode, repositories and restored config can't be changed
@@ -99,6 +99,27 @@ applying fails, the dialog stays open with your changes and the error
 (*Saved, but applying it failed…*): the change is saved, the instance shows
 **Degraded**, and AgentHive keeps retrying, so fix it there and save again.
 **Close, keep applying in background** closes the dialog without waiting.
+
+### Editing opencode.json
+
+![Warning under the opencode.json editor listing managed keys](images/opencode-json-managed-keys.png)
+
+On **Edit**, the opencode.json editor shows the whole file the agent gets,
+including the `provider.llm` block generated from the **LLM provider**
+section. You can change settings inside that block, such as a model's
+`name` or `limit`, or add an option like `timeout`, and they're kept.
+
+The LLM provider section owns `npm`, `name`, `options.baseURL`,
+`options.apiKey`, and which models exist. If you change one of these in the
+editor, or add a model that isn't in the LLM provider's model list, a
+warning under the editor lists each such key and what it becomes on save.
+Change those in the **LLM provider** section instead. The full rules are in
+[the API reference](api.md#opencodejson-and-the-llm-gateway).
+
+Saving opencode.json doesn't restart the agent. The instance shows
+**Restart pending** and offers a restart, and opencode reads the new file
+when it starts. If the file is invalid for opencode, for example a model
+`limit` without `output`, the pod crash-loops and its log names the bad key.
 
 ### Toolbox on or off
 
