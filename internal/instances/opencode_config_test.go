@@ -2,6 +2,7 @@ package instances
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -175,5 +176,107 @@ func TestBuildOpencodeConfigJSONLeavesLitellmAloneWithoutGateway(t *testing.T) {
 	}
 	if _, ok := m["provider"].(map[string]interface{})["litellm"]; !ok {
 		t.Errorf("provider.litellm dropped: %s", out)
+	}
+}
+
+func TestBuildOpencodeConfigJSONKeepsPerModelSettings(t *testing.T) {
+	// Issue #128: settings inside provider.llm that AgentHive doesn't own
+	// must survive the merge instead of being reset to {}.
+	spec := StoredSpec{
+		OpencodeConfigJSON: `{"provider": {"llm": {
+			"npm": "@ai-sdk/openai-compatible",
+			"options": {"baseURL": "https://gw.example", "timeout": 600000},
+			"models": {"hybrid": {"name": "Hybrid", "limit": {"context": 180000}}, "extra": {"name": "Extra"}}
+		}}}`,
+		LLMBaseURL: "https://gw.example",
+		LLMModels:  []string{"hybrid", "fast"},
+	}
+	out, err := buildOpencodeConfigJSON(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := decodeOpencodeConfig(t, out)["provider"].(map[string]interface{})["llm"].(map[string]interface{})
+	models := block["models"].(map[string]interface{})
+	hybrid := models["hybrid"].(map[string]interface{})
+	if hybrid["name"] != "Hybrid" || hybrid["limit"].(map[string]interface{})["context"] != float64(180000) {
+		t.Errorf("models.hybrid = %v, want the admin's name/limit", hybrid)
+	}
+	if fast, ok := models["fast"].(map[string]interface{}); !ok || len(fast) != 0 {
+		t.Errorf("models.fast = %v, want {} (in LLMModels, not in the JSON)", models["fast"])
+	}
+	if _, ok := models["extra"]; ok {
+		t.Errorf("models.extra kept, want it dropped (not in LLMModels)")
+	}
+	opts := block["options"].(map[string]interface{})
+	if opts["timeout"] != float64(600000) || opts["apiKey"] != "{env:LLM_API_KEY}" {
+		t.Errorf("options = %v, want admin's timeout plus generated apiKey", opts)
+	}
+	if block["name"] != "LLM gateway" {
+		t.Errorf("name = %v, want the generated name", block["name"])
+	}
+}
+
+func TestBuildOpencodeConfigJSONNonObjectBlock(t *testing.T) {
+	spec := StoredSpec{
+		OpencodeConfigJSON: `{"provider": {"llm": "nope"}}`,
+		LLMBaseURL:         "https://gw.example",
+		LLMModels:          []string{"hybrid"},
+	}
+	_, paths, err := mergeOpencodeConfig(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 || strings.Join(paths[0], ".") != "provider.llm" {
+		t.Errorf("regenerated = %v, want [provider.llm]", paths)
+	}
+}
+
+func TestOpencodeConfigRegenerated(t *testing.T) {
+	base := StoredSpec{LLMBaseURL: "https://gw.new", LLMModels: []string{"hybrid", "gpt-4.1"}}
+	previous, err := buildOpencodeConfigJSON(StoredSpec{LLMBaseURL: "https://gw.old", LLMModels: []string{"hybrid", "old"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name      string
+		submitted string
+		previous  string
+		want      []string
+	}{
+		{
+			name:      "edited managed keys and an unknown model",
+			submitted: `{"provider": {"llm": {"options": {"baseURL": "https://typed"}, "models": {"hybrid": {"limit": {"context": 1}}, "extra": {}}}}}`,
+			previous:  previous,
+			want:      []string{"provider.llm.options.baseURL", "provider.llm.models.extra"},
+		},
+		{
+			// The editor still holds the previous effective file while
+			// the LLM provider section changed baseURL and dropped "old":
+			// nothing the admin typed was lost.
+			name:      "stale copy of the previous effective file",
+			submitted: previous,
+			previous:  previous,
+			want:      nil,
+		},
+		{
+			name:      "per-model settings only",
+			submitted: `{"provider": {"llm": {"models": {"gpt-4.1": {"name": "GPT"}}}}}`,
+			previous:  previous,
+			want:      nil,
+		},
+		{
+			name:      "create: no previous file",
+			submitted: `{"provider": {"llm": {"npm": "other-sdk"}}}`,
+			want:      []string{"provider.llm.npm"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := base
+			spec.OpencodeConfigJSON = tc.submitted
+			got := opencodeConfigRegenerated(spec, tc.previous)
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

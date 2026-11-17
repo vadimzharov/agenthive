@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { CheckCircle2, CircleAlert, Braces, RotateCcw } from "lucide-react";
+import { CheckCircle2, CircleAlert, Braces, RotateCcw, TriangleAlert } from "lucide-react";
 import { Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 
@@ -22,6 +22,105 @@ export function validateOpencodeJson(text) {
   }
 }
 
+// regeneratedOpencodeKeys mirrors the backend's opencodeConfigRegenerated
+// (internal/instances/opencode_config.go, issue #128): which keys in the
+// editor the LLM provider section will overwrite or remove on save.
+// AgentHive owns provider.llm's npm, name, options.baseURL,
+// options.apiKey and the set of model IDs (exactly llmModels); everything
+// else in the block is kept. A key the editor holds unchanged from the
+// original (effective) file isn't reported -- that's a stale copy of a
+// generated value, not an edit. Returns [{ path, note }].
+export function regeneratedOpencodeKeys(text, original, llmBaseUrl, llmModels) {
+  if (!llmBaseUrl || !text || !text.trim()) return [];
+  let submitted;
+  try {
+    submitted = JSON.parse(text);
+  } catch {
+    return [];
+  }
+  if (submitted === null || typeof submitted !== "object" || Array.isArray(submitted)) return [];
+  let previous = null;
+  try {
+    previous = original && original.trim() ? JSON.parse(original) : null;
+  } catch {
+    previous = null;
+  }
+
+  const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+  const lookup = (root, path) => {
+    let cur = root;
+    for (const k of path) {
+      if (!isObj(cur) || !Object.prototype.hasOwnProperty.call(cur, k)) return { found: false };
+      cur = cur[k];
+    }
+    return { found: true, value: cur };
+  };
+  const same = (a, b) => JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
+  const models = [...new Set(llmModels.filter(Boolean))];
+  const out = [];
+  const add = (path, note) => {
+    const prev = lookup(previous, path);
+    const cur = lookup(submitted, path);
+    if (prev.found && same(prev.value, cur.value)) return;
+    out.push({ path: path.join("."), note });
+  };
+
+  const provider = submitted.provider;
+  if (provider === undefined) return out;
+  if (!isObj(provider)) {
+    add(["provider"], "must be an object; replaced");
+    return out;
+  }
+  if (Object.prototype.hasOwnProperty.call(provider, "litellm")) {
+    add(["provider", "litellm"], "old name of provider.llm; removed");
+  }
+  const block = provider.llm;
+  if (block === undefined) return out;
+  const p = (...k) => ["provider", "llm", ...k];
+  if (!isObj(block)) {
+    add(p(), "must be an object; regenerated");
+    return out;
+  }
+  const owned = (obj, key, value, path) => {
+    if (Object.prototype.hasOwnProperty.call(obj, key) && !same(obj[key], value)) {
+      add(path, `regenerated as ${JSON.stringify(value)}`);
+    }
+  };
+  owned(block, "npm", "@ai-sdk/openai-compatible", p("npm"));
+  owned(block, "name", "LLM gateway", p("name"));
+  if (block.options !== undefined) {
+    if (!isObj(block.options)) {
+      add(p("options"), "must be an object; regenerated");
+    } else {
+      owned(block.options, "baseURL", llmBaseUrl, p("options", "baseURL"));
+      owned(block.options, "apiKey", "{env:LLM_API_KEY}", p("options", "apiKey"));
+    }
+  }
+  if (block.models !== undefined) {
+    if (!isObj(block.models)) {
+      add(p("models"), "must be an object; regenerated");
+    } else {
+      for (const id of models) {
+        if (block.models[id] !== undefined && !isObj(block.models[id])) {
+          add(p("models", id), "must be an object; reset to {}");
+        }
+      }
+      for (const id of Object.keys(block.models).sort()) {
+        if (!models.includes(id)) add(p("models", id), "not in the LLM provider's model list; removed");
+      }
+    }
+  }
+  return out;
+}
+
+function sortKeys(v) {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (v !== null && typeof v === "object") {
+    return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])]));
+  }
+  return v;
+}
+
 // Browsers word JSON.parse errors differently: V8 says "... at position
 // 17" (newer versions add "(line 2 column 5)"), Firefox says "at line 2
 // column 5". Read whichever is there.
@@ -37,7 +136,7 @@ function errorPosition(text, message) {
   return { line: null, column: null };
 }
 
-export function OpencodeJsonEditor({ value, onChange, original, managedKeys }) {
+export function OpencodeJsonEditor({ value, onChange, original, managedKeys, regenerated = [] }) {
   const error = useMemo(() => validateOpencodeJson(value), [value]);
   const dirty = value !== original;
   const lineCount = value ? value.split("\n").length : 1;
@@ -101,6 +200,24 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys }) {
           <span className="text-muted-foreground">Empty -- no custom opencode.json (LLM provider settings still apply).</span>
         )}
       </div>
+      {regenerated.length > 0 && (
+        <div
+          role="status"
+          className="mt-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-700 dark:text-amber-300"
+        >
+          <p className="flex items-center gap-1.5 font-medium">
+            <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+            These keys are managed by the LLM provider section and won't be saved as typed:
+          </p>
+          <ul className="mt-1 ml-5 list-disc">
+            {regenerated.map((r) => (
+              <li key={r.path}>
+                <code>{r.path}</code>: {r.note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {managedKeys.length > 0 && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
           Managed by the <span className="font-medium">LLM provider</span> section:{" "}
