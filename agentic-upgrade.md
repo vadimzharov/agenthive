@@ -95,6 +95,7 @@ curl -fsS http://127.0.0.1:18080/api/version
 curl -fsS http://127.0.0.1:18080/api/instances    | jq -r '.[].spec.name' | sort > /tmp/agenthive-instances-before.txt
 curl -fsS http://127.0.0.1:18080/api/saved-configs | jq -r '.[].name'     | sort > /tmp/agenthive-saved-configs-before.txt
 curl -fsS http://127.0.0.1:18080/api/settings/harness-tool-images
+curl -fsS http://127.0.0.1:18080/api/settings/harness-runtime-image   # 404 before the agent-runtime existed; that's fine
 kill %1
 ```
 
@@ -118,7 +119,8 @@ Note anything unusual in the user-supplied values:
   mirrored image, not the chart's release image. Upgrading the chart won't
   change the image unless you change these. Ask about it in step 4.
 - **`instanceDefaults.toolsImage`** set: same idea. And see step 3, last
-  bullet.
+  two bullets. If it points at a private registry or mirror, the cluster
+  probably can't pull from GHCR, which matters for the agent runtime too.
 
 ## Step 3: Pick the target version and find out what changed
 
@@ -176,6 +178,27 @@ Then cross-check against the user's values file:
   `instanceDefaults.toolsImage.tag` with the catalog you printed in step 2.
   If the chart ships a newer one, plan to add it on the **Harness** page
   after the upgrade (step 8). It's a UI change, not a values change.
+- **Agent-runtime image.** Check whether the target chart has it:
+  `helm show values oci://ghcr.io/vadimzharov/charts/agenthive --version <target> | grep -A2 runtimeImage`.
+  If it does and the installed version didn't (step 2's
+  `harness-runtime-image` call returned 404), this upgrade introduces it:
+  every agent pod then mounts the agent-runtime image, and creating or
+  editing **any** instance fails with a `400` until a runtime image with a
+  tag is configured. With chart defaults that's automatic (the chart pins
+  the GHCR release). Two cases need action:
+  - The install mirrors images or uses its own registry (see step 2): the
+    user must mirror `ghcr.io/vadimzharov/agenthive-agent-runtime:<tag>`
+    (the tag from `helm show values`) or build `agents/agent-runtime`, and
+    you set `instanceDefaults.runtimeImage` in the values file.
+  - The target chart's `runtimeImage.tag` is empty (a dev build): ask for
+    the runtime image to use.
+
+  Unlike `toolsImage`, `instanceDefaults.runtimeImage` is read on every
+  start, so a newer chart default reaches an existing install by itself,
+  unless a runtime image was saved on the Harness page (step 2's
+  `harness-runtime-image` output differs from the installed chart's
+  default). Mention such an override: it pins the runtime until it's
+  cleared or updated.
 
 ## Step 4: Ask the user
 
@@ -194,7 +217,15 @@ Only ask what step 3 actually raised. A typical message:
    `agenthive-agent-tools:vX.Y.Z` on the Harness page and make it the
    default after the upgrade? New instances will use it; existing ones keep
    theirs until edited."*
-6. **Only if the installed version is below 0.3.0 and the target is 0.3.0
+6. **Agent runtime**, only if step 3 found this upgrade introduces it:
+   *"After the upgrade every agent pod also mounts the agent-runtime image
+   (`<image>:<tag>`). Your N existing agents keep running unchanged. Each
+   one moves to the new layout the next time it's edited and restarted.
+   Restarting ends that agent's live terminal session, so I won't do it
+   for you. Leave them to move over on their next edit (recommended), or
+   tell me which ones to edit and restart now?"* For a mirrored install,
+   also ask for the mirrored runtime image (step 3).
+7. **Only if the installed version is below 0.3.0 and the target is 0.3.0
    or newer:** *"After the upgrade your N existing agents (list them) stop
    being manageable until they're migrated to their new namespaces. Each
    migration stops that agent for a few minutes (longer for big
@@ -202,7 +233,7 @@ Only ask what step 3 actually raised. A typical message:
    are kept, hostnames too, passwords are regenerated. Migrate all of them
    right after the upgrade, one at a time?"* See
    [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md) for what it does.
-7. **Only if the target version is 0.1.0 and the cluster has more than one
+8. **Only if the target version is 0.1.0 and the cluster has more than one
    node** (issue #50, fixed in every later version): *"Upgrading to 0.1.0 can
    hang on multi-node clusters (the new pod can't attach the saved-configs
    volume while the old pod still has it). I can switch the Deployment to
@@ -242,7 +273,7 @@ Wait for an explicit yes.
 
 ## Step 7: Upgrade
 
-If the user agreed to it in step 4 (question 7, target 0.1.0 only):
+If the user agreed to it in step 4 (question 8, target 0.1.0 only):
 
 ```sh
 kubectl -n "$NS" patch deploy agenthive --type merge \
@@ -281,6 +312,7 @@ curl -fsS http://127.0.0.1:18080/healthz                   # ok
 curl -fsS http://127.0.0.1:18080/api/version               # "v<target>", or the custom tag the user chose
 curl -fsS http://127.0.0.1:18080/api/instances    | jq -r '.[].spec.name' | sort | diff /tmp/agenthive-instances-before.txt -
 curl -fsS http://127.0.0.1:18080/api/saved-configs | jq -r '.[].name'     | sort | diff /tmp/agenthive-saved-configs-before.txt -
+curl -fsS http://127.0.0.1:18080/api/settings/harness-runtime-image   # versions with the agent runtime: "tag" must not be empty
 kill %1
 ```
 
@@ -303,6 +335,13 @@ Post-upgrade actions agreed in step 4:
   back.
 - **Crossing v0.3.0:** migrate the instances created before it, with
   [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md).
+- **Agent runtime introduced:** for each instance the user chose in step 4,
+  `PUT /api/instances/<name>` with `{}` (re-renders it; the response shows
+  `restartPending: true`), then `POST /api/instances/<name>/restart`. Check
+  the new pod is Ready and has an `agent-runtime-copy` init container (or
+  an `agent-runtime` image volume), e.g.
+  `kubectl -n <spec.namespace> get pod <spec.workloadName>-0 -o jsonpath='{.spec.initContainers[*].name}'`.
+  Don't restart anything the user didn't pick.
 - Anything else the **Upgrade notes** listed as a manual step.
 
 ## Step 9: Rolling back
@@ -325,6 +364,8 @@ Common problems:
 | `conflict with "kubectl-patch" … .spec.strategy.type` | The old #50 workaround was applied and Helm 4 uses server-side apply. Rerun with `--force-conflicts` (step 7). |
 | `ImagePullBackOff` on the new pod | Image override points at a tag that doesn't exist, or a private registry without `imagePullSecrets`. |
 | `/api/version` still shows the old version | `image.tag` is still pinned in the values file. |
+| Creating or editing an instance returns `400 no agent-runtime image configured` | No runtime image with a tag: set `instanceDefaults.runtimeImage` in the values file, or one on the Harness page (Toolbox tab → **Agent runtime**). |
+| An agent pod is stuck in `Init:ImagePullBackOff` on `agent-runtime-copy` (or its `agent-runtime` volume) after a restart | The runtime image isn't pullable from the agent namespaces: a mirror is missing the tag, or the registry needs credentials. Fix the image, then restart the instance. |
 | `helm template` fails after the upgrade notes said to rename a key | The old key is still in the values file next to the new one. |
 | Instances missing from `/api/instances` | Crossing v0.3.0: instances created before it are expected to disappear until migrated (`agentic-migrate-v0.3.md`); AgentHive's log says "skipping legacy instance record". Otherwise: AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
 
@@ -336,6 +377,7 @@ Tell the user:
 - where the values file is, what changed in it, and where the backup is;
 - what the release notes required and what you did about each item;
 - follow-ups left for them (Harness tools image, editing instances to pick up
-  chart changes, anything else from the Upgrade notes);
+  chart changes, which instances still run the pre-agent-runtime layout
+  until their next edit and restart, anything else from the Upgrade notes);
 - that instances and saved configs are all still there;
 - the rollback command: `helm rollback <release> <previous-revision> -n <namespace>`.

@@ -43,6 +43,15 @@ Read this before exposing AgentHive beyond your own workstation.
   namespace, which takes its PVCs (and, with most StorageClasses'
   `reclaimPolicy: Delete`, the underlying volumes) down with it. The UI
   requires an explicit confirm click; the API requires `?confirm=true`.
+- **Turning the toolbox off limits tools, it doesn't sandbox the agent.**
+  Without the toolbox there's no git, ssh, curl, compilers or kubectl in
+  the agent container, and AgentHive refuses repositories, SSH keys and the
+  tool-driven capabilities for it. But the agent still runs code: Claude
+  Code and Codex containers keep `node`/`npm` from their vendor
+  `node:22-alpine` image, opencode keeps its own runtime, and egress is
+  open (next point). Use it to keep an agent to chatting and editing files,
+  not as an isolation boundary. For isolation, use a RuntimeClass (gVisor,
+  Kata) and an egress policy.
 - **Egress from instance namespaces is intentionally left open.** The
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and

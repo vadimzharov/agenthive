@@ -34,8 +34,11 @@ you; AgentHive never restarts an agent in the middle of your work on its own.
 ![Hive view](images/hive.png)
 
 **Hive** shows the same instances as a map: each agent in the middle, with
-its enabled capabilities around it (terminal, registry, Kubernetes awareness,
-browser, IDE, ...). You can change the hex labels on the Harness page.
+its enabled capabilities around it (toolbox, terminal, registry, Kubernetes
+awareness, browser, IDE, ...). The **TOOLS** hex means the instance has the
+toolbox; hover it to see which image. An agent without a TOOLS hex runs
+without a toolbox (see [Toolbox on or off](#toolbox-on-or-off)). You can
+change the hex labels on the Harness page.
 
 ## Creating an instance
 
@@ -47,7 +50,7 @@ help panel on the right.
 | Section | What you set |
 |---|---|
 | Basics | Name (a label; the instance gets its own `hive-<id>` namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
-| Image & tools | Agent image and agent-tools image (pre-filled from the defaults), and how tools are delivered. |
+| Image & tools | Agent image, whether to add the **Toolbox** and which agent-tools image (pre-filled from the defaults), and how they're delivered. |
 | Storage & exposure | PVC sizes, and the public hostname. See [Hostnames](#hostnames). |
 | Repository | SSH repositories to clone into `/workspace` once, at creation. |
 | code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames (same defaults as the main hostname). |
@@ -60,6 +63,32 @@ help panel on the right.
 Name, agent type, mode, repositories and restored config can't be changed
 after creation. Everything else can be changed with **Edit**.
 
+### Toolbox on or off
+
+![Toolbox turned off in the create dialog](images/toolbox-off.png)
+
+Every agent runs from the **agent runtime**, the small image that starts the
+pod, its terminal and the agent CLI. The **Toolbox** checkbox under
+*Image & tools* adds the agent-tools image on top: git, ssh, compilers,
+package managers, kubectl, helm, buildctl and the rest. It's on by default.
+
+Turn it off for an agent that should only chat and edit files in
+`/workspace`. The dialog then shows what that means, and these become
+unavailable because they need the toolbox's tools:
+
+- **Repository** (cloning needs git) and the **SSH deploy key** under
+  Secrets;
+- **Docker build** (buildkitd and the registry);
+- **Kubernetes sandbox** (kubectl);
+- **Browser** (the agent drives it with node).
+
+Their sections show a notice and their checkboxes are disabled. One that's
+already on stays clickable so you can turn it off, and the warning under
+the Toolbox checkbox lists what you still need to turn off before saving.
+code-server, Kubernetes awareness and opencode's terminal work either way.
+
+You can switch the toolbox on or off later with **Edit**. The instance shows
+**Restart pending** and the change applies when you restart it.
 ### Hostnames
 
 ![Default hostname in the create dialog](images/create-hostname.png)
@@ -114,8 +143,13 @@ with the wheel as usual.
 
 Everything AgentHive deploys alongside the agent itself:
 
-- **Toolbox**: the catalog of agent-tools images (git, kubectl, helm, the
-  agent CLIs, ...). One is the default; the create dialog can pick another.
+- **Toolbox**: the catalog of agent-tools images (git, kubectl, helm, ...).
+  One is the default; the create dialog can pick another. Your own toolbox
+  image only needs the `/opt/agent-tools` layout (see
+  [api.md](api.md#tool-images)). Below the catalog, **Agent runtime** sets the
+  image every agent pod runs from (tini, tmux, ttyd and the Claude/Codex
+  CLIs), toolbox or not, and the label of the Hive map's TOOLS hex. A new
+  runtime image reaches an instance when it's next edited and restarted.
 - **Capabilities**: images, CPU/memory and Hive labels for the optional
   sidecars (buildkitd, registry, code-server, browser), and the Kubernetes
   sandbox quota and auto-delete setting.
