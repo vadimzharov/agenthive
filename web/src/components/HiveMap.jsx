@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
@@ -161,18 +161,24 @@ function computeScatter(names, mapW, mapH, baseR = SCATTER_BASE_R) {
 // Measures an element's content box live via ResizeObserver, so the
 // scatter above can react to the map container actually resizing
 // (sidebar collapse, window resize) rather than only running once.
+// Returns a callback ref, not a ref object (issue #44): HiveMap first
+// mounts in its loading/error/empty state without the measured div, so a
+// mount-only effect found ref.current null, never ran again once the map
+// rendered, and left the size at 0x0 (no clusters drawn). A callback ref
+// runs whenever the element actually attaches or detaches.
 function useElementSize() {
-  const ref = useRef(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
-  useEffect(() => {
-    const el = ref.current;
+  const observer = useRef(null);
+  const ref = useCallback((el) => {
+    observer.current?.disconnect();
+    observer.current = null;
     if (!el) return;
     const update = () => setSize({ width: el.clientWidth, height: el.clientHeight });
     update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
+    observer.current = new ResizeObserver(update);
+    observer.current.observe(el);
   }, []);
+  useEffect(() => () => observer.current?.disconnect(), []);
   return [ref, size];
 }
 
