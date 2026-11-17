@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 
+	"k8s.io/client-go/dynamic"
+
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
@@ -65,7 +67,18 @@ func run() error {
 		return err
 	}
 
-	store := instances.NewStore(clientset, storeNamespace)
+	dyn, err := dynamic.NewForConfig(restConfig)
+	if err != nil {
+		return fmt.Errorf("creating dynamic client: %w", err)
+	}
+	store := instances.NewStore(clientset, dyn, storeNamespace)
+	// Instance records moved from ConfigMaps to AgentInstance CRs (issue
+	// #139). Done before serving, so the API never sees a half-migrated
+	// store. A record that fails is logged and skipped; anything else
+	// (CRD not installed, no RBAC) stops startup.
+	if err := store.MigrateConfigMapRecords(context.Background()); err != nil && !instances.IsMigrationIncomplete(err) {
+		return err
+	}
 	credsManager := credentials.NewManager(clientset, storeNamespace)
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	// Fleet-wide defaults that are inherently cluster-specific, so they

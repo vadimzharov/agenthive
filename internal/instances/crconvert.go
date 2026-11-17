@@ -1,0 +1,184 @@
+package instances
+
+import (
+	"time"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+// specToCR converts a StoredSpec into the AgentInstance that stores it
+// (issue #139). The fields AgentHive writes as observed state go to status.
+// TaskOutput goes to neither: it's kept in its own ConfigMap (see
+// taskOutputName), so CR reads stay small.
+//
+// The legacy single-repo fields (RepoURL/RepoRef) are folded into Repos,
+// the same normalization Create already applies to new requests.
+func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
+	repos := make([]v1alpha1.RepoSpec, 0, len(spec.Repos))
+	for _, r := range spec.cloneRepos() {
+		repos = append(repos, v1alpha1.RepoSpec{URL: r.URL, Ref: r.Ref})
+	}
+	if len(repos) == 0 {
+		repos = nil
+	}
+	cr := &v1alpha1.AgentInstance{
+		TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "AgentInstance"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      spec.ID,
+			Namespace: namespace,
+			Labels:    recordLabels(spec),
+		},
+		Spec: v1alpha1.AgentInstanceSpec{
+			Name:                        spec.Name,
+			ID:                          spec.ID,
+			Namespace:                   spec.Namespace,
+			AgentType:                   string(spec.AgentType),
+			Mode:                        spec.Mode,
+			WorkloadName:                spec.WorkloadName,
+			RuntimeClassName:            spec.RuntimeClassName,
+			ImageRepository:             spec.ImageRepository,
+			ImageTag:                    spec.ImageTag,
+			ToolsImageRepository:        spec.ToolsImageRepository,
+			ToolsImageTag:               spec.ToolsImageTag,
+			ToolsDeliveryMode:           spec.ToolsDeliveryMode,
+			ToolboxDisabled:             spec.ToolboxDisabled,
+			StorageConfigSize:           spec.StorageConfigSize,
+			StorageDataSize:             spec.StorageDataSize,
+			StorageWorkspaceSize:        spec.StorageWorkspaceSize,
+			StorageClassName:            spec.StorageClassName,
+			OpencodeConfigJSON:          spec.OpencodeConfigJSON,
+			LLMBaseURL:                  spec.LLMBaseURL,
+			LLMModels:                   spec.LLMModels,
+			LLMSetDefault:               spec.LLMSetDefault,
+			IngressHost:                 spec.IngressHost,
+			CodeServerEnabled:           spec.CodeServerEnabled,
+			CodeServerHost:              spec.CodeServerHost,
+			BrowserEnabled:              spec.BrowserEnabled,
+			BrowserHost:                 spec.BrowserHost,
+			OpencodeTerminalEnabled:     spec.OpencodeTerminalEnabled,
+			OpencodeTerminalHost:        spec.OpencodeTerminalHost,
+			BuildkitEnabled:             spec.BuildkitEnabled,
+			RegistryEnabled:             spec.RegistryEnabled,
+			K8sSandboxEnabled:           spec.K8sSandboxEnabled,
+			K8sAwarenessEnabled:         spec.K8sAwarenessEnabled,
+			Repos:                       repos,
+			CloneIntoSubdir:             spec.CloneIntoSubdir,
+			RestoredConfigFrom:          spec.RestoredConfigFrom,
+			ResourceRequestsCPU:         spec.ResourceRequestsCPU,
+			ResourceRequestsMemory:      spec.ResourceRequestsMemory,
+			ResourceLimitsMemory:        spec.ResourceLimitsMemory,
+			SSHCredentialName:           spec.SSHCredentialName,
+			EnvCredentialNames:          spec.EnvCredentialNames,
+			DockerConfigCredentialNames: spec.DockerConfigCredentialNames,
+			CustomSkills:                spec.CustomSkills,
+			TaskInstructions:            spec.TaskInstructions,
+		},
+		Status: v1alpha1.AgentInstanceStatus{
+			Provisioning:        spec.Provisioning,
+			SandboxNamespace:    spec.K8sSandboxNamespace,
+			AppliedCustomSkills: spec.AppliedCustomSkills,
+			CreatedAt:           metaTime(spec.CreatedAt),
+			UpdatedAt:           metaTime(spec.UpdatedAt),
+			TaskStatus:          spec.TaskStatus,
+		},
+	}
+	if spec.TaskCompletedAt != nil {
+		cr.Status.TaskCompletedAt = metaTime(*spec.TaskCompletedAt)
+	}
+	return cr
+}
+
+// crToSpec is specToCR's inverse. TaskOutput is filled in separately by
+// the Store from the task-output ConfigMap.
+func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
+	s := cr.Spec
+	st := cr.Status
+	var repos []RepoSpec
+	for _, r := range s.Repos {
+		repos = append(repos, RepoSpec{URL: r.URL, Ref: r.Ref})
+	}
+	spec := StoredSpec{
+		Name:                        s.Name,
+		ID:                          s.ID,
+		Namespace:                   s.Namespace,
+		Provisioning:                st.Provisioning,
+		AgentType:                   AgentType(s.AgentType),
+		WorkloadName:                s.WorkloadName,
+		RuntimeClassName:            s.RuntimeClassName,
+		ImageRepository:             s.ImageRepository,
+		ImageTag:                    s.ImageTag,
+		ToolsImageRepository:        s.ToolsImageRepository,
+		ToolsImageTag:               s.ToolsImageTag,
+		ToolsDeliveryMode:           s.ToolsDeliveryMode,
+		ToolboxDisabled:             s.ToolboxDisabled,
+		StorageConfigSize:           s.StorageConfigSize,
+		StorageDataSize:             s.StorageDataSize,
+		StorageWorkspaceSize:        s.StorageWorkspaceSize,
+		StorageClassName:            s.StorageClassName,
+		OpencodeConfigJSON:          s.OpencodeConfigJSON,
+		LLMBaseURL:                  s.LLMBaseURL,
+		LLMModels:                   s.LLMModels,
+		LLMSetDefault:               s.LLMSetDefault,
+		IngressHost:                 s.IngressHost,
+		CodeServerEnabled:           s.CodeServerEnabled,
+		CodeServerHost:              s.CodeServerHost,
+		BrowserEnabled:              s.BrowserEnabled,
+		BrowserHost:                 s.BrowserHost,
+		OpencodeTerminalEnabled:     s.OpencodeTerminalEnabled,
+		OpencodeTerminalHost:        s.OpencodeTerminalHost,
+		BuildkitEnabled:             s.BuildkitEnabled,
+		RegistryEnabled:             s.RegistryEnabled,
+		K8sSandboxEnabled:           s.K8sSandboxEnabled,
+		K8sSandboxNamespace:         st.SandboxNamespace,
+		K8sAwarenessEnabled:         s.K8sAwarenessEnabled,
+		Repos:                       repos,
+		CloneIntoSubdir:             s.CloneIntoSubdir,
+		RestoredConfigFrom:          s.RestoredConfigFrom,
+		ResourceRequestsCPU:         s.ResourceRequestsCPU,
+		ResourceRequestsMemory:      s.ResourceRequestsMemory,
+		ResourceLimitsMemory:        s.ResourceLimitsMemory,
+		SSHCredentialName:           s.SSHCredentialName,
+		EnvCredentialNames:          s.EnvCredentialNames,
+		DockerConfigCredentialNames: s.DockerConfigCredentialNames,
+		CustomSkills:                s.CustomSkills,
+		AppliedCustomSkills:         st.AppliedCustomSkills,
+		Mode:                        s.Mode,
+		TaskInstructions:            s.TaskInstructions,
+		TaskStatus:                  st.TaskStatus,
+	}
+	// Records migrated from ConfigMaps keep their original creation time
+	// in status; anything else falls back to the object's own.
+	if st.CreatedAt != nil {
+		spec.CreatedAt = st.CreatedAt.Time
+	} else {
+		spec.CreatedAt = cr.CreationTimestamp.Time
+	}
+	if st.UpdatedAt != nil {
+		spec.UpdatedAt = st.UpdatedAt.Time
+	}
+	if st.TaskCompletedAt != nil {
+		t := st.TaskCompletedAt.Time
+		spec.TaskCompletedAt = &t
+	}
+	return spec
+}
+
+func metaTime(t time.Time) *metav1.Time {
+	if t.IsZero() {
+		return nil
+	}
+	mt := metav1.NewTime(t)
+	return &mt
+}
+
+// recordLabels are the labels on an instance's CR and its satellite
+// objects (name claim, task output).
+func recordLabels(spec StoredSpec) map[string]string {
+	return map[string]string{
+		managedByLabel:    managedByValue,
+		instanceNameLabel: spec.Name,
+		instanceIDLabel:   spec.ID,
+	}
+}
