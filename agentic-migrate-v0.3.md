@@ -58,10 +58,16 @@ Set the AgentHive namespace and API URL. Without a public URL, port-forward:
 
 ```sh
 AH_NS=agenthive
+curl -s -m 2 http://127.0.0.1:18080/ >/dev/null && echo "port 18080 is already in use: stop that first, it may point at another cluster"
 kubectl -n "$AH_NS" port-forward svc/agenthive 18080:80 >/dev/null 2>&1 &
 API=http://127.0.0.1:18080/api
+for i in $(seq 30); do curl -fsS $API/version >/dev/null 2>&1 && break; sleep 1; done   # wait for the port-forward
 curl -fsS $API/version        # must be v0.3.0 or newer
 ```
+
+If the port-forward dies later (it can, on long copies or a network
+blip), the next `curl` fails with "connection refused": start it again with
+the same command.
 
 List the old records. They're `instance-<name>` ConfigMaps whose
 `spec.json` has no `namespace` field:
@@ -270,7 +276,11 @@ done
 ```
 
 The two lines per volume (old, then new) must be identical: same number of
-entries and the same total bytes of file content. Don't compare `du`: block
+entries and the same total bytes of file content. One exception: `tar`
+can't copy Unix sockets (it prints `socket ignored`, e.g. code-server's
+`code-server-ipc.sock`), so a volume with sockets shows that many fewer
+entries on the new side. That's harmless: the program recreates its
+socket when it starts. Don't compare `du`: block
 usage differs between volumes even for identical content. Large workspaces
 take a while, because the copy streams through your machine.
 
@@ -342,3 +352,11 @@ Per instance: old namespace → new namespace, volumes copied (file counts
 and sizes), hostnames kept, what the user verified, and what's left for
 them (new passwords, old sandbox namespaces they chose to keep). Keep the
 `./agenthive-migration/` folder until the user no longer needs the backups.
+Stop the port-forward you started in step 1.
+
+## Migrating the agent you're running in
+
+An agent can't migrate the instance it runs inside: step 3 stops its own
+pod. If you were started from one of the instances being migrated, migrate
+the others, then hand this runbook to an agent in an already-migrated
+instance (or on the user's own machine) for the last one.
