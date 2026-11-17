@@ -47,7 +47,7 @@ func newSandboxUpdateProvisioner(t *testing.T, spec StoredSpec, objects ...metav
 			t.Fatal(err)
 		}
 	}
-	store := NewStore(client, testHiveNS)
+	store := NewStore(client, newFakeDynamic(), testHiveNS)
 	if err := store.Reserve(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}

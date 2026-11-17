@@ -113,7 +113,7 @@ func TestApplyCreateHosts(t *testing.T) {
 }
 
 func newTestStore() *Store {
-	return NewStore(fake.NewSimpleClientset(), "agenthive")
+	return NewStore(fake.NewSimpleClientset(), newFakeDynamic(), "agenthive")
 }
 
 func TestStoreReserveIsExclusive(t *testing.T) {
@@ -181,7 +181,7 @@ func TestStoreSaveNeverResurrects(t *testing.T) {
 
 func TestStoreLegacyRecords(t *testing.T) {
 	client := fake.NewSimpleClientset()
-	store := NewStore(client, "agenthive")
+	store := NewStore(client, newFakeDynamic(), "agenthive")
 	ctx := context.Background()
 
 	legacy, _ := json.Marshal(StoredSpec{Name: "old"}) // no ID/Namespace: pre-#110

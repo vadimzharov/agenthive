@@ -321,7 +321,7 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	}
 
 	client := fake.NewSimpleClientset(sts, pod)
-	store := NewStore(client, "agenthive")
+	store := NewStore(client, newFakeDynamic(), "agenthive")
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
@@ -400,7 +400,7 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 	}
 
 	client := fake.NewSimpleClientset(sts, pod)
-	store := NewStore(client, "agenthive")
+	store := NewStore(client, newFakeDynamic(), "agenthive")
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
