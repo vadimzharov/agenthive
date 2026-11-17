@@ -53,6 +53,8 @@ helm version                           # Helm 3.8+ (OCI charts)
 kubectl config current-context
 kubectl auth can-i update clusterroles          # must be "yes": the chart owns a ClusterRole
 kubectl auth can-i update clusterrolebindings   # must be "yes"
+kubectl auth can-i create customresourcedefinitions   # must be "yes": the chart installs/updates agentinstances.agenthive.io
+kubectl auth can-i update customresourcedefinitions   # must be "yes"
 ```
 
 After step 2, also check the AgentHive namespace:
@@ -314,7 +316,20 @@ curl -fsS http://127.0.0.1:18080/api/instances    | jq -r '.[].spec.name' | sort
 curl -fsS http://127.0.0.1:18080/api/saved-configs | jq -r '.[].name'     | sort | diff /tmp/agenthive-saved-configs-before.txt -
 curl -fsS http://127.0.0.1:18080/api/settings/harness-runtime-image   # versions with the agent runtime: "tag" must not be empty
 kill %1
+# Versions with the AgentInstance CRD: one per instance, each with a PHASE
+# (versions before the controller's status show it empty), and the
+# controller holding its lease.
+kubectl -n "$NS" get agentinstances
+kubectl -n "$NS" logs deploy/agenthive | grep -E 'migrat|acquired lease|ERROR'
 ```
+
+**First upgrade to a version with the `AgentInstance` CRD:** AgentHive moves
+every instance record from its `instance-<name>` ConfigMap into an
+`AgentInstance` on its first start and logs `store: migrated instance ...`
+per instance plus a summary. A `store: ERROR migrating` line means that
+instance is hidden until the cause is fixed and AgentHive restarted: show it
+to the user. The old ConfigMaps stay, labelled `agenthive.io/migrated=true`;
+don't delete them, they're the rollback path (step 9).
 
 Both `diff`s must print nothing: the same instances and saved configs as
 before. **Exception, crossing v0.3.0:** the instances diff lists every
@@ -358,6 +373,14 @@ helm rollback "$REL" <previous-revision> -n "$NS" --wait --timeout 5m
 Then repeat the step 8 checks against the old version. Restore the backed-up
 values file too, so it matches what's running.
 
+**Rolling back across the `AgentInstance` migration** brings the old
+`instance-<name>` ConfigMaps back into use as they were at migration time:
+edits made since are lost, and instances created since are invisible to the
+old version (their namespaces keep running). Tell the user before doing it,
+and list what would be affected:
+`kubectl -n "$NS" get agentinstances` versus
+`kubectl -n "$NS" get cm -l agenthive.io/migrated=true`.
+
 Common problems:
 
 | Symptom | Likely cause |
@@ -369,6 +392,9 @@ Common problems:
 | Creating or editing an instance returns `400 no agent-runtime image configured` | No runtime image with a tag: set `instanceDefaults.runtimeImage` in the values file, or one on the Harness page (Toolbox tab → **Agent runtime**). |
 | An agent pod is stuck in `Init:ImagePullBackOff` on `agent-runtime-copy` (or its `agent-runtime` volume) after a restart | The runtime image isn't pullable from the agent namespaces: a mirror is missing the tag, or the registry needs credentials. Fix the image, then restart the instance. |
 | `helm template` fails after the upgrade notes said to rename a key | The old key is still in the values file next to the new one. |
+| Creating or editing an instance hangs, or `kubectl get agentinstances` shows no PHASE long after the upgrade | The controller isn't running or lacks RBAC: look for `acquired lease` and RBAC errors (`agentinstances`, `leases`, `statefulsets` watch) in AgentHive's log. The chart's Role and ClusterRole grant them, so a values file or tooling that strips them breaks it. |
+| `helm upgrade` fails on the `CustomResourceDefinition` | The upgrading user can't create or update CRDs (step 1). |
+| Scripts get `202` instead of a result from `POST`/`PUT`/`DELETE /api/instances...` | Expected since the asynchronous API: add `?wait=true` for the old synchronous behaviour, or follow `requestId` (`docs/api.md`, "Following a change"). |
 | Instances missing from `/api/instances` | Crossing v0.3.0: instances created before it are expected to disappear until migrated (`agentic-migrate-v0.3.md`); AgentHive's log says "skipping legacy instance record". Otherwise: AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
 
 ## Step 10: Report back

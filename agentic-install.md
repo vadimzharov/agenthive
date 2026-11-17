@@ -43,6 +43,7 @@ helm version                           # Helm 3.x is required
 kubectl config current-context
 kubectl auth can-i create clusterroles  # must be "yes"
 kubectl auth can-i create namespaces    # must be "yes"
+kubectl auth can-i create customresourcedefinitions  # must be "yes": the chart installs agentinstances.agenthive.io
 ```
 
 Confirm the context name with the user: *"I'm about to install into
@@ -267,6 +268,9 @@ kubectl -n <namespace> port-forward svc/agenthive 18080:80 &
 curl -fsS http://127.0.0.1:18080/healthz
 curl -fsS http://127.0.0.1:18080/api/instances    # JSON list, [] on a fresh install
 kill %1
+kubectl get crd agentinstances.agenthive.io                # installed by the chart
+kubectl -n <namespace> get agentinstances                  # "No resources found" on a fresh install
+kubectl -n <namespace> logs deploy/agenthive | grep -i 'acquired lease'   # the controller is running
 ```
 
 Then check the external route, if there is one:
@@ -288,6 +292,8 @@ Common failures:
 | HTTPRoute `Accepted=False` / `NotAllowedByListeners` | Gateway listener doesn't allow routes from this namespace (`allowedRoutes`), or wrong `sectionName` |
 | Ingress has no ADDRESS | Wrong `className`, or the controller isn't running |
 | Browser shell disconnects after ~60s | Missing proxy timeout annotations (question 5) |
+| `helm upgrade --install` fails on `CustomResourceDefinition` | The installing user can't create CRDs (Step 1) |
+| Creating an instance never finishes (stays Provisioning, no steps) | The controller isn't running: check the pod log for the leader lease and for RBAC errors on `agentinstances` or `leases` |
 
 ## Step 8: Report back
 
@@ -305,4 +311,7 @@ Tell the user:
 - How to uninstall: `helm uninstall <release> -n <namespace>`. Delete the
   agent instances from the UI first, because each one lives in its own
   namespace and Helm release that the uninstall doesn't remove. The
-  `agenthive-saved-configs` PVC is deleted with the release.
+  `agenthive-saved-configs` PVC is deleted with the release. The CRD
+  `agentinstances.agenthive.io` is kept on uninstall; delete it with
+  `kubectl delete crd agentinstances.agenthive.io` once no `AgentInstance`
+  is left (see `docs/installation.md`, "Uninstalling").
