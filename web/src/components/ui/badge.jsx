@@ -4,6 +4,8 @@ import { cn } from "../../lib/utils";
 const PHASE_STYLES = {
   Running: "bg-emerald-950 text-emerald-300",
   Provisioning: "bg-sky-950 text-sky-300",
+  // An accepted change still being applied (issue #147).
+  Updating: "bg-indigo-950 text-indigo-300",
   Degraded: "bg-amber-950 text-amber-300",
   Unknown: "bg-red-950 text-red-300",
   Deleting: "bg-zinc-800 text-zinc-300",

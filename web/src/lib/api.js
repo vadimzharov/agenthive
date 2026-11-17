@@ -12,8 +12,40 @@ async function request(url, options) {
   return res.json();
 }
 
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+}
+
 export const api = {
   listInstances: () => request("/api/instances"),
+  getInstance: (name) => request(`/api/instances/${encodeURIComponent(name)}`),
+  // Create/Update/Delete return 202 Accepted with the instance and a
+  // requestId as soon as the change is saved (issue #147); the controller
+  // applies it in the background. This polls until it's done: resolves to
+  // the instance, or throws its applyError (err.instance is the instance;
+  // AgentHive keeps retrying). Pass an AbortSignal to stop waiting -- the
+  // change still gets applied.
+  waitForRequest: async (name, requestId, { signal, intervalMs = 1000 } = {}) => {
+    for (;;) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const inst = await request(`/api/instances/${encodeURIComponent(name)}`);
+      if (inst.observedRequestId === requestId) {
+        if (inst.applyError) {
+          const err = new Error(inst.applyError);
+          err.instance = inst;
+          throw err;
+        }
+        return inst;
+      }
+      await sleep(intervalMs, signal);
+    }
+  },
   createInstance: (payload) =>
     request("/api/instances", {
       method: "POST",
@@ -37,6 +69,8 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  // 202: the instance shows as Deleting until the controller's teardown
+  // finishes and it drops out of the list.
   deleteInstance: (name) =>
     request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE" }),
   getInstancePasswords: (name) => request(`/api/instances/${encodeURIComponent(name)}/password`),

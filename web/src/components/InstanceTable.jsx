@@ -139,46 +139,40 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
         <LinkOrDash href={inst.opencodeTerminalUrl} />
       </Td>
       <Td className="text-right whitespace-nowrap">
-        {inst.pending ? (
-          <span className="text-xs text-muted-foreground">Creating…</span>
+        {copyError && <span className="mr-2 text-xs text-destructive">{copyError}</span>}
+        {inst.spec.mode === "task" ? (
+          <Button variant="secondary" size="sm" onClick={() => onViewTaskOutput(inst)}>
+            <FileText className="h-3.5 w-3.5" /> View output
+          </Button>
         ) : (
-          <>
-            {copyError && <span className="mr-2 text-xs text-destructive">{copyError}</span>}
-            {inst.spec.mode === "task" ? (
-              <Button variant="secondary" size="sm" onClick={() => onViewTaskOutput(inst)}>
-                <FileText className="h-3.5 w-3.5" /> View output
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                size="sm"
-                title="Copy this instance's web UI / terminal password to the clipboard. Username: admin"
-                onClick={handleCopyPassword}
-                disabled={copying}
-              >
-                {copied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
-                {copied ? "Copied" : "Copy password"}
-              </Button>
-            )}
-            {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="ml-2"
-                title="Save this instance's login + session history so a future instance can restore it"
-                onClick={openSaveConfig}
-              >
-                <Archive className="h-3.5 w-3.5" /> Save config
-              </Button>
-            )}
-            <Button variant="secondary" size="sm" className="ml-2" onClick={() => onEdit(inst)}>
-              <Pencil className="h-3.5 w-3.5" /> Edit
-            </Button>
-            <Button variant="danger" size="sm" className="ml-2" onClick={() => onDelete(inst.spec.name)}>
-              <Trash2 className="h-3.5 w-3.5" /> Delete
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="sm"
+            title="Copy this instance's web UI / terminal password to the clipboard. Username: admin"
+            onClick={handleCopyPassword}
+            disabled={copying}
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
+            {copied ? "Copied" : "Copy password"}
+          </Button>
         )}
+        {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="ml-2"
+            title="Save this instance's login + session history so a future instance can restore it"
+            onClick={openSaveConfig}
+          >
+            <Archive className="h-3.5 w-3.5" /> Save config
+          </Button>
+        )}
+        <Button variant="secondary" size="sm" className="ml-2" onClick={() => onEdit(inst)}>
+          <Pencil className="h-3.5 w-3.5" /> Edit
+        </Button>
+        <Button variant="danger" size="sm" className="ml-2" onClick={() => onDelete(inst.spec.name)}>
+          <Trash2 className="h-3.5 w-3.5" /> Delete
+        </Button>
       </Td>
 
       <Dialog open={saveConfigOpen} onOpenChange={setSaveConfigOpen}>

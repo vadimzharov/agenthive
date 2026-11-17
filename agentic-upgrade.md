@@ -336,8 +336,10 @@ Post-upgrade actions agreed in step 4:
 - **Crossing v0.3.0:** migrate the instances created before it, with
   [`agentic-migrate-v0.3.md`](agentic-migrate-v0.3.md).
 - **Agent runtime introduced:** for each instance the user chose in step 4,
-  `PUT /api/instances/<name>` with `{}` (re-renders it; the response shows
-  `restartPending: true`), then `POST /api/instances/<name>/restart`. Check
+  `PUT /api/instances/<name>?wait=true` with `{}` (re-renders it; the
+  response shows `restartPending: true` once applied -- without `?wait=true`
+  the upgraded AgentHive answers `202` before it's applied), then
+  `POST /api/instances/<name>/restart`. Check
   the new pod is Ready and has an `agent-runtime-copy` init container (or
   an `agent-runtime` image volume), e.g.
   `kubectl -n <spec.namespace> get pod <spec.workloadName>-0 -o jsonpath='{.spec.initContainers[*].name}'`.

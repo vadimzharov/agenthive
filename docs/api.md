@@ -88,7 +88,7 @@ curl -s $AH/api/version
 ## Instances
 
 An instance is one coding agent (opencode, Claude Code or Codex CLI). Its
-name is both its namespace and its Helm release name.
+name is a label: its namespace and Helm release are `hive-<id>` (see `spec.id`).
 
 ### The `Instance` object
 
@@ -150,8 +150,12 @@ Top-level fields:
 | `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `id`, `namespace`, `provisioning`, `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
 | `spec.id` | string | Read-only. Random 12-character ID assigned at creation, never changes. |
 | `spec.namespace` | string | Read-only. The Kubernetes namespace the instance lives in: `hive-<id>`. Also its Helm release name. Use this (or the namespace label `agenthive.io/instance-id`), never the instance name, to find the instance's objects in the cluster. |
-| `spec.provisioning` | bool | Read-only. `true` while the create is still running. If it stays `true`, the create was interrupted: `phase` is `Provisioning`, edits return `409`, and `DELETE` cleans it up. |
-| `phase` | string | `Provisioning`, `Running`, `Degraded`, `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
+| `spec.provisioning` | bool | Read-only. `true` until the create has finished. AgentHive's controller finishes an interrupted create after a restart. While it's running, edits return `409`; once it has failed (`applyError` set, `phase: Failed`), edits are allowed, to fix it. |
+| `phase` | string | `Provisioning`, `Updating` (an accepted change is being applied), `Running`, `Degraded`, `Failed` (the create failed), `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
+| `requestId` | string | The latest change accepted for this instance. Every `POST`, `PUT` and `DELETE` returns it. See [Following a change](#following-a-change). |
+| `observedRequestId` | string | The latest change AgentHive finished applying, successfully or not. The change is done when this equals `requestId`. |
+| `applyError` | string | Why applying the spec last failed. AgentHive keeps retrying with backoff until a later change fixes it. Empty once an attempt succeeds. |
+| `replacedStuckPods` | array | `[{pod, reason}]`: agent pods the last applied change replaced because they never came up (see [update](#put-apiinstancesname)). |
 | `message` | string | Why the phase is what it is, e.g. `0/1 replicas ready`. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
 | `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |
@@ -164,6 +168,42 @@ Top-level fields:
 | `restartPending` | bool | A Secret/ConfigMap the pod uses, or the pod template, changed and the pod hasn't been restarted to pick it up. See [restart](#restart-an-instance). |
 | `pendingReasons` | string[] | What changed, e.g. `Env credentials changed`, `Agent pod configuration changed`. Names only, never values. |
 | `restarting` | bool | A rollout is in progress. |
+
+### Following a change
+
+`POST`, `PUT` and `DELETE` on an instance return **`202 Accepted`** as soon as
+AgentHive has validated and saved the change. The body is the
+[`Instance`](#the-instance-object) as it is then: `phase` `Provisioning`,
+`Updating` or `Deleting`, with a new `requestId`. AgentHive's controller
+applies the change in the background, and keeps at it if AgentHive restarts
+in the meantime.
+
+To see the outcome, poll `GET /api/instances/{name}` until
+`observedRequestId` equals that `requestId` (for a delete, until it returns
+`404`). Then `applyError` is empty if it worked, or says why it failed. A
+failed change stays saved, and AgentHive keeps retrying; send a corrected
+change, or delete the instance.
+
+Validation errors still come back right away (`400`, `409`), before anything
+is saved.
+
+Add **`?wait=true`** to wait for the outcome in the same request instead:
+the response then comes only once the change is applied, with `201` (create),
+`200` (update) or `204` (delete), or the error. Handy for scripts:
+
+```sh
+curl -s -X PUT "$AH/api/instances/demo-claude?wait=true" -H 'Content-Type: application/json' -d '{}' \
+  | jq '{phase, restartPending}'
+```
+
+The same poll without `wait`:
+
+```sh
+req=$(curl -s -X PUT $AH/api/instances/demo-claude -H 'Content-Type: application/json' \
+  -d '{"browserEnabled": true}' | jq -r .requestId)
+until [ "$(curl -s $AH/api/instances/demo-claude | jq -r .observedRequestId)" = "$req" ]; do sleep 1; done
+curl -s $AH/api/instances/demo-claude | jq '{phase, applyError}'
+```
 
 ### `GET /api/instances`
 
@@ -200,13 +240,15 @@ curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
 
 | Status | When |
 |---|---|
-| `201` | Created. Body is the new [`Instance`](#the-instance-object). |
-| `400` | Validation failed (bad name, unknown credential or skill, incompatible options), or the install failed. |
+| `202` | Accepted. Body is the new [`Instance`](#the-instance-object) (`phase: Provisioning`) with its `requestId`. See [Following a change](#following-a-change). |
+| `201` | With `?wait=true`: created. Body is the new instance. |
+| `400` | Validation failed (bad name, unknown credential or skill, incompatible options). With `?wait=true`, also when provisioning it failed. |
 | `409` | The name is taken (also by an instance created before v0.3.0 that hasn't been migrated yet). |
 
 Two creates of the same name at the same time: exactly one succeeds, the
-other gets `409`. A create that fails cleans up after itself; the name is
-free again right away.
+other gets `409`. A create that fails while provisioning is **not** rolled
+back: the instance stays listed with `phase: Failed` and `applyError`, and
+AgentHive keeps retrying. Edit it to fix it, or delete it.
 
 #### Create request fields
 
@@ -310,11 +352,17 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST $AH/api/instances/check \
 
 ### `PUT /api/instances/{name}`
 
-Update an instance: re-renders its Helm release with the merged spec.
-`200` with the updated [`Instance`](#the-instance-object), `400` on a
-validation or Helm error, `404` if it doesn't exist, `409` if the instance
-is still being created, or if its sandbox namespace exists but belongs to
+Update an instance: saves the merged spec, and AgentHive re-renders its Helm
+release with it. `202` with the [`Instance`](#the-instance-object)
+(`phase: Updating`) and its `requestId`, see
+[Following a change](#following-a-change); with `?wait=true`, `200` once
+applied. `400` on a validation error (with `?wait=true`, also when applying it
+failed, e.g. a Helm error), `404` if it doesn't exist, `409` if the instance is
+still being created, or if its sandbox namespace exists but belongs to
 something else, or is still being deleted after more than two minutes.
+
+A change that fails to apply stays saved: the instance shows `Degraded` with
+`applyError`, and AgentHive keeps retrying until another update fixes it.
 
 Pod-affecting changes don't restart a working pod by themselves. They set
 `restartPending`; call [restart](#restart-an-instance) when it suits you.
@@ -384,14 +432,16 @@ undo. Without `?confirm=true` the call is rejected with `400`. A sandbox
 namespace is also deleted if the [k8s-sandbox setting](#k8s-sandbox)
 `autoDeleteNamespace` is on.
 
-Also works on a namespace a failed create left behind with no stored record.
+Also works on an instance whose create failed or is still running.
 
 ```sh
 curl -s -X DELETE "$AH/api/instances/demo-claude?confirm=true"
 ```
 
-`204` on success, `400` without `confirm=true`, `404` if neither the record
-nor the namespace exists.
+`202` with the [`Instance`](#the-instance-object) (`phase: Deleting`) once the
+deletion is accepted; it's listed until the teardown finishes, then
+`GET` returns `404`. With `?wait=true`, `204` once it's gone. `400` without
+`confirm=true`, `404` if there's no such instance.
 
 <a id="get-instance-passwords"></a>
 ### `GET /api/instances/{name}/password`

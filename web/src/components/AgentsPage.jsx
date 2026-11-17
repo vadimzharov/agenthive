@@ -189,6 +189,7 @@ export function AgentsPage({
         onOpenChange={setInstanceDialogOpen}
         instance={editingInstance}
         onSaved={handleSaved}
+        onApplyingInBackground={() => onRefresh()}
       />
 
       <ConfirmDialog

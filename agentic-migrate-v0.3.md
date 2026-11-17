@@ -166,8 +166,10 @@ request with the user.
 ## Step 5: Create the new instance, then stop it
 
 ```sh
+# ?wait=true: answer only once the instance is provisioned (without it,
+# AgentHive answers 202 right away and provisions it in the background).
 curl -fsS -X POST -H 'Content-Type: application/json' \
-  -d @"./agenthive-migration/$NAME.create.json" $API/instances > "./agenthive-migration/$NAME.new.json"
+  -d @"./agenthive-migration/$NAME.create.json" "$API/instances?wait=true" > "./agenthive-migration/$NAME.new.json"
 NEW_NS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["spec"]["namespace"])' "./agenthive-migration/$NAME.new.json")
 NEW_STS=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["spec"]["workloadName"])' "./agenthive-migration/$NAME.new.json")
 echo "$NEW_NS $NEW_STS"
@@ -180,8 +182,12 @@ kubectl -n "$NEW_NS" scale sts/"$NEW_STS" --replicas=0
 kubectl -n "$NEW_NS" wait --for=delete pod -l app="$NEW_STS" --timeout=180s
 ```
 
-If the create fails, the server rolls it back by itself; fix the cause and
-repeat this step.
+If the create fails (an error instead of the instance JSON), the instance
+stays listed as `Failed` and AgentHive keeps retrying it. Delete it
+(`curl -fsS -X DELETE "$API/instances/$NAME?confirm=true&wait=true"`), fix the
+cause, and repeat this step. On AgentHive versions before the AgentInstance
+controller, a failed create rolls itself back instead, and `?wait=true` is
+ignored.
 
 ## Step 6: Copy the volumes
 
