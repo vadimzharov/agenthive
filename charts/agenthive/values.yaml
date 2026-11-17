@@ -42,7 +42,7 @@ instanceDefaults:
   # creating or editing any instance fails with a clear error.
   runtimeImage:
     repository: ghcr.io/vadimzharov/agenthive-agent-runtime
-    tag: ""
+    tag: v0.1.0
   # Gateway API parentRefs every agent HTTPRoute points at. Empty means
   # agent routes default to classic Ingress instead.
   gatewayParentRefs: []
