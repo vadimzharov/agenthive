@@ -81,7 +81,7 @@ export function HarnessPage() {
 // ... -- copied or mounted into agent pods that have it on) available to
 // pick from in the New Instance dialog. Exactly one is the default used
 // when an instance doesn't pick a different one. Same bulk-replace-on-Save
-// convention as SettingsPage's LiteLLMEndpointsTile: edits happen to local
+// convention as SettingsPage's LLMEndpointsTile: edits happen to local
 // state, one Save PUTs the whole list.
 function HarnessToolImagesSection() {
   const [images, setImages] = useState([]);

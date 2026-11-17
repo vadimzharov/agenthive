@@ -207,9 +207,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest) (inst *Inst
 		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
 		StorageClassName:            storageClassName,
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
-		LiteLLMBaseURL:              req.LiteLLMBaseURL,
-		LiteLLMModels:               req.LiteLLMModels,
-		LiteLLMSetDefault:           req.LiteLLMSetDefault != nil && *req.LiteLLMSetDefault,
+		LLMBaseURL:                  req.LLMBaseURL,
+		LLMModels:                   req.LLMModels,
+		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
 		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
@@ -618,9 +618,9 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	if req.OpencodeConfigJSON != nil {
 		spec.OpencodeConfigJSON = *req.OpencodeConfigJSON
 	}
-	spec.LiteLLMBaseURL = firstNonEmpty(req.LiteLLMBaseURL, spec.LiteLLMBaseURL)
-	if req.LiteLLMModels != nil {
-		spec.LiteLLMModels = req.LiteLLMModels
+	spec.LLMBaseURL = firstNonEmpty(req.LLMBaseURL, spec.LLMBaseURL)
+	if req.LLMModels != nil {
+		spec.LLMModels = req.LLMModels
 	}
 	spec.IngressHost = firstNonEmpty(req.IngressHost, spec.IngressHost)
 	if req.CodeServerEnabled != nil {
@@ -1046,7 +1046,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 		return nil, fmt.Errorf("resolving agent-runtime image: %w", err)
 	}
 
-	// opencode.json / LiteLLM provider generation is opencode-specific --
+	// opencode.json / LLM gateway provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
 	// configured input today is whatever env credential supplies
 	// ANTHROPIC_API_KEY; skip the whole mechanism for agent types that
@@ -1125,14 +1125,14 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 		// directly (ANTHROPIC_BASE_URL, and ANTHROPIC_MODEL from the
 		// first configured model, since Claude Code has no multi-model
 		// provider list the way opencode's config does) rather than going
-		// through a generated config file. Same spec.LiteLLMBaseURL/
-		// LiteLLMModels either way -- see those fields' own doc comment
+		// through a generated config file. Same spec.LLMBaseURL/
+		// LLMModels either way -- see those fields' own doc comment
 		// for how a value gets here (typed by hand, or copied from a
-		// Settings-panel LiteLLMEndpoint by the create-instance form).
-		"litellm": map[string]interface{}{
-			"enabled": spec.LiteLLMBaseURL != "",
-			"baseUrl": spec.LiteLLMBaseURL,
-			"model":   firstOrEmpty(spec.LiteLLMModels),
+		// Settings-panel LLMEndpoint by the create-instance form).
+		"llm": map[string]interface{}{
+			"enabled": spec.LLMBaseURL != "",
+			"baseUrl": spec.LLMBaseURL,
+			"model":   firstOrEmpty(spec.LLMModels),
 		},
 		// Set on every call, Update included, even though the pre-install
 		// hook this drives only ever fires once (on the original Install):
@@ -1272,7 +1272,7 @@ func firstNonEmpty(values ...string) string {
 }
 
 // firstOrEmpty returns values[0], or "" for a nil/empty slice -- used to
-// pick Claude's ANTHROPIC_MODEL out of LiteLLMModels, which is otherwise
+// pick Claude's ANTHROPIC_MODEL out of LLMModels, which is otherwise
 // an opencode-shaped list of every model name a provider block should
 // register (meaningless for Claude Code, which has only one active
 // model at a time).

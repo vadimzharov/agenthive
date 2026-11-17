@@ -110,7 +110,7 @@ spec:
             # ANTHROPIC_API_KEY reaches the container this way -- an env
             # credential named exactly that (see internal/credentials),
             # not a dedicated secret/values field, same reasoning as
-            # LiteLLM's API key for opencode.
+            # the LLM gateway's API key for opencode.
             - secretRef:
                 name: {{ .Values.envSecretName }}
             {{- end }}
@@ -158,7 +158,7 @@ spec:
             - name: K8S_SANDBOX_NAMESPACE
               value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
-            {{- if .Values.litellm.enabled }}
+            {{- if .Values.llm.enabled }}
             # Claude Code itself reads ANTHROPIC_BASE_URL -- no config
             # file/CLI flag involved, nothing in this repo parses it. The
             # key still reaches the container as ANTHROPIC_API_KEY
@@ -167,10 +167,10 @@ spec:
             # way, so switching this on/off never touches which
             # credential is attached.
             - name: ANTHROPIC_BASE_URL
-              value: {{ .Values.litellm.baseUrl | quote }}
-            {{- if .Values.litellm.model }}
+              value: {{ .Values.llm.baseUrl | quote }}
+            {{- if .Values.llm.model }}
             - name: ANTHROPIC_MODEL
-              value: {{ .Values.litellm.model | quote }}
+              value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
           securityContext:
@@ -264,7 +264,7 @@ spec:
             {{- if .Values.envSecretName }}
             # CODEX_API_KEY reaches the container this way -- an env
             # credential named exactly that (see internal/credentials),
-            # same reasoning as ANTHROPIC_API_KEY for Claude/LITELLM_API_KEY
+            # same reasoning as ANTHROPIC_API_KEY for Claude/LLM_API_KEY
             # for opencode.
             - secretRef:
                 name: {{ .Values.envSecretName }}
@@ -300,7 +300,7 @@ spec:
             {{- end }}
             # No ANTHROPIC_BASE_URL-style env block here, unlike the claude
             # branch above: Codex has no plain-env-var way to point at a
-            # custom provider -- its LiteLLM wiring goes through the
+            # custom provider -- its LLM gateway wiring goes through the
             # generated config.toml instead (see codexConfig below and
             # AgentProfile.SupportsCodexConfig's doc comment for why).
           securityContext:

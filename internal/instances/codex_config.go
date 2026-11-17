@@ -14,24 +14,24 @@ import "fmt"
 // separate function/field rather than forcing a shared "config builder"
 // abstraction with opencode's JSON-shaped one.
 //
-// Returns "" (skip templating the ConfigMap at all) when LiteLLM isn't
+// Returns "" (skip templating the ConfigMap at all) when no LLM gateway is
 // configured -- same presence-driven activation opencode's own mechanism
 // uses (see buildOpencodeConfigJSON's doc comment on why there's no
 // separate enabled flag).
 func buildCodexConfigTOML(spec StoredSpec) (string, error) {
-	if spec.LiteLLMBaseURL == "" {
+	if spec.LLMBaseURL == "" {
 		return "", nil
 	}
 
-	model := firstOrEmpty(spec.LiteLLMModels)
+	model := firstOrEmpty(spec.LLMModels)
 	if model == "" {
-		return "", fmt.Errorf("litellmModels must have at least one entry to configure Codex's default model")
+		return "", fmt.Errorf("llmModels must have at least one entry to configure Codex's default model")
 	}
 
-	// env_key names LITELLM_API_KEY, not a Codex-specific variable --
-	// same credential name opencode's own litellmProviderBlock already
+	// env_key names LLM_API_KEY, not a Codex-specific variable --
+	// same credential name opencode's own llmProviderBlock already
 	// expects (see its doc comment): one env credential named exactly
-	// LITELLM_API_KEY covers every agent type's LiteLLM wiring, not a
+	// LLM_API_KEY covers every agent type's gateway wiring, not a
 	// per-agent-type name to remember.
 	//
 	// wire_api = "responses" is the ONLY value this Codex CLI version
@@ -44,14 +44,14 @@ func buildCodexConfigTOML(spec StoredSpec) (string, error) {
 	// issue, not a wire_api problem -- don't re-diagnose that as a config
 	// bug without re-confirming against the actual provider first.
 	return fmt.Sprintf(`model = %q
-model_provider = "litellm"
+model_provider = "llm"
 
-[model_providers.litellm]
-name = "LiteLLM"
+[model_providers.llm]
+name = "LLM gateway"
 base_url = %q
-env_key = "LITELLM_API_KEY"
+env_key = "LLM_API_KEY"
 wire_api = "responses"
 stream_idle_timeout_ms = 300000
 stream_max_retries = 10
-`, model, spec.LiteLLMBaseURL), nil
+`, model, spec.LLMBaseURL), nil
 }

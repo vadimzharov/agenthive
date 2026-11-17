@@ -313,7 +313,7 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // HarnessToolImage is one admin-catalogued "agent-tools" image (see
 // agents/agent-tools/Dockerfile) -- the shared toolbox copied/mounted into
 // every agent pod. Name is purely a UI label for the New Instance dialog's
-// selector, same as LiteLLMEndpoint.Name -- never used as a Kubernetes
+// selector, same as LLMEndpoint.Name -- never used as a Kubernetes
 // object name, so it carries none of ValidateName's DNS-1123 constraints.
 // Exactly one entry in a saved catalog has IsDefault set (enforced by
 // SetHarnessToolImages); that's the one new instances get when they don't
@@ -327,7 +327,7 @@ type HarnessToolImage struct {
 }
 
 // harnessToolImagesKey stores the whole catalog as one JSON-encoded array,
-// same reasoning as litellmEndpointsKey -- genuinely list-shaped,
+// same reasoning as llmEndpointsKey -- genuinely list-shaped,
 // admin-managed data, not a handful of independent scalars.
 //
 // legacyHarnessToolImagesKey is this same shape under its name from before
@@ -391,7 +391,7 @@ func (s *AgentSettingsStore) GetHarnessToolImages(ctx context.Context) ([]Harnes
 // SetHarnessToolImages replaces the entire catalog in one call -- the
 // Harness page always sends back the complete list it's showing (any add/
 // edit/remove already happened client-side), same full-replace convention
-// as SetLiteLLMEndpoints. Validates that names are non-empty/unique,
+// as SetLLMEndpoints. Validates that names are non-empty/unique,
 // repository/tag are non-empty, and -- when the catalog isn't being
 // cleared entirely -- that exactly one entry is the default, since
 // GetToolsImage has nothing sensible to fall back on otherwise.
@@ -921,7 +921,7 @@ func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate fun
 }
 
 // setJSONKey writes one pre-encoded JSON value into agentSettingsConfigMapName
-// under key -- the shared JSON-blob setting (agent tools images, litellm
+// under key -- the shared JSON-blob setting (agent tools images, LLM
 // endpoints) convention, on top of updateConfigMapData above.
 func (s *AgentSettingsStore) setJSONKey(ctx context.Context, key, value string) error {
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
@@ -1085,7 +1085,7 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 	})
 }
 
-// LiteLLMEndpoint is one platform-level LLM gateway (LiteLLM, or any
+// LLMEndpoint is one platform-level LLM gateway (LiteLLM, or any
 // OpenAI-/Anthropic-API-compatible proxy) an admin has pre-configured,
 // selectable in the create/edit-instance form instead of typing a Base
 // URL and model list by hand each time. Name is purely a UI label for
@@ -1094,55 +1094,70 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 // constraints.
 //
 // Selecting one in the UI just auto-fills StoredSpec's existing
-// LiteLLMBaseURL/LiteLLMModels fields (same convention as the Image
+// LLMBaseURL/LLMModels fields (same convention as the Image
 // fields auto-filling from GetAll's agent defaults) -- there is
 // deliberately no separate "which endpoint is this instance using" field
 // stored on the instance itself, since once copied, those two fields are
 // the complete, agent-type-agnostic truth: buildOpencodeConfigJSON reads
-// them for opencode, buildValues' litellm values block reads them for
+// them for opencode, buildValues' llm values block reads them for
 // Claude's ANTHROPIC_BASE_URL/ANTHROPIC_MODEL. An admin editing or
 // deleting a saved endpoint afterward never retroactively changes an
 // instance that already copied its values.
-type LiteLLMEndpoint struct {
+type LLMEndpoint struct {
 	Name    string   `json:"name"`
 	BaseURL string   `json:"baseUrl"`
 	Models  []string `json:"models"`
 }
 
-// litellmEndpointsKey stores the whole configured list as one
+// llmEndpointsKey stores the whole configured list as one
 // JSON-encoded array, unlike every other key in this ConfigMap (one flat
 // scalar per setting) -- this is genuinely list-shaped, admin-managed
 // data (arbitrary add/remove/edit), not a handful of independent
 // scalars, so a single JSON blob is the natural fit, same idea as
 // credentials.Manager's meta.json.
-const litellmEndpointsKey = "litellm.endpoints"
+const llmEndpointsKey = "llm.endpoints"
 
-// GetLiteLLMEndpoints returns every configured endpoint, in the order
+// legacyLLMEndpointsKey is this same list under its name from before
+// issue #5 renamed the LiteLLM-specific settings to a generic LLM gateway
+// -- GetLLMEndpoints adopts whatever's there once (if the new key is still
+// unset), same migration as legacyHarnessToolImagesKey.
+const legacyLLMEndpointsKey = "litellm.endpoints"
+
+// GetLLMEndpoints returns every configured endpoint, in the order
 // the admin saved them (never re-sorted -- that order is itself part of
 // what the admin chose for the selector), or an empty slice if none are
 // configured.
-func (s *AgentSettingsStore) GetLiteLLMEndpoints(ctx context.Context) ([]LiteLLMEndpoint, error) {
+func (s *AgentSettingsStore) GetLLMEndpoints(ctx context.Context) ([]LLMEndpoint, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
 		return nil, err
 	}
-	raw, ok := data[litellmEndpointsKey]
-	if !ok || raw == "" {
-		return []LiteLLMEndpoint{}, nil
+	if raw, ok := data[llmEndpointsKey]; ok && raw != "" {
+		var endpoints []LLMEndpoint
+		if err := json.Unmarshal([]byte(raw), &endpoints); err != nil {
+			return nil, fmt.Errorf("decoding saved LLM endpoints: %w", err)
+		}
+		return endpoints, nil
 	}
-	var endpoints []LiteLLMEndpoint
-	if err := json.Unmarshal([]byte(raw), &endpoints); err != nil {
-		return nil, fmt.Errorf("decoding saved litellm endpoints: %w", err)
+	if raw, ok := data[legacyLLMEndpointsKey]; ok && raw != "" {
+		var endpoints []LLMEndpoint
+		if err := json.Unmarshal([]byte(raw), &endpoints); err != nil {
+			return nil, fmt.Errorf("decoding saved litellm endpoints: %w", err)
+		}
+		if err := s.SetLLMEndpoints(ctx, endpoints); err != nil {
+			return nil, fmt.Errorf("migrating litellm endpoints to %s: %w", llmEndpointsKey, err)
+		}
+		return endpoints, nil
 	}
-	return endpoints, nil
+	return []LLMEndpoint{}, nil
 }
 
-// SetLiteLLMEndpoints replaces the entire configured set in one call --
+// SetLLMEndpoints replaces the entire configured set in one call --
 // the Settings panel always sends back the complete list it's showing
 // (any add/edit/remove already happened client-side), same full-replace
 // convention as SetK8sSandboxSettings, just for a list instead of a
 // struct.
-func (s *AgentSettingsStore) SetLiteLLMEndpoints(ctx context.Context, endpoints []LiteLLMEndpoint) error {
+func (s *AgentSettingsStore) SetLLMEndpoints(ctx context.Context, endpoints []LLMEndpoint) error {
 	seen := map[string]bool{}
 	for i, e := range endpoints {
 		name := strings.TrimSpace(e.Name)
@@ -1160,9 +1175,9 @@ func (s *AgentSettingsStore) SetLiteLLMEndpoints(ctx context.Context, endpoints 
 
 	raw, err := json.Marshal(endpoints)
 	if err != nil {
-		return fmt.Errorf("encoding litellm endpoints: %w", err)
+		return fmt.Errorf("encoding LLM endpoints: %w", err)
 	}
-	return s.setJSONKey(ctx, litellmEndpointsKey, string(raw))
+	return s.setJSONKey(ctx, llmEndpointsKey, string(raw))
 }
 
 // chartSkillDefaults mirrors just enough of charts/agenthive-instance/

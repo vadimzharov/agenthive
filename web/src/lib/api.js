@@ -150,9 +150,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getLiteLLMEndpoints: () => request("/api/settings/litellm-endpoints"),
-  setLiteLLMEndpoints: (payload) =>
-    request("/api/settings/litellm-endpoints", {
+  getLLMEndpoints: () => request("/api/settings/llm-endpoints"),
+  setLLMEndpoints: (payload) =>
+    request("/api/settings/llm-endpoints", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),

@@ -14,7 +14,7 @@ import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn } from "../lib/utils";
 
 const NONE = "__none__";
-// Sentinel for the LiteLLM endpoint picker's "type it myself" choice --
+// Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
 // same reasoning as NONE above (Radix Select rejects value=""), kept as
 // a separate constant since NONE elsewhere means "no credential
 // attached", a different meaning than "no endpoint selected, Base URL/
@@ -139,9 +139,9 @@ const EMPTY_FORM = {
   registryEnabled: false,
   k8sSandboxEnabled: false,
   k8sAwarenessEnabled: false,
-  litellmBaseUrl: "",
-  litellmModels: "",
-  litellmSetDefault: false,
+  llmBaseUrl: "",
+  llmModels: "",
+  llmSetDefault: false,
   opencodeConfigJson: "",
   sshCredentialName: NONE,
   envCredentialNames: [],
@@ -153,7 +153,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const editingName = instance ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
-  const [litellmEndpoints, setLitellmEndpoints] = useState([]);
+  const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
   const [harnessToolImages, setHarnessToolImages] = useState([]);
   // Saved Claude/Codex configs (see SavedConfigsPage.jsx / issue #3) --
@@ -171,14 +171,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // form.toolsImageRepository/Tag in sync), since there's no separate
   // free-text fallback to type into anymore.
   const [selectedHarnessImage, setSelectedHarnessImage] = useState("");
-  // Which saved endpoint (if any) last auto-filled litellmBaseUrl/
-  // litellmModels -- purely a UI convenience, never sent to the API:
+  // Which saved endpoint (if any) last auto-filled llmBaseUrl/
+  // llmModels -- purely a UI convenience, never sent to the API:
   // those two form fields remain the actual source of truth, editable
   // afterward same as the Image fields' own auto-fill. Resets to
   // CUSTOM_ENDPOINT (not tracked against any particular saved endpoint)
   // whenever the dialog opens, even when editing an instance that was
   // originally created from one -- there's no stored link back to which
-  // endpoint supplied those values, by design (see LiteLLMEndpoint's doc
+  // endpoint supplied those values, by design (see LLMEndpoint's doc
   // comment in agent_settings.go).
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
   const [error, setError] = useState("");
@@ -227,9 +227,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     api.listRepositories().then((r) => setSavedRepos(r || [])).catch(() => setSavedRepos([]));
     api.listCustomSkills().then(setCustomSkills).catch(() => setCustomSkills([]));
     api
-      .getLiteLLMEndpoints()
-      .then(setLitellmEndpoints)
-      .catch((err) => setError(`Failed to load saved LiteLLM endpoints: ${err.message}`));
+      .getLLMEndpoints()
+      .then(setLlmEndpoints)
+      .catch((err) => setError(`Failed to load saved LLM gateway endpoints: ${err.message}`));
     api
       .getDomainSettings()
       .then((s) => setDomain(s.domain || ""))
@@ -272,9 +272,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         storageWorkspaceSize: s.storageWorkspaceSize || "",
         ingressHost: s.ingressHost || "",
         opencodeConfigJson: instance.opencodeConfigEffective || s.opencodeConfigJson || "",
-        litellmBaseUrl: s.litellmBaseUrl || "",
-        litellmModels: (s.litellmModels || []).join("\n"),
-        litellmSetDefault: s.litellmSetDefault === true,
+        llmBaseUrl: s.llmBaseUrl || "",
+        llmModels: (s.llmModels || []).join("\n"),
+        llmSetDefault: s.llmSetDefault === true,
         codeServerEnabled: s.codeServerEnabled === true,
         codeServerHost: s.codeServerHost || "",
         browserEnabled: s.browserEnabled === true,
@@ -323,12 +323,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   function handleEndpointSelect(value) {
     setSelectedEndpoint(value);
     if (value === CUSTOM_ENDPOINT) return;
-    const match = litellmEndpoints.find((e) => e.name === value);
+    const match = llmEndpoints.find((e) => e.name === value);
     if (!match) return;
     setForm((f) => ({
       ...f,
-      litellmBaseUrl: match.baseUrl,
-      litellmModels: (match.models || []).join("\n"),
+      llmBaseUrl: match.baseUrl,
+      llmModels: (match.models || []).join("\n"),
     }));
   }
 
@@ -399,8 +399,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       ingressHost: form.ingressHost,
       serverPassword: form.serverPassword,
       opencodeConfigJson: form.opencodeConfigJson,
-      litellmBaseUrl: form.litellmBaseUrl,
-      litellmModels: form.litellmModels.split("\n").map((l) => l.trim()).filter(Boolean),
+      llmBaseUrl: form.llmBaseUrl,
+      llmModels: form.llmModels.split("\n").map((l) => l.trim()).filter(Boolean),
       codeServerEnabled: form.codeServerEnabled,
       codeServerHost: form.codeServerHost,
       codeServerPassword: form.codeServerPassword,
@@ -451,7 +451,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
     payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
     payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
-    payload.litellmSetDefault = form.litellmSetDefault;
+    payload.llmSetDefault = form.llmSetDefault;
     payload.mode = form.mode;
     if (form.mode === "task") {
       payload.taskInstructions = form.taskInstructions;
@@ -520,9 +520,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const opencodeJsonError =
     form.agentType === "opencode" ? validateOpencodeJson(form.opencodeConfigJson) : null;
   const opencodeManagedKeys = [];
-  if (form.litellmBaseUrl.trim()) {
-    opencodeManagedKeys.push({ key: "provider.litellm", note: "regenerated on every save" });
-    if (form.litellmSetDefault) {
+  if (form.llmBaseUrl.trim()) {
+    opencodeManagedKeys.push({ key: "provider.llm", note: "regenerated on every save" });
+    if (form.llmSetDefault) {
       opencodeManagedKeys.push({ key: "model", note: "filled in only when you don't set it" });
     }
   }
@@ -693,7 +693,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       case "llm":
         return (
           <p>
-            Points this instance at a LiteLLM-compatible proxy instead of (or alongside) the agent's own
+            Points this instance at an LLM gateway (LiteLLM, or any OpenAI-/Anthropic-API-compatible proxy) instead of (or alongside) the agent's own
             default provider -- useful for routing through a self-hosted gateway, a shared team account, or a
             cheaper/local model. Leaving Base URL empty skips this entirely; filling it in is both necessary
             and sufficient to enable it, for every agent type. The API key itself is never typed here --
@@ -701,10 +701,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             container.{" "}
             {form.agentType === "opencode" && (
               <>
-                For opencode specifically: this generates the <code>provider.litellm</code> block in
+                For opencode specifically: this generates the <code>provider.llm</code> block in
                 opencode.json for you (merged with whatever you write in the opencode.json tab, if anything).
-                The env credential's key must be named exactly <code>LITELLM_API_KEY</code> -- the generated
-                config always references it as <code>{"{env:LITELLM_API_KEY}"}</code>, opencode's own syntax
+                The env credential's key must be named exactly <code>LLM_API_KEY</code> -- the generated
+                config always references it as <code>{"{env:LLM_API_KEY}"}</code>, opencode's own syntax
                 for pulling a value from the container's environment.
               </>
             )}
@@ -720,8 +720,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {form.agentType === "codex" && (
               <>
                 For Codex CLI specifically: this generates its <code>config.toml</code>'s{" "}
-                <code>model_providers.litellm</code> block (the first model below becomes its default model).
-                The env credential's key must be named exactly <code>LITELLM_API_KEY</code> -- same name
+                <code>model_providers.llm</code> block (the first model below becomes its default model).
+                The env credential's key must be named exactly <code>LLM_API_KEY</code> -- same name
                 opencode uses, not a separate Codex-specific variable.
               </>
             )}
@@ -733,7 +733,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
             covered by the LLM provider tab: additional providers, custom agents, system instructions, and so
             on. When editing an existing agent, the editor shows the whole file the agent currently gets. The{" "}
-            <code>provider.litellm</code> block is always regenerated from the LLM provider tab, so edits to
+            <code>provider.llm</code> block is always regenerated from the LLM provider tab, so edits to
             it here are replaced; a <code>"model"</code> key you set here wins over "Make this the default
             model". opencode only -- Claude
             Code and Codex CLI have no equivalent config file here (Codex's own generated config lives
@@ -1225,7 +1225,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "llm" && (
                   <>
-                    {litellmEndpoints.length > 0 && (
+                    {llmEndpoints.length > 0 && (
                       <Field label="Endpoint" hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
                         <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
                           <SelectTrigger>
@@ -1233,7 +1233,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value={CUSTOM_ENDPOINT}>— type it myself —</SelectItem>
-                            {litellmEndpoints.map((ep) => (
+                            {llmEndpoints.map((ep) => (
                               <SelectItem key={ep.name} value={ep.name}>
                                 {ep.name}
                               </SelectItem>
@@ -1244,11 +1244,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     <Field label="Base URL">
                       <Input
-                        placeholder="https://litellm.example.com/v1"
-                        value={form.litellmBaseUrl}
+                        placeholder="https://llm-gateway.example.com/v1"
+                        value={form.llmBaseUrl}
                         onChange={(e) => {
                           setSelectedEndpoint(CUSTOM_ENDPOINT);
-                          setForm((f) => ({ ...f, litellmBaseUrl: e.target.value }));
+                          setForm((f) => ({ ...f, llmBaseUrl: e.target.value }));
                         }}
                       />
                     </Field>
@@ -1256,17 +1256,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       label="Models"
                       hint={
                         showOpencodeOnly
-                          ? "(one per line -- must match your LiteLLM config's model_name values exactly)"
+                          ? "(one per line -- must match the model names your gateway exposes exactly)"
                           : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
                       }
                     >
                       <Textarea
                         rows={3}
                         placeholder={"gpt-4o\nclaude-sonnet-5"}
-                        value={form.litellmModels}
+                        value={form.llmModels}
                         onChange={(e) => {
                           setSelectedEndpoint(CUSTOM_ENDPOINT);
-                          setForm((f) => ({ ...f, litellmModels: e.target.value }));
+                          setForm((f) => ({ ...f, llmModels: e.target.value }));
                         }}
                       />
                     </Field>
@@ -1274,12 +1274,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       (!editingName ? (
                         <label className="flex items-center gap-2 text-sm my-2">
                           <Checkbox
-                            checked={form.litellmSetDefault}
-                            onCheckedChange={(v) => setForm((f) => ({ ...f, litellmSetDefault: v === true }))}
+                            checked={form.llmSetDefault}
+                            onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
                           />
                           Make this the default model (create-time only -- can't be changed after)
                         </label>
-                      ) : form.litellmSetDefault ? (
+                      ) : form.llmSetDefault ? (
                         <p className="text-xs text-muted-foreground mt-1">
                           Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
                           key in the opencode.json section; a "model" set there always wins.

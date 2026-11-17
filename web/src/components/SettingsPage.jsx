@@ -26,7 +26,7 @@ export function SettingsPage() {
         <DomainTile />
         <RoutingTile />
         <StorageClassTile />
-        <LiteLLMEndpointsTile />
+        <LLMEndpointsTile />
       </div>
     </div>
   );
@@ -592,10 +592,10 @@ function AgentResourcesTile() {
 
 // Rows carry a `modelsText` scratch field (the Textarea's raw, not-yet-
 // split value) alongside the `models` array the API actually returns --
-// same reasoning InstanceDialog.jsx's litellmModels form field has for
+// same reasoning InstanceDialog.jsx's llmModels form field has for
 // storing the newline-joined text instead of the array directly, just
 // kept as a sibling field here since each row also needs name/baseUrl.
-function LiteLLMEndpointsTile() {
+function LLMEndpointsTile() {
   const [endpoints, setEndpoints] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -604,7 +604,7 @@ function LiteLLMEndpointsTile() {
 
   useEffect(() => {
     api
-      .getLiteLLMEndpoints()
+      .getLLMEndpoints()
       .then(setEndpoints)
       .catch((err) => setError(`Failed to load: ${err.message}`))
       .finally(() => setLoading(false));
@@ -629,7 +629,7 @@ function LiteLLMEndpointsTile() {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setLiteLLMEndpoints(
+      const saved = await api.setLLMEndpoints(
         endpoints.map((e) => ({
           name: e.name.trim(),
           baseUrl: e.baseUrl.trim(),
@@ -650,8 +650,8 @@ function LiteLLMEndpointsTile() {
 
   return (
     <SettingsTile
-      title="LiteLLM endpoints"
-      description="Named LLM gateways (LiteLLM, or any OpenAI-/Anthropic-API-compatible proxy) admins pre-configure here so they show up as a dropdown in the create-instance form, instead of every admin typing a Base URL and model list by hand each time. The API key itself is never stored here -- it still reaches each instance as an attached env credential, named LITELLM_API_KEY for opencode or ANTHROPIC_API_KEY for Claude."
+      title="LLM gateway endpoints"
+      description="Named LLM gateways (LiteLLM, or any OpenAI-/Anthropic-API-compatible proxy) admins pre-configure here so they show up as a dropdown in the create-instance form, instead of every admin typing a Base URL and model list by hand each time. The API key itself is never stored here -- it still reaches each instance as an attached env credential, named LLM_API_KEY for opencode and Codex, or ANTHROPIC_API_KEY for Claude."
       footer={
         <>
           <Button onClick={handleSave} disabled={saving || loading}>
@@ -679,7 +679,7 @@ function LiteLLMEndpointsTile() {
                 <Input
                   value={e.baseUrl}
                   onChange={(ev) => update(i, "baseUrl", ev.target.value)}
-                  placeholder="https://litellm.example.com/v1"
+                  placeholder="https://llm-gateway.example.com/v1"
                 />
               </Field>
               <Field label="Models" hint="one per line -- opencode only; Claude uses the first as ANTHROPIC_MODEL">

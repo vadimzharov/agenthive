@@ -1,0 +1,117 @@
+package instances
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+// Issue #5: a store record written before the rename still carries the
+// litellm* field names.
+func TestStoredSpecDecodesLegacyLLMFields(t *testing.T) {
+	var spec StoredSpec
+	raw := `{"name":"a","litellmBaseUrl":"https://gw","litellmModels":["m1","m2"],"litellmSetDefault":true}`
+	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.Name != "a" || spec.LLMBaseURL != "https://gw" || len(spec.LLMModels) != 2 || !spec.LLMSetDefault {
+		t.Fatalf("legacy fields not carried forward: %+v", spec)
+	}
+
+	out, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "litellm") || !strings.Contains(string(out), `"llmBaseUrl":"https://gw"`) {
+		t.Fatalf("re-encoded record should use only the new names: %s", out)
+	}
+}
+
+func TestStoredSpecNewLLMFieldsWin(t *testing.T) {
+	var spec StoredSpec
+	raw := `{"llmBaseUrl":"https://new","llmModels":["n"],"litellmBaseUrl":"https://old","litellmModels":["o"]}`
+	if err := json.Unmarshal([]byte(raw), &spec); err != nil {
+		t.Fatal(err)
+	}
+	if spec.LLMBaseURL != "https://new" || spec.LLMModels[0] != "n" {
+		t.Fatalf("new fields should win: %+v", spec)
+	}
+}
+
+func TestRequestsDecodeLegacyLLMFields(t *testing.T) {
+	var c CreateRequest
+	if err := json.Unmarshal([]byte(`{"name":"a","litellmBaseUrl":"https://gw","litellmModels":["m"],"litellmSetDefault":true}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if c.Name != "a" || c.LLMBaseURL != "https://gw" || len(c.LLMModels) != 1 || c.LLMSetDefault == nil || !*c.LLMSetDefault {
+		t.Fatalf("create: legacy fields not carried forward: %+v", c)
+	}
+
+	var u UpdateRequest
+	if err := json.Unmarshal([]byte(`{"litellmModels":[]}`), &u); err != nil {
+		t.Fatal(err)
+	}
+	if u.LLMModels == nil || len(u.LLMModels) != 0 {
+		t.Fatalf("update: an explicit empty legacy list must still mean \"clear\": %#v", u.LLMModels)
+	}
+	var u2 UpdateRequest
+	if err := json.Unmarshal([]byte(`{}`), &u2); err != nil {
+		t.Fatal(err)
+	}
+	if u2.LLMModels != nil {
+		t.Fatalf("update: absent models must stay nil (leave as-is): %#v", u2.LLMModels)
+	}
+}
+
+func TestLLMEndpointsLegacyKeyMigration(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data:       map[string]string{legacyLLMEndpointsKey: `[{"name":"gw","baseUrl":"https://gw","models":["m"]}]`},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+
+	got, err := s.GetLLMEndpoints(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "gw" || got[0].BaseURL != "https://gw" {
+		t.Fatalf("legacy endpoints not carried forward: %+v", got)
+	}
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Data[llmEndpointsKey] == "" {
+		t.Fatalf("endpoints not re-saved under %s: %v", llmEndpointsKey, cm.Data)
+	}
+
+	// Once migrated, the new key is authoritative.
+	if err := s.SetLLMEndpoints(ctx, []LLMEndpoint{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetLLMEndpoints(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("legacy key resurrected after the new key was saved empty: %+v", got)
+	}
+}
+
+func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
+	out, err := buildCodexConfigTOML(StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`model_provider = "llm"`, `[model_providers.llm]`, `env_key = "LLM_API_KEY"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("config.toml missing %q:\n%s", want, out)
+		}
+	}
+}
