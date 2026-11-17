@@ -29,6 +29,13 @@ An amber **Restart pending** badge means an edit changed something the
 running pod only reads at startup. Click it to restart the pod when it suits
 you; AgentHive never restarts an agent in the middle of your work on its own.
 
+The one exception is a pod that never started: a bad image tag, a broken
+setting, or resources no node can fit. If you save a fix for such an
+instance, AgentHive restarts its stuck pod right away, and the Agents page
+shows a blue notice: *Saved "name". Restarted its stuck pod to apply the
+update*, followed by the pod and the reason. A pod that is up and Ready
+still waits for you to click **Restart pending**.
+
 ### Hive view
 
 ![Hive view](images/hive.png)

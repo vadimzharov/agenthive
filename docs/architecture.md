@@ -177,6 +177,40 @@ blocking: there's no "appears in the list" moment to decouple from, and
 an admin editing something already visible is usually waiting
 specifically to see whether the save took.
 
+### Edits don't restart a working pod, except a stuck one
+
+Agent StatefulSets use the `OnDelete` update strategy (issue #56). A Helm
+upgrade from `Update` only changes the pod template, and the pod keeps
+running on the old revision until it's deleted. A healthy pod may hold a
+live tmux session the admin is in the middle of, so AgentHive reports
+`restartPending` and leaves the restart to them.
+
+A pod that never came up on the old template has nothing to lose, and the
+edit is most likely the fix. Making the admin save the fix and then also
+find the restart button was a trap (issue #37). So after the Helm upgrade,
+`replaceStuckAgentPods` (`internal/instances/stuckpod.go`) gracefully
+deletes an agent pod when all of these hold:
+
+- the StatefulSet has observed the new spec (`observedGeneration >=
+  generation`) and the pod's `controller-revision-hash` differs from its
+  `updateRevision`, so the save really changed the template and the pod
+  doesn't run it yet;
+- the pod isn't terminating and isn't Ready;
+- it's stuck: a container waiting on a reason that won't resolve by itself
+  (`CreateContainerError`, `CreateContainerConfigError`, `ImagePullBackOff`,
+  `ErrImagePull`, `ErrImageNeverPull`, `InvalidImageName`,
+  `CrashLoopBackOff`, `RunContainerError`), `Unschedulable`, or `Pending`
+  for over 5 minutes with nothing running (e.g. a volume that never
+  attaches).
+
+A pod that is merely still starting (an init container cloning a repo, a
+readiness probe not passed yet) doesn't match. The delete is graceful, like
+Restart, so the RWO PVCs stay exclusive. It's best-effort: a failure is
+logged and leaves the instance exactly as without this step (restart
+pending), and never fails the save. The deleted pods come back to the UI in
+the Update response's `replacedStuckPods`, which the Agents page shows as a
+notice. Task mode is skipped.
+
 ### Copying an instance's password
 
 **Copy an instance's password from the UI.** `Provisioner.GetPasswords`

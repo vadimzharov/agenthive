@@ -316,8 +316,30 @@ validation or Helm error, `404` if it doesn't exist, `409` if the instance
 is still being created, or if its sandbox namespace exists but belongs to
 something else, or is still being deleted after more than two minutes.
 
-Pod-affecting changes don't restart the pod by themselves. They set
+Pod-affecting changes don't restart a working pod by themselves. They set
 `restartPending`; call [restart](#restart-an-instance) when it suits you.
+
+The exception is an agent pod that never came up. If the save changed the
+pod template and a pod still on the old template is not Ready and is stuck,
+AgentHive deletes it (gracefully, volumes kept) so the StatefulSet recreates
+it from the new template. Stuck means one of:
+
+- a container waiting with `CreateContainerError`, `CreateContainerConfigError`,
+  `ImagePullBackOff`, `ErrImagePull`, `ErrImageNeverPull`, `InvalidImageName`,
+  `CrashLoopBackOff` or `RunContainerError`;
+- the pod is `Unschedulable`;
+- the pod has been `Pending` for over 5 minutes with no container running.
+
+Those pods are listed in the response, in a field that only Update responses
+carry:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `replacedStuckPods` | array | `[{pod, reason}]`: each pod deleted this way and why, e.g. `{"pod": "claude-01-0", "reason": "container agent: ImagePullBackOff"}`. Omitted when none was. |
+
+A Ready pod, or one that is still starting normally, is never touched.
+Task-mode instances are never affected. If the delete fails, the save
+still succeeds and the instance is left with `restartPending`.
 
 The body takes the same fields as create, except the **create-only** ones,
 and the merge rules differ by field type:
