@@ -1,0 +1,98 @@
+package v1alpha1
+
+import (
+	"os"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+
+	"sigs.k8s.io/yaml"
+)
+
+// crdPath is where `go generate ./api/...` writes the CRD (see
+// groupversion_info.go). The chart installs it from there.
+const crdPath = "../../charts/agenthive/templates/crds/agenthive.io_agentinstances.yaml"
+
+type schemaNode struct {
+	Properties map[string]schemaNode `json:"properties"`
+	Items      *schemaNode           `json:"items"`
+}
+
+type crdDoc struct {
+	Spec struct {
+		Versions []struct {
+			Name   string `json:"name"`
+			Schema struct {
+				OpenAPIV3Schema schemaNode `json:"openAPIV3Schema"`
+			} `json:"schema"`
+		} `json:"versions"`
+	} `json:"spec"`
+}
+
+// jsonFields lists t's JSON field names, skipping inlined embeds.
+func jsonFields(t reflect.Type) []string {
+	var out []string
+	for i := 0; i < t.NumField(); i++ {
+		tag := t.Field(i).Tag.Get("json")
+		name := strings.Split(tag, ",")[0]
+		if name == "" || name == "-" {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func keys(m map[string]schemaNode) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// TestCRDMatchesTypes fails when the committed CRD is stale: a field was
+// added to or removed from the Go types without re-running
+// `go generate ./api/...`.
+func TestCRDMatchesTypes(t *testing.T) {
+	raw, err := os.ReadFile(crdPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd crdDoc
+	if err := yaml.Unmarshal(raw, &crd); err != nil {
+		t.Fatal(err)
+	}
+	if len(crd.Spec.Versions) != 1 || crd.Spec.Versions[0].Name != GroupVersion.Version {
+		t.Fatalf("CRD versions = %+v, want only %s", crd.Spec.Versions, GroupVersion.Version)
+	}
+	root := crd.Spec.Versions[0].Schema.OpenAPIV3Schema
+
+	cases := []struct {
+		what   string
+		goType reflect.Type
+		node   schemaNode
+	}{
+		{"spec", reflect.TypeOf(AgentInstanceSpec{}), root.Properties["spec"]},
+		{"status", reflect.TypeOf(AgentInstanceStatus{}), root.Properties["status"]},
+	}
+	if items := root.Properties["spec"].Properties["repos"].Items; items != nil {
+		cases = append(cases, struct {
+			what   string
+			goType reflect.Type
+			node   schemaNode
+		}{"spec.repos[]", reflect.TypeOf(RepoSpec{}), *items})
+	} else {
+		t.Error("CRD has no spec.repos items schema")
+	}
+
+	for _, c := range cases {
+		want, got := jsonFields(c.goType), keys(c.node.Properties)
+		if !reflect.DeepEqual(want, got) {
+			t.Errorf("%s: CRD fields %v, Go fields %v -- run `go generate ./api/...`", c.what, got, want)
+		}
+	}
+}
