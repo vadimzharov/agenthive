@@ -1,0 +1,398 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"slices"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/workqueue"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+// The AgentInstance controller (issue #140, docs/design/operator.md).
+//
+// The API validates a change, writes it to the CR's spec with a request ID
+// annotation, and waits; this controller applies it to the cluster and
+// reports back in status. Because the intent is stored before any work
+// starts, an AgentHive restart in the middle of a create, edit or delete
+// no longer orphans anything: the controller resumes it (#108).
+//
+// It acts only on new work -- a request it hasn't handled, a spec
+// generation it hasn't applied (a kubectl edit), an earlier failure, an
+// unfinished create, or a deletion. There's no periodic re-render and no
+// drift correction, so a restart or resync never quietly applies fleet
+// settings or custom-skill content that today only reach an instance when
+// it's edited.
+
+const (
+	// controllerRetryBase/Max bound the backoff between failed attempts.
+	controllerRetryBase = 5 * time.Second
+	controllerRetryMax  = 10 * time.Minute
+	// namespaceGoneRequeue is how often a create waits for a namespace
+	// from an earlier attempt to finish terminating.
+	namespaceGoneRequeue = 5 * time.Second
+	// maxReconcileErrorLen keeps status small.
+	maxReconcileErrorLen = 4096
+)
+
+// SetupController registers the AgentInstance controller with mgr.
+func (p *Provisioner) SetupController(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		Named("agentinstance").
+		For(&v1alpha1.AgentInstance{}, builder.WithPredicates(workChanged())).
+		WithOptions(controller.Options{
+			MaxConcurrentReconciles: 4,
+			RateLimiter:             workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](controllerRetryBase, controllerRetryMax),
+		}).
+		Complete(&instanceReconciler{p: p})
+}
+
+// workChanged lets through only the updates that can mean new work. Status
+// writes (the controller's own) don't, so a failing attempt doesn't
+// re-trigger itself; retries go through the rate limiter instead.
+func workChanged() predicate.Predicate {
+	return predicate.Funcs{
+		CreateFunc:  func(event.CreateEvent) bool { return true },
+		DeleteFunc:  func(event.DeleteEvent) bool { return false },
+		GenericFunc: func(event.GenericEvent) bool { return true },
+		UpdateFunc: func(e event.UpdateEvent) bool {
+			o, n := e.ObjectOld, e.ObjectNew
+			return o.GetGeneration() != n.GetGeneration() ||
+				o.GetAnnotations()[requestAnnotation] != n.GetAnnotations()[requestAnnotation] ||
+				(o.GetDeletionTimestamp() == nil) != (n.GetDeletionTimestamp() == nil) ||
+				!slices.Equal(o.GetFinalizers(), n.GetFinalizers())
+		},
+	}
+}
+
+type instanceReconciler struct{ p *Provisioner }
+
+func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
+	p := r.p
+	if req.Namespace != p.store.namespace {
+		return reconcile.Result{}, nil
+	}
+	// Read straight from the API server, not the cache: the API waits on
+	// what this writes, and the cache can lag behind its own writes.
+	cr, err := p.store.GetCR(ctx, req.Name)
+	if errors.Is(err, ErrNotFound) {
+		return reconcile.Result{}, nil
+	}
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if cr.DeletionTimestamp != nil {
+		return reconcile.Result{}, r.finalize(ctx, cr)
+	}
+	if err := p.store.EnsureFinalizer(ctx, cr); err != nil {
+		return reconcile.Result{}, err
+	}
+
+	request := cr.Annotations[requestAnnotation]
+	st := cr.Status
+	// A record migrated from a ConfigMap (#139) is already applied: it
+	// has never been through the controller and no request is pending.
+	// Adopt it as is, without a Helm run.
+	if !st.Provisioning && st.ObservedGeneration == 0 && request == "" && st.ReconcileError == "" {
+		return reconcile.Result{}, p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+			s.ObservedGeneration = cr.Generation
+		})
+	}
+	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
+		return reconcile.Result{}, nil // nothing new
+	}
+
+	spec := crToSpec(cr)
+	var res applyResult
+	if st.Provisioning {
+		res, err = p.applyCreate(ctx, cr, spec)
+	} else {
+		res, err = p.applyUpdate(ctx, cr, spec)
+	}
+	if err == nil && res.requeueAfter > 0 {
+		return reconcile.Result{RequeueAfter: res.requeueAfter}, nil
+	}
+	if err != nil {
+		log.Printf("controller: instance %q (%s): applying the spec failed (will retry): %v", spec.Name, cr.Name, err)
+		if serr := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+			s.ObservedRequest = request
+			s.ReconcileError = truncate(err.Error(), maxReconcileErrorLen)
+			s.ReplacedStuckPods = nil
+		}); serr != nil {
+			log.Printf("controller: instance %q: recording the failure: %v", spec.Name, serr)
+		}
+		return reconcile.Result{}, err
+	}
+
+	now := metav1.Now()
+	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+		s.ObservedRequest = request
+		s.ObservedGeneration = cr.Generation
+		s.ReconcileError = ""
+		s.ReplacedStuckPods = nil
+		for _, rp := range res.replaced {
+			s.ReplacedStuckPods = append(s.ReplacedStuckPods, v1alpha1.ReplacedPod{Pod: rp.Pod, Reason: rp.Reason})
+		}
+		s.AppliedCustomSkills = res.appliedSkills
+		if s.Provisioning {
+			s.Provisioning = false
+			if s.CreatedAt != nil {
+				t := *s.CreatedAt
+				s.UpdatedAt = &t
+			}
+		} else {
+			s.UpdatedAt = &now
+		}
+	}); err != nil {
+		return reconcile.Result{}, err
+	}
+	// Applied: the passwords now live in the instance's own Secrets.
+	if err := p.store.DeletePendingCredentials(ctx, cr.Name); err != nil {
+		log.Printf("controller: instance %q: removing applied pending credentials: %v", spec.Name, err)
+	}
+	return reconcile.Result{}, nil
+}
+
+// finalize tears the instance down, then releases the record.
+func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentInstance) error {
+	p := r.p
+	if !slices.Contains(cr.Finalizers, teardownFinalizer) {
+		return nil
+	}
+	spec := crToSpec(cr)
+	// The sandbox exists if status recorded it, whatever spec now says.
+	spec.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
+	// A create that never finished has nothing in its sandbox worth
+	// keeping.
+	if err := p.teardownInstance(ctx, spec, cr.Status.Provisioning); err != nil {
+		log.Printf("controller: instance %q (%s): teardown failed (will retry): %v", spec.Name, cr.Name, err)
+		_ = p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+			s.ObservedRequest = cr.Annotations[requestAnnotation]
+			s.ReconcileError = truncate(err.Error(), maxReconcileErrorLen)
+		})
+		return err
+	}
+	if err := p.store.FinalizeRecord(ctx, cr); err != nil {
+		return fmt.Errorf("releasing the instance record: %w", err)
+	}
+	log.Printf("controller: instance %q (%s) deleted", spec.Name, cr.Name)
+	return nil
+}
+
+// applyResult is what one successful apply reports back for status.
+type applyResult struct {
+	appliedSkills map[string]string
+	replaced      []StuckPodReplacement
+	// requeueAfter > 0 means "not done, come back then" (not a failure).
+	requeueAfter time.Duration
+}
+
+// applyCreate provisions an instance whose create hasn't finished yet.
+// A create is never resumed halfway: restoring a saved config and the
+// clone hook (a Helm pre-install hook) only work on a fresh start, and a
+// half-made create holds nothing worth keeping. So a namespace left by an
+// earlier attempt is torn down first and the create starts over.
+func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
+	ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.Namespace, metav1.GetOptions{})
+	switch {
+	case apierrors.IsNotFound(err):
+		// fresh start
+	case err != nil:
+		return applyResult{}, fmt.Errorf("checking namespace: %w", err)
+	case ns.Labels[instanceIDLabel] != spec.ID:
+		return applyResult{}, fmt.Errorf("%w: %s", ErrNamespaceTaken, spec.Namespace)
+	case ns.Status.Phase == "Terminating":
+		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
+	default:
+		log.Printf("controller: instance %q (%s): starting the create over, removing what an earlier attempt left", spec.Name, cr.Name)
+		leftover := spec
+		leftover.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
+		if err := p.teardownInstance(ctx, leftover, true); err != nil {
+			return applyResult{}, fmt.Errorf("removing the earlier attempt: %w", err)
+		}
+		if err := p.recordSandbox(ctx, cr, ""); err != nil {
+			return applyResult{}, err
+		}
+		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
+	}
+
+	if err := p.createNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		return applyResult{}, fmt.Errorf("creating namespace: %w", err)
+	}
+	if spec.K8sSandboxEnabled {
+		quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+		if err != nil {
+			return applyResult{}, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+		}
+		if err := p.ensureK8sSandbox(ctx, spec, quota, true); err != nil {
+			return applyResult{}, err
+		}
+		if err := p.recordSandbox(ctx, cr, spec.sandboxNamespace()); err != nil {
+			return applyResult{}, err
+		}
+	}
+	if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+		return applyResult{}, err
+	}
+	if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
+		return applyResult{}, err
+	}
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		return applyResult{}, err
+	}
+	// Before the Helm install: the chart's restoreConfig branch only
+	// references the PVC this creates and fills.
+	if spec.RestoredConfigFrom != "" {
+		if err := p.restoreConfig(ctx, spec, spec.RestoredConfigFrom); err != nil {
+			return applyResult{}, fmt.Errorf("restoring saved config %q: %w", spec.RestoredConfigFrom, err)
+		}
+	}
+
+	pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
+	if err != nil {
+		return applyResult{}, err
+	}
+	serverPassword, err := firstNonEmptyOrRandom(pending.Server)
+	if err != nil {
+		return applyResult{}, err
+	}
+	codeServerPassword, err := firstNonEmptyOrRandom(pending.CodeServer)
+	if err != nil {
+		return applyResult{}, err
+	}
+	browserPassword, err := firstNonEmptyOrRandom(pending.Browser)
+	if err != nil {
+		return applyResult{}, err
+	}
+	skills, err := p.resolveCustomSkills(ctx, spec.CustomSkills)
+	if err != nil {
+		return applyResult{}, err
+	}
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+	if err != nil {
+		return applyResult{}, err
+	}
+	if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+		return applyResult{}, fmt.Errorf("installing agenthive-instance release: %w", err)
+	}
+	return applyResult{appliedSkills: customSkillContentHashes(skills)}, nil
+}
+
+// applyUpdate brings an existing instance in line with its spec -- what
+// Update used to do inline. The sandbox follows spec: created and recorded
+// in status as soon as it exists (so it's never unowned, #126), and
+// revoked only after the release no longer renders it.
+func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
+	recorded := cr.Status.SandboxNamespace != ""
+	var sandboxSettings K8sSandboxSettings
+	if spec.K8sSandboxEnabled || recorded {
+		var err error
+		if sandboxSettings, err = p.agentSettings.GetK8sSandboxSettings(ctx); err != nil {
+			return applyResult{}, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+		}
+	}
+	if spec.K8sSandboxEnabled {
+		// Re-applied while enabled too: that's how a fleet-wide quota
+		// change reaches an existing sandbox.
+		if err := p.ensureK8sSandbox(ctx, spec, sandboxSettings, !recorded); err != nil {
+			return applyResult{}, err
+		}
+		if !recorded {
+			if err := p.recordSandbox(ctx, cr, spec.sandboxNamespace()); err != nil {
+				return applyResult{}, err
+			}
+		}
+	}
+
+	// Always re-applied: also how a credential rotated in the library
+	// reaches the instance.
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		return applyResult{}, err
+	}
+	pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
+	if err != nil {
+		return applyResult{}, err
+	}
+	serverPassword, err := p.resolvePassword(ctx, pending.Server, func(ctx context.Context, _ string) (string, bool) {
+		return p.existingServerPassword(ctx, spec)
+	}, spec.Namespace)
+	if err != nil {
+		return applyResult{}, err
+	}
+	codeServerPassword, err := p.resolvePassword(ctx, pending.CodeServer, p.existingCodeServerPassword, spec.Namespace)
+	if err != nil {
+		return applyResult{}, err
+	}
+	browserPassword, err := p.resolvePassword(ctx, pending.Browser, p.existingBrowserPassword, spec.Namespace)
+	if err != nil {
+		return applyResult{}, err
+	}
+
+	// Cheap and idempotent: how a buildkit toggle (namespace PSS level) or
+	// new quota defaults reach an existing instance.
+	if err := p.ensureNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		return applyResult{}, fmt.Errorf("updating namespace: %w", err)
+	}
+	if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
+		return applyResult{}, err
+	}
+	if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
+		return applyResult{}, err
+	}
+
+	skills, err := p.resolveCustomSkills(ctx, spec.CustomSkills)
+	if err != nil {
+		return applyResult{}, err
+	}
+	values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+	if err != nil {
+		return applyResult{}, err
+	}
+	if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+		return applyResult{}, fmt.Errorf("upgrading agenthive-instance release: %w", err)
+	}
+
+	// So the restart-pending state is computed against the new revision
+	// (issue #56), then replace a pod that never came up (issue #37).
+	p.waitForStatefulSetGeneration(ctx, spec)
+	replaced := p.replaceStuckAgentPods(ctx, spec)
+
+	if !spec.K8sSandboxEnabled && recorded {
+		if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), sandboxSettings.AutoDeleteNamespace); err != nil {
+			return applyResult{}, err
+		}
+		if err := p.recordSandbox(ctx, cr, ""); err != nil {
+			return applyResult{}, err
+		}
+	}
+	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced}, nil
+}
+
+// recordSandbox writes the sandbox namespace (or "" once it's gone) to
+// status right away, so a sandbox is never left without a record.
+func (p *Provisioner) recordSandbox(ctx context.Context, cr *v1alpha1.AgentInstance, ns string) error {
+	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) { s.SandboxNamespace = ns }); err != nil {
+		return fmt.Errorf("recording the sandbox: %w", err)
+	}
+	cr.Status.SandboxNamespace = ns
+	return nil
+}
+
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}

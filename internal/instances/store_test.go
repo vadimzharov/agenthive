@@ -75,7 +75,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i).Name
 		switch f {
-		case "TaskOutput", "RepoURL", "RepoRef":
+		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting":
 			continue
 		}
 		if v.Field(i).IsZero() {
@@ -97,7 +97,7 @@ func TestStoreClaimLifecycle(t *testing.T) {
 	store, client := newCRTestStore()
 	ctx := context.Background()
 	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Provisioning: true}
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +116,7 @@ func TestStoreClaimLifecycle(t *testing.T) {
 		t.Fatalf("Get = %+v, %v", got, err)
 	}
 
-	if err := store.Delete(ctx, "dev"); err != nil {
+	if err := deleteRecord(ctx, store, "dev"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Get(ctx, "dev"); !apierrors.IsNotFound(err) {
@@ -129,9 +129,26 @@ func TestStoreClaimLifecycle(t *testing.T) {
 	again := spec
 	again.ID = "qrstvwxz2456"
 	again.Namespace = instanceNamespace(again.ID)
-	if err := store.Reserve(ctx, again); err != nil {
+	if err := store.Reserve(ctx, again, "r1"); err != nil {
 		t.Fatalf("Reserve after Delete: %v", err)
 	}
+}
+
+// deleteRecord does what the controller's finalizer does once the
+// instance is torn down (the fake client ignores finalizers).
+func deleteRecord(ctx context.Context, store *Store, name string) error {
+	spec, err := store.Get(ctx, name)
+	if err != nil {
+		return err
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		return err
+	}
+	if err := store.FinalizeRecord(ctx, cr); err != nil {
+		return err
+	}
+	return store.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{})
 }
 
 func claimCM(name, id string, created time.Time) *corev1.ConfigMap {
@@ -148,7 +165,7 @@ func TestStoreStaleClaim(t *testing.T) {
 	// A claim from a create that died before its CR existed, long enough
 	// ago: replaced.
 	store, _ := newCRTestStore(claimCM("dev", "zzzzzzzzzzzz", time.Now().Add(-time.Hour)))
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatalf("Reserve over a stale claim: %v", err)
 	}
 	if got, err := store.Get(ctx, "dev"); err != nil || got.ID != spec.ID {
@@ -157,7 +174,7 @@ func TestStoreStaleClaim(t *testing.T) {
 
 	// A fresh claim without a CR: that create may still be running.
 	store, _ = newCRTestStore(claimCM("dev", "zzzzzzzzzzzz", time.Now()))
-	if err := store.Reserve(ctx, spec); !errors.Is(err, ErrAlreadyExists) {
+	if err := store.Reserve(ctx, spec, "r1"); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("Reserve over a fresh claim: want ErrAlreadyExists, got %v", err)
 	}
 
@@ -165,13 +182,13 @@ func TestStoreStaleClaim(t *testing.T) {
 	store, _ = newCRTestStore()
 	owner := spec
 	owner.ID, owner.Namespace = "zzzzzzzzzzzz", "hive-zzzzzzzzzzzz"
-	if _, err := store.createCR(ctx, owner); err != nil {
+	if _, err := store.createCR(ctx, owner, ""); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.client.CoreV1().ConfigMaps(storeTestNS).Create(ctx, claimCM("dev", owner.ID, time.Now().Add(-time.Hour)), metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Reserve(ctx, spec); !errors.Is(err, ErrAlreadyExists) {
+	if err := store.Reserve(ctx, spec, "r1"); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("Reserve over a live instance's claim: want ErrAlreadyExists, got %v", err)
 	}
 }
@@ -180,11 +197,11 @@ func TestStoreTaskOutputOutsideCR(t *testing.T) {
 	store, client := newCRTestStore()
 	ctx := context.Background()
 	spec := StoredSpec{Name: "job", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Mode: "task", TaskStatus: "Running"}
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	spec.TaskStatus, spec.TaskOutput = "Succeeded", "all done"
-	if err := store.Save(ctx, spec); err != nil {
+	if err := store.SaveTaskResult(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
 
@@ -206,7 +223,7 @@ func TestStoreTaskOutputOutsideCR(t *testing.T) {
 	if err != nil || len(specs) != 1 || specs[0].TaskOutput != "all done" {
 		t.Fatalf("List = %+v, %v", specs, err)
 	}
-	if err := store.Delete(ctx, "job"); err != nil {
+	if err := deleteRecord(ctx, store, "job"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, taskOutputName(spec.ID), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
@@ -214,13 +231,13 @@ func TestStoreTaskOutputOutsideCR(t *testing.T) {
 	}
 }
 
-// Save replaces what the Store owns, and keeps what the controller will
-// own (#140): conditions, phase, observedGeneration.
+// SaveSpec writes spec and the request annotation, and leaves status --
+// the controller's (#140) -- alone.
 func TestStoreSaveKeepsControllerStatus(t *testing.T) {
 	store, _ := newCRTestStore()
 	ctx := context.Background()
 	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	u, err := store.crs().Get(ctx, spec.ID, metav1.GetOptions{})
@@ -236,13 +253,16 @@ func TestStoreSaveKeepsControllerStatus(t *testing.T) {
 	}
 
 	spec.BrowserEnabled = true
-	if err := store.Save(ctx, spec); err != nil {
+	if err := store.SaveSpec(ctx, spec, "r2"); err != nil {
 		t.Fatal(err)
 	}
 	u, _ = store.crs().Get(ctx, spec.ID, metav1.GetOptions{})
 	after, _ := fromUnstructured(u)
 	if after.Status.Phase != "Running" || after.Status.ObservedGeneration != 7 || len(after.Status.Conditions) != 1 {
 		t.Fatalf("controller status lost: %+v", after.Status)
+	}
+	if after.Annotations[requestAnnotation] != "r2" {
+		t.Fatalf("request annotation = %q, want r2", after.Annotations[requestAnnotation])
 	}
 	if !after.Spec.BrowserEnabled {
 		t.Fatal("spec change not saved")
@@ -324,7 +344,7 @@ func TestMigrateConfigMapRecords(t *testing.T) {
 
 	// Deleting a migrated instance also removes its old ConfigMap, so a
 	// downgrade can't bring it back.
-	if err := store.Delete(ctx, current.Name); err != nil {
+	if err := deleteRecord(ctx, store, current.Name); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, configMapName(current.Name), metav1.GetOptions{}); !apierrors.IsNotFound(err) {

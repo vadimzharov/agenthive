@@ -86,7 +86,7 @@ func (s *Store) migrateRecord(ctx context.Context, spec StoredSpec) error {
 	}
 	u, err := s.crs().Get(ctx, spec.ID, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		if _, err := s.createCR(ctx, spec); err != nil {
+		if _, err := s.createCR(ctx, spec, ""); err != nil {
 			return fmt.Errorf("creating AgentInstance: %w", err)
 		}
 		u, err = s.crs().Get(ctx, spec.ID, metav1.GetOptions{})

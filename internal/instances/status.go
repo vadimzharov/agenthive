@@ -16,10 +16,30 @@ import (
 // that needs it. Cheap enough at the scale this tool targets (an admin's
 // dozens of instances, not a public self-service fleet); revisit if List
 // ever needs to page.
+//
+// What the controller reports (issue #140) comes first: a deletion in
+// progress, an unfinished create, and a change that failed to apply.
 func computeStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
-	if spec.Provisioning {
-		return PhaseProvisioning, "being created (if this persists, the create was interrupted -- delete the instance and retry)"
+	switch {
+	case spec.Deleting:
+		if spec.ReconcileError != "" {
+			return PhaseDeleting, "being deleted -- the last teardown attempt failed (retrying): " + spec.ReconcileError
+		}
+		return PhaseDeleting, "being deleted"
+	case spec.Provisioning && spec.ReconcileError != "":
+		return PhaseFailed, "creating failed (retrying; edit the instance to fix it, or delete it): " + spec.ReconcileError
+	case spec.Provisioning:
+		return PhaseProvisioning, "being created"
 	}
+	phase, msg := computeLiveStatus(ctx, client, spec)
+	if spec.ReconcileError != "" && (phase == PhaseRunning || phase == PhaseProvisioning || phase == PhaseDegraded) {
+		return PhaseDegraded, "the last change failed to apply (retrying; edit again to fix it): " + spec.ReconcileError
+	}
+	return phase, msg
+}
+
+// computeLiveStatus is computeStatus's view of the cluster itself.
+func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (Phase, string) {
 	ns, err := client.CoreV1().Namespaces().Get(ctx, spec.Namespace, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return PhaseUnknown, "namespace not found"

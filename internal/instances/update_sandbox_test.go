@@ -11,6 +11,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
 // errQuotaRejected is injected on the instance namespace's ResourceQuota,
@@ -48,7 +50,7 @@ func newSandboxUpdateProvisioner(t *testing.T, spec StoredSpec, objects ...metav
 		}
 	}
 	store := NewStore(client, newFakeDynamic(), testHiveNS)
-	if err := store.Reserve(context.Background(), spec); err != nil {
+	if err := store.Reserve(context.Background(), spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	settings := NewAgentSettingsStore(client, testHiveNS)
@@ -154,29 +156,51 @@ func TestUpdateRejectedByValidationCreatesNoSandbox(t *testing.T) {
 	assertNotSaved(t, p)
 }
 
-// A failure after the sandbox was created deletes the sandbox namespace
-// this update created.
-func TestUpdateFailingAfterSandboxEnableRollsBackNewNamespace(t *testing.T) {
+// applyForSandbox runs the controller's apply step for the stored
+// instance with the sandbox wanted, as after an Update that enabled it.
+func applyForSandbox(t *testing.T, p *Provisioner) (*v1alpha1.AgentInstance, error) {
+	t.Helper()
+	ctx := context.Background()
+	cr, err := p.store.GetCR(ctx, testInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := crToSpec(cr)
+	spec.K8sSandboxEnabled = true
+	_, applyErr := p.applyUpdate(ctx, cr, spec)
+	after, err := p.store.GetCR(ctx, testInstanceID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return after, applyErr
+}
+
+// A sandbox is recorded in status as soon as it exists (issue #126 under
+// the controller, #140): a later step failing leaves it owned by the
+// record -- the spec still wants it, and the controller retries -- never
+// orphaned.
+func TestApplyRecordsSandboxBeforeLaterFailure(t *testing.T) {
 	p, client := newSandboxUpdateProvisioner(t, baseSandboxSpec())
 	failInstanceQuota(client)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)})
+	cr, err := applyForSandbox(t, p)
 	if !errors.Is(err, errQuotaRejected) {
-		t.Fatalf("Update err = %v; want the injected failure", err)
+		t.Fatalf("apply err = %v; want the injected failure", err)
 	}
 	if n := countSandboxCreates(client); n != 1 {
-		t.Fatalf("sandbox namespace created %d times; want 1 (the rollback must have something to undo)", n)
+		t.Fatalf("sandbox namespace created %d times; want 1", n)
 	}
-	if ns := sandboxNamespace(t, client); ns != nil {
-		t.Fatalf("sandbox namespace %q still exists after rollback", ns.Name)
+	if !sandboxRoleBindingExists(t, client) {
+		t.Fatal("RoleBinding missing; the sandbox step didn't run")
 	}
-	assertNotSaved(t, p)
+	if cr.Status.SandboxNamespace != testSandboxNS {
+		t.Fatalf("status.sandboxNamespace = %q; the sandbox exists but isn't recorded", cr.Status.SandboxNamespace)
+	}
 }
 
 // A sandbox namespace this instance kept from an earlier disable
-// (auto-delete off) may hold the agent's workloads: rollback only revokes
-// the RoleBinding again and keeps the namespace.
-func TestUpdateFailingAfterSandboxEnableKeepsKeptNamespace(t *testing.T) {
+// (auto-delete off) is reused and recorded, not refused.
+func TestApplyReusesKeptSandboxNamespace(t *testing.T) {
 	kept := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 		Name:   testSandboxNS,
 		Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: testInstanceID},
@@ -184,44 +208,36 @@ func TestUpdateFailingAfterSandboxEnableKeepsKeptNamespace(t *testing.T) {
 	p, client := newSandboxUpdateProvisioner(t, baseSandboxSpec(), kept)
 	failInstanceQuota(client)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)})
+	cr, err := applyForSandbox(t, p)
 	if !errors.Is(err, errQuotaRejected) {
-		t.Fatalf("Update err = %v; want the injected failure", err)
+		t.Fatalf("apply err = %v; want the injected failure", err)
 	}
-	if !rbCreated(client) {
-		t.Fatal("RoleBinding was never created, so the rollback wasn't exercised")
+	if !rbCreated(client) || cr.Status.SandboxNamespace != testSandboxNS {
+		t.Fatalf("kept namespace not reused: RoleBinding created=%v, status=%q", rbCreated(client), cr.Status.SandboxNamespace)
 	}
-	if sandboxNamespace(t, client) == nil {
-		t.Fatal("kept sandbox namespace was deleted by the rollback")
-	}
-	if sandboxRoleBindingExists(t, client) {
-		t.Fatal("admin RoleBinding still exists after rollback")
-	}
-	assertNotSaved(t, p)
 }
 
 // A namespace with the sandbox's name that belongs to someone else is
-// refused, and the rollback leaves it alone.
-func TestUpdateSandboxEnableNeverTouchesForeignNamespace(t *testing.T) {
+// refused and left alone, and not recorded as this instance's.
+func TestApplySandboxNeverTouchesForeignNamespace(t *testing.T) {
 	foreign := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 		Name:   testSandboxNS,
 		Labels: map[string]string{"owner": "someone-else"},
 	}}
 	p, client := newSandboxUpdateProvisioner(t, baseSandboxSpec(), foreign)
 
-	_, err := p.Update(context.Background(), testInstanceName, UpdateRequest{K8sSandboxEnabled: boolPtr(true)})
+	cr, err := applyForSandbox(t, p)
 	if !errors.Is(err, ErrSandboxNamespaceExists) {
-		t.Fatalf("Update err = %v; want ErrSandboxNamespaceExists", err)
+		t.Fatalf("apply err = %v; want ErrSandboxNamespaceExists", err)
 	}
 	ns := sandboxNamespace(t, client)
-	if ns == nil {
-		t.Fatal("foreign namespace was deleted")
-	}
-	if ns.Labels["owner"] != "someone-else" || ns.Labels[instanceIDLabel] != "" {
-		t.Fatalf("foreign namespace labels changed: %v", ns.Labels)
+	if ns == nil || ns.Labels["owner"] != "someone-else" || ns.Labels[instanceIDLabel] != "" {
+		t.Fatalf("foreign namespace changed: %+v", ns)
 	}
 	if sandboxRoleBindingExists(t, client) {
 		t.Fatal("admin RoleBinding created in a foreign namespace")
 	}
-	assertNotSaved(t, p)
+	if cr.Status.SandboxNamespace != "" {
+		t.Fatalf("foreign namespace recorded as this instance's sandbox: %q", cr.Status.SandboxNamespace)
+	}
 }

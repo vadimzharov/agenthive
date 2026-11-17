@@ -325,7 +325,7 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -404,7 +404,7 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 	ctx := context.Background()
 
 	p := &Provisioner{k8s: client, store: store}
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 

@@ -109,7 +109,7 @@ func (w *TaskWatcher) reconcileOne(ctx context.Context, spec StoredSpec) error {
 	now := time.Now()
 	spec.TaskCompletedAt = &now
 	spec.UpdatedAt = now
-	if err := w.store.Save(ctx, spec); err != nil {
+	if err := w.store.SaveTaskResult(ctx, spec); err != nil {
 		return fmt.Errorf("saving task result: %w", err)
 	}
 	log.Printf("taskwatcher: instance %q: task %s", spec.Name, status)

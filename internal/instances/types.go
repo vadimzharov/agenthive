@@ -410,6 +410,12 @@ type StoredSpec struct {
 	TaskStatus      string     `json:"taskStatus,omitempty"`
 	TaskOutput      string     `json:"taskOutput,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
+
+	// ReconcileError and Deleting are read from the AgentInstance's
+	// status and metadata (issue #140), for the instance's phase. Never
+	// part of the record or the API's spec view.
+	ReconcileError string `json:"-"`
+	Deleting       bool   `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,

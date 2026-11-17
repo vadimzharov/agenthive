@@ -1,8 +1,8 @@
 # Namespaced access to AgentHive's own records (docs/design/operator.md).
 # AgentInstance objects only ever live in AgentHive's own namespace, so
 # this is a Role here, not another rule on the cluster-wide ClusterRole.
-# The status subresource is listed separately: from #140 on, the API writes
-# spec and the controller writes status.
+# The status subresource is listed separately: the API writes spec and the
+# controller (#140) writes status.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -15,6 +15,15 @@ rules:
   - apiGroups: ["agenthive.io"]
     resources: ["agentinstances/status"]
     verbs: ["get", "update", "patch"]
+  # Leader election for the AgentInstance controller (#140): one Lease in
+  # this namespace, so only one AgentHive process applies changes.
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "create", "update"]
+  # controller-runtime records leader-election events.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

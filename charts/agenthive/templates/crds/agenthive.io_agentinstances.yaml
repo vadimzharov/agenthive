@@ -368,6 +368,12 @@ spec:
                   describes.
                 format: int64
                 type: integer
+              observedRequest:
+                description: |-
+                  ObservedRequest is the last agenthive.io/request annotation the
+                  controller handled, successfully or not. AgentHive's API sets the
+                  annotation on every change and waits for it to show up here.
+                type: string
               phase:
                 description: |-
                   Phase is the summary shown in the UI: Provisioning, Running,
@@ -379,6 +385,30 @@ spec:
                   controller (#140), an instance still Provisioning after AgentHive
                   restarts was interrupted, and Delete cleans it up.
                 type: boolean
+              reconcileError:
+                description: |-
+                  ReconcileError is why the last attempt to apply the spec failed.
+                  Empty once an attempt succeeds. The controller keeps retrying.
+                type: string
+              replacedStuckPods:
+                description: |-
+                  ReplacedStuckPods are the agent pods the last applied change
+                  replaced because they never came up on the old template (#37).
+                items:
+                  description: |-
+                    ReplacedPod is one agent pod a change replaced, and why it counted as
+                    stuck.
+                  properties:
+                    pod:
+                      type: string
+                    reason:
+                      type: string
+                  required:
+                  - pod
+                  - reason
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               sandboxNamespace:
                 description: SandboxNamespace is the k8s sandbox namespace while enabled.
                 type: string

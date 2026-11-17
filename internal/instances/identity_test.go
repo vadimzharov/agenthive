@@ -128,7 +128,7 @@ func TestStoreReserveIsExclusive(t *testing.T) {
 		wg.Add(1)
 		go func(i int, id string) {
 			defer wg.Done()
-			results[i] = store.Reserve(ctx, StoredSpec{Name: "dev", ID: id, Namespace: instanceNamespace(id)})
+			results[i] = store.Reserve(ctx, StoredSpec{Name: "dev", ID: id, Namespace: instanceNamespace(id)}, "r1")
 		}(i, id)
 	}
 	wg.Wait()
@@ -153,21 +153,21 @@ func TestStoreSaveNeverResurrects(t *testing.T) {
 	ctx := context.Background()
 	spec := StoredSpec{Name: "dev", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}
 
-	if err := store.Save(ctx, spec); !errors.Is(err, ErrNotFound) {
+	if err := store.SaveSpec(ctx, spec, "r2"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Save on missing record: want ErrNotFound, got %v", err)
 	}
-	if err := store.Reserve(ctx, spec); err != nil {
+	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 	spec.Provisioning = false
-	if err := store.Save(ctx, spec); err != nil {
+	if err := store.SaveSpec(ctx, spec, "r2"); err != nil {
 		t.Fatalf("Save on own record: %v", err)
 	}
 	// Same name, now owned by a different ID (deleted and re-created
 	// meanwhile): a late Save from the old Create must not overwrite it.
 	other := spec
 	other.ID = "bbbbbbbb"
-	if err := store.Save(ctx, other); !errors.Is(err, ErrNotFound) {
+	if err := store.SaveSpec(ctx, other, "r2"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("Save with foreign ID: want ErrNotFound, got %v", err)
 	}
 	got, err := store.Get(ctx, "dev")
@@ -195,7 +195,7 @@ func TestStoreLegacyRecords(t *testing.T) {
 	}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.Reserve(ctx, StoredSpec{Name: "new", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}); err != nil {
+	if err := store.Reserve(ctx, StoredSpec{Name: "new", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}, "r1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -214,7 +214,7 @@ func TestStoreLegacyRecords(t *testing.T) {
 	if err := p.checkNameAvailable(ctx, "old"); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("checkNameAvailable legacy: want ErrAlreadyExists, got %v", err)
 	}
-	if err := store.Reserve(ctx, StoredSpec{Name: "old", ID: "bbbbbbbb", Namespace: "hive-bbbbbbbb"}); !errors.Is(err, ErrAlreadyExists) {
+	if err := store.Reserve(ctx, StoredSpec{Name: "old", ID: "bbbbbbbb", Namespace: "hive-bbbbbbbb"}, "r1"); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("Reserve over legacy: want ErrAlreadyExists, got %v", err)
 	}
 }
