@@ -385,8 +385,6 @@ func (p *Provisioner) checkNameAvailable(ctx context.Context, name string) error
 	}
 	if _, err := p.store.Get(ctx, name); err == nil {
 		return ErrAlreadyExists
-	} else if errors.Is(err, ErrLegacyInstance) {
-		return fmt.Errorf("%w: %w", ErrAlreadyExists, err)
 	} else if !apierrors.IsNotFound(err) {
 		return fmt.Errorf("checking for existing instance: %w", err)
 	}

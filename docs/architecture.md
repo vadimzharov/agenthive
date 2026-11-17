@@ -115,10 +115,14 @@ create-only fields are immutable, and `metadata.name` must be the instance
 ID. A task's captured output lives in a ConfigMap
 `agenthive-task-output-<id>` owned by its CR, so CR reads stay small.
 
-Records from before the CRD (ConfigMaps `instance-<name>`) are moved into
-`AgentInstance`s once, at startup, with the same ID and namespace. The old
-ConfigMaps are kept, labelled `agenthive.io/migrated=true`, as the fallback
-for a downgrade, and are removed when their instance is deleted.
+Records from before the CRD (ConfigMaps `instance-<name>`) were moved into
+`AgentInstance`s by v0.4.0 on its first start, with the same ID and
+namespace, and kept, labelled `agenthive.io/migrated=true`, as the fallback
+for a downgrade for one release. Later versions delete those ConfigMaps on
+startup (`Store.RemoveConfigMapRecords`, issue #142) and can't migrate a
+record any more: if they find one that was never migrated (an upgrade that
+skipped v0.4.0), they refuse to start, change nothing, and name the records
+in the error.
 
 ### Instance identity: name, ID and namespace
 
@@ -162,11 +166,12 @@ namespace and sandbox namespace are free, and the create itself is strict),
 and every later update or sandbox re-enable checks the
 `agenthive.io/instance-id` label before touching an existing namespace.
 
-**Pre-v0.3.0 instances** (`instance-<name>` ConfigMap records without `namespace`, never moved to an `AgentInstance`) aren't
-managed: `List` skips them (logged once per record), every by-name route
-returns 409 (`ErrLegacyInstance`), and their namespaces and volumes are
-left running so they can be migrated with
-[`agentic-migrate-v0.3.md`](../agentic-migrate-v0.3.md).
+**Pre-v0.3.0 instances** (`instance-<name>` ConfigMap records without
+`namespace`) have to be migrated with
+[`agentic-migrate-v0.3.md`](../agentic-migrate-v0.3.md) on v0.3.x before
+upgrading past v0.4.0: like any record that was never moved to an
+`AgentInstance`, one left over makes AgentHive refuse to start (see above).
+v0.3.x and v0.4.0 skipped such records and kept their names reserved.
 
 ### Secret material never round-trips
 

@@ -2,7 +2,6 @@ package instances
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
@@ -176,46 +175,6 @@ func TestStoreSaveNeverResurrects(t *testing.T) {
 	}
 	if got.ID != "aaaaaaaa" {
 		t.Fatalf("record ID = %q", got.ID)
-	}
-}
-
-func TestStoreLegacyRecords(t *testing.T) {
-	client := fake.NewSimpleClientset()
-	store := NewStore(client, newFakeDynamic(), "agenthive")
-	ctx := context.Background()
-
-	legacy, _ := json.Marshal(StoredSpec{Name: "old"}) // no ID/Namespace: pre-#110
-	if _, err := client.CoreV1().ConfigMaps("agenthive").Create(ctx, &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      configMapName("old"),
-			Namespace: "agenthive",
-			Labels:    map[string]string{managedByLabel: managedByValue, instanceNameLabel: "old"},
-		},
-		Data: map[string]string{storeConfigMapKind: string(legacy)},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Reserve(ctx, StoredSpec{Name: "new", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}, "r1"); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := store.Get(ctx, "old"); !errors.Is(err, ErrLegacyInstance) {
-		t.Fatalf("Get legacy: want ErrLegacyInstance, got %v", err)
-	}
-	specs, err := store.List(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(specs) != 1 || specs[0].Name != "new" {
-		t.Fatalf("List = %+v, want only the new-style record", specs)
-	}
-	// The legacy name stays taken until the record is migrated/removed.
-	p := &Provisioner{k8s: client, store: store}
-	if err := p.checkNameAvailable(ctx, "old"); !errors.Is(err, ErrAlreadyExists) {
-		t.Fatalf("checkNameAvailable legacy: want ErrAlreadyExists, got %v", err)
-	}
-	if err := store.Reserve(ctx, StoredSpec{Name: "old", ID: "bbbbbbbb", Namespace: "hive-bbbbbbbb"}, "r1"); !errors.Is(err, ErrAlreadyExists) {
-		t.Fatalf("Reserve over legacy: want ErrAlreadyExists, got %v", err)
 	}
 }
 

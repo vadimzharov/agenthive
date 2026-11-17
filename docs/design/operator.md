@@ -2,8 +2,9 @@
 
 Status: **implemented** (tracking issue #135): the CRD (#138), the CR store
 and migration (#139), the controller (#140), the asynchronous API (#147) and
-status with steps and conditions (#141). Left: removing the migrated
-ConfigMaps and the old store code (#142), after a release. Where the
+status with steps and conditions (#141), released in v0.4.0, and the
+removal of the migrated ConfigMaps and the migration code after it (#142).
+Where the
 implementation differs from this proposal: a cluster-side failure keeps the
 wanted spec rather than being reverted; CRs are named by instance ID with a
 name-claim ConfigMap; `?wait=true` keeps synchronous API calls available.
@@ -248,11 +249,14 @@ apply (see [Open questions](#open-questions)).
   ConfigMap into an `AgentInstance`, `status` included. The `ID` and
   `namespace` are preserved, so nothing in `hive-<id>` changes and no pod
   restarts. The ConfigMap is kept, labelled `migrated`, for one release,
-  and then removed.
+  and then removed. (Implemented: v0.4.0 migrates; later releases delete
+  the migrated ConfigMaps and refuse to start if a record was never
+  migrated, #142.)
 - The first reconcile of a migrated CR must be a no-op Helm upgrade.
   Verify that on k8s03 against instances created by the previous release.
 - Pre-v0.3.0 legacy records (`ErrLegacyInstance`) are not migrated. They
-  stay as they are today.
+  stay as they are today. (After #142 a leftover one stops startup like any
+  unmigrated record; `ErrLegacyInstance` is gone.)
 - This is breaking for API clients (asynchronous mutations) and for
   installs (CRDs). It ships as `feat!` with Upgrade notes, plus an update
   to `agentic-upgrade.md`.

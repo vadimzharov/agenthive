@@ -58,13 +58,6 @@ func writeJSON(w http.ResponseWriter, status int, v interface{}) {
 }
 
 func writeError(w http.ResponseWriter, status int, err error) {
-	// A pre-#110 record reached through any by-name route (instance,
-	// terminal, shell, browser, password, save-config...) is a conflict
-	// with the request, not a server fault -- mapped once here instead
-	// of in every handler.
-	if errors.Is(err, instances.ErrLegacyInstance) {
-		status = http.StatusConflict
-	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
@@ -173,7 +166,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrLegacyInstance):
+	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
@@ -191,7 +184,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrLegacyInstance):
+	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
@@ -227,8 +220,6 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrLegacyInstance):
-		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	case waitRequested(r) || inst == nil:

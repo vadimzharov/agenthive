@@ -131,17 +131,6 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			}
 		})
 	}
-	// A record migrated from a ConfigMap (#139) is already applied: it
-	// has never been through the controller and no request is pending.
-	// Adopt it as is, without a Helm run.
-	if !st.Provisioning && st.ObservedGeneration == 0 && request == "" && st.ReconcileError == "" {
-		if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
-			s.ObservedGeneration = cr.Generation
-		}); err != nil {
-			return reconcile.Result{}, err
-		}
-		return reconcile.Result{}, p.observe(ctx, cr.Name)
-	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
 		return reconcile.Result{}, p.observe(ctx, cr.Name)

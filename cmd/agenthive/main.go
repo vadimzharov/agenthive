@@ -72,11 +72,11 @@ func run() error {
 		return fmt.Errorf("creating dynamic client: %w", err)
 	}
 	store := instances.NewStore(clientset, dyn, storeNamespace)
-	// Instance records moved from ConfigMaps to AgentInstance CRs (issue
-	// #139). Done before serving, so the API never sees a half-migrated
-	// store. A record that fails is logged and skipped; anything else
-	// (CRD not installed, no RBAC) stops startup.
-	if err := store.MigrateConfigMapRecords(context.Background()); err != nil && !instances.IsMigrationIncomplete(err) {
+	// v0.4.0 migrated the old ConfigMap instance records to AgentInstance
+	// CRs and kept them as a downgrade fallback; delete them now (issue
+	// #142). Refuses to start, changing nothing, if any record was never
+	// migrated (an upgrade that skipped v0.4.0).
+	if err := store.RemoveConfigMapRecords(context.Background()); err != nil {
 		return err
 	}
 	if err := store.SweepPendingCredentials(context.Background()); err != nil {

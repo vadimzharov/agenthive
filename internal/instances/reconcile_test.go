@@ -87,35 +87,6 @@ func reconcileOnce(t *testing.T, p *Provisioner, id string) error {
 	return err
 }
 
-// A record migrated from a ConfigMap is adopted as already applied: it
-// gets the finalizer and its generation is marked observed, with no Helm
-// run (helm is nil here) -- so the upgrade doesn't re-render every
-// instance.
-func TestReconcileAdoptsMigratedRecord(t *testing.T) {
-	p, _ := newReconcileTestProvisioner(t)
-	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
-	createTestCR(t, p, spec, 3, "")
-
-	for i := 0; i < 2; i++ { // the second pass finds nothing new
-		if err := reconcileOnce(t, p, spec.ID); err != nil {
-			t.Fatalf("pass %d: %v", i+1, err)
-		}
-	}
-	cr, err := p.store.GetCR(context.Background(), spec.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cr.Status.ObservedGeneration != 3 {
-		t.Fatalf("observedGeneration = %d, want 3", cr.Status.ObservedGeneration)
-	}
-	if len(cr.Finalizers) != 1 || cr.Finalizers[0] != teardownFinalizer {
-		t.Fatalf("finalizers = %v", cr.Finalizers)
-	}
-}
-
-// A failed attempt is recorded against the request, so the API waiting on
-// it returns the error, and the instance shows Failed while its create
-// never finished.
 func TestReconcileRecordsFailure(t *testing.T) {
 	p, client := newReconcileTestProvisioner(t)
 	ctx := context.Background()

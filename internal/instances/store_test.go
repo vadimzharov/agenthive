@@ -277,102 +277,8 @@ func recordCM(spec StoredSpec, labels map[string]string) *corev1.ConfigMap {
 		l[k] = v
 	}
 	return &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: configMapName(spec.Name), Namespace: storeTestNS, Labels: l},
+		ObjectMeta: metav1.ObjectMeta{Name: oldRecordPrefix + spec.Name, Namespace: storeTestNS, Labels: l},
 		Data:       map[string]string{storeConfigMapKind: string(raw)},
-	}
-}
-
-func TestMigrateConfigMapRecords(t *testing.T) {
-	ctx := context.Background()
-	current := fullSpec()
-	current.TaskOutput = "captured"
-	legacyRepo := StoredSpec{Name: "old-repo", ID: "qrstvwxz2456", Namespace: "hive-qrstvwxz2456", AgentType: AgentOpenCode,
-		RepoURL: "https://example.com/r.git", RepoRef: "v1", CreatedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}
-	preV03 := StoredSpec{Name: "ancient", AgentType: AgentOpenCode} // no ID/namespace
-	notARecord := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "credential-x", Namespace: storeTestNS, Labels: map[string]string{managedByLabel: managedByValue}}}
-
-	store, client := newCRTestStore(recordCM(current, nil), recordCM(legacyRepo, nil), recordCM(preV03, nil), notARecord)
-
-	for run := 1; run <= 2; run++ { // the second run must be a no-op
-		if err := store.MigrateConfigMapRecords(ctx); err != nil {
-			t.Fatalf("run %d: %v", run, err)
-		}
-	}
-
-	got, err := store.Get(ctx, current.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Compared as JSON: times come back through the API in another
-	// location, which reflect.DeepEqual counts as different.
-	if gj, wj := mustJSON(t, got), mustJSON(t, current); gj != wj {
-		t.Fatalf("migrated record differs:\ngot  %s\nwant %s", gj, wj)
-	}
-	got, err = store.Get(ctx, legacyRepo.Name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Repos) != 1 || got.Repos[0].URL != legacyRepo.RepoURL || got.Repos[0].Ref != "v1" || !got.CreatedAt.Equal(legacyRepo.CreatedAt) {
-		t.Fatalf("legacy-repo record migrated as %+v", got)
-	}
-
-	specs, err := store.List(ctx)
-	if err != nil || len(specs) != 2 {
-		t.Fatalf("List = %d records, %v; want the 2 migrated ones", len(specs), err)
-	}
-	for _, name := range []string{current.Name, legacyRepo.Name} {
-		cm, _ := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, configMapName(name), metav1.GetOptions{})
-		if cm.Labels[migratedLabel] != "true" {
-			t.Errorf("%s not labelled migrated", cm.Name)
-		}
-		claim, err := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, nameClaimName(name), metav1.GetOptions{})
-		if err != nil || len(claim.OwnerReferences) != 1 {
-			t.Errorf("claim for %s: %+v, %v", name, claim, err)
-		}
-	}
-	// The pre-v0.3.0 record stays a ConfigMap, unmigrated, name reserved.
-	cm, _ := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, configMapName(preV03.Name), metav1.GetOptions{})
-	if cm.Labels[migratedLabel] != "" {
-		t.Error("pre-v0.3.0 record was labelled migrated")
-	}
-	if _, err := store.Get(ctx, preV03.Name); !errors.Is(err, ErrLegacyInstance) {
-		t.Fatalf("Get pre-v0.3.0: want ErrLegacyInstance, got %v", err)
-	}
-	list, _ := store.crs().List(ctx, metav1.ListOptions{})
-	if len(list.Items) != 2 {
-		t.Fatalf("%d AgentInstances after two runs; want 2", len(list.Items))
-	}
-
-	// Deleting a migrated instance also removes its old ConfigMap, so a
-	// downgrade can't bring it back.
-	if err := deleteRecord(ctx, store, current.Name); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, configMapName(current.Name), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("migrated ConfigMap after Delete: %v", err)
-	}
-}
-
-// A record whose name is claimed by another ID can't be migrated: it's
-// reported, left unlabelled, and doesn't stop the others.
-func TestMigrateConfigMapRecordsConflict(t *testing.T) {
-	ctx := context.Background()
-	a := StoredSpec{Name: "a", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
-	b := StoredSpec{Name: "b", ID: "qrstvwxz2456", Namespace: "hive-qrstvwxz2456", AgentType: AgentClaude}
-	store, client := newCRTestStore(recordCM(a, nil), recordCM(b, nil), claimCM("a", "zzzzzzzzzzzz", time.Now()))
-
-	if err := store.MigrateConfigMapRecords(ctx); !IsMigrationIncomplete(err) {
-		t.Fatalf("want errMigrationIncomplete, got %v", err)
-	}
-	cm, _ := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, configMapName("a"), metav1.GetOptions{})
-	if cm.Labels[migratedLabel] != "" {
-		t.Error("conflicting record was labelled migrated")
-	}
-	if _, err := store.Get(ctx, "b"); err != nil {
-		t.Fatalf("the other record wasn't migrated: %v", err)
-	}
-	if _, err := store.crs().Get(ctx, a.ID, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
-		t.Fatalf("AgentInstance created for the conflicting record: %v", err)
 	}
 }
 
@@ -383,4 +289,49 @@ func mustJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestRemoveConfigMapRecords(t *testing.T) {
+	ctx := context.Background()
+	migrated := map[string]string{migratedLabel: "true"}
+	unrelated := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "instance-notes", Namespace: storeTestNS,
+		Labels: map[string]string{managedByLabel: managedByValue}}, Data: map[string]string{"x": "y"}}
+
+	t.Run("deletes migrated records only", func(t *testing.T) {
+		client := fake.NewSimpleClientset(
+			recordCM(StoredSpec{Name: "a", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}, migrated),
+			recordCM(StoredSpec{Name: "b", ID: "bbbbbbbb", Namespace: "hive-bbbbbbbb"}, migrated),
+			unrelated,
+		)
+		store := NewStore(client, newFakeDynamic(), storeTestNS)
+		if err := store.RemoveConfigMapRecords(ctx); err != nil {
+			t.Fatal(err)
+		}
+		list, _ := client.CoreV1().ConfigMaps(storeTestNS).List(ctx, metav1.ListOptions{})
+		if len(list.Items) != 1 || list.Items[0].Name != "instance-notes" {
+			t.Fatalf("left %d ConfigMaps (%v), want only the unrelated one", len(list.Items), list.Items)
+		}
+	})
+
+	t.Run("refuses, changing nothing, when a record was never migrated", func(t *testing.T) {
+		client := fake.NewSimpleClientset(
+			recordCM(StoredSpec{Name: "a", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}, migrated),
+			recordCM(StoredSpec{Name: "skipped", ID: "cccccccc", Namespace: "hive-cccccccc"}, nil),
+			recordCM(StoredSpec{Name: "ancient"}, nil), // pre-v0.3.0: no namespace
+		)
+		store := NewStore(client, newFakeDynamic(), storeTestNS)
+		err := store.RemoveConfigMapRecords(ctx)
+		if err == nil {
+			t.Fatal("want an error for unmigrated records")
+		}
+		for _, want := range []string{"instance-skipped", "v0.4.0", "instance-ancient", "agentic-migrate-v0.3.md"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error doesn't mention %q: %v", want, err)
+			}
+		}
+		list, _ := client.CoreV1().ConfigMaps(storeTestNS).List(ctx, metav1.ListOptions{})
+		if len(list.Items) != 3 {
+			t.Fatalf("%d ConfigMaps left, want all 3 untouched", len(list.Items))
+		}
+	})
 }
