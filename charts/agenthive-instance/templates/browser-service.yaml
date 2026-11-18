@@ -1,4 +1,4 @@
-{{- if .Values.browser.enabled }}
+{{- if and .Values.browser.enabled (ne .Values.mode "task") }}
 apiVersion: v1
 kind: Service
 metadata:

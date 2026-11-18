@@ -9,12 +9,14 @@ import (
 	"fmt"
 	"log"
 	"strings"
+	"sync"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/version"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -41,6 +43,11 @@ type Provisioner struct {
 	restConfig    *rest.Config
 	configEditors configEditors
 	customSkills  *CustomSkillManager
+	// Cached server minor version for feature-gate checks (e.g. native
+	// sidecars require >= 1.29). Populated lazily, never changes at runtime.
+	serverVersionOnce sync.Once
+	serverVersion     *version.Version
+	serverVersionErr  error
 }
 
 func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
@@ -108,8 +115,23 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		if req.CodeServerEnabled != nil && *req.CodeServerEnabled {
 			return nil, fmt.Errorf(`codeServerEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
+		if req.BrowserHost != nil && *req.BrowserHost != "" {
+			return nil, fmt.Errorf(`browserHost is not supported for mode "task" -- the browser is CDP-only for tasks, with no web UI to expose`)
+		}
+		// Task-mode browser uses native sidecars (initContainer with
+		// restartPolicy: Always) which require Kubernetes >= 1.29. On
+		// older clusters the field is silently dropped, so the Job would
+		// hang in Init:0/N forever — exactly the failure this issue
+		// exists to avoid. Check here so the dialog gets a fast rejection.
 		if req.BrowserEnabled != nil && *req.BrowserEnabled {
-			return nil, fmt.Errorf(`browserEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
+			supported, err := p.nativeSidecarsSupported(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
+			}
+			if !supported {
+				v, _ := p.k8sVersion(ctx)
+				return nil, fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String())
+			}
 		}
 		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
@@ -559,6 +581,19 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if len(req.CustomSkills) > 0 {
 		if _, err := p.resolveCustomSkills(ctx, req.CustomSkills); err != nil {
 			return err
+		}
+	}
+	// Task-mode browser precheck: same native-sidecar version gate as
+	// Create, so the dialog gets a fast rejection before closing.
+	mode := firstNonEmpty(req.Mode, "persistent")
+	if mode == "task" && req.BrowserEnabled != nil && *req.BrowserEnabled {
+		supported, err := p.nativeSidecarsSupported(ctx)
+		if err != nil {
+			return fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
+		}
+		if !supported {
+			v, _ := p.k8sVersion(ctx)
+			return fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String())
 		}
 	}
 	return nil
@@ -1368,4 +1403,32 @@ func (p *Provisioner) waitForStatefulSetGeneration(ctx context.Context, spec Sto
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// k8sVersion returns the cached server version, populating it on first
+// call. The version doesn't change at runtime, so one sync.Once is enough.
+func (p *Provisioner) k8sVersion(ctx context.Context) (*version.Version, error) {
+	p.serverVersionOnce.Do(func() {
+		v, err := p.k8s.Discovery().ServerVersion()
+		if err != nil {
+			p.serverVersionErr = err
+			return
+		}
+		p.serverVersion, p.serverVersionErr = version.ParseSemantic(v.GitVersion)
+	})
+	return p.serverVersion, p.serverVersionErr
+}
+
+// nativeSidecarsSupported reports whether the cluster supports native
+// sidecars (init containers with restartPolicy: Always), which requires
+// Kubernetes >= 1.29 (beta, GA in 1.33). On older clusters the field is
+// silently dropped, causing the sidecar to become an ordinary init
+// container that never exits — the Job hangs in Init:0/N forever.
+func (p *Provisioner) nativeSidecarsSupported(ctx context.Context) (bool, error) {
+	v, err := p.k8sVersion(ctx)
+	if err != nil {
+		return false, err
+	}
+	threshold, _ := version.ParseSemantic("v1.29.0")
+	return v.AtLeast(threshold), nil
 }

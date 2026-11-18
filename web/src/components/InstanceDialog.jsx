@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { HelpCircle, TriangleAlert } from "lucide-react";
+import { HelpCircle, Info, TriangleAlert } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -493,7 +493,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       // rejects the combination outright, so don't even offer it.
       payload.ingressHost = "";
       payload.codeServerEnabled = false;
-      payload.browserEnabled = false;
+      payload.browserHost = "";
       payload.opencodeTerminalEnabled = false;
     }
     // The real Create (namespace + quota + network policies + secrets +
@@ -580,7 +580,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "storage", label: "Storage & exposure", visible: true },
     { id: "repo", label: "Repository", visible: !editingName || cloneTargets.length > 0 },
     { id: "ide", label: "code-server IDE", visible: showPersistentOnly },
-    { id: "browser", label: "Browser (Chromium)", visible: showPersistentOnly },
+    { id: "browser", label: "Browser (Chromium)", visible: true },
     { id: "terminal", label: "Terminal (ttyd)", visible: showOpencodeOnly && showPersistentOnly },
     { id: "build", label: "Docker build", visible: true },
     { id: "sandbox", label: "Kubernetes sandbox", visible: true },
@@ -689,16 +689,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       case "browser":
         return (
           <p>
-            Adds a real Chromium browser as another container in the same pod -- one shared browser serving
-            two audiences at once. A human opens the <strong>Browser host</strong> URL and watches or drives
-            it through a web-based view (its own login, username <code>admin</code>, with the password set
-            here). The agent drives the very same running browser programmatically over the Chrome DevTools
-            Protocol at <code>localhost:9222</code> inside the pod -- navigating pages, reading console
-            errors, taking screenshots -- which it learns about through a skill mounted alongside. Because
-            containers in one pod share their network, the browser reaches any dev server the agent just
-            started on <code>localhost</code> directly. Safe to toggle on an existing instance (its state is
-            ephemeral, no storage-layer change), and note the browser runs with Chromium's own sandbox
-            disabled -- the standard tradeoff for an unprivileged container.
+            Adds a real Chromium browser as another container in the same pod. The agent drives it
+            programmatically over the Chrome DevTools Protocol at <code>localhost:9222</code> inside the
+            pod -- navigating pages, reading console errors, taking screenshots -- which it learns about
+            through a skill mounted alongside. Because containers in one pod share their network, the
+            browser reaches any dev server the agent just started on <code>localhost</code> directly.
+            For persistent instances, a human can also watch or drive it through a separate web-based
+            view (its own login, username <code>admin</code>, with the password set here). In task mode
+            the browser is CDP-only -- the agent has exclusive programmatic control, and the host field
+            is not available. Safe to toggle on an existing instance (its state is ephemeral, no
+            storage-layer change), and note the browser runs with Chromium's own sandbox disabled -- the
+            standard tradeoff for an unprivileged container.
           </p>
         );
       case "terminal":
@@ -901,6 +902,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         disabled={!!editingName}
                       />
                     </Field>
+                    {form.mode === "task" && (
+                      <p className="flex items-start gap-1.5 text-xs text-muted-foreground mt-1">
+                        <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                        <span>
+                          Task mode runs once and exits. No persistent UI: code-server IDE, terminal, and
+                          ingress host are not available. The browser is available to the agent only (CDP
+                          protocol, no web UI to open).
+                        </span>
+                      </p>
+                    )}
                     {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
                       <Field
                         label="Restore saved config"
@@ -1184,12 +1195,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       Enable in-pod browser
                     </label>
                     {toolboxOff && <NeedsToolbox what="The browser skill (node, for the agent's CDP access)" />}
-                    <HostField
-                      label="Browser host"
-                      suffix="browser"
-                      note="(the human-facing web view; the agent's CDP access needs no host)"
-                      {...hostFieldProps("browserHost", "browser")}
-                    />
+                    {showPersistentOnly && (
+                      <HostField
+                        label="Browser host"
+                        suffix="browser"
+                        note="(the human-facing web view; the agent's CDP access needs no host)"
+                        {...hostFieldProps("browserHost", "browser")}
+                      />
+                    )}
+                    {form.mode === "task" && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        In task mode the browser is CDP-only -- the agent has exclusive programmatic control,
+                        and the host field is not available.
+                      </p>
+                    )}
                     <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
                       <Input
                         type="password"

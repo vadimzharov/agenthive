@@ -175,6 +175,18 @@ code-server, Kubernetes awareness and opencode's terminal work either way.
 
 You can switch the toolbox on or off later with **Edit**. The instance shows
 **Restart pending** and the change applies when you restart it.
+
+### Browser in task mode
+
+In task mode, the browser section is visible and the checkbox is enabled,
+but the hostname field is hidden. The browser runs as a native Kubernetes
+sidecar (init container with `restartPolicy: Always`), terminated when the
+Job ends. The agent accesses it via CDP at `http://127.0.0.1:9222` inside
+the pod — no Service, Ingress, or public URL is created. An informational
+hint explains that only CDP is available, not the web VNC UI. Task-mode
+browser requires Kubernetes >= 1.29; on older clusters the create will
+fail with a clear version error.
+
 ### Volume retention
 
 ![Volume retention selector in the Storage section](images/volume-retention.png)
@@ -227,7 +239,8 @@ Click an instance under **Agents** in the sidebar to open it:
 - **Shell** is a root shell in the agent container, started in `/workspace`.
   It runs as root, not as the agent's user.
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
-  browser the agent drives over CDP.
+  browser the agent drives over CDP. In task mode, this tab is hidden
+  (the browser is CDP-only with no web UI).
 - **Status** shows the latest change's steps, with how long each took and
   the error of one that failed, and two conditions: **Applied** (the
   instance's settings are applied) and **Ready** (its pod, or task, is up).
