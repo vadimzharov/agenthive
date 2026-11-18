@@ -28,3 +28,11 @@ func ValidateVolumeRetentionPolicy(policy string) error {
 	}
 	return fmt.Errorf("volumeRetentionPolicy must be \"delete\" or \"retain\", got %q", policy)
 }
+
+// normalizeRetention maps empty string to "delete" (the default).
+func normalizeRetention(policy string) string {
+	if policy == "" {
+		return "delete"
+	}
+	return policy
+}

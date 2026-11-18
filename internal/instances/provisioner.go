@@ -197,7 +197,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		StorageDataSize:             firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
 		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
 		StorageClassName:            storageClassName,
-		VolumeRetentionPolicy:       req.VolumeRetentionPolicy,
+		VolumeRetentionPolicy:       normalizeRetention(req.VolumeRetentionPolicy),
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
 		LLMBaseURL:                  req.LLMBaseURL,
 		LLMModels:                   req.LLMModels,
@@ -417,14 +417,10 @@ func (p *Provisioner) retainPersistentVolumes(ctx context.Context, spec StoredSp
 			continue
 		}
 		if err != nil {
-			log.Printf("retainPersistentVolumes %s: getting PV %s: %v", spec.Name, pvName, err)
-			continue
+			return fmt.Errorf("getting PV %s: %w", pvName, err)
 		}
-		// Already retained — idempotent.
-		if pv.Spec.PersistentVolumeReclaimPolicy == corev1.PersistentVolumeReclaimRetain {
-			continue
-		}
-		// Label and annotate for discoverability and recovery.
+		// Always label and annotate for discoverability, even if already
+		// retained (e.g. StorageClass default is Retain).
 		if pv.Labels == nil {
 			pv.Labels = map[string]string{}
 		}
@@ -436,7 +432,7 @@ func (p *Provisioner) retainPersistentVolumes(ctx context.Context, spec StoredSp
 			pv.Annotations = map[string]string{}
 		}
 		pv.Annotations["agenthive.io/retained-at"] = time.Now().UTC().Format(time.RFC3339)
-		// Patch reclaimPolicy, labels, and annotations.
+		// Patch reclaimPolicy to Retain and ensure labels/annotations are set.
 		patch, err := json.Marshal(map[string]any{
 			"spec": map[string]any{
 				"persistentVolumeReclaimPolicy": string(corev1.PersistentVolumeReclaimRetain),
@@ -661,7 +657,7 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		if err := ValidateVolumeRetentionPolicy(*req.VolumeRetentionPolicy); err != nil {
 			return nil, err
 		}
-		spec.VolumeRetentionPolicy = *req.VolumeRetentionPolicy
+		spec.VolumeRetentionPolicy = normalizeRetention(*req.VolumeRetentionPolicy)
 	}
 	if req.OpencodeConfigJSON != nil {
 		spec.OpencodeConfigJSON = *req.OpencodeConfigJSON

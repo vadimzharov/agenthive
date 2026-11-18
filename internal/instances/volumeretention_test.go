@@ -2,11 +2,13 @@ package instances
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 	ktesting "k8s.io/client-go/testing"
 )
@@ -45,6 +47,18 @@ func TestPvcRole(t *testing.T) {
 				t.Errorf("pvcRole(%q) = %q, want %q", tc.pvc, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestNormalizeRetention(t *testing.T) {
+	if got := normalizeRetention(""); got != "delete" {
+		t.Errorf("normalizeRetention(\"\") = %q, want \"delete\"", got)
+	}
+	if got := normalizeRetention("delete"); got != "delete" {
+		t.Errorf("normalizeRetention(\"delete\") = %q, want \"delete\"", got)
+	}
+	if got := normalizeRetention("retain"); got != "retain" {
+		t.Errorf("normalizeRetention(\"retain\") = %q, want \"retain\"", got)
 	}
 }
 
@@ -188,16 +202,31 @@ func TestRetainPersistentVolumesIdempotent(t *testing.T) {
 	client := fake.NewSimpleClientset(pvc, pv)
 	p := &Provisioner{k8s: client}
 
-	// Should succeed without error — already retained, no patches needed.
+	// Should succeed — even though already Retain, the PV still gets labeled.
 	if err := p.retainPersistentVolumes(context.Background(), spec); err != nil {
 		t.Fatalf("retainPersistentVolumes: %v", err)
 	}
 
-	// Verify no patch actions were recorded.
+	// Verify a patch was sent with the labels (idempotent merge patch).
+	var patchCount int
 	for _, a := range client.Actions() {
-		if _, ok := a.(ktesting.PatchAction); ok {
-			t.Errorf("unexpected patch action for already-retained PV: %v", a)
+		if pa, ok := a.(ktesting.PatchAction); ok && pa.GetResource().Resource == "persistentvolumes" {
+			patchCount++
+			payload := string(pa.GetPatch())
+			if !strings.Contains(payload, "agenthive.io/instance-id") {
+				t.Errorf("patch missing instance-id label: %s", payload)
+			}
+			if !strings.Contains(payload, "agenthive.io/volume-role") {
+				t.Errorf("patch missing volume-role label: %s", payload)
+			}
+			// The reclaimPolicy patch should still be present (idempotent on API server).
+			if !strings.Contains(payload, "Retain") {
+				t.Errorf("patch missing Retain policy: %s", payload)
+			}
 		}
+	}
+	if patchCount != 1 {
+		t.Errorf("want 1 patch for already-retained PV, got %d", patchCount)
 	}
 }
 
@@ -216,5 +245,37 @@ func TestRetainPersistentVolumesEmptyNamespace(t *testing.T) {
 	// Should succeed with no PVCs to process.
 	if err := p.retainPersistentVolumes(context.Background(), spec); err != nil {
 		t.Fatalf("retainPersistentVolumes: %v", err)
+	}
+}
+
+func TestRetainPersistentVolumesGetError(t *testing.T) {
+	ns := "hive-testid01"
+	spec := StoredSpec{
+		Name:      "test",
+		ID:        "testid01",
+		Namespace: ns,
+		AgentType: AgentOpenCode,
+	}
+
+	pvc := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: "config-opencode-01-0", Namespace: ns},
+		Status:     corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound},
+		Spec:       corev1.PersistentVolumeClaimSpec{VolumeName: "pv-config", AccessModes: []corev1.PersistentVolumeAccessMode{"ReadWriteOnce"}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{}}},
+	}
+
+	client := fake.NewSimpleClientset(pvc)
+	// Reactor: make PV.Get always fail with an internal error (simulating RBAC
+	// not applied, timeout, etc.).
+	client.PrependReactor("get", "persistentvolumes", func(a ktesting.Action) (bool, runtime.Object, error) {
+		return true, nil, fmt.Errorf("simulated get error")
+	})
+	p := &Provisioner{k8s: client}
+
+	err := p.retainPersistentVolumes(context.Background(), spec)
+	if err == nil {
+		t.Fatal("retainPersistentVolumes should return error when PV Get fails, got nil")
+	}
+	if !strings.Contains(err.Error(), "getting PV") {
+		t.Errorf("unexpected error message: %v", err)
 	}
 }
