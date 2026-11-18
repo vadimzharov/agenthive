@@ -202,15 +202,14 @@ Don't commit straight to `main` for issue work. Per issue:
      (`RELEASING.md`, "Release notes"), and agents upgrading an install read
      them there. Omit the section, or write "None", when there's nothing to
      say. Breaking changes also get `!` in the title.
-5. **Merge it yourself once it's green**: the local checks pass (`go build`,
-   `go vet`, `gofmt -l .` empty, `go test ./...`, the web build, `helm
-   lint` on any chart you touched) and the k8s03 verification is written
-   up in the PR. Then:
-   ```sh
-   gh pr merge <pr> --squash --delete-branch
-   ```
-   Don't merge if the change touches something you couldn't verify on
-   k8s03 -- say so in the PR and leave it for the maintainer.
+5. **Never merge your own PR.** The maintainer reviews and merges every
+   PR -- don't run `gh pr merge`, don't enable auto-merge, and don't push
+   the change to `main` some other way. Your job ends with a PR that's
+   ready for review: the local checks pass (`go build`, `go vet`,
+   `gofmt -l .` empty, `go test ./...`, the web build, `helm lint` on any
+   chart you touched) and the k8s03 verification is written up in the PR.
+   If the change touches something you couldn't verify on k8s03, say so
+   in the PR.
 6. **Check whether the docs need an update.** Every issue, before you
    finish: does the change add, remove or alter anything a user or API
    client sees? Typical cases: an `/api/...` route or field
@@ -227,11 +226,12 @@ Don't commit straight to `main` for issue work. Per issue:
      --title "docs: <what changed> (follow-up to #<n>)" \
      --body "<which pages need what, and a link to the PR>"
    ```
-   Link that issue in your PR body (or in a comment if the PR is already
-   merged). Skip this only when nothing user-visible changed, and say so
+   Link that issue in your PR body (or in a PR comment if you open it
+   later). Skip this only when nothing user-visible changed, and say so
    in the PR ("Docs: no update needed"). Issues that are themselves
    `documentation` work don't need a follow-up.
-7. Remove the `in-progress` label if the issue stays open.
+7. Leave the `in-progress` label on while your PR is open, so nobody else
+   picks the issue up. Remove it only if you stop without opening a PR.
 
 There is no PR CI on GitHub -- the only workflow runs on release tags. So
 "green" means you ran the checks above yourself; don't claim it otherwise.
