@@ -53,10 +53,33 @@ Read this before exposing AgentHive beyond your own workstation.
   namespace that doesn't carry that instance's own
   `agenthive.io/instance-id` label: the sandbox `admin` RoleBinding can only
   ever land in a namespace AgentHive created for that instance.
-- **Deleting an instance is not recoverable.** It deletes the whole
-  namespace, which takes its PVCs (and, with most StorageClasses'
+- **Deleting an instance is not recoverable by default.** It deletes the
+  whole namespace, which takes its PVCs (and, with most StorageClasses'
   `reclaimPolicy: Delete`, the underlying volumes) down with it. The UI
   requires an explicit confirm click; the API requires `?confirm=true`.
+  An instance with `volumeRetentionPolicy: retain` keeps the PVs behind its
+  `config`, `data` and `workspace` (and `code-server-data`) volumes instead
+  -- see [Retained volumes](architecture.md#retained-volumes).
+- **Retained volumes outlive the instance's access controls.** A retained
+  PV is a cluster-scoped object holding everything the agent had: the
+  workspace, session history, and the agent's config directory, which can
+  contain tokens the agent wrote there (e.g. a CLI login). Once its
+  namespace is gone, nothing in AgentHive tracks or cleans it up; anyone
+  who can create a PVC that binds it (`spec.volumeName`) after its
+  `claimRef` is cleared can read that data. Treat retained PVs like
+  backups: find them with `kubectl get pv -l agenthive.io/instance-id`,
+  and delete them (reclaim policy back to `Delete` first, so the backing
+  volume goes too) when they're no longer needed.
+- **AgentHive can read and patch PersistentVolumes cluster-wide.** The
+  ClusterRole grants `persistentvolumes` `get`/`list`/`patch` so a
+  `retain` delete can set `persistentVolumeReclaimPolicy: Retain` and
+  label the PVs. It's not limited to AgentHive's own PVs: with `patch`,
+  AgentHive could change the reclaim policy (or `claimRef`) of any PV in
+  the cluster. It can't create or delete PVs. In practice it only patches
+  the PVs bound to PVCs in an instance namespace it's deleting. If your
+  installation manages RBAC outside the chart, add this rule on upgrade,
+  or `retain` deletes stay stuck in `Deleting` (retrying) until you do;
+  without it, `delete`-policy instances are unaffected.
 - **Turning the toolbox off limits tools, it doesn't sandbox the agent.**
   Without the toolbox there's no git, ssh, curl, compilers or kubectl in
   the agent container, and AgentHive refuses repositories, SSH keys and the

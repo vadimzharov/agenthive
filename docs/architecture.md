@@ -100,7 +100,9 @@ triggers capturing its output. The API reads the phase from status.
 
 Deleting goes through the finalizer `agenthive.io/teardown`: the CR stays
 (phase `Deleting`) until the controller has removed the Helm release, the
-namespace and the sandbox, and released the name.
+namespace and the sandbox, and released the name. For an instance with
+`volumeRetentionPolicy: retain`, the first step is marking its volumes'
+PersistentVolumes `Retain` (see [Retained volumes](#retained-volumes)).
 
 ### The cluster is the database
 
@@ -1473,6 +1475,93 @@ fleet-wide setting only affects instances created afterward -- an
 existing instance keeps whatever it was created with. Verified via
 `helm template` with and without the value set: the field is correctly
 omitted or rendered on all five PVC sites with no stray blank lines.
+
+### Retained volumes
+
+**Per-instance `volumeRetentionPolicy`: `delete` (default) or `retain`
+(issue #93).** Deleting an instance deletes its namespace, and with it every
+PVC; whether the data survives then depends on each PV's
+`persistentVolumeReclaimPolicy`, which for a dynamically provisioned volume
+is the StorageClass's (usually `Delete`). `retain` lets an admin keep an
+instance's data past its deletion without changing the fleet-wide
+StorageClass.
+
+The policy is stored on the instance (`StoredSpec.VolumeRetentionPolicy`,
+`spec.volumeRetentionPolicy` on the `AgentInstance` CR, enum-validated by
+the CRD). An empty value is normalized to `delete` on Create and Update. It
+can be changed at any time: it's only read when the instance is deleted, so
+it isn't rendered into the Helm release and changing it never sets
+`restartPending`.
+
+**Mechanism.** In the controller's `finalize`, before the Helm uninstall
+and the namespace delete, `retainPersistentVolumes` (`provisioner.go`):
+
+1. lists the PVCs in `hive-<id>` and keeps the `Bound` ones whose name maps
+   to a retained role (`pvcRole`): `config`, `data`, `workspace` and
+   `code-server-data`, whether standalone (`<release>-<role>`) or from the
+   StatefulSet's volumeClaimTemplates (`<role>-<workload>-<ordinal>`);
+2. for each one's PV, sends a merge patch setting
+   `persistentVolumeReclaimPolicy: Retain`, the labels below and the
+   `agenthive.io/retained-at` annotation (RFC 3339, UTC). The patch is sent
+   even when the PV is already `Retain` (a StorageClass with
+   `reclaimPolicy: Retain`), so those PVs are labelled too. It's idempotent,
+   so a retried finalize is harmless.
+
+Then the namespace is deleted as usual. The PVCs go with it, and the PVs
+stay behind as `Released`, still holding a `claimRef` to the deleted PVC.
+
+| Label | Value |
+|---|---|
+| `agenthive.io/instance` | Instance name. |
+| `agenthive.io/instance-id` | Instance ID (the `<id>` in `hive-<id>`). Unique even if the name is later reused. |
+| `agenthive.io/volume-role` | `config`, `data`, `workspace` or `code-server-data`. |
+| `agenthive.io/agent-type` | `opencode`, `claude` or `codex`. |
+
+What's not retained:
+
+- `buildkitd-cache` and `registry-data`: a build cache and a scratch
+  registry, cheap to rebuild. Always deleted.
+- The k8s sandbox namespace's PVCs: they follow the k8s-sandbox
+  `autoDeleteNamespace` setting, not this policy.
+- An instance whose create never finished (`status.provisioning` still
+  set): there's no user data to keep, so the step is skipped.
+
+**Failure is not data loss.** If listing PVCs, reading a PV or patching it
+fails (typically: the ClusterRole lacks the `persistentvolumes` rule because
+RBAC is managed outside the chart and wasn't updated), finalize returns the
+error before anything is deleted. The instance stays `Deleting`, with the
+error in `applyError`, and the controller retries with backoff until the
+patch succeeds. A PV that's already gone (`NotFound`) is skipped.
+
+**Recovering or removing retained volumes.** AgentHive never touches a
+retained PV again; managing it is left to the admin, with `kubectl`:
+
+```sh
+# Find an instance's retained PVs (by name, or by ID if the name was reused)
+kubectl get pv -l agenthive.io/instance=<name> -L agenthive.io/volume-role
+kubectl get pv -l agenthive.io/instance-id=<id>
+
+# Recover: make the PV bindable again, then claim it by name
+kubectl patch pv <pv> --type json -p '[{"op":"remove","path":"/spec/claimRef"}]'
+# ...and create a PVC in the target namespace with spec.volumeName: <pv>,
+# the same storageClassName and accessModes, and a size no larger than the PV.
+
+# Remove for good, including the backing storage
+kubectl patch pv <pv> -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}'
+kubectl delete pv <pv>
+```
+
+Set the policy back to `Delete` before deleting a retained PV: with
+`Retain`, `kubectl delete pv` removes only the Kubernetes object and leaves
+the backing volume orphaned on the storage system. With `Delete`, the CSI
+provisioner removes the backing volume, then the PV. A new instance can't
+adopt a retained PV automatically yet; recovery means mounting the PVC in a
+pod of your own and copying the data out (or into a new instance's volume).
+
+Verified on k8s03 (democratic-csi): `retain` left all four PVs `Released`
+with `Retain` and the labels set; a file written to `/workspace` before the
+delete was read back intact from a PVC bound to the retained PV; `delete`
+removed all PVs as before.
 
 ### Per-instance RuntimeClass
 
