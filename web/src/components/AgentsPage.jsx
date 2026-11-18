@@ -130,7 +130,7 @@ export function AgentsPage({
             </button>
           </div>
           {finishedTaskCount > 0 && (
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none" title="Hide completed (Succeeded or Failed) task instances">
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap" title="Hide completed (Succeeded or Failed) task instances">
               <input
                 type="checkbox"
                 aria-label="Show finished tasks"
