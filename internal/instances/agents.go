@@ -40,14 +40,19 @@ type AgentProfile struct {
 
 	// ConfigHomePath is the absolute path, inside the main container,
 	// that the `config` PVC is mounted at -- see statefulset.yaml's
-	// Claude/Codex branches (/home/claude/.claude, /home/codex/.codex).
-	// Empty for opencode: the config PVC there mixes real app state with
-	// disposable caches, same as its `data` PVC (see issue #3's own
-	// scoping) -- not something save/restore (savedconfigs.go) supports.
-	// This is the one place "Claude and Codex only" actually gets
-	// enforced, by SaveConfig/restoreConfig simply having no path to work
-	// with for opencode, rather than a separate explicit check.
+	// Claude/Codex/opencode branches (/home/claude/.claude,
+	// /home/codex/.codex, /home/opencode/.config/opencode). Empty means
+	// this agent type doesn't support save/restore.
 	ConfigHomePath string
+
+	// ConfigSaveExcludes is a list of relative paths (from ConfigHomePath)
+	// to exclude from the saved config tarball. These are vendor caches
+	// and other disposable files that aren't part of user config. Mount
+	// points nested under ConfigHomePath (skills ConfigMaps, subPath
+	// overlays like opencode.json or config.toml) are excluded dynamically
+	// from the pod's volumeMounts at save time -- see configsave.go's
+	// buildTarExcludes.
+	ConfigSaveExcludes []string
 
 	// TerminalAlwaysOn marks agent types whose only UI is the ttyd+tmux
 	// terminal (statefulset.yaml's Claude/Codex branches), so the
@@ -76,6 +81,8 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageRepository: "ghcr.io/anomalyco/opencode",
 		DefaultImageTag:        "latest",
 		SupportsOpencodeConfig: true,
+		ConfigHomePath:         "/home/opencode/.config/opencode",
+		ConfigSaveExcludes:     []string{"./node_modules", "./lost+found"},
 	},
 	AgentClaude: {
 		DisplayName: "Claude Code",
@@ -89,19 +96,21 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,
 		ConfigHomePath:         "/home/claude/.claude",
+		ConfigSaveExcludes:     []string{"./lost+found"},
 		TerminalAlwaysOn:       true,
 	},
 	AgentCodex: {
 		DisplayName: "Codex CLI",
 		// Same reasoning as AgentClaude above: no vendor image of its
 		// own either, plain node:22-alpine, CLI npm-installed into
-		// toolsImage (agents/agent-tools/Dockerfile's fetch-codex-cli
+		// toolsImage (see agents/agent-tools/Dockerfile's fetch-codex-cli
 		// stage) rather than baked into a custom image.
 		DefaultImageRepository: "node",
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,
 		SupportsCodexConfig:    true,
 		ConfigHomePath:         "/home/codex/.codex",
+		ConfigSaveExcludes:     []string{"./lost+found"},
 		TerminalAlwaysOn:       true,
 	},
 }

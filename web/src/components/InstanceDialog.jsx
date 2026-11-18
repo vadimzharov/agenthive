@@ -15,6 +15,7 @@ import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn } from "../lib/utils";
 
 const NONE = "__none__";
+const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 // Sentinel for the LLM gateway endpoint picker's "type it myself" choice --
 // same reasoning as NONE above (Radix Select rejects value=""), kept as
 // a separate constant since NONE elsewhere means "no credential
@@ -899,10 +900,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         disabled={!!editingName}
                       />
                     </Field>
-                    {!editingName && form.mode === "persistent" && (form.agentType === "claude" || form.agentType === "codex") && (
+                    {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
                       <Field
                         label="Restore saved config"
-                        hint="Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."
+                        hint={form.agentType === "opencode"
+                          ? "Optional -- restores a previously saved config (agents, commands, plugins, themes) into this brand-new instance instead of starting it empty. Does not include login or session history. Create-only, can't be changed after."
+                          : "Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."}
                       >
                         <Select
                           value={form.restoreConfigFrom}

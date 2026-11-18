@@ -13,15 +13,12 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
-// SavedConfig is the metadata AgentHive keeps for one saved Claude/Codex
-// config tarball (see SaveConfig in provisioner.go and this issue's own
-// scoping: Claude and Codex only, never opencode -- ConfigHomePath on
-// AgentProfile is empty for opencode, which is what actually enforces
-// that). Name is independent of the instance it was saved from (an admin
-// picks it at save time, defaulting to the source instance's own name in
-// the UI) so one saved login/history can be restored into more than one
-// future instance, or kept around under a name that outlives the
-// instance it came from.
+// SavedConfig is the metadata AgentHive keeps for one saved config
+// tarball (see SaveConfig in configsave.go). Name is independent of the
+// instance it was saved from (an admin picks it at save time, defaulting
+// to the source instance's own name in the UI) so one saved config can be
+// restored into more than one future instance, or kept around under a name
+// that outlives the instance it came from.
 type SavedConfig struct {
 	Name           string    `json:"name"`
 	AgentType      AgentType `json:"agentType"`
