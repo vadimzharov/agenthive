@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -127,8 +126,8 @@ func buildTarExcludes(pod *corev1.Pod, containerName, configHomePath string, sta
 	for _, vm := range container.VolumeMounts {
 		// Only exclude mounts that are proper subdirectories of configHomePath.
 		// The mount must start with configHomePath + "/" to be a proper child.
-		if strings.HasPrefix(vm.MountPath, configHomePath+string(filepath.Separator)) {
-			rel := strings.TrimPrefix(vm.MountPath, configHomePath+string(filepath.Separator))
+		if strings.HasPrefix(vm.MountPath, configHomePath+"/") {
+			rel := strings.TrimPrefix(vm.MountPath, configHomePath+"/")
 			excludes = append(excludes, "./"+rel)
 		}
 	}
