@@ -8,9 +8,10 @@ import "fmt"
 // buildOpencodeConfigJSON, but deliberately NOT the same mechanism: Codex
 // has no way to point at a custom OpenAI-compatible provider via a plain
 // env var the way Claude does (ANTHROPIC_BASE_URL) -- LiteLLM's own Codex
-// integration guide documents a `~/.codex/config.toml`
-// `[model_providers.<id>]` block as the supported path instead. See
-// AgentProfile.SupportsCodexConfig's doc comment for why this stayed a
+// integration guide documents a `config.toml` `[model_providers.<id>]` block
+// as the supported path instead. The chart mounts it as Codex's system config
+// so the user-owned `~/.codex/config.toml` can override and persist settings.
+// See AgentProfile.SupportsCodexConfig's doc comment for why this stayed a
 // separate function/field rather than forcing a shared "config builder"
 // abstraction with opencode's JSON-shaped one.
 //

@@ -373,26 +373,33 @@ that two never will.
 
 LLM gateway integration turned out to be the one place the existing
 two-mechanism split (opencode's generated JSON config, Claude's plain
-env vars) had no obvious third slot: Codex needs its own generated
-`~/.codex/config.toml` (`internal/instances/codex_config.go`,
+env vars) had no obvious third slot: Codex needs its own generated system
+config at `/etc/codex/config.toml` (`internal/instances/codex_config.go`,
 `buildCodexConfigTOML`, `AgentProfile.SupportsCodexConfig` -- a
-deliberately separate mechanism, not forced to share opencode's). Two
-things about it only verification against a real endpoint caught,
-not documentation: `wire_api = "chat"` (an older third-party guide's
-advice) is flatly rejected by the installed Codex version
-("no longer supported"); `wire_api = "responses"` is the only accepted
-value, confirmed correct by also curling the same LiteLLM `/v1/responses`
-endpoint directly (a real `200`, a real completion) -- but `codex exec`
-itself still consistently hit a real `429` from the same endpoint for
-the specific model alias in use on this cluster, an external rate-limit/
-capacity issue between Codex's own request pattern and that LiteLLM
-deployment, not a bug in the generated config. Left as `wire_api =
-"responses"` (the only correct value) with generous
-`stream_idle_timeout_ms`/`stream_max_retries` added so a real failure
-surfaces as a clean "exceeded retry limit, last status: 429" instead of
-an opaque reconnect loop -- documented here rather than silently
-reverted, since the mechanism is confirmed correct and the failure mode
-is outside this project's control either way.
+deliberately separate mechanism, not forced to share opencode's). Codex
+layers its writable, PVC-backed `~/.codex/config.toml` over that system
+config, so user project trust, MCP settings, and `/model` selections
+persist without AgentHive overwriting them. AgentHive owns the lower-priority
+`model_providers.llm` gateway provider, `model_provider`, and default model;
+`llm` is reserved because a same-named user provider replaces the system
+provider rather than merging with it. A user-selected model continues to win
+if the gateway model list changes, with Codex reporting an unavailable model
+on the next request instead of silently resetting the choice. Two things
+about it only verification against a real endpoint caught, not documentation:
+`wire_api = "chat"` (an older third-party guide's advice) is flatly rejected
+by the installed Codex version ("no longer supported"); `wire_api =
+"responses"` is the only accepted value, confirmed correct by also curling
+the same LiteLLM `/v1/responses` endpoint directly (a real `200`, a real
+completion) -- but `codex exec` itself still consistently hit a real `429`
+from the same endpoint for the specific model alias in use on this cluster,
+an external rate-limit/capacity issue between Codex's own request pattern and
+that LiteLLM deployment, not a bug in the generated config. Left as
+`wire_api = "responses"` (the only correct value) with generous
+`stream_idle_timeout_ms`/`stream_max_retries` added so a real failure surfaces
+as a clean "exceeded retry limit, last status: 429" instead of an opaque
+reconnect loop -- documented here rather than silently reverted, since the
+mechanism is confirmed correct and the failure mode is outside this project's
+control either way.
 
 ### Per-agent-type default image
 

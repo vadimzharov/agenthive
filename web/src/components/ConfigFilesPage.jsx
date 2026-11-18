@@ -138,9 +138,9 @@ export function ConfigFilesPage({ name, onBack, setLeaveGuard }) {
         <TriangleAlert className="h-3.5 w-3.5 shrink-0 mt-px" />
         <span>
           These files include login tokens (e.g. <code>.credentials.json</code>, <code>auth.json</code>) -- anyone
-          with this terminal can read them. <code>skills/</code>, Codex's <code>config.toml</code> and opencode's
-          fleet <code>opencode.json</code> are fleet-managed and replaced on restore, so edits to them here have no
-          effect.
+          with this terminal can read them. <code>skills/</code> and opencode's fleet <code>opencode.json</code> are
+          fleet-managed and replaced on restore, so edits to them here have no effect. Codex's <code>config.toml</code>
+          is user-owned and is restored.
         </span>
       </div>
 
