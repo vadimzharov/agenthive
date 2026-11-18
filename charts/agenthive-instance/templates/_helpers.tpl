@@ -188,6 +188,15 @@ gets them without anything baked in.
 {{- define "agenthive-instance.toolchainInitContainers" -}}
 {{- if ne .Values.toolsDeliveryMode "image-volume" }}
 initContainers:
+  {{- include "agenthive-instance.toolchainInitContainerItems" . }}
+{{- end }}
+{{- end -}}
+
+{{/* Just the init container list items (no `initContainers:` key), for use
+   in templates that need to merge additional init containers (e.g. the
+   browser native sidecar in task-job.yaml). */}}
+{{- define "agenthive-instance.toolchainInitContainerItems" -}}
+{{- if ne .Values.toolsDeliveryMode "image-volume" }}
   - name: agent-runtime-copy
     image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
     command: ["sh", "-c", "cp -a /opt/agent-runtime/. /mnt/agent-runtime/"]

@@ -711,6 +711,20 @@ regardless of mode; `config`/`data` become plain `emptyDir`s instead of
 PVCs for a task, since there's no "next session" of the same instance
 to persist a cache for.
 
+**Browser in task mode (CDP-only, native sidecar).** `browserEnabled` is
+allowed for tasks: the browser runs as a Kubernetes native sidecar
+(init container with `restartPolicy: Always`), terminated when the Job
+ends. The agent accesses it via `BROWSER_CDP_URL`
+(`http://127.0.0.1:9222`) inside the pod. No Service, Ingress, or
+HTTPRoute is rendered for the browser in task mode — the host field is
+not available. A startup probe on the sidecar (TCP on port 9222)
+ensures CDP is listening before the main container starts. This requires
+Kubernetes >= 1.29 (native sidecars, beta, GA in 1.33); on older
+clusters the `restartPolicy` field on an init container is silently
+dropped, causing the Job to hang in `Init:0/N` forever. AgentHive
+checks the server version at create time and rejects the combination
+with a clear error naming the cluster version.
+
 Watching a Job to completion needs something no HTTP request is still
 around to do. The AgentInstance controller does it: it watches task Jobs,
 and when one reaches a terminal state it captures the task pod's log
