@@ -138,15 +138,14 @@ func TestBuildTarExcludes_Claude(t *testing.T) {
 	}
 }
 
-func TestBuildTarExcludes_CodexWithConfigTOML(t *testing.T) {
-	// Codex has skills mounts and a config.toml subPath overlay.
+func TestBuildTarExcludes_CodexWithSystemConfig(t *testing.T) {
 	pod := makePod("agent", []string{
 		"/opt/agent-tools",
 		"/home/codex/.codex",
 		"/home/codex/.cache",
 		"/workspace",
 		"/home/codex/.codex/skills/buildkitd",
-		"/home/codex/.codex/config.toml",
+		"/etc/codex/config.toml",
 		"/var/run/secrets/kubernetes.io/serviceaccount",
 	})
 
@@ -157,8 +156,13 @@ func TestBuildTarExcludes_CodexWithConfigTOML(t *testing.T) {
 	want := sortedExcludes([]string{
 		"./lost+found",
 		"./skills/buildkitd",
-		"./config.toml",
 	})
+
+	for _, exclude := range excludes {
+		if exclude == "./config.toml" {
+			t.Error("config.toml should not be excluded when the system config is outside the config PVC")
+		}
+	}
 
 	if len(got) != len(want) {
 		t.Fatalf("got %d excludes, want %d: %v", len(got), len(want), got)

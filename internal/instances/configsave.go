@@ -55,10 +55,10 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 	// 1. profile.ConfigSaveExcludes: static vendor caches (node_modules,
 	//    lost+found) that are never user config.
 	// 2. Mount-based excludes: the pod's volumeMounts that sit under
-	//    ConfigHomePath (skills ConfigMaps, subPath overlays like
-	//    opencode.json or config.toml). Those are fleet-managed,
-	//    regenerated on every install from Settings-panel state, not this
-	//    instance's own config. Deriving them from the live pod avoids
+	//    ConfigHomePath (skills ConfigMaps and subPath overlays such as
+	//    opencode.json). Those are fleet-managed, regenerated on every
+	//    install from Settings-panel state, not this instance's own config.
+	//    Deriving them from the live pod avoids
 	//    hardcoded paths that drift when the chart changes.
 	pod, err := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{})
 	if err != nil {
@@ -102,12 +102,11 @@ func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, erro
 //     mountPath is a proper subdirectory of configHomePath, converted to a
 //     relative path with "./" prefix.
 //
-// Mount-based excludes cover skills ConfigMaps, the opencode.json subPath
-// overlay (only when fleet-managed), and Codex's config.toml -- all
-// fleet-managed and regenerated on every install. By deriving them from
-// the live pod, we avoid hardcoded paths that drift when the chart changes,
-// and we naturally skip excludes that don't apply (e.g. config.toml for
-// non-Codex agents, or opencode.json when the overlay isn't active).
+// Mount-based excludes cover skills ConfigMaps and the opencode.json subPath
+// overlay (only when fleet-managed). By deriving them from the live pod, we
+// avoid hardcoded paths that drift when the chart changes, and we naturally
+// skip excludes that don't apply (e.g. opencode.json when the overlay isn't
+// active).
 func buildTarExcludes(pod *corev1.Pod, containerName, configHomePath string, staticExcludes []string) []string {
 	var container *corev1.Container
 	for i := range pod.Spec.Containers {

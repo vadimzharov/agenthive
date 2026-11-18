@@ -772,9 +772,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {form.agentType === "codex" && (
               <>
-                For Codex CLI specifically: this generates its <code>config.toml</code>'s{" "}
-                <code>model_providers.llm</code> block (the first model below becomes its default model).
-                The env credential's key must be named exactly <code>LLM_API_KEY</code> -- same name
+                For Codex CLI specifically: this generates the system <code>config.toml</code>'s{" "}
+                <code>model_providers.llm</code> block (the first model below becomes its default model). A user's
+                model choice overrides that default and persists; <code>llm</code> is reserved for the gateway
+                provider. The env credential's key must be named exactly <code>LLM_API_KEY</code> -- same name
                 opencode uses, not a separate Codex-specific variable.
               </>
             )}
@@ -791,7 +792,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             settings (<code>name</code>, <code>limit</code>, ...) and other options you add there are kept.
             A model that isn't in the LLM provider's model list is removed. A <code>"model"</code> key you
             set here wins over "Make this the default model". opencode only -- Claude
-            Code and Codex CLI have no equivalent config file here (Codex's own generated config lives
+            Code and Codex CLI have no equivalent config file here (Codex's system gateway defaults live
             entirely in the LLM provider tab instead).
           </p>
         );
