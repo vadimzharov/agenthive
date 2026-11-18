@@ -27,6 +27,27 @@ browser, terminal) and actions:
   will happen.
 - **View output** (task instances) shows the captured log of a finished task.
 
+### Task instances
+
+Task-mode instances show a neutral **Task** badge (with a checklist icon) to
+the left of the phase badge in the table view, distinguishing them at a
+glance from persistent instances. The tooltip on the Task badge shows the
+phase and, for completed tasks, when it finished (e.g. "Finished 5m ago").
+In the sidebar, task instances use a checklist icon instead of the terminal
+icon, with a tooltip of "*name* — one-shot task".
+
+### Show finished tasks
+
+When one or more finished tasks (Succeeded or Failed) exist, a **Show
+finished tasks** toggle appears next to the Table/Hive view switcher. It's
+checked by default. Unchecking it hides finished tasks from the table and
+hive views (persistent instances are never filtered out). When off, the
+toggle shows the count of hidden tasks, e.g. "Show finished tasks (3
+hidden)". The setting is not persisted — refreshing the page shows all
+tasks again.
+
+### Phase badge
+
 The phase badge says where an instance is:
 
 | Phase | Meaning |
@@ -36,7 +57,7 @@ The phase badge says where an instance is:
 | **Running** | Up (for a task: still running). |
 | **Degraded** | Not fully up -- the pod is still starting, or the last edit failed to apply (the message says which). |
 | **Failed** | Creating it failed (or, for a task, the task failed). |
-| **Succeeded** | A task that finished successfully. |
+| **Succeeded** | A task that finished successfully (only appears for task-mode instances). |
 | **Deleting** | Being deleted; it disappears from the list when it's gone. |
 
 Hover the badge for details, including the step in progress (e.g.
@@ -64,6 +85,11 @@ awareness, browser, IDE, ...). The **TOOLS** hex means the instance has the
 toolbox; hover it to see which image. An agent without a TOOLS hex runs
 without a toolbox (see [Toolbox on or off](#toolbox-on-or-off)). You can
 change the hex labels on the Harness page.
+
+Task-mode instances show a **TASK** pill (with a checklist icon) below the
+agent label in the hub hex. Finished tasks (Succeeded or Failed) are
+dimmed slightly on the map; hovering them restores full opacity. The
+**Show finished tasks** toggle (see above) also applies to the hive view.
 
 ## Creating an instance
 

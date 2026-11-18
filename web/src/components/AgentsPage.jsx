@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Plus, RotateCw, X } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
@@ -30,6 +30,7 @@ export function AgentsPage({
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState("table");
+  const [showFinishedTasks, setShowFinishedTasks] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState(null); // full instance object
   const [restartTarget, setRestartTarget] = useState(null);
   // Name of an instance whose last save left it restart-pending -- shown
@@ -42,6 +43,21 @@ export function AgentsPage({
   // While a restart is rolling out, poll so "Restarting…" turns back into
   // a plain phase (and the badge clears) without a manual reload.
   const anyRestarting = instances.some((inst) => inst.restarting);
+
+  // Filter finished tasks when toggle is off.
+  const finishedTaskCount = useMemo(
+    () => instances.filter((i) => i.spec.mode === "task" && (i.phase === "Succeeded" || i.phase === "Failed")).length,
+    [instances]
+  );
+  const filteredInstances = useMemo(
+    () =>
+      showFinishedTasks
+        ? instances
+        : instances.filter(
+            (i) => !(i.spec.mode === "task" && (i.phase === "Succeeded" || i.phase === "Failed"))
+          ),
+    [instances, showFinishedTasks]
+  );
   useEffect(() => {
     if (!anyRestarting) return;
     const id = setInterval(onRefresh, 3000);
@@ -113,6 +129,19 @@ export function AgentsPage({
               Hive
             </button>
           </div>
+          {finishedTaskCount > 0 && (
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap" title="Hide completed (Succeeded or Failed) task instances">
+              <input
+                type="checkbox"
+                aria-label="Show finished tasks"
+                checked={showFinishedTasks}
+                onChange={(e) => setShowFinishedTasks(e.target.checked)}
+                className="rounded border-border"
+              />
+              Show finished tasks
+              {!showFinishedTasks && <span className="text-muted-foreground/70">({finishedTaskCount} hidden)</span>}
+            </label>
+          )}
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" /> New instance
           </Button>
@@ -157,7 +186,7 @@ export function AgentsPage({
       {view === "table" ? (
         <Card className="overflow-hidden">
           <InstanceTable
-            instances={instances}
+            instances={filteredInstances}
             loading={loading}
             error={error}
             onEdit={openEdit}
@@ -174,7 +203,7 @@ export function AgentsPage({
         // cluster's height the way a plain flex-wrap row would be.
         <Card className="min-h-[70vh]">
           <HiveMap
-            instances={instances}
+            instances={filteredInstances}
             loading={loading}
             error={error}
             onSelect={openEdit}

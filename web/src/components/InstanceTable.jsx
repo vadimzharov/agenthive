@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive, PencilRuler } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
-import { PhaseBadge } from "./ui/badge";
+import { PhaseBadge, TaskBadge } from "./ui/badge";
 import { stepSummary } from "./InstanceStatus";
 import { RestartBadge } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
@@ -117,6 +117,9 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">
+          {inst.spec.mode === "task" && (
+            <TaskBadge phase={inst.phase} taskCompletedAt={inst.taskCompletedAt} />
+          )}
           <PhaseBadge phase={inst.phase} title={[inst.message, stepSummary(inst)].filter(Boolean).join("\n")} />
           <RestartBadge inst={inst} onRestart={onRestart} />
           {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (

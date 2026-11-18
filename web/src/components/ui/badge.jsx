@@ -1,5 +1,6 @@
 import React from "react";
-import { cn } from "../../lib/utils";
+import { ListChecks } from "lucide-react";
+import { cn, formatRelativeTime } from "../../lib/utils";
 
 const PHASE_STYLES = {
   Running: "bg-emerald-950 text-emerald-300",
@@ -26,6 +27,23 @@ export function PhaseBadge({ phase, title }) {
       )}
     >
       {phase}
+    </span>
+  );
+}
+
+// TaskBadge: neutral mode marker for task-mode instances.
+// Does NOT encode status — the PhaseBadge next to it carries that.
+export function TaskBadge({ phase, taskCompletedAt }) {
+  const tooltip = taskCompletedAt
+    ? `One-shot task — ${phase}\nFinished ${formatRelativeTime(taskCompletedAt)}`
+    : `One-shot task — ${phase}`;
+  return (
+    <span
+      title={tooltip}
+      aria-label={`One-shot task: ${phase}`}
+      className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
+    >
+      <ListChecks className="h-3 w-3" /> Task
     </span>
   );
 }
