@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ListChecks } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
@@ -347,6 +348,8 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
 function HubHex({ instance, pos, w, h, onRestart }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
+  const isTask = instance.spec.mode === "task";
+  const tipMode = isTask ? " · Task" : "";
   return (
     <Hex
       left={pos.left}
@@ -355,12 +358,17 @@ function HubHex({ instance, pos, w, h, onRestart }) {
       h={h}
       className="hive-hub-glow flex-col gap-1 bg-card text-foreground px-2"
       style={{ "--glow": PHASE_GLOW_HUE[phase] || "43 96% 56%" }}
-      tip={`${instance.spec.name} — ${agentLabel} · ${instance.message || phase}`}
+      tip={`${instance.spec.name} — ${agentLabel}${tipMode} · ${instance.message || phase}`}
     >
       <span className="max-w-[92px] truncate text-sm font-bold leading-tight">{instance.spec.name}</span>
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>
+      {isTask && (
+        <span className="flex items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <ListChecks className="h-2.5 w-2.5" /> TASK
+        </span>
+      )}
       <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
       <RestartBadge inst={instance} onRestart={onRestart} compact />
     </Hex>
@@ -372,6 +380,9 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
   const hoverScale = hovered && !reducedMotion ? 1.045 : 1;
+  const isFinishedTask = instance.spec.mode === "task" && (instance.phase === "Succeeded" || instance.phase === "Failed");
+  const opacity = dimmed ? 0.4 : (hovered ? 1 : (isFinishedTask ? 0.6 : 1));
+  const filter = dimmed ? "saturate(.5)" : (isFinishedTask && !hovered ? "saturate(.4)" : "none");
 
   return (
     <div
@@ -385,8 +396,8 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels
         top: pos.y - layout.clusterH / 2,
         width: layout.clusterW,
         height: layout.clusterH,
-        opacity: dimmed ? 0.4 : 1,
-        filter: dimmed ? "saturate(.5)" : "none",
+        opacity: opacity,
+        filter: filter,
         transform: `translateY(${lift}px) scale(${scale * hoverScale})`,
         zIndex: hovered ? 5 : 1,
       }}

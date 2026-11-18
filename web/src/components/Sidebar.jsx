@@ -1,5 +1,5 @@
 import React from "react";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks } from "lucide-react";
 import { cn } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -80,19 +80,21 @@ export function Sidebar({ active, onNavigate, instances }) {
         </button>
         {instances.map((inst) => {
           const name = inst.spec.name;
+          const isTask = inst.spec.mode === "task";
           const isActive = active.type === "agent" && active.name === name;
+          const Icon = isTask ? ListChecks : Terminal;
           return (
             <button
               key={name}
               type="button"
               onClick={() => onNavigate({ type: "agent", name, tab: "terminal" })}
-              title={name}
+              title={isTask ? `${name} — one-shot task` : name}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-md py-1.5 pl-8 pr-3 text-sm transition-colors truncate min-w-0",
                 isActive ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
-              <Terminal className="h-3.5 w-3.5 shrink-0" />
+              <Icon className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate font-mono text-[13px]">{name}</span>
             </button>
           );
