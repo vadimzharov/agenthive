@@ -200,6 +200,19 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 	spec := crToSpec(cr)
 	// The sandbox exists if status recorded it, whatever spec now says.
 	spec.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
+	// Retain PVs before teardown — only for a finished instance whose
+	// policy says so (skip a create that never finished: Provisioning
+	// still set; there's no user data to save there anyway).
+	if spec.VolumeRetentionPolicy == "retain" && !cr.Status.Provisioning {
+		if err := p.retainPersistentVolumes(ctx, spec); err != nil {
+			log.Printf("controller: instance %q (%s): retaining PVs failed (will retry): %v", spec.Name, cr.Name, err)
+			_ = p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+				s.ObservedRequest = cr.Annotations[requestAnnotation]
+				s.ReconcileError = truncate(err.Error(), maxReconcileErrorLen)
+			})
+			return err
+		}
+	}
 	// A create that never finished has nothing in its sandbox worth
 	// keeping.
 	if err := p.teardownInstance(ctx, spec, cr.Status.Provisioning); err != nil {

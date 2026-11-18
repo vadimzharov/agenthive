@@ -123,6 +123,7 @@ const EMPTY_FORM = {
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
+  volumeRetentionPolicy: "",
   // [{ key, url, ref, savedId? }] -- see RepoPicker.jsx (issue #22).
   repos: [],
   cloneIntoSubdir: false,
@@ -282,6 +283,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
+        volumeRetentionPolicy: s.volumeRetentionPolicy || "",
         ingressHost: s.ingressHost || "",
         opencodeConfigJson: instance.opencodeConfigEffective || s.opencodeConfigJson || "",
         llmBaseUrl: s.llmBaseUrl || "",
@@ -408,6 +410,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
+      volumeRetentionPolicy: form.volumeRetentionPolicy,
       ingressHost: form.ingressHost,
       serverPassword: form.serverPassword,
       opencodeConfigJson: form.opencodeConfigJson,
@@ -643,11 +646,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             settings/session state, <strong>Data</strong> for anything else it persists, and{" "}
             <strong>Workspace</strong> for the actual project files (including anything cloned in via the
             Repository tab). These sizes are set once at creation -- a StatefulSet's volumes can grow later
-            with some storage classes, but not shrink, so size generously if you're unsure. Exposure only
-            applies to persistent instances, not one-time tasks: <strong>Ingress host</strong> is the public
-            hostname this instance's UI is reachable at, protected by a thin HTTP Basic-auth layer using{" "}
-            <strong>Server password</strong> -- fine as a baseline, but put a real authenticating proxy in
-            front if this is reachable outside a network you trust.
+            with some storage classes, but not shrink, so size generously if you're unsure.{" "}
+            <strong>Volume retention</strong> decides what happens to the PVs when the instance is deleted:{" "}
+            <strong>Delete</strong> (the default) removes everything permanently, while{" "}
+            <strong>Retain</strong> keeps the PVs backing config, data, workspace and code-server-data so they
+            survive namespace deletion and can be recovered later with{" "}
+            <code>kubectl get pv -l agenthive.io/instance=&lt;name&gt;</code>. Build cache and local registry
+            PVs are always deleted. The k8s sandbox's own PVCs follow the sandbox <code>autoDeleteNamespace</code>{" "}
+            setting, not this policy. Exposure only applies to persistent instances, not one-time tasks:{" "}
+            <strong>Ingress host</strong> is the public hostname this instance's UI is reachable at, protected
+            by a thin HTTP Basic-auth layer using <strong>Server password</strong> -- fine as a baseline, but
+            put a real authenticating proxy in front if this is reachable outside a network you trust.
           </p>
         );
       case "repo":
@@ -1065,6 +1074,23 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         value={form.storageWorkspaceSize}
                         onChange={(e) => setForm((f) => ({ ...f, storageWorkspaceSize: e.target.value }))}
                       />
+                    </Field>
+                    <Field
+                      label="Volume retention"
+                      hint="On instance delete: Delete removes all data permanently. Retain keeps the PVs (config, data, workspace, code-server-data) so they can be recovered later via kubectl. The k8s sandbox's own PVCs follow autoDeleteNamespace, not this policy."
+                    >
+                      <Select
+                        value={form.volumeRetentionPolicy || "delete"}
+                        onValueChange={(v) => setForm((f) => ({ ...f, volumeRetentionPolicy: v }))}
+                      >
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="delete">Delete — remove all data</SelectItem>
+                          <SelectItem value="retain">Retain — keep PVs for recovery</SelectItem>
+                        </SelectContent>
+                      </Select>
                     </Field>
 
                     {showPersistentOnly && (

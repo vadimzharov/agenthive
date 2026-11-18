@@ -246,6 +246,15 @@ spec:
                 type: string
               toolsImageTag:
                 type: string
+              volumeRetentionPolicy:
+                description: |-
+                  VolumeRetentionPolicy is "" / "delete" (PVs deleted with the
+                  instance) or "retain" (PVs survive namespace deletion as Released).
+                enum:
+                - ""
+                - delete
+                - retain
+                type: string
               workloadName:
                 description: |-
                   WorkloadName is the agent StatefulSet's name. Empty means the

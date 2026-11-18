@@ -30,7 +30,7 @@ export function AgentsPage({
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
   const [view, setView] = useState("table");
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null); // full instance object
   const [restartTarget, setRestartTarget] = useState(null);
   // Name of an instance whose last save left it restart-pending -- shown
   // as a note above the table/Hive until dismissed or restarted.
@@ -74,10 +74,10 @@ export function AgentsPage({
     onCreate(payload);
   }
   function handleDelete(name) {
-    setDeleteTarget(name);
+    setDeleteTarget(instances.find((i) => i.spec.name === name) || null);
   }
   async function confirmDelete() {
-    await api.deleteInstance(deleteTarget);
+    await api.deleteInstance(deleteTarget.spec.name);
     await onRefresh();
   }
 
@@ -195,8 +195,12 @@ export function AgentsPage({
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
-        title={`Delete "${deleteTarget}"?`}
-        description="This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
+        title={`Delete "${deleteTarget?.spec.name ?? ""}"?`}
+        description={
+          deleteTarget?.spec.volumeRetentionPolicy === "retain"
+            ? "This deletes the instance and its namespace. The PVs backing config, data, workspace and code-server-data will be retained (Released) and can be recovered with kubectl. Build cache and local registry PVs are deleted permanently."
+            : "This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
+        }
         onConfirm={confirmDelete}
       />
 

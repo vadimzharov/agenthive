@@ -60,6 +60,14 @@ rules:
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
 
+  # PersistentVolumes: AgentHive patches spec.persistentVolumeReclaimPolicy
+  # to Retain on the PVs backing an instance's PVCs when that instance has
+  # volumeRetentionPolicy: retain (issue #93). Cluster-scoped, never created
+  # or deleted by AgentHive — only read and patched at instance delete time.
+  - apiGroups: [""]
+    resources: ["persistentvolumes"]
+    verbs: ["get", "list", "patch"]
+
   - apiGroups: ["apps"]
     resources: ["statefulsets", "deployments"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
