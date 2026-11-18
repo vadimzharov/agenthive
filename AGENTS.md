@@ -136,7 +136,9 @@ pipe it somewhere for convenience.
   stands for the Harbor host plus project (`<harbor-host>/<project>`). Take
   the host from the registry your Docker config is already logged in to
   (`~/.docker/config.json`), or ask the user. Never write the real hostname
-  into this repo.
+  into this repo, and not into GitHub text either: PR titles and bodies,
+  issues, and comments. When you report the image you deployed (e.g. the
+  PR's **Verified** section), write it as `$HARBOR/agenthive:sha-<shortsha>`.
 - **GHCR (`ghcr.io/vadimzharov/...`) is release-only.** Only the release
   workflow (`.github/workflows/release.yml`) pushes there. Never push to it
   yourself.
@@ -192,8 +194,9 @@ Don't commit straight to `main` for issue work. Per issue:
      breaking change. PRs are squash-merged, so the title becomes the
      commit on `main` and the line in the release notes.
    - Body: `Closes #<n>`, and a **Verified** section saying which image tag
-     you deployed to k8s03 and what you actually exercised (API calls, UI
-     flows, screenshots for UI changes).
+     you deployed to k8s03 (as `$HARBOR/...`, never the real registry
+     host -- see "Environments and images") and what you actually
+     exercised (API calls, UI flows, screenshots for UI changes).
    - An **`## Upgrade notes`** section whenever someone upgrading needs to
      know or do something: a chart value renamed, removed or with a new
      meaning, an incompatible API change, a manual migration step, a
