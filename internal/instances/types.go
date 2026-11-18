@@ -144,6 +144,15 @@ type StoredSpec struct {
 	// storageClassName entirely in that case).
 	StorageClassName string `json:"storageClassName"`
 
+	// VolumeRetentionPolicy is "" / "delete" (the default, today's behavior)
+	// or "retain" — when the instance is deleted, set
+	// spec.persistentVolumeReclaimPolicy: Retain on the PVs backing its
+	// config, data, workspace and code-server-data PVCs so they survive
+	// namespace deletion as Released. Changeable via Update: it only
+	// takes effect at delete time, not on the pod template. See
+	// retainPersistentVolumes in provisioner.go.
+	VolumeRetentionPolicy string `json:"volumeRetentionPolicy,omitempty"`
+
 	// OpencodeConfigJSON is the raw opencode.json content the admin typed
 	// in the UI -- NOT what actually reaches the chart verbatim anymore
 	// once LLM gateway fields below are also set: buildOpencodeConfigJSON (see
@@ -474,6 +483,11 @@ type CreateRequest struct {
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
 
+	// VolumeRetentionPolicy: "" / "delete" (default, volumes deleted with
+	// the instance) or "retain" (PVs survive namespace deletion). See
+	// StoredSpec.VolumeRetentionPolicy.
+	VolumeRetentionPolicy string `json:"volumeRetentionPolicy,omitempty"`
+
 	OpencodeConfigJSON string `json:"opencodeConfigJson"`
 
 	// See StoredSpec's doc comment on these same two field names for the
@@ -674,6 +688,11 @@ type UpdateRequest struct {
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
 	StorageWorkspaceSize string `json:"storageWorkspaceSize"`
+
+	// VolumeRetentionPolicy: nil means "leave as-is"; a non-nil pointer
+	// sets it ("" or "delete" for deletion, "retain" to keep PVs). See
+	// StoredSpec.VolumeRetentionPolicy.
+	VolumeRetentionPolicy *string `json:"volumeRetentionPolicy,omitempty"`
 
 	// OpencodeConfigJSON: nil means "leave as-is"; a non-nil empty
 	// string clears the custom config (issue #65 -- with a plain string

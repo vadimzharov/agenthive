@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -87,6 +91,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	toolsDeliveryMode := firstNonEmpty(req.ToolsDeliveryMode, "copy")
 	if toolsDeliveryMode != "copy" && toolsDeliveryMode != "image-volume" {
 		return nil, fmt.Errorf(`toolsDeliveryMode must be "copy" or "image-volume" (or omitted), got %q`, toolsDeliveryMode)
+	}
+	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
+		return nil, err
 	}
 	if mode == "task" {
 		if req.TaskInstructions == "" {
@@ -190,6 +197,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		StorageDataSize:             firstNonEmpty(req.StorageDataSize, p.cfg.DefaultStorageDataSize),
 		StorageWorkspaceSize:        firstNonEmpty(req.StorageWorkspaceSize, p.cfg.DefaultStorageWorkspaceSize),
 		StorageClassName:            storageClassName,
+		VolumeRetentionPolicy:       req.VolumeRetentionPolicy,
 		OpencodeConfigJSON:          req.OpencodeConfigJSON,
 		LLMBaseURL:                  req.LLMBaseURL,
 		LLMModels:                   req.LLMModels,
@@ -346,6 +354,109 @@ func (p *Provisioner) applyUpdateDefaultHosts(ctx context.Context, before *Store
 	return nil
 }
 
+// volumeRoles is the allowlist of PVC roles AgentHive retains on delete.
+// PVC names that don't match one of these are left alone (not retained).
+// Ordered longest-first so "code-server-data" matches before "data".
+// Covers both naming shapes:
+//   - volumeClaimTemplates: <role>-<sts>-0 (e.g. "config-opencode-01-0")
+//   - standalone PVCs: <release>-<role> (e.g. "release-workspace")
+var volumeRoles = []string{"code-server-data", "workspace", "config", "data"}
+
+// pvcRole returns the volume role (config, data, workspace, code-server-data)
+// for a PVC name, or "" if it doesn't match any known role. Handles both
+// volumeClaimTemplate names (<role>-<sts>-0) and standalone PVC names
+// (<release>-<role>). Always skips buildkitd-cache and registry-data
+// standalone PVCs, which are cheap to lose.
+func pvcRole(pvcName string) string {
+	// Explicitly skip non-retained standalone PVCs.
+	if strings.HasSuffix(pvcName, "-buildkitd-cache") || strings.HasSuffix(pvcName, "-registry-data") {
+		return ""
+	}
+	for _, role := range volumeRoles {
+		// Standalone PVC: <release>-<role>
+		if strings.HasSuffix(pvcName, "-"+role) {
+			return role
+		}
+		// volumeClaimTemplate: <role>-<sts>-<ordinal>
+		if strings.HasPrefix(pvcName, role+"-") {
+			// Must match: role then "-" then more (like the workload name), then "-" then ordinal
+			rest := pvcName[len(role)+1:]
+			if strings.Contains(rest, "-") {
+				return role
+			}
+		}
+	}
+	return ""
+}
+
+// retainPersistentVolumes patches the PVs backing an instance's PVCs to
+// persistentVolumeReclaimPolicy: Retain, so they survive namespace deletion
+// as Released. Only PVCs matching known volume roles (config, data,
+// workspace, code-server-data) are retained; others are skipped. Must run
+// before helm.Uninstall and namespace deletion (in finalize). Idempotent:
+// safe to retry on failure. Skips PVCs not in Bound phase.
+func (p *Provisioner) retainPersistentVolumes(ctx context.Context, spec StoredSpec) error {
+	pvcList, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).List(ctx, metav1.ListOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("listing PVCs in namespace %s: %w", spec.Namespace, err)
+	}
+	for _, pvc := range pvcList.Items {
+		if pvc.Status.Phase != corev1.ClaimBound {
+			continue
+		}
+		role := pvcRole(pvc.Name)
+		if role == "" {
+			continue
+		}
+		pvName := pvc.Spec.VolumeName
+		if pvName == "" {
+			continue
+		}
+		pv, err := p.k8s.CoreV1().PersistentVolumes().Get(ctx, pvName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			log.Printf("retainPersistentVolumes %s: getting PV %s: %v", spec.Name, pvName, err)
+			continue
+		}
+		// Already retained — idempotent.
+		if pv.Spec.PersistentVolumeReclaimPolicy == corev1.PersistentVolumeReclaimRetain {
+			continue
+		}
+		// Label and annotate for discoverability and recovery.
+		if pv.Labels == nil {
+			pv.Labels = map[string]string{}
+		}
+		pv.Labels[instanceIDLabel] = spec.ID
+		pv.Labels[instanceNameLabel] = spec.Name
+		pv.Labels["agenthive.io/volume-role"] = role
+		pv.Labels["agenthive.io/agent-type"] = string(spec.AgentType)
+		if pv.Annotations == nil {
+			pv.Annotations = map[string]string{}
+		}
+		pv.Annotations["agenthive.io/retained-at"] = time.Now().UTC().Format(time.RFC3339)
+		// Patch reclaimPolicy, labels, and annotations.
+		patch, err := json.Marshal(map[string]any{
+			"spec": map[string]any{
+				"persistentVolumeReclaimPolicy": string(corev1.PersistentVolumeReclaimRetain),
+			},
+			"metadata": map[string]any{
+				"labels":      pv.Labels,
+				"annotations": pv.Annotations,
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("encoding PV patch for %s: %w", pvName, err)
+		}
+		if _, err := p.k8s.CoreV1().PersistentVolumes().Patch(ctx, pvName, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+			return fmt.Errorf("patching PV %s to Retain: %w", pvName, err)
+		}
+		log.Printf("retainPersistentVolumes %s: retained PV %s (role: %s)", spec.Name, pvName, role)
+	}
+	return nil
+}
+
 // teardownInstance removes everything spec owns in the cluster: the Helm
 // release, its namespace and, if enabled, its sandbox. The sandbox
 // namespace itself is deleted when the fleet-wide auto-delete setting says
@@ -424,6 +535,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return err
 	}
 	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
+		return err
+	}
+	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return err
 	}
 
@@ -543,6 +657,12 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 	spec.StorageConfigSize = firstNonEmpty(req.StorageConfigSize, spec.StorageConfigSize)
 	spec.StorageDataSize = firstNonEmpty(req.StorageDataSize, spec.StorageDataSize)
 	spec.StorageWorkspaceSize = firstNonEmpty(req.StorageWorkspaceSize, spec.StorageWorkspaceSize)
+	if req.VolumeRetentionPolicy != nil {
+		if err := ValidateVolumeRetentionPolicy(*req.VolumeRetentionPolicy); err != nil {
+			return nil, err
+		}
+		spec.VolumeRetentionPolicy = *req.VolumeRetentionPolicy
+	}
 	if req.OpencodeConfigJSON != nil {
 		spec.OpencodeConfigJSON = *req.OpencodeConfigJSON
 	}

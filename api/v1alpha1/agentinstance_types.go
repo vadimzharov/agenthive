@@ -132,6 +132,11 @@ type AgentInstanceSpec struct {
 	// create. Empty means the cluster default. Immutable.
 	// +optional
 	StorageClassName string `json:"storageClassName,omitempty"`
+	// VolumeRetentionPolicy is "" / "delete" (PVs deleted with the
+	// instance) or "retain" (PVs survive namespace deletion as Released).
+	// +optional
+	// +kubebuilder:validation:Enum="";delete;retain
+	VolumeRetentionPolicy string `json:"volumeRetentionPolicy,omitempty"`
 
 	// ---- Agent configuration and LLM ----
 

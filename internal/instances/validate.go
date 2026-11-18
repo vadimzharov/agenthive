@@ -18,3 +18,13 @@ func ValidateName(name string) error {
 	}
 	return nil
 }
+
+// ValidateVolumeRetentionPolicy checks that policy is one of the allowed
+// values. Empty string ("") is normalized to "delete" and accepted.
+func ValidateVolumeRetentionPolicy(policy string) error {
+	switch policy {
+	case "", "delete", "retain":
+		return nil
+	}
+	return fmt.Errorf("volumeRetentionPolicy must be \"delete\" or \"retain\", got %q", policy)
+}
