@@ -585,12 +585,13 @@ type CreateRequest struct {
 	// savedconfigs.go's SavedConfig, saved via SaveConfig/the "Save
 	// config" instance action) to restore into this brand-new instance's
 	// `config` PVC instead of starting it empty -- login + session
-	// history carried forward across a delete/create, see issue #3. Only
-	// valid for a persistent-mode Claude/Codex instance (Create rejects
-	// any other combination), and the saved config's own AgentType must
-	// match -- a Claude tarball can't restore into a Codex instance, the
-	// home paths and file shapes differ entirely. Create-only, like
-	// RepoURL/RepoRef above and for the same reason (it's resolved into a
+	// history (Claude/Codex) or config files (opencode) carried forward
+	// across a delete/create, see issue #3. Only valid for a
+	// persistent-mode instance with a ConfigHomePath (Create rejects any
+	// other combination), and the saved config's own AgentType must match
+	// -- a Claude tarball can't restore into a Codex instance, the home
+	// paths and file shapes differ entirely. Create-only, like RepoURL/
+	// RepoRef above and for the same reason (it's resolved into a
 	// standalone PVC before the chart's own immutable volumeClaimTemplate
 	// shape is ever decided) -- leave empty for a normal, empty config
 	// PVC.

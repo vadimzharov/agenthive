@@ -60,9 +60,10 @@ export function SavedConfigsPage({ onAccessFiles }) {
       <div className="mb-6">
         <h2 className="text-lg font-semibold">Saved configs</h2>
         <p className="text-sm text-muted-foreground mt-0.5">
-          Claude/Codex login + session history, saved from a running instance (see its "Save config" button) and
-          restorable into a brand-new instance from the create-instance dialog -- so deleting an instance doesn't
-          always mean re-authenticating and losing history from scratch.
+          Config backups saved from running instances (see their "Save config" button) and restorable into a
+          brand-new instance from the create-instance dialog. For Claude/Codex: login + session history. For
+          opencode: config files only (agents, commands, plugins, themes) -- login and session history are not
+          included.
         </p>
       </div>
 

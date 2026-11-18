@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -18,13 +19,12 @@ import (
 )
 
 // SaveConfig execs into instanceName's running pod, tars up its config
-// directory (~/.claude or ~/.codex -- see AgentProfile.ConfigHomePath),
-// and streams that straight onto AgentHive's own saved-configs PVC under
-// savedConfigName (defaulting to instanceName if blank) -- see issue #3.
-// Only ever Claude/Codex, only ever a persistent-mode instance with a
-// running pod: a task-mode instance's `config` is a plain emptyDir (see
-// task-job.yaml), not something worth saving, and there's no live
-// container to exec into once it's exited anyway.
+// directory (see AgentProfile.ConfigHomePath), and streams that straight
+// onto AgentHive's own saved-configs PVC under savedConfigName (defaulting
+// to instanceName if blank) -- see issue #3. Only ever a persistent-mode
+// instance with a running pod: a task-mode instance's `config` is a plain
+// emptyDir (see task-job.yaml), not something worth saving, and there's no
+// live container to exec into once it's exited anyway.
 func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigName string) (*SavedConfig, error) {
 	spec, err := p.store.Get(ctx, instanceName)
 	if apierrors.IsNotFound(err) {
@@ -35,7 +35,7 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 
 	profile := agentProfiles[spec.AgentType]
 	if profile.ConfigHomePath == "" {
-		return nil, fmt.Errorf("saving a config is only supported for Claude and Codex instances, not %q", spec.AgentType)
+		return nil, fmt.Errorf("saving a config is not supported for %q instances", spec.AgentType)
 	}
 	if spec.Mode == "task" {
 		return nil, fmt.Errorf("saving a config is only supported for persistent-mode instances -- a task-mode instance's config directory isn't a persisted volume")
@@ -52,22 +52,33 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 		return nil, err
 	}
 
-	// --exclude: both agent types mount other things -- skills ConfigMaps
-	// (and, for Codex, a config.toml ConfigMap overlay, see
-	// statefulset.yaml) -- nested inside this same directory. Those are
-	// fleet-managed, regenerated on every install from Settings-panel
-	// state, not this instance's own login/history; without these,
-	// `tar` would cross those mount points and bake a stale copy of
-	// fleet-wide config into every saved tarball. GNU tar's
-	// --one-file-system would be the more robust way to express "nothing
-	// mounted over this directory" without naming paths explicitly, but
-	// this image's only `tar` is BusyBox's (alpine/node:22-alpine's own
-	// built-in, confirmed live -- agent-tools installs no GNU tar of its
-	// own), which has no such flag -- --exclude is what it actually
-	// supports, confirmed against a real pod to still recurse into and
-	// archive every unexcluded subdirectory correctly.
-	stdout, err := p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName,
-		[]string{"tar", "czf", "-", "--exclude=./skills", "--exclude=./config.toml", "-C", profile.ConfigHomePath, "."})
+	// Build the --exclude list from two sources:
+	// 1. profile.ConfigSaveExcludes: static vendor caches (node_modules,
+	//    lost+found) that are never user config.
+	// 2. Mount-based excludes: the pod's volumeMounts that sit under
+	//    ConfigHomePath (skills ConfigMaps, subPath overlays like
+	//    opencode.json or config.toml). Those are fleet-managed,
+	//    regenerated on every install from Settings-panel state, not this
+	//    instance's own config. Deriving them from the live pod avoids
+	//    hardcoded paths that drift when the chart changes.
+	pod, err := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("getting pod for exclude list: %w", err)
+	}
+	excludes := buildTarExcludes(pod, target.ContainerName, profile.ConfigHomePath, profile.ConfigSaveExcludes)
+
+	// BusyBox tar (alpine/node:22-alpine's built-in, confirmed live --
+	// agent-tools installs no GNU tar of its own) has no --one-file-system
+	// flag, so --exclude is the only way to skip mounted subdirectories.
+	// Confirmed against a real pod to still recurse into and archive every
+	// unexcluded subdirectory correctly.
+	args := []string{"tar", "czf", "-"}
+	for _, e := range excludes {
+		args = append(args, "--exclude="+e)
+	}
+	args = append(args, "-C", profile.ConfigHomePath, ".")
+
+	stdout, err := p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
 	if err != nil {
 		return nil, fmt.Errorf("starting config export: %w", err)
 	}
@@ -82,6 +93,47 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 
 func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, error) {
 	return p.savedConfigs.List(ctx)
+}
+
+// buildTarExcludes returns the --exclude arguments for the tar command in
+// SaveConfig. It combines:
+//
+//  1. static excludes from AgentProfile.ConfigSaveExcludes (vendor caches)
+//  2. mount-based excludes: every volumeMount on the target container whose
+//     mountPath is a proper subdirectory of configHomePath, converted to a
+//     relative path with "./" prefix.
+//
+// Mount-based excludes cover skills ConfigMaps, the opencode.json subPath
+// overlay (only when fleet-managed), and Codex's config.toml -- all
+// fleet-managed and regenerated on every install. By deriving them from
+// the live pod, we avoid hardcoded paths that drift when the chart changes,
+// and we naturally skip excludes that don't apply (e.g. config.toml for
+// non-Codex agents, or opencode.json when the overlay isn't active).
+func buildTarExcludes(pod *corev1.Pod, containerName, configHomePath string, staticExcludes []string) []string {
+	var container *corev1.Container
+	for i := range pod.Spec.Containers {
+		if pod.Spec.Containers[i].Name == containerName {
+			container = &pod.Spec.Containers[i]
+			break
+		}
+	}
+	if container == nil {
+		return staticExcludes
+	}
+
+	excludes := make([]string, 0, len(staticExcludes)+len(container.VolumeMounts))
+	excludes = append(excludes, staticExcludes...)
+
+	for _, vm := range container.VolumeMounts {
+		// Only exclude mounts that are proper subdirectories of configHomePath.
+		// The mount must start with configHomePath + "/" to be a proper child.
+		if strings.HasPrefix(vm.MountPath, configHomePath+string(filepath.Separator)) {
+			rel := strings.TrimPrefix(vm.MountPath, configHomePath+string(filepath.Separator))
+			excludes = append(excludes, "./"+rel)
+		}
+	}
+
+	return excludes
 }
 
 // DeleteSavedConfig refuses while an "Access files" session is open on

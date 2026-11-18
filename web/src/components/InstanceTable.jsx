@@ -10,11 +10,9 @@ import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
 
-// Claude/Codex only, and only once the chart's own config PVC exists --
-// see AgentProfile.ConfigHomePath (Go) / issue #3. opencode's config PVC
-// mixes real app state with disposable caches, so this action simply
-// isn't offered for it.
-const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["claude", "codex"]);
+// All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
+// Only offered for persistent-mode instances (task-mode has emptyDir).
+const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
 export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart }) {
   if (error) {
@@ -162,7 +160,9 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
             variant="secondary"
             size="sm"
             className="ml-2"
-            title="Save this instance's login + session history so a future instance can restore it"
+            title={inst.spec.agentType === "opencode"
+              ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
+              : "Save this instance's login + session history so a future instance can restore it"}
             onClick={openSaveConfig}
           >
             <Archive className="h-3.5 w-3.5" /> Save config

@@ -119,7 +119,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		}
 	}
 	if req.RestoreConfigFrom != "" && agentProfiles[agentType].ConfigHomePath == "" {
-		return nil, fmt.Errorf("restoreConfigFrom is only supported for Claude and Codex instances, not %q", agentType)
+		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
 	}
 	// Admin-overridable (Settings panel / AgentSettingsStore), falling
 	// back to agentProfiles' own hardcoded default -- not profile's
