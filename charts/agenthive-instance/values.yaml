@@ -1120,13 +1120,13 @@ skills:
       ## How a change gets made
 
       - **Provider, base URL, available models, default model:** ask the user
-      to change them in the AgentHive UI: **Agents → this instance → Edit →
-      LLM provider**. Saving marks the instance **Restart pending**; the change
-      reaches `/etc/codex/config.toml` only after the user presses **Restart**,
-      which restarts this whole environment and ends the current session -- say
-      so, so the user can pick a good moment.
+        to change them in the AgentHive UI: **Agents → this instance → Edit →
+        LLM provider**. Saving marks the instance **Restart pending**; the change
+        reaches `/etc/codex/config.toml` only after the user presses **Restart**,
+        which restarts this whole environment and ends the current session -- say
+        so, so the user can pick a good moment.
       - **User settings:** edit `~/.codex/config.toml` or use Codex commands
-      such as `/model`; those changes persist.
+        such as `/model`; those changes persist.
 
       API keys never go in either file. They're env credentials attached to the
       instance (for the LLM gateway, one named exactly `LLM_API_KEY`).
