@@ -22,7 +22,9 @@ browser, terminal) and actions:
   [Saved configs](#saved-configs).
 - **Edit** opens the same dialog as create, with create-only fields locked.
 - **Delete** removes the instance **and its namespace, including all
-  volumes**. You have to confirm.
+  volumes**, unless the instance's [volume retention](#volume-retention) is
+  **Retain**. You have to confirm; the confirmation says which of the two
+  will happen.
 - **View output** (task instances) shows the captured log of a finished task.
 
 The phase badge says where an instance is:
@@ -74,7 +76,7 @@ help panel on the right.
 |---|---|
 | Basics | Name (a label; the instance gets its own `hive-<id>` namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
 | Image & tools | Agent image, whether to add the **Toolbox** and which agent-tools image (pre-filled from the defaults), and how they're delivered. |
-| Storage & exposure | PVC sizes, and the public hostname. See [Hostnames](#hostnames). |
+| Storage & exposure | PVC sizes, what happens to the volumes on delete (see [Volume retention](#volume-retention)), and the public hostname (see [Hostnames](#hostnames)). |
 | Repository | SSH repositories to clone into `/workspace` once, at creation. |
 | code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames (same defaults as the main hostname). |
 | Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
@@ -147,6 +149,32 @@ code-server, Kubernetes awareness and opencode's terminal work either way.
 
 You can switch the toolbox on or off later with **Edit**. The instance shows
 **Restart pending** and the change applies when you restart it.
+### Volume retention
+
+![Volume retention selector in the Storage section](images/volume-retention.png)
+
+**Volume retention**, under *Storage & exposure*, decides what deleting the
+instance does to its data:
+
+- **Delete** (the default): the volumes are deleted with the instance. The
+  delete confirmation says it's permanent and not recoverable.
+- **Retain**: the PersistentVolumes behind the config, data, workspace and
+  code-server volumes are kept, as `Released`, after the instance and its
+  namespace are gone. The delete confirmation says they'll be kept and that
+  the build cache and local registry volumes are still deleted.
+
+![Delete confirmation for an instance with Retain](images/volume-retention-delete.png)
+
+You can change it with **Edit** at any time, without a restart, for
+example to switch an instance to **Retain** just before deleting it. The k8s
+sandbox's own volumes follow the sandbox auto-delete setting on the Harness
+page, not this one.
+
+The UI doesn't list or restore retained volumes. Find them with
+`kubectl get pv -l agenthive.io/instance=<name>`; see
+[Retained volumes](architecture.md#retained-volumes) for recovering and
+deleting them.
+
 ### Hostnames
 
 ![Default hostname in the create dialog](images/create-hostname.png)

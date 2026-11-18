@@ -113,6 +113,7 @@ request.
     "storageDataSize": "5Gi",
     "storageWorkspaceSize": "20Gi",
     "storageClassName": "",
+    "volumeRetentionPolicy": "delete",
     "opencodeConfigJson": "",
     "llmBaseUrl": "https://llm-gateway.example.com",
     "llmModels": ["claude-sonnet"],
@@ -273,6 +274,7 @@ afterwards; recreate the instance instead.
 | `toolsDeliveryMode` | string | How the agent runtime and the toolbox reach the pod: `copy` (default; init containers copy them) or `image-volume` (Kubernetes Image Volume; needs cluster support). |
 | `runtimeClassName` | string | RuntimeClass for the pod, e.g. `gvisor`. Empty: the cluster's default runtime. See [`GET /api/runtime-classes`](#get-apiruntime-classes). |
 | `storageConfigSize`, `storageDataSize`, `storageWorkspaceSize` | string | PVC sizes. Defaults `1Gi`, `5Gi`, `20Gi`. The StorageClass comes from [Settings](#storage-class) and is fixed at creation. |
+| `volumeRetentionPolicy` | string | What happens to the instance's volumes when it's [deleted](#delete-apiinstancesnameconfirmtrue): `delete` (default; an empty value means the same) or `retain`, which keeps the PersistentVolumes behind the `config`, `data`, `workspace` and `code-server-data` PVCs as `Released` so they can be recovered with `kubectl`. Any other value is a `400`. Can be changed at any time, without a restart. See [Retained volumes](architecture.md#retained-volumes). |
 | `resourceRequestsCpu`, `resourceRequestsMemory`, `resourceLimitsMemory` | string | Agent container resources. Default: the per-agent-type [resource defaults](#agent-resource-defaults). |
 | `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
 | `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Can be turned on or off on an existing instance: it takes effect on the next [restart](#restart-an-instance). Its extensions and settings are on their own PVC, which is kept when code-server is turned off and reused when it's turned back on. |
@@ -459,6 +461,7 @@ and the merge rules differ by field type:
 | Booleans (`toolboxEnabled`, `codeServerEnabled`, `buildkitEnabled`, `k8sSandboxEnabled`, …) | Omitted: keep. | `true`/`false`: set. |
 | `opencodeConfigJson` | Omitted: keep. | `""` clears it; any other string replaces it. |
 | `sshCredentialName` | Omitted: keep. | `""` detaches; a name replaces. |
+| `volumeRetentionPolicy` | Omitted: keep. | `"delete"` or `""`: delete volumes with the instance; `"retain"`: keep them. Saved only, no restart and no `restartPending`. |
 | Lists (`envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `llmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. |
 
 `k8sSandboxNamespace` can't be chosen: omit it, or send the current value
@@ -488,10 +491,25 @@ template. No body.
 ### `DELETE /api/instances/{name}?confirm=true`
 
 Delete an instance: uninstalls the Helm release and deletes the namespace,
-**including all its PVCs** (workspace, config, session history). There is no
-undo. Without `?confirm=true` the call is rejected with `400`. A sandbox
-namespace is also deleted if the [k8s-sandbox setting](#k8s-sandbox)
-`autoDeleteNamespace` is on.
+**including all its PVCs** (workspace, config, session history). With the
+default `volumeRetentionPolicy: delete` there is no undo. Without
+`?confirm=true` the call is rejected with `400`. A sandbox namespace is also
+deleted if the [k8s-sandbox setting](#k8s-sandbox) `autoDeleteNamespace` is
+on.
+
+With `volumeRetentionPolicy: retain`, AgentHive first sets
+`persistentVolumeReclaimPolicy: Retain` on the PersistentVolumes bound to the
+instance's `config`, `data`, `workspace` and `code-server-data` PVCs and
+labels them (`agenthive.io/instance=<name>`,
+`agenthive.io/instance-id=<id>`, `agenthive.io/volume-role`,
+`agenthive.io/agent-type`). The PVCs still go with the namespace, but those
+PVs stay behind as `Released`. The `buildkitd-cache` and `registry-data`
+volumes are always deleted, and the sandbox namespace's PVCs follow
+`autoDeleteNamespace`, not this policy. If the PVs can't be read or patched
+(for example, AgentHive's ClusterRole lacks the `persistentvolumes` rule),
+the delete doesn't go ahead: the instance stays `Deleting` with `applyError`
+set and AgentHive retries. See [Retained volumes](architecture.md#retained-volumes)
+for finding, recovering and removing them.
 
 Also works on an instance whose create failed or is still running.
 
