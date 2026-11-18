@@ -1209,14 +1209,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         and the host field is not available.
                       </p>
                     )}
-                    <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
-                      <Input
-                        type="password"
-                        autoComplete="new-password"
-                        value={form.browserPassword}
-                        onChange={(e) => setForm((f) => ({ ...f, browserPassword: e.target.value }))}
-                      />
-                    </Field>
+                    {showPersistentOnly && (
+                      <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          value={form.browserPassword}
+                          onChange={(e) => setForm((f) => ({ ...f, browserPassword: e.target.value }))}
+                        />
+                      </Field>
+                    )}
                   </>
                 )}
 

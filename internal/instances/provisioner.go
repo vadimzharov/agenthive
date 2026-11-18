@@ -43,11 +43,12 @@ type Provisioner struct {
 	restConfig    *rest.Config
 	configEditors configEditors
 	customSkills  *CustomSkillManager
-	// Cached server minor version for feature-gate checks (e.g. native
-	// sidecars require >= 1.29). Populated lazily, never changes at runtime.
-	serverVersionOnce sync.Once
-	serverVersion     *version.Version
-	serverVersionErr  error
+	// Cached server version for feature-gate checks (e.g. native
+	// sidecars require >= 1.29). Populated lazily; only successful
+	// results are cached so a transient discovery error at startup
+	// does not permanently disable the feature gate.
+	serverVersionMu sync.Mutex
+	serverVersion   *version.Version
 }
 
 func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
@@ -1406,17 +1407,23 @@ func (p *Provisioner) waitForStatefulSetGeneration(ctx context.Context, spec Sto
 }
 
 // k8sVersion returns the cached server version, populating it on first
-// call. The version doesn't change at runtime, so one sync.Once is enough.
+// successful call. Only a successful result is cached so a transient
+// discovery error at startup does not permanently disable feature gates.
 func (p *Provisioner) k8sVersion(ctx context.Context) (*version.Version, error) {
-	p.serverVersionOnce.Do(func() {
-		v, err := p.k8s.Discovery().ServerVersion()
-		if err != nil {
-			p.serverVersionErr = err
-			return
-		}
-		p.serverVersion, p.serverVersionErr = version.ParseSemantic(v.GitVersion)
-	})
-	return p.serverVersion, p.serverVersionErr
+	p.serverVersionMu.Lock()
+	defer p.serverVersionMu.Unlock()
+	if p.serverVersion != nil {
+		return p.serverVersion, nil
+	}
+	v, err := p.k8s.Discovery().ServerVersion()
+	if err != nil {
+		return nil, err
+	}
+	p.serverVersion, err = version.ParseGeneric(v.GitVersion)
+	if err != nil {
+		return nil, err
+	}
+	return p.serverVersion, nil
 }
 
 // nativeSidecarsSupported reports whether the cluster supports native
@@ -1429,6 +1436,6 @@ func (p *Provisioner) nativeSidecarsSupported(ctx context.Context) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	threshold, _ := version.ParseSemantic("v1.29.0")
+	threshold, _ := version.ParseGeneric("v1.29.0")
 	return v.AtLeast(threshold), nil
 }

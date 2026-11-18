@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -175,6 +176,93 @@ func TestNativeSidecarsSupported(t *testing.T) {
 	}
 }
 
+// Vendor-suffixed versions (k3s, EKS, GKE) must parse correctly with
+// ParseGeneric and produce the expected feature-gate result.
+func TestVendorSuffixedVersions(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		version   string
+		supported bool
+	}{
+		{"v1.34.9+k3s1", true},
+		{"v1.30.4-eks-a737599", true},
+		{"v1.29.1-gke.1589000", true},
+		{"v1.28.8+k3s2", false},
+	}
+
+	for _, c := range cases {
+		t.Run(c.version, func(t *testing.T) {
+			p := newTestProvisionerWithVersion(t, c.version)
+			supported, err := p.nativeSidecarsSupported(ctx)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if supported != c.supported {
+				t.Fatalf("got %v, want %v", supported, c.supported)
+			}
+		})
+	}
+}
+
+// Version cache must not cache errors: a transient discovery failure
+// followed by a successful call must succeed on the second attempt.
+func TestVersionCacheDoesNotCacheErrors(t *testing.T) {
+	ctx := context.Background()
+
+	client := fake.NewSimpleClientset()
+	discovery := client.Discovery().(*discoveryfake.FakeDiscovery)
+	callCount := 0
+	mu := new(sync.Mutex)
+
+	// Override ServerVersion to return an error on first call, then succeed.
+	original := discovery.FakedServerVersion
+	discovery.FakedServerVersion = nil
+
+	// We simulate a transient error by temporarily setting a version that
+	// ParseGeneric cannot parse, then setting a valid one.
+	// First call: invalid version string that ParseGeneric rejects.
+	discovery.FakedServerVersion = &version.Info{
+		GitVersion: "invalid-version-string",
+	}
+
+	store := NewStore(client, newFakeDynamic(), "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	p := &Provisioner{
+		k8s:           client,
+		store:         store,
+		agentSettings: settings,
+		cfg:           DefaultConfig(),
+	}
+
+	// First call fails (invalid version string).
+	_, err := p.nativeSidecarsSupported(ctx)
+	if err == nil {
+		t.Fatal("expected error on first call")
+	}
+
+	// Now set a valid version and retry.
+	mu.Lock()
+	callCount++
+	mu.Unlock()
+	discovery.FakedServerVersion = &version.Info{
+		GitVersion: "v1.31.0",
+		Major:      "1",
+		Minor:      "31",
+	}
+	_ = original
+
+	supported, err := p.nativeSidecarsSupported(ctx)
+	if err != nil {
+		t.Fatalf("second call should succeed after transient error: %v", err)
+	}
+	if !supported {
+		t.Fatal("expected sidecars to be supported on v1.31.0")
+	}
+}
+
 // The task-job.yaml must render the browser sidecar under initContainers
 // with the correct fields when browser is enabled.
 func TestTaskJobBrowserSidecar(t *testing.T) {
@@ -277,6 +365,59 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 	}
 }
 
+// task-job.yaml must not render an empty initContainers key when
+// toolsDeliveryMode is image-volume and browser is off.
+func TestTaskJobNoEmptyInitContainers(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawValues := map[string]interface{}{
+		"agentType": "opencode",
+		"mode":      "task",
+		"task":      map[string]interface{}{"instructions": "probe"},
+		"browser":   map[string]interface{}{"enabled": false},
+		"runtimeImage": map[string]interface{}{
+			"repository": "example/runtime",
+			"tag":        "test",
+		},
+		"image": map[string]interface{}{
+			"repository": "example/agent",
+			"tag":        "test",
+		},
+		"toolbox":           map[string]interface{}{"enabled": false},
+		"toolsDeliveryMode": "image-volume",
+	}
+
+	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatalf("rendering task chart: %v", err)
+	}
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "task-job.yaml") {
+			continue
+		}
+		// The rendered manifest must not contain "initContainers:" at all
+		// (no empty key that could confuse the API server).
+		if strings.Contains(manifest, "initContainers:") {
+			t.Fatalf("task-job.yaml should not contain initContainers key when toolsDeliveryMode=image-volume and browser is off:\n%s", manifest)
+		}
+		return
+	}
+	t.Fatal("task-job.yaml not rendered")
+}
+
 // The browser Service must NOT render for task mode.
 func TestBrowserServiceNotRenderedForTaskMode(t *testing.T) {
 	dir := t.TempDir()
@@ -319,4 +460,56 @@ func TestBrowserServiceNotRenderedForTaskMode(t *testing.T) {
 			t.Fatal("browser-service.yaml should not render for task mode")
 		}
 	}
+}
+
+// The browser skill ConfigMap must contain the task-mode note about
+// agent-exclusive control when the skill is enabled for task mode.
+func TestBrowserSkillContainsTaskModeNote(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawValues := map[string]interface{}{
+		"agentType": "opencode",
+		"mode":      "task",
+		"task":      map[string]interface{}{"instructions": "probe"},
+		"browser":   map[string]interface{}{"enabled": true},
+		"runtimeImage": map[string]interface{}{
+			"repository": "example/runtime",
+			"tag":        "test",
+		},
+		"image": map[string]interface{}{
+			"repository": "example/agent",
+			"tag":        "test",
+		},
+		"toolbox": map[string]interface{}{"enabled": false},
+		"skills": map[string]interface{}{
+			"browser": map[string]interface{}{"enabled": true},
+		},
+	}
+
+	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatalf("rendering task chart: %v", err)
+	}
+
+	for name, content := range rendered {
+		if strings.HasSuffix(name, "skill-configmaps.yaml") {
+			if !strings.Contains(content, "task mode is agent-exclusive") {
+				t.Fatal("browser skill ConfigMap should contain task-mode note")
+			}
+			return
+		}
+	}
+	t.Fatal("skill-configmaps.yaml not rendered")
 }

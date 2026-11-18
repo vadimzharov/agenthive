@@ -977,9 +977,9 @@ skills:
          at them -- layout, overflow, contrast, missing images.
       5. Fix anything the script reported as an error/exception, and
          anything that looks wrong; repeat from 1.
-      6. When it's good, open it for the human in the shared browser
-         (`curl -s -X PUT "$BROWSER_CDP_URL/json/new?url=..."`) so they see
-         the same page live.
+      6. When it's good, open it in the browser
+          (`curl -s -X PUT "$BROWSER_CDP_URL/json/new?url=..."`). On
+          persistent instances a human can see the same page live.
 
       ### Going further (optional)
 
@@ -1012,11 +1012,11 @@ skills:
       3. **Don't hand-roll CDP clients or hunt for packages** -- run
          `cdpshot.mjs` first.
       4. **Never close/kill the browser itself** -- it outlives your
-         session on purpose (a human may be mid-look); closing tabs you
-         opened is fine and polite.
-      5. **A human may be watching the same browser live.** That's a
-         feature -- use it to show rendered results -- not something to
-         work around.
+          session on purpose; closing tabs you opened is fine and polite.
+       5. **A human may be watching the same browser live** (persistent
+          instances only; task mode is agent-exclusive). That's a
+          feature -- use it to show rendered results -- not something to
+          work around.
 
   # Issue #67. Not a capability toggle: buildValues enables this only for
   # opencode instances that actually have a managed opencode.json (custom
