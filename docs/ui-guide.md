@@ -21,6 +21,9 @@ browser, terminal) and actions:
   history so a future instance can start from it. See
   [Saved configs](#saved-configs).
 - **Edit** opens the same dialog as create, with create-only fields locked.
+  If the instance still refers to a credential or custom skill that no
+  longer exists, the dialog says so; see
+  [Missing credentials and skills](#missing-credentials-and-skills).
 - **Delete** removes the instance **and its namespace, including all
   volumes**, unless the instance's [volume retention](#volume-retention) is
   **Retain**. You have to confirm; the confirmation says which of the two
@@ -207,6 +210,30 @@ Saving opencode.json doesn't restart the agent. The instance shows
 when it starts. If the file is invalid for opencode, for example a model
 `limit` without `output`, the pod crash-loops and its log names the bad key.
 
+### Missing credentials and skills
+
+![Edit dialog with a missing credential](images/edit-missing-reference.png)
+
+A credential or custom skill that's attached to an agent can't be deleted
+from the UI, but it can still disappear: someone deletes its Secret or
+ConfigMap directly in Kubernetes, or it was deleted before AgentHive checked
+this. The running agent keeps working, because its pod has its own copy.
+
+When you open **Edit** on such an agent, the dialog:
+
+- shows each missing env credential, registry credential (**Docker build**)
+  and custom skill as a checked red entry, "no longer exists; uncheck to
+  detach", and a missing SSH key as "(no longer exists)" in the SSH deploy
+  key list;
+- shows a banner at the bottom naming every missing item and the section
+  it's in.
+
+**Save** is refused until each missing item is detached (unchecked, or the
+SSH key set to another key or "none") or recreated with the same name and
+kind on the Credentials page or the Harness → Skills tab. The error appears
+in the dialog, which stays open, so nothing you typed is lost. The create
+dialog runs the same check before it closes.
+
 ### Toolbox on or off
 
 ![Toolbox turned off in the create dialog](images/toolbox-off.png)
@@ -363,7 +390,9 @@ Everything AgentHive deploys alongside the agent itself:
   a custom skill and give it a label (up to 6 characters) to draw it as a
   hex on every agent it's attached to. The label is shown next to the
   skill's name in the list. Changing these two fields doesn't restart any
-  agent.
+  agent. The **Used by** column lists the agents a custom skill is attached
+  to. While it's attached anywhere, its delete button is disabled (hover it
+  to see why): detach it from those agents first.
 
 ## Credentials
 
@@ -372,8 +401,11 @@ Everything AgentHive deploys alongside the agent itself:
 Secrets you create once and attach to many instances: SSH deploy keys, env
 var bundles (`ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, ...) and
 registry logins. Values are never shown again after creation, only the name
-and, for env bundles, the variable names. A credential that's still attached
-to an instance can't be deleted.
+and, for env bundles, the variable names.
+
+The **Used by** column lists the agents each credential is attached to. While
+it's attached to any, **Delete** is disabled (hover it to see which agents):
+detach it from each one with **Edit** first.
 
 ## Repositories
 
@@ -382,6 +414,11 @@ to an instance can't be deleted.
 A shared list of git repositories (SSH URL, display name, default branch)
 that the create dialog's **Repository** section offers. Access keys stay in
 Credentials.
+
+The **Used by** column lists the agents that were created with each
+repository (matched by URL). Deleting a repository is always allowed and
+doesn't affect those agents: each keeps its own copy of the URL and its
+cloned workspace. The delete confirmation names them.
 
 ## Saved configs
 
