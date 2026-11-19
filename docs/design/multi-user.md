@@ -39,7 +39,15 @@ Decided in this design:
   shared-secret fallback for header-only proxies, 2026-11-19 (section 1.4).
 - **No caller credential ever reaches an agent pod,** and auth cookies
   are host-only, 2026-11-19 (section 1.5). Found in the code: the
-  terminal proxy forwards the browser's `Cookie` header today.
+  terminal proxy forwards the browser's `Cookie` header today; fixed
+  independently in #222.
+- **Credentials are personal, plus admin-shared** ones that disclose
+  their value to whoever attaches them; routes move to `{id}`;
+  existing credentials become admin-owned and unshared, 2026-11-19
+  (section 4.2). Repositories follow; saved configs are personal only
+  (4.3).
+- **Admins reach every user's agents and saved configs, audited**,
+  2026-11-19 (section 3.3).
 
 Findings:
 
@@ -54,10 +62,10 @@ Findings:
 
 Open, to decide next:
 
-1. Credentials: shared admin credentials only, or personal ones too.
-   Personal ones raise the same name-clash question as instances
-   (credentials and saved configs are addressed by `{name}` today).
-2. Whether admins can read users' saved configs (they hold logins).
+1. Visibility: do users see other users' agents (read-only), or only
+   their own (section 3.2)?
+2. Owner-gated fields: which instance fields stay admin-only even for
+   the owner (`runtimeClassName`, image overrides, resources)?
 
 ## Scope
 
@@ -316,7 +324,8 @@ Rejected:
 
 ### 1.5 Rules for every mode: credentials never reach agent pods (decided)
 
-Found in the code (2026-11-19): `internal/apiserver/terminal.go`'s
+Found in the code (2026-11-19; fixed independently in #222):
+`internal/apiserver/terminal.go`'s
 proxy replaces only `Authorization` and forwards everything else to ttyd
 inside the agent pod, **including the browser's `Cookie` header**;
 `browser.go` replaces `Cookie` but forwards every other header (e.g.
@@ -370,7 +379,8 @@ Levels:
 
 - **public**: no identity needed.
 - **user**: any authenticated user.
-- **owner**: the instance's (or saved config's) owner, or an admin.
+- **owner**: the resource's owner, or an admin (section 3.3; admin
+  access to another user's sensitive routes is audited).
 - **admin**: admins only.
 - **user (filtered)**: any user, but the response contains only what they
   may see.
@@ -401,24 +411,24 @@ in section 3 (today they take `{name}`):
 | `GET /api/instances/{id}/shell` | owner | `exec` into the pod (root, or the agent UID with `?user=agent`). Same sensitivity as terminal. |
 | `GET /api/instances/{id}/logs` | owner | A task's pod log, snapshot or SSE stream. Sensitive: agent output can echo prompts, file contents and tokens. |
 | `POST /api/instances/{id}/save-config` | owner | The saved config becomes owned by the caller. |
-| `GET /api/saved-configs` | user (filtered) | Saved configs contain logins and session history, so they're per user (section 4). Admins see all? Open: an admin being able to read another user's Claude login is a real privacy question. |
+| `GET /api/saved-configs` | user (filtered) | Saved configs contain logins and session history, so they're personal (section 4.3). Admins see all (3.3). Saved-config routes below move from `{name}` to `{id}`. |
 | `DELETE /api/saved-configs/{name}` | owner | Owner of the saved config. |
 | `POST /api/saved-configs/{name}/edit-session` | owner | Starts a pod with the tarball unpacked. |
 | `DELETE /api/saved-configs/{name}/edit-session` | owner | |
 | `GET /api/saved-configs/{name}/edit-session/shell` | owner | **Easy to miss**: another `exec` route, into the config-editor pod. Same sensitivity as the instance shell. |
 | `POST /api/saved-configs/{name}/edit-session/save` | owner | |
-| `GET /api/credentials` | user (filtered) | Names and kinds only (values are never returned). Users need the list for the create dialog. Whether they see admin-shared credentials is section 4. |
-| `POST /api/credentials` | user? / admin | Depends on section 4: if users can have personal credentials, `user` (owned); otherwise admin. |
-| `DELETE /api/credentials/{name}` | owner / admin | Same. |
+| `GET /api/credentials` | user (filtered) | Names and kinds only (values are never returned). The caller's personal credentials plus shared ones (section 4.2); admins see all. |
+| `POST /api/credentials` | user | Creates a personal credential owned by the caller. `shared: true` is admin-only. |
+| `DELETE /api/credentials/{id}` | owner | Personal: owner or admin. Shared: admin. Moves from `{name}` to `{id}` (4.2). |
 | `GET /api/custom-skills` | user | Needed by the create dialog. |
 | `POST /api/custom-skills` | admin (provisional) | Global library today. Per-user skills are a possible later extension. |
 | `GET /api/custom-skills/{name}` | user | Content isn't secret. |
 | `PUT /api/custom-skills/{name}` | admin (provisional) | Changing a skill marks it outdated on every instance using it, including other users'. |
 | `DELETE /api/custom-skills/{name}` | admin (provisional) | |
-| `GET /api/repositories` | user (filtered?) | Needed by RepoPicker. Global vs. per user is section 4. |
-| `POST /api/repositories` | user? / admin | Section 4. |
-| `PUT /api/repositories/{id}` | owner / admin | |
-| `DELETE /api/repositories/{id}` | owner / admin | |
+| `GET /api/repositories` | user (filtered) | Needed by RepoPicker. Personal plus shared (section 4.3). |
+| `POST /api/repositories` | user | Personal, owned by the caller; `shared: true` is admin-only. |
+| `PUT /api/repositories/{id}` | owner | Shared: admin. |
+| `DELETE /api/repositories/{id}` | owner | Shared: admin. |
 | `GET /api/agent-defaults` | user | Create dialog pre-fills images from it. |
 | `PUT /api/agent-defaults` | admin | |
 | `GET /api/agent-resource-defaults` | user | Not read by the dialog today, but harmless and useful. |
@@ -537,18 +547,101 @@ TODO. Provisional:
 - Users see only their own instances; admins see all. Hive view and the
   Agents list are filtered by the same check.
 
+### 3.3 Admins reach everything, audited (decided)
+
+**Decision (2026-11-19):** admins can do everything an owner can on
+every user's agents and saved configs, including the terminal, shell,
+browser proxy, password read-back, task logs and saved-config edit
+sessions.
+
+- Restricting admins here would be theater: admins set the toolbox,
+  runtime and capability images (Harness page), so they can already run
+  any code in every user's pod.
+- Every access by an admin to **another user's** sensitive route
+  (terminal, shell, browser, password, logs, saved-config edit-session
+  and shell) is written to the audit log with both identities (section 6).
+- The UI shows a banner on those pages: *"You're in Alice's agent."*
+
+Rejected: **lifecycle only** (admins list, restart and delete but can't
+open terminals, passwords or config contents). It signals intent but
+protects nothing, given image control, and blocks legitimate support.
+
 ## 4. Shared resources
 
-TODO. Provisional:
+### 4.1 "Shared" means "disclosed to whoever attaches it"
 
-- **Credentials**: admin-managed shared credentials that users can
-  *attach* but never read (already true: values are write-only), plus
-  personal credentials owned by a user. "Never round-trip secrets"
-  (AGENTS.md) holds either way.
-- **Saved configs**: per user (they hold logins and session history).
-- **Custom skills, repositories**: global, admin-managed, to start.
-- **Limits** (instance count, CPU/memory per user): later, but reserve
-  the setting shape now.
+Attaching a credential copies its value into the instance's own
+ssh/env Secret in `hive-<id>`, and from there into the agent's
+environment. The instance's owner has a terminal into that agent:
+
+```sh
+alice@agent$ echo $ANTHROPIC_API_KEY   # the admin's key, in plain text
+```
+
+So the question in #111 ("can user A attach admin's
+`ANTHROPIC_API_KEY` without seeing its value?") has the answer **no**,
+for any design where the value reaches a pod the user controls. Values
+stay write-only in AgentHive's API and UI (AGENTS.md "Never round-trip
+secrets" still holds), but sharing a credential with users is sharing
+its value. The only way to keep a master key hidden is a per-user key in
+front of it, for example LiteLLM virtual keys per user (out of scope;
+a possible follow-up where AgentHive mints them).
+
+### 4.2 Credentials: personal, plus admin-shared (decided)
+
+**Decision (2026-11-19):**
+
+- **Personal credentials:** any user creates their own (a `GH_TOKEN`, an
+  SSH deploy key, their own LLM key). Only the owner (and admins, see
+  3.3) sees them in `GET /api/credentials` and can attach them.
+- **Shared credentials:** an admin marks a credential `shared`. Every
+  user can list (name and kind only) and attach it. The share action
+  carries a warning: *"Users who attach this credential can read its
+  value from their agent."* Only admins create, share, unshare or delete
+  shared credentials.
+- **Addressing:** credentials get an ID and routes move to
+  `/api/credentials/{id}` (breaking, like instances). Names are unique
+  per owner; shared credentials are their own group, so Alice's personal
+  `GH_TOKEN` and a shared `GH_TOKEN` can coexist and the UI shows which
+  is which. Instance specs reference credentials by ID internally.
+- **Attach check:** creating or updating an instance with a credential
+  the caller may not use (someone else's personal one) is refused with
+  the same "unknown credential" error as a dangling reference (#214), so
+  it doesn't reveal that the ID exists.
+- **Unsharing** doesn't touch instances that already have the value (it's
+  in their Secret already); `usedBy` (#213) shows who, and the warning
+  says rotating the value is the only real revocation.
+- **Upgrade:** credentials that exist when an install switches from
+  `none` to `local`/`proxy` become **admin-owned and unshared**, so an
+  upgrade can't disclose them to every user. Admins share what they mean
+  to share.
+
+Rejected:
+
+- **Personal only:** simplest, nothing disclosed, but every user brings
+  their own LLM key and admins can't hand out a team token.
+- **Admin-shared only:** users couldn't add their own `GH_TOKEN`, which
+  agents that push code need.
+- **"Attach without seeing"** via a hidden-value flag: impossible while
+  the value lands in the user's own pod (4.1); it would only hide it from
+  the UI and give a false sense of protection.
+
+### 4.3 Repositories, saved configs, custom skills
+
+- **Repositories** follow credentials: personal, plus admin-shared
+  (already addressed by `{id}`). A repository may only reference a
+  credential its owner may use; a shared repository may only reference a
+  shared credential, or users attaching it would get a credential that
+  isn't theirs to use.
+- **Saved configs** are personal only, never shared: they hold the
+  agent's login and session history. Routes move to
+  `/api/saved-configs/{id}` with names unique per owner. Admins can open
+  them (3.3), audited.
+- **Custom skills** stay a global library, admin-managed (content isn't
+  secret, and changing one marks it outdated on every instance using
+  it). Per-user skills are a possible later extension.
+- **Limits** (instance count, running tasks, CPU/memory per user): #187,
+  on top of the owner model here.
 
 ## 5. Kubernetes-side isolation
 
@@ -581,6 +674,12 @@ TODO. Known so far:
 - **`auth.mode` must be set** (section 1.2). An upgrade without it fails at
   render time, changing nothing. Set `auth.mode: none` to keep today's
   behavior.
+- **Credential and saved-config routes move from `{name}` to `{id}`**
+  (sections 4.2, 4.3), with the same one-release `{name}` alias as
+  instances.
+- **Existing credentials become admin-owned and unshared** when an
+  install leaves `auth.mode: none` (4.2): users don't see them until an
+  admin shares them.
 - **Instance routes move from `{name}` to `{id}`** (section 3.1). API
   clients that build `/api/instances/<name>/...` paths must switch to the
   `id` from `GET /api/instances` (or `?name=`). `{name}` keeps working
