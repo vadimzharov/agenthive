@@ -151,7 +151,7 @@ spec:
               : > /tmp/clone-report
               report() {
                 printf '%s\n' "$1" >> /tmp/clone-report
-                cp /tmp/clone-report /dev/termination-log 2>/dev/null || true
+                cat /tmp/clone-report > /dev/termination-log 2>/dev/null || true
               }
               fail() {
                 report "$1 failed $(grep -v '^Cloning into' "$2" | tail -n 6 | cut -c1-300 | tr '\n' '\037')"
