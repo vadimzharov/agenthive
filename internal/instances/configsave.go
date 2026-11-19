@@ -71,11 +71,7 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 	// flag, so --exclude is the only way to skip mounted subdirectories.
 	// Confirmed against a real pod to still recurse into and archive every
 	// unexcluded subdirectory correctly.
-	args := []string{"tar", "czf", "-"}
-	for _, e := range excludes {
-		args = append(args, "--exclude="+e)
-	}
-	args = append(args, "-C", profile.ConfigHomePath, ".")
+	args := buildConfigSaveCommand(profile, excludes)
 
 	stdout, err := p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
 	if err != nil {
@@ -88,6 +84,25 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 		return nil, fmt.Errorf("saving config: %w", err)
 	}
 	return cfg, nil
+}
+
+// buildConfigSaveCommand returns the exec command SaveConfig runs in the
+// agent container. The exec itself runs as root, but a root that the
+// container's securityContext stripped of DAC_OVERRIDE/DAC_READ_SEARCH
+// (statefulset.yaml drops ALL and adds back only CHOWN/FOWNER/SETUID/
+// SETGID) can't read the 0600 files the agent writes under its config
+// home -- Claude Code's backups/ and sessions/*.key, for instance --
+// so tar failed with "Permission denied" on any long-running instance
+// (issue #41). Dropping to the agent's own user with su-exec (on PATH
+// from the agent-runtime mount in every pod; SETUID/SETGID are already
+// granted) reads them as their owner without widening the container's
+// capabilities.
+func buildConfigSaveCommand(profile AgentProfile, excludes []string) []string {
+	args := []string{"su-exec", profile.ConfigOwner, "tar", "czf", "-"}
+	for _, e := range excludes {
+		args = append(args, "--exclude="+e)
+	}
+	return append(args, "-C", profile.ConfigHomePath, ".")
 }
 
 func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, error) {

@@ -236,3 +236,28 @@ func TestBuildTarExcludes_SiblingMountNotExcluded(t *testing.T) {
 		t.Fatalf("got %d excludes, want %d: %v", len(got), len(want), got)
 	}
 }
+
+// TestBuildConfigSaveCommand_RunsAsConfigOwner guards issue #41: the tar
+// must run as the agent's own user (root in the container lacks
+// DAC_OVERRIDE and can't read the agent's 0600 files).
+func TestBuildConfigSaveCommand_RunsAsConfigOwner(t *testing.T) {
+	got := buildConfigSaveCommand(agentProfiles[AgentClaude], []string{"./lost+found", "./skills"})
+	want := []string{"su-exec", "claude", "tar", "czf", "-", "--exclude=./lost+found", "--exclude=./skills", "-C", "/home/claude/.claude", "."}
+	if len(got) != len(want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+}
+
+// Every agent type that supports save must name the user to su-exec to.
+func TestAgentProfiles_ConfigOwnerSetWhenSaveSupported(t *testing.T) {
+	for typ, p := range agentProfiles {
+		if p.ConfigHomePath != "" && p.ConfigOwner == "" {
+			t.Errorf("%s: ConfigHomePath set but ConfigOwner empty", typ)
+		}
+	}
+}
