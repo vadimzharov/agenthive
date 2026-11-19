@@ -48,6 +48,11 @@ Decided in this design:
   (4.3).
 - **Admins reach every user's agents and saved configs, audited**,
   2026-11-19 (section 3.3).
+- **Users see only their own agents**; admins see all and can transfer
+  ownership, 2026-11-19 (section 3.2).
+- **Owner-settable fields are split** into free, admin-curated lists
+  (images, runtime class) and admin-only unless allowed (hostname
+  overrides, buildkit, k8s sandbox), 2026-11-19 (section 3.4).
 
 Findings:
 
@@ -62,10 +67,9 @@ Findings:
 
 Open, to decide next:
 
-1. Visibility: do users see other users' agents (read-only), or only
-   their own (section 3.2)?
-2. Owner-gated fields: which instance fields stay admin-only even for
-   the owner (`runtimeClassName`, image overrides, resources)?
+1. Network isolation between users' namespaces (section 5): today any
+   pod can reach any other instance's services, including `buildkitd`'s
+   unauthenticated `tcp://0.0.0.0:1234`.
 
 ## Scope
 
@@ -402,7 +406,8 @@ in section 3 (today they take `{name}`):
 | `POST /api/instances/check` | user | Read-only precheck. Names are per user (section 3), so a name clash is only ever with the caller's own instance. |
 | `GET /api/instances/{id}` | owner | |
 | `GET /api/instances/{id}/details` | owner | Pods, events and steps for the status panel. |
-| `PUT /api/instances/{id}` | owner | Some fields stay admin-only even for owners? e.g. `runtimeClassName`, image overrides, resources beyond defaults. Open. |
+| `PUT /api/instances/{id}` | owner | Gated fields (section 3.4) refused with `403` for non-admins. Same check on `POST /api/instances`. |
+| `PUT /api/instances/{id}/owner` | admin | New (3.2). Owner transfer; moves the name claim. |
 | `DELETE /api/instances/{id}` | owner | |
 | `POST /api/instances/{id}/restart` | owner | |
 | `GET /api/instances/{id}/terminal/` | owner | **Most sensitive**: a live shell into the agent, with its credentials in env. |
@@ -537,15 +542,73 @@ Rejected:
 This also settles the "CR name" open question in
 [`operator.md`](operator.md): it stays the ID.
 
-### 3.2 Ownership and visibility
+### 3.2 Ownership and visibility (decided)
 
-TODO. Provisional:
+**Decision (2026-11-19): users see only their own agents; admins see
+everyone's.**
 
-- `spec.owner` on the `AgentInstance` (stable subject from the IdP, not
-  the email, which can change) plus the namespace label
-  `agenthive.io/owner` (hashed; label values can't hold an email).
-- Users see only their own instances; admins see all. Hive view and the
-  Agents list are filtered by the same check.
+- `spec.owner` on the `AgentInstance` holds the creator's `Subject`
+  (section 1.1: stable and mode-prefixed, not the email, which can
+  change). The namespace gets the label `agenthive.io/owner=<owner-key>`
+  (a short hash; label values can't hold an email or `:`), so admins can
+  `kubectl get ns -l agenthive.io/owner=…`.
+- `GET /api/instances`, the Agents list and the Hive view all go through
+  the same filter. Admins get an owner column and an owner filter.
+- Agents created under `auth.mode: none` are owned by the placeholder
+  `none:` subject. After switching to `local`/`proxy`, admins see them as
+  **unowned** and assign them with an admin-only owner-transfer action
+  (`PUT /api/instances/{id}/owner`), which also moves the name claim and
+  fails with `409` if the new owner already has that name.
+
+Rejected: **everyone's agents visible read-only.** Good for team
+awareness, but it exposes other users' repo URLs, capabilities and
+public hostnames, which are guarded only by each agent's own password.
+Team-scoped visibility fits better with teams later ("Room for more
+roles").
+
+### 3.4 What an owner may set (decided)
+
+**Decision (2026-11-19):**
+
+| | Fields |
+|---|---|
+| **Owner, freely** | name, agent type, LLM settings and opencode config, repositories and credentials the owner may use (4.2, 4.3), custom skills, restoring a saved config (**the owner's own only**), code-server, browser, opencode terminal, registry, k8s awareness, task mode and instructions, storage sizes, resources (capped later by #187) |
+| **Owner, from an admin list** | agent image and tools image (the Harness catalog; no free-text repository/tag), `runtimeClassName` (an admin-set allowed list with a default, so a user can't drop from `kata`/`gvisor` to plain `runc`) |
+| **Admin only, unless an admin allows it for users in Settings** | public hostname overrides (`ingressHost`, `codeServerHost`, `browserHost`, `opencodeTerminalHost`; users get the ID-derived defaults), buildkit, the k8s sandbox |
+| **Admin only** | storage class (already a Settings value) |
+
+Why the gated ones:
+
+- **Hostname overrides can hijack another user's traffic.** #106 only
+  warns on duplicates. Bob setting his `ingressHost` to
+  `hive-<alice-id>-tty.example.com`, or to AgentHive's own host, leaves
+  it to the ingress controller which backend wins, and Bob's pod can end
+  up receiving Alice's requests, Basic-auth login included.
+- **Buildkit is privileged.** `buildkitd-deployment.yaml` runs
+  `privileged: true`; with `buildkit.multiarch: true` (the default) it
+  also sets `hostPID: true` and a privileged `binfmt` init container, and
+  the namespace goes to Pod Security level `privileged`. A buildkit
+  container escape (the 2024 "Leaky Vessels" CVEs were in this class)
+  from one user's build is root on the node, and so access to every
+  user's Secrets.
+- **The k8s sandbox** gives the agent RBAC in a second namespace; the
+  admin's Settings already gate it globally, and this adds the per-role
+  gate.
+- **Free-text images and runtime classes** don't give a user more power
+  in their own pod than a root shell already does, but runtime class is
+  the admin's isolation choice, and a curated image list is the admin's
+  supply-chain control.
+
+Enforcement: the API refuses a create or update that sets a gated field
+to a non-default value for a non-admin (`403`, naming the field), and
+the dialog hides or disables those controls. An admin editing a user's
+agent can set them.
+
+Follow-ups that would hand gated fields back to users: rootless buildkit
+(`moby/buildkit:rootless`, not privileged and no `hostPID`, at the cost
+of a relaxed seccomp/AppArmor profile), and hostname overrides refused
+(not warned) when they'd duplicate another instance's or AgentHive's own
+host.
 
 ### 3.3 Admins reach everything, audited (decided)
 
