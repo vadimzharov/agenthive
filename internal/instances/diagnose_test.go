@@ -128,3 +128,10 @@ func TestPodStarting(t *testing.T) {
 		}
 	}
 }
+
+func TestANSIEscapeStripped(t *testing.T) {
+	in := "\x1b[91m\x1b[1mError: \x1b[0mConfiguration is invalid"
+	if got := ansiEscape.ReplaceAllString(in, ""); got != "Error: Configuration is invalid" {
+		t.Errorf("got %q", got)
+	}
+}

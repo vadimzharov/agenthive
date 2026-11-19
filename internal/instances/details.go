@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -290,5 +291,9 @@ func (p *Provisioner) logTail(ctx context.Context, pod *corev1.Pod, container st
 	if err != nil {
 		return ""
 	}
-	return redactURLCredentials(strings.TrimRight(string(b), "\n"))
+	return redactURLCredentials(ansiEscape.ReplaceAllString(strings.TrimRight(string(b), "\n"), ""))
 }
+
+// ansiEscape matches terminal escape sequences (colors, cursor moves) that
+// agents print to their logs.
+var ansiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)

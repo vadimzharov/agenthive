@@ -240,8 +240,11 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
   useTicker(running);
 
   const workloadPod = details?.pods?.find((p) => p.workload);
-  const banner = diagnosis(instance, workloadPod);
+  // A create that failed: either its failed attempt (steps say where), or
+  // the next attempt running while the last one's error stands.
   const createFailed = instance.phase === "Failed" && progress?.step.state === "Failed";
+  const createRetrying = instance.phase === "Failed" && instance.spec.provisioning && !createFailed;
+  const banner = createFailed || createRetrying ? null : diagnosis(instance, workloadPod);
   const stepsTitle = instance.phase === "Provisioning" || createFailed ? "Creating" : "Latest change";
 
   return (
@@ -250,7 +253,9 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
         <section>
           <div className="flex flex-wrap items-center gap-3">
             <PhaseBadge phase={instance.phase} />
-            <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">{createFailed ? "" : instance.message}</span>
+            <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">
+              {createFailed || createRetrying || banner ? "" : instance.message}
+            </span>
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               {details && <>updated {formatRelativeTime(details.fetchedAt)}</>}
               <button type="button" onClick={refresh} title="Refresh" className="rounded p-1 hover:bg-muted hover:text-foreground">
@@ -258,24 +263,33 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
               </button>
             </span>
           </div>
-          {instance.applyError && !createFailed && (
+          {instance.applyError && instance.phase !== "Failed" && (
             <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
               The last change failed to apply (AgentHive keeps retrying; edit the instance to fix it): {instance.applyError}
             </p>
           )}
         </section>
 
-        {createFailed && (
+        {(createFailed || createRetrying) && (
           <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 text-sm">
-                <div className="font-medium text-red-200">
-                  Creating failed at "{progress.step.name}"
-                  {progress.step.items?.some((i) => i.state === "Failed") && ": a repository couldn't be cloned"}
-                </div>
-                <div className="mt-0.5 text-xs text-red-100/70">
-                  AgentHive keeps retrying, but most failures won't fix themselves. Edit the agent to fix it, or delete it.
-                </div>
+              <div className="min-w-0 flex-1 text-sm">
+                {createFailed ? (
+                  <>
+                    <div className="font-medium text-red-200">
+                      Creating failed at "{progress.step.name}"
+                      {progress.step.items?.some((i) => i.state === "Failed") && ": a repository couldn't be cloned"}
+                    </div>
+                    <div className="mt-0.5 text-xs text-red-100/70">
+                      AgentHive keeps retrying, but most failures won't fix themselves. Edit the agent to fix it, or delete it.
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="font-medium text-red-200">Creating failed. AgentHive is retrying it now</div>
+                    <div className="mt-0.5 text-xs text-red-100/70 break-words">The last attempt failed: {instance.applyError}</div>
+                  </>
+                )}
               </div>
               <div className="flex shrink-0 gap-2">
                 {onEdit && (
@@ -447,7 +461,7 @@ function LiveDetails({ details }) {
                       {e.reason}
                       {e.count > 1 && <span className="text-muted-foreground"> ×{e.count}</span>}
                     </td>
-                    <td className="px-3 py-1.5 font-mono text-muted-foreground break-all">{e.object}</td>
+                    <td className="max-w-[14rem] truncate whitespace-nowrap px-3 py-1.5 font-mono text-muted-foreground" title={e.object}>{e.object}</td>
                     <td className="px-3 py-1.5 break-words">{e.message}</td>
                   </tr>
                 ))}
@@ -523,7 +537,7 @@ function PodCard({ pod }) {
                       {c.lastExitCode != null && ` (exit ${c.lastExitCode})`}
                     </span>
                   )}
-                  {c.message && c.state === "waiting" && <span className="block max-w-md text-xs text-muted-foreground break-words">{c.message}</span>}
+                  {c.message && c.state === "waiting" && c.reason !== "CrashLoopBackOff" && <span className="block max-w-md text-xs text-muted-foreground break-words">{c.message}</span>}
                 </td>
                 <td className={cn("px-3 py-2 text-right tabular-nums", c.restarts > 0 && "text-amber-300")}>{c.restarts}</td>
                 <td className="max-w-[16rem] truncate px-3 py-2 font-mono text-xs text-muted-foreground" title={c.image}>{c.image}</td>
