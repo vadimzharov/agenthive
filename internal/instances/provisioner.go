@@ -545,27 +545,31 @@ func validateCreateSandboxNamespace(requested string) error {
 // checks -- a name taken between this call and the real one still fails
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
-func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) error {
+//
+// The second return value is a list of hostname conflicts (issue #106).
+// These are warnings, not errors: they don't prevent creation but are
+// reported so the admin can fix them before the dialog closes.
+func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (error, []hostConflict) {
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
-		return err
+		return err, nil
 	}
 
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
-		return err
+		return err, nil
 	}
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
-		return err
+		return err, nil
 	}
 	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
-		return err
+		return err, nil
 	}
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
-		return err
+		return err, nil
 	}
 
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
-		return fmt.Errorf("resolving default tools image: %w", err)
+		return fmt.Errorf("resolving default tools image: %w", err), nil
 	}
 	// Toolbox rules (issue #102): fast and knowable, so they belong in
 	// this pre-flight rather than only failing the real Create after the
@@ -573,17 +577,17 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	checkSpec := toolboxCheckSpec(req)
 	if !checkSpec.ToolboxDisabled {
 		if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
-			return err
+			return err, nil
 		}
 	}
 	if err := p.checkRuntimeImage(ctx); err != nil {
-		return err
+		return err, nil
 	}
 	if err := validateToolbox(checkSpec); err != nil {
-		return err
+		return err, nil
 	}
 	if err := p.validateReferences(ctx, req.SSHCredentialName, req.EnvCredentialNames, req.DockerConfigCredentialNames, req.CustomSkills); err != nil {
-		return err
+		return err, nil
 	}
 	// Task-mode browser precheck: same native-sidecar version gate as
 	// Create, so the dialog gets a fast rejection before closing.
@@ -591,14 +595,59 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if mode == "task" && req.BrowserEnabled != nil && *req.BrowserEnabled {
 		supported, err := p.nativeSidecarsSupported(ctx)
 		if err != nil {
-			return fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
+			return fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err), nil
 		}
 		if !supported {
 			v, _ := p.k8sVersion(ctx)
-			return fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String())
+			return fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String()), nil
 		}
 	}
-	return nil
+
+	// Hostname conflict check (issue #106): build a minimal spec to check
+	// the hosts the user typed. Default hosts can't be checked yet (the
+	// instance ID doesn't exist), so only check explicit user-provided hosts.
+	var conflicts []hostConflict
+
+	// First, check intra-request duplicates (e.g. browserHost == codeServerHost).
+	type hostEntry struct {
+		host  string
+		field string
+	}
+	var explicitHosts []hostEntry
+	if req.IngressHost != nil && *req.IngressHost != "" {
+		explicitHosts = append(explicitHosts, hostEntry{*req.IngressHost, "ingressHost"})
+	}
+	if req.CodeServerHost != nil && *req.CodeServerHost != "" {
+		explicitHosts = append(explicitHosts, hostEntry{*req.CodeServerHost, "codeServerHost"})
+	}
+	if req.BrowserHost != nil && *req.BrowserHost != "" {
+		explicitHosts = append(explicitHosts, hostEntry{*req.BrowserHost, "browserHost"})
+	}
+	if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" {
+		explicitHosts = append(explicitHosts, hostEntry{*req.OpencodeTerminalHost, "opencodeTerminalHost"})
+	}
+	seen := make(map[string]string, len(explicitHosts))
+	for _, h := range explicitHosts {
+		if prev, dup := seen[h.host]; dup {
+			conflicts = append(conflicts, hostConflict{
+				Host:  h.host,
+				Field: h.field,
+				ConflictsWith: resourceRef{
+					Kind: "instance",
+					Name: fmt.Sprintf("(this request, %s)", prev),
+				},
+			})
+		} else {
+			seen[h.host] = h.field
+		}
+	}
+
+	// Then check against existing cluster routes.
+	for _, h := range explicitHosts {
+		conflicts = append(conflicts, p.checkExplicitHostConflicts(ctx, h.host, h.field, "")...)
+	}
+
+	return nil, conflicts
 }
 
 // Update applies changed fields to an existing instance: merges non-empty
@@ -927,6 +976,8 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 		// reject up front; an empty effective file is the safe fallback.
 		inst.OpencodeConfigEffective, _ = buildOpencodeConfigJSON(spec)
 	}
+	// Hostname conflict detection (issue #106).
+	inst.HostConflicts = p.checkHostConflicts(ctx, spec)
 	return inst
 }
 

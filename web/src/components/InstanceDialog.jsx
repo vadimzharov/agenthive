@@ -556,9 +556,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // mutations, so this await is fast and side-effect-free: on failure,
     // the dialog stays open with the error shown and the form untouched;
     // only on success does it hand off and close, exactly as before.
+    // Hostname conflicts (issue #106) come back as warnings: shown in the
+    // error area but the user can still proceed to create.
     setSubmitting(true);
     try {
-      await api.checkCreateInstance(payload);
+      const result = await api.checkCreateInstance(payload);
+      if (result?.hostConflicts?.length) {
+        const labels = {
+          ingressHost: "ingress host",
+          codeServerHost: "code-server host",
+          browserHost: "browser host",
+          opencodeTerminalHost: "opencode terminal host",
+        };
+        const msgs = result.hostConflicts.map((c) => {
+          const label = labels[c.field] || c.field;
+          return `${c.host} (${label}) is already used by ${c.conflictsWith.kind} ${c.conflictsWith.namespace}/${c.conflictsWith.name}`;
+        });
+        setError("Hostname conflict(s) -- the instance will still be created, but these routes may not work:\n" + msgs.join("\n"));
+      }
     } catch (err) {
       setError(err.message);
       setSubmitting(false);

@@ -900,6 +900,13 @@ type Instance struct {
 	StepsRequestID string             `json:"stepsRequestId,omitempty"`
 	Conditions     []metav1.Condition `json:"conditions,omitempty"`
 
+	// HostConflicts lists hostname conflicts found on the cluster: a
+	// hostname this instance exposes that is already claimed by another
+	// Ingress or HTTPRoute (or by another field of this same instance).
+	// The instance still deploys; this is a warning, not an error (issue #106).
+	// +optional
+	HostConflicts []hostConflict `json:"hostConflicts,omitempty"`
+
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).
 	RestartState

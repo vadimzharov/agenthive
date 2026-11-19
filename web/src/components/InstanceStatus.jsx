@@ -89,6 +89,10 @@ export function statusReason(inst) {
     if (item) return { text: `clone ${item.name}: ${firstLine(item.error)}`, tone: "error" };
     return { text: `${p.step.name}: ${firstLine(p.step.error)}`, tone: "error" };
   }
+  // Host conflicts always surface, regardless of phase (issue #106).
+  if (inst.hostConflicts?.length) {
+    return { text: `${inst.hostConflicts.length} hostname conflict${inst.hostConflicts.length > 1 ? "s" : ""}`, tone: "warn" };
+  }
   switch (inst.phase) {
     case "Provisioning":
     case "Updating":
@@ -308,6 +312,50 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
         )}
 
         {banner && !createFailed && <DiagnosisBanner {...banner} />}
+
+        {instance.hostConflicts?.length > 0 && (
+          <section className="rounded-md border border-amber-500/30 bg-amber-500/10 p-4">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-400" />
+              <div className="min-w-0 flex-1">
+                <div className="font-medium text-sm text-amber-200">
+                  {instance.hostConflicts.length} hostname conflict{instance.hostConflicts.length > 1 ? "s" : ""} detected
+                </div>
+                <ul className="mt-1.5 space-y-1 text-xs text-amber-200/80">
+                  {instance.hostConflicts.map((c, i) => {
+                    const labels = {
+                      ingressHost: "ingress host",
+                      codeServerHost: "code-server host",
+                      browserHost: "browser host",
+                      opencodeTerminalHost: "opencode terminal host",
+                    };
+                    const label = labels[c.field] || c.field;
+                    return (
+                      <li key={i} className="break-words">
+                        <span className="font-mono">{c.host}</span> ({label}) is already used by{" "}
+                        {c.conflictsWith.kind === "instance" ? (
+                          <span>another field of this instance ({c.conflictsWith.name})</span>
+                        ) : (
+                          <span>
+                            {c.conflictsWith.kind} <span className="font-mono">{c.conflictsWith.namespace}/{c.conflictsWith.name}</span>
+                          </span>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="mt-2 text-xs text-amber-200/60">
+                  This agent will still be created, but the conflicting routes may not work. Click Edit to change the hostname.
+                  {onEdit && (
+                    <button type="button" onClick={() => onEdit(instance)} className="ml-1.5 underline underline-offset-2 hover:text-amber-100">
+                      Edit
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
 
         <section>
           <SectionTitle

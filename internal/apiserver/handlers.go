@@ -149,6 +149,10 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 // surfacing ~10-15s later via the real (backgrounded) Create's own error.
 // Same status-code mapping as handleCreate for the errors they share;
 // never itself touches the cluster, so no case here needs a 500.
+//
+// Hostname conflicts (issue #106) are returned as warnings in the response
+// body (200 OK) rather than as errors: they don't block creation but let
+// the admin see them before closing the dialog.
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -156,10 +160,14 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.provisioner.CheckCreateAvailable(r.Context(), req)
+	err, conflicts := s.provisioner.CheckCreateAvailable(r.Context(), req)
 	switch {
 	case err == nil:
-		w.WriteHeader(http.StatusNoContent)
+		if len(conflicts) > 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"hostConflicts": conflicts})
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	default:
