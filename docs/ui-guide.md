@@ -78,8 +78,29 @@ Under the badge, a line says what's going on:
   (publickey).*
 
 Click the badge or that line to open the instance's
-[Status tab](#working-with-an-instance) with the full picture. While any instance is
-being created, updated or deleted, the list refreshes by itself.
+[Status tab](#working-with-an-instance) with the full picture.
+
+### Staying up to date
+
+The Agents table, the Hive view and the sidebar's list of agents refresh by
+themselves, with no need to reload the page:
+
+- every **5 seconds** normally;
+- every **2 seconds** while any instance is being created, updated, deleted
+  or restarted, so progress shows as it happens. A running task alone
+  doesn't speed it up: tasks take a long time, and the 5-second refresh
+  still catches when one finishes.
+
+After you create, edit, delete or restart an instance, the list refreshes
+right away instead of waiting for the next tick. Refreshes never overlap: a
+refresh asked for while one is in progress runs as soon as it's done.
+
+While the browser tab is hidden (another tab in front, the window
+minimized), refreshing pauses. When you come back to the tab or the
+window, the list refreshes at once and the regular refresh resumes.
+
+If AgentHive can't be reached for a while, the page keeps showing the last
+list it got and keeps trying; it catches up when the connection is back.
 
 An amber **Restart pending** badge means an edit changed something the
 running pod only reads at startup. Click it to restart the pod when it suits
@@ -104,6 +125,11 @@ without a toolbox (see [Toolbox on or off](#toolbox-on-or-off)). You can
 change the hex labels on the Harness page. Hover the agent in the middle for
 its name, type and phase, with a second line for the step in progress or
 the reason it's Degraded or Failed.
+
+The map keeps its layout across refreshes. Clusters move only when an
+agent is added or removed (or the window is resized): the map then spreads
+them out again, shrinking them a little as more agents join so everyone
+still fits without scrolling.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,
