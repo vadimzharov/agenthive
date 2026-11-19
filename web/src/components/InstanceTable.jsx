@@ -3,18 +3,19 @@ import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive, Penci
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge, TaskBadge } from "./ui/badge";
-import { stepSummary } from "./InstanceStatus";
+import { stepSummary, stepProgress, statusReason, REASON_TONE, formatElapsed, useTicker } from "./InstanceStatus";
 import { RestartBadge } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
+import { cn } from "../lib/utils";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -49,6 +50,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             onDelete={onDelete}
             onViewTaskOutput={onViewTaskOutput}
             onRestart={onRestart}
+            onOpenStatus={onOpenStatus}
           />
         ))}
       </Tbody>
@@ -56,7 +58,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
+function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus }) {
   const image = `${inst.spec.imageRepository || ""}:${inst.spec.imageTag || ""}`;
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
@@ -120,12 +122,20 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
           {inst.spec.mode === "task" && (
             <TaskBadge phase={inst.phase} taskCompletedAt={inst.taskCompletedAt} />
           )}
-          <PhaseBadge phase={inst.phase} title={[inst.message, stepSummary(inst)].filter(Boolean).join("\n")} />
+          <button
+            type="button"
+            className="rounded-full hover:ring-1 hover:ring-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            title={[inst.message, stepSummary(inst), "Open the Status tab"].filter(Boolean).join("\n")}
+            onClick={() => onOpenStatus?.(inst)}
+          >
+            <PhaseBadge phase={inst.phase} />
+          </button>
           <RestartBadge inst={inst} onRestart={onRestart} />
           {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} />
           )}
         </div>
+        <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
       </Td>
       <Td className="font-mono text-xs text-muted-foreground">{image}</Td>
       <Td>
@@ -211,6 +221,46 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart }) {
         </DialogContent>
       </Dialog>
     </Tr>
+  );
+}
+
+// Under the phase pill (issue #42): while a change is applied, a progress
+// bar, the step count and the elapsed time; and the step, or why the
+// instance is Degraded/Failed, in one line. Clicking it opens the Status
+// tab.
+function PhaseDetail({ inst, onOpenStatus }) {
+  const progress = stepProgress(inst);
+  const running = progress?.step.state === "Running";
+  useTicker(running);
+  const reason = statusReason(inst);
+  if (!reason && !running) return null;
+  return (
+    <div className="mt-1.5">
+      {running && (
+        <div className="flex items-center gap-2">
+          <div className="h-1 w-40 overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-sky-400 transition-[width] duration-500"
+              style={{ width: `${Math.max(6, (progress.done / progress.total) * 100)}%` }}
+            />
+          </div>
+          <span className="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+            {progress.index}/{progress.total}
+            {progress.startedAt && <> · {formatElapsed(Date.now() - new Date(progress.startedAt))}</>}
+          </span>
+        </div>
+      )}
+      {reason && (
+        <button
+          type="button"
+          onClick={() => onOpenStatus?.(inst)}
+          title={`${reason.text}\nOpen the Status tab`}
+          className={cn("mt-1 block max-w-[22rem] truncate text-left text-xs hover:underline", REASON_TONE[reason.tone])}
+        >
+          {reason.text}
+        </button>
+      )}
+    </div>
   );
 }
 

@@ -3,6 +3,7 @@ import { ListChecks } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
+import { stepProgress, statusReason } from "./InstanceStatus";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -437,6 +438,18 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
   return <Hex left={pos.left} top={pos.top} w={w} h={h} style={{ background: "hsl(var(--card))" }} />;
 }
 
+// The hub's tooltip: name, agent and phase, then (issue #42) the step in
+// progress or why it's Degraded/Failed, on a second line.
+function hubTip(instance, agentLabel, tipMode) {
+  const head = `${instance.spec.name} — ${agentLabel}${tipMode} · ${instance.phase}`;
+  const progress = stepProgress(instance);
+  const reason = statusReason(instance);
+  let detail = reason?.text || "";
+  if (progress?.step.state === "Running") detail = `Step ${progress.index}/${progress.total}: ${detail || progress.step.name}`;
+  if (detail.length > 90) detail = detail.slice(0, 89) + "…";
+  return detail ? `${head}\n${detail}` : head;
+}
+
 function HubHex({ instance, pos, w, h, onRestart }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
@@ -450,7 +463,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
       h={h}
       className="hive-hub-glow flex-col gap-1 bg-card text-foreground px-2"
       style={{ "--glow": PHASE_GLOW_HUE[phase] || "43 96% 56%" }}
-      tip={`${instance.spec.name} — ${agentLabel}${tipMode} · ${instance.message || phase}`}
+      tip={hubTip(instance, agentLabel, tipMode)}
     >
       <span className="max-w-[92px] truncate text-sm font-bold leading-tight">{instance.spec.name}</span>
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">

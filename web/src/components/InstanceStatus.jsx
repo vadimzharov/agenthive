@@ -1,11 +1,14 @@
-import React from "react";
-import { Check, CircleDashed, Loader2, X, Minus } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { AlertTriangle, Check, CircleDashed, Loader2, X, Minus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { PhaseBadge } from "./ui/badge";
-import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
+import { api } from "../lib/api";
+import { cn, formatRelativeTime } from "../lib/utils";
 
 // Progress of an instance's latest apply and its conditions, as the
 // AgentInstance controller records them (issue #141, the progress half of
-// #42): `steps` and `conditions` on the instance.
+// #42): `steps` and `conditions` on the instance. Plus, on the Status tab,
+// the live pods, containers, volumes and events behind it (#42).
 
 const STEP_ICON = {
   Pending: <CircleDashed className="h-3.5 w-3.5 text-muted-foreground" />,
@@ -15,24 +18,124 @@ const STEP_ICON = {
   Skipped: <Minus className="h-3.5 w-3.5 text-muted-foreground/60" />,
 };
 
+const ITEM_ICON = {
+  Pending: <CircleDashed className="h-3 w-3 text-muted-foreground" />,
+  Running: <Loader2 className="h-3 w-3 animate-spin text-sky-400" />,
+  Done: <Check className="h-3 w-3 text-emerald-400" />,
+  Failed: <X className="h-3 w-3 text-red-400" />,
+  Skipped: <Minus className="h-3 w-3 text-muted-foreground/60" />,
+};
+
 function duration(step) {
   if (!step.startedAt || !step.finishedAt) return "";
   const ms = new Date(step.finishedAt) - new Date(step.startedAt);
   return ms < 1000 ? "<1s" : `${Math.round(ms / 1000)}s`;
 }
 
+// "1:05" from milliseconds.
+export function formatElapsed(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = String(s % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+// Re-renders every second while `on`, for elapsed-time counters.
+export function useTicker(on) {
+  const [, setNow] = useState(0);
+  useEffect(() => {
+    if (!on) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+}
+
+function firstLine(s) {
+  return (s || "").split("\n").map((l) => l.trim()).find(Boolean) || "";
+}
+
+// The step that's running or failed, where it is among the steps that
+// apply, and when the apply started. Null when nothing is going on.
+export function stepProgress(inst) {
+  const steps = (inst?.steps || []).filter((s) => s.state !== "Skipped");
+  const idx = steps.findIndex((s) => s.state === "Running" || s.state === "Failed");
+  if (idx < 0) return null;
+  const startedAt = steps.map((s) => s.startedAt).filter(Boolean).sort()[0];
+  const done = steps.filter((s) => s.state === "Done").length;
+  return { step: steps[idx], index: idx + 1, total: steps.length, done, startedAt };
+}
+
 // "Helm release (4/7)": the step in progress (or the one that failed), and
 // where it is among the steps that apply. Empty when nothing is going on.
 export function stepSummary(inst) {
-  const steps = (inst?.steps || []).filter((s) => s.state !== "Skipped");
-  const idx = steps.findIndex((s) => s.state === "Running" || s.state === "Failed");
-  if (idx < 0) return "";
-  const s = steps[idx];
-  return `${s.state === "Failed" ? "Failed at" : "Step"}: ${s.name} (${idx + 1}/${steps.length})`;
+  const p = stepProgress(inst);
+  if (!p) return "";
+  return `${p.step.state === "Failed" ? "Failed at" : "Step"}: ${p.step.name} (${p.index}/${p.total})`;
 }
 
 export function hasRunningStep(inst) {
   return (inst?.steps || []).some((s) => s.state === "Running");
+}
+
+// One line saying why an instance isn't fine, or what it's doing (issue
+// #42): shown under the phase pill in the Agents table and in the Hive
+// tooltip. { text, tone } or null when there's nothing to add.
+export function statusReason(inst) {
+  if (!inst) return null;
+  const p = stepProgress(inst);
+  if (p?.step.state === "Failed") {
+    const item = (p.step.items || []).find((i) => i.state === "Failed");
+    if (item) return { text: `${p.step.name}: clone ${item.name}: ${firstLine(item.error)}`, tone: "error" };
+    return { text: `${p.step.name}: ${firstLine(p.step.error)}`, tone: "error" };
+  }
+  switch (inst.phase) {
+    case "Provisioning":
+    case "Updating":
+      if (p) {
+        // The workload's own step: say what the pod is waiting on.
+        const extra = inst.message && !/^(being created|applying the latest change)$/.test(inst.message) ? `: ${inst.message}` : "";
+        return { text: `${p.step.name}${extra}`, tone: "progress" };
+      }
+      return inst.message ? { text: inst.message, tone: "progress" } : null;
+    case "Degraded":
+      return inst.message ? { text: inst.message, tone: "warn" } : null;
+    case "Failed":
+    case "Unknown":
+      return inst.message ? { text: inst.message, tone: "error" } : null;
+    case "Running":
+      // A running task whose pod is stuck, say.
+      return inst.message ? { text: inst.message, tone: "warn" } : null;
+    default:
+      return null;
+  }
+}
+
+export const REASON_TONE = {
+  error: "text-red-300/90",
+  warn: "text-amber-300/90",
+  progress: "text-sky-300/90",
+};
+
+// A hint for errors we recognise: git's (a failed clone) and Kubernetes'
+// container/pod reasons.
+const HINTS = [
+  [/Permission denied \(publickey\)/i, "The host doesn't accept the SSH key. Check that the SSH credential attached to this agent has read access to the repository (as a deploy key or a user key)."],
+  [/Host key verification failed/i, "The host's SSH key isn't trusted. Check the known_hosts of the SSH credential attached to this agent."],
+  [/Remote branch .* not found|couldn't find remote ref/i, "The branch or tag (ref) doesn't exist in this repository."],
+  [/Repository not found|repository '.*' not found|does not appear to be a git repository/i, "Check the URL, and that the credential can read the repository: a private repository looks \"not found\" without access."],
+  [/could not read Username|Authentication failed|returned error: 40[13]/i, "The host asked for credentials. Use an SSH URL with an SSH credential, or a credential with access to this repository."],
+  [/Could not resolve host|Connection timed out|Network is unreachable|Connection refused/i, "The host couldn't be reached. Check the URL, and that the cluster (and this agent's network policies) allow the connection."],
+  [/ImagePullBackOff|ErrImagePull|InvalidImageName/, "The image can't be pulled. Check the image and tag (Edit, or the Harness page) and that the cluster can pull from that registry."],
+  [/OOMKilled/, "The container ran out of memory. Raise its memory limit."],
+  [/CrashLoopBackOff/, "The container keeps exiting. Its last log lines are below. Open Shell to look around, or Edit to change its config."],
+  [/Unschedulable/, "No node can run the pod (resources, a volume that can't bind, node selectors). The message says which."],
+];
+
+export function hintFor(text) {
+  if (!text) return "";
+  const hit = HINTS.find(([re]) => re.test(text));
+  return hit ? hit[1] : "";
 }
 
 export function StepList({ steps, compact = false }) {
@@ -42,10 +145,20 @@ export function StepList({ steps, compact = false }) {
       {steps.map((s) => (
         <li key={s.name} className={cn("flex items-start gap-2", s.state === "Skipped" && "text-muted-foreground/60")}>
           <span className="mt-0.5 shrink-0">{STEP_ICON[s.state] || STEP_ICON.Pending}</span>
-          <span className="flex-1">
+          <span className="min-w-0 flex-1">
             {s.name}
             {s.state === "Skipped" && <span className="ml-1.5 text-xs">(not needed)</span>}
-            {s.error && <span className="block text-xs text-destructive break-words">{s.error}</span>}
+            {s.items?.length > 0 && <StepItems items={s.items} compact={compact} />}
+            {s.error && (
+              s.items?.some((i) => i.state === "Failed") ? (
+                <details className="mt-1 text-xs text-muted-foreground">
+                  <summary className="cursor-pointer select-none">Raw error</summary>
+                  <span className="block break-words font-mono text-[11px]">{s.error}</span>
+                </details>
+              ) : (
+                <span className="block text-xs text-destructive break-words">{s.error}</span>
+              )
+            )}
           </span>
           {!compact && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{duration(s)}</span>}
         </li>
@@ -54,26 +167,144 @@ export function StepList({ steps, compact = false }) {
   );
 }
 
+function StepItems({ items, compact }) {
+  return (
+    <ul className="mt-1 mb-1 space-y-1 text-xs">
+      {items.map((it, i) => (
+        <li key={i} className={cn("flex items-start gap-2", it.state === "Pending" && "text-muted-foreground")}>
+          <span className="mt-0.5 shrink-0">{ITEM_ICON[it.state] || ITEM_ICON.Pending}</span>
+          <div className="min-w-0">
+            <span className="break-all font-mono">{it.name}</span>
+            {it.state === "Pending" && <span className="ml-1.5">(not reached)</span>}
+            {it.state === "Skipped" && <span className="ml-1.5 text-muted-foreground">(already cloned)</span>}
+            {it.error && !compact && (
+              <>
+                <pre className="mt-1 whitespace-pre-wrap break-words rounded bg-black/40 px-2.5 py-1.5 font-mono text-[11px] text-red-100/80">{it.error}</pre>
+                {hintFor(it.error) && <div className="mt-1 text-muted-foreground">Hint: {hintFor(it.error)}</div>}
+              </>
+            )}
+            {it.error && compact && <span className="block text-destructive break-words">{firstLine(it.error)}</span>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const DETAILS_INTERVAL = 4000;
+
+// Polls the instance's live details while the Status tab is open.
+function useInstanceDetails(name) {
+  const [details, setDetails] = useState(null);
+  const [error, setError] = useState("");
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    let timer;
+    const load = async () => {
+      try {
+        const d = await api.getInstanceDetails(name);
+        if (!cancelled) {
+          setDetails(d);
+          setError("");
+        }
+      } catch (err) {
+        if (!cancelled) setError(err.message);
+      }
+      if (!cancelled && document.visibilityState !== "hidden") timer = setTimeout(load, DETAILS_INTERVAL);
+    };
+    load();
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [name, tick]);
+  return { details, error, refresh: () => setTick((t) => t + 1) };
+}
+
+function SectionTitle({ children, right }) {
+  return (
+    <div className="mb-2 flex items-center justify-between gap-3">
+      <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{children}</h3>
+      {right}
+    </div>
+  );
+}
+
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance }) {
+export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
   const conditions = instance.conditions || [];
+  const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.name);
+  const progress = stepProgress(instance);
+  const running = progress?.step.state === "Running";
+  useTicker(running);
+
+  const workloadPod = details?.pods?.find((p) => p.workload);
+  const banner = diagnosis(instance, workloadPod);
+  const createFailed = instance.phase === "Failed" && progress?.step.state === "Failed";
+  const stepsTitle = instance.phase === "Provisioning" || createFailed ? "Creating" : "Latest change";
+
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-3xl mx-auto px-8 py-6 space-y-6">
+      <div className="max-w-4xl mx-auto px-8 py-6 space-y-6">
         <section>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <PhaseBadge phase={instance.phase} />
-            <span className="text-sm text-muted-foreground">{instance.message}</span>
+            <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">{instance.message}</span>
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              {details && <>updated {formatRelativeTime(details.fetchedAt)}</>}
+              <button type="button" onClick={refresh} title="Refresh" className="rounded p-1 hover:bg-muted hover:text-foreground">
+                <RefreshCw className="h-3.5 w-3.5" />
+              </button>
+            </span>
           </div>
-          {instance.applyError && (
+          {instance.applyError && !createFailed && (
             <p className="mt-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive break-words">
               The last change failed to apply (AgentHive keeps retrying; edit the instance to fix it): {instance.applyError}
             </p>
           )}
         </section>
 
+        {createFailed && (
+          <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 text-sm">
+                <div className="font-medium text-red-200">Creating failed at "{progress.step.name}"</div>
+                <div className="mt-0.5 text-xs text-red-100/70">
+                  AgentHive keeps retrying, but most failures won't fix themselves. Edit the agent to fix it, or delete it.
+                </div>
+              </div>
+              <div className="flex shrink-0 gap-2">
+                {onEdit && (
+                  <Button size="sm" onClick={() => onEdit(instance)}>
+                    <Pencil className="h-3.5 w-3.5" /> Edit &amp; retry
+                  </Button>
+                )}
+                {onDelete && (
+                  <Button size="sm" variant="danger" onClick={() => onDelete(instance)}>
+                    <Trash2 className="h-3.5 w-3.5" /> Delete
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {banner && !createFailed && <DiagnosisBanner {...banner} />}
+
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Latest change</h3>
+          <SectionTitle
+            right={
+              progress?.startedAt && (progress.step.state === "Running" || createFailed) ? (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  started {new Date(progress.startedAt).toLocaleTimeString()}
+                  {running && <> · {formatElapsed(Date.now() - new Date(progress.startedAt))} elapsed</>}
+                </span>
+              ) : null
+            }
+          >
+            {stepsTitle}
+          </SectionTitle>
           {instance.steps?.length ? (
             <StepList steps={instance.steps} />
           ) : (
@@ -83,7 +314,7 @@ export function InstanceStatusPanel({ instance }) {
 
         {conditions.length > 0 && (
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Conditions</h3>
+            <SectionTitle>Conditions</SectionTitle>
             <table className="w-full text-sm">
               <tbody>
                 {conditions.map((c) => (
@@ -98,7 +329,212 @@ export function InstanceStatusPanel({ instance }) {
             </table>
           </section>
         )}
+
+        {detailsError && <p className="text-sm text-destructive">Couldn't load the live details: {detailsError}</p>}
+        {details?.errors?.map((e) => (
+          <p key={e} className="text-xs text-amber-300">{e}</p>
+        ))}
+        {details && <LiveDetails details={details} />}
       </div>
+    </div>
+  );
+}
+
+// The banner above the steps for a Degraded instance: the one-line reason,
+// a hint, and the crashing container's last log lines.
+function diagnosis(instance, pod) {
+  if (!["Degraded", "Failed", "Unknown"].includes(instance.phase) && !(instance.phase === "Running" && instance.message)) return null;
+  if (!instance.message) return null;
+  const tone = instance.phase === "Degraded" || instance.phase === "Running" ? "warn" : "error";
+  const bad = pod?.containers?.find((c) => c.logTail);
+  return { title: instance.message, hint: hintFor(instance.message), log: bad?.logTail, logOf: bad, tone };
+}
+
+function DiagnosisBanner({ title, hint, log, logOf, tone }) {
+  const warn = tone === "warn";
+  return (
+    <div className={cn("rounded-md border px-4 py-3", warn ? "border-amber-500/30 bg-amber-500/10" : "border-destructive/30 bg-destructive/10")}>
+      <div className="flex items-start gap-2.5">
+        <AlertTriangle className={cn("mt-0.5 h-4 w-4 shrink-0", warn ? "text-amber-300" : "text-red-300")} />
+        <div className="min-w-0 flex-1 text-sm">
+          <div className={cn("font-medium break-words", warn ? "text-amber-200" : "text-red-200")}>{title}</div>
+          {hint && <div className={cn("mt-0.5 text-xs", warn ? "text-amber-100/70" : "text-red-100/70")}>{hint}</div>}
+          {log && (
+            <>
+              <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-black/40 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-foreground/80">{log}</pre>
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                Last lines of <span className="font-mono">{logOf.name}</span>'s log
+                {logOf.state === "waiting" && logOf.restarts > 0 ? " (its previous run)" : ""}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const STATE_TONE = { running: "text-emerald-300", waiting: "text-amber-300", terminated: "text-muted-foreground" };
+
+function containerTone(c) {
+  if (c.state === "terminated") return c.exitCode === 0 ? "text-emerald-300" : "text-red-300";
+  if (c.state === "waiting" && c.reason && !["ContainerCreating", "PodInitializing"].includes(c.reason)) return "text-amber-300";
+  return STATE_TONE[c.state] || "";
+}
+
+function LiveDetails({ details }) {
+  const [warningsOnly, setWarningsOnly] = useState(false);
+  const events = warningsOnly ? details.events.filter((e) => e.type === "Warning") : details.events;
+  return (
+    <>
+      <section>
+        <SectionTitle>Pods</SectionTitle>
+        {details.pods.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No pods in this agent's namespace yet.</p>
+        ) : (
+          <div className="space-y-4">
+            {details.pods.map((p) => (
+              <PodCard key={p.name} pod={p} />
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <SectionTitle>Volumes</SectionTitle>
+        {details.volumes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No volumes.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2 text-xs">
+            {details.volumes.map((v) => (
+              <span key={v.name} className="rounded-md border border-border bg-card px-2.5 py-1.5" title={v.storageClass ? `StorageClass ${v.storageClass}` : undefined}>
+                <span className="font-mono">{v.name}</span>{" "}
+                <span className={v.phase === "Bound" ? "text-emerald-300" : "text-amber-300"}>{v.phase}</span>{" "}
+                <span className="text-muted-foreground">{v.size}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section>
+        <SectionTitle
+          right={
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <input type="checkbox" className="accent-amber-400" checked={warningsOnly} onChange={(e) => setWarningsOnly(e.target.checked)} />
+              Warnings only
+            </label>
+          }
+        >
+          Recent events
+        </SectionTitle>
+        {events.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No {warningsOnly ? "warning " : ""}events. Kubernetes keeps events for about an hour.</p>
+        ) : (
+          <div className="overflow-x-auto rounded-md border border-border">
+            <table className="w-full text-xs">
+              <tbody>
+                {events.map((e, i) => (
+                  <tr key={i} className="border-b border-border align-top last:border-0">
+                    <td className="whitespace-nowrap px-3 py-1.5 font-mono text-muted-foreground" title={e.time ? new Date(e.time).toLocaleString() : ""}>
+                      {e.time ? new Date(e.time).toLocaleTimeString() : "—"}
+                    </td>
+                    <td className={cn("px-3 py-1.5 font-mono", e.type === "Warning" ? "text-amber-300" : "text-muted-foreground")}>{e.type}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 font-mono">
+                      {e.reason}
+                      {e.count > 1 && <span className="text-muted-foreground"> ×{e.count}</span>}
+                    </td>
+                    <td className="px-3 py-1.5 font-mono text-muted-foreground break-all">{e.object}</td>
+                    <td className="px-3 py-1.5 break-words">{e.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="mt-1.5 text-[11px] text-muted-foreground">
+          The latest {details.events.length} events in this agent's namespace (and its sandbox namespace, if any), newest first.
+        </p>
+      </section>
+    </>
+  );
+}
+
+function PodCard({ pod }) {
+  return (
+    <div className="overflow-hidden rounded-md border border-border">
+      <div className="bg-card px-4 py-3 text-sm">
+        <div className="flex flex-wrap gap-x-6 gap-y-1">
+          <span className="font-mono">{pod.name}</span>
+          <span className="text-muted-foreground">phase <span className="text-foreground">{pod.phase}</span></span>
+          {pod.node && <span className="text-muted-foreground">node <span className="text-foreground">{pod.node}</span></span>}
+          {pod.startedAt && <span className="text-muted-foreground">started <span className="text-foreground">{formatRelativeTime(pod.startedAt)}</span></span>}
+          <span className="text-muted-foreground">restarts <span className={pod.restarts > 0 ? "text-amber-300" : "text-foreground"}>{pod.restarts}</span></span>
+        </div>
+        {pod.conditions?.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+            {pod.conditions.map((c) => (
+              <span
+                key={c.type}
+                title={[c.reason, c.message].filter(Boolean).join(": ")}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5",
+                  c.status === "True" ? "bg-emerald-950 text-emerald-300" : "bg-amber-950 text-amber-300"
+                )}
+              >
+                {c.status === "True" ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
+                {c.type}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
+            <tr>
+              <th className="px-3 py-2 text-left font-semibold">Container</th>
+              <th className="px-3 py-2 text-left font-semibold">State</th>
+              <th className="px-3 py-2 text-left font-semibold">Reason</th>
+              <th className="px-3 py-2 text-right font-semibold">Restarts</th>
+              <th className="px-3 py-2 text-left font-semibold">Image</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pod.containers.map((c) => (
+              <tr key={(c.init ? "init-" : "") + c.name} className={cn("border-t border-border align-top", containerTone(c) === "text-amber-300" && "bg-amber-500/5", containerTone(c) === "text-red-300" && "bg-red-500/5")}>
+                <td className="px-3 py-2 font-mono text-xs">
+                  {c.name}
+                  {c.init && <span className="ml-1 rounded bg-muted px-1 text-[10px] text-muted-foreground">init</span>}
+                </td>
+                <td className={cn("px-3 py-2", containerTone(c))}>
+                  {c.state}
+                  {c.state === "running" && !c.ready && <span className="text-xs text-amber-300"> (not ready)</span>}
+                </td>
+                <td className={cn("px-3 py-2", containerTone(c))} title={c.message || undefined}>
+                  {c.reason || "—"}
+                  {c.exitCode != null && c.exitCode !== 0 && <span className="text-xs text-muted-foreground"> (exit {c.exitCode})</span>}
+                  {c.lastReason && c.state !== "terminated" && (
+                    <span className="block text-xs text-muted-foreground">
+                      last: {c.lastReason}
+                      {c.lastExitCode != null && ` (exit ${c.lastExitCode})`}
+                    </span>
+                  )}
+                  {c.message && c.state === "waiting" && <span className="block max-w-md text-xs text-muted-foreground break-words">{c.message}</span>}
+                </td>
+                <td className={cn("px-3 py-2 text-right tabular-nums", c.restarts > 0 && "text-amber-300")}>{c.restarts}</td>
+                <td className="max-w-[16rem] truncate px-3 py-2 font-mono text-xs text-muted-foreground" title={c.image}>{c.image}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {pod.containers.filter((c) => c.logTail && !pod.workload).map((c) => (
+        <div key={c.name} className="border-t border-border px-4 py-2">
+          <div className="text-[11px] text-muted-foreground">Last lines of <span className="font-mono">{c.name}</span>'s log</div>
+          <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded bg-black/40 px-2.5 py-1.5 font-mono text-[11px] text-foreground/80">{c.logTail}</pre>
+        </div>
+      ))}
     </div>
   );
 }

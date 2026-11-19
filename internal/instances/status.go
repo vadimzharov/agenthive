@@ -88,6 +88,12 @@ func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec St
 	case sts.Status.Replicas == 0:
 		return PhaseProvisioning, "pod not scheduled yet"
 	default:
+		// Say why, from the pod itself (issue #42): "opencode:
+		// CrashLoopBackOff (6 restarts, last exit 1)" rather than just
+		// "0/1 replicas ready".
+		if reason := podReason(workloadPod(ctx, client, spec)); reason != "" {
+			return PhaseDegraded, reason
+		}
 		return PhaseDegraded, fmt.Sprintf("%d/%d replicas ready", sts.Status.ReadyReplicas, sts.Status.Replicas)
 	}
 }
@@ -146,7 +152,9 @@ func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec St
 	case job.Status.Failed >= 1:
 		return PhaseFailed, "task finished -- waiting for output to be captured"
 	case job.Status.Active >= 1:
-		return PhaseRunning, ""
+		// Still Running as far as the task goes, but say so when its pod
+		// is stuck (an image that can't be pulled, say -- issue #42).
+		return PhaseRunning, podReason(workloadPod(ctx, client, spec))
 	default:
 		return PhaseProvisioning, "pod not scheduled yet"
 	}

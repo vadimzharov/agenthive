@@ -437,6 +437,38 @@ spec:
                     finishedAt:
                       format: date-time
                       type: string
+                    items:
+                      description: |-
+                        Items break a step down further: the repositories the "Helm
+                        release" step's clone Job cloned, in order (#42).
+                      items:
+                        description: StepItem is one part of a step, e.g. one repository
+                          of the clone.
+                        properties:
+                          error:
+                            description: |-
+                              Error is why the item failed, e.g. git's own error output, with
+                              any credentials in URLs removed.
+                            type: string
+                          name:
+                            description: Name identifies the item, e.g. the repository
+                              URL.
+                            type: string
+                          state:
+                            description: StepState is where one apply step is.
+                            enum:
+                            - Pending
+                            - Running
+                            - Done
+                            - Failed
+                            - Skipped
+                            type: string
+                        required:
+                        - name
+                        - state
+                        type: object
+                      type: array
+                      x-kubernetes-list-type: atomic
                     name:
                       type: string
                     startedAt:

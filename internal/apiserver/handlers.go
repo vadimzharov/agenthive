@@ -84,6 +84,22 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, inst)
 }
 
+// handleDetails serves the live pod, container, volume and event view
+// behind the agent page's Status tab (issue #42). Separate from handleGet
+// so the instance list stays cheap; never includes secret values.
+func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
+	d, err := s.provisioner.Details(r.Context(), r.PathValue("name"))
+	if errors.Is(err, instances.ErrNotFound) {
+		writeError(w, http.StatusNotFound, err)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
 // handleGetInstancePasswords is the one deliberate exception to "this
 // dashboard never echoes a password back" -- see
 // instances.Provisioner.GetPasswords's doc comment for why that's an

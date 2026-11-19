@@ -351,4 +351,20 @@ type Step struct {
 	// Error is why the step failed.
 	// +optional
 	Error string `json:"error,omitempty"`
+	// Items break a step down further: the repositories the "Helm
+	// release" step's clone Job cloned, in order (#42).
+	// +optional
+	// +listType=atomic
+	Items []StepItem `json:"items,omitempty"`
+}
+
+// StepItem is one part of a step, e.g. one repository of the clone.
+type StepItem struct {
+	// Name identifies the item, e.g. the repository URL.
+	Name  string    `json:"name"`
+	State StepState `json:"state"`
+	// Error is why the item failed, e.g. git's own error output, with
+	// any credentials in URLs removed.
+	// +optional
+	Error string `json:"error,omitempty"`
 }

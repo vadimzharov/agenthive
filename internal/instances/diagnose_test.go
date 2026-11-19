@@ -1,0 +1,99 @@
+package instances
+
+import (
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+func TestRedactURLCredentials(t *testing.T) {
+	cases := map[string]string{
+		"fatal: unable to access 'https://x-access-token:ghp_abc@github.com/acme/api.git/'": "fatal: unable to access 'https://***@github.com/acme/api.git/'",
+		"cloning https://ghp_abc@github.com/a/b":                                            "cloning https://***@github.com/a/b",
+		"HTTP://user:pw@host/x":                                                             "HTTP://***@host/x",
+		"git@github.com: Permission denied (publickey).":                                    "git@github.com: Permission denied (publickey).",
+		"ssh://git@github.com/acme/api.git":                                                 "ssh://git@github.com/acme/api.git",
+		"https://github.com/acme/api.git":                                                   "https://github.com/acme/api.git",
+	}
+	for in, want := range cases {
+		if got := redactURLCredentials(in); got != want {
+			t.Errorf("redactURLCredentials(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestParseCloneReport(t *testing.T) {
+	targets := []CloneTarget{
+		{URL: "git@github.com:acme/api.git"},
+		{URL: "https://tok@github.com/acme/web.git"},
+		{URL: "git@github.com:acme/infra.git"},
+	}
+	report := "0 ok\n1 failed remote: Repository not found.\037fatal: repository 'https://tok@github.com/acme/web.git/' not found\037\n"
+	items := parseCloneReport(report, targets)
+	if len(items) != 3 {
+		t.Fatalf("got %d items, want 3", len(items))
+	}
+	if items[0].State != v1alpha1.StepDone || items[0].Name != "git@github.com:acme/api.git" {
+		t.Errorf("item 0 = %+v", items[0])
+	}
+	if items[1].State != v1alpha1.StepFailed || items[1].Name != "https://***@github.com/acme/web.git" {
+		t.Errorf("item 1 = %+v", items[1])
+	}
+	wantErr := "remote: Repository not found.\nfatal: repository 'https://***@github.com/acme/web.git/' not found"
+	if items[1].Error != wantErr {
+		t.Errorf("item 1 error = %q, want %q", items[1].Error, wantErr)
+	}
+	if items[2].State != v1alpha1.StepPending {
+		t.Errorf("item 2 = %+v, want Pending", items[2])
+	}
+
+	// Junk lines and out-of-range indexes are ignored.
+	items = parseCloneReport("garbage\n7 ok\n0 skipped", targets)
+	if items[0].State != v1alpha1.StepSkipped || items[1].State != v1alpha1.StepPending {
+		t.Errorf("items = %+v", items)
+	}
+}
+
+func TestPodReason(t *testing.T) {
+	crash := &corev1.Pod{Status: corev1.PodStatus{
+		InitContainerStatuses: []corev1.ContainerStatus{{Name: "agent-tools-copy", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Completed"}}}},
+		ContainerStatuses: []corev1.ContainerStatus{
+			{Name: "code-server", Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+			{Name: "opencode", RestartCount: 6,
+				State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 1}}},
+		},
+	}}
+	cases := []struct {
+		name string
+		pod  *corev1.Pod
+		want string
+	}{
+		{"nil", nil, ""},
+		{"crashloop", crash, "opencode: CrashLoopBackOff (6 restarts, last exit 1)"},
+		{"oom", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "claude", RestartCount: 1,
+			State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}}}}},
+			"claude: CrashLoopBackOff (1 restart, last OOMKilled)"},
+		{"image", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "claude", Image: "ghcr.io/acme/claude:9",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}}}}}},
+			"claude: ImagePullBackOff (image ghcr.io/acme/claude:9)"},
+		{"init failed", &corev1.Pod{Status: corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{Name: "agent-tools-copy",
+			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 2}}}}}},
+			"agent-tools-copy (init): Error (exit 2)"},
+		{"unschedulable", &corev1.Pod{Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+			Reason: "Unschedulable", Message: "0/3 nodes are available:\n pod has unbound immediate PersistentVolumeClaims."}}}},
+			"pod Unschedulable: 0/3 nodes are available: pod has unbound immediate PersistentVolumeClaims."},
+		{"starting", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "claude",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}}}}, ""},
+		{"probe", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "opencode",
+			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "opencode: running, not ready yet"},
+	}
+	for _, c := range cases {
+		if got := podReason(c.pod); got != c.want {
+			t.Errorf("%s: podReason = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

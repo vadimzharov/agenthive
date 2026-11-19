@@ -26,6 +26,7 @@ export function AgentsPage({
   createError,
   onDismissCreateError,
   onViewTaskOutput,
+  onOpenStatus,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
@@ -183,6 +184,7 @@ export function AgentsPage({
             onDelete={handleDelete}
             onViewTaskOutput={onViewTaskOutput}
             onRestart={setRestartTarget}
+            onOpenStatus={onOpenStatus}
           />
         </Card>
       ) : (

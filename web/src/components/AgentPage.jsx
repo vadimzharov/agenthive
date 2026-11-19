@@ -7,6 +7,8 @@ import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
+import { InstanceDialog } from "./InstanceDialog";
+import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
@@ -14,7 +16,7 @@ import { api } from "../lib/api";
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh }) {
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
   // backend proxy; see browser.go). Same on-click-only fetch contract as
@@ -22,6 +24,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+  // The Status tab's "Edit & retry" and "Delete" for a failed create
+  // (issue #42), same dialogs as the Agents table's.
+  const [editOpen, setEditOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   if (loading) {
     return (
@@ -170,8 +176,36 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
-        {activeTab === "status" && <InstanceStatusPanel instance={instance} />}
+        {activeTab === "status" && (
+          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} />
+        )}
       </div>
+
+      <InstanceDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        instance={instance}
+        onSaved={() => {
+          setEditOpen(false);
+          onRefresh?.();
+        }}
+        onApplyingInBackground={() => onRefresh?.()}
+      />
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={`Delete "${name}"?`}
+        description={
+          instance.spec.volumeRetentionPolicy === "retain"
+            ? "This deletes the instance and its namespace. The PVs backing config, data, workspace and code-server-data will be retained (Released) and can be recovered with kubectl. Build cache and local registry PVs are deleted permanently."
+            : "This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
+        }
+        onConfirm={async () => {
+          await api.deleteInstance(name);
+          onRefresh?.();
+          onBack();
+        }}
+      />
     </div>
   );
 }

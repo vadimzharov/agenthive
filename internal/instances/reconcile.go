@@ -133,7 +133,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
-		return reconcile.Result{}, p.observe(ctx, cr.Name)
+		return p.observeResult(ctx, cr.Name)
 	}
 
 	spec := crToSpec(cr)
@@ -188,7 +188,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	if err := p.store.DeletePendingCredentials(ctx, cr.Name); err != nil {
 		log.Printf("controller: instance %q: removing applied pending credentials: %v", spec.Name, err)
 	}
-	return reconcile.Result{}, p.observe(ctx, cr.Name)
+	return p.observeResult(ctx, cr.Name)
 }
 
 // finalize tears the instance down, then releases the record.
@@ -356,8 +356,12 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+			// A clone that failed fails the install (it's a pre-install
+			// hook); say which repository, with git's own error (#42).
+			steps.find(stepRelease).Items = p.cloneItems(ctx, spec)
 			return fmt.Errorf("installing agenthive-instance release: %w", err)
 		}
+		steps.find(stepRelease).Items = clonedItems(spec)
 		return nil
 	}); err != nil {
 		return applyResult{}, err
