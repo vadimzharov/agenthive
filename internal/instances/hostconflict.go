@@ -509,6 +509,13 @@ type checkCreateWarnings struct {
 	Warnings []hostConflictWarning `json:"warnings"`
 }
 
+// newCheckCreateWarnings returns a clean result whose Warnings is an
+// empty, non-nil slice, so it encodes as `"warnings": []` (the documented
+// shape) rather than `null`.
+func newCheckCreateWarnings() checkCreateWarnings {
+	return checkCreateWarnings{Warnings: []hostConflictWarning{}}
+}
+
 // hostConflictWarning is the API-level warning shape for hostname
 // conflicts returned by the precheck endpoint.
 type hostConflictWarning struct {

@@ -610,7 +610,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 
 	// Hostname conflict check (issue #106): only explicitly given hosts
 	// can conflict at precheck (defaults contain the not-yet-assigned id).
-	var warnings checkCreateWarnings
+	warnings := newCheckCreateWarnings()
 
 	// Intra-request duplicates.
 	explicitHosts := make(map[string]string)
@@ -687,7 +687,7 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, name string, req
 	}
 
 	// Check for conflicts.
-	var warnings checkCreateWarnings
+	warnings := newCheckCreateWarnings()
 	conflicts := p.checkHostConflicts(ctx, proposed)
 	for _, c := range conflicts {
 		wType := "HostConflict"

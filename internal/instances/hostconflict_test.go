@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"testing"
 
@@ -594,6 +595,41 @@ func TestCheckUpdateAvailableDuplicateHostType(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("expected DuplicateHost warning, got: %+v", warnings.Warnings)
+	}
+}
+
+func TestCheckUpdateAvailableCleanEncodesEmptyArray(t *testing.T) {
+	ctx := context.Background()
+
+	k8sClient := fake.NewSimpleClientset()
+	dyn := newFakeDynamicWithHTTPRoutes()
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	store.Reserve(ctx, StoredSpec{
+		Name:        "clean",
+		ID:          "cdfghjklmnpq",
+		Namespace:   "hive-cdfghjklmnpq",
+		AgentType:   "opencode",
+		Mode:        "persistent",
+		IngressHost: "clean.example.com",
+	}, "req-1")
+
+	p := &Provisioner{
+		k8s:           k8sClient,
+		store:         store,
+		agentSettings: NewAgentSettingsStore(k8sClient, storeTestNS),
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	warnings, err := p.CheckUpdateAvailable(ctx, "clean", UpdateRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	b, err := json.Marshal(map[string]any{"warnings": warnings.Warnings})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(b), `{"warnings":[]}`; got != want {
+		t.Errorf("clean precheck body = %s, want %s", got, want)
 	}
 }
 

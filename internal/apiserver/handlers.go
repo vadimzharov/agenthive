@@ -150,9 +150,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 // Same status-code mapping as handleCreate for the errors they share;
 // never itself touches the cluster, so no case here needs a 500.
 //
-// Success returns 200 with a JSON body {"warnings": {...}} (issue #106).
+// Success returns 200 with a JSON body {"warnings": [...]} (issue #106).
 // Warnings (hostname conflicts) are informational and don't block creation.
-// An empty warnings object means clean.
+// An empty warnings array means clean.
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
