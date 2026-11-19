@@ -49,6 +49,22 @@ function NeedsToolbox({ what }) {
   );
 }
 
+// A library item (credential or custom skill) this instance still refers
+// to but that no longer exists -- deleted by hand in Kubernetes, or before
+// the in-use delete checks existed (issue #101). Shown checked so the
+// admin can see it and uncheck it to detach; the backend rejects saving
+// while it's still attached.
+function MissingRefRow({ name, onDetach }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-destructive">
+      <Checkbox checked onCheckedChange={(v) => v !== true && onDetach()} />
+      <span>
+        <span className="font-medium">{name}</span> -- no longer exists; uncheck to detach
+      </span>
+    </label>
+  );
+}
+
 // [request field, hostTouched key] for the four public hostnames. On
 // Create, a field the user never edited is omitted from the request so the
 // server assigns hive-<id>-<suffix>.<domain> (issue #110); see HostField.
@@ -156,6 +172,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const editingName = instance ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
+  // null until loaded: "missing" is only known once the library list is in.
+  const [credsLoaded, setCredsLoaded] = useState(false);
+  const [skillsLoaded, setSkillsLoaded] = useState(false);
   const [llmEndpoints, setLlmEndpoints] = useState([]);
   const [runtimeClasses, setRuntimeClasses] = useState([]);
   const [harnessToolImages, setHarnessToolImages] = useState([]);
@@ -227,6 +246,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
+  // Attached names with no matching library item of the right kind.
+  const missingFrom = (names, list) => names.filter((n) => !list.some((c) => c.name === n));
+  const missingSsh =
+    credsLoaded && form.sshCredentialName !== NONE && !sshCreds.some((c) => c.name === form.sshCredentialName);
+  const missingEnv = credsLoaded ? missingFrom(form.envCredentialNames, envCreds) : [];
+  const missingRegistry = credsLoaded ? missingFrom(form.dockerConfigCredentialNames, registryCreds) : [];
+  const missingSkills = skillsLoaded ? missingFrom(form.customSkills, customSkills) : [];
+  const missingRefs = [
+    missingSsh && `SSH key "${form.sshCredentialName}" (Secrets)`,
+    ...missingEnv.map((n) => `env credential "${n}" (Secrets)`),
+    ...missingRegistry.map((n) => `registry credential "${n}" (Docker build)`),
+    ...missingSkills.map((n) => `custom skill "${n}" (Custom skills)`),
+  ].filter(Boolean);
 
   useEffect(() => {
     if (!open) return;
@@ -235,11 +267,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setHostTouched(NO_HOSTS_TOUCHED);
     setActiveSection("basics");
     setHelpOpen(true);
-    api.listCredentials().then(setCreds).catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
+    setCredsLoaded(false);
+    setSkillsLoaded(false);
+    api
+      .listCredentials()
+      .then((c) => {
+        setCreds(c);
+        setCredsLoaded(true);
+      })
+      .catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
     api.listSavedConfigs().then(setSavedConfigs).catch(() => setSavedConfigs([]));
     api.listRepositories().then((r) => setSavedRepos(r || [])).catch(() => setSavedRepos([]));
-    api.listCustomSkills().then(setCustomSkills).catch(() => setCustomSkills([]));
+    api
+      .listCustomSkills()
+      .then((sk) => {
+        setCustomSkills(sk);
+        setSkillsLoaded(true);
+      })
+      .catch(() => setCustomSkills([]));
     api
       .getLLMEndpoints()
       .then(setLlmEndpoints)
@@ -1263,10 +1309,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       label="Registry credentials"
                       hint="Optional -- lets buildctl push to an authenticated registry (e.g. ghcr.io) instead of only the unauthenticated one above. Attach more than one to pull from one registry and push to another; their logins are merged into a single config.json. Manage saved logins from the Credentials page."
                     >
-                      {registryCreds.length === 0 ? (
+                      {registryCreds.length === 0 && missingRegistry.length === 0 ? (
                         <p className="text-sm text-muted-foreground">No registry credentials saved yet.</p>
                       ) : (
                         <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
+                          {missingRegistry.map((n) => (
+                            <MissingRefRow key={n} name={n} onDetach={() => toggleDockerConfigCred(n, false)} />
+                          ))}
                           {registryCreds.map((c) => (
                             <label key={c.name} className="flex items-center gap-2 text-sm">
                               <Checkbox
@@ -1426,6 +1475,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value={NONE}>— none —</SelectItem>
+                        {missingSsh && (
+                          <SelectItem value={form.sshCredentialName}>{form.sshCredentialName} (no longer exists)</SelectItem>
+                        )}
                         {sshCreds.map((c) => (
                           <SelectItem key={c.name} value={c.name}>
                             {c.name}
@@ -1433,13 +1485,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         ))}
                       </SelectContent>
                     </Select>
+                    {missingSsh && (
+                      <p className="text-xs text-destructive mt-1">
+                        SSH credential "{form.sshCredentialName}" no longer exists -- pick another one or "none" to detach it.
+                      </p>
+                    )}
 
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Env secrets</p>
                     <Hint>Attach any number of saved env bundles.</Hint>
-                    {envCreds.length === 0 ? (
+                    {envCreds.length === 0 && missingEnv.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No env credentials saved yet.</p>
                     ) : (
                       <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
+                        {missingEnv.map((n) => (
+                          <MissingRefRow key={n} name={n} onDetach={() => toggleEnvCred(n, false)} />
+                        ))}
                         {envCreds.map((c) => (
                           <label key={c.name} className="flex items-center gap-2 text-sm">
                             <Checkbox
@@ -1465,10 +1525,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Attach custom skills</p>
                     <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
-                    {customSkills.length === 0 ? (
+                    {customSkills.length === 0 && missingSkills.length === 0 ? (
                       <p className="text-sm text-muted-foreground">No custom skills in the library yet. Create one on the Harness page, Skills tab.</p>
                     ) : (
                       <div className="rounded-md border border-border p-2 max-h-48 overflow-y-auto space-y-1.5">
+                        {missingSkills.map((n) => (
+                          <MissingRefRow
+                            key={n}
+                            name={n}
+                            onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
+                          />
+                        ))}
                         {customSkills.map((skill) => {
                           const isOutdated = editingName && instance?.skillsOutdated?.includes(skill.name);
                           return (
@@ -1523,6 +1590,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Applying</p>
                 <StepList steps={progress} compact />
               </div>
+            )}
+            {missingRefs.length > 0 && (
+              <p className="flex items-start gap-1.5 text-sm text-destructive px-6 py-3 border-t border-border">
+                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>
+                  This agent still refers to {missingRefs.length === 1 ? "an item that no longer exists" : "items that no longer exist"}:{" "}
+                  {missingRefs.join(", ")}. Detach {missingRefs.length === 1 ? "it" : "them"} in the section named, or recreate{" "}
+                  {missingRefs.length === 1 ? "it" : "them"}, before saving. The running agent isn't affected.
+                </span>
+              </p>
             )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>

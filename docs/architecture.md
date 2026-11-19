@@ -98,6 +98,32 @@ the combined `status.phase` (what `kubectl get agentinstances` shows), the
 `Ready` condition, and, for a task, its result: the Job finishing is what
 triggers capturing its output. The API reads the phase from status.
 
+**It says why a workload isn't ready** (issue #42). `status.workloadMessage`
+comes from the agent's pod rather than the StatefulSet's replica count: the
+first stuck container, init containers first (`opencode: CrashLoopBackOff
+(6 restarts, last exit 1)`, `agent: ImagePullBackOff (image …)`), or the
+scheduler's reason when the pod isn't placed (`pod Unschedulable: …`). A
+pod that's merely starting -- less than 5 minutes old, no restarts, no
+image-pull, crash or failed-init state -- makes the workload `Provisioning`
+(`starting: …`), not `Degraded`, so a volume that's still binding doesn't
+look like a failure. Container restarts don't change the StatefulSet, so
+the watch alone would leave that message stale: while a workload is
+`Degraded`, `Provisioning` or `Unknown`, the controller re-observes it
+every 15 seconds.
+
+**A failed clone says which repository and why.** The clone Job (see
+[One-time repository clone](#one-time-repository-clone)) writes a per-repo
+report to its container's termination message as it goes: one line per
+repository reached, `<index> ok`, `<index> skipped` (already cloned) or
+`<index> failed <git's stderr tail>`. When the Helm install fails, the
+controller reads that report from the failed Job's pod (which Helm leaves
+behind, since the hook is only deleted on success) and records it as the
+`Helm release` step's `items`, one per repository, with credentials in
+http(s) URLs removed. A failed create's steps stay in status while the
+controller tears down the attempt, so the namespace (and the Job's pod)
+going away doesn't take the explanation with it; the next attempt's steps
+replace them.
+
 Deleting goes through the finalizer `agenthive.io/teardown`: the CR stays
 (phase `Deleting`) until the controller has removed the Helm release, the
 namespace and the sandbox, and released the name. For an instance with
@@ -219,7 +245,11 @@ failure shows in the dialog with the form intact; "Close, keep applying in
 background" leaves it. While any instance is `Provisioning`, `Updating` or
 `Deleting`, or has a step running, the list refreshes every 2 seconds. The
 agent page's Status tab shows the latest change's steps and the
-conditions.
+conditions, plus a live view of the instance's namespace from `GET
+/api/instances/{name}/details`: its pods and containers (with the log tail
+of a crash-looping or failed container), PVCs and recent events. That view
+is read from the cluster on each call, every 4 seconds while the tab is
+open, and is never part of the instance list, which stays cheap.
 
 ### Edits don't restart a working pod, except a stuck one
 

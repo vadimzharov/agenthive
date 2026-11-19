@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, FileText, Archive, PencilRuler } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, FileText, Archive, PencilRuler } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge, TaskBadge } from "./ui/badge";
@@ -15,7 +15,7 @@ import { cn } from "../lib/utils";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -33,11 +33,9 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
           <Th>Name</Th>
           <Th>Agent</Th>
           <Th>Phase</Th>
-          <Th>Image</Th>
-          <Th>URL</Th>
-          <Th>IDE</Th>
-          <Th>Browser</Th>
           <Th>Terminal</Th>
+          <Th>WEB UI</Th>
+          <Th>IDE</Th>
           <Th></Th>
         </Tr>
       </Thead>
@@ -51,6 +49,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             onViewTaskOutput={onViewTaskOutput}
             onRestart={onRestart}
             onOpenStatus={onOpenStatus}
+            onOpenAgent={onOpenAgent}
           />
         ))}
       </Tbody>
@@ -58,8 +57,22 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
   );
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus }) {
-  const image = `${inst.spec.imageRepository || ""}:${inst.spec.imageTag || ""}`;
+// Which URL is the terminal and which is the agent's own web UI (issue
+// #45). For agent types whose only UI is the ttyd terminal (Claude Code,
+// Codex CLI -- AgentProfile.TerminalAlwaysOn), inst.url *is* that
+// terminal and there's no web UI. The server reports that through
+// terminalEnabled, which is TerminalAlwaysOn || spec.opencodeTerminalEnabled;
+// the latter is rejected for anything but opencode (capabilities.go), so
+// "terminal on but not the opencode add-on" means TerminalAlwaysOn.
+function rowUrls(inst) {
+  const mainIsTerminal = !!inst.terminalEnabled && !inst.spec.opencodeTerminalEnabled;
+  return mainIsTerminal
+    ? { terminal: inst.url, webUi: "" }
+    : { terminal: inst.opencodeTerminalUrl, webUi: inst.url };
+}
+
+function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent }) {
+  const urls = rowUrls(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
   // deliberate exception to "a password never round-trips back out of
@@ -111,7 +124,14 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
   return (
     <Tr>
       <Td className="font-medium">
-        {inst.spec.name}
+        <button
+          type="button"
+          className="rounded-sm text-left text-foreground hover:text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+          title={`Open ${inst.spec.name}'s page`}
+          onClick={() => onOpenAgent?.(inst)}
+        >
+          {inst.spec.name}
+        </button>
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
@@ -137,18 +157,14 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
       </Td>
-      <Td className="font-mono text-xs text-muted-foreground">{image}</Td>
       <Td>
-        <LinkOrDash href={inst.url} />
+        <UrlActions href={urls.terminal} />
       </Td>
       <Td>
-        <LinkOrDash href={inst.codeServerUrl} />
+        <UrlActions href={urls.webUi} />
       </Td>
       <Td>
-        <LinkOrDash href={inst.browserUrl} />
-      </Td>
-      <Td>
-        <LinkOrDash href={inst.opencodeTerminalUrl} />
+        <UrlActions href={inst.codeServerUrl} />
       </Td>
       <Td className="text-right whitespace-nowrap">
         {copyError && <span className="mr-2 text-xs text-destructive">{copyError}</span>}
@@ -266,17 +282,39 @@ function PhaseDetail({ inst, onOpenStatus }) {
   );
 }
 
-function LinkOrDash({ href }) {
+// Copy + Open icon buttons in place of the printed URL (issue #45), so
+// long hostnames don't widen every row. The full URL stays in each
+// button's tooltip and aria-label.
+const ICON_BUTTON =
+  "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
+
+function UrlActions({ href }) {
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   if (!href) return <span className="text-muted-foreground">—</span>;
+
+  async function handleCopy() {
+    setCopyFailed(false);
+    try {
+      await navigator.clipboard.writeText(href);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyFailed(true);
+      setTimeout(() => setCopyFailed(false), 2000);
+    }
+  }
+
+  const copyLabel = copyFailed ? `Couldn't copy ${href}` : copied ? `Copied ${href}` : `Copy ${href}`;
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener"
-      className="inline-flex items-center gap-1 text-accent hover:underline"
-    >
-      {href} <ExternalLink className="h-3 w-3" />
-    </a>
+    <div className="flex items-center gap-0.5">
+      <button type="button" className={cn(ICON_BUTTON, copyFailed && "text-destructive")} title={copyLabel} aria-label={copyLabel} onClick={handleCopy}>
+        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+      </button>
+      <a href={href} target="_blank" rel="noopener" className={ICON_BUTTON} title={`Open ${href}`} aria-label={`Open ${href}`}>
+        <ExternalLink className="h-3.5 w-3.5" />
+      </a>
+    </div>
   );
 }
 

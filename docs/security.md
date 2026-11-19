@@ -50,6 +50,18 @@ Read this before exposing AgentHive beyond your own workstation.
   `/proc/*/status` and `/etc/passwd` as root (briefly, to find the agent
   process). If `su-exec` is missing, the session exits with an error and
   never falls back to root.
+- **The Status tab shows container logs and cluster events.** For an
+  instance that isn't healthy, `GET /api/instances/{name}/details` (the
+  agent page's Status tab) returns the last 20 log lines of a
+  crash-looping or failed container, events from the instance's namespace
+  and its sandbox, and each pod's container states. A failed clone's git
+  error is also stored in the instance's `status.steps`. AgentHive removes
+  credentials embedded in http(s) URLs (`https://user:token@host`) from all
+  of these, and never reads Secrets or environment values for them. Still,
+  an agent can print anything to its own log, and whoever can reach the
+  dashboard can read those lines (as they could through the Bash shells anyway).
+  For this, the ClusterRole grants `events` `get`/`list` cluster-wide, next
+  to the `pods/log` `get` it already had.
 - **Instance names never become cluster object names** (since v0.3.0).
   Each instance lives in `hive-<id>`, with a random ID AgentHive picks, and
   its k8s sandbox (if enabled) in `hive-<id>-sandbox`. Whoever creates an

@@ -302,13 +302,37 @@ func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// credentialResponse is a library credential plus the instances it's
+// attached to, so the Credentials page can show "used by" and disable
+// Delete up front (issue #101). Metadata only, never values.
+type credentialResponse struct {
+	credentials.Credential
+	UsedBy []string `json:"usedBy"`
+}
+
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 	list, err := s.creds.List(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	usage, err := s.provisioner.ReferenceUsage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]credentialResponse, 0, len(list))
+	for _, c := range list {
+		out = append(out, credentialResponse{Credential: c, UsedBy: nonNil(usage.Credentials[c.Name])})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }
 
 func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) {
@@ -338,11 +362,12 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 	// resolve a name that's gone), not anything running right now, but
 	// that's still a confusing way to find out. Block the delete and name
 	// which instances are in the way instead.
-	inUse, err := referencingInstances(r.Context(), s.provisioner, name)
+	usage, err := s.provisioner.ReferenceUsage(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	inUse := usage.Credentials[name]
 	if len(inUse) > 0 {
 		writeError(w, http.StatusConflict, fmt.Errorf("still attached to instance(s): %v -- detach it from each first", inUse))
 		return
@@ -520,42 +545,6 @@ func (s *Server) customSkillResponse(ctx context.Context, skill *instances.Custo
 		UsedBy:      usedBy,
 		OutdatedIn:  outdatedIn,
 	}, nil
-}
-
-// referencingInstances lists which instances currently have the named
-// credential attached (as SSHCredentialName, or in EnvCredentialNames or
-// DockerConfigCredentialNames), so handleDeleteCredential can refuse to
-// delete out from under them.
-func referencingInstances(ctx context.Context, provisioner *instances.Provisioner, name string) ([]string, error) {
-	all, err := provisioner.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var inUse []string
-	for _, inst := range all {
-		if inst.Spec.SSHCredentialName == name {
-			inUse = append(inUse, inst.Spec.Name)
-			continue
-		}
-		found := false
-		for _, envName := range inst.Spec.EnvCredentialNames {
-			if envName == name {
-				inUse = append(inUse, inst.Spec.Name)
-				found = true
-				break
-			}
-		}
-		if found {
-			continue
-		}
-		for _, dcName := range inst.Spec.DockerConfigCredentialNames {
-			if dcName == name {
-				inUse = append(inUse, inst.Spec.Name)
-				break
-			}
-		}
-	}
-	return inUse, nil
 }
 
 func (s *Server) handleGetAgentDefaults(w http.ResponseWriter, r *http.Request) {
@@ -964,13 +953,30 @@ func (s *Server) handleSetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
 
 // Saved repositories (Repositories page, issue #22). Fleet-wide, no
 // secrets -- see instances.SavedRepository.
+// repositoryResponse adds the instances created with this repo (matched
+// by URL -- instances keep their own copy of it, so deleting a saved
+// repository never affects them; issue #101).
+type repositoryResponse struct {
+	instances.SavedRepository
+	UsedBy []string `json:"usedBy"`
+}
+
 func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) {
 	repos, err := s.agentSettings.ListRepositories(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, repos)
+	usage, err := s.provisioner.ReferenceUsage(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := make([]repositoryResponse, 0, len(repos))
+	for _, repo := range repos {
+		out = append(out, repositoryResponse{SavedRepository: repo, UsedBy: nonNil(usage.RepoURLs[instances.RepoURLKey(repo.URL)])})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleCreateRepository(w http.ResponseWriter, r *http.Request) {

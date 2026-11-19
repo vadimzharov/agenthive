@@ -157,17 +157,17 @@ Top-level fields:
 | `observedRequestId` | string | The latest change AgentHive finished applying, successfully or not. The change is done when this equals `requestId`. |
 | `applyError` | string | Why applying the spec last failed. AgentHive keeps retrying with backoff until a later change fixes it. Empty once an attempt succeeds. |
 | `replacedStuckPods` | array | `[{pod, reason}]`: agent pods the last applied change replaced because they never came up (see [update](#put-apiinstancesname)). |
-| `steps` | array | Progress of the latest apply, in order: `[{name, state, startedAt, finishedAt, error}]`, `state` one of `Pending`, `Running`, `Done`, `Failed`, `Skipped`. The last step (`Agent pod ready`, or `Task running` in task mode) follows the workload after the release is applied. |
+| `steps` | array | Progress of the latest apply, in order: `[{name, state, startedAt, finishedAt, error, items}]`, `state` one of `Pending`, `Running`, `Done`, `Failed`, `Skipped`. The last step (`Agent pod ready`, or `Task running` in task mode) follows the workload after the release is applied. On a create with repositories, the `Helm release` step has `items`: one `{name, state, error}` per repository, in order, `name` being its URL. A repository that failed to clone has `state: Failed` and git's own `error` output (credentials in http(s) URLs removed). Repositories after it stay `Pending` (not reached). After a failed create, its steps stay in place while AgentHive cleans up and retries, until the next attempt starts. |
 | `stepsRequestId` | string | The `requestId` the `steps` belong to. Until it matches the request you're following, the steps are an earlier change's. |
 | `conditions` | array | Kubernetes-style conditions: `Applied` (the spec is applied; reason `Applied`, `Applying` or `ApplyFailed`) and `Ready` (the workload is up; reason is its phase). Also on `kubectl describe agentinstance`. |
-| `message` | string | Why the phase is what it is, e.g. `0/1 replicas ready`. |
+| `message` | string | Why the phase is what it is. For a workload that isn't ready, it names the container and reason from the pod, e.g. `opencode: CrashLoopBackOff (6 restarts, last exit 1)`, `agent: ImagePullBackOff (image node:does-not-exist)`, `agent-tools-copy (init): Error (exit 2)` or `pod Unschedulable: 0/3 nodes are available: …`. While a new pod is still coming up (less than 5 minutes old, nothing restarted, no image or crash error), the phase is `Provisioning` and the message starts with `starting: `. The controller re-checks an instance that isn't ready every 15 seconds, so the message stays current. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
 | `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |
 | `toolboxEnabled` | bool | The agent-tools toolbox is mounted in the pod. Same as `!spec.toolboxDisabled`. See [Toolbox](#toolbox). |
 | `spec.toolboxDisabled` | bool | Stored form of the toolbox switch, inverted so that instances created before it existed keep their toolbox. Omitted when `false`. Set it with `toolboxEnabled` on create or update. |
 | `cloneTargets` | array | What was cloned where at creation: `[{url, ref, dir, path}]`. |
 | `taskStatus`, `taskOutput`, `taskCompletedAt` | | Task mode only. Status is `Running`, `Succeeded` or `Failed`. Output is the captured pod log, truncated to the last 64 KB. |
-| `skillsOutdated` | string[] | Attached custom skills whose library version changed since they were applied. Run an update to apply them. |
+| `skillsOutdated` | string[] | Attached custom skills whose library version changed since they were applied. Run an update to apply them. A skill that no longer exists in the library isn't listed here; see [Missing credentials and skills](#missing-credentials-and-skills). |
 | `opencodeConfigEffective` | string | opencode only: the `opencode.json` actually rendered, i.e. `spec.opencodeConfigJson` plus the generated LLM gateway provider. |
 | `opencodeConfigRegenerated` | string[] | Only on a create or update response that sent `opencodeConfigJson`: the keys in it that the LLM gateway owns and that were overwritten or removed instead of saved as sent, as dot-joined paths (`provider.llm.options.baseURL`, `provider.llm.models.extra`). See [opencode.json and the LLM gateway](#opencodejson-and-the-llm-gateway). |
 | `restartPending` | bool | A Secret/ConfigMap the pod uses, or the pod template, changed and the pod hasn't been restarted to pick it up. See [restart](#restart-an-instance). |
@@ -224,6 +224,51 @@ curl -s $AH/api/instances
 
 Get one instance. `200` with an [`Instance`](#the-instance-object), or `404`.
 
+### `GET /api/instances/{name}/details`
+
+The live Kubernetes view behind the agent page's **Status** tab: the pods,
+volumes and recent events in the instance's namespace. It's read from the
+cluster on every call, so it isn't part of the instance list. `200`, or `404`
+if there's no such instance.
+
+```sh
+curl -s $AH/api/instances/my-agent/details
+```
+
+```json
+{
+  "pods": [{
+    "name": "opencode-01-0", "workload": true, "phase": "Running",
+    "node": "worker-2", "startedAt": "2026-11-19T15:34:50Z", "restarts": 8,
+    "reason": "opencode: CrashLoopBackOff (8 restarts, last exit 1)",
+    "conditions": [{"type": "Ready", "status": "False", "reason": "ContainersNotReady", "message": "…"}],
+    "containers": [
+      {"name": "agent-tools-copy", "init": true, "image": "ghcr.io/…/agenthive-agent-tools:v0.1.1",
+       "state": "terminated", "reason": "Completed", "exitCode": 0, "ready": false, "restarts": 0},
+      {"name": "opencode", "image": "ghcr.io/anomalyco/opencode:latest",
+       "state": "waiting", "reason": "CrashLoopBackOff", "ready": false, "restarts": 8,
+       "lastReason": "Error", "lastExitCode": 1,
+       "logTail": "Error: Configuration is invalid at /home/opencode/.config/opencode/opencode.json\n…"}
+    ]
+  }],
+  "volumes": [{"name": "config-opencode-01-0", "phase": "Bound", "size": "1Gi", "storageClass": "…"}],
+  "events": [{"time": "2026-11-19T15:45:05Z", "type": "Warning", "reason": "BackOff",
+              "object": "pod/opencode-01-0", "namespace": "hive-l7ntbz8lpz8w",
+              "message": "Back-off restarting failed container opencode in pod …", "count": 52}],
+  "fetchedAt": "2026-11-19T15:46:00Z"
+}
+```
+
+| Field | Description |
+|---|---|
+| `pods` | Every pod in the instance's namespace: the agent's own pod (`workload: true`, listed first), and others such as the clone Job's or buildkitd's. `reason` is the same one-line reason as the instance's `message`. `containers` lists init containers (`init: true`) and then the regular ones, with `state` (`waiting`, `running` or `terminated`), `reason`, `message`, `exitCode`, `restarts`, and the previous run's `lastReason`/`lastExitCode`. |
+| `containers[].logTail` | The last 20 lines (at most 8 KiB) of the log of a container that's crash-looping (its previous run) or that terminated with an error. Terminal escape codes and credentials in http(s) URLs are removed. Empty for healthy containers. |
+| `volumes` | The PVCs in the namespace, with `phase`, `size` and `storageClass`. |
+| `events` | The 20 most recent events in the namespace and the instance's sandbox namespace (if any), newest first. |
+| `errors` | The parts that couldn't be read (e.g. missing RBAC), as messages. The rest is still returned. |
+
+It never returns Secret contents or environment values.
+
 ### `POST /api/instances`
 
 Create an instance. AgentHive creates the namespace, a ResourceQuota,
@@ -247,7 +292,7 @@ curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
 |---|---|
 | `202` | Accepted. Body is the new [`Instance`](#the-instance-object) (`phase: Provisioning`) with its `requestId`. See [Following a change](#following-a-change). |
 | `201` | With `?wait=true`: created. Body is the new instance. |
-| `400` | Validation failed (bad name, unknown credential or skill, incompatible options). With `?wait=true`, also when provisioning it failed. |
+| `400` | Validation failed (bad name, a credential or skill that doesn't exist, a credential of the wrong kind, incompatible options). With `?wait=true`, also when provisioning it failed. |
 | `409` | The name is taken. |
 
 Two creates of the same name at the same time: exactly one succeeds, the
@@ -292,9 +337,9 @@ afterwards; recreate the instance instead.
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
 | `restoreConfigFrom` | string | **Create-only.** Name of a [saved config](#saved-configs) to restore into the new `config` PVC. Persistent Claude/Codex only, and the agent type must match. |
-| `sshCredentialName` | string | An SSH [credential](#credentials) to attach. |
-| `envCredentialNames` | string[] | Env credentials to attach. Merged into one env Secret; later names win on a key collision. |
-| `dockerConfigCredentialNames` | string[] | Registry credentials to attach (for `buildctl` pushes). |
+| `sshCredentialName` | string | An SSH [credential](#credentials) to attach. Must exist and be of kind `ssh`, or it's a `400`. |
+| `envCredentialNames` | string[] | Env credentials to attach. Merged into one env Secret; later names win on a key collision. Each must exist and be of kind `env`. |
+| `dockerConfigCredentialNames` | string[] | Registry credentials to attach (for `buildctl` pushes). Each must exist and be of kind `registry`. |
 | `customSkills` | string[] | [Custom skills](#custom-skills) to mount. Unknown names are a `400`. |
 | `serverPassword`, `codeServerPassword`, `browserPassword` | string | **Write-only.** Basic-auth passwords for the agent UI/terminal, code-server and the browser UI. Generated when empty. |
 
@@ -398,7 +443,7 @@ takes effect after an upgrade, on the instance's next render and restart.
 
 Runs only the fast pre-flight checks of a create (name validity, name already
 taken, clone plan, opencode.json, tools image, runtime image, toolbox
-rules, custom skills) without
+rules, attached credentials and custom skills) without
 touching the cluster. The UI calls it before closing the create dialog. Same body as
 `POST /api/instances`.
 
@@ -419,8 +464,10 @@ Update an instance: saves the merged spec, and AgentHive re-renders its Helm
 release with it. `202` with the [`Instance`](#the-instance-object)
 (`phase: Updating`) and its `requestId`, see
 [Following a change](#following-a-change); with `?wait=true`, `200` once
-applied. `400` on a validation error (with `?wait=true`, also when applying it
-failed, e.g. a Helm error), `404` if it doesn't exist, `409` if the instance is
+applied. `400` on a validation error, including an attached credential or
+skill that no longer exists (see
+[Missing credentials and skills](#missing-credentials-and-skills); with
+`?wait=true`, also when applying it failed, e.g. a Helm error), `404` if it doesn't exist, `409` if the instance is
 still being created, or if its sandbox namespace exists but belongs to
 something else, or is still being deleted after more than two minutes.
 
@@ -474,6 +521,34 @@ it the [default hostname](#hostnames).
 curl -s -X PUT $AH/api/instances/demo-claude -H 'Content-Type: application/json' \
   -d '{"envCredentialNames": [], "browserEnabled": true, "browserHost": "demo-claude-web.agents.example.com"}'
 ```
+
+### Missing credentials and skills
+
+An instance refers to credentials and custom skills by name. Deleting one
+that's still attached is refused (`409`), but a reference can still be left
+pointing at nothing: the credential's Secret or ConfigMap, or the skill's
+ConfigMap, was deleted directly in Kubernetes, or it was deleted before
+these checks existed.
+
+The running agent isn't affected: its pod uses the instance's own copy of
+the credentials and skills, so pod restarts and
+[`POST .../restart`](#restart-an-instance) keep working.
+
+Create, `POST /api/instances/check` and `PUT /api/instances/{name}` check
+every attached credential and skill, and return `400` naming the first one
+that's missing or attached in a slot of the wrong kind:
+
+```json
+{"error": "env credential \"old-keys\" does not exist -- detach it or recreate it"}
+{"error": "SSH credential \"llm-keys\" is of kind env, not ssh -- detach it or pick one of kind ssh"}
+{"error": "custom skill \"code-style\" does not exist -- detach it or recreate it"}
+```
+
+The update checks the merged spec, so it's rejected even when the request
+doesn't touch these fields, and nothing is saved. To fix it, send the list
+without the missing name (for example `"envCredentialNames": ["llm-keys"]`,
+or `"sshCredentialName": ""`), or recreate the item with the same name and
+kind.
 
 ### Restart an instance
 
@@ -711,11 +786,13 @@ a value.**
 ### The `Credential` object
 
 ```json
-{"name": "demo-llm-keys", "kind": "env", "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z"}
+{"name": "demo-llm-keys", "kind": "env", "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z", "usedBy": ["demo-claude"]}
 ```
 
 `envKeys` is set for `env` credentials and `registryServer` for `registry`
-credentials. SSH credentials only show the name.
+credentials. SSH credentials only show the name. `usedBy` lists the
+instances that have the credential attached, sorted (`[]` when none). It's
+returned by `GET /api/credentials` only, not by `POST`.
 
 ### `GET /api/credentials`
 
@@ -747,7 +824,13 @@ delete it and create it again.
 ### `DELETE /api/credentials/{name}`
 
 `204` on success, `404` if missing, `409` if any instance still has it
-attached. The error message names those instances.
+attached. The error message names those instances:
+
+```json
+{"error": "still attached to instance(s): [demo-claude] -- detach it from each first"}
+```
+
+Detach it from each instance first (`usedBy` in the list shows which).
 
 ## Custom skills
 
@@ -786,7 +869,7 @@ existed have them off.
 | `POST /api/custom-skills` | Body `{name, description, body, showOnHive, hiveLabel}`. `name`: lowercase words joined by `-`, at most 57 characters, not a built-in skill name. `description`: required, one line. `showOnHive`/`hiveLabel`: optional, see above. `201`, `400` (validation), `409` (exists). |
 | `GET /api/custom-skills/{name}` | `200` or `404`. |
 | `PUT /api/custom-skills/{name}` | Body `{description, body, showOnHive, hiveLabel}`. A full replace: an omitted `showOnHive`/`hiveLabel` turns the hex off. The name can't change. `200`, `400`, `404`. |
-| `DELETE /api/custom-skills/{name}` | `204`, `404`, or `409` if still attached to instances. |
+| `DELETE /api/custom-skills/{name}` | `204`, `404`, or `409` if still attached to instances; the message names them, same as for [credentials](#delete-apicredentialsname). |
 
 ## Repositories
 
@@ -795,11 +878,17 @@ repository picker. These are just URLs; access keys stay in
 [credentials](#credentials).
 
 ```json
-{"id": "3f9edb294f13", "url": "git@github.com:example/demo-app.git", "name": "demo-app", "defaultRef": "main", "displayName": "demo-app"}
+{"id": "3f9edb294f13", "url": "git@github.com:example/demo-app.git", "name": "demo-app", "defaultRef": "main", "displayName": "demo-app", "usedBy": ["demo-claude"]}
 ```
 
 `id` is generated. `displayName` is computed (`name`, or the repository name
-from the URL) and never stored.
+from the URL) and never stored. `usedBy` (from `GET` only) lists the
+instances that were created with this repository, matched by URL (a trailing
+`/` or `.git` doesn't matter).
+
+Deleting a repository is never blocked: an instance keeps its own copy of the
+URL, and its cloned workspace is untouched. It only disappears from this list
+and the create dialog's picker.
 
 | Route | Description |
 |---|---|
@@ -1021,6 +1110,7 @@ data.
 | GET, POST | `/api/instances` | [Instances](#instances) |
 | POST | `/api/instances/check` | [Instances](#post-apiinstancescheck) |
 | GET, PUT, DELETE | `/api/instances/{name}` | [Instances](#instances) |
+| GET | `/api/instances/{name}/details` | [Details](#get-apiinstancesnamedetails) |
 | POST | `/api/instances/{name}/restart` | [Restart](#restart-an-instance) |
 | GET | `/api/instances/{name}/password` | [Passwords](#get-apiinstancesnamepassword) |
 | POST | `/api/instances/{name}/save-config` | [Save config](#post-apiinstancesnamesave-config) |

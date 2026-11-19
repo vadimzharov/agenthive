@@ -132,13 +132,14 @@ export function CredentialsPage() {
               <Th>Name</Th>
               <Th>Kind</Th>
               <Th>Details</Th>
+              <Th>Used by</Th>
               <Th></Th>
             </Tr>
           </Thead>
           <Tbody>
             {creds.length === 0 ? (
               <Tr>
-                <Td colSpan={4} className="text-muted-foreground">
+                <Td colSpan={5} className="text-muted-foreground">
                   No credentials saved yet.
                 </Td>
               </Tr>
@@ -154,10 +155,21 @@ export function CredentialsPage() {
                       ? c.registryServer
                       : "deploy keypair"}
                   </Td>
+                  <Td className="text-muted-foreground">
+                    {c.usedBy && c.usedBy.length > 0 ? c.usedBy.join(", ") : "—"}
+                  </Td>
                   <Td className="text-right">
-                    <Button variant="danger" size="sm" onClick={() => handleDelete(c.name)}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </Button>
+                    {/* In use: the API refuses the delete (409), so say why up front. */}
+                    <span title={c.usedBy?.length ? `Attached to ${c.usedBy.join(", ")} -- detach it from each agent first` : undefined}>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        disabled={c.usedBy?.length > 0}
+                        onClick={() => handleDelete(c.name)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </Button>
+                    </span>
                   </Td>
                 </Tr>
               ))

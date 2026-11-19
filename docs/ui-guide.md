@@ -21,6 +21,9 @@ browser, terminal) and actions:
   history so a future instance can start from it. See
   [Saved configs](#saved-configs).
 - **Edit** opens the same dialog as create, with create-only fields locked.
+  If the instance still refers to a credential or custom skill that no
+  longer exists, the dialog says so; see
+  [Missing credentials and skills](#missing-credentials-and-skills).
 - **Delete** removes the instance **and its namespace, including all
   volumes**, unless the instance's [volume retention](#volume-retention) is
   **Retain**. You have to confirm; the confirmation says which of the two
@@ -57,17 +60,50 @@ The phase badge says where an instance is:
 
 | Phase | Meaning |
 |---|---|
-| **Provisioning** | Being created. |
+| **Provisioning** | Being created, or its new pod is still starting (a volume binding, an image pulling) for up to 5 minutes. |
 | **Updating** | An edit is saved and being applied. |
 | **Running** | Up (for a task: still running). |
-| **Degraded** | Not fully up -- the pod is still starting, or the last edit failed to apply (the message says which). |
+| **Degraded** | Not up: a container is crash-looping or failed, its image can't be pulled, the pod still isn't running after 5 minutes (e.g. no node can fit it), or the last edit failed to apply. The reason line says which. |
 | **Failed** | Creating it failed (or, for a task, the task failed). |
 | **Succeeded** | A task that finished successfully (only appears for task-mode instances). |
 | **Deleting** | Being deleted; it disappears from the list when it's gone. |
 
-Hover the badge for details, including the step in progress (e.g.
-*Step: Helm release (6/7)*). While any instance is being created, updated or
-deleted, the list refreshes by itself.
+Under the badge, a line says what's going on:
+
+- While a change is being applied: a progress bar, the step count, the time
+  since it started, and the current step, e.g. *Agent pod ready: starting:
+  pod Unschedulable: … unbound immediate PersistentVolumeClaims* while the
+  volume binds.
+- When an instance is **Degraded** or **Failed**: the reason, taken from
+  the pod, e.g. *opencode: CrashLoopBackOff (6 restarts, last exit 1)*,
+  *agent: ImagePullBackOff (image node:does-not-exist)*, or, for a create
+  whose clone failed, *clone git@github.com:acme/api.git: Permission denied
+  (publickey).*
+
+Click the badge or that line to open the instance's
+[Status tab](#working-with-an-instance) with the full picture.
+
+### Staying up to date
+
+The Agents table, the Hive view and the sidebar's list of agents refresh by
+themselves, with no need to reload the page:
+
+- every **5 seconds** normally;
+- every **2 seconds** while any instance is being created, updated, deleted
+  or restarted, so progress shows as it happens. A running task alone
+  doesn't speed it up: tasks take a long time, and the 5-second refresh
+  still catches when one finishes.
+
+After you create, edit, delete or restart an instance, the list refreshes
+right away instead of waiting for the next tick. Refreshes never overlap: a
+refresh asked for while one is in progress runs as soon as it's done.
+
+While the browser tab is hidden (another tab in front, the window
+minimized), refreshing pauses. When you come back to the tab or the
+window, the list refreshes at once and the regular refresh resumes.
+
+If AgentHive can't be reached for a while, the page keeps showing the last
+list it got and keeps trying; it catches up when the connection is back.
 
 An amber **Restart pending** badge means an edit changed something the
 running pod only reads at startup. Click it to restart the pod when it suits
@@ -89,7 +125,14 @@ its enabled capabilities around it (toolbox, terminal, registry, Kubernetes
 awareness, browser, IDE, ...). The **TOOLS** hex means the instance has the
 toolbox; hover it to see which image. An agent without a TOOLS hex runs
 without a toolbox (see [Toolbox on or off](#toolbox-on-or-off)). You can
-change the hex labels on the Harness page.
+change the hex labels on the Harness page. Hover the agent in the middle for
+its name, type and phase, with a second line for the step in progress or
+the reason it's Degraded or Failed.
+
+The map keeps its layout across refreshes. Clusters move only when an
+agent is added or removed (or the window is resized): the map then spreads
+them out again, shrinking them a little as more agents join so everyone
+still fits without scrolling.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,
@@ -132,8 +175,12 @@ after creation. Everything else can be changed with **Edit**.
 missing credentials, ...) and shows any problem in the dialog. Then the
 dialog closes and the new instance appears right away as **Provisioning**.
 If creating it fails in the cluster, it stays in the list as **Failed** with
-the reason, and a banner shows the error; AgentHive keeps retrying. Edit it
-to fix the cause, or delete it.
+the reason, and a banner shows the error; AgentHive keeps retrying. Its
+Status tab shows which step failed and why. If a repository couldn't be
+cloned, it shows git's own error for that repository, with a hint for common
+causes (an SSH key the host doesn't accept, a repository that doesn't exist
+or isn't readable, a host that can't be reached, a missing branch). Use
+**Edit & retry** there to fix the cause, or **Delete**.
 
 **Save** in the edit dialog keeps it open on **Applying…** and lists the
 steps as AgentHive applies the change. When it's done, the dialog closes. If
@@ -162,6 +209,30 @@ Saving opencode.json doesn't restart the agent. The instance shows
 **Restart pending** and offers a restart, and opencode reads the new file
 when it starts. If the file is invalid for opencode, for example a model
 `limit` without `output`, the pod crash-loops and its log names the bad key.
+
+### Missing credentials and skills
+
+![Edit dialog with a missing credential](images/edit-missing-reference.png)
+
+A credential or custom skill that's attached to an agent can't be deleted
+from the UI, but it can still disappear: someone deletes its Secret or
+ConfigMap directly in Kubernetes, or it was deleted before AgentHive checked
+this. The running agent keeps working, because its pod has its own copy.
+
+When you open **Edit** on such an agent, the dialog:
+
+- shows each missing env credential, registry credential (**Docker build**)
+  and custom skill as a checked red entry, "no longer exists; uncheck to
+  detach", and a missing SSH key as "(no longer exists)" in the SSH deploy
+  key list;
+- shows a banner at the bottom naming every missing item and the section
+  it's in.
+
+**Save** is refused until each missing item is detached (unchecked, or the
+SSH key set to another key or "none") or recreated with the same name and
+kind on the Credentials page or the Harness → Skills tab. The error appears
+in the dialog, which stays open, so nothing you typed is lost. The create
+dialog runs the same check before it closes.
 
 ### Toolbox on or off
 
@@ -261,9 +332,25 @@ Click an instance under **Agents** in the sidebar to open it:
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
   browser the agent drives over CDP. In task mode, this tab is hidden
   (the browser is CDP-only with no web UI).
-- **Status** shows the latest change's steps, with how long each took and
-  the error of one that failed, and two conditions: **Applied** (the
-  instance's settings are applied) and **Ready** (its pod, or task, is up).
+- **Status** shows what's going on with the instance, refreshed every few
+  seconds:
+  - for a Degraded instance, a banner with the reason, a hint when it's a
+    known one, and the last lines of a crash-looping container's log (from
+    its previous run);
+  - for a failed create, which step failed, each repository's clone result
+    with git's error, and **Edit & retry** and **Delete** buttons;
+  - the latest change's steps, with how long each took, and two conditions:
+    **Applied** (the instance's settings are applied) and **Ready** (its pod,
+    or task, is up);
+  - **Pods**: every pod in the instance's namespace, with its conditions and
+    each container's state, reason, restarts and image;
+  - **Volumes**: the PVCs, with their phase and size;
+  - **Recent events** in the namespace (and the sandbox namespace), newest
+    first, with a **Warnings only** filter. Kubernetes keeps events for
+    about an hour.
+
+  Log lines and events are shown with credentials in URLs removed. Secret
+  and environment values are never shown.
 
 ![Status tab](images/status.png)
 
@@ -284,7 +371,7 @@ hostname from the create dialog). That page asks for the instance password;
 On the instance's own public URL (**Open in new tab**), a plain drag doesn't
 reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
 
-The **Shell** tabs are plain terminals: select text to copy it, and scroll
+The **Bash (root)** and **Bash (agent UID)** tabs are plain terminals: select text to copy it, and scroll
 with the wheel as usual. Switching tabs closes the inactive terminal
 session (same as the TTY tab).
 
@@ -310,7 +397,9 @@ Everything AgentHive deploys alongside the agent itself:
   a custom skill and give it a label (up to 6 characters) to draw it as a
   hex on every agent it's attached to. The label is shown next to the
   skill's name in the list. Changing these two fields doesn't restart any
-  agent.
+  agent. The **Used by** column lists the agents a custom skill is attached
+  to. While it's attached anywhere, its delete button is disabled (hover it
+  to see why): detach it from those agents first.
 
 ## Credentials
 
@@ -319,8 +408,11 @@ Everything AgentHive deploys alongside the agent itself:
 Secrets you create once and attach to many instances: SSH deploy keys, env
 var bundles (`ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, ...) and
 registry logins. Values are never shown again after creation, only the name
-and, for env bundles, the variable names. A credential that's still attached
-to an instance can't be deleted.
+and, for env bundles, the variable names.
+
+The **Used by** column lists the agents each credential is attached to. While
+it's attached to any, **Delete** is disabled (hover it to see which agents):
+detach it from each one with **Edit** first.
 
 ## Repositories
 
@@ -329,6 +421,11 @@ to an instance can't be deleted.
 A shared list of git repositories (SSH URL, display name, default branch)
 that the create dialog's **Repository** section offers. Access keys stay in
 Credentials.
+
+The **Used by** column lists the agents that were created with each
+repository (matched by URL). Deleting a repository is always allowed and
+doesn't affect those agents: each keeps its own copy of the URL and its
+cloned workspace. The delete confirmation names them.
 
 ## Saved configs
 
