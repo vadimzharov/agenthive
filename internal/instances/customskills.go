@@ -33,6 +33,41 @@ type CustomSkill struct {
 	Body        string    `json:"body"`
 	ContentHash string    `json:"contentHash"`
 	CreatedAt   time.Time `json:"createdAt"`
+	SkillHiveDisplay
+}
+
+// SkillHiveDisplay opts a custom skill into the Hive view (issue #121):
+// every agent the skill is attached to draws an extra hex labeled
+// HiveLabel. Display-only -- it's deliberately not part of ContentHash,
+// so toggling it or editing the label never marks attached instances'
+// copies as outdated or needs a Helm upgrade. Skills saved before #121
+// decode with the zero value (off, no label).
+type SkillHiveDisplay struct {
+	ShowOnHive bool   `json:"showOnHive"`
+	HiveLabel  string `json:"hiveLabel"`
+}
+
+// validate applies the same limit as the capability hex labels
+// (maxHexLabelLen, see SetHarnessCapabilityLabels) so a skill label
+// can't overflow its hex either, and requires a label when the skill is
+// shown -- a blank skill hex would be indistinguishable from an empty
+// ring position.
+func (d SkillHiveDisplay) validate() error {
+	if strings.TrimSpace(d.HiveLabel) != d.HiveLabel {
+		return fmt.Errorf("hiveLabel must not start or end with whitespace")
+	}
+	if d.ShowOnHive && d.HiveLabel == "" {
+		return fmt.Errorf("hiveLabel is required when showOnHive is true")
+	}
+	if len(d.HiveLabel) > maxHexLabelLen {
+		return fmt.Errorf("hiveLabel: %q is longer than %d characters", d.HiveLabel, maxHexLabelLen)
+	}
+	for _, r := range d.HiveLabel {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("hiveLabel must not contain control characters")
+		}
+	}
+	return nil
 }
 
 type CustomSkillManager struct {
@@ -93,11 +128,14 @@ func ComputeContentHash(name, description, body string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (m *CustomSkillManager) Create(ctx context.Context, name, description, body string) (*CustomSkill, error) {
+func (m *CustomSkillManager) Create(ctx context.Context, name, description, body string, hive SkillHiveDisplay) (*CustomSkill, error) {
 	if err := validateCustomSkill(name, description, body); err != nil {
 		return nil, err
 	}
-	skill := &CustomSkill{Name: name, Description: description, Body: body, ContentHash: ComputeContentHash(name, description, body), CreatedAt: time.Now()}
+	if err := hive.validate(); err != nil {
+		return nil, err
+	}
+	skill := &CustomSkill{Name: name, Description: description, Body: body, ContentHash: ComputeContentHash(name, description, body), CreatedAt: time.Now(), SkillHiveDisplay: hive}
 	if err := m.save(ctx, skill, true); err != nil {
 		return nil, err
 	}
@@ -136,15 +174,20 @@ func (m *CustomSkillManager) List(ctx context.Context) ([]*CustomSkill, error) {
 	return skills, nil
 }
 
-func (m *CustomSkillManager) Update(ctx context.Context, name, description, body string) (*CustomSkill, error) {
+// Update is a full replace, the Hive display fields included: omitting
+// showOnHive/hiveLabel from a PUT turns the hex off.
+func (m *CustomSkillManager) Update(ctx context.Context, name, description, body string, hive SkillHiveDisplay) (*CustomSkill, error) {
 	if err := validateCustomSkill(name, description, body); err != nil {
+		return nil, err
+	}
+	if err := hive.validate(); err != nil {
 		return nil, err
 	}
 	existing, err := m.Get(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	skill := &CustomSkill{Name: name, Description: description, Body: body, ContentHash: ComputeContentHash(name, description, body), CreatedAt: existing.CreatedAt}
+	skill := &CustomSkill{Name: name, Description: description, Body: body, ContentHash: ComputeContentHash(name, description, body), CreatedAt: existing.CreatedAt, SkillHiveDisplay: hive}
 	if err := m.save(ctx, skill, false); err != nil {
 		return nil, err
 	}

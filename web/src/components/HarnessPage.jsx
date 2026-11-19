@@ -962,16 +962,20 @@ function buildSkillContent({ name, description, body }) {
   return `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}`;
 }
 
+const EMPTY_SKILL_FORM = { name: "", description: "", body: "", showOnHive: false, hiveLabel: "" };
+
 // Custom skills library (issue #27) — user-defined SKILL.md files,
 // attachable per instance. CRUD via /api/custom-skills, stored as
-// individual ConfigMaps (agenthive-skill-<name>).
+// individual ConfigMaps (agenthive-skill-<name>). showOnHive/hiveLabel
+// (issue #121) are display-only: they draw an extra hex on the Hive view
+// for every agent the skill is attached to.
 function CustomSkillsSection() {
   const [skills, setSkills] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null); // skill being edited/created
-  const [editForm, setEditForm] = useState({ name: "", description: "", body: "" });
+  const [editForm, setEditForm] = useState(EMPTY_SKILL_FORM);
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
   const [deleting, setDeleting] = useState(null);
@@ -995,14 +999,20 @@ function CustomSkillsSection() {
 
   function openCreate() {
     setEditing(null);
-    setEditForm({ name: "", description: "", body: "" });
+    setEditForm(EMPTY_SKILL_FORM);
     setError("");
     setDialogOpen(true);
   }
 
   function openEdit(skill) {
     setEditing(skill);
-    setEditForm({ name: skill.name, description: skill.description, body: skill.body });
+    setEditForm({
+      name: skill.name,
+      description: skill.description,
+      body: skill.body,
+      showOnHive: !!skill.showOnHive,
+      hiveLabel: skill.hiveLabel || "",
+    });
     setError("");
     setDialogOpen(true);
   }
@@ -1015,17 +1025,20 @@ function CustomSkillsSection() {
         name: editForm.name.trim(),
         description: editForm.description.trim(),
         body: editForm.body,
+        showOnHive: editForm.showOnHive,
+        hiveLabel: editForm.hiveLabel.trim(),
       };
       let result;
       if (editing) {
-        result = await api.updateCustomSkill(editing.name, { description: payload.description, body: payload.body });
+        const { name: _name, ...update } = payload;
+        result = await api.updateCustomSkill(editing.name, update);
       } else {
         result = await api.createCustomSkill(payload);
       }
       setJustSaved(true);
       setDialogOpen(false);
       setEditing(null);
-      setEditForm({ name: "", description: "", body: "" });
+      setEditForm(EMPTY_SKILL_FORM);
       // Update or add in list
       setSkills((prev) => {
         const idx = prev.findIndex((s) => s.name === result.name);
@@ -1096,7 +1109,17 @@ function CustomSkillsSection() {
             ) : (
               skills.map((skill) => (
                 <Tr key={skill.name}>
-                  <Td className="font-medium">{skill.name}</Td>
+                  <Td className="font-medium">
+                    {skill.name}
+                    {skill.showOnHive && (
+                      <span
+                        className="ml-2 rounded border border-accent px-1.5 py-0.5 text-[10px] font-bold text-accent"
+                        title="Shown on the Hive view with this label"
+                      >
+                        {skill.hiveLabel}
+                      </span>
+                    )}
+                  </Td>
                   <Td className="text-muted-foreground" style={{ maxWidth: 280 }}>{skill.description}</Td>
                   <Td className="font-mono text-xs text-muted-foreground" style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {skill.body.split("\n")[0]}
@@ -1138,7 +1161,7 @@ function CustomSkillsSection() {
           if (!open) {
             setDialogOpen(false);
             setEditing(null);
-            setEditForm({ name: "", description: "", body: "" });
+            setEditForm(EMPTY_SKILL_FORM);
             setError("");
           }
         }}
@@ -1174,13 +1197,34 @@ function CustomSkillsSection() {
                 onChange={(e) => setEditForm((f) => ({ ...f, body: e.target.value }))}
               />
             </Field>
+            <label className="flex items-center gap-2 text-sm mt-1">
+              <Checkbox
+                checked={editForm.showOnHive}
+                onCheckedChange={(v) => setEditForm((f) => ({ ...f, showOnHive: v === true }))}
+              />
+              Show on the Hive view
+            </label>
+            {editForm.showOnHive && (
+              <Field
+                label="Hive label"
+                hint={`Drawn on the skill's hex next to every agent it's attached to. Up to ${MAX_HEX_LABEL_LEN} characters.`}
+              >
+                <Input
+                  required
+                  maxLength={MAX_HEX_LABEL_LEN}
+                  placeholder="LINT"
+                  value={editForm.hiveLabel}
+                  onChange={(e) => setEditForm((f) => ({ ...f, hiveLabel: e.target.value }))}
+                />
+              </Field>
+            )}
             {error && <p className="text-sm text-destructive mt-2">{error}</p>}
           </DialogBody>
           <DialogFooter>
-            <Button variant="secondary" onClick={() => { setDialogOpen(false); setEditing(null); setEditForm({ name: "", description: "", body: "" }); setError(""); }}>
+            <Button variant="secondary" onClick={() => { setDialogOpen(false); setEditing(null); setEditForm(EMPTY_SKILL_FORM); setError(""); }}>
               Cancel
             </Button>
-            <Button onClick={handleSave} disabled={saving || !editForm.name || !editForm.description}>
+            <Button onClick={handleSave} disabled={saving || !editForm.name || !editForm.description || (editForm.showOnHive && !editForm.hiveLabel.trim())}>
               {saving ? "Saving…" : editing ? "Save changes" : "Create skill"}
             </Button>
           </DialogFooter>

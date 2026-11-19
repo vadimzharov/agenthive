@@ -349,6 +349,8 @@ type CustomSkillResponse struct {
 	Body        string   `json:"body"`
 	ContentHash string   `json:"contentHash"`
 	CreatedAt   string   `json:"createdAt"`
+	ShowOnHive  bool     `json:"showOnHive"`
+	HiveLabel   string   `json:"hiveLabel"`
 	UsedBy      []string `json:"usedBy"`
 	OutdatedIn  []string `json:"outdatedIn"`
 }
@@ -357,11 +359,13 @@ type createCustomSkillRequest struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Body        string `json:"body"`
+	instances.SkillHiveDisplay
 }
 
 type updateCustomSkillRequest struct {
 	Description string `json:"description"`
 	Body        string `json:"body"`
+	instances.SkillHiveDisplay
 }
 
 func (s *Server) handleListCustomSkills(w http.ResponseWriter, r *http.Request) {
@@ -384,7 +388,7 @@ func (s *Server) handleCreateCustomSkill(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	skill, err := s.customSkills.Create(r.Context(), req.Name, req.Description, req.Body)
+	skill, err := s.customSkills.Create(r.Context(), req.Name, req.Description, req.Body, req.SkillHiveDisplay)
 	switch {
 	case errors.Is(err, instances.ErrCustomSkillAlreadyExists):
 		writeError(w, http.StatusConflict, err)
@@ -423,7 +427,7 @@ func (s *Server) handleUpdateCustomSkill(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	skill, err := s.customSkills.Update(r.Context(), r.PathValue("name"), req.Description, req.Body)
+	skill, err := s.customSkills.Update(r.Context(), r.PathValue("name"), req.Description, req.Body, req.SkillHiveDisplay)
 	switch {
 	case errors.Is(err, instances.ErrCustomSkillNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -475,6 +479,8 @@ func (s *Server) customSkillResponses(ctx context.Context, skills []*instances.C
 			Body:        skill.Body,
 			ContentHash: skill.ContentHash,
 			CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
+			ShowOnHive:  skill.ShowOnHive,
+			HiveLabel:   skill.HiveLabel,
 			UsedBy:      ub,
 			OutdatedIn:  oi,
 		})
@@ -493,6 +499,8 @@ func (s *Server) customSkillResponse(ctx context.Context, skill *instances.Custo
 		Body:        skill.Body,
 		ContentHash: skill.ContentHash,
 		CreatedAt:   skill.CreatedAt.Format(time.RFC3339),
+		ShowOnHive:  skill.ShowOnHive,
+		HiveLabel:   skill.HiveLabel,
 		UsedBy:      usedBy,
 		OutdatedIn:  outdatedIn,
 	}, nil
