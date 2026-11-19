@@ -15,7 +15,136 @@ function taskJobName(spec) {
 	return spec.workloadName ? spec.workloadName + "-task" : "task-run";
 }
 
-export function TaskOutputPage({ instance, loading, onBack }) {
+// maxLogLines caps the in-memory line buffer to prevent unbounded growth.
+const maxLogLines = 10000;
+
+export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
+	// All hooks must be before any early return (React rules of hooks).
+	const [logLines, setLogLines] = useState([]);
+	const [follow, setFollow] = useState(true);
+	const [reconnecting, setReconnecting] = useState(false);
+	const [streamDone, setStreamDone] = useState(false);
+	const scrollRef = useRef(null);
+	const eventSourceRef = useRef(null);
+	const followRef = useRef(follow);
+	const pendingLinesRef = useRef([]);
+
+	followRef.current = follow;
+
+	const name = instance ? instance.spec.name : "";
+	const isRunning =
+		instance && (instance.taskStatus === "Running" || !instance.taskStatus);
+
+	const scrollToBottom = useCallback(() => {
+		if (scrollRef.current) {
+			scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+		}
+	}, []);
+
+	const handleScroll = useCallback(() => {
+		if (!scrollRef.current) return;
+		const el = scrollRef.current;
+		const atBottom =
+			el.scrollHeight - el.scrollTop - el.clientHeight < 50;
+		if (followRef.current && !atBottom) {
+			setFollow(false);
+		} else if (!followRef.current && atBottom) {
+			setFollow(true);
+		}
+	}, []);
+
+	// Open SSE stream when task is running. Effect depends only on name
+	// and isRunning — follow is read from a ref to avoid re-opening on
+	// every scroll toggle.
+	useEffect(() => {
+		if (!isRunning || !name) return;
+
+		let es = null;
+		let retryTimer = null;
+		let done = false;
+
+		const openStream = () => {
+			if (done) return;
+
+			// Close existing connection.
+			if (es) {
+				es.close();
+			}
+
+			es = new EventSource(
+				`/api/instances/${name}/logs?follow=true&tailLines=1000`
+			);
+			eventSourceRef.current = es;
+			setReconnecting(false);
+
+			// Use addEventListener for named "chunk" events — onmessage
+			// only receives anonymous events, not named ones.
+			es.addEventListener("chunk", (event) => {
+				setReconnecting(false);
+				const line = event.data;
+				setLogLines((prev) => {
+					const next = [...prev, line];
+					// Cap in-memory lines.
+					if (next.length > maxLogLines) {
+						return next.slice(next.length - maxLogLines);
+					}
+					return next;
+				});
+				if (followRef.current) {
+					requestAnimationFrame(scrollToBottom);
+				}
+			});
+
+			es.addEventListener("done", () => {
+				if (done) return;
+				done = true;
+				setStreamDone(true);
+				if (es) {
+					es.close();
+				}
+				eventSourceRef.current = null;
+				// Refresh the instance to pick up the terminal status.
+				if (onRefresh) {
+					onRefresh();
+				}
+			});
+
+			es.onerror = () => {
+				// Do NOT close the EventSource — closing disables
+				// automatic reconnect and Last-Event-ID resume.
+				// Just update the UI state.
+				if (es && es.readyState === EventSource.CONNECTING) {
+					setReconnecting(true);
+				}
+				// If the error means the connection is truly dead
+				// (CLOSED), we need to close and retry manually.
+				if (es && es.readyState === EventSource.CLOSED) {
+					es.close();
+					eventSourceRef.current = null;
+					// Retry after a short delay if the task is still
+					// presumably running (no streamDone yet).
+					if (!done) {
+						setReconnecting(true);
+						retryTimer = setTimeout(openStream, 3000);
+					}
+				}
+			};
+		};
+
+		openStream();
+
+		return () => {
+			done = true;
+			if (retryTimer) {
+				clearTimeout(retryTimer);
+			}
+			if (es) {
+				es.close();
+			}
+			eventSourceRef.current = null;
+		};
+	}, [name, isRunning, onRefresh, scrollToBottom]);
+
 	if (loading) {
 		return <p className="text-sm text-muted-foreground">Loading…</p>;
 	}
@@ -30,78 +159,6 @@ export function TaskOutputPage({ instance, loading, onBack }) {
 			</div>
 		);
 	}
-
-	const name = instance.spec.name;
-	const isRunning = instance.taskStatus === "Running" || !instance.taskStatus;
-
-	// Live log state.
-	const [logLines, setLogLines] = useState([]);
-	const [follow, setFollow] = useState(true);
-	const [reconnecting, setReconnecting] = useState(false);
-	const scrollRef = useRef(null);
-	const eventSourceRef = useRef(null);
-	const logLinesRef = useRef(logLines);
-	logLinesRef.current = logLines;
-
-	const scrollToBottom = useCallback(() => {
-		if (scrollRef.current) {
-			scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-		}
-	}, []);
-
-	const handleScroll = useCallback(() => {
-		if (!scrollRef.current) return;
-		const el = scrollRef.current;
-		const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 50;
-		if (follow && !atBottom) {
-			setFollow(false);
-		} else if (!follow && atBottom) {
-			setFollow(true);
-		}
-	}, [follow]);
-
-	// Open SSE stream when task is running.
-	useEffect(() => {
-		if (!isRunning) return;
-
-		const openStream = () => {
-			const es = new EventSource(`/api/instances/${name}/logs?follow=true&tailLines=1000`);
-			eventSourceRef.current = es;
-			setReconnecting(false);
-
-			es.onmessage = (event) => {
-				// EventSource dispatches all SSE events (chunk, done, error) as onmessage.
-				// We need to check event.type or parse the data.
-				const lines = event.data.split("\n");
-				setLogLines((prev) => [...prev, ...lines]);
-				if (follow) {
-					requestAnimationFrame(scrollToBottom);
-				}
-			};
-
-			es.addEventListener("done", () => {
-				es.close();
-				eventSourceRef.current = null;
-			});
-
-			es.onerror = () => {
-				es.close();
-				eventSourceRef.current = null;
-				// Check if task is still running before reconnecting.
-				// EventSource will auto-reconnect, but we want to show "Reconnecting".
-				setReconnecting(true);
-			};
-		};
-
-		openStream();
-
-		return () => {
-			if (eventSourceRef.current) {
-				eventSourceRef.current.close();
-				eventSourceRef.current = null;
-			}
-		};
-	}, [name, isRunning, follow, scrollToBottom]);
 
 	return (
 		<div>

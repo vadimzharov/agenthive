@@ -25,7 +25,12 @@ browser, terminal) and actions:
   volumes**, unless the instance's [volume retention](#volume-retention) is
   **Retain**. You have to confirm; the confirmation says which of the two
   will happen.
-- **View output** (task instances) shows the captured log of a finished task.
+- **View output** (task instances) opens the task output page. While the
+  task is still running, it shows a live log streamed from the pod via SSE,
+  with a **Follow** checkbox to auto-scroll. If the connection drops the
+  page reconnects automatically and resumes from where it left off (no
+  duplicate or missing lines). Once the task finishes, the page switches
+  to the captured output (ANSI codes stripped).
 
 ### Task instances
 

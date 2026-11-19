@@ -10,5 +10,5 @@ import (
 // resource, for tests that build a Store.
 func newFakeDynamic() *dynamicfake.FakeDynamicClient {
 	return dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{AgentInstanceGVR: "AgentInstanceList"})
+		map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"})
 }

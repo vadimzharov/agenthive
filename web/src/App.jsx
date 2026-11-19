@@ -99,6 +99,7 @@ export default function App() {
         instance={instance}
         loading={instancesLoading && !instance}
         onBack={() => navigate({ type: "agents" })}
+        onRefresh={refreshInstances}
       />
     );
   } else if (view.type === "settings") {

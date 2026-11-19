@@ -7,7 +7,7 @@ script.
 - [Conventions](#conventions)
 - [Health and version](#health-and-version)
 - [Instances](#instances)
-- [Instance terminal, browser and shell](#instance-terminal-browser-and-shell)
+- [Instance terminal, browser, shell and logs](#instance-terminal-browser-and-shell)
 - [Saved configs](#saved-configs)
 - [Credentials](#credentials)
 - [Custom skills](#custom-skills)
@@ -555,7 +555,7 @@ instance with `restoreConfigFrom`. Body is optional:
 | `404` | No such instance. |
 | `409` | The pod isn't running, or a saved config with that name exists. |
 
-## Instance terminal, browser and shell
+## Instance terminal, browser, shell and logs
 
 These routes let the UI embed an instance's interactive views. They return
 JSON errors (`404`, `400`) **before** proxying or upgrading the connection;
@@ -597,6 +597,53 @@ Messages are JSON in both directions:
 When the shell exits, the server sends a final `stdout` message
 (`[session ended: …]`) and closes the socket. Pre-upgrade errors: `404` (no
 such instance), `400` (pod not running, e.g. a finished task).
+
+### `GET /api/instances/{name}/logs` (SSE stream & plain text)
+
+Returns the task-mode instance's pod log. Only available for task-mode
+instances; returns `400` for persistent instances.
+
+**Query parameters:**
+
+| Parameter | Default | Description |
+|---|---|---|
+| `follow` | `false` | `true` for a live SSE stream; `false` for a one-shot plain-text snapshot. |
+| `tailLines` | `1000` | Number of trailing lines to return (plain text) or start from (stream). Capped at 10000. |
+
+**Plain text (`follow=false`):** Returns `200 OK` with
+`Content-Type: text/plain; charset=utf-8`. ANSI escape codes are stripped.
+Output is capped at 64 KB.
+
+**SSE stream (`follow=true`):** Returns `200 OK` with
+`Content-Type: text/event-stream`. The server sends named events:
+
+- `event: chunk` — a log line. The `data:` field contains the stripped line.
+  Each event may have an `id:` field set to the RFC 3339 timestamp of the
+  line, for resume support.
+- `event: done` — the container has exited; no more data will follow. The
+  client should close the connection and refetch the instance to see the
+  terminal status.
+- `: keepalive` — a comment event sent every 15 s when no log lines arrive,
+  to prevent proxies from closing idle connections.
+
+**Resume support.** The browser's `EventSource` automatically sends
+`Last-Event-ID` on reconnect. The server uses this as a `SinceTime` filter
+and skips lines with a timestamp ≤ the ID, so no lines are duplicated or
+lost across a reconnect.
+
+**Error status codes:**
+
+| Status | Meaning |
+|---|---|
+| `400` | Instance is not task mode. |
+| `404` | Instance not found. |
+| `409` | Task Job exists but the pod hasn't been scheduled yet, or the task container hasn't started. Retry after a short delay. |
+| `410` | Pod is gone and the task has finished (Succeeded or Failed). Use `taskOutput` from `GET /api/instances/{name}` instead. |
+| `500` | Unexpected error opening the log stream. |
+
+**Proxy buffering.** The response includes `X-Accel-Buffering: no` to
+disable response buffering on nginx-based proxies. If your proxy still
+buffers streaming responses, configure it accordingly.
 
 ## Saved configs
 
@@ -959,6 +1006,7 @@ data.
 | GET | `/api/instances/{name}/terminal/…` | [Terminal](#instance-terminal-browser-and-shell) |
 | GET | `/api/instances/{name}/browser/…` | [Browser](#instance-terminal-browser-and-shell) |
 | GET (WS) | `/api/instances/{name}/shell` | [Shell](#get-apiinstancesnameshell-websocket) |
+| GET | `/api/instances/{name}/logs` | [Logs](#get-apiinstancesname-logs-sse-stream--plain-text) |
 | GET | `/api/saved-configs` | [Saved configs](#saved-configs) |
 | DELETE | `/api/saved-configs/{name}` | [Saved configs](#saved-configs) |
 | POST, DELETE | `/api/saved-configs/{name}/edit-session` | [Edit sessions](#edit-sessions-access-files) |

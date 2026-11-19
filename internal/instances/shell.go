@@ -50,7 +50,7 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (Shel
 
 	var podName, containerName string
 	if spec.Mode == "task" {
-		pod, err := FindTaskPod(ctx, p.k8s, *spec)
+		pod, err := findTaskPod(ctx, p.k8s, *spec)
 		if err != nil {
 			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
 		}
