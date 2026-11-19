@@ -17,6 +17,52 @@ import (
 	"github.com/vadimzharov/agenthive/charts"
 )
 
+func TestNonCodexAgentsDoNotRenderCodexConfig(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agentType := range []string{"opencode", "claude"} {
+		rawValues := map[string]interface{}{
+			"agentType": agentType,
+			"mode":      "persistent",
+			"runtimeImage": map[string]interface{}{
+				"repository": "example/runtime",
+				"tag":        "test",
+			},
+			"toolbox":          map[string]interface{}{"enabled": false},
+			"opencodeTerminal": map[string]interface{}{"enabled": false},
+		}
+		values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rendered, err := engine.Render(chart, values)
+		if err != nil {
+			t.Fatalf("rendering %s chart: %v", agentType, err)
+		}
+		for name, content := range rendered {
+			if strings.HasSuffix(name, "codex-config-configmap.yaml") && strings.TrimSpace(content) != "" {
+				t.Errorf("%s should not render a non-empty codex-config-configmap.yaml: %s", agentType, name)
+			}
+		}
+		// Also verify no codex-config mount in the statefulset.
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "statefulset.yaml") {
+				continue
+			}
+			if strings.Contains(manifest, "codex-config") {
+				t.Errorf("%s statefulset should not contain codex-config mount:\n%s", agentType, manifest)
+			}
+		}
+	}
+}
+
 func TestCodexConfigUsesSystemLayer(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
