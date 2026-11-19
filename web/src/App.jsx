@@ -89,6 +89,7 @@ export default function App() {
         tab={view.tab}
         onTabChange={(tab) => setView({ type: "agent", name: view.name, tab })}
         onBack={() => navigate({ type: "agents" })}
+        onRefresh={refreshInstances}
       />
     );
   } else if (view.type === "task-output") {
@@ -131,6 +132,7 @@ export default function App() {
         createError={createError}
         onDismissCreateError={() => setCreateError("")}
         onViewTaskOutput={(inst) => navigate({ type: "task-output", name: inst.spec.name })}
+        onOpenStatus={(inst) => navigate({ type: "agent", name: inst.spec.name, tab: "status" })}
       />
     );
   }

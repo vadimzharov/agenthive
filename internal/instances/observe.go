@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -33,15 +34,40 @@ const (
 // the controller also triggers on every change to the instance's
 // StatefulSet or task Job (issue #141).
 func (p *Provisioner) observe(ctx context.Context, id string) error {
+	_, err := p.observeWorkload(ctx, id)
+	return err
+}
+
+// unhealthyRecheck is how often the controller re-reads an instance whose
+// workload isn't healthy. Its message names the pod's reason
+// (CrashLoopBackOff, an image pull, ...), which changes without the
+// StatefulSet or Job -- the objects it watches -- changing (issue #42).
+const unhealthyRecheck = 15 * time.Second
+
+// observeResult observes the instance and asks to be re-run while its
+// workload is starting or unhealthy, so the reason stays current.
+func (p *Provisioner) observeResult(ctx context.Context, id string) (reconcile.Result, error) {
+	workload, err := p.observeWorkload(ctx, id)
+	if err != nil {
+		return reconcile.Result{}, err
+	}
+	if workload == PhaseDegraded || workload == PhaseProvisioning || workload == PhaseUnknown {
+		return reconcile.Result{RequeueAfter: unhealthyRecheck}, nil
+	}
+	return reconcile.Result{}, nil
+}
+
+// observeWorkload is observe, returning the workload's phase as well.
+func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, error) {
 	cr, err := p.store.GetCR(ctx, id)
 	if errors.Is(err, ErrNotFound) {
-		return nil
+		return "", nil
 	}
 	if err != nil {
-		return err
+		return "", err
 	}
 	if cr.DeletionTimestamp != nil {
-		return nil // being torn down; the finalizer reports on that
+		return "", nil // being torn down; the finalizer reports on that
 	}
 	spec := crToSpec(cr)
 	if !spec.Provisioning {
@@ -52,7 +78,7 @@ func (p *Provisioner) observe(ctx context.Context, id string) error {
 				log.Printf("controller: task %q: %v", spec.Name, err)
 			} else if done {
 				if cr, err = p.store.GetCR(ctx, id); err != nil {
-					return err
+					return "", err
 				}
 				spec = crToSpec(cr)
 			}
@@ -68,7 +94,7 @@ func (p *Provisioner) observe(ctx context.Context, id string) error {
 	request := cr.Annotations[requestAnnotation]
 	gen := cr.Generation
 
-	return p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
+	return workload, p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
 		s.WorkloadPhase, s.WorkloadMessage = string(workload), workloadMsg
 		s.Phase, s.Message = string(phase), msg
 

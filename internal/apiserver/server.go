@@ -57,6 +57,7 @@ func (s *Server) routes() {
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.mux.HandleFunc("POST /api/instances/check", s.handleCheckCreate)
 	s.mux.HandleFunc("GET /api/instances/{name}", s.handleGet)
+	s.mux.HandleFunc("GET /api/instances/{name}/details", s.handleDetails)
 	s.mux.HandleFunc("PUT /api/instances/{name}", s.handleUpdate)
 	s.mux.HandleFunc("DELETE /api/instances/{name}", s.handleDelete)
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an

@@ -138,6 +138,25 @@ spec:
               #
               # set -e fails the Job on the first error (backoffLimit: 0
               # above), so a bad URL/ref/key surfaces immediately.
+              #
+              # Per-repo report (issue #42): one line per repo reached,
+              # "<index> ok|skipped|failed[ <error>]", rewritten into the
+              # container's termination message after every repo.
+              # AgentHive reads it back when the Helm step fails, to show
+              # which repo failed and git's own error under that step. The
+              # error is the tail of git's stderr, newlines turned into
+              # \037 to keep it on one line, capped well under the 4 KiB
+              # termination-message limit. AgentHive strips credentials
+              # from URLs in it before storing it.
+              : > /tmp/clone-report
+              report() {
+                printf '%s\n' "$1" >> /tmp/clone-report
+                cat /tmp/clone-report > /dev/termination-log 2>/dev/null || true
+              }
+              fail() {
+                report "$1 failed $(grep -v '^Cloning into' "$2" | tail -n 6 | cut -c1-300 | tr '\n' '\037')"
+                exit 1
+              }
               n=0
               while [ "$n" -lt "$REPO_COUNT" ]; do
                 eval "url=\${REPO_${n}_URL}; ref=\${REPO_${n}_REF}; dir=\${REPO_${n}_DIR}"
@@ -148,19 +167,24 @@ spec:
                 fi
                 if [ -d "$target/.git" ]; then
                   echo "$target already has a .git directory -- skipping $url (this should only ever run once, on initial install)"
+                  report "$n skipped"
                   n=$((n + 1))
                   continue
                 fi
                 echo "Cloning $url${ref:+ (ref $ref)} into $target"
                 rm -rf "/tmp/clone-$n"
+                # git's stderr goes to a file (for the report) and then
+                # to the log, so `kubectl logs` still shows it.
                 if [ -n "$ref" ]; then
-                  git clone --branch "$ref" -- "$url" "/tmp/clone-$n"
+                  git clone --branch "$ref" -- "$url" "/tmp/clone-$n" 2>/tmp/clone-err || { cat /tmp/clone-err >&2; fail "$n" /tmp/clone-err; }
                 else
-                  git clone -- "$url" "/tmp/clone-$n"
+                  git clone -- "$url" "/tmp/clone-$n" 2>/tmp/clone-err || { cat /tmp/clone-err >&2; fail "$n" /tmp/clone-err; }
                 fi
+                cat /tmp/clone-err >&2
                 mkdir -p "$target"
-                cp -a "/tmp/clone-$n/." "$target/"
+                cp -a "/tmp/clone-$n/." "$target/" 2>/tmp/clone-err || { cat /tmp/clone-err >&2; fail "$n" /tmp/clone-err; }
                 rm -rf "/tmp/clone-$n"
+                report "$n ok"
                 n=$((n + 1))
               done
               # This container runs as root (see its securityContext

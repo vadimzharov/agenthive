@@ -95,6 +95,11 @@ rules:
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]
+  # The agent page's Status tab (issue #42, GET /api/instances/{name}/
+  # details) lists an instance's recent events -- read-only.
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["get", "list"]
   # Raw container shell access from the dashboard (internal/apiserver/
   # shell.go, internal/instances/shell.go) -- AgentHive's backend
   # acting as its own `kubectl exec` client. "create" specifically:
