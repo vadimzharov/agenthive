@@ -27,9 +27,19 @@ Decided in this design:
   ID** (`/api/instances/{id}/...`), 2026-11-19. Alice and Bob can each
   have a `dev`. See section 3 for the details and the rejected options.
   Breaking for API clients (see "Breaking changes").
-- **`auth.mode` is required, with no default** (`proxy` or `none`),
-  2026-11-19. See section 1. Breaking: existing installs must set
+- **Authentication: local accounts and an authenticating proxy first,
+  OIDC later**, all producing one `Identity`, 2026-11-19 (section 1.1).
+- **`auth.mode` is required, with no default** (`local`, `proxy` or
+  `none`), 2026-11-19 (section 1.2). Breaking: existing installs must set
   `auth.mode: none` once.
+- **Local accounts are an htpasswd Secret** (bcrypt only), with an
+  initial admin created by the binary and a UI Users page as a later
+  phase, 2026-11-19 (section 1.3).
+- **Proxy mode verifies a signed JWT** (`issuerURL` + `audience`), with a
+  shared-secret fallback for header-only proxies, 2026-11-19 (section 1.4).
+- **No caller credential ever reaches an agent pod,** and auth cookies
+  are host-only, 2026-11-19 (section 1.5). Found in the code: the
+  terminal proxy forwards the browser's `Cookie` header today.
 
 Findings:
 
@@ -48,8 +58,6 @@ Open, to decide next:
    Personal ones raise the same name-clash question as instances
    (credentials and saved configs are addressed by `{name}` today).
 2. Whether admins can read users' saved configs (they hold logins).
-3. Proxy-header trust: how AgentHive tells the proxy's headers from a
-   spoofed request (instance pods can reach its Service directly).
 
 ## Scope
 
@@ -59,34 +67,71 @@ room for them (see "Room for more roles" at the end).
 
 ## 1. Authentication: who is the user?
 
-Options: (a) trusted authenticating proxy + identity headers, (b) OIDC
-in AgentHive, (c) local users/passwords, (d) Kubernetes TokenReview /
-impersonation.
+Options from #111: (a) trusted authenticating proxy + identity headers,
+(b) OIDC in AgentHive, (c) local users/passwords, (d) Kubernetes
+TokenReview / impersonation.
 
-**Provisional recommendation: (a) first, designed so (b) can be added
-later behind the same `Identity` type.**
+**Decision (2026-11-19): (c) local accounts and (a) proxy first, (b)
+OIDC later, all behind one `Identity` type.** Local accounts exist so
+AgentHive can be installed and tried without first setting up an IdP;
+the proxy mode is for installs that already have SSO. (d) is rejected:
+users would need Kubernetes credentials, which section 5 rules out.
 
-- `docs/security.md` already tells admins to put an authenticating
-  proxy in front, so most installs already have one.
-- Trust model to write up: AgentHive must only accept identity headers
-  from the proxy. Options: (1) the Service/HTTPRoute only reachable
-  through the proxy plus a NetworkPolicy on AgentHive's pod allowing
-  ingress only from the proxy; (2) a shared secret header the proxy
-  adds; (3) mTLS between proxy and AgentHive. Note that the instance
-  pods are in-cluster and can reach AgentHive's Service directly today,
-  so (1) is required regardless (relates to #100).
+### 1.1 One question per request, several authenticators
 
-### `auth.mode` has no default (decided)
+Every request first answers "who is this?". An *authenticator* answers
+it and produces the same value whatever the mode:
+
+```go
+type Identity struct {
+    Subject string   // stable, mode-prefixed: "local:alice", "jwt:<iss>#<sub>", "header:alice@example.com"
+    Email   string
+    Name    string
+    Groups  []string
+    Via     string   // "local", "proxy-jwt", "proxy-secret", "api-key", "none"
+}
+```
+
+Everything after that (role, route check, owner check) only ever sees
+the `Identity`, so a new mode never touches authorization code.
+
+| `auth.mode` | Who shows the login page | Where accounts live | What AgentHive stores |
+|---|---|---|---|
+| `none` | nobody | nowhere | nothing; every caller is admin (today's behavior) |
+| `local` | AgentHive's own login page | an htpasswd Secret (1.3) | the htpasswd Secret, a session signing key |
+| `proxy` | the proxy, redirecting to the IdP | the IdP | a user record per person, created on first visit |
+| `oidc` (later) | AgentHive, redirecting to the IdP | the IdP | the same user record, plus its own session cookie |
+
+API keys (#186) are an authenticator that works alongside any mode:
+`Authorization: Bearer ahk_…`, recognised by the prefix, looked up
+(hashed) in AgentHive's own store, mapping to an owner and a narrower
+scope. They are how agents call the in-cluster Service directly.
+
+**User records.** In `proxy` (and later `oidc`), AgentHive creates a
+record the first time it sees a subject (subject, email, name, first and
+last seen). Nothing is pre-created; adding a person means allowing them
+in the IdP or proxy. The record is what ownership, an admin Users list
+and "transfer this agent" point at. Removing someone in the IdP leaves
+their agents owned by their subject until an admin reassigns or deletes
+them.
+
+**Subjects are prefixed by mode**, so `local:alice` and a proxy user
+`alice` are different people. Changing `auth.mode` (for example `local`
+to `oidc` later) therefore changes everyone's subject; existing agents
+are reassigned with the admin owner-transfer action (section 3.2), not
+matched up by name.
+
+### 1.2 `auth.mode` has no default (decided)
 
 **Decision (2026-11-19):** `auth.mode` is a required chart value with no
-default: `proxy` (identity from the authenticating proxy's headers) or
-`none` (today's behavior: no authentication, every caller is admin). The
-chart fails at render time when it's unset:
+default: `local`, `proxy` or `none` (`oidc` later). The chart fails at
+render time when it's unset:
 
 ```
 $ helm upgrade agenthive charts/agenthive -n agenthive --reuse-values
-Error: auth.mode is required: set it to "proxy" (recommended, see
-docs/security.md) or "none" (no authentication, everyone is admin)
+Error: auth.mode is required: set it to "local" (built-in accounts, the
+simplest start), "proxy" (an authenticating proxy, see docs/security.md)
+or "none" (no authentication, everyone is admin)
 ```
 
 - Fails before anything is applied, so on an upgrade the running pod
@@ -95,8 +140,9 @@ docs/security.md) or "none" (no authentication, everyone is admin)
 - Existing installs keep today's behavior by adding `auth.mode: none`
   once. Breaking: `!` in the implementing PR's title and an
   `## Upgrade notes` entry, which `agentic-upgrade.md` picks up.
-- Fresh installs have to choose; `docs/installation.md` and
-  `agentic-install.md` recommend `proxy`.
+- Fresh installs have to choose. `docs/installation.md` and
+  `agentic-install.md` lead with `local` for trying it out and `proxy`
+  for SSO.
 - The binary takes it as `AGENTHIVE_AUTH_MODE` and refuses to start
   without it, so a hand-written Deployment can't skip the choice either.
   Local runs (`docs/development.md`) set `AGENTHIVE_AUTH_MODE=none`.
@@ -107,23 +153,207 @@ Rejected:
 - **Default `none`:** not breaking, but keeps an unauthenticated fresh
   install as the default, and multi-user only for those who find the
   setting.
-- **Default `proxy`:** secure by default, but an upgrade that doesn't set
-  the value switches an existing install to `proxy` and locks everyone
-  out (every request `401`, or a pod that won't start) until a proxy and
-  admins are configured.
-- **`proxy` for fresh installs, `none` for upgrades, detected
+- **Default `proxy` (or `local`):** secure by default, but an upgrade
+  that doesn't set the value switches an existing install's behavior and
+  locks everyone out until it's configured.
+- **A secure mode for fresh installs and `none` for upgrades, detected
   automatically** (Helm `lookup`, or existing `AgentInstance`s on first
   start): guesses wrong under `helm template`/GitOps, where `lookup`
   returns nothing, and makes the effective mode depend on cluster state
   instead of the values file.
 
+### 1.3 `local` mode: htpasswd in a Secret (decided)
+
+```yaml
+auth:
+  mode: local
+  local:
+    usersSecret: agenthive-local-users   # key "htpasswd": alice:$2y$10$…
+    adminUsers: [admin]                  # htpasswd has no groups; roles live here
+```
+
+Trying it out:
+
+```sh
+helm install agenthive charts/agenthive -n agenthive --set auth.mode=local
+kubectl -n agenthive get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d
+```
+
+Adding a user:
+
+```sh
+htpasswd -nbB bob 's3cret' >> users.htpasswd
+kubectl -n agenthive create secret generic agenthive-local-users \
+  --from-file=htpasswd=users.htpasswd --dry-run=client -o yaml | kubectl apply -f -
+```
+
+- **Initial admin, created by the binary.** If `usersSecret` doesn't
+  exist on first start, AgentHive creates it with `admin:<bcrypt>` and
+  writes the generated password to `agenthive-initial-admin` (the Argo CD
+  `argocd-initial-admin-secret` pattern), which the admin can delete
+  once they've changed it. Not generated by the chart: `randAlphaNum`
+  would change on every `helm template`/GitOps render. The password is
+  read with `kubectl`, never shown by AgentHive (AGENTS.md: "Never
+  round-trip secrets").
+- **bcrypt only.** MD5, SHA1 and `crypt` lines are rejected at load, with
+  a log line naming the user (not the hash).
+- **Read through the API with a watch,** not a mounted file, so adding or
+  removing a user takes effect immediately rather than after the kubelet's
+  sync delay. Needs `watch` on Secrets in AgentHive's own namespace (a
+  Role addition; the ClusterRole has `get/list/create/update` only).
+- **Login:** the SPA shows a login form, `POST /api/auth/login` checks
+  the bcrypt hash and sets a session cookie; `POST /api/auth/logout`
+  clears it; `GET /api/auth/me` returns the caller's identity and role
+  for the UI. Login is rate-limited per username and per client address,
+  and failures are logged without the attempted password.
+- **Session cookie:** HMAC-signed, `HttpOnly`, `Secure`, `SameSite=Lax`,
+  host-only (1.5), 12h lifetime (provisional). It carries the username,
+  expiry and a fingerprint of the user's current hash, so changing a
+  password or removing the user ends their sessions with no session
+  store. The signing key is a Secret AgentHive creates on first start;
+  deleting it logs everyone out. `Secure` cookies still work over
+  `kubectl port-forward`, since browsers treat `http://localhost` as a
+  secure context.
+- **Later phase (own issue):** a Users page where admins add users and
+  reset passwords and users change their own, editing the same Secret.
+  Opt-in (`auth.local.manageInUI`), because if Helm or GitOps also owns
+  the Secret, the next sync reverts UI edits.
+
+Rejected:
+
+- **Users managed only in the UI** (Argo CD-like accounts): more API
+  surface up front, and nothing to manage users with before the UI
+  exists; htpasswd upgrades to a UI later without a format change.
+- **Bundling Dex with static passwords:** OIDC from day one, but a second
+  component to deploy, its users are still a config file, and AgentHive
+  would need its OIDC client first.
+- **MFA, password policies, self-service reset:** out of scope for local
+  mode by design; installs that need them use `proxy`/`oidc`.
+
+### 1.4 `proxy` mode: verify, don't trust (decided)
+
+The threat: instance pods run agent code (possibly prompt-injected) and
+can reach AgentHive's Service directly. With plain identity headers,
+
+```sh
+curl -H 'X-Forwarded-User: admin@example.com' http://agenthive.agenthive.svc/api/settings/...
+```
+
+from an agent pod would be an admin request. So in `proxy` mode,
+identity headers are only accepted with proof, under one of two
+`auth.proxy.trust` settings:
+
+```yaml
+auth:
+  mode: proxy
+  proxy:
+    trust: jwt            # or: sharedSecret
+    jwt:
+      header: Authorization        # "Bearer <token>"; or X-Pomerium-Jwt-Assertion, Cf-Access-Jwt-Assertion
+      issuerURL: https://sso.example.com/realms/x
+      audience: agenthive          # the proxy's client ID / the app's AUD tag
+      claims: {subject: sub, email: email, name: name, groups: groups}
+    sharedSecret:
+      userHeader: Remote-User
+      emailHeader: Remote-Email
+      groupsHeader: Remote-Groups
+      header: X-AgentHive-Proxy-Auth
+      existingSecret: agenthive-proxy-secret   # key "secret"
+    adminGroups: [hive-admins]
+    adminUsers: [alice@example.com]            # bootstrap / break-glass
+  networkPolicy:
+    enabled: false
+```
+
+**`jwt` (recommended).** The proxy forwards a signed token; AgentHive:
+
+1. Fetches `<issuerURL>/.well-known/openid-configuration` and its JWKS
+   (public keys), caches them, and refetches on an unknown `kid`.
+2. Per request, checks the signature against the `kid`'s key, `iss` ==
+   `issuerURL`, `aud` == `audience` (so a token the same IdP issued for a
+   different app is refused), and `exp`. Any failure is `401`, with the
+   reason in the log (`aud mismatch: got X, want Y`) for debugging.
+3. Maps the configured claims to the `Identity`.
+
+| Proxy | Token header | Issuer |
+|---|---|---|
+| oauth2-proxy | `Authorization: Bearer <id_token>` (`--pass-authorization-header`) | the IdP |
+| Pomerium | `X-Pomerium-Jwt-Assertion` | Pomerium |
+| Cloudflare Access | `Cf-Access-Jwt-Assertion` | the team domain; `aud` is the app's AUD tag |
+
+A forged header or token from an agent pod fails the signature check,
+whatever the network allows. `oidc` mode later reuses this verifier
+as is: it only adds the redirect, the callback, a session cookie and
+logout. Tokens are checked at WebSocket upgrade; an open terminal isn't
+cut when the token expires later (acceptable; noted in
+`docs/security.md`).
+
+**`sharedSecret` (fallback)** for proxies that only send plain headers
+(Authelia, Tailscale, a basic Traefik forwardAuth). The proxy adds a
+random 32-byte value in `X-AgentHive-Proxy-Auth`; AgentHive reads the
+identity headers only when it matches (constant-time compare), and
+treats the request as unauthenticated otherwise. Weaker: one static
+value, which leaks if anything logs request headers, rotated by hand.
+The proxy must also strip client-supplied copies of the identity
+headers (most do by default).
+
+**`networkPolicy.enabled`** adds a NetworkPolicy on AgentHive's pod
+allowing ingress only from configured proxy/ingress namespaces (plus
+instance namespaces once #186's API keys exist). Defense in depth only:
+not every CNI enforces NetworkPolicies, so it is never the only check.
+
+Rejected:
+
+- **Shared secret only:** works with any proxy, but the static value is
+  the weakest of the options, so it's the fallback, not the default.
+- **NetworkPolicy only (trust the network):** silently insecure on CNIs
+  that don't enforce policies, and conflicts with agents calling the
+  in-cluster API (#186).
+- **JWT only:** excludes header-only proxies.
+- **mTLS between proxy and AgentHive:** strong, but few proxies make
+  client certificates easy, and it's the most setup for the least common
+  case.
+
+### 1.5 Rules for every mode: credentials never reach agent pods (decided)
+
+Found in the code (2026-11-19): `internal/apiserver/terminal.go`'s
+proxy replaces only `Authorization` and forwards everything else to ttyd
+inside the agent pod, **including the browser's `Cookie` header**;
+`browser.go` replaces `Cookie` but forwards every other header (e.g.
+`Cf-Access-Jwt-Assertion`). Harmless without auth. With auth, code
+running as root in the agent pod could capture Alice's session cookie
+or token from her own terminal traffic and replay it against AgentHive
+as Alice, possibly an admin. So:
+
+1. **Every proxy to an instance pod strips the caller's credentials**
+   (`Cookie`, `Authorization`, the configured identity and assertion
+   headers, `X-AgentHive-Proxy-Auth`) and then sets only what the
+   upstream needs (ttyd's Basic auth, webauth's cookie). One shared
+   helper, with a test per proxy route.
+2. **Auth cookies are host-only** (no `Domain` attribute). Agents'
+   public hostnames (`hive-<id>-tty.<domain>`) share the domain, and a
+   cookie scoped to `.example.com` would be sent straight to agent pods.
+   For `proxy` mode, `docs/security.md` tells admins to keep the proxy's
+   own cookie host-only too (oauth2-proxy's `--cookie-domain` unset).
+3. **Cookie-authenticated requests are CSRF-safe:** `SameSite=Lax`, and
+   mutating API calls require `Content-Type: application/json` (which a
+   cross-site form can't send). WebSocket upgrades (terminal, shell,
+   edit-session shell, log stream) check `Origin` against AgentHive's
+   own host, since browsers attach cookies to cross-site WebSocket
+   handshakes.
+
 ## 2. Authorization: admin vs. user
 
 ### 2.1 Role assignment and enforcement
 
-- **Role assignment (provisional):** an IdP group mapped to admin
-  (`auth.adminGroups`), plus a static `auth.adminUsers` list as a
-  bootstrap and break-glass option. Everyone else authenticated is a user.
+- **Role assignment:** in `proxy` (and later `oidc`) mode, an IdP group
+  mapped to admin (`auth.proxy.adminGroups`), plus a static
+  `auth.proxy.adminUsers` list of emails as a bootstrap and break-glass
+  option. In `local` mode, `auth.local.adminUsers` (htpasswd has no
+  groups). In `none` mode, every caller is admin. Everyone else
+  authenticated is a user. Roles are computed per request from the
+  current values, not stored, so removing someone from the admin group
+  takes effect on their next request.
 - **Enforcement (provisional):** every route is registered through one
   helper that takes its required access level, e.g.
   `s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)`.
@@ -152,6 +382,9 @@ in section 3 (today they take `{name}`):
 | Route | Level | Notes |
 |---|---|---|
 | `GET /healthz` | public | Probes. |
+| `POST /api/auth/login` | public | New (section 1.3), `local` mode only. Rate-limited. |
+| `POST /api/auth/logout` | public | New. Clears the session cookie. |
+| `GET /api/auth/me` | user | New. The caller's identity and role, so the UI can hide admin pages. |
 | `GET /api/version` | public | Harmless; the UI shows it. Could be `user`. |
 | `GET /` (static UI) | public | The SPA itself; the API calls it makes are what's protected. |
 | `GET /api/instances` | user (filtered) | Users see their own instances. Whether they also see others' read-only is open (section 3). Admins see all. `?name=<name>` narrows to the caller's own instance of that name (section 3). |
@@ -327,7 +560,7 @@ TODO. Notes:
   sandbox both derived from the ID).
 - Cross-user traffic between instance namespaces: NetworkPolicies (#100).
   Instance pods can currently reach AgentHive's own Service, which
-  matters for the proxy-header trust model (section 1).
+  matters for the proxy-header trust model (section 1.4).
 
 ## 6. Audit
 
@@ -345,7 +578,7 @@ TODO, once the open decisions above are settled.
 
 TODO. Known so far:
 
-- **`auth.mode` must be set** (section 1). An upgrade without it fails at
+- **`auth.mode` must be set** (section 1.2). An upgrade without it fails at
   render time, changing nothing. Set `auth.mode: none` to keep today's
   behavior.
 - **Instance routes move from `{name}` to `{id}`** (section 3.1). API
