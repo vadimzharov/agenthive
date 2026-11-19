@@ -1,14 +1,15 @@
 # Design: multi-user support (admin and user roles)
 
-> **Status: DRAFT, work in progress** for #111. Only the route table
-> (section 2.2) is filled in so far. The other sections are outlines with
-> a provisional recommendation, to be researched and argued properly.
-> Nothing here is implemented.
+> **Status: DRAFT, work in progress** for #111. The route table
+> (section 2.2) and the naming decision (section 3) are settled. The other
+> sections are outlines with a provisional recommendation, to be
+> researched and argued properly. Nothing here is implemented.
 
-Prerequisite done: #110 (instances live in `hive-<id>`; the name is
-only a label; the store record is reserved before anything is created).
+Prerequisites done: #110 (instances live in `hive-<id>`; the name is
+only a label; a name claim reserves it before anything is created) and
+#135 (each instance is an `AgentInstance` CR named by its ID).
 
-## Decisions and findings so far (paused 2026-11-17)
+## Decisions and findings so far
 
 Decided (in the #110 work, and they carry over here):
 
@@ -20,24 +21,29 @@ Decided (in the #110 work, and they carry over here):
 - Pre-#110 instances are not supported in place; they're migrated with a
   runbook (#113), not kept working.
 
+Decided in this design:
+
+- **Instance names are unique per user, and instance routes are keyed by
+  ID** (`/api/instances/{id}/...`), 2026-11-19. Alice and Bob can each
+  have a `dev`. See section 3 for the details and the rejected options.
+  Breaking for API clients (see "Breaking changes").
+
 Findings:
 
-- The route table (2.2) covers all 58 routes. Four read-only settings
-  routes must stay readable by users (`domain`, `litellm-endpoints`,
-  `harness-tool-images`, `harness-capability-labels`); every other
-  settings route can be admin-only.
-- Five routes are the most sensitive: the three exec-class ones
+- The route table (2.2) covers all 64 routes. Four read-only settings
+  routes must stay readable by users (`domain`, `llm-endpoints` and its
+  `litellm-endpoints` alias, `harness-tool-images`,
+  `harness-capability-labels`); every other settings route can be
+  admin-only.
+- Six routes are the most sensitive: the three exec-class ones
   (instance terminal, instance shell, saved-config edit-session shell),
-  the browser proxy and the password read-back.
+  the browser proxy, the password read-back and the task log stream.
 
-Open, to decide first when this resumes:
+Open, to decide next:
 
-1. Instance names unique globally or per user. Per user forces the API
-   from `{name}` to `{id}` routes (breaking). This decides sections 2.1
-   and 3.
-2. Authentication mode default on fresh installs (`none` vs `proxy`).
-3. Credentials: shared admin credentials only, or personal ones too.
-4. Whether admins can read users' saved configs (they hold logins).
+1. Authentication mode default on fresh installs (`none` vs `proxy`).
+2. Credentials: shared admin credentials only, or personal ones too.
+3. Whether admins can read users' saved configs (they hold logins).
 
 ## Scope
 
@@ -96,26 +102,29 @@ Levels:
 - **user (filtered)**: any user, but the response contains only what they
   may see.
 
-All 58 routes registered in `internal/apiserver/server.go` as of
-`8dacc0d`:
+All 64 routes registered in `internal/apiserver/server.go` as of
+`dad8876`. Instance routes are shown with `{id}`, the addressing decided
+in section 3 (today they take `{name}`):
 
 | Route | Level | Notes |
 |---|---|---|
 | `GET /healthz` | public | Probes. |
 | `GET /api/version` | public | Harmless; the UI shows it. Could be `user`. |
 | `GET /` (static UI) | public | The SPA itself; the API calls it makes are what's protected. |
-| `GET /api/instances` | user (filtered) | Users see their own instances. Whether they also see others' read-only is open (section 3). Admins see all. |
+| `GET /api/instances` | user (filtered) | Users see their own instances. Whether they also see others' read-only is open (section 3). Admins see all. `?name=<name>` narrows to the caller's own instance of that name (section 3). |
 | `POST /api/instances` | user | Records the caller as owner. Per-user limits (section 4). |
-| `POST /api/instances/check` | user | Read-only precheck. Must not reveal *who* owns a taken name if names stay global. |
-| `GET /api/instances/{name}` | owner | |
-| `PUT /api/instances/{name}` | owner | Some fields stay admin-only even for owners? e.g. `runtimeClassName`, image overrides, resources beyond defaults. Open. |
-| `DELETE /api/instances/{name}` | owner | |
-| `POST /api/instances/{name}/restart` | owner | |
-| `GET /api/instances/{name}/terminal/` | owner | **Most sensitive**: a live shell into the agent, with its credentials in env. |
-| `GET /api/instances/{name}/browser/` | owner | Proxy logs in on the caller's behalf. |
-| `GET /api/instances/{name}/password` | owner | Returns Basic-auth passwords. The one deliberate secret read-back. |
-| `GET /api/instances/{name}/shell` | owner | `exec` into the pod. Same sensitivity as terminal. |
-| `POST /api/instances/{name}/save-config` | owner | The saved config becomes owned by the caller. |
+| `POST /api/instances/check` | user | Read-only precheck. Names are per user (section 3), so a name clash is only ever with the caller's own instance. |
+| `GET /api/instances/{id}` | owner | |
+| `GET /api/instances/{id}/details` | owner | Pods, events and steps for the status panel. |
+| `PUT /api/instances/{id}` | owner | Some fields stay admin-only even for owners? e.g. `runtimeClassName`, image overrides, resources beyond defaults. Open. |
+| `DELETE /api/instances/{id}` | owner | |
+| `POST /api/instances/{id}/restart` | owner | |
+| `GET /api/instances/{id}/terminal/` | owner | **Most sensitive**: a live shell into the agent, with its credentials in env. |
+| `GET /api/instances/{id}/browser/` | owner | Proxy logs in on the caller's behalf. |
+| `GET /api/instances/{id}/password` | owner | Returns Basic-auth passwords. The one deliberate secret read-back. |
+| `GET /api/instances/{id}/shell` | owner | `exec` into the pod (root, or the agent UID with `?user=agent`). Same sensitivity as terminal. |
+| `GET /api/instances/{id}/logs` | owner | A task's pod log, snapshot or SSE stream. Sensitive: agent output can echo prompts, file contents and tokens. |
+| `POST /api/instances/{id}/save-config` | owner | The saved config becomes owned by the caller. |
 | `GET /api/saved-configs` | user (filtered) | Saved configs contain logins and session history, so they're per user (section 4). Admins see all? Open: an admin being able to read another user's Claude login is a real privacy question. |
 | `DELETE /api/saved-configs/{name}` | owner | Owner of the saved config. |
 | `POST /api/saved-configs/{name}/edit-session` | owner | Starts a pod with the tarball unpacked. |
@@ -141,11 +150,13 @@ All 58 routes registered in `internal/apiserver/server.go` as of
 | `GET /api/runtime-classes` | user | Create dialog. |
 | `GET /api/settings/harness-tool-images` | user | Create dialog reads the tools-image catalog. |
 | `PUT /api/settings/harness-tool-images` | admin | |
+| `GET /api/settings/harness-runtime-image` | admin | Harness page only. |
+| `PUT /api/settings/harness-runtime-image` | admin | |
 | `GET /api/settings/harness-capability-images` | admin | Harness page only. |
 | `PUT /api/settings/harness-capability-images` | admin | |
 | `GET /api/settings/harness-capability-resources` | admin | |
 | `PUT /api/settings/harness-capability-resources` | admin | |
-| `GET /api/settings/harness-capability-labels` | user | The Hive view (`HiveMap.jsx`) reads it to label capabilities, so users need it. |
+| `GET /api/settings/harness-capability-labels` | user | The Hive view (`HiveMap.jsx`) reads it to label capabilities, so users need it (the Harness page reads it too). |
 | `PUT /api/settings/harness-capability-labels` | admin | |
 | `GET /api/settings/harness-skills` | admin | |
 | `PUT /api/settings/harness-skills` | admin | |
@@ -157,36 +168,98 @@ All 58 routes registered in `internal/apiserver/server.go` as of
 | `PUT /api/settings/routing` | admin | |
 | `GET /api/settings/k8s-sandbox` | admin | Users only need to know whether the sandbox feature is allowed for them (section 5). |
 | `PUT /api/settings/k8s-sandbox` | admin | |
-| `GET /api/settings/litellm-endpoints` | user | Create dialog's LLM endpoint picker. Contains base URLs and model names, no keys (keys are credentials). |
-| `PUT /api/settings/litellm-endpoints` | admin | |
+| `GET /api/settings/llm-endpoints` | user | Create dialog's LLM endpoint picker (`InstanceDialog.jsx`). Contains base URLs and model names, no keys (keys are credentials). |
+| `PUT /api/settings/llm-endpoints` | admin | |
+| `GET /api/settings/litellm-endpoints` | user | Deprecated alias of `llm-endpoints`; same level. |
+| `PUT /api/settings/litellm-endpoints` | admin | Alias. |
 
 Observations so far:
 
 - Every `GET /api/settings/*` that a user-facing view reads must be
-  `user`: `domain`, `litellm-endpoints`, `harness-tool-images` (create
-  dialog) and `harness-capability-labels` (Hive view). The rest are
-  admin-only.
+  `user`: `domain`, `llm-endpoints` (and its alias),
+  `harness-tool-images` (create dialog) and `harness-capability-labels`
+  (Hive view). The rest are admin-only.
 - There are **three exec-class routes** (terminal, instance shell,
-  saved-config edit-session shell), plus the browser proxy and the
-  password read-back. These are the ones where an authorization bug means
-  one user acting as another.
-- Today's API addresses instances by **name**. If names become unique
-  per user (section 3), `{name}` is ambiguous across users, and these
-  routes have to move to `{id}` (or `{owner}/{name}`). That would be a
-  breaking API change. Decide in section 3 before implementing the
-  owner checks.
+  saved-config edit-session shell), plus the browser proxy, the
+  password read-back and the task log stream. These are the ones where an
+  authorization bug means one user acting as another, or reading another
+  user's agent output.
+- Instance routes move from `{name}` to `{id}` (section 3). The owner
+  check is then one `Get` of the `AgentInstance` CR by ID and a
+  comparison of `spec.owner` with the caller.
 
 ## 3. Ownership and visibility of agents
 
+### 3.1 Names: unique per user, routes by ID (decided)
+
+**Decision:** an instance name is unique among its owner's instances,
+not globally. Every instance route addresses the instance by its ID,
+which is already the `AgentInstance` CR's name and the root of every
+cluster object name (`hive-<id>`):
+
+```
+POST /api/instances {"name":"dev", ...}  -> 201 {"id":"k7x2m9pq4rtz", "name":"dev", ...}
+GET  /api/instances/k7x2m9pq4rtz/terminal/
+GET  /api/instances?name=dev             -> the caller's own "dev" (0 or 1 items)
+```
+
+- **Name claim** becomes per owner: `agenthive-name-<owner-key>-<name>`,
+  where `<owner-key>` is a short hash of the owner's stable subject
+  (an email or IdP subject can't go into an object name as is). The
+  claim's atomic-create, ownerReference and stale-claim rules from #110
+  stay as they are. Two creates of `dev` by the same user still race to
+  one winner and one `409`; creates of `dev` by different users both
+  succeed.
+- **Owner check** is `Get AgentInstance <id>`, compare `spec.owner` with
+  the caller (or the caller is an admin). An unknown ID and someone
+  else's ID both return `404`, so IDs can't be probed for existence.
+- **Name lookup** for scripts and agents that only know a name:
+  `GET /api/instances?name=<name>` filters the caller's own instances.
+  An admin can add `&owner=<subject>` to look up someone else's.
+- **Deprecated `{name}` alias for one release:** a path segment that
+  isn't a known ID is resolved as a name among the caller's own
+  instances, and the response carries a `Deprecation` header. IDs are
+  tried first. If a user's agent happens to be named like another
+  instance's ID, the alias resolves to that other instance, fails the
+  owner check and returns `404`; it never reaches the other user's agent,
+  and the user's own agent is still reachable by its ID. The alias is
+  removed in the release after.
+- **UI:** `web/src/lib/api.js` and the four pages that build instance
+  paths (`AgentTerminalPage`, `AgentBrowserPage`, `ShellPage`,
+  `TaskOutputPage`) switch to `instance.id`. The UI has no URL routing,
+  so only the copied Terminal/WEB UI links from the Agents table (#217)
+  change shape. Public hostnames are already ID-derived (#110) and don't
+  change.
+- **Uniqueness of overridden hostnames** stays global (they're DNS
+  names); #106's warning covers it.
+
+Rejected:
+
+- **Globally unique names, keep `{name}` routes.** No API change, but a
+  second user's `dev` is a `409`, and clashes become routine once agents
+  create agents (#186) and templates create agents from just a name
+  (#105): every user's agents would be called `worker-1` or `reviewer`,
+  and agents would need suffix-and-retry logic.
+- **Per-user names with both `{name}` and `/by-id/{id}` routes
+  permanently.** Not breaking, but two addressing schemes to secure and
+  test on every owner-gated route, the most sensitive code in this
+  design.
+- **`{owner}/{name}` paths** (as in Coder's `owner/workspace`): readable,
+  but owners are emails or IdP subjects, awkward in a path, and an
+  owner change (section 3.2) would change the URL.
+
+This also settles the "CR name" open question in
+[`operator.md`](operator.md): it stays the ID.
+
+### 3.2 Ownership and visibility
+
 TODO. Provisional:
 
-- `StoredSpec.Owner` (stable subject from the IdP, not the email) plus
-  the namespace label `agenthive.io/owner` (hashed or sanitized; label
-  values can't hold an email).
+- `spec.owner` on the `AgentInstance` (stable subject from the IdP, not
+  the email, which can change) plus the namespace label
+  `agenthive.io/owner` (hashed; label values can't hold an email).
 - Users see only their own instances; admins see all. Hive view and the
   Agents list are filtered by the same check.
-- Names: open between globally unique (simple, no API change) and unique
-  per user (friendlier, forces `{id}` routes).
 
 ## 4. Shared resources
 
@@ -227,8 +300,13 @@ TODO, once the open decisions above are settled.
 
 ## Breaking changes
 
-TODO. Known so far: moving routes from `{name}` to `{id}` would be one,
-if per-user names are chosen.
+TODO. Known so far:
+
+- **Instance routes move from `{name}` to `{id}`** (section 3.1). API
+  clients that build `/api/instances/<name>/...` paths must switch to the
+  `id` from `GET /api/instances` (or `?name=`). `{name}` keeps working
+  for one release with a `Deprecation` header. Copied Terminal links from
+  before the upgrade stop working once the alias is removed.
 
 ## Room for more roles
 
