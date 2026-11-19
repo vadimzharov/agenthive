@@ -401,6 +401,15 @@ reconnect loop -- documented here rather than silently reverted, since the
 mechanism is confirmed correct and the failure mode is outside this project's
 control either way.
 
+**In-pod self-update disabled.** The system config always includes
+`check_for_update_on_startup = false` (issue #180), placed as a top-level
+TOML key before any `[table]` header so it is not absorbed into a table.
+This prevents Codex from attempting an `npm install -g @openai/codex`
+self-update inside the pod — which fails with an npm ICU error in the
+node:22-alpine runtime and would bypass AgentHive's controlled image
+rollouts. Users can re-enable it in `~/.codex/config.toml` (User layer,
+precedence 20, overrides the System layer at precedence 10).
+
 ### Per-agent-type default image
 
 **Settings panel: admin-overridable per-agent-type default image.**
