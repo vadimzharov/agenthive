@@ -981,7 +981,11 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 	}
 	outdated := make([]string, 0)
 	for _, name := range spec.CustomSkills {
-		if library[name] != spec.AppliedCustomSkills[name] {
+		// A skill missing from the library isn't "updated" -- it's a
+		// dangling reference, which the Edit dialog reports itself
+		// (issue #101).
+		current, exists := library[name]
+		if exists && current != spec.AppliedCustomSkills[name] {
 			outdated = append(outdated, name)
 		}
 	}

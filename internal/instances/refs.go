@@ -41,7 +41,7 @@ func (p *Provisioner) validateReferences(ctx context.Context, sshName string, en
 			return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, name)
 		}
 		if have != kind {
-			return fmt.Errorf("%s credential %q is of kind %s, not %s -- detach it or pick a %s credential", slot, name, have, kind, kind)
+			return fmt.Errorf("%s credential %q is of kind %s, not %s -- detach it or pick one of kind %s", slot, name, have, kind, kind)
 		}
 		return nil
 	}

@@ -76,3 +76,14 @@ func TestReferenceUsage(t *testing.T) {
 		t.Fatalf("repo usage = %v, want [b c]", got)
 	}
 }
+
+func TestSkillsOutdatedIgnoresMissingSkills(t *testing.T) {
+	spec := StoredSpec{
+		CustomSkills:        []string{"kept", "changed", "gone"},
+		AppliedCustomSkills: map[string]string{"kept": "h1", "changed": "old", "gone": "h3"},
+	}
+	library := map[string]string{"kept": "h1", "changed": "new"}
+	if got := computeSkillsOutdated(spec, library); !reflect.DeepEqual(got, []string{"changed"}) {
+		t.Fatalf("outdated = %v, want [changed]", got)
+	}
+}
