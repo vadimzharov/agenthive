@@ -70,41 +70,49 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
   // The header's right-side slot depends on the active tab: TTY offers
   // the instance's own public URL; Browser offers its public URL plus
   // the password that URL's own login page asks for (the embedded view
-  // below needs neither -- the backend proxy handles both).
-  let headerRight = <div />;
+  // below needs neither -- the backend proxy handles both). Its width
+  // changes with the tab, which is why the header is a grid (below), not
+  // a justify-between flex row.
+  let headerRight = null;
   if (activeTab === "terminal" && instance.url) {
     headerRight = (
       <a
         href={instance.url}
         target="_blank"
         rel="noreferrer"
-        className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        title="Open in new tab"
       >
-        Open in new tab <ExternalLink className="h-3 w-3" />
+        <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
       </a>
     );
   } else if (activeTab === "browser") {
     headerRight = (
-      <div className="flex items-center gap-3">
-        {copyError && <span className="text-xs text-destructive">{copyError}</span>}
+      <div className="flex min-w-0 items-center gap-3">
+        {copyError && (
+          <span className="min-w-0 truncate text-xs text-destructive" title={copyError}>
+            {copyError}
+          </span>
+        )}
         <button
           type="button"
           onClick={handleCopyBrowserPassword}
           disabled={copying}
           title="Copy the browser web UI's own login password (username: admin) -- only needed for the public URL; this embedded view is signed in automatically"
-          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
         >
-          {copied ? <Check className="h-3 w-3" /> : <KeyRound className="h-3 w-3" />}
-          {copied ? "Copied" : "Copy password"}
+          {copied ? <Check className="h-3 w-3 shrink-0" /> : <KeyRound className="h-3 w-3 shrink-0" />}
+          <span className="truncate">{copied ? "Copied" : "Copy password"}</span>
         </button>
         {instance.browserUrl && (
           <a
             href={instance.browserUrl}
             target="_blank"
             rel="noreferrer"
-            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+            title="Open in new tab"
           >
-            Open in new tab <ExternalLink className="h-3 w-3" />
+            <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
         )}
       </div>
@@ -113,18 +121,30 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
 
   return (
     <div className="flex h-screen flex-col">
-      <div className="flex items-center justify-between gap-4 border-b border-border px-6 py-3 shrink-0">
-        <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={onBack}>
+      {/* Three columns (issue #196): the tabs sit in the auto-width middle
+          column, centered, and the two equal minmax(0,1fr) side columns
+          absorb whatever the left block (phase badge) and right block
+          (per-tab links) need -- so neither moves the tabs. Both side
+          blocks truncate their text and clip (overflow-hidden) rather
+          than overflow: an overflowing header widens the page, and the
+          scrollbars that brings shift the centered tabs too. The
+          namespace gives way before the name. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0">
+        <div className="-m-1 flex min-w-0 items-center gap-3 overflow-hidden p-1">
+          <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
           </Button>
-          <span className="font-medium text-sm">{name}</span>
+          <span className="min-w-0 truncate font-medium text-sm" title={name}>
+            {name}
+          </span>
           {instance.spec.namespace && (
-            <span className="font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
+            <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}
             </span>
           )}
-          <PhaseBadge phase={instance.phase} title={[instance.message, stepSummary(instance)].filter(Boolean).join("\n")} />
+          <span className="shrink-0">
+            <PhaseBadge phase={instance.phase} title={[instance.message, stepSummary(instance)].filter(Boolean).join("\n")} />
+          </span>
         </div>
 
         <div className="flex items-center rounded-md bg-muted p-0.5">
@@ -143,7 +163,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack }) {
           ))}
         </div>
 
-        {headerRight}
+        <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">{headerRight}</div>
       </div>
 
       <div className="flex-1 overflow-hidden">
