@@ -493,7 +493,7 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels
         transform: `translateY(${lift}px) scale(${scale * hoverScale})`,
         zIndex: hovered ? 5 : 1,
       }}
-      onMouseEnter={() => onHoverChange(index)}
+      onMouseEnter={() => onHoverChange()}
       onMouseLeave={() => onHoverChange(null)}
       onClick={() => onSelect?.(instance)}
     >
@@ -525,7 +525,7 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
   // back to each capability's own hardcoded `abbr` (via AgentCluster)
   // until this resolves, so there's no flash of unlabeled hexes.
   const [labels, setLabels] = useState(null);
-  const [hoverIndex, setHoverIndex] = useState(null);
+  const [hoveredName, setHoveredName] = useState(null);
   const [reducedMotion] = useState(
     () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
   );
@@ -589,9 +589,9 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
             onRestart={onRestart}
             labels={labels}
             skillsByName={skillsByName}
-            hovered={hoverIndex === i}
-            dimmed={hoverIndex !== null && hoverIndex !== i}
-            onHoverChange={setHoverIndex}
+            hovered={hoveredName === inst.spec.name}
+            dimmed={hoveredName !== null && hoveredName !== inst.spec.name}
+            onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.name)}
             reducedMotion={reducedMotion}
           />
         );
