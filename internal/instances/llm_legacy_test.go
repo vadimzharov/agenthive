@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -113,5 +114,57 @@ func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("config.toml missing %q:\n%s", want, out)
 		}
+	}
+
+	// Parse the TOML to verify structure (decision 1 from plan v3).
+	var parsed map[string]interface{}
+	if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("gateway config is not valid TOML: %v\n%s", err, out)
+	}
+	// check_for_update_on_startup must be a top-level false.
+	if v, ok := parsed["check_for_update_on_startup"]; !ok {
+		t.Error("gateway config missing top-level check_for_update_on_startup")
+	} else if v != false {
+		t.Errorf("check_for_update_on_startup = %v, want false", v)
+	}
+	// The gateway provider structure must still parse.
+	mp, ok := parsed["model_providers"].(map[string]interface{})
+	if !ok {
+		t.Fatal("model_providers not a table")
+	}
+	llm, ok := mp["llm"].(map[string]interface{})
+	if !ok {
+		t.Fatal("model_providers.llm not a table")
+	}
+	if llm["base_url"] != "https://gw" {
+		t.Errorf("llm base_url = %v", llm["base_url"])
+	}
+}
+
+func TestBuildCodexConfigTOMLNoGateway(t *testing.T) {
+	out, err := buildCodexConfigTOML(StoredSpec{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out == "" {
+		t.Fatal("no-gateway config must not be empty")
+	}
+
+	// Parse the TOML to verify structure.
+	var parsed map[string]interface{}
+	if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("no-gateway config is not valid TOML: %v\n%s", err, out)
+	}
+	if v, ok := parsed["check_for_update_on_startup"]; !ok {
+		t.Error("no-gateway config missing top-level check_for_update_on_startup")
+	} else if v != false {
+		t.Errorf("check_for_update_on_startup = %v, want false", v)
+	}
+	// Should not contain gateway-specific content.
+	if _, hasMP := parsed["model_providers"]; hasMP {
+		t.Error("no-gateway config must not contain model_providers")
+	}
+	if _, hasModel := parsed["model"]; hasModel {
+		t.Error("no-gateway config must not contain model")
 	}
 }

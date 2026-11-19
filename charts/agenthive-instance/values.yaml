@@ -1095,7 +1095,9 @@ skills:
         opencode restarts (the same Restart in the AgentHive UI).
 
   # Issue #67, Codex counterpart of opencode-config above: enabled by
-  # buildValues only for Codex instances with a generated config.toml.
+  # buildValues for every Codex instance. The system config always includes
+  # `check_for_update_on_startup = false` to disable the in-pod npm
+  # self-update check (issue #180).
   codex-config:
     enabled: false
     content: |
@@ -1109,6 +1111,12 @@ skills:
       default model, and `model_provider = "llm"`. The `llm` provider name is
       reserved for this gateway; do not define `[model_providers.llm]` in your
       user config unless you intentionally want to replace the gateway.
+
+      The system config also sets `check_for_update_on_startup = false` to
+      disable Codex's in-pod npm self-update check. In-pod updates are
+      disabled by design (they fail in this container runtime and bypass
+      controlled image rollouts). To re-enable, add
+      `check_for_update_on_startup = true` to `~/.codex/config.toml`.
 
       Your `~/.codex/config.toml` is writable, persistent user state. Use it
       for project trust, MCP servers, approval or sandbox settings, and model

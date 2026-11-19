@@ -1,6 +1,9 @@
 package instances
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // buildCodexConfigTOML produces the config.toml content that reaches the
 // chart (charts/agenthive-instance/templates/codex-config-configmap.yaml)
@@ -15,13 +18,21 @@ import "fmt"
 // separate function/field rather than forcing a shared "config builder"
 // abstraction with opencode's JSON-shaped one.
 //
-// Returns "" (skip templating the ConfigMap at all) when no LLM gateway is
-// configured -- same presence-driven activation opencode's own mechanism
-// uses (see buildOpencodeConfigJSON's doc comment on why there's no
-// separate enabled flag).
+// Always returns a non-empty config for every Codex instance. The system
+// config always includes `check_for_update_on_startup = false` to disable
+// the in-pod npm self-update check (issue #180). When a gateway is configured,
+// it also includes the default model and `[model_providers.llm]` table.
 func buildCodexConfigTOML(spec StoredSpec) (string, error) {
+	// check_for_update_on_startup is a top-level key that MUST appear
+	// before any [table] header -- TOML places bare keys after a table
+	// header into that table, not at the top level. The key disables
+	// Codex's in-pod npm self-update check. Users can re-enable it in
+	// ~/.codex/config.toml (User layer, precedence 20 > System layer 10).
+	var buf strings.Builder
+	buf.WriteString("check_for_update_on_startup = false\n")
+
 	if spec.LLMBaseURL == "" {
-		return "", nil
+		return buf.String(), nil
 	}
 
 	model := firstOrEmpty(spec.LLMModels)
@@ -44,7 +55,9 @@ func buildCodexConfigTOML(spec StoredSpec) (string, error) {
 	// demand" errors) turned out to be an upstream/model-availability
 	// issue, not a wire_api problem -- don't re-diagnose that as a config
 	// bug without re-confirming against the actual provider first.
-	return fmt.Sprintf(`model = %q
+	fmt.Fprintf(&buf, `
+
+model = %q
 model_provider = "llm"
 
 [model_providers.llm]
@@ -54,5 +67,7 @@ env_key = "LLM_API_KEY"
 wire_api = "responses"
 stream_idle_timeout_ms = 300000
 stream_max_retries = 10
-`, model, spec.LLMBaseURL), nil
+`, model, spec.LLMBaseURL)
+
+	return buf.String(), nil
 }
