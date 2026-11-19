@@ -49,6 +49,8 @@ Decided in this design:
   2026-11-19 (section 3.3).
 - **Users see only their own agents**; admins see all and can transfer
   ownership, 2026-11-19 (section 3.2).
+- **State stays in-cluster, no database**; each new piece of state maps to
+  a Kubernetes object, 2026-11-19 (section 8).
 - **Audit: JSON lines on stdout, plus `updatedBy`/`updatedAt` stamps**
   on settings and resources, 2026-11-19 (section 6).
 - **A baseline NetworkPolicy per instance namespace** (deny ingress from
@@ -857,6 +859,50 @@ How comparable tools do it, and what this design takes from each:
 Common to all of them: one internal identity regardless of how the user
 logged in, a small fixed set of roles to start with, an explicit
 bootstrap admin, and per-user ownership as the default visibility.
+
+## 8. Where the new state lives (decided)
+
+**Decision (2026-11-19): stay in-cluster; no database.** The operator
+note's [Decision 1](operator.md#decision-1-no-external-database) holds
+for multi-user. Everything this design adds is small and fits the
+existing pattern:
+
+| New state | Where | Notes |
+|---|---|---|
+| User records (1.1) | one small object per user in AgentHive's namespace, named by owner key | Tens to hundreds. A CR (`HiveUser`) if the typed-records direction from `operator.md` phase 4 is taken by then, otherwise a labelled ConfigMap. |
+| Local passwords, session signing key (1.3) | Secrets | |
+| Ownership (3.2) | `spec.owner` on the `AgentInstance`, plus the `agenthive.io/owner` label | Label-selected `List` from the informer cache. |
+| Per-owner name uniqueness (3.1) | name-claim ConfigMaps `agenthive-name-<owner-key>-<name>` | The #110 mechanism, keyed by owner. |
+| Credential owner, shared flag, ID (4.2) | labels and annotations on the existing credential Secrets | |
+| Saved-config owner (4.3) | metadata next to the tarball on the saved-configs PVC | |
+| `updatedBy`/`updatedAt` (6) | annotations; for settings, a metadata map next to the values | |
+| API keys (#186) | one Secret per key, named by key ID (`ahk_<id>_<secret>`), holding a hash | A lookup is one `Get`, not a scan. |
+| Per-user quotas (#187) | counted from the informer cache | The race between two concurrent creates needs a per-owner serialization point (a claim-like object, or optimistic concurrency on a per-owner counter). The most awkward piece without a database, but solvable. |
+| Audit (6) | stdout | |
+
+Why not a database now:
+
+- **The real state stays in the cluster anyway:** namespaces, pods,
+  PVCs, the Secrets copied into `hive-<id>`, and the `AgentInstance` CRs
+  the controller reconciles. A database would be a second source of
+  truth, and every owner check would span both ("Alice owns X" in the
+  database, X itself a CR).
+- **Transactions wouldn't cover the multi-object operations either.**
+  Owner transfer and credential sharing touch cluster objects (claims,
+  Secrets in instance namespaces), so they need careful ordering with or
+  without a database. The claim pattern handles them within the cluster.
+- **Operational cost:** Postgres is another thing to run, back up,
+  upgrade and make highly available; SQLite would sit on AgentHive's RWO
+  PVC, pinning it to one pod and working against the leader-elected
+  controller (#140).
+
+When a database would earn its place: an audit history browsable in the
+UI with retention; per-user usage or cost metering (high write volume,
+time-series queries); settings version history beyond what CR
+generations and audit lines give (#1); thousands of users or instances.
+Even then, the first step is an **append-only store for events and
+metrics next to the cluster**, with configuration and instance state
+staying in it.
 
 ## Follow-up implementation issues
 
