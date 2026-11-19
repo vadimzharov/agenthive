@@ -296,8 +296,9 @@ apply (see [Open questions](#open-questions)).
 
 - **CR name:** the instance name (keeps today's atomic uniqueness for
   free) or the ID (needed if #111 makes names unique per user rather than
-  globally; uniqueness then needs a separate mechanism). This ties into
-  the first open decision on the #111 design branch.
+  globally; uniqueness then needs a separate mechanism). Settled: the ID
+  (implemented), and #111 makes names unique per owner with a per-owner
+  name claim ([`multi-user.md`](multi-user.md), section 3.1).
 - **Task output:** keep it in the CR (capped, as today), or move it to a
   ConfigMap or the saved-configs PVC so CR reads stay small.
 - **Helm SDK vs. render + server-side apply:** the second drops release
