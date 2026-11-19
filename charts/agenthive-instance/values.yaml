@@ -1125,9 +1125,10 @@ skills:
       model you selected, Codex keeps your choice and reports it as unavailable
       on the next request rather than silently changing it.
 
-      **Resuming sessions after a workdir change:** if the instance's
-      repositories are edited (changing the working directory), `codex resume`
-      will only show sessions created in the new working directory. Use
+      **Resuming sessions after a workdir change:** `codex resume` only shows
+      sessions started in the current working directory. If yours changed (for
+      example, a saved config restored into an instance with a different
+      repository layout, or sessions you started in another directory), use
       `codex resume --all` to see sessions from all working directories.
       (Codex filters by cwd at query time; there is no config option to
       disable the filter. The `--all` flag bypasses it.)

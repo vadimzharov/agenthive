@@ -51,7 +51,8 @@ if [ "$(id -u)" = "0" ]; then
     # Migrate Claude sessions from the previous AGENT_WORKDIR to the current one
     # when the working directory changes (issue #99). Claude Code scopes sessions
     # by cwd: ~/.claude/projects/<sanitized-cwd>/. When AGENT_WORKDIR changes
-    # (e.g., repo edit), the new cwd's project folder is empty and /resume
+    # (e.g., upgrade from pre-v0.2.0 `/`, or a saved config restored into
+    # an instance with a different repo layout), the new cwd's project folder is empty and /resume
     # shows nothing. This migration moves sessions to keep them visible.
     #
     # Test harness: the Go test in internal/instances/session_migration_test.go

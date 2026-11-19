@@ -705,9 +705,13 @@ orphan their config/data volumes. Container names (`opencode`/`agent`/
 scopes sessions by the current working directory: transcript files live
 in `~/.claude/projects/<sanitized-cwd>/`, where the slug is the cwd with
 all non-alphanumeric characters replaced with `-` (e.g., `/workspace` →
-`-workspace`, `/workspace/myrepo` → `-workspace-myrepo`). When an
-instance's repositories are edited, changing `AGENT_WORKDIR`, the new
-cwd's project folder is empty and `/resume` shows nothing.
+`-workspace`, `/workspace/myrepo` → `-workspace-myrepo`). When
+`AGENT_WORKDIR` changes, the new cwd's project folder is empty and
+`/resume` shows nothing. Repositories are create-only, so in practice that
+happens on an upgrade from before v0.2.0 (when agents started in `/`) or
+when a saved config is restored into an instance whose repository layout
+gives a different workdir (the record file travels with the saved config,
+so the next start migrates from the source instance's workdir).
 
 The `claude-entrypoint.sh` now runs a migration in the root phase
 (before `su-exec`): it records the resolved `AGENT_WORKDIR` in
