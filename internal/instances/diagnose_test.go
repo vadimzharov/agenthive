@@ -2,8 +2,10 @@ package instances
 
 import (
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -94,6 +96,35 @@ func TestPodReason(t *testing.T) {
 	for _, c := range cases {
 		if got := podReason(c.pod); got != c.want {
 			t.Errorf("%s: podReason = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+func TestPodStarting(t *testing.T) {
+	now := time.Now()
+	young := metav1.NewTime(now.Add(-time.Minute))
+	old := metav1.NewTime(now.Add(-time.Hour))
+	pod := func(created metav1.Time, cs ...corev1.ContainerStatus) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: created}, Status: corev1.PodStatus{ContainerStatuses: cs}}
+	}
+	creating := corev1.ContainerStatus{Name: "c", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}
+	pulling := corev1.ContainerStatus{Name: "c", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ErrImagePull"}}}
+	restarted := corev1.ContainerStatus{Name: "c", RestartCount: 1, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}
+	cases := []struct {
+		name string
+		pod  *corev1.Pod
+		want bool
+	}{
+		{"nil", nil, false},
+		{"unscheduled young", pod(young), true},
+		{"creating young", pod(young, creating), true},
+		{"creating old", pod(old, creating), false},
+		{"image error", pod(young, pulling), false},
+		{"restarted", pod(young, restarted), false},
+	}
+	for _, c := range cases {
+		if got := podStarting(c.pod, now); got != c.want {
+			t.Errorf("%s: podStarting = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

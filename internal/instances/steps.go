@@ -98,3 +98,13 @@ func (r *stepRecorder) write(ctx context.Context, also func(*v1alpha1.AgentInsta
 		log.Printf("controller: instance %s: recording progress: %v", r.id, err)
 	}
 }
+
+// failedStep says whether an apply's steps include a failed one.
+func failedStep(steps []v1alpha1.Step) bool {
+	for _, s := range steps {
+		if s.State == v1alpha1.StepFailed {
+			return true
+		}
+	}
+	return false
+}

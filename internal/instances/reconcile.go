@@ -260,15 +260,24 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		return applyResult{requeueAfter: namespaceGoneRequeue}, nil
 	default:
 		log.Printf("controller: instance %q (%s): starting the create over, removing what an earlier attempt left", spec.Name, cr.Name)
-		steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepCleanup)
-		err := steps.run(ctx, stepCleanup, func() error {
+		cleanup := func() error {
 			leftover := spec
 			leftover.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
 			if err := p.teardownInstance(ctx, leftover, true); err != nil {
 				return fmt.Errorf("removing the earlier attempt: %w", err)
 			}
 			return p.recordSandbox(ctx, cr, "")
-		})
+		}
+		// After a failed attempt, its steps -- which one failed and why,
+		// a failed clone's per-repo errors -- stay in status while the
+		// cleanup runs, rather than being replaced by the cleanup step:
+		// the namespace (and the evidence in it) is about to go (#42).
+		if failedStep(cr.Status.Steps) {
+			err = cleanup()
+		} else {
+			steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepCleanup)
+			err = steps.run(ctx, stepCleanup, cleanup)
+		}
 		if err != nil {
 			return applyResult{}, err
 		}

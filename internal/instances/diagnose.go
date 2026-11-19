@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -100,6 +101,34 @@ func containerSuffix(cs corev1.ContainerStatus) string {
 		return ""
 	}
 	return " (" + strings.Join(parts, ", ") + ")"
+}
+
+// podStartGrace is how long a new pod may take to come up (a volume
+// binding, an image pulling, a readiness probe not passing yet) before
+// it's reported as Degraded rather than still Provisioning.
+const podStartGrace = 5 * time.Minute
+
+// podStarting says pod is still coming up rather than failing: it's
+// young, nothing in it has restarted, and nothing is in a state that
+// won't fix itself (an image pull error, a crash, a failed init
+// container). A starting pod reports Provisioning, not Degraded (#42).
+func podStarting(pod *corev1.Pod, now time.Time) bool {
+	if pod == nil || pod.DeletionTimestamp != nil || now.Sub(pod.CreationTimestamp.Time) > podStartGrace {
+		return false
+	}
+	statuses := append(append([]corev1.ContainerStatus(nil), pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...)
+	for _, cs := range statuses {
+		if cs.RestartCount > 0 {
+			return false
+		}
+		if w := cs.State.Waiting; w != nil && w.Reason != "" && !benignWaiting[w.Reason] {
+			return false
+		}
+		if t := cs.State.Terminated; t != nil && t.ExitCode != 0 {
+			return false
+		}
+	}
+	return true
 }
 
 func oneLine(s string) string {

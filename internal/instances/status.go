@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"fmt"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -91,7 +92,15 @@ func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec St
 		// Say why, from the pod itself (issue #42): "opencode:
 		// CrashLoopBackOff (6 restarts, last exit 1)" rather than just
 		// "0/1 replicas ready".
-		if reason := podReason(workloadPod(ctx, client, spec)); reason != "" {
+		pod := workloadPod(ctx, client, spec)
+		reason := podReason(pod)
+		if podStarting(pod, time.Now()) {
+			if reason == "" {
+				reason = "pod starting"
+			}
+			return PhaseProvisioning, "starting: " + reason
+		}
+		if reason != "" {
 			return PhaseDegraded, reason
 		}
 		return PhaseDegraded, fmt.Sprintf("%d/%d replicas ready", sts.Status.ReadyReplicas, sts.Status.Replicas)
