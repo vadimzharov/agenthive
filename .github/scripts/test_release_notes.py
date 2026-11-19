@@ -62,6 +62,19 @@ class UpgradeSection(unittest.TestCase):
         self.assertEqual(rn.upgrade_section(body), "- **Copying changed.** Use Shift+drag.\n- Existing instances need a restart.")
         self.assertEqual(rn.upgrade_section("## Upgrade notes\nRename x.\n---\nfooter"), "Rename x.")
 
+    def test_code_blocks_dont_end_the_section(self):
+        # PR #207: a `# comment` in a ```sh block cut the section off mid-block,
+        # and the unclosed fence swallowed the rest of the release notes.
+        block = "```sh\n# Inside the agent container:\nmv a b\n---\n```"
+        body = f"## Upgrade notes\n\nMigrate by hand:\n\n{block}\n\nThen restart.\n\n## Verified\nx"
+        self.assertEqual(rn.upgrade_section(body), f"Migrate by hand:\n\n{block}\n\nThen restart.")
+        body = "## Upgrade notes\n~~~~\n## not a heading\n```\n~~~~\nAfter.\n## Next"
+        self.assertEqual(rn.upgrade_section(body), "~~~~\n## not a heading\n```\n~~~~\nAfter.")
+
+    def test_heading_inside_code_block_is_not_the_section(self):
+        body = "```md\n## Upgrade notes\nexample\n```\n\n## Upgrade notes\nReal."
+        self.assertEqual(rn.upgrade_section(body), "Real.")
+
     def test_none_must_be_a_word(self):
         self.assertEqual(rn.upgrade_section("## Upgrade notes\nNonexistent keys are now rejected."),
                          "Nonexistent keys are now rejected.")

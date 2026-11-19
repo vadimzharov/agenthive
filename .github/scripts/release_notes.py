@@ -45,6 +45,7 @@ SEMVER = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 CONVENTIONAL = re.compile(r"^(?P<type>[a-zA-Z]+)(?:\((?P<scope>[^)]*)\))?(?P<bang>!)?:\s*(?P<desc>.+)$")
 PR_REF = re.compile(r"\s*\(#(\d+)\)\s*$")
 UPGRADE_HEADING = re.compile(r"^(#{1,6})\s*upgrade notes\s*:?\s*$", re.I)
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 EMPTY_NOTE = re.compile(r"^(none|n/?a|no|-+|nothing)\b", re.I)
 # Lines that end an "Upgrade notes" section even without a heading: agent PR
 # bodies follow it with a "Docs: ..." line (AGENTS.md step 6) and a
@@ -141,22 +142,45 @@ def classify(subject, body):
     return {"type": c.group("type").lower(), "scope": c.group("scope"), "desc": c.group("desc"), "breaking": breaking, "pr": pr}
 
 
+def in_code_block(lines):
+    """For each line, whether it belongs to a fenced code block (``` or ~~~,
+    the fence lines included). A block closes on a fence of the same character
+    at least as long as the opening one; an unclosed block runs to the end."""
+    flags, fence = [], None
+    for line in lines:
+        m = FENCE.match(line)
+        if fence is None:
+            if m:
+                fence = m.group(1)
+            flags.append(fence is not None)
+        else:
+            flags.append(True)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence) and not line.strip()[len(m.group(1)):].strip():
+                fence = None
+    return flags
+
+
 def upgrade_section(body):
     """The text under an "Upgrade notes" heading, up to the next heading of the
     same or a higher level, or a SECTION_END line (footer, "Docs:" line,
     horizontal rule). HTML comments (template placeholders) and sections whose
-    first paragraph starts with "None"/"N/A" count as empty."""
+    first paragraph starts with "None"/"N/A" count as empty. Lines inside fenced
+    code blocks are never headings or section ends: a `# comment` in a ```sh
+    block must not cut the section off and leave the fence open."""
     lines = (body or "").replace("\r\n", "\n").split("\n")
+    fenced = in_code_block(lines)
     for i, line in enumerate(lines):
-        m = UPGRADE_HEADING.match(line.strip())
+        m = None if fenced[i] else UPGRADE_HEADING.match(line.strip())
         if not m:
             continue
         level = len(m.group(1))
         section = []
-        for nxt in lines[i + 1:]:
-            h = re.match(r"^(#{1,6})\s", nxt.strip())
-            if (h and len(h.group(1)) <= level) or SECTION_END.match(nxt.strip()):
-                break
+        for j in range(i + 1, len(lines)):
+            nxt = lines[j]
+            if not fenced[j]:
+                h = re.match(r"^(#{1,6})\s", nxt.strip())
+                if (h and len(h.group(1)) <= level) or SECTION_END.match(nxt.strip()):
+                    break
             section.append(nxt)
         text = re.sub(r"<!--.*?-->", "", "\n".join(section), flags=re.S).strip()
         first_paragraph = text.split("\n\n", 1)[0].strip()
