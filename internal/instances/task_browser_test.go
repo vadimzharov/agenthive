@@ -124,14 +124,14 @@ func TestCheckCreateAvailableTaskBrowser(t *testing.T) {
 		Mode:           "task",
 		BrowserEnabled: &yes,
 	}
-	err, _ := p.CheckCreateAvailable(ctx, req)
+	_, err := p.CheckCreateAvailable(ctx, req)
 	if err == nil || !strings.Contains(err.Error(), "requires Kubernetes >= 1.29") {
 		t.Fatalf("got %v, want version gate error", err)
 	}
 
 	// New cluster should pass.
 	p = newTestProvisionerWithVersion(t, "v1.31.0")
-	err, _ = p.CheckCreateAvailable(ctx, req)
+	_, err = p.CheckCreateAvailable(ctx, req)
 	if err != nil {
 		t.Fatalf("unexpected error on new cluster: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestCheckCreateAvailableTaskBrowser(t *testing.T) {
 	no := false
 	req.BrowserEnabled = &no
 	p = newTestProvisionerWithVersion(t, "v1.28.0")
-	err, _ = p.CheckCreateAvailable(ctx, req)
+	_, err = p.CheckCreateAvailable(ctx, req)
 	if err != nil {
 		t.Fatalf("should not reject when browser is off: %v", err)
 	}

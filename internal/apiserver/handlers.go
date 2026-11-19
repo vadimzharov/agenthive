@@ -160,10 +160,10 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err, warnings := s.provisioner.CheckCreateAvailable(r.Context(), req)
+	warnings, err := s.provisioner.CheckCreateAvailable(r.Context(), req)
 	switch {
 	case err == nil:
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	default:
@@ -190,7 +190,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings})
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
 	}
 }
 

@@ -359,11 +359,16 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
                   </div>
                   {instance.hostConflicts.map((c, i) => (
                     <div key={i} className="text-xs text-amber-100/80 break-words">
-                      <span className="font-medium">{c.field}</span> ({c.host}) conflicts with{" "}
-                      {c.conflictsWith.instance ? (
-                        <span>instance <span className="font-medium">{c.conflictsWith.instance}</span> ({c.conflictsWith.kind}/{c.conflictsWith.name})</span>
+                      {c.conflictsWith.kind === "SameInstance" ? (
+                        <><span className="font-medium">{c.field}</span> ({c.host}) is duplicated (also <span className="font-medium">{c.conflictsWith.name}</span>)</>
                       ) : (
-                        <span>{c.conflictsWith.kind}/{c.conflictsWith.name} in {c.conflictsWith.namespace}</span>
+                        <><span className="font-medium">{c.field}</span> ({c.host}) conflicts with{" "}
+                          {c.conflictsWith.instance ? (
+                            <span>instance <span className="font-medium">{c.conflictsWith.instance}</span> ({c.conflictsWith.kind}/{c.conflictsWith.name})</span>
+                          ) : (
+                            <span>{c.conflictsWith.kind}/{c.conflictsWith.name} in {c.conflictsWith.namespace}</span>
+                          )}
+                        </>
                       )}
                     </div>
                   ))}

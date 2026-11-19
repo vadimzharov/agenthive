@@ -539,11 +539,6 @@ func validateCreateSandboxNamespace(requested string) error {
 	return nil
 }
 
-// checkCreateWarnings is the non-blocking warnings from CheckCreateAvailable.
-type checkCreateWarnings struct {
-	HostConflicts []hostConflictWarning `json:"hostConflicts,omitempty"`
-}
-
 // CheckCreateAvailable runs only Create's read-only, side-effect-free
 // pre-flight checks without performing any of Create's mutating steps. It
 // exists so the create-instance dialog can surface a fast rejection (a
@@ -551,34 +546,35 @@ type checkCreateWarnings struct {
 // open and the typed fields are still intact, instead of only finding out
 // once the backgrounded real Create fails and the dialog has closed.
 //
-// The second return value is a list of warnings (e.g. hostname conflicts)
-// that don't block creation but should be shown to the admin (issue #106).
+// Returns (checkCreateWarnings, error) -- warnings first, like
+// CheckUpdateAvailable (item 6). Warnings (e.g. hostname conflicts)
+// don't block creation but should be shown to the admin (issue #106).
 //
 // This is a convenience, not a replacement for Create's own authoritative
 // checks -- a name taken between this call and the real one still fails
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
-func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (error, checkCreateWarnings) {
+func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 	if err := validateCreateSandboxNamespace(req.K8sSandboxNamespace); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
-		return fmt.Errorf("resolving default tools image: %w", err), checkCreateWarnings{}
+		return checkCreateWarnings{}, fmt.Errorf("resolving default tools image: %w", err)
 	}
 	// Toolbox rules (issue #102): fast and knowable, so they belong in
 	// this pre-flight rather than only failing the real Create after the
@@ -586,17 +582,17 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	checkSpec := toolboxCheckSpec(req)
 	if !checkSpec.ToolboxDisabled {
 		if err := requireToolsImage(firstNonEmpty(req.ToolsImageRepository, toolsRepository), firstNonEmpty(req.ToolsImageTag, toolsTag)); err != nil {
-			return err, checkCreateWarnings{}
+			return checkCreateWarnings{}, err
 		}
 	}
 	if err := p.checkRuntimeImage(ctx); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 	if err := validateToolbox(checkSpec); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 	if err := p.validateReferences(ctx, req.SSHCredentialName, req.EnvCredentialNames, req.DockerConfigCredentialNames, req.CustomSkills); err != nil {
-		return err, checkCreateWarnings{}
+		return checkCreateWarnings{}, err
 	}
 	// Task-mode browser precheck: same native-sidecar version gate as
 	// Create, so the dialog gets a fast rejection before closing.
@@ -604,11 +600,11 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if mode == "task" && req.BrowserEnabled != nil && *req.BrowserEnabled {
 		supported, err := p.nativeSidecarsSupported(ctx)
 		if err != nil {
-			return fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err), checkCreateWarnings{}
+			return checkCreateWarnings{}, fmt.Errorf("checking Kubernetes version for task-mode browser: %w", err)
 		}
 		if !supported {
 			v, _ := p.k8sVersion(ctx)
-			return fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String()), checkCreateWarnings{}
+			return checkCreateWarnings{}, fmt.Errorf(`browserEnabled requires Kubernetes >= 1.29 for task mode (native sidecars); your cluster runs %s`, v.String())
 		}
 	}
 
@@ -631,7 +627,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		explicitHosts["opencodeTerminalHost"] = *req.OpencodeTerminalHost
 	}
 	for _, c := range checkIntraInstanceDuplicates(explicitHosts) {
-		warnings.HostConflicts = append(warnings.HostConflicts, hostConflictWarning{
+		warnings.Warnings = append(warnings.Warnings, hostConflictWarning{
 			Type:          "DuplicateHost",
 			Host:          c.Host,
 			Field:         c.Field,
@@ -642,7 +638,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	// Cluster-wide conflicts for explicit hosts.
 	for field, host := range explicitHosts {
 		for _, c := range p.checkExplicitHostConflicts(ctx, host, field, "") {
-			warnings.HostConflicts = append(warnings.HostConflicts, hostConflictWarning{
+			warnings.Warnings = append(warnings.Warnings, hostConflictWarning{
 				Type:          "HostConflict",
 				Host:          c.Host,
 				Field:         c.Field,
@@ -651,7 +647,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		}
 	}
 
-	return nil, warnings
+	return warnings, nil
 }
 
 // CheckUpdateAvailable runs Update's read-only pre-flight checks (only
@@ -694,8 +690,12 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, name string, req
 	var warnings checkCreateWarnings
 	conflicts := p.checkHostConflicts(ctx, proposed)
 	for _, c := range conflicts {
-		warnings.HostConflicts = append(warnings.HostConflicts, hostConflictWarning{
-			Type:          "HostConflict",
+		wType := "HostConflict"
+		if c.ConflictsWith.Kind == "SameInstance" {
+			wType = "DuplicateHost"
+		}
+		warnings.Warnings = append(warnings.Warnings, hostConflictWarning{
+			Type:          wType,
 			Host:          c.Host,
 			Field:         c.Field,
 			ConflictsWith: resourceRefAPI(c.ConflictsWith),

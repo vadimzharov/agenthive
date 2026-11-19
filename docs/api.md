@@ -450,11 +450,11 @@ touching the cluster. The UI calls it before closing the create dialog. Same bod
 
 | Status | When |
 |---|---|
-| `200` | Pre-flight checks passed. Body: `{"warnings": {"hostConflicts": [...]}}` — an empty array means no conflicts. Warnings are informational and don't block creation. |
+| `200` | Pre-flight checks passed. Body: `{"warnings": [...]}` — a flat array of warning objects; empty means clean. Warnings are informational and don't block creation. |
 | `400` | Validation error. |
 | `409` | Same conflicts as create. |
 
-The `hostConflicts` array contains objects with `type` (`"HostConflict"` or `"DuplicateHost"`), `host`, `field`, and `conflictsWith` (`{kind, namespace, name, instance}`). `"DuplicateHost"` means two hostname fields in the same request share the same value.
+Each warning object has `type` (`"HostConflict"` or `"DuplicateHost"`), `host`, `field`, and `conflictsWith` (`{kind, namespace, name, instance}`). `"DuplicateHost"` means two hostname fields in the same request share the same value; its `conflictsWith.kind` is `"SameInstance"` and `conflictsWith.name` is the other field name. Only **explicitly given** hosts can conflict at precheck (defaults contain the not-yet-assigned instance ID).
 
 ```sh
 curl -s -X POST $AH/api/instances/check \
@@ -469,7 +469,7 @@ changes in the edit dialog. Same body as `PUT /api/instances/{name}`.
 
 | Status | When |
 |---|---|
-| `200` | Checks passed. Body: `{"warnings": {"hostConflicts": [...]}}` — same shape as the create check above. |
+| `200` | Checks passed. Body: `{"warnings": [...]}` — flat array, same shape as the create check above. |
 | `400` | Validation error. |
 | `404` | Instance not found. |
 

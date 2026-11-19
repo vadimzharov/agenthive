@@ -426,6 +426,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       value: form[field],
       onChange: (v) => {
         setHostTouched((t) => ({ ...t, [key]: true }));
+        setHostWarnings([]);
         setForm((f) => ({ ...f, [field]: v }));
       },
       touched: hostTouched[key],
@@ -438,8 +439,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     };
   }
 
-  function formatConflictWarnings(conflicts) {
-    return conflicts.map((c) => {
+  function formatConflictWarnings(warnings) {
+    return warnings.map((c) => {
       if (c.type === "DuplicateHost") return `Duplicate host: ${c.host} is used by ${c.field} and ${c.conflictsWith?.name || "another field"}`;
       let msg = `Host conflict: ${c.host} (${c.field}) conflicts with ${c.conflictsWith?.kind} ${c.conflictsWith?.namespace}/${c.conflictsWith?.name}`;
       if (c.conflictsWith?.instance) msg += ` (agent "${c.conflictsWith.instance}")`;
@@ -518,50 +519,87 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
 
     // If host warnings are showing, the user clicked "Save anyway" / "Create anyway".
-    // Clear warnings and proceed with the actual save.
+    // Re-run the precheck to stop on errors, ignore warnings, then proceed.
     if (hostWarnings.length > 0) {
-      setHostWarnings([]);
+      if (editingName) {
+        // Save anyway: re-check for errors.
+        setSubmitting(true);
+        try {
+          const result = await api.checkUpdateInstance(editingName, buildPayload(false));
+          const w = result?.warnings || [];
+          if (w.length > 0) {
+            // Still has warnings -- user confirmed, proceed.
+          }
+        } catch (err) {
+          setError(err.message);
+          setSubmitting(false);
+          return;
+        }
+        setSubmitting(false);
+        setHostWarnings([]);
+        // Proceed with save.
+        setSubmitting(true);
+        let accepted = null;
+        try {
+          accepted = await api.updateInstance(editingName, buildPayload(false));
+          setApplying(true);
+          const ctrl = new AbortController();
+          waitAbort.current = ctrl;
+          setProgress(null);
+          const updated = await api.waitForRequest(editingName, accepted.requestId, {
+            signal: ctrl.signal,
+            onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
+          });
+          onSaved(updated);
+        } catch (err) {
+          if (err.name === "AbortError") return;
+          setError(
+            accepted
+              ? `Saved, but applying it failed -- AgentHive keeps retrying; fix it here and save again: ${err.message}`
+              : err.message
+          );
+        } finally {
+          waitAbort.current = null;
+          setApplying(false);
+          setSubmitting(false);
+        }
+        return;
+      } else {
+        // Create anyway: re-check for errors, proceed on success.
+        // The precheck is awaited so errors surface before the dialog closes
+        // (AGENTS.md: "A dialog shouldn't close before a fast, knowable failure comes back").
+        setSubmitting(true);
+        try {
+          const result = await api.checkCreateInstance(buildPayload(true));
+          // Warnings exist but user confirmed -- proceed with create.
+        } catch (err) {
+          setError(err.message);
+          setSubmitting(false);
+          return;
+        }
+        setSubmitting(false);
+        setHostWarnings([]);
+        onCreate(buildPayload(true));
+        return;
+      }
     } else if (editingName) {
       // Pre-check for hostname conflicts before saving.
       try {
         const result = await api.checkUpdateInstance(editingName, buildPayload(false));
-        const conflicts = result?.warnings?.hostConflicts || [];
-        if (conflicts.length > 0) {
-          setHostWarnings(formatConflictWarnings(conflicts));
+        const warnings = result?.warnings || [];
+        if (warnings.length > 0) {
+          setHostWarnings(formatConflictWarnings(warnings));
           return;
         }
       } catch (err) {
         setError(err.message);
         return;
       }
-    } else {
-      // Create path: pre-check first.
-      setSubmitting(true);
-      try {
-        const result = await api.checkCreateInstance(buildPayload(true));
-        const conflicts = result?.warnings?.hostConflicts || [];
-        if (conflicts.length > 0) {
-          setHostWarnings(formatConflictWarnings(conflicts));
-          setSubmitting(false);
-          return;
-        }
-      } catch (err) {
-        setError(err.message);
-        setSubmitting(false);
-        return;
-      }
-      setSubmitting(false);
-      onCreate(buildPayload(true));
-      return;
-    }
-
-    const payload = buildPayload(false);
-
-    if (editingName) {
+      // Proceed with save.
       setSubmitting(true);
       let accepted = null;
       try {
-        accepted = await api.updateInstance(editingName, payload);
+        accepted = await api.updateInstance(editingName, buildPayload(false));
         setApplying(true);
         const ctrl = new AbortController();
         waitAbort.current = ctrl;
@@ -584,10 +622,28 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         setSubmitting(false);
       }
       return;
+    } else {
+      // Create path: pre-check first.
+      // The precheck is awaited so errors surface before the dialog closes
+      // (AGENTS.md: "A dialog shouldn't close before a fast, knowable failure comes back").
+      setSubmitting(true);
+      try {
+        const result = await api.checkCreateInstance(buildPayload(true));
+        const warnings = result?.warnings || [];
+        if (warnings.length > 0) {
+          setHostWarnings(formatConflictWarnings(warnings));
+          setSubmitting(false);
+          return;
+        }
+      } catch (err) {
+        setError(err.message);
+        setSubmitting(false);
+        return;
+      }
+      setSubmitting(false);
+      onCreate(buildPayload(true));
+      return;
     }
-
-    // Create path (no warnings, fell through).
-    onCreate(payload);
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
@@ -1236,7 +1292,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.codeServerEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, codeServerEnabled: v === true }))}
+                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, codeServerEnabled: v === true })); }}
                       />
                       Enable code-server
                     </label>
@@ -1258,7 +1314,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <Checkbox
                         checked={form.browserEnabled}
                         disabled={toolboxOff && !form.browserEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, browserEnabled: v === true }))}
+                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, browserEnabled: v === true })); }}
                       />
                       Enable in-pod browser
                     </label>
@@ -1295,7 +1351,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
                         checked={form.opencodeTerminalEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, opencodeTerminalEnabled: v === true }))}
+                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, opencodeTerminalEnabled: v === true })); }}
                       />
                       Enable terminal
                     </label>

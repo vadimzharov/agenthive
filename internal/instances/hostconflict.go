@@ -3,6 +3,8 @@ package instances
 import (
 	"context"
 	"fmt"
+	"log"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -48,6 +50,9 @@ type claimedHostIndex struct {
 	hosts map[string][]resourceRefWithInstance
 	// When the index was last refreshed.
 	refreshedAt time.Time
+	// namespaceToInstance maps namespace -> instance name, built from
+	// p.store.List once per refresh (no namespace list RBAC exists).
+	namespaceToInstance map[string]string
 }
 
 // resourceRefWithInstance is a cluster resource that claims a hostname,
@@ -66,6 +71,9 @@ type hostnameCache struct {
 	mu      sync.Mutex
 	index   claimedHostIndex
 	refresh func(ctx context.Context) claimedHostIndex
+	// previousIndex is kept on error so a transient failure doesn't
+	// silently clear all conflicts (item 7).
+	previousIndex claimedHostIndex
 }
 
 const hostnameCacheTTL = 60 * time.Second
@@ -83,7 +91,13 @@ func (c *hostnameCache) Get(ctx context.Context) claimedHostIndex {
 	if time.Since(c.index.refreshedAt) < hostnameCacheTTL {
 		return c.index
 	}
-	c.index = c.refresh(ctx)
+	newIndex := c.refresh(ctx)
+	if newIndex.refreshedAt.IsZero() {
+		// Refresh failed (item 7): keep the previous index.
+		return c.index
+	}
+	c.previousIndex = c.index
+	c.index = newIndex
 	return c.index
 }
 
@@ -91,121 +105,165 @@ func (c *hostnameCache) Get(ctx context.Context) claimedHostIndex {
 func (c *hostnameCache) Force(ctx context.Context) claimedHostIndex {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.index = c.refresh(ctx)
+	newIndex := c.refresh(ctx)
+	if newIndex.refreshedAt.IsZero() {
+		// Refresh failed: keep previous.
+		return c.index
+	}
+	c.previousIndex = c.index
+	c.index = newIndex
 	return c.index
 }
 
 // buildHostIndex lists all Ingresses and HTTPRoutes cluster-wide and
 // returns an index of claimed hostnames. This is the expensive part
-// (two cluster-wide list calls) and is cached.
+// (two cluster-wide list calls) and is cached. On error returns an
+// index with zero refreshedAt so the caller knows it failed.
 func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	idx := claimedHostIndex{
-		hosts:       make(map[string][]resourceRefWithInstance),
-		refreshedAt: time.Now(),
+		hosts:               make(map[string][]resourceRefWithInstance),
+		namespaceToInstance: make(map[string]string),
+	}
+
+	// Build namespace->instance map from store (item 3: no namespace list RBAC).
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		log.Printf("buildHostIndex: listing instances: %v", err)
+		return claimedHostIndex{}
+	}
+	for _, s := range specs {
+		idx.namespaceToInstance[s.Namespace] = s.Name
+		// Also map sandbox namespace.
+		idx.namespaceToInstance[s.sandboxNamespace()] = s.Name
 	}
 
 	// Ingresses: list cluster-wide.
-	ingresses, err := p.k8s.NetworkingV1().Ingresses(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
-	if err == nil {
-		for _, ing := range ingresses.Items {
-			for _, rule := range ing.Spec.Rules {
-				if rule.Host != "" {
-					h := strings.ToLower(rule.Host)
-					ref := resourceRefWithInstance{Kind: "Ingress", Namespace: ing.Namespace, Name: ing.Name}
-					ref.Instance = p.instanceNameForNamespace(ing.Namespace)
-					idx.hosts[h] = append(idx.hosts[h], ref)
-				}
-			}
-			for _, tls := range ing.Spec.TLS {
-				for _, h := range tls.Hosts {
-					lower := strings.ToLower(h)
-					ref := resourceRefWithInstance{Kind: "Ingress", Namespace: ing.Namespace, Name: ing.Name}
-					ref.Instance = p.instanceNameForNamespace(ing.Namespace)
-					idx.hosts[lower] = append(idx.hosts[lower], ref)
-				}
-			}
-		}
-	}
+	ingErr := p.listIngresses(ctx, &idx)
 
 	// HTTPRoutes: use dynamic client (Gateway API may not be installed).
-	gvr := schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
-	routeList, err := p.store.dyn.Resource(gvr).Namespace(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
-	if err == nil {
-		for _, item := range routeList.Items {
-			ns := item.GetNamespace()
-			spec, ok := item.Object["spec"].(map[string]any)
-			if !ok {
-				continue
-			}
-			hostnames, ok := spec["hostnames"].([]any)
-			if !ok {
-				continue
-			}
-			for _, hn := range hostnames {
-				if h, ok := hn.(string); ok {
-					lower := strings.ToLower(h)
-					ref := resourceRefWithInstance{Kind: "HTTPRoute", Namespace: ns, Name: item.GetName()}
-					ref.Instance = p.instanceNameForNamespace(ns)
-					idx.hosts[lower] = append(idx.hosts[lower], ref)
-				}
-			}
-		}
+	routeErr := p.listHTTPRoutes(ctx, &idx)
+
+	// If both failed, return empty index to signal failure.
+	if ingErr != nil && routeErr != nil {
+		log.Printf("buildHostIndex: both Ingress and HTTPRoute lists failed: %v, %v", ingErr, routeErr)
+		return claimedHostIndex{}
+	}
+	// Log individual errors at most once per refresh.
+	if ingErr != nil {
+		log.Printf("buildHostIndex: listing Ingresses: %v", ingErr)
+	}
+	if routeErr != nil {
+		log.Printf("buildHostIndex: listing HTTPRoutes: %v", routeErr)
 	}
 
+	idx.refreshedAt = time.Now()
 	return idx
 }
 
-// instanceNameForNamespace looks up the AgentHive instance name for a
-// given namespace (hive-<id>). Returns empty string if the namespace
-// is not an AgentHive instance namespace.
-func (p *Provisioner) instanceNameForNamespace(ns string) string {
-	if !strings.HasPrefix(ns, "hive-") {
-		return ""
-	}
-	// Look up by namespace label.
-	namespaces, err := p.k8s.CoreV1().Namespaces().List(context.Background(), metav1.ListOptions{
-		LabelSelector: "agenthive.io/instance-id=" + strings.TrimPrefix(ns, "hive-"),
-	})
-	if err != nil || len(namespaces.Items) == 0 {
-		return ""
-	}
-	// Fallback: list CRs to find matching namespace. This is O(N) in
-	// number of instances but only called during cache refresh (60s).
-	specs, err := p.store.List(context.Background())
+func (p *Provisioner) listIngresses(ctx context.Context, idx *claimedHostIndex) error {
+	ingresses, err := p.k8s.NetworkingV1().Ingresses(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return ""
+		return err
 	}
-	for _, s := range specs {
-		if s.Namespace == ns {
-			return s.Name
+	for _, ing := range ingresses.Items {
+		ns := ing.Namespace
+		ref := resourceRefWithInstance{
+			Kind:      "Ingress",
+			Namespace: ns,
+			Name:      ing.Name,
+			Instance:  idx.namespaceToInstance[ns],
+		}
+		for _, rule := range ing.Spec.Rules {
+			if rule.Host != "" {
+				h := strings.ToLower(rule.Host)
+				idx.hosts[h] = append(idx.hosts[h], ref)
+			}
+		}
+		for _, tls := range ing.Spec.TLS {
+			for _, h := range tls.Hosts {
+				lower := strings.ToLower(h)
+				idx.hosts[lower] = append(idx.hosts[lower], ref)
+			}
 		}
 	}
-	return ""
+	return nil
 }
 
-// checkHostConflicts checks all four hostname fields on spec against the
-// cluster-wide index of Ingress/HTTPRoute hosts. Returns conflicts sorted
-// by field name. The instance's own namespace is excluded from the scan,
-// but its -sandbox namespace is NOT excluded (an agent hijacking its own
-// host is worth seeing).
+func (p *Provisioner) listHTTPRoutes(ctx context.Context, idx *claimedHostIndex) error {
+	gvr := schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}
+	routeList, err := p.store.dyn.Resource(gvr).Namespace(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return err
+	}
+	for _, item := range routeList.Items {
+		ns := item.GetNamespace()
+		spec, ok := item.Object["spec"].(map[string]any)
+		if !ok {
+			continue
+		}
+		hostnames, ok := spec["hostnames"].([]any)
+		if !ok {
+			continue
+		}
+		ref := resourceRefWithInstance{
+			Kind:      "HTTPRoute",
+			Namespace: ns,
+			Name:      item.GetName(),
+			Instance:  idx.namespaceToInstance[ns],
+		}
+		for _, hn := range hostnames {
+			if h, ok := hn.(string); ok {
+				lower := strings.ToLower(h)
+				idx.hosts[lower] = append(idx.hosts[lower], ref)
+			}
+		}
+	}
+	return nil
+}
+
+// exposedHosts returns only the hostname fields that are actually
+// rendered for this spec, using the same conditions as the chart and
+// routeValues (item 1). Only hosts that are non-empty AND enabled are
+// returned.
+//
+// Conditions:
+//   - ingressHost: persistent mode (always exposed)
+//   - codeServerHost iff CodeServerEnabled
+//   - browserHost iff BrowserEnabled AND persistent
+//   - opencodeTerminalHost iff agentType == opencode AND OpencodeTerminalEnabled
+type exposedHostEntry struct {
+	host  string
+	field string
+}
+
+func exposedHosts(spec StoredSpec) []exposedHostEntry {
+	var hosts []exposedHostEntry
+	// ingressHost: persistent mode
+	if spec.Mode != "task" && spec.IngressHost != "" {
+		hosts = append(hosts, exposedHostEntry{spec.IngressHost, "ingressHost"})
+	}
+	// codeServerHost iff CodeServerEnabled
+	if spec.CodeServerEnabled && spec.CodeServerHost != "" {
+		hosts = append(hosts, exposedHostEntry{spec.CodeServerHost, "codeServerHost"})
+	}
+	// browserHost iff BrowserEnabled AND persistent
+	if spec.BrowserEnabled && spec.Mode != "task" && spec.BrowserHost != "" {
+		hosts = append(hosts, exposedHostEntry{spec.BrowserHost, "browserHost"})
+	}
+	// opencodeTerminalHost iff agentType == opencode AND OpencodeTerminalEnabled AND persistent
+	if spec.AgentType == "opencode" && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
+		hosts = append(hosts, exposedHostEntry{spec.OpencodeTerminalHost, "opencodeTerminalHost"})
+	}
+	return hosts
+}
+
+// checkHostConflicts checks only the exposed hostname fields on spec
+// against the cluster-wide index of Ingress/HTTPRoute hosts. Returns
+// conflicts sorted and de-duplicated (item 4). The instance's own
+// namespace is excluded from the scan, but its -sandbox namespace is
+// NOT excluded (an agent hijacking its own host is worth seeing).
 func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) []v1alpha1.HostConflictEntry {
-	type hostEntry struct {
-		host  string
-		field string
-	}
-	var hosts []hostEntry
-	if spec.IngressHost != "" {
-		hosts = append(hosts, hostEntry{spec.IngressHost, "ingressHost"})
-	}
-	if spec.CodeServerHost != "" {
-		hosts = append(hosts, hostEntry{spec.CodeServerHost, "codeServerHost"})
-	}
-	if spec.BrowserHost != "" {
-		hosts = append(hosts, hostEntry{spec.BrowserHost, "browserHost"})
-	}
-	if spec.OpencodeTerminalHost != "" {
-		hosts = append(hosts, hostEntry{spec.OpencodeTerminalHost, "opencodeTerminalHost"})
-	}
+	hosts := exposedHosts(spec)
 	if len(hosts) == 0 {
 		return nil
 	}
@@ -222,9 +280,8 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 				Field: h.field,
 				Host:  h.host,
 				ConflictsWith: v1alpha1.HostConflictResourceRef{
-					Kind:      "instance",
-					Namespace: spec.Namespace,
-					Name:      fmt.Sprintf("%s (%s)", spec.Name, prev),
+					Kind: "SameInstance",
+					Name: prev,
 				},
 			})
 		} else {
@@ -234,12 +291,22 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 
 	// Check against cluster-wide index.
 	excludeNS := spec.Namespace
+	type conflictKey struct {
+		field, host, kind, ns, name string
+	}
+	seenConflicts := make(map[conflictKey]bool)
+
 	for _, h := range hosts {
 		lower := strings.ToLower(h.host)
 		for _, ref := range idx.hosts[lower] {
 			if ref.Namespace == excludeNS {
 				continue
 			}
+			k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}
+			if seenConflicts[k] {
+				continue
+			}
+			seenConflicts[k] = true
 			conflicts = append(conflicts, v1alpha1.HostConflictEntry{
 				Field: h.field,
 				Host:  h.host,
@@ -266,6 +333,11 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 				if ref.Namespace == excludeNS {
 					continue
 				}
+				k := conflictKey{h.field, h.host, ref.Kind, ref.Namespace, ref.Name}
+				if seenConflicts[k] {
+					continue
+				}
+				seenConflicts[k] = true
 				conflicts = append(conflicts, v1alpha1.HostConflictEntry{
 					Field: h.field,
 					Host:  h.host,
@@ -279,6 +351,24 @@ func (p *Provisioner) checkHostConflicts(ctx context.Context, spec StoredSpec) [
 			}
 		}
 	}
+
+	// Sort by (field, host, kind, namespace, name) for deterministic output (item 4).
+	sort.Slice(conflicts, func(i, j int) bool {
+		a, b := conflicts[i], conflicts[j]
+		if a.Field != b.Field {
+			return a.Field < b.Field
+		}
+		if a.Host != b.Host {
+			return a.Host < b.Host
+		}
+		if a.ConflictsWith.Kind != b.ConflictsWith.Kind {
+			return a.ConflictsWith.Kind < b.ConflictsWith.Kind
+		}
+		if a.ConflictsWith.Namespace != b.ConflictsWith.Namespace {
+			return a.ConflictsWith.Namespace < b.ConflictsWith.Namespace
+		}
+		return a.ConflictsWith.Name < b.ConflictsWith.Name
+	})
 
 	return conflicts
 }
@@ -295,10 +385,20 @@ func (p *Provisioner) checkExplicitHostConflicts(ctx context.Context, host, fiel
 	idx := p.hostCache.Get(ctx)
 	var conflicts []hostConflict
 
+	type conflictKey struct {
+		kind, ns, name string
+	}
+	seen := make(map[conflictKey]bool)
+
 	for _, ref := range idx.hosts[lower] {
 		if ref.Namespace == excludeNamespace {
 			continue
 		}
+		k := conflictKey{ref.Kind, ref.Namespace, ref.Name}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
 		conflicts = append(conflicts, hostConflict{
 			Host:  host,
 			Field: field,
@@ -323,6 +423,11 @@ func (p *Provisioner) checkExplicitHostConflicts(ctx context.Context, host, fiel
 			if ref.Namespace == excludeNamespace {
 				continue
 			}
+			k := conflictKey{ref.Kind, ref.Namespace, ref.Name}
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
 			conflicts = append(conflicts, hostConflict{
 				Host:  host,
 				Field: field,
@@ -343,7 +448,7 @@ func (p *Provisioner) checkExplicitHostConflicts(ctx context.Context, host, fiel
 // hostname fields are equal (case-insensitive). Returns conflicts for
 // duplicates found. Only checks explicitly non-empty hosts.
 func checkIntraInstanceDuplicates(hosts map[string]string) []hostConflict {
-	// hosts: map from lower-cased host -> field name
+	// hosts: map from field name -> host value
 	seen := make(map[string]string)
 	var conflicts []hostConflict
 	for field, host := range hosts {
@@ -353,8 +458,8 @@ func checkIntraInstanceDuplicates(hosts map[string]string) []hostConflict {
 				Host:  host,
 				Field: field,
 				ConflictsWith: resourceRef{
-					Kind: "instance",
-					Name: fmt.Sprintf("(this request, %s)", prev),
+					Kind: "SameInstance",
+					Name: prev,
 				},
 			})
 		} else {
@@ -376,8 +481,8 @@ func formatHostConflicts(conflicts []v1alpha1.HostConflictEntry) string {
 		if label == "" {
 			label = c.Field
 		}
-		if c.ConflictsWith.Kind == "instance" {
-			parts = append(parts, fmt.Sprintf("%s (%s) is duplicated", c.Host, label))
+		if c.ConflictsWith.Kind == "SameInstance" {
+			parts = append(parts, fmt.Sprintf("%s (%s) is duplicated (also %s)", c.Host, label, c.ConflictsWith.Name))
 			continue
 		}
 		msg := fmt.Sprintf("%s (%s) conflicts with %s %s/%s", c.Host, label, c.ConflictsWith.Kind, c.ConflictsWith.Namespace, c.ConflictsWith.Name)
@@ -396,6 +501,12 @@ var hostFieldLabel = map[string]string{
 	"codeServerHost":       "code-server host",
 	"browserHost":          "browser host",
 	"opencodeTerminalHost": "opencode terminal host",
+}
+
+// checkCreateWarnings is the flat warnings array returned by the
+// precheck endpoints (item 5).
+type checkCreateWarnings struct {
+	Warnings []hostConflictWarning `json:"warnings"`
 }
 
 // hostConflictWarning is the API-level warning shape for hostname
