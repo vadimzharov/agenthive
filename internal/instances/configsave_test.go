@@ -139,12 +139,17 @@ func TestBuildTarExcludes_Claude(t *testing.T) {
 }
 
 func TestBuildTarExcludes_CodexWithSystemConfig(t *testing.T) {
+	// Codex skill mounts are at ~/.agents/skills/<name> (OUTSIDE configHomePath
+	// ~/.codex), so they are NOT excluded from the tar. The config PVC subPath
+	// mount at ~/.agents/skills (agents-skills) is also outside configHomePath.
+	// /etc/codex/config.toml is also outside, so not excluded.
 	pod := makePod("agent", []string{
 		"/opt/agent-tools",
 		"/home/codex/.codex",
 		"/home/codex/.cache",
 		"/workspace",
-		"/home/codex/.codex/skills/buildkitd",
+		"/home/codex/.agents/skills",
+		"/home/codex/.agents/skills/buildkitd",
 		"/etc/codex/config.toml",
 		"/var/run/secrets/kubernetes.io/serviceaccount",
 	})
@@ -155,7 +160,6 @@ func TestBuildTarExcludes_CodexWithSystemConfig(t *testing.T) {
 	got := sortedExcludes(excludes)
 	want := sortedExcludes([]string{
 		"./lost+found",
-		"./skills/buildkitd",
 	})
 
 	for _, exclude := range excludes {

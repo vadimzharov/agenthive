@@ -130,6 +130,10 @@ spec:
             # no-op, but it prevents confusion if the env var is missing.
             - name: CLAUDE_CONFIG_DIR
               value: /home/claude/.claude
+            # Persist .gitconfig on the PVC so user git settings (aliases,
+            # identity) survive pod restarts -- issue #179.
+            - name: GIT_CONFIG_GLOBAL
+              value: /home/claude/.claude/.gitconfig
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: BUILDKIT_HOST
@@ -228,6 +232,9 @@ spec:
             {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "codex-cli") | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            # Persist .gitconfig on the emptyDir so git works during the task.
+            - name: GIT_CONFIG_GLOBAL
+              value: /home/codex/.codex/.gitconfig
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
             - name: BUILDKIT_HOST
@@ -335,6 +342,9 @@ spec:
               value: /home/opencode/.docker
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            # Persist .gitconfig on the emptyDir so git works during the task.
+            - name: GIT_CONFIG_GLOBAL
+              value: /home/opencode/.config/opencode/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd:1234"

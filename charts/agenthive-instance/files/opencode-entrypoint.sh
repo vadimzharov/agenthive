@@ -69,7 +69,7 @@ fi
 # Guarded: with the toolbox off (issue #102) the minimal agent-runtime
 # image has no git at all, and `set -e` would end the container here.
 if command -v git >/dev/null 2>&1; then
-    git config --global --add safe.directory '*'
+    git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'
 fi
 
 # Optional second UI (see values.yaml's opencodeTerminal) -- ttyd+tmux
