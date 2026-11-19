@@ -26,11 +26,11 @@
 #     musl ABI, same library sonames) -- pin this image's own `FROM` to
 #     match if that ever changes.
 #
-#   - The Claude Code CLI itself is npm-installed in a node:22-alpine
-#     stage (matching the real vendor image claude agents run on, not
-#     this image's own Alpine base) so its ABI lines up with the actual
-#     runtime it'll be copied into, in case any native addons are
-#     involved.
+# The Claude Code and Codex CLIs are NOT in this image (issue #161): they
+# ship in agent-runtime (agents/agent-runtime), mounted into every pod
+# and first on PATH, so copies here were ~750 MB nothing used. An
+# AgentHive older than v0.4.0 (no agent-runtime) needs an agent-tools
+# release from before this change.
 FROM alpine:3.24 AS fetch-static
 RUN apk add --no-cache curl
 RUN set -eux; \
@@ -147,20 +147,6 @@ RUN set -eu; \
 # image works under every runtime, not a gVisor-specific variant.
 RUN rm -rf /opt/agent-tools-root/dev
 
-# Claude Code's npm package, installed under node:22-alpine specifically
-# (not this image's own Alpine base) so its ABI matches the real vendor
-# image claude agents actually run on.
-FROM node:22-alpine AS fetch-claude-cli
-RUN npm install -g --prefix /opt/agent-tools/claude-cli @anthropic-ai/claude-code
-
-# Codex CLI's npm package -- same reasoning/stage shape as fetch-claude-cli
-# above (neither Claude Code nor Codex has a vendor image of its own; both
-# run on plain node:22-alpine, per charts/opencode-instance/agents.go).
-# Codex's Linux builds are musl-linked, so this ABI lines up with the
-# Alpine-based vendor image either way.
-FROM node:22-alpine AS fetch-codex-cli
-RUN npm install -g --prefix /opt/agent-tools/codex-cli @openai/codex
-
 # Not `FROM scratch`: the init container that runs this image needs its
 # own `sh`/`cp` to actually perform the copy into the shared emptyDir
 # (confirmed the hard way -- a scratch final stage here means
@@ -169,5 +155,3 @@ RUN npm install -g --prefix /opt/agent-tools/codex-cli @openai/codex
 FROM alpine:3.24
 COPY --from=fetch-static /opt/agent-tools /opt/agent-tools
 COPY --from=fetch-apkroot /opt/agent-tools-root /opt/agent-tools-root
-COPY --from=fetch-claude-cli /opt/agent-tools/claude-cli /opt/agent-tools/claude-cli
-COPY --from=fetch-codex-cli /opt/agent-tools/codex-cli /opt/agent-tools/codex-cli

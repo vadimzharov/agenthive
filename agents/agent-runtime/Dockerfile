@@ -111,8 +111,9 @@ RUN set -eu; \
     test -e "$R/usr/share/terminfo/t/tmux-256color" || test -e "$R/etc/terminfo/t/tmux-256color"; \
     ! test -e "$R/usr/bin/git"; ! test -e "$R/usr/bin/ssh"
 
-# The agent CLIs, installed exactly as agent-tools installs them (under
-# node:22-alpine, the image claude/codex agents actually run on).
+# The agent CLIs -- the only copy any pod uses (agent-tools stopped
+# shipping its own in #161). Installed under node:22-alpine, the image
+# claude/codex agents actually run on, so any native addon's ABI matches.
 FROM node:22-alpine AS fetch-claude-cli
 RUN npm install -g --prefix /opt/agent-runtime/claude-cli @anthropic-ai/claude-code
 

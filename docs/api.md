@@ -849,7 +849,9 @@ The images and skills that AgentHive deploys alongside every agent. Each
 ### Tool images
 
 `GET`/`PUT /api/settings/harness-tool-images`: the catalog of agent-tools
-images (the toolbox with git, kubectl, helm, the Claude/Codex CLIs, …).
+images (the toolbox with git, kubectl, helm, go, python, …). The Claude and
+Codex CLIs aren't in it: they come from the agent runtime, which every pod
+gets.
 Exactly one entry must have `isDefault: true`; new instances use it unless
 they pick another. Names must be unique.
 
