@@ -1095,7 +1095,7 @@ function CustomSkillsSection() {
               <Th>Name</Th>
               <Th>Description</Th>
               <Th>Body (preview)</Th>
-              <Th>Instances</Th>
+              <Th>Used by</Th>
               <Th></Th>
             </Tr>
           </Thead>
@@ -1125,7 +1125,9 @@ function CustomSkillsSection() {
                     {skill.body.split("\n")[0]}
                   </Td>
                   <Td>
-                    <span className="text-xs text-muted-foreground">{skill.usedBy?.length || 0} instance{skill.usedBy?.length !== 1 ? "s" : ""}</span>
+                    <span className="text-xs text-muted-foreground">
+                      {skill.usedBy?.length ? skill.usedBy.join(", ") : "—"}
+                    </span>
                     {skill.outdatedIn && skill.outdatedIn.length > 0 && (
                       <span className="ml-1 text-xs" style={{ color: "#c084fc" }}>{skill.outdatedIn.length} need update</span>
                     )}
@@ -1134,9 +1136,18 @@ function CustomSkillsSection() {
                     <Button variant="secondary" size="sm" onClick={() => openEdit(skill)}>
                       <Pencil className="h-3 w-3" /> Edit
                     </Button>
-                    <Button variant="ghost" size="icon" onClick={() => handleDelete(skill)} disabled={deleting === skill.name} title="Delete skill">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
+                    {/* In use: the API refuses the delete (409), so say why up front. */}
+                    <span title={skill.usedBy?.length ? `Attached to ${skill.usedBy.join(", ")} -- detach it from each agent first` : "Delete skill"}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => handleDelete(skill)}
+                        disabled={deleting === skill.name || skill.usedBy?.length > 0}
+                        aria-label="Delete skill"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </span>
                   </Td>
                 </Tr>
               ))
