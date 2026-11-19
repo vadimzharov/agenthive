@@ -40,10 +40,6 @@ export function AgentsPage({
   // (issue #37) -- { name, pods: [{pod, reason}] }, shown until dismissed.
   const [savedReplaced, setSavedReplaced] = useState(null);
 
-  // While a restart is rolling out, poll so "Restarting…" turns back into
-  // a plain phase (and the badge clears) without a manual reload.
-  const anyRestarting = instances.some((inst) => inst.restarting);
-
   // Filter finished tasks when toggle is off.
   const finishedTaskCount = useMemo(
     () => instances.filter((i) => i.spec.mode === "task" && (i.phase === "Succeeded" || i.phase === "Failed")).length,
@@ -58,12 +54,6 @@ export function AgentsPage({
           ),
     [instances, showFinishedTasks]
   );
-  useEffect(() => {
-    if (!anyRestarting) return;
-    const id = setInterval(onRefresh, 3000);
-    return () => clearInterval(id);
-  }, [anyRestarting, onRefresh]);
-
   function openCreate() {
     setEditingInstance(null);
     setInstanceDialogOpen(true);

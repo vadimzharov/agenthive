@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
@@ -10,6 +10,7 @@ import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { api } from "./lib/api";
+import { useInstancesPoll } from "./hooks/useInstancesPoll";
 
 // Instance list lives here, not inside AgentsPage, now that two things
 // need it in sync: the sidebar's per-instance nav rows and the Agents
@@ -33,21 +34,41 @@ export default function App() {
     [leaveGuard]
   );
 
-  const refreshInstances = useCallback(async () => {
-    try {
-      const list = await api.listInstances();
-      setInstances(list || []);
-      setInstancesError("");
-    } catch (err) {
-      setInstancesError(err.message);
-    } finally {
-      setInstancesLoading(false);
-    }
-  }, []);
+  // Busy = any instance mid-change (not taskStatus "Running" — tasks
+  // run for 30-60+ minutes; the 5 s idle poll catches completion).
+  const getBusy = useCallback(
+    (insts) =>
+      insts.some(
+        (i) =>
+          ["Provisioning", "Updating", "Deleting"].includes(i.phase) ||
+          (i.steps || []).some((s) => s.state === "Running") ||
+          !!i.restarting
+      ),
+    []
+  );
 
+  // Unified background poll: 5 s idle, 2 s busy. Replaces the old busy
+  // loop (App.jsx) and the AgentsPage restart interval. Exposes `refresh`
+  // for manual calls (create, delete, save, SSE done, etc.) which
+  // coalesce with the automatic poll via an in-flight guard and trailing
+  // refresh. Pauses when the tab is hidden.
+  const [initialLoadDone, setInitialLoadDone] = useState(false);
+  const refreshInstances = useInstancesPoll(
+    setInstances,
+    setInstancesError,
+    setInstancesLoading,
+    getBusy,
+    initialLoadDone
+  );
+
+  // Mark initial load as done after the first refresh completes.
+  // We track this so the poll knows whether to surface errors (only for
+  // the initial load) or keep the last good list silently (background).
   useEffect(() => {
-    refreshInstances();
-  }, [refreshInstances]);
+    if (!instancesLoading && !initialLoadDone) {
+      setInitialLoadDone(true);
+    }
+  }, [instancesLoading, initialLoadDone]);
 
   // The dialog closes once the fast pre-flight passes (InstanceDialog's
   // handleSubmit); Create then returns 202 as soon as the record is
@@ -68,17 +89,6 @@ export default function App() {
     },
     [refreshInstances]
   );
-
-  // Changes are applied in the background now, so keep the list fresh
-  // while any instance is mid-change.
-  const busy = instances.some(
-    (i) => ["Provisioning", "Updating", "Deleting"].includes(i.phase) || (i.steps || []).some((s) => s.state === "Running")
-  );
-  useEffect(() => {
-    if (!busy) return undefined;
-    const t = setTimeout(refreshInstances, 2000);
-    return () => clearTimeout(t);
-  }, [busy, instances, refreshInstances]);
 
   let page;
   if (view.type === "agent") {
