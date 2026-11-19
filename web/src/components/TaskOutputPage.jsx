@@ -24,10 +24,14 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 	const [follow, setFollow] = useState(true);
 	const [reconnecting, setReconnecting] = useState(false);
 	const [streamDone, setStreamDone] = useState(false);
+	const [waitingForPod, setWaitingForPod] = useState(false);
 	const scrollRef = useRef(null);
 	const eventSourceRef = useRef(null);
 	const followRef = useRef(follow);
-	const pendingLinesRef = useRef([]);
+	const lastEventIdRef = useRef("");
+	const doneRef = useRef(false);
+	const hasReceivedLineRef = useRef(false);
+	const outputPollTimerRef = useRef(null);
 
 	followRef.current = follow;
 
@@ -53,6 +57,14 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 		}
 	}, []);
 
+	// Stop polling for taskOutput (used after done when taskOutput is missing).
+	const stopOutputPoll = useCallback(() => {
+		if (outputPollTimerRef.current) {
+			clearInterval(outputPollTimerRef.current);
+			outputPollTimerRef.current = null;
+		}
+	}, []);
+
 	// Open SSE stream when task is running. Effect depends only on name
 	// and isRunning — follow is read from a ref to avoid re-opening on
 	// every scroll toggle.
@@ -61,30 +73,44 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 
 		let es = null;
 		let retryTimer = null;
-		let done = false;
+		let cancelled = false;
 
-		const openStream = () => {
-			if (done) return;
+		const openStream = (lastEventId) => {
+			if (cancelled || doneRef.current) return;
 
 			// Close existing connection.
 			if (es) {
 				es.close();
 			}
 
-			es = new EventSource(
-				`/api/instances/${name}/logs?follow=true&tailLines=1000`
+			const url = new URL(
+				`/api/instances/${name}/logs`,
+				window.location.origin
 			);
+			url.searchParams.set("follow", "true");
+			url.searchParams.set("tailLines", "1000");
+			if (lastEventId) {
+				url.searchParams.set("lastEventId", lastEventId);
+			}
+
+			es = new EventSource(url.toString());
 			eventSourceRef.current = es;
 			setReconnecting(false);
+			setWaitingForPod(false);
 
 			// Use addEventListener for named "chunk" events — onmessage
 			// only receives anonymous events, not named ones.
 			es.addEventListener("chunk", (event) => {
 				setReconnecting(false);
+				setWaitingForPod(false);
+				hasReceivedLineRef.current = true;
+				// Track last event ID for manual reconnects.
+				if (event.lastEventId) {
+					lastEventIdRef.current = event.lastEventId;
+				}
 				const line = event.data;
 				setLogLines((prev) => {
 					const next = [...prev, line];
-					// Cap in-memory lines.
 					if (next.length > maxLogLines) {
 						return next.slice(next.length - maxLogLines);
 					}
@@ -96,8 +122,8 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 			});
 
 			es.addEventListener("done", () => {
-				if (done) return;
-				done = true;
+				if (cancelled || doneRef.current) return;
+				doneRef.current = true;
 				setStreamDone(true);
 				if (es) {
 					es.close();
@@ -109,24 +135,40 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 				}
 			});
 
-			es.onerror = () => {
-				// Do NOT close the EventSource — closing disables
-				// automatic reconnect and Last-Event-ID resume.
-				// Just update the UI state.
-				if (es && es.readyState === EventSource.CONNECTING) {
+			es.onerror = (err) => {
+				if (cancelled || doneRef.current) return;
+
+				if (!es) return;
+
+				if (es.readyState === EventSource.CONNECTING) {
 					setReconnecting(true);
+					return;
 				}
-				// If the error means the connection is truly dead
-				// (CLOSED), we need to close and retry manually.
-				if (es && es.readyState === EventSource.CLOSED) {
-					es.close();
-					eventSourceRef.current = null;
-					// Retry after a short delay if the task is still
-					// presumably running (no streamDone yet).
-					if (!done) {
-						setReconnecting(true);
-						retryTimer = setTimeout(openStream, 3000);
-					}
+
+				// CLOSED — connection truly dead (non-200 response, etc.).
+				// Determine what message to show based on whether we've
+				// ever received a line.
+				if (!hasReceivedLineRef.current) {
+					setWaitingForPod(true);
+				}
+
+				es.close();
+				eventSourceRef.current = null;
+
+				// Call onRefresh so the page converges: a 410 means the
+				// task finished and taskOutput will appear.
+				if (onRefresh) {
+					onRefresh();
+				}
+
+				// Retry after a short delay if the task is still
+				// presumably running (no streamDone yet).
+				if (!doneRef.current) {
+					setReconnecting(true);
+					retryTimer = setTimeout(
+						() => openStream(lastEventIdRef.current),
+						3000
+					);
 				}
 			};
 		};
@@ -134,7 +176,7 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 		openStream();
 
 		return () => {
-			done = true;
+			cancelled = true;
 			if (retryTimer) {
 				clearTimeout(retryTimer);
 			}
@@ -144,6 +186,32 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 			eventSourceRef.current = null;
 		};
 	}, [name, isRunning, onRefresh, scrollToBottom]);
+
+	// After done, if the instance is finished but taskOutput is missing,
+	// poll for it (the controller captures it after the Job completes).
+	useEffect(() => {
+		if (!streamDone || !instance) return;
+		const finished =
+			instance.taskStatus === "Succeeded" ||
+			instance.taskStatus === "Failed";
+		if (!finished || instance.taskOutput) return;
+
+		// Already polling or instance will refresh from the parent effect.
+		let elapsed = 0;
+		const maxWait = 60000; // 60 s
+
+		outputPollTimerRef.current = setInterval(() => {
+			elapsed += 3000;
+			if (elapsed >= maxWait || instance.taskOutput) {
+				stopOutputPoll();
+			}
+			if (onRefresh) {
+				onRefresh();
+			}
+		}, 3000);
+
+		return stopOutputPoll;
+	}, [streamDone, instance, onRefresh, stopOutputPoll]);
 
 	if (loading) {
 		return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -178,11 +246,17 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 				<div>
 					<div className="flex items-center justify-between mb-2">
 						<p className="text-sm text-muted-foreground">
-							Still running -- showing the live log.
+							{waitingForPod
+								? "Waiting for the task container to start…"
+								: "Still running -- showing the live log."}
 						</p>
 						<div className="flex items-center gap-2">
 							{reconnecting && (
-								<span className="text-xs text-muted-foreground">Reconnecting…</span>
+								<span className="text-xs text-muted-foreground">
+									{waitingForPod
+										? "Waiting for the task container to start…"
+										: "Reconnecting…"}
+								</span>
 							)}
 							<label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer">
 								<input

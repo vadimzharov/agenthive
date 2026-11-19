@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -225,6 +226,45 @@ func TestSendSSEChunkNoSplitInsideRune(t *testing.T) {
 	}
 	if reconstructed.String() != data {
 		t.Errorf("reconstructed data does not match original: got %q, want %q", reconstructed.String(), data)
+	}
+}
+
+// TestSendSSEChunkMultiByteBoundary verifies that a line of multi-byte
+// characters (e.g. "€") straddling the 128 KB boundary produces events
+// whose data is valid UTF-8 and concatenates back to the original.
+func TestSendSSEChunkMultiByteBoundary(t *testing.T) {
+	w := newFlushRecorder()
+	flusher := w
+
+	// € is 3 bytes: 0xE2 0x82 0xAC. Build a line where sseMaxLine lands
+	// inside a € rune.
+	euro := "€"
+	// Each € is 3 bytes. We want sseMaxLine to fall in the middle of one.
+	// Number of € to reach just past sseMaxLine:
+	count := (sseMaxLine / len(euro)) + 2
+	data := strings.Repeat(euro, count)
+
+	sendSSEChunk(w, "test-id", data, flusher)
+
+	body := w.Body.String()
+
+	// Each "event: chunk" must produce valid UTF-8 data.
+	var chunks []string
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "data: ") {
+			chunks = append(chunks, strings.TrimPrefix(line, "data: "))
+		}
+	}
+
+	for i, chunk := range chunks {
+		if !utf8.ValidString(chunk) {
+			t.Errorf("chunk %d is not valid UTF-8: %q", i, chunk)
+		}
+	}
+
+	reconstructed := strings.Join(chunks, "")
+	if reconstructed != data {
+		t.Errorf("reconstructed data does not match original: got %d bytes, want %d", len(reconstructed), len(data))
 	}
 }
 

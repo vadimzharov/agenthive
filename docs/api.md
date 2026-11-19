@@ -609,6 +609,7 @@ instances; returns `400` for persistent instances.
 |---|---|---|
 | `follow` | `false` | `true` for a live SSE stream; `false` for a one-shot plain-text snapshot. |
 | `tailLines` | `1000` | Number of trailing lines to return (plain text) or start from (stream). Capped at 10000. |
+| `lastEventId` | *(none)* | RFC 3339 timestamp to resume from. Used as a fallback when the `Last-Event-ID` header is not available (e.g., manual reconnects from the browser UI). The server treats it identically to `Last-Event-ID` (header takes precedence if both are set). |
 
 **Plain text (`follow=false`):** Returns `200 OK` with
 `Content-Type: text/plain; charset=utf-8`. ANSI escape codes are stripped.

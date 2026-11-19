@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -95,8 +96,13 @@ func (s *Server) handleLogStream(w http.ResponseWriter, r *http.Request, name st
 	ctx := r.Context()
 	startTime := time.Now()
 
-	// Parse Last-Event-ID for resume.
+	// Parse Last-Event-ID for resume. The Last-Event-ID header takes
+	// precedence; fall back to the lastEventId query parameter (used by
+	// the frontend for manual reconnects when EventSource is CLOSED).
 	lastEventID := r.Header.Get("Last-Event-ID")
+	if lastEventID == "" {
+		lastEventID = r.URL.Query().Get("lastEventId")
+	}
 	var sinceTime *time.Time
 	if lastEventID != "" {
 		if t, err := time.Parse(time.RFC3339Nano, lastEventID); err == nil {
@@ -198,8 +204,9 @@ func sendSSEChunk(w http.ResponseWriter, eventID, data string, flusher http.Flus
 		if chunkLen > sseMaxLine {
 			chunkLen = sseMaxLine
 			// Back off to a rune boundary so we don't split a multi-byte
-			// character in half.
-			for chunkLen > 0 && (data[chunkLen]&0xe0) == 0x80 {
+			// character in half.  Continuation bytes are 10xxxxxx;
+			// utf8.RuneStart returns true for non-continuation bytes.
+			for chunkLen > 0 && !utf8.RuneStart(data[chunkLen]) {
 				chunkLen--
 			}
 			if chunkLen == 0 {
