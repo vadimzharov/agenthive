@@ -1,15 +1,14 @@
 # Design: multi-user support (admin and user roles)
 
-> **Status: DRAFT, work in progress** for #111. The route table
-> (section 2.2) and the naming decision (section 3) are settled. The other
-> sections are outlines with a provisional recommendation, to be
-> researched and argued properly. Nothing here is implemented.
+> **Status: design complete, for review** (#111). Every open question
+> from the issue has a decision recorded below. Nothing here is
+> implemented; the follow-up issues at the end carry the work.
 
 Prerequisites done: #110 (instances live in `hive-<id>`; the name is
 only a label; a name claim reserves it before anything is created) and
 #135 (each instance is an `AgentInstance` CR named by its ID).
 
-## Decisions and findings so far
+## Decisions at a glance
 
 Decided (in the #110 work, and they carry over here):
 
@@ -50,6 +49,8 @@ Decided in this design:
   2026-11-19 (section 3.3).
 - **Users see only their own agents**; admins see all and can transfer
   ownership, 2026-11-19 (section 3.2).
+- **Audit: JSON lines on stdout, plus `updatedBy`/`updatedAt` stamps**
+  on settings and resources, 2026-11-19 (section 6).
 - **A baseline NetworkPolicy per instance namespace** (deny ingress from
   other `hive-*` namespaces) in `local`/`proxy` mode; residual risk on
   non-enforcing CNIs accepted and documented, 2026-11-19 (section 5.3).
@@ -59,7 +60,9 @@ Decided in this design:
 
 Findings:
 
-- The route table (2.2) covers all 64 routes. Four read-only settings
+- The route table (2.2) covers all 64 existing routes, plus the four
+  this design adds (`/api/auth/login`, `/logout`, `/me`, and the owner
+  transfer). Four read-only settings
   routes must stay readable by users (`domain`, `llm-endpoints` and its
   `litellm-endpoints` alias, `harness-tool-images`,
   `harness-capability-labels`); every other settings route can be
@@ -68,9 +71,8 @@ Findings:
   (instance terminal, instance shell, saved-config edit-session shell),
   the browser proxy, the password read-back and the task log stream.
 
-Open, to decide next:
-
-1. Audit log: where it goes and what it records (section 6).
+Open: none. The follow-up issues below are drafted but not yet
+created.
 
 ## Scope
 
@@ -368,7 +370,7 @@ as Alice, possibly an admin. So:
   authenticated is a user. Roles are computed per request from the
   current values, not stored, so removing someone from the admin group
   takes effect on their next request.
-- **Enforcement (provisional):** every route is registered through one
+- **Enforcement:** every route is registered through one
   helper that takes its required access level, e.g.
   `s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)`.
   A route registered without a level fails at startup (or in a unit test
@@ -391,7 +393,7 @@ Levels:
   may see.
 
 All 64 routes registered in `internal/apiserver/server.go` as of
-`dad8876`. Instance routes are shown with `{id}`, the addressing decided
+`dad8876`, plus the four new ones marked "New". Instance routes are shown with `{id}`, the addressing decided
 in section 3 (today they take `{name}`):
 
 | Route | Level | Notes |
@@ -427,10 +429,10 @@ in section 3 (today they take `{name}`):
 | `POST /api/credentials` | user | Creates a personal credential owned by the caller. `shared: true` is admin-only. |
 | `DELETE /api/credentials/{id}` | owner | Personal: owner or admin. Shared: admin. Moves from `{name}` to `{id}` (4.2). |
 | `GET /api/custom-skills` | user | Needed by the create dialog. |
-| `POST /api/custom-skills` | admin (provisional) | Global library today. Per-user skills are a possible later extension. |
+| `POST /api/custom-skills` | admin | Global library today. Per-user skills are a possible later extension. |
 | `GET /api/custom-skills/{name}` | user | Content isn't secret. |
-| `PUT /api/custom-skills/{name}` | admin (provisional) | Changing a skill marks it outdated on every instance using it, including other users'. |
-| `DELETE /api/custom-skills/{name}` | admin (provisional) | |
+| `PUT /api/custom-skills/{name}` | admin | Changing a skill marks it outdated on every instance using it, including other users'. |
+| `DELETE /api/custom-skills/{name}` | admin | |
 | `GET /api/repositories` | user (filtered) | Needed by RepoPicker. Personal plus shared (section 4.3). |
 | `POST /api/repositories` | user | Personal, owned by the caller; `shared: true` is admin-only. |
 | `PUT /api/repositories/{id}` | owner | Shared: admin. |
@@ -793,37 +795,143 @@ Rejected (for now):
   sidecar needs its own auth, and the password-protected services stay
   reachable by every pod.
 
-## 6. Audit
+## 6. Audit (decided)
 
-TODO: log the acting user on every mutating call (relates to #1).
+**Decision (2026-11-19): structured audit lines on stdout, plus
+"last changed" stamps on everything that's stored.**
+
+**Audit lines.** A separate logger writes one JSON line per audited
+request, so any log collector (Loki, ELK, `kubectl logs`) picks them up
+with no new storage:
+
+```json
+{"audit":true,"time":"2026-11-19T18:02:11Z","requestId":"7f3c…",
+ "actor":{"subject":"local:alice","email":"","role":"user","via":"local"},
+ "action":"PUT /api/instances/{id}",
+ "target":{"kind":"instance","id":"k7x2m9pq4rtz","name":"dev","owner":"local:alice"},
+ "crossUser":false,"status":200,"client":"10.42.0.17"}
+```
+
+- **Audited:** every mutating call (success or failure), every sensitive
+  read (terminal, shell, browser, password, logs, saved-config edit
+  session and shell), every login attempt (success and failure, username
+  only), and every `401`/`403`.
+- **`crossUser: true`** when an admin acts on another user's resource
+  (section 3.3), so those accesses are easy to filter.
+- **Never recorded:** request or response bodies, secret values,
+  passwords, tokens, cookies. For settings, the names of the fields that
+  changed, not their values.
+- Emitted by the same route-registration helper that enforces the access
+  level (2.1), so a new route is audited by construction.
+- Without a log collector, history only lasts as long as the pod's log;
+  `docs/security.md` says so.
+
+**Last-changed stamps.** Every settings key, credential, repository,
+saved config and instance records `updatedBy` (subject) and `updatedAt`.
+For settings (one ConfigMap today), that's a small metadata map next to
+the values. This answers #1's question ("was this deliberately set, and
+by whom?") for the current value even without a log collector. It
+doesn't replace #1's history/versioning redesign; it gives it the actor.
+
+Rejected:
+
+- **An in-cluster audit store with an admin Activity page, now:**
+  useful, but brings retention and etcd-growth decisions into this epic.
+  A follow-up on top of the same records (a capped store, or
+  `AuditEvent` CRs pruned after N days).
+- **Kubernetes Events:** expire after about an hour by default and show
+  AgentHive's ServiceAccount as the actor (5.1).
 
 ## 7. Survey
 
-TODO: Coder, Gitpod/Ona, JupyterHub, Backstage, Argo CD RBAC.
+How comparable tools do it, and what this design takes from each:
+
+| Tool | Authentication | Roles | Names / ownership | Taken here |
+|---|---|---|---|---|
+| **JupyterHub** | pluggable `Authenticator` classes (PAM, OAuth, the local `NativeAuthenticator`, a dummy one for dev) in front of one user model | `admin_users` list, or groups; scopes in newer versions | per-user servers, optionally named per user; users see only their own; admin access to users' servers is a setting | the authenticator → identity split (1.1), an admin list as bootstrap, users see only their own |
+| **Argo CD** | local accounts (bcrypt in `argocd-secret`), SSO via Dex/OIDC | Casbin policy CSV; IdP groups mapped to roles (`g, my-org:team, role:admin`) | apps in projects | the generated `argocd-initial-admin-secret` pattern (1.3), IdP group → admin (2.1), room for policy-based roles later |
+| **Coder** | built-in password, OIDC, GitHub | owner, user-admin, template-admin, auditor, member | workspaces named per user (`owner/workspace`); admins publish templates | per-user names (3.1), admin-curated templates/images (3.4, #105) |
+| **Backstage** | auth providers plus "sign-in resolvers" that map an IdP identity to a User entity; a guest provider for dev | permission framework with policies | catalog entities with an owner | user records keyed by a resolved identity (1.1), `none` as the dev/guest mode |
+| **Gitpod (Ona)** | SSO via OIDC per organization | organization owner / member | workspaces addressed by ID | ID-addressed resources (3.1) |
+
+Common to all of them: one internal identity regardless of how the user
+logged in, a small fixed set of roles to start with, an explicit
+bootstrap admin, and per-user ownership as the default visibility.
 
 ## Follow-up implementation issues
 
-TODO, once the open decisions above are settled.
+In order; each depends on the ones it names. Breaking ones are marked
+**(!)**; their PRs get `!` in the title and an `## Upgrade notes`
+section.
+
+| # | Issue | Depends on | Sections |
+|---|---|---|---|
+| — | #222 `fix:` strip caller credentials in the proxies to agent pods (already open; independent) | — | 1.5 |
+| 1 | **Auth foundation (!)**: `Identity`, the authenticator chain, `auth.mode` required (`none` only at first), the route-registration helper with a required level per route plus a test that walks the mux, `GET /api/auth/me`, audit lines and `updatedBy`/`updatedAt` stamps | — | 1.1, 1.2, 2.1, 6 |
+| 2 | **`local` mode**: htpasswd Secret watch, initial admin, login/logout, signed session cookie, rate limiting, CSRF and WebSocket `Origin` checks, the UI login page | 1 | 1.3, 1.5 |
+| 3 | **`proxy` mode**: `jwt` and `sharedSecret` trust, `adminGroups`/`adminUsers`, the optional NetworkPolicy on AgentHive's pod | 1 | 1.4 |
+| 4 | **Ownership and `{id}` routes (!)**: `spec.owner`, the owner label, per-owner name claims, `{id}` routes with the one-release `{name}` alias and `?name=`, owner checks on every owner route, list filtering, owner transfer, the UI switched to IDs, the cross-user banner | 1 | 2.2, 3.1–3.3 |
+| 5 | **Personal and shared resources (!)**: credentials and saved configs on `{id}`, personal + shared credentials and repositories, the attach check, the upgrade step that makes existing credentials admin-owned and unshared | 4 | 4.2, 4.3 |
+| 6 | **Owner-settable field gating**: Settings toggles allowing users hostname overrides, buildkit and the k8s sandbox; images from the catalog only; a runtime-class allowlist; `403` naming the field | 1, 4 | 3.4 |
+| 7 | **Baseline NetworkPolicy per instance namespace** in `local`/`proxy` mode, coordinated with #100 | 1 | 5.3 |
+| 8 | **Role-aware UI**: hide admin pages for users, the owner column and filter for admins | 1, 4 | 2.1, 3.2 |
+| 9 | **Docs** (`documentation`): `security.md` (modes, trust, CNI requirement, cookie scoping), `installation.md`, `agentic-install.md`, `agentic-upgrade.md`, `api.md` (`{id}` routes, auth routes), `ui-guide.md` | 2–8 | all |
+
+Later, each its own issue when wanted: built-in `oidc` mode (reuses the
+`jwt` verifier); a Users page for `local` mode; rootless buildkit; a
+narrower sandbox role for users (5.2); refusing duplicate hostnames for
+non-admins; app-level auth on registry and buildkit (5.3); an audit
+Activity page; per-user LiteLLM virtual keys (4.1). Already open and
+depending on this epic: #186 (scoped API keys for agents, an
+authenticator in 1.1) and #187 (per-user quotas, on the owner model).
 
 ## Breaking changes
 
-TODO. Known so far:
+All of these land with the follow-up issues above, not in one release
+necessarily; each PR's `## Upgrade notes` carries its own.
 
-- **`auth.mode` must be set** (section 1.2). An upgrade without it fails at
-  render time, changing nothing. Set `auth.mode: none` to keep today's
-  behavior.
-- **Credential and saved-config routes move from `{name}` to `{id}`**
-  (sections 4.2, 4.3), with the same one-release `{name}` alias as
-  instances.
-- **Existing credentials become admin-owned and unshared** when an
-  install leaves `auth.mode: none` (4.2): users don't see them until an
-  admin shares them.
-- **Instance routes move from `{name}` to `{id}`** (section 3.1). API
-  clients that build `/api/instances/<name>/...` paths must switch to the
-  `id` from `GET /api/instances` (or `?name=`). `{name}` keeps working
+- **`auth.mode` must be set** (section 1.2, issue 1). An upgrade without
+  it fails at render time, changing nothing. Set `auth.mode: none` to
+  keep today's behavior.
+- **Instance routes move from `{name}` to `{id}`** (section 3.1, issue 4).
+  API clients that build `/api/instances/<name>/...` paths must switch to
+  the `id` from `GET /api/instances` (or `?name=`). `{name}` keeps working
   for one release with a `Deprecation` header. Copied Terminal links from
   before the upgrade stop working once the alias is removed.
+- **Credential and saved-config routes move from `{name}` to `{id}`**
+  (sections 4.2, 4.3, issue 5), with the same one-release `{name}` alias.
+- **Existing credentials become admin-owned and unshared** when an
+  install leaves `auth.mode: none` (4.2, issue 5): users don't see them
+  until an admin shares them.
+- **Non-admins can no longer set** hostname overrides, buildkit, the k8s
+  sandbox, free-text images or arbitrary runtime classes (3.4, issue 6),
+  unless an admin allows them. Only matters once an install has users;
+  in `none` mode everyone is admin.
+- **Instance namespaces get a NetworkPolicy** in `local`/`proxy` mode
+  (5.3, issue 7). Anything that reached an agent's services from another
+  namespace (other than AgentHive's and `networkPolicy.ingressNamespaces`)
+  stops working.
+
+Not breaking: nothing changes for an install that sets `auth.mode: none`
+beyond the `{id}` routes and the one-time value.
 
 ## Room for more roles
 
-TODO.
+The design keeps two roles but avoids closing doors:
+
+- **Roles are computed per request** from the `Identity` (2.1), not
+  stored on users, so a policy file (Argo CD-style `role, resource,
+  action`) can replace the two-role check later without migrating data.
+- **The route helper takes a level, not a role name** (`public`, `user`,
+  `owner`, `admin`), so a new role is a new mapping from levels to
+  identities, plus finer levels where needed (e.g. a read-only
+  `auditor` that gets `GET` on admin routes).
+- **Teams:** `spec.owner` is a subject today. A team becomes either a
+  second field (`spec.team`) used by the visibility filter (3.2) and the
+  shared-credential scope (4.2: "shared with team X" instead of "shared
+  with everyone"), or a group-shaped owner (`group:eng`). Names would
+  then be unique per owner, team included; the per-owner claim (3.1)
+  already supports that.
+- **Scoped non-human callers** (#186's API keys) are just another
+  authenticator whose `Identity` carries the owner and a scope that the
+  route helper checks alongside the level.
