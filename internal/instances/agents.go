@@ -45,6 +45,15 @@ type AgentProfile struct {
 	// this agent type doesn't support save/restore.
 	ConfigHomePath string
 
+	// ConfigOwner is the in-container user the entrypoint (charts/
+	// agenthive-instance/files/<agent>-entrypoint.sh) creates, chowns
+	// ConfigHomePath to and su-exec's down to before starting the agent.
+	// SaveConfig runs its `tar` as this user, not as the exec's default
+	// root: the container drops DAC_OVERRIDE/DAC_READ_SEARCH, so root
+	// can't read the agent's own 0600 files (issue #41). Named rather
+	// than a numeric uid so a PUID override keeps working.
+	ConfigOwner string
+
 	// ConfigSaveExcludes is a list of relative paths (from ConfigHomePath)
 	// to exclude from the saved config tarball. These are vendor caches
 	// and other disposable files that aren't part of user config. Mount
@@ -82,6 +91,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageTag:        "latest",
 		SupportsOpencodeConfig: true,
 		ConfigHomePath:         "/home/opencode/.config/opencode",
+		ConfigOwner:            "opencode",
 		ConfigSaveExcludes:     []string{"./node_modules", "./lost+found"},
 	},
 	AgentClaude: {
@@ -96,6 +106,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		DefaultImageTag:        "22-alpine",
 		SupportsOpencodeConfig: false,
 		ConfigHomePath:         "/home/claude/.claude",
+		ConfigOwner:            "claude",
 		ConfigSaveExcludes:     []string{"./lost+found"},
 		TerminalAlwaysOn:       true,
 	},
@@ -110,6 +121,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		SupportsOpencodeConfig: false,
 		SupportsCodexConfig:    true,
 		ConfigHomePath:         "/home/codex/.codex",
+		ConfigOwner:            "codex",
 		ConfigSaveExcludes:     []string{"./lost+found"},
 		TerminalAlwaysOn:       true,
 	},
