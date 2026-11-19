@@ -139,6 +139,10 @@ spec:
             # overlay and is lost on every restart (issue #51).
             - name: CLAUDE_CONFIG_DIR
               value: /home/claude/.claude
+            # Persist .gitconfig on the PVC so user git settings (aliases,
+            # identity) survive pod restarts -- issue #179.
+            - name: GIT_CONFIG_GLOBAL
+              value: /home/claude/.claude/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd:1234"
@@ -283,6 +287,10 @@ spec:
             {{- include "agenthive-instance.toolchainEnv" (dict "ctx" . "cli" "codex-cli") | nindent 12 }}
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            # Persist .gitconfig on the PVC so user git settings (aliases,
+            # identity) survive pod restarts -- issue #179.
+            - name: GIT_CONFIG_GLOBAL
+              value: /home/codex/.codex/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd:1234"
@@ -347,7 +355,12 @@ spec:
             # ($HOME/.agents/skills/<name>/SKILL.md) -- genuinely different
             # from both opencode's and Claude's own paths, confirmed against
             # Codex's own docs, not assumed from the other two branches'
-            # shape.
+            # shape. Second mount of the `config` PVC with subPath so user
+            # skills persist across restarts (issue #179). AgentHive skill
+            # ConfigMaps nest inside this mount, same as opencode/claude.
+            - name: config
+              mountPath: /home/codex/.agents/skills
+              subPath: agents-skills
             {{- range $name, $skill := $.Values.skills }}
             {{- if $skill.enabled }}
             - name: skill-{{ $name }}
@@ -442,6 +455,10 @@ spec:
               value: /home/opencode/.docker
             - name: TZ
               value: {{ .Values.timezone | quote }}
+            # Persist .gitconfig on the PVC so user git settings (aliases,
+            # identity) survive pod restarts -- issue #179.
+            - name: GIT_CONFIG_GLOBAL
+              value: /home/opencode/.config/opencode/.gitconfig
             # Remote buildkitd endpoint for buildctl (see the
             # skills/buildkitd skill) -- this image has no
             # docker/buildah/podman, so builds always go to a daemon

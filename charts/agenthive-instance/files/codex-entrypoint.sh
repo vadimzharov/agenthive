@@ -36,6 +36,11 @@ if [ "$(id -u)" = "0" ]; then
         chown -R codex:codex "$d" 2>/dev/null || true
     done
 
+    # Fix ownership of the agents-skills subPath directory on the config PVC.
+    # kubelet creates the subPath target directory as root:root, so the
+    # codex user can't write user skills there without this (issue #179).
+    chown -R codex:codex /home/codex/.codex/agents-skills 2>/dev/null || true
+
     if [ -d /etc/codex-secrets/ssh ]; then
         mkdir -p /home/codex/.ssh
         cp -rL /etc/codex-secrets/ssh/. /home/codex/.ssh/
@@ -51,7 +56,7 @@ fi
 # Guarded: with the toolbox off (issue #102) the minimal agent-runtime
 # image has no git at all, and `set -e` would end the container here.
 if command -v git >/dev/null 2>&1; then
-    git config --global --add safe.directory '*'
+    git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'
 fi
 
 # Start in the workspace, not / (issue #46): the vendor node:22-alpine
