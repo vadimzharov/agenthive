@@ -11,9 +11,26 @@ hostnames, fake credentials).
 ![Agents table](images/agents.png)
 
 The **Agents** page lists every instance: one Helm release in its own
-namespace, `hive-<id>`, shown under the instance name. Each row shows the
-agent type, the live phase, the image, the public URLs (agent UI, IDE,
-browser, terminal) and actions:
+namespace, `hive-<id>`, shown under the instance name. Click the name to
+open the instance's own page (the same page its sidebar entry opens). Each
+row shows the agent type, the live phase, the public URLs and actions.
+
+The URL columns are **Terminal**, **WEB UI** and **IDE**. Each cell has two
+icon buttons instead of the printed URL: **Copy** copies the URL (the icon
+turns into a check for a moment) and **Open** opens it in a new tab. Hover
+either one to see the full URL. A cell shows `—` when the instance has no
+such URL.
+
+- **Claude Code and Codex**: the agent's URL is its terminal, so it's under
+  **Terminal**, and **WEB UI** is `—`.
+- **opencode**: **WEB UI** is opencode's web UI. **Terminal** is the
+  optional extra terminal, `—` when it's off.
+- **IDE** is code-server, when enabled.
+
+The image isn't in the table; see it in the edit dialog. The browser URL is
+on the instance page's **Browser** tab.
+
+Row actions:
 
 - **Copy password** copies the instance's generated basic-auth password, for
   opening its public URLs directly. It is fetched only when you click.
