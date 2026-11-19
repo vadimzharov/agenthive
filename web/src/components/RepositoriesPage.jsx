@@ -103,25 +103,26 @@ export function RepositoriesPage() {
               <Th>Name</Th>
               <Th>URL</Th>
               <Th>Default branch/tag</Th>
+              <Th>Used by</Th>
               <Th></Th>
             </Tr>
           </Thead>
           <Tbody>
             {error ? (
               <Tr>
-                <Td colSpan={4} className="text-destructive">
+                <Td colSpan={5} className="text-destructive">
                   {error}
                 </Td>
               </Tr>
             ) : loading ? (
               <Tr>
-                <Td colSpan={4} className="text-muted-foreground">
+                <Td colSpan={5} className="text-muted-foreground">
                   Loading…
                 </Td>
               </Tr>
             ) : repos.length === 0 ? (
               <Tr>
-                <Td colSpan={4} className="text-muted-foreground">
+                <Td colSpan={5} className="text-muted-foreground">
                   No repositories saved yet.
                 </Td>
               </Tr>
@@ -136,6 +137,7 @@ export function RepositoriesPage() {
                   </Td>
                   <Td className="font-mono text-xs text-muted-foreground break-all">{r.url}</Td>
                   <Td className="text-muted-foreground">{r.defaultRef || "— remote default —"}</Td>
+                  <Td className="text-muted-foreground">{r.usedBy?.length ? r.usedBy.join(", ") : "—"}</Td>
                   <Td className="text-right whitespace-nowrap">
                     <Button variant="secondary" size="sm" className="mr-2" onClick={() => openEdit(r)}>
                       <Pencil className="h-3.5 w-3.5" /> Edit
@@ -199,7 +201,11 @@ export function RepositoriesPage() {
         open={!!deleteTarget}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
         title={`Delete repository "${deleteTarget?.displayName}"?`}
-        description="Removes it from this list only. Instances that already cloned it are unaffected."
+        description={
+          deleteTarget?.usedBy?.length
+            ? `Used by ${deleteTarget.usedBy.join(", ")}. Those agents keep their own copy of the URL and their cloned workspace -- this only removes it from this list and the New Instance picker.`
+            : "Removes it from this list only. Instances that already cloned it are unaffected."
+        }
         onConfirm={confirmDelete}
       />
     </div>

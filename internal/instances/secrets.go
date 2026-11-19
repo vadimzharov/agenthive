@@ -22,6 +22,9 @@ type CredentialReader interface {
 	SSHMaterial(ctx context.Context, name string) (map[string]string, error)
 	EnvMaterial(ctx context.Context, names []string) (map[string]string, error)
 	MergedDockerConfigJSON(ctx context.Context, names []string) (string, error)
+	// CredentialKind is "" for a credential that doesn't exist (see
+	// validateReferences).
+	CredentialKind(ctx context.Context, name string) (string, error)
 }
 
 // sshSecretName/envSecretName are the deterministic per-instance Secret

@@ -84,6 +84,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
+	if err := p.validateReferences(ctx, req.SSHCredentialName, req.EnvCredentialNames, req.DockerConfigCredentialNames, nil); err != nil {
+		return nil, err
+	}
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return nil, err
 	}
@@ -579,10 +582,8 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateToolbox(checkSpec); err != nil {
 		return err
 	}
-	if len(req.CustomSkills) > 0 {
-		if _, err := p.resolveCustomSkills(ctx, req.CustomSkills); err != nil {
-			return err
-		}
+	if err := p.validateReferences(ctx, req.SSHCredentialName, req.EnvCredentialNames, req.DockerConfigCredentialNames, req.CustomSkills); err != nil {
+		return err
 	}
 	// Task-mode browser precheck: same native-sidecar version gate as
 	// Create, so the dialog gets a fast rejection before closing.
@@ -656,11 +657,6 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 			return nil, fmt.Errorf("custom skills can only be set when a task is created")
 		}
 		customSkills = req.CustomSkills
-	}
-	// Only checked here (every skill must exist); the controller resolves
-	// their content when it applies the change.
-	if _, err := p.resolveCustomSkills(ctx, customSkills); err != nil {
-		return nil, err
 	}
 	spec.RuntimeClassName = firstNonEmpty(req.RuntimeClassName, spec.RuntimeClassName)
 	spec.ImageRepository = firstNonEmpty(req.ImageRepository, spec.ImageRepository)
@@ -749,7 +745,14 @@ func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest
 		spec.DockerConfigCredentialNames = req.DockerConfigCredentialNames
 	}
 	if req.CustomSkills != nil {
-		spec.CustomSkills = req.CustomSkills
+		spec.CustomSkills = customSkills
+	}
+	// Every attached credential and skill must exist, checked against
+	// the merged spec so an Update that detaches a missing item passes
+	// (issue #101). Only checked here; the controller copies their
+	// content when it applies the change.
+	if err := p.validateReferences(ctx, spec.SSHCredentialName, spec.EnvCredentialNames, spec.DockerConfigCredentialNames, spec.CustomSkills); err != nil {
+		return nil, err
 	}
 	// One pass over every registered capability's validation rule --
 	// same helper Create uses, run once here after all the per-field
@@ -938,7 +941,7 @@ func (p *Provisioner) resolveCustomSkills(ctx context.Context, names []string) (
 		}
 		skill, err := p.customSkills.Get(ctx, name)
 		if errors.Is(err, ErrCustomSkillNotFound) {
-			return nil, fmt.Errorf("custom skill %q does not exist", name)
+			return nil, fmt.Errorf("custom skill %q does not exist -- detach it or recreate it", name)
 		}
 		if err != nil {
 			return nil, err
@@ -978,7 +981,11 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 	}
 	outdated := make([]string, 0)
 	for _, name := range spec.CustomSkills {
-		if library[name] != spec.AppliedCustomSkills[name] {
+		// A skill missing from the library isn't "updated" -- it's a
+		// dangling reference, which the Edit dialog reports itself
+		// (issue #101).
+		current, exists := library[name]
+		if exists && current != spec.AppliedCustomSkills[name] {
 			outdated = append(outdated, name)
 		}
 	}

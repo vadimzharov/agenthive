@@ -203,6 +203,32 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 	return nil
 }
 
+// CredentialKind returns the kind ("ssh", "env", "registry") of the named
+// credential, or "" when it doesn't exist -- including when only one of
+// its two objects is left (the metadata ConfigMap or the Secret can each
+// be removed by hand in Kubernetes, and either way the credential can't
+// be attached any more). Only checks that the Secret exists; never reads
+// or returns its values. Used to reject an instance Create/Update that
+// names a missing credential up front, instead of saving a spec the
+// controller can never apply (issue #101).
+func (m *Manager) CredentialKind(ctx context.Context, name string) (string, error) {
+	cm, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Get(ctx, objectName(name), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	_, err = m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, objectName(name), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return cm.Labels[kindLabel], nil
+}
+
 // SSHMaterial returns the current contents of a saved ssh credential's
 // Secret, keyed id_ed25519/id_ed25519.pub/known_hosts -- the exact shape
 // instances.Provisioner writes straight into an instance's own ssh Secret
