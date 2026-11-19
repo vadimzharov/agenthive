@@ -1134,6 +1134,38 @@ reading the YAML -- confirmed at the end with a real `git log`/`cat`
 inside a freshly cloned workspace, not just "the Job reached
 Completed."
 
+### User state that survives restarts (issue #179)
+
+Each agent's config directory is a PVC on persistent instances
+(`~/.config/opencode`, `~/.claude`, `~/.codex`); the rest of `$HOME` is
+the container's overlay and is lost on restart. Two pieces of user state
+used to live outside it:
+
+- **Global git config.** Every agent container gets `GIT_CONFIG_GLOBAL`
+  pointing at a `.gitconfig` inside its config directory
+  (`~/.config/opencode/.gitconfig`, `~/.claude/.gitconfig`,
+  `~/.codex/.gitconfig`). It's a container env var, not an entrypoint
+  `export`, so `kubectl exec`, the AgentHive shell and ttyd sessions all
+  see the same file. The entrypoints add `safe.directory = *` only if it
+  isn't there yet: `git config --add` isn't idempotent, and on a
+  persistent file it would add a line on every restart. In task mode
+  the same path is on the task's `emptyDir`, so `git config --global`
+  works for the task's lifetime.
+- **Codex user skills.** Codex discovers user skills in
+  `~/.agents/skills` (and in the deprecated `$CODEX_HOME/skills`). On
+  persistent Codex instances the config PVC is mounted a second time at
+  `~/.agents/skills` (`subPath: agents-skills`), and the entrypoint
+  `chown`s that directory, which kubelet creates as root. opencode's and
+  Claude's skill directories already sit inside their config PVCs.
+
+AgentHive's own skills are read-only ConfigMap mounts nested inside
+these writable directories. A user skill with the same name as an
+enabled AgentHive skill is hidden while the AgentHive mount exists.
+Disabling an AgentHive skill leaves its empty mountpoint directory on
+the PVC; that's harmless and isn't cleaned up. Saved configs include
+`.gitconfig` and, for Codex, `agents-skills/`, since both live in the
+config directory that a saved config captures.
+
 ### Editing a saved config ("Access files")
 
 **"Access files" on a saved config (issue #25)** -- the same exec
