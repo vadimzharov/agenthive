@@ -1,61 +1,292 @@
-import React from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 
-// Shows a task-mode instance's captured output (see StoredSpec.TaskOutput's
-// doc comment in internal/instances/types.go) -- the one-shot counterpart
-// to AgentTerminalPage.jsx's embedded ttyd terminal, for an instance that
-// has no persistent UI to embed at all. Not full-bleed like that page:
-// this is just text, not an iframe that wants the whole viewport.
-export function TaskOutputPage({ instance, loading, onBack }) {
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
-  }
+// ansiRe mirrors the server-side regex in internal/instances/ansi.go.
+const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
 
-  if (!instance) {
-    return (
-      <div>
-        <p className="text-sm text-destructive mb-4">This instance no longer exists.</p>
-        <Button variant="secondary" onClick={onBack}>
-          <ArrowLeft className="h-4 w-4" /> Back to Agents
-        </Button>
-      </div>
-    );
-  }
+function stripANSI(s) {
+	return s.replace(ansiRe, "").replace(/\r(?!\n)/g, "");
+}
 
-  const name = instance.spec.name;
-  const isRunning = instance.taskStatus === "Running" || !instance.taskStatus;
+// computeTaskJobName mirrors StoredSpec.taskJobName() in workload.go.
+function taskJobName(spec) {
+	return spec.workloadName ? spec.workloadName + "-task" : "task-run";
+}
 
-  return (
-    <div>
-      <div className="flex items-center gap-3 mb-4">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="h-3.5 w-3.5" /> Agents
-        </Button>
-        <span className="font-medium text-sm">{name}</span>
-        <PhaseBadge phase={instance.phase} title={instance.message || ""} />
-      </div>
+// maxLogLines caps the in-memory line buffer to prevent unbounded growth.
+const maxLogLines = 10000;
 
-      <p className="text-sm text-muted-foreground mb-3">
-        <span className="font-medium text-foreground">Instructions:</span> {instance.spec.taskInstructions}
-      </p>
+export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
+	// All hooks must be before any early return (React rules of hooks).
+	const [logLines, setLogLines] = useState([]);
+	const [follow, setFollow] = useState(true);
+	const [reconnecting, setReconnecting] = useState(false);
+	const [streamDone, setStreamDone] = useState(false);
+	const [waitingForPod, setWaitingForPod] = useState(false);
+	const scrollRef = useRef(null);
+	const eventSourceRef = useRef(null);
+	const followRef = useRef(follow);
+	const lastEventIdRef = useRef("");
+	const doneRef = useRef(false);
+	const hasReceivedLineRef = useRef(false);
+	const outputPollTimerRef = useRef(null);
 
-      {isRunning ? (
-        <p className="text-sm text-muted-foreground">
-          Still running -- output is only captured once the task finishes (checked every 30s).
-        </p>
-      ) : instance.taskOutput ? (
-        <pre className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono max-h-[70vh] overflow-y-auto">
-          {instance.taskOutput}
-        </pre>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          Task {instance.taskStatus === "Failed" ? "failed" : "finished"}, but no output was captured (its pod's log
-          may already be gone -- check <code>kubectl describe job/task-run -n {name}</code> for anything Kubernetes
-          itself recorded).
-        </p>
-      )}
-    </div>
-  );
+	followRef.current = follow;
+
+	const name = instance ? instance.spec.name : "";
+	const isRunning =
+		instance && (instance.taskStatus === "Running" || !instance.taskStatus);
+
+	const scrollToBottom = useCallback(() => {
+		if (scrollRef.current) {
+			scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+		}
+	}, []);
+
+	const handleScroll = useCallback(() => {
+		if (!scrollRef.current) return;
+		const el = scrollRef.current;
+		const atBottom =
+			el.scrollHeight - el.scrollTop - el.clientHeight < 50;
+		if (followRef.current && !atBottom) {
+			setFollow(false);
+		} else if (!followRef.current && atBottom) {
+			setFollow(true);
+		}
+	}, []);
+
+	// Stop polling for taskOutput (used after done when taskOutput is missing).
+	const stopOutputPoll = useCallback(() => {
+		if (outputPollTimerRef.current) {
+			clearInterval(outputPollTimerRef.current);
+			outputPollTimerRef.current = null;
+		}
+	}, []);
+
+	// Open SSE stream when task is running. Effect depends only on name
+	// and isRunning — follow is read from a ref to avoid re-opening on
+	// every scroll toggle.
+	useEffect(() => {
+		if (!isRunning || !name) return;
+
+		let es = null;
+		let retryTimer = null;
+		let cancelled = false;
+
+		const openStream = (lastEventId) => {
+			if (cancelled || doneRef.current) return;
+
+			// Close existing connection.
+			if (es) {
+				es.close();
+			}
+
+			const url = new URL(
+				`/api/instances/${name}/logs`,
+				window.location.origin
+			);
+			url.searchParams.set("follow", "true");
+			url.searchParams.set("tailLines", "1000");
+			if (lastEventId) {
+				url.searchParams.set("lastEventId", lastEventId);
+			}
+
+			es = new EventSource(url.toString());
+			eventSourceRef.current = es;
+			setReconnecting(false);
+			setWaitingForPod(false);
+
+			// Use addEventListener for named "chunk" events — onmessage
+			// only receives anonymous events, not named ones.
+			es.addEventListener("chunk", (event) => {
+				setReconnecting(false);
+				setWaitingForPod(false);
+				hasReceivedLineRef.current = true;
+				// Track last event ID for manual reconnects.
+				if (event.lastEventId) {
+					lastEventIdRef.current = event.lastEventId;
+				}
+				const line = event.data;
+				setLogLines((prev) => {
+					const next = [...prev, line];
+					if (next.length > maxLogLines) {
+						return next.slice(next.length - maxLogLines);
+					}
+					return next;
+				});
+				if (followRef.current) {
+					requestAnimationFrame(scrollToBottom);
+				}
+			});
+
+			es.addEventListener("done", () => {
+				if (cancelled || doneRef.current) return;
+				doneRef.current = true;
+				setStreamDone(true);
+				if (es) {
+					es.close();
+				}
+				eventSourceRef.current = null;
+				// Refresh the instance to pick up the terminal status.
+				if (onRefresh) {
+					onRefresh();
+				}
+			});
+
+			es.onerror = (err) => {
+				if (cancelled || doneRef.current) return;
+
+				if (!es) return;
+
+				if (es.readyState === EventSource.CONNECTING) {
+					setReconnecting(true);
+					return;
+				}
+
+				// CLOSED — connection truly dead (non-200 response, etc.).
+				// Determine what message to show based on whether we've
+				// ever received a line.
+				if (!hasReceivedLineRef.current) {
+					setWaitingForPod(true);
+				}
+
+				es.close();
+				eventSourceRef.current = null;
+
+				// Call onRefresh so the page converges: a 410 means the
+				// task finished and taskOutput will appear.
+				if (onRefresh) {
+					onRefresh();
+				}
+
+				// Retry after a short delay if the task is still
+				// presumably running (no streamDone yet).
+				if (!doneRef.current) {
+					setReconnecting(true);
+					retryTimer = setTimeout(
+						() => openStream(lastEventIdRef.current),
+						3000
+					);
+				}
+			};
+		};
+
+		openStream();
+
+		return () => {
+			cancelled = true;
+			if (retryTimer) {
+				clearTimeout(retryTimer);
+			}
+			if (es) {
+				es.close();
+			}
+			eventSourceRef.current = null;
+		};
+	}, [name, isRunning, onRefresh, scrollToBottom]);
+
+	// After done, if the instance is finished but taskOutput is missing,
+	// poll for it (the controller captures it after the Job completes).
+	useEffect(() => {
+		if (!streamDone || !instance) return;
+		const finished =
+			instance.taskStatus === "Succeeded" ||
+			instance.taskStatus === "Failed";
+		if (!finished || instance.taskOutput) return;
+
+		// Already polling or instance will refresh from the parent effect.
+		let elapsed = 0;
+		const maxWait = 60000; // 60 s
+
+		outputPollTimerRef.current = setInterval(() => {
+			elapsed += 3000;
+			if (elapsed >= maxWait || instance.taskOutput) {
+				stopOutputPoll();
+			}
+			if (onRefresh) {
+				onRefresh();
+			}
+		}, 3000);
+
+		return stopOutputPoll;
+	}, [streamDone, instance, onRefresh, stopOutputPoll]);
+
+	if (loading) {
+		return <p className="text-sm text-muted-foreground">Loading…</p>;
+	}
+
+	if (!instance) {
+		return (
+			<div>
+				<p className="text-sm text-destructive mb-4">This instance no longer exists.</p>
+				<Button variant="secondary" onClick={onBack}>
+					<ArrowLeft className="h-4 w-4" /> Back to Agents
+				</Button>
+			</div>
+		);
+	}
+
+	return (
+		<div>
+			<div className="flex items-center gap-3 mb-4">
+				<Button variant="ghost" size="sm" onClick={onBack}>
+					<ArrowLeft className="h-3.5 w-3.5" /> Agents
+				</Button>
+				<span className="font-medium text-sm">{name}</span>
+				<PhaseBadge phase={instance.phase} title={instance.message || ""} />
+			</div>
+
+			<p className="text-sm text-muted-foreground mb-3">
+				<span className="font-medium text-foreground">Instructions:</span> {instance.spec.taskInstructions}
+			</p>
+
+			{isRunning ? (
+				<div>
+					<div className="flex items-center justify-between mb-2">
+						<p className="text-sm text-muted-foreground">
+							{waitingForPod
+								? "Waiting for the task container to start…"
+								: "Still running -- showing the live log."}
+						</p>
+						<div className="flex items-center gap-2">
+							{reconnecting && (
+								<span className="text-xs text-muted-foreground">
+									{waitingForPod
+										? "Waiting for the task container to start…"
+										: "Reconnecting…"}
+								</span>
+							)}
+							<label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer">
+								<input
+									type="checkbox"
+									checked={follow}
+									onChange={(e) => setFollow(e.target.checked)}
+								/>
+								Follow
+							</label>
+						</div>
+					</div>
+					<pre
+						ref={scrollRef}
+						onScroll={handleScroll}
+						className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono max-h-[70vh] overflow-y-auto"
+					>
+						{logLines.join("\n")}
+					</pre>
+				</div>
+			) : instance.taskOutput ? (
+				<pre className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono max-h-[70vh] overflow-y-auto">
+					{stripANSI(instance.taskOutput)}
+				</pre>
+			) : (
+				<p className="text-sm text-muted-foreground">
+					Task {instance.taskStatus === "Failed" ? "failed" : "finished"}, but no output was captured (its pod's log
+					may already be gone -- check <code>kubectl describe job/{taskJobName(instance.spec)} -n {instance.spec.namespace}</code> for anything Kubernetes
+					itself recorded).
+				</p>
+			)}
+		</div>
+	);
 }

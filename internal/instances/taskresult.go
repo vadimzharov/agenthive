@@ -62,5 +62,5 @@ func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 	if len(raw) > taskOutputCap {
 		raw = raw[len(raw)-taskOutputCap:]
 	}
-	return string(raw), nil
+	return StripANSI(string(raw)), nil
 }
