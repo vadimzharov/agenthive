@@ -591,7 +591,7 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
             skillsByName={skillsByName}
             hovered={hoveredName === inst.spec.name}
             dimmed={hoveredName !== null && hoveredName !== inst.spec.name}
-            onHoverChange={() => setHoveredName(inst.spec.name)}
+            onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.name)}
             reducedMotion={reducedMotion}
           />
         );

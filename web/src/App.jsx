@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
@@ -52,23 +52,12 @@ export default function App() {
   // for manual calls (create, delete, save, SSE done, etc.) which
   // coalesce with the automatic poll via an in-flight guard and trailing
   // refresh. Pauses when the tab is hidden.
-  const [initialLoadDone, setInitialLoadDone] = useState(false);
   const refreshInstances = useInstancesPoll(
     setInstances,
     setInstancesError,
     setInstancesLoading,
-    getBusy,
-    initialLoadDone
+    getBusy
   );
-
-  // Mark initial load as done after the first refresh completes.
-  // We track this so the poll knows whether to surface errors (only for
-  // the initial load) or keep the last good list silently (background).
-  useEffect(() => {
-    if (!instancesLoading && !initialLoadDone) {
-      setInitialLoadDone(true);
-    }
-  }, [instancesLoading, initialLoadDone]);
 
   // The dialog closes once the fast pre-flight passes (InstanceDialog's
   // handleSubmit); Create then returns 202 as soon as the record is
