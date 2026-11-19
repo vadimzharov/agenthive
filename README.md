@@ -34,6 +34,10 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
 - **Saved configs.** Keep an agent's login and session history and start new
   instances from it.
 - **Repositories.** Clone SSH repositories into the workspace at creation.
+- **Says what's wrong.** A Degraded or failed agent shows the reason inline
+  (a crash loop, an image that can't be pulled, git's error for a clone),
+  and its Status tab shows the pod, containers, volumes, recent events and
+  a crashing container's last log lines. No `kubectl` needed.
 - **No database.** Each instance is an `AgentInstance` custom resource,
   applied by a built-in controller that survives restarts mid-change and
   shows each change's progress. `helm install` it and you're done.

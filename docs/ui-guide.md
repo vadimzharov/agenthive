@@ -57,17 +57,29 @@ The phase badge says where an instance is:
 
 | Phase | Meaning |
 |---|---|
-| **Provisioning** | Being created. |
+| **Provisioning** | Being created, or its new pod is still starting (a volume binding, an image pulling) for up to 5 minutes. |
 | **Updating** | An edit is saved and being applied. |
 | **Running** | Up (for a task: still running). |
-| **Degraded** | Not fully up -- the pod is still starting, or the last edit failed to apply (the message says which). |
+| **Degraded** | Not up: a container is crash-looping or failed, its image can't be pulled, the pod still isn't running after 5 minutes (e.g. no node can fit it), or the last edit failed to apply. The reason line says which. |
 | **Failed** | Creating it failed (or, for a task, the task failed). |
 | **Succeeded** | A task that finished successfully (only appears for task-mode instances). |
 | **Deleting** | Being deleted; it disappears from the list when it's gone. |
 
-Hover the badge for details, including the step in progress (e.g.
-*Step: Helm release (6/7)*). While any instance is being created, updated or
-deleted, the list refreshes by itself.
+Under the badge, a line says what's going on:
+
+- While a change is being applied: a progress bar, the step count, the time
+  since it started, and the current step, e.g. *Agent pod ready: starting:
+  pod Unschedulable: … unbound immediate PersistentVolumeClaims* while the
+  volume binds.
+- When an instance is **Degraded** or **Failed**: the reason, taken from
+  the pod, e.g. *opencode: CrashLoopBackOff (6 restarts, last exit 1)*,
+  *agent: ImagePullBackOff (image node:does-not-exist)*, or, for a create
+  whose clone failed, *clone git@github.com:acme/api.git: Permission denied
+  (publickey).*
+
+Click the badge or that line to open the instance's
+[Status tab](#working-with-an-instance) with the full picture. While any instance is
+being created, updated or deleted, the list refreshes by itself.
 
 An amber **Restart pending** badge means an edit changed something the
 running pod only reads at startup. Click it to restart the pod when it suits
@@ -89,7 +101,9 @@ its enabled capabilities around it (toolbox, terminal, registry, Kubernetes
 awareness, browser, IDE, ...). The **TOOLS** hex means the instance has the
 toolbox; hover it to see which image. An agent without a TOOLS hex runs
 without a toolbox (see [Toolbox on or off](#toolbox-on-or-off)). You can
-change the hex labels on the Harness page.
+change the hex labels on the Harness page. Hover the agent in the middle for
+its name, type and phase, with a second line for the step in progress or
+the reason it's Degraded or Failed.
 
 Custom skills can appear on the map too. When a skill has **Show on the Hive
 view** on (Harness → Skills), every agent it's attached to shows an extra,
@@ -132,8 +146,12 @@ after creation. Everything else can be changed with **Edit**.
 missing credentials, ...) and shows any problem in the dialog. Then the
 dialog closes and the new instance appears right away as **Provisioning**.
 If creating it fails in the cluster, it stays in the list as **Failed** with
-the reason, and a banner shows the error; AgentHive keeps retrying. Edit it
-to fix the cause, or delete it.
+the reason, and a banner shows the error; AgentHive keeps retrying. Its
+Status tab shows which step failed and why. If a repository couldn't be
+cloned, it shows git's own error for that repository, with a hint for common
+causes (an SSH key the host doesn't accept, a repository that doesn't exist
+or isn't readable, a host that can't be reached, a missing branch). Use
+**Edit & retry** there to fix the cause, or **Delete**.
 
 **Save** in the edit dialog keeps it open on **Applying…** and lists the
 steps as AgentHive applies the change. When it's done, the dialog closes. If
@@ -255,9 +273,25 @@ Click an instance under **Agents** in the sidebar to open it:
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
   browser the agent drives over CDP. In task mode, this tab is hidden
   (the browser is CDP-only with no web UI).
-- **Status** shows the latest change's steps, with how long each took and
-  the error of one that failed, and two conditions: **Applied** (the
-  instance's settings are applied) and **Ready** (its pod, or task, is up).
+- **Status** shows what's going on with the instance, refreshed every few
+  seconds:
+  - for a Degraded instance, a banner with the reason, a hint when it's a
+    known one, and the last lines of a crash-looping container's log (from
+    its previous run);
+  - for a failed create, which step failed, each repository's clone result
+    with git's error, and **Edit & retry** and **Delete** buttons;
+  - the latest change's steps, with how long each took, and two conditions:
+    **Applied** (the instance's settings are applied) and **Ready** (its pod,
+    or task, is up);
+  - **Pods**: every pod in the instance's namespace, with its conditions and
+    each container's state, reason, restarts and image;
+  - **Volumes**: the PVCs, with their phase and size;
+  - **Recent events** in the namespace (and the sandbox namespace), newest
+    first, with a **Warnings only** filter. Kubernetes keeps events for
+    about an hour.
+
+  Log lines and events are shown with credentials in URLs removed. Secret
+  and environment values are never shown.
 
 ![Status tab](images/status.png)
 

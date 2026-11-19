@@ -157,10 +157,10 @@ Top-level fields:
 | `observedRequestId` | string | The latest change AgentHive finished applying, successfully or not. The change is done when this equals `requestId`. |
 | `applyError` | string | Why applying the spec last failed. AgentHive keeps retrying with backoff until a later change fixes it. Empty once an attempt succeeds. |
 | `replacedStuckPods` | array | `[{pod, reason}]`: agent pods the last applied change replaced because they never came up (see [update](#put-apiinstancesname)). |
-| `steps` | array | Progress of the latest apply, in order: `[{name, state, startedAt, finishedAt, error}]`, `state` one of `Pending`, `Running`, `Done`, `Failed`, `Skipped`. The last step (`Agent pod ready`, or `Task running` in task mode) follows the workload after the release is applied. |
+| `steps` | array | Progress of the latest apply, in order: `[{name, state, startedAt, finishedAt, error, items}]`, `state` one of `Pending`, `Running`, `Done`, `Failed`, `Skipped`. The last step (`Agent pod ready`, or `Task running` in task mode) follows the workload after the release is applied. On a create with repositories, the `Helm release` step has `items`: one `{name, state, error}` per repository, in order, `name` being its URL. A repository that failed to clone has `state: Failed` and git's own `error` output (credentials in http(s) URLs removed). Repositories after it stay `Pending` (not reached). After a failed create, its steps stay in place while AgentHive cleans up and retries, until the next attempt starts. |
 | `stepsRequestId` | string | The `requestId` the `steps` belong to. Until it matches the request you're following, the steps are an earlier change's. |
 | `conditions` | array | Kubernetes-style conditions: `Applied` (the spec is applied; reason `Applied`, `Applying` or `ApplyFailed`) and `Ready` (the workload is up; reason is its phase). Also on `kubectl describe agentinstance`. |
-| `message` | string | Why the phase is what it is, e.g. `0/1 replicas ready`. |
+| `message` | string | Why the phase is what it is. For a workload that isn't ready, it names the container and reason from the pod, e.g. `opencode: CrashLoopBackOff (6 restarts, last exit 1)`, `agent: ImagePullBackOff (image node:does-not-exist)`, `agent-tools-copy (init): Error (exit 2)` or `pod Unschedulable: 0/3 nodes are available: …`. While a new pod is still coming up (less than 5 minutes old, nothing restarted, no image or crash error), the phase is `Provisioning` and the message starts with `starting: `. The controller re-checks an instance that isn't ready every 15 seconds, so the message stays current. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
 | `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |
 | `toolboxEnabled` | bool | The agent-tools toolbox is mounted in the pod. Same as `!spec.toolboxDisabled`. See [Toolbox](#toolbox). |
@@ -223,6 +223,51 @@ curl -s $AH/api/instances
 ### `GET /api/instances/{name}`
 
 Get one instance. `200` with an [`Instance`](#the-instance-object), or `404`.
+
+### `GET /api/instances/{name}/details`
+
+The live Kubernetes view behind the agent page's **Status** tab: the pods,
+volumes and recent events in the instance's namespace. It's read from the
+cluster on every call, so it isn't part of the instance list. `200`, or `404`
+if there's no such instance.
+
+```sh
+curl -s $AH/api/instances/my-agent/details
+```
+
+```json
+{
+  "pods": [{
+    "name": "opencode-01-0", "workload": true, "phase": "Running",
+    "node": "worker-2", "startedAt": "2026-11-19T15:34:50Z", "restarts": 8,
+    "reason": "opencode: CrashLoopBackOff (8 restarts, last exit 1)",
+    "conditions": [{"type": "Ready", "status": "False", "reason": "ContainersNotReady", "message": "…"}],
+    "containers": [
+      {"name": "agent-tools-copy", "init": true, "image": "ghcr.io/…/agenthive-agent-tools:v0.1.1",
+       "state": "terminated", "reason": "Completed", "exitCode": 0, "ready": false, "restarts": 0},
+      {"name": "opencode", "image": "ghcr.io/anomalyco/opencode:latest",
+       "state": "waiting", "reason": "CrashLoopBackOff", "ready": false, "restarts": 8,
+       "lastReason": "Error", "lastExitCode": 1,
+       "logTail": "Error: Configuration is invalid at /home/opencode/.config/opencode/opencode.json\n…"}
+    ]
+  }],
+  "volumes": [{"name": "config-opencode-01-0", "phase": "Bound", "size": "1Gi", "storageClass": "…"}],
+  "events": [{"time": "2026-11-19T15:45:05Z", "type": "Warning", "reason": "BackOff",
+              "object": "pod/opencode-01-0", "namespace": "hive-l7ntbz8lpz8w",
+              "message": "Back-off restarting failed container opencode in pod …", "count": 52}],
+  "fetchedAt": "2026-11-19T15:46:00Z"
+}
+```
+
+| Field | Description |
+|---|---|
+| `pods` | Every pod in the instance's namespace: the agent's own pod (`workload: true`, listed first), and others such as the clone Job's or buildkitd's. `reason` is the same one-line reason as the instance's `message`. `containers` lists init containers (`init: true`) and then the regular ones, with `state` (`waiting`, `running` or `terminated`), `reason`, `message`, `exitCode`, `restarts`, and the previous run's `lastReason`/`lastExitCode`. |
+| `containers[].logTail` | The last 20 lines (at most 8 KiB) of the log of a container that's crash-looping (its previous run) or that terminated with an error. Terminal escape codes and credentials in http(s) URLs are removed. Empty for healthy containers. |
+| `volumes` | The PVCs in the namespace, with `phase`, `size` and `storageClass`. |
+| `events` | The 20 most recent events in the namespace and the instance's sandbox namespace (if any), newest first. |
+| `errors` | The parts that couldn't be read (e.g. missing RBAC), as messages. The rest is still returned. |
+
+It never returns Secret contents or environment values.
 
 ### `POST /api/instances`
 
@@ -1013,6 +1058,7 @@ data.
 | GET, POST | `/api/instances` | [Instances](#instances) |
 | POST | `/api/instances/check` | [Instances](#post-apiinstancescheck) |
 | GET, PUT, DELETE | `/api/instances/{name}` | [Instances](#instances) |
+| GET | `/api/instances/{name}/details` | [Details](#get-apiinstancesnamedetails) |
 | POST | `/api/instances/{name}/restart` | [Restart](#restart-an-instance) |
 | GET | `/api/instances/{name}/password` | [Passwords](#get-apiinstancesnamepassword) |
 | POST | `/api/instances/{name}/save-config` | [Save config](#post-apiinstancesnamesave-config) |
