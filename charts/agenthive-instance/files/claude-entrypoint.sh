@@ -47,6 +47,93 @@ if [ "$(id -u)" = "0" ]; then
         mkdir -p "$d"
     done
 
+    # --- AGENTHIVE_SESSION_MIGRATION_START ---
+    # Migrate Claude sessions from the previous AGENT_WORKDIR to the current one
+    # when the working directory changes (issue #99). Claude Code scopes sessions
+    # by cwd: ~/.claude/projects/<sanitized-cwd>/. When AGENT_WORKDIR changes
+    # (e.g., repo edit), the new cwd's project folder is empty and /resume
+    # shows nothing. This migration moves sessions to keep them visible.
+    #
+    # Test harness: the Go test in internal/instances/session_migration_test.go
+    # extracts this function between the markers and runs it against a temp dir.
+    _migrate_claude_sessions() {
+        local projects_dir="${CLAUDE_CONFIG_DIR:-/home/claude/.claude}/projects"
+        local last_workdir_file="${CLAUDE_CONFIG_DIR:-/home/claude/.claude}/.agenthive-last-workdir"
+        local current_workdir="${AGENT_WORKDIR:-/workspace}"
+
+        # Sanitize: replace all non-alphanumeric chars with -
+        local current_slug
+        current_slug=$(printf '%s' "$current_workdir" | tr -c 'a-zA-Z0-9' '-')
+
+        # Skip if slug exceeds 200 chars (Claude Code hashes longer slugs upstream)
+        if [ "${#current_slug}" -gt 200 ]; then
+            echo "[agenthive-session-migration] slug exceeds 200 chars, skipping migration"
+            printf '%s' "$current_workdir" > "$last_workdir_file"
+            return 0
+        fi
+
+        local current_folder="$projects_dir/$current_slug"
+
+        # Determine previous slug
+        local prev_slug=""
+        if [ -f "$last_workdir_file" ]; then
+            prev_slug=$(printf '%s' "$(cat "$last_workdir_file")" | tr -c 'a-zA-Z0-9' '-')
+        elif [ ! -f "$last_workdir_file" ]; then
+            # First run after fix: previous workdir was "/" for pre-v0.2.0 instances
+            prev_slug="-"
+        fi
+
+        # Only migrate if workdir actually changed
+        if [ -n "$prev_slug" ] && [ "$prev_slug" != "$current_slug" ]; then
+            local prev_folder="$projects_dir/$prev_slug"
+            mkdir -p "$current_folder"
+
+            if [ -d "$prev_folder" ]; then
+                echo "[agenthive-session-migration] migrating sessions from $prev_slug to $current_slug"
+
+                # Move transcript files (.jsonl) that don't already exist in target
+                for f in "$prev_folder"/*.jsonl; do
+                    [ -f "$f" ] || continue
+                    local base
+                    base=$(basename "$f")
+                    if [ ! -f "$current_folder/$base" ]; then
+                        mv "$f" "$current_folder/$base"
+                        echo "[agenthive-session-migration] moved $base"
+                    else
+                        echo "[agenthive-session-migration] $base exists in both folders, keeping both"
+                    fi
+                done
+
+                # Move session subdirectories (<id>/) with subagent transcripts
+                for d in "$prev_folder"/*/; do
+                    [ -d "$d" ] || continue
+                    local dname
+                    dname=$(basename "$d")
+                    if [ ! -e "$current_folder/$dname" ]; then
+                        mv "$d" "$current_folder/$dname"
+                        echo "[agenthive-session-migration] moved dir $dname"
+                    else
+                        echo "[agenthive-session-migration] dir $dname exists in both folders, keeping both"
+                    fi
+                done
+
+                # Move memory/ if target doesn't have one
+                if [ -d "$prev_folder/memory" ] && [ ! -e "$current_folder/memory" ]; then
+                    mv "$prev_folder/memory" "$current_folder/memory"
+                    echo "[agenthive-session-migration] moved memory/"
+                elif [ -d "$prev_folder/memory" ] && [ -e "$current_folder/memory" ]; then
+                    echo "[agenthive-session-migration] memory/ exists in both folders, keeping both"
+                fi
+            fi
+        fi
+
+        # Record current workdir for next time
+        printf '%s' "$current_workdir" > "$last_workdir_file"
+        chown -R claude:claude "$last_workdir_file" 2>/dev/null || true
+    }
+    _migrate_claude_sessions
+    # --- AGENTHIVE_SESSION_MIGRATION_END ---
+
     # Migrate .claude.json into the PVC so it survives pod restarts.
     # With CLAUDE_CONFIG_DIR=/home/claude/.claude set, Claude Code writes
     # .claude.json inside ~/.claude/ (the PVC mount) instead of the

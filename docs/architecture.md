@@ -699,6 +699,36 @@ and the PVC names derived from them are immutable, and renaming would
 orphan their config/data volumes. Container names (`opencode`/`agent`/
 `task`) are unchanged.
 
+### Session migration on workdir change (issue #99)
+
+**Claude Code session migration when AGENT_WORKDIR changes.** Claude Code
+scopes sessions by the current working directory: transcript files live
+in `~/.claude/projects/<sanitized-cwd>/`, where the slug is the cwd with
+all non-alphanumeric characters replaced with `-` (e.g., `/workspace` →
+`-workspace`, `/workspace/myrepo` → `-workspace-myrepo`). When an
+instance's repositories are edited, changing `AGENT_WORKDIR`, the new
+cwd's project folder is empty and `/resume` shows nothing.
+
+The `claude-entrypoint.sh` now runs a migration in the root phase
+(before `su-exec`): it records the resolved `AGENT_WORKDIR` in
+`~/.claude/.agenthive-last-workdir` on each start. On the next start, if
+the current workdir differs from the recorded one, it moves session files
+from the old project folder to the new one:
+
+- `<id>.jsonl` transcript files (moved if not already in target);
+- `<id>/` subdirectories with subagent transcripts (moved if not already in target);
+- `memory/` directory (moved only if the target has none).
+
+If a file exists in both the old and new folders, both are kept (logged).
+The migration is idempotent: running it twice with the same workdir is a
+no-op. For pre-v0.2.0 instances (where the workdir was `/`), the absence
+of the record file is treated as a previous workdir of `/` (slug `-`).
+
+opencode is unaffected (sessions are stored in a single SQLite database,
+scoped by project, not cwd). Codex filters sessions by cwd at query time;
+`codex resume --all` bypasses the filter (documented in the Codex skill
+text). Task mode is unaffected (ephemeral sessions).
+
 ## Task mode
 
 ### One-shot task instances
