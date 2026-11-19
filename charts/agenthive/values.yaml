@@ -32,7 +32,7 @@ instanceDefaults:
   # instance then fails with a clear error until one exists.
   toolsImage:
     repository: ghcr.io/vadimzharov/agenthive-agent-tools
-    tag: v0.1.1
+    tag: v0.1.2
   # The "agent-runtime" image (agents/agent-runtime/Dockerfile, issue
   # #102), mounted into EVERY agent pod: tini, su-exec, tmux, ttyd and the
   # Claude/Codex CLIs -- what boots the pod and serves its terminal. The
