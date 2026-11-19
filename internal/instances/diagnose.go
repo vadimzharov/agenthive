@@ -216,7 +216,7 @@ func parseCloneReport(report string, targets []CloneTarget) []v1alpha1.StepItem 
 			items[i].State = v1alpha1.StepFailed
 			msg := ""
 			if len(fields) == 3 {
-				msg = strings.TrimSpace(strings.ReplaceAll(fields[2], "\037", "\n"))
+				msg = cleanGitError(strings.ReplaceAll(fields[2], "\037", "\n"))
 			}
 			if msg == "" {
 				msg = "git clone failed"
@@ -225,4 +225,18 @@ func parseCloneReport(report string, targets []CloneTarget) []v1alpha1.StepItem 
 		}
 	}
 	return items
+}
+
+// cleanGitError drops the noise from git's output: carriage returns, and
+// the "templates not found" warning the toolbox's git prints on every
+// clone.
+func cleanGitError(s string) string {
+	var lines []string
+	for _, l := range strings.Split(strings.ReplaceAll(s, "\r", ""), "\n") {
+		if strings.HasPrefix(l, "warning: templates not found") {
+			continue
+		}
+		lines = append(lines, l)
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
 }

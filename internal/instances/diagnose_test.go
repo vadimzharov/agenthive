@@ -32,7 +32,7 @@ func TestParseCloneReport(t *testing.T) {
 		{URL: "https://tok@github.com/acme/web.git"},
 		{URL: "git@github.com:acme/infra.git"},
 	}
-	report := "0 ok\n1 failed remote: Repository not found.\037fatal: repository 'https://tok@github.com/acme/web.git/' not found\037\n"
+	report := "0 ok\n1 failed warning: templates not found in /usr/share/git-core/templates\037remote: Repository not found.\r\037fatal: repository 'https://tok@github.com/acme/web.git/' not found\037\n"
 	items := parseCloneReport(report, targets)
 	if len(items) != 3 {
 		t.Fatalf("got %d items, want 3", len(items))

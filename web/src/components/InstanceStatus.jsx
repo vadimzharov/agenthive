@@ -86,7 +86,7 @@ export function statusReason(inst) {
   const p = stepProgress(inst);
   if (p?.step.state === "Failed") {
     const item = (p.step.items || []).find((i) => i.state === "Failed");
-    if (item) return { text: `${p.step.name}: clone ${item.name}: ${firstLine(item.error)}`, tone: "error" };
+    if (item) return { text: `clone ${item.name}: ${firstLine(item.error)}`, tone: "error" };
     return { text: `${p.step.name}: ${firstLine(p.step.error)}`, tone: "error" };
   }
   switch (inst.phase) {
@@ -236,7 +236,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
   const conditions = instance.conditions || [];
   const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.name);
   const progress = stepProgress(instance);
-  const running = progress?.step.state === "Running";
+  const running = progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase);
   useTicker(running);
 
   const workloadPod = details?.pods?.find((p) => p.workload);
@@ -250,7 +250,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
         <section>
           <div className="flex flex-wrap items-center gap-3">
             <PhaseBadge phase={instance.phase} />
-            <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">{instance.message}</span>
+            <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">{createFailed ? "" : instance.message}</span>
             <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
               {details && <>updated {formatRelativeTime(details.fetchedAt)}</>}
               <button type="button" onClick={refresh} title="Refresh" className="rounded p-1 hover:bg-muted hover:text-foreground">
@@ -269,7 +269,10 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
           <div className="rounded-md border border-destructive/30 bg-destructive/10 px-4 py-3">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0 text-sm">
-                <div className="font-medium text-red-200">Creating failed at "{progress.step.name}"</div>
+                <div className="font-medium text-red-200">
+                  Creating failed at "{progress.step.name}"
+                  {progress.step.items?.some((i) => i.state === "Failed") && ": a repository couldn't be cloned"}
+                </div>
                 <div className="mt-0.5 text-xs text-red-100/70">
                   AgentHive keeps retrying, but most failures won't fix themselves. Edit the agent to fix it, or delete it.
                 </div>
@@ -295,7 +298,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
         <section>
           <SectionTitle
             right={
-              progress?.startedAt && (progress.step.state === "Running" || createFailed) ? (
+              progress?.startedAt && (running || createFailed) ? (
                 <span className="text-xs text-muted-foreground tabular-nums">
                   started {new Date(progress.startedAt).toLocaleTimeString()}
                   {running && <> · {formatElapsed(Date.now() - new Date(progress.startedAt))} elapsed</>}

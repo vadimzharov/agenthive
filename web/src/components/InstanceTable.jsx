@@ -230,7 +230,9 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
 // tab.
 function PhaseDetail({ inst, onOpenStatus }) {
   const progress = stepProgress(inst);
-  const running = progress?.step.state === "Running";
+  // The bar is for a change being applied, not for a Degraded instance
+  // whose pod-ready step is still open.
+  const running = progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(inst.phase);
   useTicker(running);
   const reason = statusReason(inst);
   if (!reason && !running) return null;
