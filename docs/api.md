@@ -753,6 +753,8 @@ They are managed on the Harness page's **Skills** tab.
   "body": "# Code style\n\n- Run gofmt before committing.\n",
   "contentHash": "f9f7a000…",
   "createdAt": "2026-11-16T17:28:52Z",
+  "showOnHive": true,
+  "hiveLabel": "LINT",
   "usedBy": ["demo-claude"],
   "outdatedIn": []
 }
@@ -762,12 +764,20 @@ They are managed on the Harness page's **Skills** tab.
 those still running an older version of it; update those instances to apply
 the change.
 
+`showOnHive` and `hiveLabel` control the skill's hex on the Hive view: when
+`showOnHive` is true, every instance with the skill attached shows an extra
+hex labeled `hiveLabel`. They are display-only. Changing them doesn't make
+attached instances outdated and doesn't restart anything. `hiveLabel` is
+required when `showOnHive` is true and is at most 6 characters, the same
+limit as the capability hex labels. Skills created before these fields
+existed have them off.
+
 | Route | Description |
 |---|---|
 | `GET /api/custom-skills` | `200`: array of skills. |
-| `POST /api/custom-skills` | Body `{name, description, body}`. `name`: lowercase words joined by `-`, at most 57 characters, not a built-in skill name. `description`: required, one line. `201`, `400` (validation), `409` (exists). |
+| `POST /api/custom-skills` | Body `{name, description, body, showOnHive, hiveLabel}`. `name`: lowercase words joined by `-`, at most 57 characters, not a built-in skill name. `description`: required, one line. `showOnHive`/`hiveLabel`: optional, see above. `201`, `400` (validation), `409` (exists). |
 | `GET /api/custom-skills/{name}` | `200` or `404`. |
-| `PUT /api/custom-skills/{name}` | Body `{description, body}`. The name can't change. `200`, `400`, `404`. |
+| `PUT /api/custom-skills/{name}` | Body `{description, body, showOnHive, hiveLabel}`. A full replace: an omitted `showOnHive`/`hiveLabel` turns the hex off. The name can't change. `200`, `400`, `404`. |
 | `DELETE /api/custom-skills/{name}` | `204`, `404`, or `409` if still attached to instances. |
 
 ## Repositories

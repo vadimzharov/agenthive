@@ -91,6 +91,15 @@ toolbox; hover it to see which image. An agent without a TOOLS hex runs
 without a toolbox (see [Toolbox on or off](#toolbox-on-or-off)). You can
 change the hex labels on the Harness page.
 
+Custom skills can appear on the map too. When a skill has **Show on the Hive
+view** on (Harness → Skills), every agent it's attached to shows an extra,
+outlined hex with the skill's label after its capability hexes. A purple
+border means that agent runs an older version of the skill; save the agent
+to apply the new one. Hover a skill hex to see the skill's name and
+description. An agent has room for 18 hexes around it. If it has more
+capabilities and skills than that, the last hex shows **+N** and its
+tooltip lists the rest.
+
 Task-mode instances show a **TASK** pill (with a checklist icon) below the
 agent label in the hub hex. Finished tasks (Succeeded or Failed) are
 dimmed slightly on the map; hovering them restores full opacity. The
@@ -290,7 +299,11 @@ Everything AgentHive deploys alongside the agent itself:
   sandbox quota and auto-delete setting.
 - **Skills**: the built-in `SKILL.md` files each capability mounts into
   agents (edit or revert to the default), and your own **custom skills**,
-  which you can attach to any instance.
+  which you can attach to any instance. Check **Show on the Hive view** on
+  a custom skill and give it a label (up to 6 characters) to draw it as a
+  hex on every agent it's attached to. The label is shown next to the
+  skill's name in the list. Changing these two fields doesn't restart any
+  agent.
 
 ## Credentials
 
