@@ -50,6 +50,9 @@ Decided in this design:
   2026-11-19 (section 3.3).
 - **Users see only their own agents**; admins see all and can transfer
   ownership, 2026-11-19 (section 3.2).
+- **A baseline NetworkPolicy per instance namespace** (deny ingress from
+  other `hive-*` namespaces) in `local`/`proxy` mode; residual risk on
+  non-enforcing CNIs accepted and documented, 2026-11-19 (section 5.3).
 - **Owner-settable fields are split** into free, admin-curated lists
   (images, runtime class) and admin-only unless allowed (hostname
   overrides, buildkit, k8s sandbox), 2026-11-19 (section 3.4).
@@ -67,9 +70,7 @@ Findings:
 
 Open, to decide next:
 
-1. Network isolation between users' namespaces (section 5): today any
-   pod can reach any other instance's services, including `buildkitd`'s
-   unauthenticated `tcp://0.0.0.0:1234`.
+1. Audit log: where it goes and what it records (section 6).
 
 ## Scope
 
@@ -708,15 +709,89 @@ Rejected:
 
 ## 5. Kubernetes-side isolation
 
-TODO. Notes:
+### 5.1 One cluster identity
 
-- AgentHive's ServiceAccount stays the only identity that talks to the
-  cluster; users never get kube credentials.
-- #110 already removed user-chosen namespace names (instance and
-  sandbox both derived from the ID).
-- Cross-user traffic between instance namespaces: NetworkPolicies (#100).
-  Instance pods can currently reach AgentHive's own Service, which
-  matters for the proxy-header trust model (section 1.4).
+AgentHive's ServiceAccount stays the only identity that talks to the
+cluster on users' behalf; users never get kube credentials. What that
+implies:
+
+- Every authorization decision is AgentHive's (sections 2 and 3);
+  Kubernetes RBAC can't help, because every call is made as the same SA.
+  A bug in an owner check is a cross-user bug.
+- Kubernetes' own audit log shows only AgentHive's SA, so AgentHive's
+  audit log (section 6) is the only record of which user asked.
+- Agents' own ServiceAccounts are separate: the agent SA has no rights in
+  its instance namespace, and the `admin` ClusterRole in its sandbox
+  namespace when the k8s sandbox is on.
+
+### 5.2 The k8s sandbox's `admin` role reaches past the sandbox
+
+`agent-sa-admin` binds the `admin` ClusterRole in `hive-<id>-sandbox`
+(`internal/instances/namespace.go`). That role can create Ingresses
+with **any host** and Services of type `LoadBalancer`/`NodePort`, which
+is the hostname hijack from section 3.4 by another route, plus exposure
+outside the cluster. Section 3.4 already makes the sandbox admin-only
+unless an admin allows it for users. Follow-up: a narrower sandbox role
+for users (workloads, ConfigMaps, Secrets, Services of type `ClusterIP`;
+no Ingress, no `LoadBalancer`/`NodePort`, no NetworkPolicy changes),
+enforced with a ValidatingAdmissionPolicy where RBAC can't express it
+(Service type).
+
+### 5.3 Network isolation between users (decided)
+
+Each instance exposes these Services, reachable today from any pod in
+the cluster:
+
+| Service | Port | Auth |
+|---|---|---|
+| main UI / ttyd | 80 | Basic auth (per-instance password) |
+| code-server | 80 | password |
+| browser | 80 | webauth login |
+| opencode terminal | 80 | Basic auth |
+| registry | 5000 | **none** |
+| buildkitd | 1234 | **none** (and privileged, section 3.4) |
+
+So Bob's agent can push over an image in Alice's registry that her
+sandbox deploys from, or run builds on Alice's buildkitd, which pushes
+with her registry credentials.
+
+**Decision (2026-11-19): a baseline NetworkPolicy per instance.** When
+`auth.mode` is `local` or `proxy`, every instance namespace and its
+sandbox namespace get a default policy:
+
+- **Ingress allowed only from** the namespace itself, its sandbox
+  namespace (and the reverse), AgentHive's namespace (the terminal,
+  browser and edit-session proxies), and the namespaces listed in
+  `networkPolicy.ingressNamespaces` (ingress controller / gateway, for
+  public hostnames). Everything else, including every other `hive-*`
+  namespace, is denied.
+- **Egress unrestricted:** agents need the internet and the LLM
+  endpoints. Egress restrictions are #100's presets, layered on top.
+- Not created under `auth.mode: none` (single user; nothing to isolate
+  from), so existing installs see no change until they switch.
+- AgentHive's own pod gets the policy from 1.4 when
+  `auth.networkPolicy.enabled` is on; instance namespaces must stay
+  allowed there once #186's API keys exist.
+
+**Residual risk, accepted:** NetworkPolicies are only enforced by CNIs
+that implement them (Calico, Cilium, kube-router, ...; not plain
+flannel). On a non-enforcing CNI the policy is silently a no-op, and
+the registry and buildkitd stay reachable across users without any
+auth. `docs/security.md` and `docs/installation.md` state that
+multi-user isolation between agents requires an enforcing CNI, and
+recommend leaving buildkit and the registry off for users (3.4) on
+clusters that don't have one.
+
+Rejected (for now):
+
+- **NetworkPolicy plus app-level auth on registry and buildkitd**
+  (htpasswd with a generated per-instance password; buildkit's native
+  mTLS with per-instance certs). Closes the residual risk above, but
+  adds certificate and password plumbing to two capabilities. Can be
+  added later as its own issue without changing anything here.
+- **App-level auth only, no policy:** works on any CNI, but every future
+  sidecar needs its own auth, and the password-protected services stay
+  reachable by every pod.
 
 ## 6. Audit
 
