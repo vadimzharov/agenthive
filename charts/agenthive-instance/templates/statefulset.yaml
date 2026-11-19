@@ -358,7 +358,7 @@ spec:
             # shape. Second mount of the `config` PVC with subPath so user
             # skills persist across restarts (issue #179). AgentHive skill
             # ConfigMaps nest inside this mount, same as opencode/claude.
-            - name: config-skills
+            - name: config
               mountPath: /home/codex/.agents/skills
               subPath: agents-skills
             {{- range $name, $skill := $.Values.skills }}
