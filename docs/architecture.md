@@ -350,7 +350,9 @@ the "one entry here, one chart branch" its own doc comment already
 promised: `AgentCodex`, `node:22-alpine` (same reasoning as Claude --
 no vendor image of its own either), npm-installed into `toolsImage`
 (`agents/agent-tools/Dockerfile`'s `fetch-codex-cli` stage, identical
-shape to Claude's own `fetch-claude-cli`). `codex exec "<instructions>"
+shape to Claude's own `fetch-claude-cli`). Both CLIs have since moved to
+the agent-runtime image (#125), and agent-tools no longer ships them
+(#161). `codex exec "<instructions>"
 --dangerously-bypass-approvals-and-sandbox` confirmed task mode's
 one-shot-invocation assumption genuinely generalizes -- the real,
 documented non-interactive flag, found by reading Codex's own docs, not
