@@ -169,14 +169,6 @@ func (p *Provisioner) instanceNameForNamespace(ns string) string {
 	if err != nil || len(namespaces.Items) == 0 {
 		return ""
 	}
-	// The namespace label doesn't carry the name, so we need to look up
-	// the instance by ID from the store.
-	id := strings.TrimPrefix(ns, "hive-")
-	for _, c := range []string{id} {
-		// Try to find the instance by checking the store.
-		// We use a separate goroutine-safe lookup.
-		_ = c
-	}
 	// Fallback: list CRs to find matching namespace. This is O(N) in
 	// number of instances but only called during cache refresh (60s).
 	specs, err := p.store.List(context.Background())
@@ -516,10 +508,14 @@ func hasHostConflict(conditions []metav1.Condition) bool {
 
 // hostConflictRequeueAfter returns the requeue delay for an instance
 // based on its phase and host conflict state. Running instances with
-// no conflict get a slow recheck (2m) to detect new conflicts.
+// a conflict recheck faster (30s) so they clear promptly. Running
+// instances without a conflict get a slow recheck (2m) to detect new ones.
 func hostConflictRequeueAfter(phase Phase, hasConflict bool) time.Duration {
-	if phase == PhaseRunning {
-		return runningRecheck
+	if phase != PhaseRunning {
+		return 0
 	}
-	return 0
+	if hasConflict {
+		return 30 * time.Second
+	}
+	return runningRecheck
 }

@@ -159,7 +159,8 @@ Top-level fields:
 | `replacedStuckPods` | array | `[{pod, reason}]`: agent pods the last applied change replaced because they never came up (see [update](#put-apiinstancesname)). |
 | `steps` | array | Progress of the latest apply, in order: `[{name, state, startedAt, finishedAt, error, items}]`, `state` one of `Pending`, `Running`, `Done`, `Failed`, `Skipped`. The last step (`Agent pod ready`, or `Task running` in task mode) follows the workload after the release is applied. On a create with repositories, the `Helm release` step has `items`: one `{name, state, error}` per repository, in order, `name` being its URL. A repository that failed to clone has `state: Failed` and git's own `error` output (credentials in http(s) URLs removed). Repositories after it stay `Pending` (not reached). After a failed create, its steps stay in place while AgentHive cleans up and retries, until the next attempt starts. |
 | `stepsRequestId` | string | The `requestId` the `steps` belong to. Until it matches the request you're following, the steps are an earlier change's. |
-| `conditions` | array | Kubernetes-style conditions: `Applied` (the spec is applied; reason `Applied`, `Applying` or `ApplyFailed`) and `Ready` (the workload is up; reason is its phase). Also on `kubectl describe agentinstance`. |
+| `conditions` | array | Kubernetes-style conditions: `Applied` (the spec is applied; reason `Applied`, `Applying` or `ApplyFailed`), `Ready` (the workload is up; reason is its phase), and `HostConflict` (a hostname collides with another Ingress or HTTPRoute; reason `HostnameInUse` or `NoConflict`). Also on `kubectl describe agentinstance`. |
+| `hostConflicts` | array | Structured list of hostname conflicts: `[{field, host, conflictsWith: {kind, namespace, name, instance}}]`. `field` is the hostname field (`ingressHost`, `codeServerHost`, `browserHost`, `opencodeTerminalHost`). When `kind` is `"instance"`, the conflict is a duplicate within the same instance. `instance` is the AgentHive instance name when the conflicting route belongs to another AgentHive instance. Empty or omitted when there are no conflicts. |
 | `message` | string | Why the phase is what it is. For a workload that isn't ready, it names the container and reason from the pod, e.g. `opencode: CrashLoopBackOff (6 restarts, last exit 1)`, `agent: ImagePullBackOff (image node:does-not-exist)`, `agent-tools-copy (init): Error (exit 2)` or `pod Unschedulable: 0/3 nodes are available: …`. While a new pod is still coming up (less than 5 minutes old, nothing restarted, no image or crash error), the phase is `Provisioning` and the message starts with `starting: `. The controller re-checks an instance that isn't ready every 15 seconds, so the message stays current. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
 | `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |
@@ -449,13 +450,32 @@ touching the cluster. The UI calls it before closing the create dialog. Same bod
 
 | Status | When |
 |---|---|
-| `204` | A create with this body would pass the pre-flight checks. |
+| `200` | Pre-flight checks passed. Body: `{"warnings": {"hostConflicts": [...]}}` — an empty array means no conflicts. Warnings are informational and don't block creation. |
 | `400` | Validation error. |
 | `409` | Same conflicts as create. |
 
+The `hostConflicts` array contains objects with `type` (`"HostConflict"` or `"DuplicateHost"`), `host`, `field`, and `conflictsWith` (`{kind, namespace, name, instance}`). `"DuplicateHost"` means two hostname fields in the same request share the same value.
+
 ```sh
-curl -s -o /dev/null -w '%{http_code}\n' -X POST $AH/api/instances/check \
+curl -s -X POST $AH/api/instances/check \
   -H 'Content-Type: application/json' -d '{"name":"demo-claude","agentType":"claude"}'
+```
+
+### `POST /api/instances/{name}/check`
+
+Runs only the fast pre-flight checks for an update (currently: hostname
+conflicts) without touching the cluster. The UI calls it before saving
+changes in the edit dialog. Same body as `PUT /api/instances/{name}`.
+
+| Status | When |
+|---|---|
+| `200` | Checks passed. Body: `{"warnings": {"hostConflicts": [...]}}` — same shape as the create check above. |
+| `400` | Validation error. |
+| `404` | Instance not found. |
+
+```sh
+curl -s -X POST $AH/api/instances/demo/check \
+  -H 'Content-Type: application/json' -d '{"ingressHost":"example.com"}'
 ```
 
 ### `PUT /api/instances/{name}`

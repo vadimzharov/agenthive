@@ -57,6 +57,8 @@ func (p *Provisioner) observeResult(ctx context.Context, id string) (reconcile.R
 	// Running instances: requeue periodically to detect host conflicts
 	// (issue #106). A foreign route created after the instance is Running
 	// would never be detected otherwise.
+	// Use the CR from the store to check current conflict state, since
+	// observeWorkload may have just updated it.
 	cr, err := p.store.GetCR(ctx, id)
 	if err == nil {
 		if rc := hostConflictRequeueAfter(PhaseRunning, hasHostConflict(cr.Status.Conditions)); rc > 0 {

@@ -204,6 +204,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // comment in agent_settings.go).
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
   const [error, setError] = useState("");
+  const [hostWarnings, setHostWarnings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   // An edit is accepted (202) and the controller is applying it (issue
   // #147). The dialog waits for that, as Save always has, so a failure
@@ -263,6 +264,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   useEffect(() => {
     if (!open) return;
     setError("");
+    setHostWarnings([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
     setActiveSection("basics");
@@ -436,16 +438,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     };
   }
 
-  async function handleSubmit(ev) {
-    ev.preventDefault();
-    setError("");
+  function formatConflictWarnings(conflicts) {
+    return conflicts.map((c) => {
+      if (c.type === "DuplicateHost") return `Duplicate host: ${c.host} is used by ${c.field} and ${c.conflictsWith?.name || "another field"}`;
+      let msg = `Host conflict: ${c.host} (${c.field}) conflicts with ${c.conflictsWith?.kind} ${c.conflictsWith?.namespace}/${c.conflictsWith?.name}`;
+      if (c.conflictsWith?.instance) msg += ` (agent "${c.conflictsWith.instance}")`;
+      return msg;
+    });
+  }
 
-    if (opencodeJsonError) {
-      setActiveSection("opencodeJson");
-      setError("opencode.json is not valid JSON -- fix it before saving.");
-      return;
-    }
-
+  function buildPayload(forCreate) {
     const payload = {
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       imageRepository: form.imageRepository,
@@ -480,29 +482,82 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       dockerConfigCredentialNames: form.dockerConfigCredentialNames,
       customSkills: form.customSkills,
     };
-
-    if (editingName) {
-      // Only when changed: nil on the backend means "leave as-is", while
-      // an explicit "" clears the custom config.
+    if (forCreate) {
+      payload.name = form.name;
+      payload.agentType = form.agentType;
+      for (const [field, key] of HOST_FIELDS) {
+        if (!hostTouched[key]) delete payload[field];
+      }
+      payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
+      payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
+      payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
+      payload.llmSetDefault = form.llmSetDefault;
+      payload.mode = form.mode;
+      if (form.mode === "task") {
+        payload.taskInstructions = form.taskInstructions;
+        payload.ingressHost = "";
+        payload.codeServerEnabled = false;
+        payload.browserHost = "";
+        payload.opencodeTerminalEnabled = false;
+      }
+    } else {
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
+    }
+    return payload;
+  }
+
+  async function handleSubmit(ev) {
+    ev.preventDefault();
+    setError("");
+
+    if (opencodeJsonError) {
+      setActiveSection("opencodeJson");
+      setError("opencode.json is not valid JSON -- fix it before saving.");
+      return;
+    }
+
+    // If host warnings are showing, the user clicked "Save anyway" / "Create anyway".
+    // Clear warnings and proceed with the actual save.
+    if (hostWarnings.length > 0) {
+      setHostWarnings([]);
+    } else if (editingName) {
       // Pre-check for hostname conflicts before saving.
       try {
-        const result = await api.checkUpdateInstance(editingName, payload);
-        if (result?.warnings && result.warnings.length > 0) {
-          setError(result.warnings.join("\n"));
+        const result = await api.checkUpdateInstance(editingName, buildPayload(false));
+        const conflicts = result?.warnings?.hostConflicts || [];
+        if (conflicts.length > 0) {
+          setHostWarnings(formatConflictWarnings(conflicts));
           return;
         }
       } catch (err) {
         setError(err.message);
         return;
       }
-      // Save waits for the change to be applied: it's editing a row
-      // already visible in the list, and the admin is often waiting
-      // specifically to see whether the save took (e.g. a password
-      // rotation). The PUT itself returns 202 once the spec is saved;
-      // the wait is a poll, which "Close, keep applying in background"
-      // can abandon.
+    } else {
+      // Create path: pre-check first.
+      setSubmitting(true);
+      try {
+        const result = await api.checkCreateInstance(buildPayload(true));
+        const conflicts = result?.warnings?.hostConflicts || [];
+        if (conflicts.length > 0) {
+          setHostWarnings(formatConflictWarnings(conflicts));
+          setSubmitting(false);
+          return;
+        }
+      } catch (err) {
+        setError(err.message);
+        setSubmitting(false);
+        return;
+      }
+      setSubmitting(false);
+      onCreate(buildPayload(true));
+      return;
+    }
+
+    const payload = buildPayload(false);
+
+    if (editingName) {
       setSubmitting(true);
       let accepted = null;
       try {
@@ -513,7 +568,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         setProgress(null);
         const updated = await api.waitForRequest(editingName, accepted.requestId, {
           signal: ctrl.signal,
-          // Only this request's steps: an older apply's would show stale progress.
           onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
         });
         onSaved(updated);
@@ -532,55 +586,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       return;
     }
 
-    payload.name = form.name;
-    payload.agentType = form.agentType;
-    // Untouched host fields are omitted so the server assigns the
-    // default hive-<id>-<suffix>.<domain> (see HostField).
-    for (const [field, key] of HOST_FIELDS) {
-      if (!hostTouched[key]) delete payload[field];
-    }
-    payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
-    payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
-    payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
-    payload.llmSetDefault = form.llmSetDefault;
-    payload.mode = form.mode;
-    if (form.mode === "task") {
-      payload.taskInstructions = form.taskInstructions;
-      // None of these mean anything for a one-shot task -- the backend
-      // rejects the combination outright, so don't even offer it.
-      payload.ingressHost = "";
-      payload.codeServerEnabled = false;
-      payload.browserHost = "";
-      payload.opencodeTerminalEnabled = false;
-    }
-    // The real Create (namespace + quota + network policies + secrets +
-    // Helm install) genuinely takes ~10-15s against this cluster, and
-    // sitting on a blocked "Creating…" button/dialog for that whole
-    // stretch felt stuck, not busy (confirmed by the user reporting
-    // exactly that) -- so it still hands off to the parent and runs in
-    // the background rather than being awaited here directly. But closing
-    // this dialog *before even knowing the name is available* threw away
-    // everything the admin had just typed on an error that was knowable
-    // in milliseconds (a name already taken, or a sandbox namespace an
-    // earlier failed Create left behind -- also reported firsthand).
-    // CheckCreateAvailable is Create's own first checks with none of its
-    // mutations, so this await is fast and side-effect-free: on failure,
-    // the dialog stays open with the error shown and the form untouched;
-    // only on success does it hand off and close, exactly as before.
-    setSubmitting(true);
-    try {
-      const result = await api.checkCreateInstance(payload);
-      if (result?.warnings && result.warnings.length > 0) {
-        setError(result.warnings.join("\n"));
-        setSubmitting(false);
-        return;
-      }
-    } catch (err) {
-      setError(err.message);
-      setSubmitting(false);
-      return;
-    }
-    setSubmitting(false);
+    // Create path (no warnings, fell through).
     onCreate(payload);
   }
 
@@ -1617,6 +1623,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 </span>
               </p>
             )}
+            {hostWarnings.length > 0 && (
+              <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-700 dark:text-amber-300 border-t border-border">
+                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-medium">Hostname conflicts detected:</p>
+                  <ul className="mt-1 space-y-0.5 list-disc list-inside">
+                    {hostWarnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-2 text-xs">This will not block {editingName ? "saving" : "creation"}, but traffic may be routed to the wrong instance.</p>
+                </div>
+              </div>
+            )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
           <DialogFooter>
@@ -1643,9 +1663,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     ? "Applying…"
                     : "Saving…"
                   : "Checking…"
-                : editingName
-                  ? "Save"
-                  : "Create"}
+                : hostWarnings.length > 0
+                  ? editingName
+                    ? "Save anyway"
+                    : "Create anyway"
+                  : editingName
+                    ? "Save"
+                    : "Create"}
             </Button>
           </DialogFooter>
         </form>
