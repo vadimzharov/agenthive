@@ -10,8 +10,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// taskOutputCap bounds a task's captured output (the tail is kept).
-const taskOutputCap = 64 * 1024
+// TaskOutputCap bounds a task's captured output (the tail is kept).
+const TaskOutputCap = 64 * 1024
 
 // captureTaskResult records a task-mode instance's result once its Job has
 // finished: its status, and its pod's log as output. Called by the
@@ -51,7 +51,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 // taskPodLog finds the task Job's own pod (see findTaskPod, status.go)
 // and returns its log, truncated to taskOutputCap.
 func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, error) {
-	pod, err := findTaskPod(ctx, p.k8s, spec)
+	pod, err := FindTaskPod(ctx, p.k8s, spec)
 	if err != nil {
 		return "", err
 	}
@@ -59,8 +59,8 @@ func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 	if err != nil {
 		return "", fmt.Errorf("fetching pod %q log: %w", pod.Name, err)
 	}
-	if len(raw) > taskOutputCap {
-		raw = raw[len(raw)-taskOutputCap:]
+	if len(raw) > TaskOutputCap {
+		raw = raw[len(raw)-TaskOutputCap:]
 	}
-	return string(raw), nil
+	return StripANSI(string(raw)), nil
 }

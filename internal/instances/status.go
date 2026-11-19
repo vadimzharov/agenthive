@@ -92,14 +92,13 @@ func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec St
 	}
 }
 
-// findTaskPod locates a task Job's own pod via the "job-name" label --
+// FindTaskPod locates a task Job's own pod via the "job-name" label --
 // set automatically on every pod a Job creates, regardless of the Job's
 // own name. With backoffLimit: 0 (see task-job.yaml) there's at most one
 // pod per Job, so no ambiguity about which one to return. Shared by
-// Provisioner.taskPodLog (taskresult.go) and ResolveShellTarget
-// (shell.go) -- both need the same lookup, for different reasons (reading
-// its log once finished vs. exec'ing into it while running).
-func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (*corev1.Pod, error) {
+// Provisioner.taskPodLog (taskresult.go), ResolveShellTarget
+// (shell.go), and the logs endpoint (apiserver/logs.go).
+func FindTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (*corev1.Pod, error) {
 	pods, err := client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "job-name=" + spec.taskJobName(),
 	})

@@ -69,8 +69,8 @@ const (
 	requestAnnotation = "agenthive.io/request"
 )
 
-// agentInstanceGVR is the AgentInstance resource, for the dynamic client.
-var agentInstanceGVR = schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}
+// AgentInstanceGVR is the AgentInstance resource, for the dynamic client.
+var AgentInstanceGVR = schema.GroupVersionResource{Group: v1alpha1.GroupVersion.Group, Version: v1alpha1.GroupVersion.Version, Resource: "agentinstances"}
 
 // Store persists StoredSpec records as AgentInstance custom resources in
 // AgentHive's own namespace (issue #139, docs/design/operator.md) --
@@ -102,7 +102,7 @@ func NewStore(client kubernetes.Interface, dyn dynamic.Interface, namespace stri
 }
 
 func (s *Store) crs() dynamic.ResourceInterface {
-	return s.dyn.Resource(agentInstanceGVR).Namespace(s.namespace)
+	return s.dyn.Resource(AgentInstanceGVR).Namespace(s.namespace)
 }
 
 func nameClaimName(instanceName string) string { return nameClaimPrefix + instanceName }
@@ -313,7 +313,7 @@ func (s *Store) getCR(ctx context.Context, name string) (*v1alpha1.AgentInstance
 	}
 	switch len(found) {
 	case 0:
-		return nil, apierrors.NewNotFound(agentInstanceGVR.GroupResource(), name)
+		return nil, apierrors.NewNotFound(AgentInstanceGVR.GroupResource(), name)
 	case 1:
 		return found[0], nil
 	default:

@@ -879,6 +879,20 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	return out, nil
 }
 
+// GetSpec returns the StoredSpec for an instance without computing the
+// full Instance (no library lookups, no status). Used by the logs
+// endpoint which only needs the spec to find the pod.
+func (p *Provisioner) GetSpec(ctx context.Context, name string) (StoredSpec, error) {
+	spec, err := p.store.Get(ctx, name)
+	if apierrors.IsNotFound(err) {
+		return StoredSpec{}, ErrNotFound
+	}
+	return *spec, err
+}
+
+// K8s returns the kubernetes.Interface for cluster operations.
+func (p *Provisioner) K8s() kubernetes.Interface { return p.k8s }
+
 func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance {
 	library, err := p.customSkillLibrary(ctx)
 	if err != nil {

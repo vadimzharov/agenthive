@@ -77,6 +77,7 @@ func (s *Server) routes() {
 	// one logical WebSocket connection with no sub-resources of its own
 	// (see shell.go).
 	s.mux.HandleFunc("GET /api/instances/{name}/shell", s.handleInstanceShell)
+	s.mux.HandleFunc("GET /api/instances/{name}/logs", s.handleInstanceLogs)
 	// Save that running instance's config (login + session history) onto
 	// AgentHive's own saved-configs PVC -- see instances.Provisioner.
 	// SaveConfig and issue #3. Independent of Delete: an admin saves
