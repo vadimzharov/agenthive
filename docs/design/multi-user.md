@@ -27,6 +27,9 @@ Decided in this design:
   ID** (`/api/instances/{id}/...`), 2026-11-19. Alice and Bob can each
   have a `dev`. See section 3 for the details and the rejected options.
   Breaking for API clients (see "Breaking changes").
+- **`auth.mode` is required, with no default** (`proxy` or `none`),
+  2026-11-19. See section 1. Breaking: existing installs must set
+  `auth.mode: none` once.
 
 Findings:
 
@@ -41,9 +44,12 @@ Findings:
 
 Open, to decide next:
 
-1. Authentication mode default on fresh installs (`none` vs `proxy`).
-2. Credentials: shared admin credentials only, or personal ones too.
-3. Whether admins can read users' saved configs (they hold logins).
+1. Credentials: shared admin credentials only, or personal ones too.
+   Personal ones raise the same name-clash question as instances
+   (credentials and saved configs are addressed by `{name}` today).
+2. Whether admins can read users' saved configs (they hold logins).
+3. Proxy-header trust: how AgentHive tells the proxy's headers from a
+   spoofed request (instance pods can reach its Service directly).
 
 ## Scope
 
@@ -69,10 +75,47 @@ later behind the same `Identity` type.**
   adds; (3) mTLS between proxy and AgentHive. Note that the instance
   pods are in-cluster and can reach AgentHive's Service directly today,
   so (1) is required regardless (relates to #100).
-- Upgrade: an explicit `auth.mode` chart value: `none` (today's
-  behavior, everyone is admin, the default on upgrade so nothing breaks)
-  or `proxy`. TODO: decide whether a fresh install should default to
-  `proxy`.
+
+### `auth.mode` has no default (decided)
+
+**Decision (2026-11-19):** `auth.mode` is a required chart value with no
+default: `proxy` (identity from the authenticating proxy's headers) or
+`none` (today's behavior: no authentication, every caller is admin). The
+chart fails at render time when it's unset:
+
+```
+$ helm upgrade agenthive charts/agenthive -n agenthive --reuse-values
+Error: auth.mode is required: set it to "proxy" (recommended, see
+docs/security.md) or "none" (no authentication, everyone is admin)
+```
+
+- Fails before anything is applied, so on an upgrade the running pod
+  keeps serving; nothing flips silently either way. GitOps tools that
+  render with `helm template` (Argo CD) fail visibly too.
+- Existing installs keep today's behavior by adding `auth.mode: none`
+  once. Breaking: `!` in the implementing PR's title and an
+  `## Upgrade notes` entry, which `agentic-upgrade.md` picks up.
+- Fresh installs have to choose; `docs/installation.md` and
+  `agentic-install.md` recommend `proxy`.
+- The binary takes it as `AGENTHIVE_AUTH_MODE` and refuses to start
+  without it, so a hand-written Deployment can't skip the choice either.
+  Local runs (`docs/development.md`) set `AGENTHIVE_AUTH_MODE=none`.
+  (Provisional.)
+
+Rejected:
+
+- **Default `none`:** not breaking, but keeps an unauthenticated fresh
+  install as the default, and multi-user only for those who find the
+  setting.
+- **Default `proxy`:** secure by default, but an upgrade that doesn't set
+  the value switches an existing install to `proxy` and locks everyone
+  out (every request `401`, or a pod that won't start) until a proxy and
+  admins are configured.
+- **`proxy` for fresh installs, `none` for upgrades, detected
+  automatically** (Helm `lookup`, or existing `AgentInstance`s on first
+  start): guesses wrong under `helm template`/GitOps, where `lookup`
+  returns nothing, and makes the effective mode depend on cluster state
+  instead of the values file.
 
 ## 2. Authorization: admin vs. user
 
@@ -302,6 +345,9 @@ TODO, once the open decisions above are settled.
 
 TODO. Known so far:
 
+- **`auth.mode` must be set** (section 1). An upgrade without it fails at
+  render time, changing nothing. Set `auth.mode: none` to keep today's
+  behavior.
 - **Instance routes move from `{name}` to `{id}`** (section 3.1). API
   clients that build `/api/instances/<name>/...` paths must switch to the
   `id` from `GET /api/instances` (or `?name=`). `{name}` keeps working
