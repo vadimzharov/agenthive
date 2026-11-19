@@ -52,11 +52,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const hasBrowser = instance.spec.browserEnabled === true;
   const tabs = [
     { id: "terminal", label: "TTY" },
-    { id: "shell", label: "Shell" },
+    { id: "shell-root", label: "Bash (root)" },
+    { id: "shell-agent", label: "Bash (agent UID)" },
     ...(hasBrowser ? [{ id: "browser", label: "Browser" }] : []),
     { id: "status", label: "Status" },
   ];
-  const activeTab = tabs.some((t) => t.id === tab) ? tab : "terminal";
+  // Map old "shell" tab id to "shell-root" for backward compatibility
+  let resolvedTab = tab === "shell" ? "shell-root" : tab;
+  const activeTab = tabs.some((t) => t.id === resolvedTab) ? resolvedTab : "terminal";
 
   async function handleCopyBrowserPassword() {
     setCopyError("");
@@ -174,7 +177,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
       <div className="flex-1 overflow-hidden">
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
-        {activeTab === "shell" && <ShellPage instance={instance} />}
+        {activeTab === "shell-root" && <ShellPage instance={instance} as="root" />}
+        {activeTab === "shell-agent" && <ShellPage instance={instance} as="agent" />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} />

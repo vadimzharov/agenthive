@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -109,6 +110,101 @@ func (p *Provisioner) Exec(ctx context.Context, name string, stdin io.Reader, st
 		VersionedParams(&corev1.PodExecOptions{
 			Container: target.ContainerName,
 			Command:   []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"},
+			Stdin:     true,
+			Stdout:    true,
+			Stderr:    true,
+			TTY:       true,
+		}, scheme.ParameterCodec)
+
+	executor, err := remotecommand.NewSPDYExecutor(p.restConfig, "POST", req.URL())
+	if err != nil {
+		return fmt.Errorf("creating exec stream: %w", err)
+	}
+
+	return executor.StreamWithContext(ctx, remotecommand.StreamOptions{
+		Stdin:             stdin,
+		Stdout:            stdout,
+		Tty:               true,
+		TerminalSizeQueue: sizeQueue,
+	})
+}
+
+// agentShellScript is the single-script that discovers the agent process,
+// prints an identity banner, and drops to the agent's uid/gid via su-exec.
+// Decision 1 from the approved plan: one exec, not two. The script runs
+// as root (the exec default), reads /proc to find the agent process, then
+// execs su-exec to drop privileges. If su-exec is missing it exits
+// non-zero with a banner (no root fallback on the agent tab).
+const agentShellScript = `
+# --- discovery ---
+AGENT_PID=""
+AGENT_UID=""
+AGENT_GID=""
+for f in /proc/[0-9]*/status; do
+  pid="${f#/proc/}"; pid="${pid%%/*}"
+  [ "$pid" = "$$" ] && continue
+  [ "$pid" = "1" ] && continue
+  ppid=$(awk '/^PPid:/{print $2}' "$f" 2>/dev/null)
+  [ "$ppid" != "1" ] && continue
+  if [ -z "$AGENT_PID" ] || [ "$pid" -lt "$AGENT_PID" ]; then
+    AGENT_PID="$pid"
+    AGENT_UID=$(awk '/^Uid:/{print $2}' "$f" 2>/dev/null)
+    AGENT_GID=$(awk '/^Gid:/{print $2}' "$f" 2>/dev/null)
+  fi
+done
+if [ -z "$AGENT_UID" ]; then
+  AGENT_UID=1000
+  AGENT_GID=1000
+fi
+# Resolve username and HOME from /etc/passwd
+USER_INFO=$(awk -F: -v u="$AGENT_UID" '$3==u{print $1":"$6; exit}' /etc/passwd 2>/dev/null)
+AGENT_USER="${USER_INFO%%:*}"
+AGENT_HOME="${USER_INFO#*:}"
+if [ -z "$AGENT_USER" ]; then
+  AGENT_USER="uid $AGENT_UID"
+fi
+if [ -z "$AGENT_HOME" ]; then
+  AGENT_HOME="/home/$AGENT_USER"
+fi
+# Determine shell
+SHELL="sh"
+if command -v bash >/dev/null 2>&1; then
+  SHELL="bash"
+fi
+# --- banner ---
+if [ -z "$AGENT_PID" ]; then
+  printf '\r\n[agenthive] note: agent process not found, using uid %s\r\n' "$AGENT_UID"
+fi
+printf '\r\n[agenthive] shell running as uid %s (%s), HOME=%s, %s\r\n' "$AGENT_UID" "$AGENT_USER" "$AGENT_HOME" "$SHELL"
+# --- drop and exec ---
+if ! command -v su-exec >/dev/null 2>&1; then
+  printf '\r\n[agenthive] su-exec not found; cannot drop to the agent user\r\n'
+  exit 1
+fi
+cd /workspace 2>/dev/null
+exec su-exec "${AGENT_UID}:${AGENT_GID}" env HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER" "$SHELL" -c "cd /workspace 2>/dev/null; exec $SHELL"
+`
+
+// ExecAgent opens an interactive shell inside name's main container,
+// running as the agent's uid/gid (not root). It uses a single exec call
+// with agentShellScript that discovers the agent process, prints an
+// identity banner, and drops privileges via su-exec.
+func (p *Provisioner) ExecAgent(ctx context.Context, name string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	target, err := p.ResolveShellTarget(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	script := strings.TrimSpace(agentShellScript)
+
+	req := p.k8s.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Namespace(target.Namespace).
+		Name(target.PodName).
+		SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: target.ContainerName,
+			Command:   []string{"/bin/sh", "-c", script},
 			Stdin:     true,
 			Stdout:    true,
 			Stderr:    true,
