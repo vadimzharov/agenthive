@@ -371,6 +371,60 @@ spec:
                   keep their original time.
                 format: date-time
                 type: string
+              hostConflicts:
+                description: |-
+                  HostConflicts lists every hostname from this instance's spec that
+                  collides with another Ingress or HTTPRoute on the cluster (issue
+                  #106). Populated by the controller during observe. The HostConflict
+                  condition (True/False) summarises whether there is at least one
+                  entry here.
+                items:
+                  description: |-
+                    HostConflictEntry describes one hostname collision detected by the
+                    controller (issue #106).
+                  properties:
+                    conflictsWith:
+                      description: |-
+                        ConflictsWith identifies the cluster object that already claims
+                        this hostname.
+                      properties:
+                        instance:
+                          description: |-
+                            Instance is the AgentHive instance name when the conflicting
+                            resource belongs to another AgentHive instance (empty for
+                            foreign objects).
+                          type: string
+                        kind:
+                          description: Kind is "Ingress" or "HTTPRoute".
+                          type: string
+                        name:
+                          description: Name is the resource name.
+                          type: string
+                        namespace:
+                          description: Namespace is the namespace the resource lives
+                            in.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - namespace
+                      type: object
+                    field:
+                      description: |-
+                        Field is the StoredSpec field that uses this host
+                        (e.g. "browserHost", "codeServerHost", "ingressHost",
+                        "opencodeTerminalHost").
+                      type: string
+                    host:
+                      description: Host is the conflicting hostname.
+                      type: string
+                  required:
+                  - conflictsWith
+                  - field
+                  - host
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               message:
                 description: Message explains Phase, when there's something to say.
                 type: string

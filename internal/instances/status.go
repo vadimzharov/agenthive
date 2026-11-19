@@ -55,7 +55,22 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 	if workload == "" {
 		return PhaseUnknown, "not observed yet"
 	}
+	// Host conflict: workload is Running but routes may collide (issue #106).
+	// Apply Degraded from the stored condition, not from the workload phase,
+	// so a conflict alone doesn't put the instance on the 15s unhealthyRecheck.
+	if workload == PhaseRunning && hasHostConflict(spec.Conditions) {
+		return PhaseDegraded, conflictMessage(spec)
+	}
 	return workload, workloadMsg
+}
+
+// conflictMessage returns a short message for the host conflict Degraded phase.
+func conflictMessage(spec StoredSpec) string {
+	if len(spec.HostConflicts) == 0 {
+		// Condition is True but no detail yet (race during observe).
+		return "hostname conflict with another Ingress or HTTPRoute"
+	}
+	return formatHostConflicts(spec.HostConflicts)
 }
 
 // computeLiveStatus is computeStatus's view of the cluster itself.

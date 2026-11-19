@@ -328,6 +328,15 @@ to use your own hostname instead; clear the field for no public hostname.
 **Use default** goes back to the default. Without a default domain in
 Settings, there's no default: type a hostname or leave it empty.
 
+**Hostname conflicts:** If the hostname you type collides with an existing
+Ingress or HTTPRoute on the cluster (including one managed by another
+AgentHive instance), the dialog shows an amber warning listing the conflict.
+The save or create is **not** blocked — you can proceed with "Save anyway"
+or "Create anyway" — but traffic to that hostname may be routed to the wrong
+instance. The same check runs for in-instance duplicates (e.g. `browserHost`
+and `codeServerHost` set to the same value). After deployment, conflicting
+instances show `Degraded` with the conflict details on the Status tab.
+
 ## Working with an instance
 
 ![Embedded terminal](images/terminal.png)
@@ -352,13 +361,19 @@ Click an instance under **Agents** in the sidebar to open it:
 - **Status** shows what's going on with the instance, refreshed every few
   seconds:
   - for a Degraded instance, a banner with the reason, a hint when it's a
+    workload problem, or hostname conflict details when the degradation is
+    due to a host collision;
     known one, and the last lines of a crash-looping container's log (from
     its previous run);
   - for a failed create, which step failed, each repository's clone result
     with git's error, and **Edit & retry** and **Delete** buttons;
-  - the latest change's steps, with how long each took, and two conditions:
-    **Applied** (the instance's settings are applied) and **Ready** (its pod,
-    or task, is up);
+  - the latest change's steps, with how long each took, and conditions:
+    **Applied** (the instance's settings are applied), **Ready** (its pod,
+    or task, is up), and **HostConflict** (a hostname collides with another
+    Ingress or HTTPRoute on the cluster);
+  - when there are hostname conflicts, a dedicated section lists each
+    conflict with the hostname, which field it's on, and the conflicting
+    resource (kind, namespace, name, and AgentHive instance name if known);
   - **Pods**: every pod in the instance's namespace, with its conditions and
     each container's state, reason, restarts and image;
   - **Volumes**: the PVCs, with their phase and size;

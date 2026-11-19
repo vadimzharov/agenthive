@@ -149,6 +149,10 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 // surfacing ~10-15s later via the real (backgrounded) Create's own error.
 // Same status-code mapping as handleCreate for the errors they share;
 // never itself touches the cluster, so no case here needs a 500.
+//
+// Success returns 200 with a JSON body {"warnings": [...]} (issue #106).
+// Warnings (hostname conflicts) are informational and don't block creation.
+// An empty warnings array means clean.
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -156,14 +160,37 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err := s.provisioner.CheckCreateAvailable(r.Context(), req)
+	warnings, err := s.provisioner.CheckCreateAvailable(r.Context(), req)
 	switch {
 	case err == nil:
-		w.WriteHeader(http.StatusNoContent)
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	default:
 		writeError(w, http.StatusBadRequest, err)
+	}
+}
+
+// handleCheckUpdate runs only Update's read-only pre-flight checks
+// (hostname conflicts only, issue #106). The edit dialog calls this on
+// Save before committing the change. Returns 200 with warnings (hostname
+// conflicts) that don't block the save but require a second click.
+func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var req instances.UpdateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	warnings, err := s.provisioner.CheckUpdateAvailable(r.Context(), name, req)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
 	}
 }
 

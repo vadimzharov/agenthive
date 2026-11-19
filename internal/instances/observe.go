@@ -54,6 +54,17 @@ func (p *Provisioner) observeResult(ctx context.Context, id string) (reconcile.R
 	if workload == PhaseDegraded || workload == PhaseProvisioning || workload == PhaseUnknown {
 		return reconcile.Result{RequeueAfter: unhealthyRecheck}, nil
 	}
+	// Running instances: requeue periodically to detect host conflicts
+	// (issue #106). A foreign route created after the instance is Running
+	// would never be detected otherwise.
+	// Use the CR from the store to check current conflict state, since
+	// observeWorkload may have just updated it.
+	cr, err := p.store.GetCR(ctx, id)
+	if err == nil {
+		if rc := hostConflictRequeueAfter(PhaseRunning, hasHostConflict(cr.Status.Conditions)); rc > 0 {
+			return reconcile.Result{RequeueAfter: rc}, nil
+		}
+	}
 	return reconcile.Result{}, nil
 }
 
@@ -93,6 +104,11 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 	phase, msg := phaseFor(spec, workload, workloadMsg)
 	request := cr.Annotations[requestAnnotation]
 	gen := cr.Generation
+
+	// Evaluate host conflicts (issue #106).
+	p.updateHostConflictCondition(ctx, id, &spec)
+	// Re-compute phase with the host conflict condition.
+	phase, msg = phaseFor(spec, workload, workloadMsg)
 
 	return workload, p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
 		s.WorkloadPhase, s.WorkloadMessage = string(workload), workloadMsg

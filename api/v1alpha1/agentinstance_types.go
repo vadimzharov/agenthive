@@ -318,6 +318,45 @@ type AgentInstanceStatus struct {
 	TaskStatus string `json:"taskStatus,omitempty"`
 	// +optional
 	TaskCompletedAt *metav1.Time `json:"taskCompletedAt,omitempty"`
+
+	// HostConflicts lists every hostname from this instance's spec that
+	// collides with another Ingress or HTTPRoute on the cluster (issue
+	// #106). Populated by the controller during observe. The HostConflict
+	// condition (True/False) summarises whether there is at least one
+	// entry here.
+	// +optional
+	// +listType=atomic
+	HostConflicts []HostConflictEntry `json:"hostConflicts,omitempty"`
+}
+
+// HostConflictEntry describes one hostname collision detected by the
+// controller (issue #106).
+type HostConflictEntry struct {
+	// Field is the StoredSpec field that uses this host
+	// (e.g. "browserHost", "codeServerHost", "ingressHost",
+	// "opencodeTerminalHost").
+	Field string `json:"field"`
+	// Host is the conflicting hostname.
+	Host string `json:"host"`
+	// ConflictsWith identifies the cluster object that already claims
+	// this hostname.
+	ConflictsWith HostConflictResourceRef `json:"conflictsWith"`
+}
+
+// HostConflictResourceRef identifies a cluster object that claims a
+// hostname.
+type HostConflictResourceRef struct {
+	// Kind is "Ingress" or "HTTPRoute".
+	Kind string `json:"kind"`
+	// Namespace is the namespace the resource lives in.
+	Namespace string `json:"namespace"`
+	// Name is the resource name.
+	Name string `json:"name"`
+	// Instance is the AgentHive instance name when the conflicting
+	// resource belongs to another AgentHive instance (empty for
+	// foreign objects).
+	// +optional
+	Instance string `json:"instance,omitempty"`
 }
 
 // ReplacedPod is one agent pod a change replaced, and why it counted as
