@@ -73,8 +73,7 @@ Findings:
   (instance terminal, instance shell, saved-config edit-session shell),
   the browser proxy, the password read-back and the task log stream.
 
-Open: none. The follow-up issues below are drafted but not yet
-created.
+Open: none. The follow-up issues are #223–#231 (see the end).
 
 ## Scope
 
@@ -906,22 +905,22 @@ staying in it.
 
 ## Follow-up implementation issues
 
-In order; each depends on the ones it names. Breaking ones are marked
-**(!)**; their PRs get `!` in the title and an `## Upgrade notes`
-section.
+Created 2026-11-19, in order; each depends on the ones it names.
+Breaking ones are marked **(!)**; their PRs get `!` in the title and an
+`## Upgrade notes` section.
 
-| # | Issue | Depends on | Sections |
+| Issue | Scope | Depends on | Sections |
 |---|---|---|---|
-| — | #222 `fix:` strip caller credentials in the proxies to agent pods (already open; independent) | — | 1.5 |
-| 1 | **Auth foundation (!)**: `Identity`, the authenticator chain, `auth.mode` required (`none` only at first), the route-registration helper with a required level per route plus a test that walks the mux, `GET /api/auth/me`, audit lines and `updatedBy`/`updatedAt` stamps | — | 1.1, 1.2, 2.1, 6 |
-| 2 | **`local` mode**: htpasswd Secret watch, initial admin, login/logout, signed session cookie, rate limiting, CSRF and WebSocket `Origin` checks, the UI login page | 1 | 1.3, 1.5 |
-| 3 | **`proxy` mode**: `jwt` and `sharedSecret` trust, `adminGroups`/`adminUsers`, the optional NetworkPolicy on AgentHive's pod | 1 | 1.4 |
-| 4 | **Ownership and `{id}` routes (!)**: `spec.owner`, the owner label, per-owner name claims, `{id}` routes with the one-release `{name}` alias and `?name=`, owner checks on every owner route, list filtering, owner transfer, the UI switched to IDs, the cross-user banner | 1 | 2.2, 3.1–3.3 |
-| 5 | **Personal and shared resources (!)**: credentials and saved configs on `{id}`, personal + shared credentials and repositories, the attach check, the upgrade step that makes existing credentials admin-owned and unshared | 4 | 4.2, 4.3 |
-| 6 | **Owner-settable field gating**: Settings toggles allowing users hostname overrides, buildkit and the k8s sandbox; images from the catalog only; a runtime-class allowlist; `403` naming the field | 1, 4 | 3.4 |
-| 7 | **Baseline NetworkPolicy per instance namespace** in `local`/`proxy` mode, coordinated with #100 | 1 | 5.3 |
-| 8 | **Role-aware UI**: hide admin pages for users, the owner column and filter for admins | 1, 4 | 2.1, 3.2 |
-| 9 | **Docs** (`documentation`): `security.md` (modes, trust, CNI requirement, cookie scoping), `installation.md`, `agentic-install.md`, `agentic-upgrade.md`, `api.md` (`{id}` routes, auth routes), `ui-guide.md` | 2–8 | all |
+| #222 | `fix:` strip caller credentials in the proxies to agent pods (already open; independent) | — | 1.5 |
+| #223 | **Auth foundation (!)**: `Identity`, the authenticator chain, `auth.mode` required (`none` only at first), the route-registration helper with a required level per route plus a test that walks the mux, `GET /api/auth/me`, audit lines and `updatedBy`/`updatedAt` stamps | — | 1.1, 1.2, 2.1, 6 |
+| #224 | **`local` mode**: htpasswd Secret watch, initial admin, login/logout, signed session cookie, rate limiting, CSRF and WebSocket `Origin` checks, the UI login page | #223 | 1.3, 1.5 |
+| #225 | **`proxy` mode**: `jwt` and `sharedSecret` trust, `adminGroups`/`adminUsers`, the optional NetworkPolicy on AgentHive's pod | #223 | 1.4 |
+| #226 | **Ownership and `{id}` routes (!)**: `spec.owner`, the owner label, per-owner name claims, `{id}` routes with the one-release `{name}` alias and `?name=`, owner checks on every owner route, list filtering, owner transfer, the UI switched to IDs, the cross-user banner | #223 | 2.2, 3.1–3.3 |
+| #227 | **Personal and shared resources (!)**: credentials and saved configs on `{id}`, personal + shared credentials and repositories, the attach check, the upgrade step that makes existing credentials admin-owned and unshared | #226 | 4.2, 4.3 |
+| #228 | **Owner-settable field gating**: Settings toggles allowing users hostname overrides, buildkit and the k8s sandbox; images from the catalog only; a runtime-class allowlist; `403` naming the field | #223, #226 | 3.4 |
+| #229 | **Baseline NetworkPolicy per instance namespace** in `local`/`proxy` mode, coordinated with #100 | #223 | 5.3 |
+| #230 | **Role-aware UI**: hide admin pages for users, the owner column and filter for admins | #223, #226 | 2.1, 3.2 |
+| #231 | **Docs** (`documentation`): `security.md` (modes, trust, CNI requirement, cookie scoping), `installation.md`, `agentic-install.md`, `agentic-upgrade.md`, `api.md` (`{id}` routes, auth routes), `ui-guide.md` | #224–#230 | all |
 
 Later, each its own issue when wanted: built-in `oidc` mode (reuses the
 `jwt` verifier); a Users page for `local` mode; rootless buildkit; a
@@ -936,25 +935,25 @@ authenticator in 1.1) and #187 (per-user quotas, on the owner model).
 All of these land with the follow-up issues above, not in one release
 necessarily; each PR's `## Upgrade notes` carries its own.
 
-- **`auth.mode` must be set** (section 1.2, issue 1). An upgrade without
+- **`auth.mode` must be set** (section 1.2, #223). An upgrade without
   it fails at render time, changing nothing. Set `auth.mode: none` to
   keep today's behavior.
-- **Instance routes move from `{name}` to `{id}`** (section 3.1, issue 4).
+- **Instance routes move from `{name}` to `{id}`** (section 3.1, #226).
   API clients that build `/api/instances/<name>/...` paths must switch to
   the `id` from `GET /api/instances` (or `?name=`). `{name}` keeps working
   for one release with a `Deprecation` header. Copied Terminal links from
   before the upgrade stop working once the alias is removed.
 - **Credential and saved-config routes move from `{name}` to `{id}`**
-  (sections 4.2, 4.3, issue 5), with the same one-release `{name}` alias.
+  (sections 4.2, 4.3, #227), with the same one-release `{name}` alias.
 - **Existing credentials become admin-owned and unshared** when an
-  install leaves `auth.mode: none` (4.2, issue 5): users don't see them
+  install leaves `auth.mode: none` (4.2, #227): users don't see them
   until an admin shares them.
 - **Non-admins can no longer set** hostname overrides, buildkit, the k8s
-  sandbox, free-text images or arbitrary runtime classes (3.4, issue 6),
+  sandbox, free-text images or arbitrary runtime classes (3.4, #228),
   unless an admin allows them. Only matters once an install has users;
   in `none` mode everyone is admin.
 - **Instance namespaces get a NetworkPolicy** in `local`/`proxy` mode
-  (5.3, issue 7). Anything that reached an agent's services from another
+  (5.3, #229). Anything that reached an agent's services from another
   namespace (other than AgentHive's and `networkPolicy.ingressNamespaces`)
   stops working.
 
