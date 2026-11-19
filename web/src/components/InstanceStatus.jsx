@@ -245,7 +245,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
   const createFailed = instance.phase === "Failed" && progress?.step.state === "Failed";
   const createRetrying = instance.phase === "Failed" && instance.spec.provisioning && !createFailed;
   const banner = createFailed || createRetrying ? null : diagnosis(instance, workloadPod);
-  const stepsTitle = instance.phase === "Provisioning" || createFailed ? "Creating" : "Latest change";
+  const stepsTitle = instance.phase === "Provisioning" || createFailed || createRetrying ? "Creating" : "Latest change";
 
   return (
     <div className="h-full overflow-y-auto">

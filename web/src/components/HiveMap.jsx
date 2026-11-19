@@ -445,7 +445,7 @@ function hubTip(instance, agentLabel, tipMode) {
   const progress = stepProgress(instance);
   const reason = statusReason(instance);
   let detail = reason?.text || "";
-  if (progress?.step.state === "Running") detail = `Step ${progress.index}/${progress.total}: ${detail || progress.step.name}`;
+  if (progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase)) detail = `Step ${progress.index}/${progress.total}: ${detail || progress.step.name}`;
   if (detail.length > 90) detail = detail.slice(0, 89) + "…";
   return detail ? `${head}\n${detail}` : head;
 }
