@@ -12,17 +12,20 @@ import { COPY_HINT } from "../lib/terminalClipboard";
 // regardless of agentType or mode, for checking files/running commands --
 // not something routed through the agent at all.
 //
-// Pure content -- no header/back-button/loading chrome of its own. Those
-// live in AgentPage.jsx, which hosts this as one of its tabs alongside
-// AgentTerminalPage's content.
-export function ShellPage({ instance }) {
+// The `as` prop controls which shell mode: "root" (default, runs as root
+// with a warning banner) or "agent" (drops to the agent's uid/gid via
+// su-exec, shows identity banner). Pure content -- no header/back-button/
+// loading chrome of its own. Those live in AgentPage.jsx.
+export function ShellPage({ instance, as = "root" }) {
   const [status, setStatus] = useState("connecting"); // connecting | open | closed
 
   const isRunning = instance.phase === "Running";
+  const isAgent = as === "agent";
+  const wsPath = `/api/instances/${encodeURIComponent(instance.spec.name)}/shell?as=${as}`;
 
   return (
     <div className="flex h-full flex-col">
-      {isRunning && (
+      {isRunning && !isAgent && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
           This shell runs as <strong className="font-semibold">root</strong> -- the agent itself always runs as a
@@ -44,8 +47,8 @@ export function ShellPage({ instance }) {
           </div>
         ) : (
           <ExecTerminal
-            key={instance.spec.name}
-            wsPath={`/api/instances/${encodeURIComponent(instance.spec.name)}/shell`}
+            key={`${instance.spec.name}-${as}`}
+            wsPath={wsPath}
             onStatus={setStatus}
           />
         )}

@@ -36,15 +36,20 @@ Read this before exposing AgentHive beyond your own workstation.
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
   [installation.md](installation.md#uninstalling)).
-- **A dashboard shell session runs as root, not the agent's own
-  unprivileged user.** `kubectl exec`-style access (what the dashboard's
-  "Shell" link does) starts a brand-new process directly in the
-  container, bypassing the image's `ENTRYPOINT` -- so none of the
-  per-agent entrypoint script's own chown-then-`su-exec`-down dance runs
-  for it. Whoever can reach the dashboard and open a shell has root in
-  that container, a materially wider blast radius than the agent process
-  itself ever gets; the shell page itself says this too, not just this
-  document.
+- **The dashboard has two shell modes.** The **Bash (root)** tab runs as
+  root via `kubectl exec`-style access — it starts a brand-new process
+  directly in the container, bypassing the image's `ENTRYPOINT`, so none
+  of the per-agent entrypoint script's own chown-then-`su-exec`-down
+  dance runs for it. Whoever can reach the dashboard and open a root
+  shell has full container access, a materially wider blast radius than
+  the agent process itself ever gets; the shell page itself says this
+  too, not just this document. The **Bash (agent UID)** tab drops to the
+  agent's uid/gid via `su-exec` (from agent-runtime, always present). It
+  grants nothing beyond what the agent already has — the same permissions
+  the agent process runs with. The discovery step reads only
+  `/proc/*/status` and `/etc/passwd` as root (briefly, to find the agent
+  process). If `su-exec` is missing, the session exits with an error and
+  never falls back to root.
 - **The Status tab shows container logs and cluster events.** For an
   instance that isn't healthy, `GET /api/instances/{name}/details` (the
   agent page's Status tab) returns the last 20 log lines of a
@@ -54,7 +59,7 @@ Read this before exposing AgentHive beyond your own workstation.
   credentials embedded in http(s) URLs (`https://user:token@host`) from all
   of these, and never reads Secrets or environment values for them. Still,
   an agent can print anything to its own log, and whoever can reach the
-  dashboard can read those lines (as they could through the Shell anyway).
+  dashboard can read those lines (as they could through the Bash shells anyway).
   For this, the ClusterRole grants `events` `get`/`list` cluster-wide, next
   to the `pods/log` `get` it already had.
 - **Instance names never become cluster object names** (since v0.3.0).

@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -33,16 +34,42 @@ type wsMessage struct {
 	Rows uint16 `json:"rows,omitempty"`
 }
 
+// shellAsRoot and shellAsAgent are the only valid values for the ?as=
+// query parameter on GET /api/instances/{name}/shell.
+const shellAsRoot = "root"
+const shellAsAgent = "agent"
+
+// parseShellAs validates the ?as= query parameter. Returns "root" for
+// empty string or "root", "agent" for "agent", and an error for anything
+// else. The error is returned BEFORE the WebSocket upgrade so it can be
+// reported as a normal 400 JSON response.
+func parseShellAs(q string) (string, error) {
+	switch q {
+	case "", shellAsRoot:
+		return shellAsRoot, nil
+	case shellAsAgent:
+		return shellAsAgent, nil
+	default:
+		return "", fmt.Errorf("invalid ?as=%q: must be root or agent", q)
+	}
+}
+
 // handleInstanceShell opens a real interactive shell inside one
 // instance's main container -- AgentHive's own backend acting as its
-// own `kubectl exec` client (instances.Provisioner.Exec, which talks to
-// the Kubernetes API's pods/exec subresource directly), bridged to the
-// browser over this WebSocket, which the dashboard renders with xterm.js.
-// Unlike handleInstanceTerminal above, there is no reverse proxy and no
-// process or port inside the pod involved at all -- just this one
-// Kubernetes API call, so this feature needed no chart changes.
+// own `kubectl exec` client (instances.Provisioner.Exec or ExecAgent,
+// which talk to the Kubernetes API's pods/exec subresource directly),
+// bridged to the browser over this WebSocket, which the dashboard
+// renders with xterm.js. The ?as= query parameter controls whether the
+// shell runs as root (default, backward compatible) or as the agent's
+// uid/gid (drops privileges via su-exec).
 func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+
+	as, err := parseShellAs(r.URL.Query().Get("as"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
 
 	// Resolved (and any error reported as a normal HTTP response) BEFORE
 	// upgrading -- once upgraded there's no clean way back to a JSON
@@ -59,9 +86,14 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serveExecWebSocket(w, r, "shell for "+name, func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	execFunc := func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+		if as == shellAsAgent {
+			return s.provisioner.ExecAgent(r.Context(), name, stdin, stdout, sizeQueue)
+		}
 		return s.provisioner.Exec(r.Context(), name, stdin, stdout, sizeQueue)
-	})
+	}
+
+	serveExecWebSocket(w, r, "shell for "+name, execFunc)
 }
 
 // serveExecWebSocket upgrades to the shell WebSocket protocol (wsMessage)

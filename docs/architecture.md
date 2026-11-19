@@ -1562,16 +1562,29 @@ actually resize the remote PTY (`stty size` matching exactly, not just
 the initial size), and both error paths (nonexistent instance, finished
 task) returning the clean error instead of a raw 500 or a hung socket.
 
-**The shell runs as the container's own default (root) user, not the
-non-root user the agent itself runs as.** `kubectl exec`-style access
-bypasses the image's `ENTRYPOINT` entirely -- it starts a brand-new
-process directly in the container, so none of `opencode-entrypoint.sh`'s/
+**The shell has two modes: root and agent UID.** The **Bash (root)** tab
+runs as the container's own default (root) user, not the non-root user
+the agent itself runs as. `kubectl exec`-style access bypasses the
+image's `ENTRYPOINT` entirely -- it starts a brand-new process directly
+in the container, so none of `opencode-entrypoint.sh`'s/
 `claude-entrypoint.sh`'s/`codex-entrypoint.sh`'s own chown-then-`su-exec`-
 down dance runs for it. This is standard Kubernetes behavior for any pod
 shaped this way, not specific to this feature, but it's a materially
 wider blast radius than the agent process itself ever gets, so the
 dashboard's shell page says so directly rather than leaving an admin to
 assume shell access matches the agent's own restricted permissions.
+
+The **Bash (agent UID)** tab drops to the agent's uid/gid via `su-exec`
+(from agent-runtime, always present in the pod). It uses a single
+`/bin/sh -c` script that discovers the agent process (the lowest numeric
+PID that is a child of PID 1, reading `/proc/<pid>/status`), resolves the
+username and HOME from `/etc/passwd`, prints an identity banner, then
+`exec su-exec <uid>:<gid> env HOME=... USER=... LOGNAME=... <shell>`.
+The shell is non-login `bash` (when the toolbox is mounted) or `sh`
+(otherwise), inheriting the pod's environment. If `su-exec` is missing,
+the session exits non-zero with an error banner — it never falls back to
+root. If the agent process isn't found (e.g., after a crash), it falls
+back to uid/gid 1000 (the entrypoint default) with a note in the banner.
 
 ## Storage and runtime
 
