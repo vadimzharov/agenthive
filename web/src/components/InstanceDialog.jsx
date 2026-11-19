@@ -486,6 +486,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       // an explicit "" clears the custom config.
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
+      // Pre-check for hostname conflicts before saving.
+      try {
+        const result = await api.checkUpdateInstance(editingName, payload);
+        if (result?.warnings && result.warnings.length > 0) {
+          setError(result.warnings.join("\n"));
+          return;
+        }
+      } catch (err) {
+        setError(err.message);
+        return;
+      }
       // Save waits for the change to be applied: it's editing a row
       // already visible in the list, and the admin is often waiting
       // specifically to see whether the save took (e.g. a password
@@ -558,7 +569,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // only on success does it hand off and close, exactly as before.
     setSubmitting(true);
     try {
-      await api.checkCreateInstance(payload);
+      const result = await api.checkCreateInstance(payload);
+      if (result?.warnings && result.warnings.length > 0) {
+        setError(result.warnings.join("\n"));
+        setSubmitting(false);
+        return;
+      }
     } catch (err) {
       setError(err.message);
       setSubmitting(false);

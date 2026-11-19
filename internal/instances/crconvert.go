@@ -158,6 +158,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Steps:                       st.Steps,
 		StepsRequest:                st.StepsRequest,
 		Conditions:                  st.Conditions,
+		HostConflicts:               st.HostConflicts,
 	}
 	for _, r := range st.ReplacedStuckPods {
 		spec.ReplacedStuckPods = append(spec.ReplacedStuckPods, StuckPodReplacement{Pod: r.Pod, Reason: r.Reason})

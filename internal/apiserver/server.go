@@ -59,6 +59,9 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/instances/{name}", s.handleGet)
 	s.mux.HandleFunc("GET /api/instances/{name}/details", s.handleDetails)
 	s.mux.HandleFunc("PUT /api/instances/{name}", s.handleUpdate)
+	// Pre-flight for Edit: the edit dialog calls this before saving, so
+	// hostname conflicts are shown before the dialog closes (issue #106).
+	s.mux.HandleFunc("POST /api/instances/{name}/check", s.handleCheckUpdate)
 	s.mux.HandleFunc("DELETE /api/instances/{name}", s.handleDelete)
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
 	// edit made (the "Restart pending" badge) -- issue #48.

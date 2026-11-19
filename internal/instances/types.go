@@ -433,11 +433,12 @@ type StoredSpec struct {
 	ReplacedStuckPods []StuckPodReplacement `json:"-"`
 	// WorkloadPhase/Message, Steps and Conditions are the controller's
 	// view (status), for the API's instance view (issue #141).
-	WorkloadPhase   string             `json:"-"`
-	WorkloadMessage string             `json:"-"`
-	Steps           []v1alpha1.Step    `json:"-"`
-	StepsRequest    string             `json:"-"`
-	Conditions      []metav1.Condition `json:"-"`
+	WorkloadPhase   string                       `json:"-"`
+	WorkloadMessage string                       `json:"-"`
+	Steps           []v1alpha1.Step              `json:"-"`
+	StepsRequest    string                       `json:"-"`
+	Conditions      []metav1.Condition           `json:"-"`
+	HostConflicts   []v1alpha1.HostConflictEntry `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
@@ -899,6 +900,10 @@ type Instance struct {
 	Steps          []v1alpha1.Step    `json:"steps,omitempty"`
 	StepsRequestID string             `json:"stepsRequestId,omitempty"`
 	Conditions     []metav1.Condition `json:"conditions,omitempty"`
+
+	// HostConflicts lists hostname collisions detected at runtime
+	// (issue #106). Populated by the controller and served on GET.
+	HostConflicts []v1alpha1.HostConflictEntry `json:"hostConflicts,omitempty"`
 
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).

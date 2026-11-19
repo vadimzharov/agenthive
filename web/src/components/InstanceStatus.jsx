@@ -347,6 +347,32 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
           </section>
         )}
 
+        {instance.hostConflicts && instance.hostConflicts.length > 0 && (
+          <section>
+            <SectionTitle>Hostname conflicts</SectionTitle>
+            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                <div className="min-w-0 flex-1 text-sm space-y-2">
+                  <div className="font-medium text-amber-200">
+                    One or more hostnames conflict with other resources on the cluster
+                  </div>
+                  {instance.hostConflicts.map((c, i) => (
+                    <div key={i} className="text-xs text-amber-100/80 break-words">
+                      <span className="font-medium">{c.field}</span> ({c.host}) conflicts with{" "}
+                      {c.conflictsWith.instance ? (
+                        <span>instance <span className="font-medium">{c.conflictsWith.instance}</span> ({c.conflictsWith.kind}/{c.conflictsWith.name})</span>
+                      ) : (
+                        <span>{c.conflictsWith.kind}/{c.conflictsWith.name} in {c.conflictsWith.namespace}</span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </section>
+        )}
+
         {detailsError && <p className="text-sm text-destructive">Couldn't load the live details: {detailsError}</p>}
         {details?.errors?.map((e) => (
           <p key={e} className="text-xs text-amber-300">{e}</p>

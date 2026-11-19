@@ -64,6 +64,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  checkUpdateInstance: (name, payload) =>
+    request(`/api/instances/${encodeURIComponent(name)}/check`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   updateInstance: (name, payload) =>
     request(`/api/instances/${encodeURIComponent(name)}`, {
       method: "PUT",
