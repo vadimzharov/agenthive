@@ -582,9 +582,17 @@ instance, `502` if the login fails (usually: still starting).
 ### `GET /api/instances/{name}/shell` (WebSocket)
 
 An interactive shell in the instance's main container, through the
-Kubernetes `pods/exec` API. **The shell runs as root**, not as the agent's
-unprivileged user. The WebSocket must be same-origin (the server rejects
-cross-origin upgrades).
+Kubernetes `pods/exec` API. The WebSocket must be same-origin (the server
+rejects cross-origin upgrades).
+
+**Query parameter:** `?as=root|agent` (default: `root`)
+
+| Value | Behavior |
+|---|---|
+| `root` (default) | Runs `/bin/sh` as root. Backward compatible with the previous behavior. |
+| `agent` | Discovers the agent process's uid/gid via `/proc`, prints an identity banner (`[agenthive] shell running as uid 1000 (claude), HOME=/home/claude, bash`), then drops to that uid/gid via `su-exec`. Uses `bash` when available (toolbox on), otherwise `sh`. If `su-exec` is missing, exits non-zero with a banner — **never** falls back to root. If the agent process isn't found, uses uid/gid 1000 (the entrypoint default) with a note in the banner. |
+
+Any other value for `as` returns `400` before the WebSocket upgrade.
 
 Messages are JSON in both directions:
 
@@ -595,8 +603,8 @@ Messages are JSON in both directions:
 | server → client | `{"type": "stdout", "data": "…"}` |
 
 When the shell exits, the server sends a final `stdout` message
-(`[session ended: …]`) and closes the socket. Pre-upgrade errors: `404` (no
-such instance), `400` (pod not running, e.g. a finished task).
+(`[session ended: …]`) and closes the socket. Pre-upgrade errors: `400`
+(invalid `?as=`, pod not running), `404` (no such instance).
 
 ### `GET /api/instances/{name}/logs` (SSE stream & plain text)
 

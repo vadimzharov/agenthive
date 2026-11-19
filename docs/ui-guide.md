@@ -250,8 +250,14 @@ Click an instance under **Agents** in the sidebar to open it:
   when its terminal is enabled), embedded with no extra login. The session
   keeps running when you close the tab, and everyone who opens it shares
   the same session.
-- **Shell** is a root shell in the agent container, started in `/workspace`.
-  It runs as root, not as the agent's user.
+- **Bash (root)** is a root shell in the agent container, started in
+  `/workspace`. It runs as root, not as the agent's user.
+- **Bash (agent UID)** is a shell that drops to the agent's uid/gid (the
+  same user the agent process runs as), started in `/workspace`. It shows
+  an identity banner (e.g. `[agenthive] shell running as uid 1000
+  (claude), HOME=/home/claude, bash`) at startup. Uses `bash` when the
+  toolbox is on, otherwise `sh`. If `su-exec` is missing, the session
+  exits with an error — it never falls back to root.
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
   browser the agent drives over CDP. In task mode, this tab is hidden
   (the browser is CDP-only with no web UI).
@@ -278,8 +284,9 @@ hostname from the create dialog). That page asks for the instance password;
 On the instance's own public URL (**Open in new tab**), a plain drag doesn't
 reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
 
-The **Shell** tab is a plain terminal: select text to copy it, and scroll
-with the wheel as usual.
+The **Shell** tabs are plain terminals: select text to copy it, and scroll
+with the wheel as usual. Switching tabs closes the inactive terminal
+session (same as the TTY tab).
 
 ## Harness
 

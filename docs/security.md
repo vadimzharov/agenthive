@@ -36,15 +36,20 @@ Read this before exposing AgentHive beyond your own workstation.
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
   [installation.md](installation.md#uninstalling)).
-- **A dashboard shell session runs as root, not the agent's own
-  unprivileged user.** `kubectl exec`-style access (what the dashboard's
-  "Shell" link does) starts a brand-new process directly in the
-  container, bypassing the image's `ENTRYPOINT` -- so none of the
-  per-agent entrypoint script's own chown-then-`su-exec`-down dance runs
-  for it. Whoever can reach the dashboard and open a shell has root in
-  that container, a materially wider blast radius than the agent process
-  itself ever gets; the shell page itself says this too, not just this
-  document.
+- **The dashboard has two shell modes.** The **Bash (root)** tab runs as
+  root via `kubectl exec`-style access — it starts a brand-new process
+  directly in the container, bypassing the image's `ENTRYPOINT`, so none
+  of the per-agent entrypoint script's own chown-then-`su-exec`-down
+  dance runs for it. Whoever can reach the dashboard and open a root
+  shell has full container access, a materially wider blast radius than
+  the agent process itself ever gets; the shell page itself says this
+  too, not just this document. The **Bash (agent UID)** tab drops to the
+  agent's uid/gid via `su-exec` (from agent-runtime, always present). It
+  grants nothing beyond what the agent already has — the same permissions
+  the agent process runs with. The discovery step reads only
+  `/proc/*/status` and `/etc/passwd` as root (briefly, to find the agent
+  process). If `su-exec` is missing, the session exits with an error and
+  never falls back to root.
 - **Instance names never become cluster object names** (since v0.3.0).
   Each instance lives in `hive-<id>`, with a random ID AgentHive picks, and
   its k8s sandbox (if enabled) in `hive-<id>-sandbox`. Whoever creates an
