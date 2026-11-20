@@ -819,3 +819,34 @@ func TestEmptyUsersLogMessage(t *testing.T) {
 		t.Error("expected store to be unchanged when no valid users found")
 	}
 }
+
+func TestLoginAuditRecordsActualRole(t *testing.T) {
+	var buf bytes.Buffer
+	hash, _ := bcrypt.GenerateFromPassword([]byte("bobpass"), bcrypt.MinCost)
+	la := &LocalAuthenticator{
+		dummyHash:   hash,
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		adminUsers:  map[string]struct{}{"admin": {}},
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+		audit:       NewAuditLogger(&buf),
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"bob": hash},
+		adminUsers: map[string]struct{}{},
+	})
+	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"bob","password":"bobpass"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "1.2.3.4:1234"
+	w := httptest.NewRecorder()
+	la.HandleLogin(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want 200", w.Code)
+	}
+	var rec AuditRecord
+	if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
+		t.Fatalf("parsing audit line %q: %v", buf.String(), err)
+	}
+	if rec.Actor.Subject != "local:bob" || rec.Actor.Role != "user" {
+		t.Fatalf("actor = %+v, want subject local:bob role user", rec.Actor)
+	}
+}

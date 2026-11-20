@@ -35,7 +35,8 @@ type LocalAuthenticator struct {
 	adminUsers  map[string]struct{}
 	sessionKey  []byte
 	store       atomic.Value // *userStore
-	dummyHash   []byte       // bcrypt hash for constant-time comparison (cost matches loaded hashes)
+	dummyHash   []byte       // bcrypt hash for constant-time comparison (cost matches loaded hashes); guarded by dummyMu
+	dummyMu     sync.RWMutex // the Secret watch rewrites dummyHash while login handlers read it
 	rateLimiter *LoginRateLimiter
 	stopCh      chan struct{}
 	audit       *AuditLogger
@@ -164,7 +165,9 @@ func (la *LocalAuthenticator) parseAndStore(sec *corev1.Secret) {
 		if err == nil && cost > 0 {
 			dummy, err := bcrypt.GenerateFromPassword([]byte("dummy"), cost)
 			if err == nil {
+				la.dummyMu.Lock()
 				la.dummyHash = dummy
+				la.dummyMu.Unlock()
 			}
 			break
 		}
@@ -272,7 +275,10 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 		// Record the failure.
 		la.rateLimiter.RecordFail(req.Username, clientIP)
 		// Compare against dummy hash for constant time.
-		_ = bcrypt.CompareHashAndPassword(la.dummyHash, []byte(req.Password))
+		la.dummyMu.RLock()
+		dummy := la.dummyHash
+		la.dummyMu.RUnlock()
+		_ = bcrypt.CompareHashAndPassword(dummy, []byte(req.Password))
 		la.emitAudit(r, req.Username, "", http.StatusUnauthorized)
 		writeError(w, http.StatusUnauthorized, errors.New("invalid username or password"))
 		return
@@ -353,7 +359,7 @@ func (la *LocalAuthenticator) emitAudit(r *http.Request, username, actorSubject 
 	}
 	rec.Actor.Subject = actorSubject
 	if actorSubject != "" {
-		rec.Actor.Role = "admin"
+		rec.Actor.Role = la.roleForUser(strings.TrimPrefix(actorSubject, "local:"))
 		rec.Actor.Via = "local"
 	}
 	if username != "" {
