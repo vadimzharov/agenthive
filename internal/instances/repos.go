@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // RepoSpec is one git repository to clone into a new instance's
@@ -222,6 +223,10 @@ type SavedRepository struct {
 	// DisplayName is computed on read (Name, else the repo name parsed
 	// from URL) and never stored.
 	DisplayName string `json:"displayName,omitempty"`
+	// UpdatedBy is the actor who last created/modified this repo (issue #223).
+	UpdatedBy string `json:"updatedBy,omitempty"`
+	// UpdatedAt is when the repo was last created/modified (issue #223).
+	UpdatedAt string `json:"updatedAt,omitempty"`
 }
 
 const savedRepositoriesKey = "repositories"
@@ -331,6 +336,11 @@ func (s *AgentSettingsStore) CreateRepository(ctx context.Context, r SavedReposi
 		return nil, err
 	}
 	r.ID = hex.EncodeToString(idBytes)
+	// Stamp updatedBy/updatedAt (issue #223)
+	if a := ActorFrom(ctx); a != "" {
+		r.UpdatedBy = a
+		r.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
 	err = s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
 		if err := checkDuplicateRepoURL(repos, r.URL, ""); err != nil {
 			return nil, err
@@ -351,6 +361,11 @@ func (s *AgentSettingsStore) UpdateRepository(ctx context.Context, id string, r 
 		return nil, err
 	}
 	r.ID = id
+	// Stamp updatedBy/updatedAt (issue #223)
+	if a := ActorFrom(ctx); a != "" {
+		r.UpdatedBy = a
+		r.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+	}
 	err = s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
 		if err := checkDuplicateRepoURL(repos, r.URL, id); err != nil {
 			return nil, err

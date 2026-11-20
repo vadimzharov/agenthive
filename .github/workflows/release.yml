@@ -75,7 +75,7 @@ jobs:
       - name: Package and push chart
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
-          helm lint charts/agenthive
+          helm lint charts/agenthive --set auth.mode=none
           helm package charts/agenthive -d dist
           helm push dist/agenthive-*.tgz "oci://$REGISTRY/$OWNER/charts"
 

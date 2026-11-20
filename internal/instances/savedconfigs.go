@@ -25,6 +25,8 @@ type SavedConfig struct {
 	SourceInstance string    `json:"sourceInstance"`
 	SizeBytes      int64     `json:"sizeBytes"`
 	SavedAt        time.Time `json:"savedAt"`
+	// SavedBy is the actor who saved this config (issue #223).
+	SavedBy string `json:"savedBy,omitempty"`
 }
 
 // SavedConfigStore persists saved config tarballs as plain files on a
@@ -152,6 +154,9 @@ func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType Agen
 	defer os.Remove(tmpPath) // no-op once the rename below succeeds
 
 	cfg := SavedConfig{Name: name, AgentType: agentType, SourceInstance: sourceInstance, SizeBytes: size, SavedAt: time.Now()}
+	if a := ActorFrom(ctx); a != "" {
+		cfg.SavedBy = a
+	}
 	metaData, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("encoding metadata: %w", err)
@@ -190,6 +195,9 @@ func (s *SavedConfigStore) Overwrite(ctx context.Context, name string, tarball i
 	cfg := *existing
 	cfg.SizeBytes = size
 	cfg.SavedAt = time.Now()
+	if a := ActorFrom(ctx); a != "" {
+		cfg.SavedBy = a
+	}
 	metaData, err := json.Marshal(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("encoding metadata: %w", err)

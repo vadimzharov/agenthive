@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,6 +28,11 @@ import (
 // storageClassName below) get their own flat key. Plain strings, not
 // JSON, since that's all there is to store per entry.
 const agentSettingsConfigMapName = "agent-settings"
+
+// settingsUpdatedAnnotation is the annotation on agent-settings ConfigMap
+// that tracks which settings key was last updated by whom and when (issue #223).
+// Value is JSON: {"<key>":{"by":"<actor>","at":"<RFC3339>"}}
+const settingsUpdatedAnnotation = "agenthive.io/settings-updated"
 
 // storageClassNameKey is the flat key storing the fleet-wide default
 // StorageClass -- applied to every PVC (config/data/workspace,
@@ -905,6 +911,19 @@ func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate fun
 				Data: map[string]string{},
 			}
 			mutate(cm.Data)
+			// Stamp updatedBy/updatedAt annotation (issue #223)
+			if actor := ActorFrom(ctx); actor != "" {
+				if cm.Annotations == nil {
+					cm.Annotations = map[string]string{}
+				}
+				stampTime := time.Now().UTC().Format(time.RFC3339)
+				stampMap := make(map[string]map[string]string)
+				for k := range cm.Data {
+					stampMap[k] = map[string]string{"by": actor, "at": stampTime}
+				}
+				raw, _ := json.Marshal(stampMap)
+				cm.Annotations[settingsUpdatedAnnotation] = string(raw)
+			}
 			_, err = s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, cm, metav1.CreateOptions{})
 			return err
 		}
@@ -914,7 +933,35 @@ func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate fun
 		if cm.Data == nil {
 			cm.Data = map[string]string{}
 		}
+		// Snapshot data before mutation to detect which keys changed.
+		before := make(map[string]string, len(cm.Data))
+		for k, v := range cm.Data {
+			before[k] = v
+		}
 		mutate(cm.Data)
+		// Stamp updatedBy/updatedAt annotation (issue #223) — per-key map.
+		if actor := ActorFrom(ctx); actor != "" {
+			if cm.Annotations == nil {
+				cm.Annotations = map[string]string{}
+			}
+			// Load existing stamp map
+			var stampMap map[string]map[string]string
+			if raw := cm.Annotations[settingsUpdatedAnnotation]; raw != "" {
+				_ = json.Unmarshal([]byte(raw), &stampMap)
+			}
+			if stampMap == nil {
+				stampMap = make(map[string]map[string]string)
+			}
+			stampTime := time.Now().UTC().Format(time.RFC3339)
+			// Find changed keys (new or modified)
+			for k := range cm.Data {
+				if cm.Data[k] != before[k] {
+					stampMap[k] = map[string]string{"by": actor, "at": stampTime}
+				}
+			}
+			raw, _ := json.Marshal(stampMap)
+			cm.Annotations[settingsUpdatedAnnotation] = string(raw)
+		}
 		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
 		return err
 	})

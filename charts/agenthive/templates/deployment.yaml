@@ -108,6 +108,9 @@ spec:
             - name: AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS
               value: {{ toJson . | quote }}
             {{- end }}
+            # Auth mode (issue #223) -- validated at render time in _helpers.tpl
+            - name: AGENTHIVE_AUTH_MODE
+              value: {{ include "agenthive.authMode" . | quote }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

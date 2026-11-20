@@ -174,6 +174,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	if st.UpdatedAt != nil {
 		spec.UpdatedAt = st.UpdatedAt.Time
 	}
+	spec.UpdatedBy = cr.Annotations[updatedByAnnotation]
 	if st.TaskCompletedAt != nil {
 		t := st.TaskCompletedAt.Time
 		spec.TaskCompletedAt = &t

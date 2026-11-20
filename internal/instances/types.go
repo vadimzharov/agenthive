@@ -14,11 +14,13 @@
 package instances
 
 import (
+	"context"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 )
 
 // StoredSpec is the durable record AgentHive keeps for one instance --
@@ -387,6 +389,7 @@ type StoredSpec struct {
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	UpdatedBy string    `json:"updatedBy,omitempty"`
 
 	// Mode is "" / "persistent" (an always-on StatefulSet behind an
 	// Ingress -- everything above this field) or "task" (a one-shot Job
@@ -908,4 +911,16 @@ type Instance struct {
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).
 	RestartState
+}
+
+// ---- Actor context key (issue #223) ----
+
+// WithActor returns a context carrying the actor string.
+func WithActor(ctx context.Context, a string) context.Context {
+	return actor.With(ctx, a)
+}
+
+// ActorFrom returns the actor string from ctx, or "" if not set.
+func ActorFrom(ctx context.Context) string {
+	return actor.From(ctx)
 }

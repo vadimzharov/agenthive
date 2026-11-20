@@ -175,9 +175,18 @@ user's current directory. Ask before overwriting an existing file. Include
 only keys that differ from `charts/agenthive/values.yaml`'s defaults. That
 file's comments document every key.
 
+`auth.mode` is required and has no default: the chart refuses to render
+without it. In this version `none` is the only accepted value (no login,
+everyone is admin), so always write it, and remind the user to keep
+AgentHive behind port-forward, a VPN or an authenticating proxy
+([docs/security.md](docs/security.md)).
+
 Example with every option filled in; drop what the user didn't choose:
 
 ```yaml
+auth:
+  mode: none                    # required; "local" and "proxy" come in a later version
+
 image:                          # omit to use the chart's GHCR release image
   repository: registry.example.com/agenthive
   tag: v0.1.0

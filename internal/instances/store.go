@@ -67,6 +67,11 @@ const (
 	// requestAnnotation carries the ID of the latest change the API
 	// asked for; the controller echoes it in status.observedRequest.
 	requestAnnotation = "agenthive.io/request"
+
+	// updatedByAnnotation / updatedAtAnnotation stamp who last edited
+	// the instance and when (issue #223).
+	updatedByAnnotation = "agenthive.io/updated-by"
+	updatedAtAnnotation = "agenthive.io/updated-at"
 )
 
 // agentInstanceGVR is the AgentInstance resource, for the dynamic client.
@@ -193,6 +198,11 @@ func (s *Store) SaveSpec(ctx context.Context, spec StoredSpec, requestID string)
 		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
 	}
 	ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(requestAnnotation), "value": requestID})
+	// Stamp updatedBy/updatedAt (issue #223)
+	if actor := ActorFrom(ctx); actor != "" {
+		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedByAnnotation), "value": actor})
+		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedAtAnnotation), "value": time.Now().UTC().Format(time.RFC3339)})
+	}
 	patch, err := json.Marshal(ops)
 	if err != nil {
 		return err
@@ -330,6 +340,11 @@ func (s *Store) createCR(ctx context.Context, spec StoredSpec, requestID string)
 	want.Annotations = map[string]string{}
 	if requestID != "" {
 		want.Annotations[requestAnnotation] = requestID
+	}
+	// Stamp updatedBy/updatedAt (issue #223)
+	if actor := ActorFrom(ctx); actor != "" {
+		want.Annotations[updatedByAnnotation] = actor
+		want.Annotations[updatedAtAnnotation] = time.Now().UTC().Format(time.RFC3339)
 	}
 	u, err := toUnstructured(want)
 	if err != nil {

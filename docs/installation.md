@@ -16,10 +16,13 @@ chart.
   `agentinstances.agenthive.io`: each agent instance is an `AgentInstance`
   in AgentHive's namespace.
 - A default StorageClass, or set `savedConfigs.storageClassName`.
-- A plan for access control: **AgentHive has no login.** Anyone who can reach
-  it has full control. Keep it behind port-forward, a VPN, or an
-  authenticating proxy (oauth2-proxy, SSO forward-auth, Cloudflare Access).
-  See [security.md](security.md).
+- A plan for access control. The `auth.mode` chart value is **required**
+  and has no default; the chart refuses to render without it. In this
+  version the only accepted value is `none`: no login, everyone is an
+  admin, so keep AgentHive behind port-forward, a VPN, or an
+  authenticating proxy (see [security.md](security.md)). `local` (built-in
+  accounts) and `proxy` (an authenticating proxy) come in a later version;
+  the chart rejects them at render time until then.
 - Release images are `linux/amd64` only.
 
 ## Deploying for real
@@ -33,18 +36,20 @@ chart.
    classic Ingress:
    ```sh
    helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
-     --version <x.y.z> -n agenthive --create-namespace \
-     --set ingress.enabled=true --set ingress.host=<your-host> \
-     --set ingress.className=<ingress-class>
+      --version <x.y.z> -n agenthive --create-namespace \
+      --set auth.mode=none \
+      --set ingress.enabled=true --set ingress.host=<your-host> \
+      --set ingress.className=<ingress-class>
    ```
    ...or via Gateway API `HTTPRoute`:
    ```sh
    helm install agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
-     --version <x.y.z> -n agenthive --create-namespace \
-     --set httpRoute.enabled=true --set httpRoute.host=<your-host> \
-     --set httpRoute.parentRefs[0].name=<your-gateway> \
-     --set httpRoute.parentRefs[0].namespace=<gateway-namespace> \
-     --set httpRoute.parentRefs[0].sectionName=<https-listener-name>
+      --version <x.y.z> -n agenthive --create-namespace \
+      --set auth.mode=none \
+      --set httpRoute.enabled=true --set httpRoute.host=<your-host> \
+      --set httpRoute.parentRefs[0].name=<your-gateway> \
+      --set httpRoute.parentRefs[0].namespace=<gateway-namespace> \
+      --set httpRoute.parentRefs[0].sectionName=<https-listener-name>
    ```
    To run your own build, or to pull from your own registry, push all
    three images there and override `image.repository`/`image.tag`,
@@ -151,6 +156,12 @@ values file explicitly:
 helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
   --version <x.y.z> -n agenthive -f agenthive-values.yaml
 ```
+
+> [!IMPORTANT]
+> **Upgrading from v0.5.1 or earlier** requires `auth.mode` to be set. If your
+> values file doesn't include it, add `auth.mode: none` or pass
+> `--set auth.mode=none` on the command line. Without it, the chart will
+> fail to render.
 
 - Prefer `-f <your values file>` over `--reuse-values`. `--reuse-values`
   keeps every value from the previous install, including old image
