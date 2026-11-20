@@ -182,7 +182,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       {showOwnerBanner && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-          You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent
+          <span>
+            You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent
+          </span>
         </div>
       )}
 
