@@ -135,13 +135,13 @@ spec:
             - name: AGENTHIVE_PROXY_JWT_AUDIENCE
               value: {{ .audience | quote }}
             - name: AGENTHIVE_PROXY_JWT_CLAIMS_SUBJECT
-              value: {{ .claims.subject | default "sub" | quote }}
+              value: {{ (.claims | default dict).subject | default "sub" | quote }}
             - name: AGENTHIVE_PROXY_JWT_CLAIMS_EMAIL
-              value: {{ .claims.email | default "email" | quote }}
+              value: {{ (.claims | default dict).email | default "email" | quote }}
             - name: AGENTHIVE_PROXY_JWT_CLAIMS_NAME
-              value: {{ .claims.name | default "name" | quote }}
+              value: {{ (.claims | default dict).name | default "name" | quote }}
             - name: AGENTHIVE_PROXY_JWT_CLAIMS_GROUPS
-              value: {{ .claims.groups | default "groups" | quote }}
+              value: {{ (.claims | default dict).groups | default "groups" | quote }}
             {{- end }}
             {{- with .Values.auth.proxy.sharedSecret }}
             - name: AGENTHIVE_PROXY_SHARED_SECRET_EXISTING_SECRET
@@ -156,9 +156,9 @@ spec:
               value: {{ .groupsHeader | default "Remote-Groups" | quote }}
             {{- end }}
             - name: AGENTHIVE_PROXY_ADMIN_GROUPS
-              value: {{ join "," .Values.auth.proxy.adminGroups | default "" | quote }}
+              value: {{ join "," (.Values.auth.proxy.adminGroups | default list) | quote }}
             - name: AGENTHIVE_PROXY_ADMIN_USERS
-              value: {{ join "," .Values.auth.proxy.adminUsers | default "" | quote }}
+              value: {{ join "," (.Values.auth.proxy.adminUsers | default list) | quote }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
