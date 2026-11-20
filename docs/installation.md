@@ -21,10 +21,9 @@ chart.
    values:
   - `none` (no login, everyone is admin — keep AgentHive behind port-forward,
     a VPN, or an authenticating proxy, see [security.md](security.md));
-  - `local` (built-in accounts, bcrypt-only htpasswd Secret, login page in
-    the UI, see below);
-  - `proxy` (an authenticating proxy in front of AgentHive) comes in a later
-    version; the chart rejects it at render time until then.
+ - `local` (built-in accounts, bcrypt-only htpasswd Secret, login page in
+     the UI, see below);
+  - `proxy` (an authenticating proxy in front of AgentHive, see below).
 - Release images are `linux/amd64` only.
 
 ## Deploying for real
@@ -116,6 +115,63 @@ Chart values for local auth:
 |---|---|---|
 | `auth.local.adminUsers` | `[admin]` | List (or single string) of usernames that get the `admin` role. Only the first entry is used for the initial admin. |
 | `auth.local.usersSecret` | `agenthive-local-users` | Name of the Secret holding the htpasswd content. |
+
+## Proxy mode (auth.mode=proxy)
+
+With `auth.mode=proxy`, AgentHive trusts an authenticating proxy sitting in
+front of it (oauth2-proxy, Pomerium, Cloudflare Access, etc.). The proxy
+handles authentication and forwards identity information to AgentHive.
+
+Two trust modes:
+
+**`trust: jwt` (recommended):** The proxy forwards a signed JWT. AgentHive
+verifies the signature against the IdP's JWKS. Configure:
+
+```yaml
+auth:
+  mode: proxy
+  proxy:
+    trust: jwt
+    jwt:
+      header: Authorization        # "Bearer <token>" (default)
+      issuerURL: https://sso.example.com/realms/x  # OIDC discovery
+      # OR explicit JWKS URL (Cloudflare Access, Pomerium):
+      # jwksURL: https://team.cloudflareaccess.com/cdn-cgi/access/certs
+      audience: agenthive           # client ID / AUD tag
+      claims:                       # claim paths for identity
+        subject: sub
+        email: email
+        name: name
+        groups: groups              # or "realm_access.roles" for Keycloak
+    adminGroups: [hive-admins]     # groups that are admin
+    adminUsers: [alice@example.com] # emails that are admin (break-glass)
+```
+
+**`trust: sharedSecret` (fallback):** The proxy injects a shared secret.
+Create a Kubernetes Secret with the shared value, then configure:
+
+```yaml
+auth:
+  mode: proxy
+  proxy:
+    trust: sharedSecret
+    sharedSecret:
+      existingSecret: agenthive-proxy-secret  # key "secret"
+      header: X-AgentHive-Proxy-Auth
+      userHeader: Remote-User
+      emailHeader: Remote-Email
+      groupsHeader: Remote-Groups
+    adminGroups: [hive-admins]
+    adminUsers: [alice@example.com]
+```
+
+**oauth2-proxy example:** Deploy oauth2-proxy with `--pass-authorization-header`
+and `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`
+(to let sandboxed iframe requests through without proxy auth).
+
+**NetworkPolicy (optional):** Set `auth.networkPolicy.enabled: true` and
+`auth.networkPolicy.from` to restrict ingress to AgentHive's pod to only
+the proxy's namespace. See [security.md](security.md) for details.
 
 ## Without an Ingress or HTTPRoute
 

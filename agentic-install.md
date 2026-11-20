@@ -28,9 +28,10 @@ for the same install described for humans.
   the user the command to run themselves (in Claude Code they can prefix it
   with `!`). Afterwards, check only that the Secret exists, by name.
 - **AgentHive has no authentication in `auth.mode=none`.** Anyone who can
-   reach the UI can create agents and store credentials. The `local` mode
-   provides built-in accounts. Make sure the user understands the access
-   control choice before you expose it beyond the cluster (question 6).
+    reach the UI can create agents and store credentials. The `local` mode
+    provides built-in accounts, and `proxy` mode integrates with existing
+    SSO/oauth2-proxy setups. Make sure the user understands the access
+    control choice before you expose it beyond the cluster (question 6).
 - Use the user's current kubeconfig context unless they name another one.
   Pass `--kube-context`/`--context` explicitly if they do.
 
@@ -155,13 +156,14 @@ are missing or ambiguous.
    ```
 
 6. **Access control.** If exposing via Ingress or HTTPRoute: *"AgentHive
-   has no login in `auth.mode=none`. What will protect this URL? Options:
-   (a) `auth.mode=local` for built-in accounts (bcrypt htpasswd, login page,
-   session cookies); (b) oauth2-proxy / SSO forward-auth annotations;
-   (c) VPN-only DNS; (d) Cloudflare Access; (e) nothing."* If the answer is
-   "nothing" and the host is publicly resolvable, warn the user clearly and
-   recommend port-forward (option "None") or `auth.mode=local` instead. Their
-   decision stands, but record it in your final report.
+    has no login in `auth.mode=none`. What will protect this URL? Options:
+    (a) `auth.mode=local` for built-in accounts (bcrypt htpasswd, login page,
+    session cookies); (b) `auth.mode=proxy` with oauth2-proxy / SSO forward-auth
+    (JWT verification or shared-secret); (c) VPN-only DNS; (d) Cloudflare Access;
+    (e) nothing."* If the answer is "nothing" and the host is publicly resolvable,
+    warn the user clearly and recommend port-forward (option "None") or
+    `auth.mode=local` instead. Their decision stands, but record it in your
+    final report.
 
 7. **Routing for agent instances.** Each agent instance gets its own
    hostnames. Should those use an HTTPRoute on a Gateway (which one) or
@@ -179,21 +181,36 @@ only keys that differ from `charts/agenthive/values.yaml`'s defaults. That
 file's comments document every key.
 
 `auth.mode` is required and has no default: the chart refuses to render
-without it. Accepted values: `none` (no login, everyone is admin) or
-`local` (built-in accounts with bcrypt htpasswd). If the user chose
-`local`, add `auth.local.adminUsers` and remind them to read the initial
-password from `agenthive-initial-admin` after the install. If `none`,
-remind the user to keep AgentHive behind port-forward, a VPN or an
-authenticating proxy ([docs/security.md](docs/security.md)).
+without it. Accepted values: `none` (no login, everyone is admin),
+`local` (built-in accounts with bcrypt htpasswd), or `proxy` (JWT or
+shared-secret from an authenticating proxy). If the user chose `local`,
+add `auth.local.adminUsers` and remind them to read the initial
+password from `agenthive-initial-admin` after the install. If `proxy`,
+add the proxy config (see [docs/installation.md](docs/installation.md)
+for examples). If `none`, remind the user to keep AgentHive behind
+port-forward, a VPN or an authenticating proxy
+([docs/security.md](docs/security.md)).
 
 Example with every option filled in; drop what the user didn't choose:
 
 ```yaml
 auth:
-  mode: none                    # "none" (no login) or "local" (built-in accounts)
+  mode: none                    # "none", "local", or "proxy"
   # For local mode, uncomment:
   # local:
   #   adminUsers: [admin]       # or a single string: adminUsers: admin
+  # For proxy mode, uncomment:
+  # proxy:
+  #   trust: jwt
+  #   jwt:
+  #     issuerURL: https://sso.example.com/realms/x
+  #     audience: agenthive
+  #     claims:
+  #       subject: sub
+  #       email: email
+  #       groups: groups
+  #   adminGroups: [hive-admins]
+  #   adminUsers: [alice@example.com]
 
 image:                          # omit to use the chart's GHCR release image
   repository: registry.example.com/agenthive

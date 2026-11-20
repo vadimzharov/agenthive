@@ -8,7 +8,7 @@ Read this before exposing AgentHive beyond your own workstation.
     Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
     it past a private network -- this is called out again in
     `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
-    is available; proxy-based auth (`auth.mode=proxy`) is planned (#225).
+    and proxy-based auth (`auth.mode=proxy`) are both available.
 - **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
     Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
@@ -43,6 +43,58 @@ Read this before exposing AgentHive beyond your own workstation.
     The session cookie is marked `Secure`, so it will not be sent over
     plain HTTP. Without HTTPS the cookie is never delivered and login
     will fail.
+- **Proxy mode (`auth.mode=proxy`).** AgentHive trusts an authenticating
+    proxy (oauth2-proxy, Pomerium, Cloudflare Access, etc.) sitting in
+    front of it. Two trust modes are supported:
+
+    - **`trust: jwt` (recommended).** The proxy forwards a signed JWT
+      (e.g. `Authorization: Bearer <id_token>`). AgentHive verifies the
+      signature against the IdP's JWKS (fetched via OIDC discovery from
+      `auth.proxy.jwt.issuerURL`, or from an explicit
+      `auth.proxy.jwt.jwksURL` for providers without discovery like
+      Cloudflare Access and Pomerium). Only RS*, ES*, and PS* algorithms
+      are accepted; `none` and all HMAC variants are rejected. The `iss`,
+      `aud`, and `exp` claims are validated. Nested claim paths
+      (e.g. `realm_access.roles`) are supported via dotted notation in
+      `auth.proxy.jwt.claims.*`.
+
+    - **`trust: sharedSecret` (fallback).** The proxy injects a shared
+      secret in `X-AgentHive-Proxy-Auth` (constant-time compared against
+      the value in the configured Kubernetes Secret). Identity headers
+      (`Remote-User`, `Remote-Email`, `Remote-Groups`, configurable) are
+      only read when the secret matches. Weaker than JWT mode: one static
+      value, which leaks if anything logs request headers.
+
+    Roles are computed per request from `auth.proxy.adminGroups` (group
+    membership) and `auth.proxy.adminUsers` (email or username match,
+    case-insensitive). Both empty is a startup failure. The shared secret
+    is read once at startup (restart on rotation).
+
+    **Proxy configuration:** The proxy must skip authentication for the
+    tokenized terminal/browser paths so sandboxed iframe requests are not
+    blocked. For oauth2-proxy:
+    `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`.
+    For Pomerium: a route-level `pass_identity_headers: false` on the
+    tokenized paths. For Cloudflare Access: a separate rule allowing the
+    tokenized paths.
+
+    **Token lifetime:** In proxy mode, terminal/browser path tokens carry
+    the caller's role and have a 1 h lifetime (vs 12 h in other modes),
+    so role changes take effect within 1 h. The UI re-mints tokens on
+    every tab open, so this is invisible.
+
+    **No logout button:** In proxy mode the proxy owns the session.
+    `GET /api/auth/me` shows the user's email or name. A `401` in the SPA
+    shows "Session expired — reload the page" (the proxy will redirect to
+    the IdP on reload).
+
+    **NetworkPolicy (optional):** Setting `auth.networkPolicy.enabled: true`
+    creates a NetworkPolicy on AgentHive's pod, allowing ingress only from
+    the namespaces/pods listed in `auth.networkPolicy.from`. Kubelet health
+    probes still work (they bypass NetworkPolicy on most CNIs). Agent pods
+    cannot reach AgentHive's Service. Also blocks in-cluster API clients
+    unless they're in an allowed peer. Defense in depth only: not every CNI
+    enforces NetworkPolicies.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`
