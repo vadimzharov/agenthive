@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -926,5 +927,61 @@ func TestWrongInstanceToken403(t *testing.T) {
 	}
 	if TokenBoundToInstance(claims, "inst-other") {
 		t.Error("TokenBoundToInstance: want false for wrong instance")
+	}
+}
+
+// rejectingAuthenticator stands in for a cookie/header authenticator that
+// finds no credential (e.g. auth.mode=local and a sandboxed frame's
+// cookie-less request).
+type rejectingAuthenticator struct{ calls int }
+
+func (a *rejectingAuthenticator) Auth(*http.Request) (Identity, error) {
+	a.calls++
+	return Identity{}, errors.New("no credential")
+}
+
+func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
+	s := newAuthTestServer()
+	ra := &rejectingAuthenticator{}
+	s.authenticator = ra
+	var got Identity
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		got = identityFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid token, no caller credential: status = %d, want 200", rec.Code)
+	}
+	if got.Subject != "local:alice" || got.Via != "proxy-token" {
+		t.Fatalf("identity = %+v, want subject local:alice via proxy-token", got)
+	}
+	if ra.calls != 0 {
+		t.Fatalf("caller authenticator consulted %d times on a tokenized path, want 0", ra.calls)
+	}
+
+	// The bare path still uses the caller's credentials (and here has none).
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bare path without credential: status = %d, want 401", rec.Code)
+	}
+}
+
+func TestTokenAuthOnlyOnProxyRoutes(t *testing.T) {
+	// A valid token in the path of any other route must not authenticate it.
+	s := newAuthTestServer()
+	s.authenticator = &rejectingAuthenticator{}
+	s.route("GET /api/other/", user, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("handler must not run")
+	})
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/other/terminal/t/"+token+"/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
 	}
 }

@@ -82,7 +82,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		// 1. Authenticate — tokenized proxy paths use the token as their
 		// sole credential (the sandboxed iframe has no cookies or headers).
 		var id Identity
-		if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+		if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok && isProxySubtreePattern(pattern) {
 			claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
 			switch {
 			case errors.Is(err, ErrTokenExpired):
@@ -328,4 +328,13 @@ func isTokenizedPage(path, prefix string) bool {
 		return true
 	}
 	return rest[slashIdx:] == "/"
+}
+
+// isProxySubtreePattern reports whether pattern is one of the two proxy
+// subtree routes (terminal, browser) whose tokenized paths are
+// authenticated by the path token alone. Every other route ignores a
+// "/terminal/t/" or "/browser/t/" segment in its path.
+func isProxySubtreePattern(pattern string) bool {
+	return pattern == "GET /api/instances/{name}/terminal/" ||
+		pattern == "GET /api/instances/{name}/browser/"
 }

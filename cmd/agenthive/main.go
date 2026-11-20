@@ -220,7 +220,11 @@ func ensureProxyTokenKey(ctx context.Context, clientset kubernetes.Interface, na
 			Name:      secretName,
 			Namespace: namespace,
 		},
-		StringData: map[string]string{"key": string(key)},
+		// Data, not StringData: the key is raw random bytes, and StringData
+		// is a string field that a JSON-encoded request would mangle (any
+		// invalid UTF-8 byte becomes U+FFFD), leaving a Secret that no
+		// longer matches the key this process signs with.
+		Data: map[string][]byte{"key": key},
 	}, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		// Race: another replica created it between our Get and Create.
@@ -228,7 +232,10 @@ func ensureProxyTokenKey(ctx context.Context, clientset kubernetes.Interface, na
 		if getErr != nil {
 			return nil, fmt.Errorf("reading proxy token key Secret after race: %w", getErr)
 		}
-		return sec.Data["key"], nil
+		if key := sec.Data["key"]; len(key) == 32 {
+			return key, nil
+		}
+		return nil, fmt.Errorf("proxy token key Secret exists but key is %d bytes (expected 32)", len(sec.Data["key"]))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("creating proxy token key Secret: %w", err)
