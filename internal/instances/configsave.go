@@ -17,15 +17,15 @@ import (
 	"k8s.io/client-go/tools/remotecommand"
 )
 
-// SaveConfig execs into instanceName's running pod, tars up its config
+// SaveConfig execs into instance instanceID's running pod, tars up its config
 // directory (see AgentProfile.ConfigHomePath), and streams that straight
 // onto AgentHive's own saved-configs PVC under savedConfigName (defaulting
-// to instanceName if blank) -- see issue #3. Only ever a persistent-mode
+// to the instance's name if blank) -- see issue #3. Only ever a persistent-mode
 // instance with a running pod: a task-mode instance's `config` is a plain
 // emptyDir (see task-job.yaml), not something worth saving, and there's no
 // live container to exec into once it's exited anyway.
-func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigName string) (*SavedConfig, error) {
-	spec, err := p.store.Get(ctx, instanceName)
+func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigName string) (*SavedConfig, error) {
+	spec, err := p.store.GetByID(ctx, instanceID)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -40,13 +40,13 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 		return nil, fmt.Errorf("saving a config is only supported for persistent-mode instances -- a task-mode instance's config directory isn't a persisted volume")
 	}
 	if savedConfigName == "" {
-		savedConfigName = instanceName
+		savedConfigName = spec.Name
 	}
 	if err := validateSavedConfigName(savedConfigName); err != nil {
 		return nil, err
 	}
 
-	target, err := p.ResolveShellTarget(ctx, instanceName)
+	target, err := p.ResolveShellTarget(ctx, instanceID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceName, savedConfigN
 	}
 	defer stdout.Close()
 
-	cfg, err := p.savedConfigs.Save(ctx, savedConfigName, spec.AgentType, instanceName, stdout)
+	cfg, err := p.savedConfigs.Save(ctx, savedConfigName, spec.AgentType, spec.Name, stdout)
 	if err != nil {
 		return nil, fmt.Errorf("saving config: %w", err)
 	}

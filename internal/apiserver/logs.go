@@ -54,11 +54,11 @@ func (s *Server) handleInstanceLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !follow {
-		s.handleLogPlain(w, r, spec.Name, tailLines)
+		s.handleLogPlain(w, r, spec.ID, tailLines)
 		return
 	}
 
-	s.handleLogStream(w, r, spec.Name, tailLines)
+	s.handleLogStream(w, r, spec.ID, tailLines)
 }
 
 func (s *Server) handleLogPlain(w http.ResponseWriter, r *http.Request, name string, tailLines int) {

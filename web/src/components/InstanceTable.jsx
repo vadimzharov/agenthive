@@ -10,6 +10,7 @@ import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
@@ -128,8 +129,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
     }
   }
 
-  const effectiveOwner = inst.spec.owner || "none:";
-  const ownerDisplay = effectiveOwner === "none:" ? "Unowned" : effectiveOwner.split(":")[1] || effectiveOwner;
+  const ownerDisplay = ownerLabel(inst.spec.owner);
 
   async function handleTransfer(ev) {
     ev.preventDefault();
@@ -160,7 +160,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
       </Td>
-      {isAdmin && <Td className="text-muted-foreground text-xs">{ownerDisplay}</Td>}
+      {isAdmin && <Td className="text-muted-foreground text-xs" title={effectiveOwner(inst.spec.owner)}>{ownerDisplay}</Td>}
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -223,7 +223,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
           </Button>
         )}
         {isAdmin && (
-          <Button variant="secondary" size="sm" className="ml-2" onClick={() => { setTransferOwner(effectiveOwner); setTransferError(""); setTransferOpen(true); }}>
+          <Button variant="secondary" size="sm" className="ml-2" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
             <UserPen className="h-3.5 w-3.5" /> Change owner
           </Button>
         )}

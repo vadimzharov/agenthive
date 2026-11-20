@@ -242,9 +242,15 @@ func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 	return &spec, nil
 }
 
-// GetByID returns the record with the given ID.
+// GetByID returns the record with the given ID. Like Get, a missing
+// record is a Kubernetes NotFound error, so callers can swap one for the
+// other. Since #226 names are unique only per owner, so everything reached
+// through an {id} route must look records up by ID, never by name.
 func (s *Store) GetByID(ctx context.Context, id string) (*StoredSpec, error) {
 	cr, err := s.GetCR(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return nil, apierrors.NewNotFound(agentInstanceGVR.GroupResource(), id)
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -136,7 +136,7 @@ func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
 	if spec == nil {
 		return
 	}
-	d, err := s.provisioner.Details(r.Context(), spec.Name)
+	d, err := s.provisioner.Details(r.Context(), spec.ID)
 	if errors.Is(err, instances.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -159,7 +159,7 @@ func (s *Server) handleGetInstancePasswords(w http.ResponseWriter, r *http.Reque
 	if spec == nil {
 		return
 	}
-	pw, err := s.provisioner.GetPasswords(r.Context(), spec.Name)
+	pw, err := s.provisioner.GetPasswords(r.Context(), spec.ID)
 	if errors.Is(err, instances.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -237,7 +237,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	warnings, err := s.provisioner.CheckUpdateAvailable(r.Context(), spec.Name, req)
+	warnings, err := s.provisioner.CheckUpdateAvailable(r.Context(), spec.ID, req)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -262,7 +262,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Update(ctx, spec.Name, req, waitRequested(r))
+	inst, err := s.provisioner.Update(ctx, spec.ID, req, waitRequested(r))
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -283,7 +283,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Restart(ctx, spec.Name)
+	inst, err := s.provisioner.Restart(ctx, spec.ID)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -356,7 +356,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	cfg, err := s.provisioner.SaveConfig(r.Context(), spec.Name, req.Name)
+	cfg, err := s.provisioner.SaveConfig(r.Context(), spec.ID, req.Name)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)

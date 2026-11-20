@@ -10,6 +10,7 @@ import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -51,13 +52,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const name = instance.spec.name;
   const hasBrowser = instance.spec.browserEnabled === true;
   // Ownership banner: show when admin viewing another user's instance.
-  const effectiveOwner = instance.spec.owner || "none:";
   const showOwnerBanner =
-    authMode !== "none" &&
-    user &&
-    user.role === "admin" &&
-    effectiveOwner !== user.subject;
-  const ownerDisplay = effectiveOwner === "none:" ? "Unowned" : effectiveOwner.split(":")[1] || effectiveOwner;
+    authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
+  const ownerDisplay = ownerLabel(instance.spec.owner);
   const tabs = [
     { id: "terminal", label: "TTY" },
     { id: "shell-root", label: "Bash (root)" },

@@ -662,8 +662,8 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 // CheckUpdateAvailable runs Update's read-only pre-flight checks (only
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
-func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, name string, req UpdateRequest) (checkCreateWarnings, error) {
-	existing, err := p.store.Get(ctx, name)
+func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req UpdateRequest) (checkCreateWarnings, error) {
+	existing, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return checkCreateWarnings{}, ErrNotFound
 	}
@@ -723,8 +723,8 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, name string, req
 // pod keeps its old values, and the returned Instance reports
 // RestartPending until the admin calls Restart (see restart.go, issue
 // #48).
-func (p *Provisioner) Update(ctx context.Context, name string, req UpdateRequest, wait bool) (*Instance, error) {
-	existing, err := p.store.Get(ctx, name)
+func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
+	existing, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -909,7 +909,7 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 			return nil, err
 		}
 	}
-	latest, err := p.store.Get(ctx, spec.Name)
+	latest, err := p.store.GetByID(ctx, spec.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -1013,8 +1013,8 @@ func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*
 	return latest, nil
 }
 
-func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) Get(ctx context.Context, id string) (*Instance, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	} else if err != nil {
@@ -1022,7 +1022,7 @@ func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
 	}
 	library, err := p.customSkillLibrary(ctx)
 	if err != nil {
-		log.Printf("warning: could not load custom skill library for %s: %v", name, err)
+		log.Printf("warning: could not load custom skill library for %s: %v", id, err)
 	}
 	return p.toInstanceWithLibrary(ctx, *spec, library), nil
 }
@@ -1035,7 +1035,7 @@ func (p *Provisioner) GetByID(ctx context.Context, id string) (*Instance, error)
 	}
 	spec := crToSpec(cr)
 	if spec.Mode == "task" {
-		out, err := p.store.Get(ctx, spec.Name)
+		out, err := p.store.GetByID(ctx, spec.ID)
 		if err == nil {
 			spec.TaskOutput = out.TaskOutput
 		}

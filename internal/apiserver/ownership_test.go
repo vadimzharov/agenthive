@@ -843,3 +843,51 @@ func TestListAndDetailIncludeOwner(t *testing.T) {
 		t.Errorf("detail.spec.owner = %v, want local:alice", dspec["owner"])
 	}
 }
+
+// Names are unique only per owner (#226), so two users can each own an
+// instance called "dup". Every {id} route must then act on the instance
+// it was given, not trip over the shared name: before this was fixed,
+// Details/Check/Update/Restart/Passwords/Logs/SaveConfig looked records up
+// by name and failed with "2 AgentInstance objects are named ...".
+func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	a := s.addInstance(t, "dup", "bcdfghjklmnp", "local:alice")
+	b := s.addInstance(t, "dup", "qrstvwxz2456", "local:bob")
+	s.authMode = AuthModeLocal
+
+	type call struct{ method, path, body string }
+	calls := func(id string) []call {
+		return []call{
+			{"GET", "/api/instances/" + id, ""},
+			{"GET", "/api/instances/" + id + "/details", ""},
+			{"POST", "/api/instances/" + id + "/check", `{}`},
+		}
+	}
+	for _, tc := range []struct {
+		subject string
+		spec    instances.StoredSpec
+	}{{"local:alice", a}, {"local:bob", b}} {
+		s.authenticator = &fakeAuthenticator{id: Identity{Subject: tc.subject, Via: "local"}}
+		for _, c := range calls(tc.spec.ID) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+			req.Header.Set("Content-Type", "application/json")
+			s.mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s %s %s: status %d, body %s", tc.subject, c.method, c.path, rec.Code, rec.Body.String())
+				continue
+			}
+			if c.method == "GET" && c.path == "/api/instances/"+tc.spec.ID {
+				var got struct {
+					Spec struct{ ID, Owner string } `json:"spec"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				if got.Spec.ID != tc.spec.ID || got.Spec.Owner != tc.subject {
+					t.Errorf("%s got instance %+v, want ID %s", tc.subject, got.Spec, tc.spec.ID)
+				}
+			}
+		}
+	}
+}

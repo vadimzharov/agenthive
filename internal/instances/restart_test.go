@@ -329,7 +329,7 @@ func TestOnDeleteRestartDeletesPod(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := p.Restart(ctx, ns)
+	_, err := p.Restart(ctx, spec.ID)
 	if err != nil {
 		t.Fatalf("Restart: %v", err)
 	}
@@ -408,7 +408,7 @@ func TestOnDeleteRestartNothingPending(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := p.Restart(ctx, ns)
+	_, err := p.Restart(ctx, spec.ID)
 	if err != nil {
 		t.Fatalf("Restart: %v", err)
 	}

@@ -40,8 +40,8 @@ type ShellTarget struct {
 // names its one container "task" regardless of agentType), "opencode"
 // for persistent-mode opencode, "agent" for persistent-mode Claude/Codex
 // (templates/statefulset.yaml's own container names).
-func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (ShellTarget, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) ResolveShellTarget(ctx context.Context, id string) (ShellTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return ShellTarget{}, ErrNotFound
 	}
@@ -92,7 +92,7 @@ func (p *Provisioner) ResolveShellTargetByID(ctx context.Context, id string) (Sh
 	}
 	spec := crToSpec(cr)
 	if spec.Mode == "task" {
-		out, err := p.store.Get(ctx, spec.Name)
+		out, err := p.store.GetByID(ctx, spec.ID)
 		if err == nil {
 			spec.TaskOutput = out.TaskOutput
 		}
@@ -165,8 +165,8 @@ func (p *Provisioner) execInResolvedTarget(ctx context.Context, target ShellTarg
 // execInTarget resolves the shell target for name and runs command in
 // the pod's container, bridging stdin/stdout/resize.  Used by both Exec
 // (root shell) and ExecAgent (agent-uid shell).
-func (p *Provisioner) execInTarget(ctx context.Context, name string, command []string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-	target, err := p.ResolveShellTarget(ctx, name)
+func (p *Provisioner) execInTarget(ctx context.Context, id string, command []string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	target, err := p.ResolveShellTarget(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -185,8 +185,8 @@ func (p *Provisioner) execInTarget(ctx context.Context, name string, command []s
 // instance with no cloneRepo) lands the admin somewhere immediately
 // useful -- matching the actual reason this feature exists: checking
 // files and running commands in context, not landing in an empty "/".
-func (p *Provisioner) Exec(ctx context.Context, name string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-	return p.execInTarget(ctx, name, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
+func (p *Provisioner) Exec(ctx context.Context, id string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	return p.execInTarget(ctx, id, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
 }
 
 // ExecByID opens an interactive shell using a pre-resolved ShellTarget.
@@ -278,9 +278,9 @@ fi
 // running as the agent's uid/gid (not root). It uses a single exec call
 // with agentShellScript that discovers the agent process, prints an
 // identity banner, and drops privileges via su-exec.
-func (p *Provisioner) ExecAgent(ctx context.Context, name string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+func (p *Provisioner) ExecAgent(ctx context.Context, id string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
 	script := strings.TrimSpace(agentShellScript)
-	return p.execInTarget(ctx, name, []string{"/bin/sh", "-c", script}, stdin, stdout, sizeQueue)
+	return p.execInTarget(ctx, id, []string{"/bin/sh", "-c", script}, stdin, stdout, sizeQueue)
 }
 
 // ExecAgentByID opens an interactive shell using a pre-resolved ShellTarget,

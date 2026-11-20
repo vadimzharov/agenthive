@@ -218,7 +218,7 @@ func TestCreateAndUpdateWaitForController(t *testing.T) {
 		t.Fatalf("pending credentials = %+v, %v", sec, err)
 	}
 
-	if _, err := p.Update(ctx, "dev", UpdateRequest{BrowserPassword: "update-s3cret"}, true); err != nil {
+	if _, err := p.Update(ctx, id, UpdateRequest{BrowserPassword: "update-s3cret"}, true); err != nil {
 		t.Fatalf("Update: %v", err)
 	}
 	sec, _ = client.CoreV1().Secrets(storeTestNS).Get(ctx, pendingCredentialsName(id), metav1.GetOptions{})
@@ -252,7 +252,7 @@ func TestCreateAndUpdateWithoutWait(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	upd, err := p.Update(ctx, "dev", UpdateRequest{BrowserEnabled: boolPtr(true)}, false)
+	upd, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{BrowserEnabled: boolPtr(true)}, false)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
@@ -262,7 +262,7 @@ func TestCreateAndUpdateWithoutWait(t *testing.T) {
 	if _, err := p.store.WaitForRequest(ctx, inst.Spec.ID, upd.RequestID); err != nil {
 		t.Fatal(err)
 	}
-	got, err := p.Get(ctx, "dev")
+	got, err := p.Get(ctx, inst.Spec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

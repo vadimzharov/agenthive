@@ -37,8 +37,8 @@ type TaskLogOptions struct {
 //	ErrNotTaskInstance — instance is not task mode
 //	ErrTaskPodNotFound — Job exists but pod not yet scheduled (→ 409)
 //	ErrTaskPodGone     — pod gone and task finished (→ 410)
-func (p *Provisioner) TaskLog(ctx context.Context, name string, opts TaskLogOptions) (io.ReadCloser, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) TaskLog(ctx context.Context, id string, opts TaskLogOptions) (io.ReadCloser, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	}

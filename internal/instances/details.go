@@ -95,8 +95,8 @@ const (
 )
 
 // Details reads the live state of instance name's Kubernetes objects.
-func (p *Provisioner) Details(ctx context.Context, name string) (*Details, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) Details(ctx context.Context, id string) (*Details, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	}

@@ -93,8 +93,8 @@ export default function App() {
     try {
       await api.login(username, password);
       const me = await api.getMe();
-       setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
-        setPermissionError("");
+      setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
+      setPermissionError("");
       setView({ type: "agents" });
     } catch (err) {
       setLoginError(err.message);
@@ -153,7 +153,7 @@ export default function App() {
         .createInstance(payload)
         .then((accepted) => {
           refreshInstances();
-          return api.waitForRequest(payload.name, accepted.requestId);
+          return api.waitForRequest(accepted.spec.id, accepted.requestId);
         })
         .catch((err) => setCreateError(`Failed to create "${payload.name}": ${err.message}`))
         .finally(refreshInstances);

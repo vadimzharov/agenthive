@@ -210,8 +210,8 @@ type InstancePasswords struct {
 // outright can already derive the same value with `kubectl get secret`;
 // this just saves that round trip, on request, not as part of the normal
 // list/get response.
-func (p *Provisioner) GetPasswords(ctx context.Context, name string) (InstancePasswords, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePasswords, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return InstancePasswords{}, ErrNotFound
 	}
@@ -272,8 +272,8 @@ type BrowserTarget struct {
 // sidecar web UI. Returns ErrNoBrowser when the capability isn't enabled
 // and ErrNotFound when no such instance exists -- both map to 4xx in
 // apiserver, same convention as ResolveTerminalTarget.
-func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (BrowserTarget, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, id string) (BrowserTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return BrowserTarget{}, ErrNotFound
 	}
@@ -285,7 +285,7 @@ func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (Br
 	}
 	pw, ok := p.existingBrowserPassword(ctx, spec.Namespace)
 	if !ok {
-		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", name)
+		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", id)
 	}
 	// Username is fixed to "admin" by the chart -- see browser-secret.yaml.
 	return BrowserTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, Username: "admin", Password: pw, Owner: spec.Owner}, nil
@@ -322,8 +322,8 @@ type TerminalTarget struct {
 // ErrNotFound if no such instance exists at all -- apiserver maps both to
 // a 4xx, never a 500, since they're both about the request being
 // invalid, not the cluster side failing.
-func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (TerminalTarget, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, id string) (TerminalTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return TerminalTarget{}, ErrNotFound
 	}
@@ -351,7 +351,7 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 
 	pw, ok := p.existingServerPassword(ctx, *spec)
 	if !ok {
-		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", name)
+		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", id)
 	}
 	// "admin:" + the instance's own server password, same TTYD_CREDENTIAL
 	// convention either way (see templates/secret.yaml) -- ttyd's Basic
@@ -368,7 +368,7 @@ func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) 
 	}
 	spec := crToSpec(cr)
 	if spec.Mode == "task" {
-		out, err := p.store.Get(ctx, spec.Name)
+		out, err := p.store.GetByID(ctx, spec.ID)
 		if err == nil {
 			spec.TaskOutput = out.TaskOutput
 		}
@@ -400,7 +400,7 @@ func (p *Provisioner) ResolveBrowserTargetByID(ctx context.Context, id string) (
 	}
 	spec := crToSpec(cr)
 	if spec.Mode == "task" {
-		out, err := p.store.Get(ctx, spec.Name)
+		out, err := p.store.GetByID(ctx, spec.ID)
 		if err == nil {
 			spec.TaskOutput = out.TaskOutput
 		}
