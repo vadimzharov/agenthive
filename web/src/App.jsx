@@ -10,6 +10,7 @@ import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { LoginPage } from "./components/LoginPage";
+import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 
@@ -28,19 +29,35 @@ export default function App() {
   const [leaveGuard, setLeaveGuard] = useState(null);
 
   // Auth state (issue #224)
-  const [user, setUser] = useState(null); // { name, role } or null
+  const [user, setUser] = useState(null); // { name, email, role, mode } or null
   const [loginError, setLoginError] = useState("");
   const [permissionError, setPermissionError] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
+  // auth.mode from the public GET /api/auth/config, known before login, so
+  // a 401 shows the local login form only in "local" mode (issue #225).
+  const [authMode, setAuthMode] = useState(null);
 
-  // Check auth on mount (issue #224).
+  // Check auth on mount (issues #224, #225).
   useEffect(() => {
-    api.getMe()
+    let mode = null;
+    api.getAuthConfig()
+      .then((c) => {
+        mode = c.mode;
+        setAuthMode(c.mode);
+      })
+      .catch(() => {})
+      .then(() => api.getMe())
       .then((me) => {
-        setUser({ name: me.name, role: me.role });
+        setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
       })
       .catch((err) => {
         if (err.status === 401) {
-          setView({ type: "login" });
+          if (mode === "local") {
+            setView({ type: "login" });
+          } else {
+            // proxy mode: the proxy owns the session -- never a login form here.
+            setSessionExpired(true);
+          }
         }
       });
   }, []);
@@ -50,7 +67,13 @@ export default function App() {
     const handle401 = () => {
       setUser(null);
       setPermissionError("");
-      setView({ type: "login" });
+      // Only "local" mode has a login form; elsewhere (proxy) the proxy
+      // owns the session, so show a reload prompt.
+      if (authMode === "local") {
+        setView({ type: "login" });
+      } else {
+        setSessionExpired(true);
+      }
     };
     const handle403 = () => {
       // The server's 403 body is just "forbidden"; show what it means here.
@@ -64,14 +87,14 @@ export default function App() {
       window.removeEventListener("auth-401", handle401);
       window.removeEventListener("auth-403", handle403);
     };
-  }, []);
+  }, [authMode]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
     try {
       await api.login(username, password);
       const me = await api.getMe();
-      setUser({ name: me.name, role: me.role });
+      setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
       setPermissionError("");
       setView({ type: "agents" });
     } catch (err) {
@@ -140,7 +163,17 @@ export default function App() {
   );
 
   let page;
-  if (view.type === "login") {
+  if (sessionExpired) {
+    page = (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-center max-w-md">
+          <h2 className="font-mono text-lg font-semibold mb-2">Session expired</h2>
+          <p className="text-muted-foreground text-sm mb-4">Your session expired. Reload the page to log in again.</p>
+          <Button onClick={() => window.location.reload()}>Reload</Button>
+        </div>
+      </div>
+    );
+  } else if (view.type === "login") {
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
   } else if (view.type === "agent") {
     const instance = instances.find((i) => i.spec.name === view.name);

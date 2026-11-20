@@ -278,6 +278,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
     }).then(() => { _authState.loggedIn = false; }),
   getMe: () => request("/api/auth/me"),
+  getAuthConfig: () => request("/api/auth/config"),
 
   // Custom skills library (Harness -> Skills tab, issue #27)
   listCustomSkills: () => request("/api/custom-skills"),

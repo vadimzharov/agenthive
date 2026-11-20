@@ -8,7 +8,7 @@ Read this before exposing AgentHive beyond your own workstation.
     Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
     it past a private network -- this is called out again in
     `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
-    is available; proxy-based auth (`auth.mode=proxy`) is planned (#225).
+    and proxy-based auth (`auth.mode=proxy`) are both available.
 - **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
     Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
@@ -43,6 +43,75 @@ Read this before exposing AgentHive beyond your own workstation.
     The session cookie is marked `Secure`, so it will not be sent over
     plain HTTP. Without HTTPS the cookie is never delivered and login
     will fail.
+- **Proxy mode (`auth.mode=proxy`).** AgentHive trusts an authenticating
+    proxy (oauth2-proxy, Pomerium, Cloudflare Access, etc.) sitting in
+    front of it. Two trust modes are supported:
+
+    - **`trust: jwt` (recommended).** The proxy forwards a signed JWT
+      (e.g. `Authorization: Bearer <id_token>`). AgentHive verifies the
+      signature against the IdP's JWKS (fetched via OIDC discovery from
+      `auth.proxy.jwt.issuerURL`, or from an explicit
+      `auth.proxy.jwt.jwksURL` for providers without discovery like
+      Cloudflare Access and Pomerium). Only RS*, ES*, and PS* algorithms
+      are accepted; `none` and all HMAC variants are rejected. The `iss`,
+      `aud`, and `exp` claims are validated. Nested claim paths
+      (e.g. `realm_access.roles`) are supported via dotted notation in
+      `auth.proxy.jwt.claims.*`.
+
+    - **`trust: sharedSecret` (fallback).** The proxy injects a shared
+      secret in `X-AgentHive-Proxy-Auth` (constant-time compared against
+      the value in the configured Kubernetes Secret). Identity headers
+      (`Remote-User`, `Remote-Email`, `Remote-Groups`, configurable) are
+      only read when the secret matches. Weaker than JWT mode: one static
+      value, which leaks if anything logs request headers.
+
+    Roles are computed per request from `auth.proxy.adminGroups` (group
+    membership) and `auth.proxy.adminUsers` (email or username match,
+    case-insensitive). Both empty is a startup failure. The shared secret
+    is read once at startup (restart on rotation).
+
+    **Proxy configuration:** The proxy must skip authentication for the
+    tokenized terminal/browser paths so sandboxed iframe requests are not
+    blocked. For oauth2-proxy:
+    `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`.
+    For Pomerium: a separate route with `allow_public_unauthenticated_access: true` on the
+    tokenized paths (see Pomerium docs on "allow_public_unauthenticated_access"). For Cloudflare Access: a Bypass policy on a path-scoped application
+    (see Cloudflare Access docs on "Bypasses").
+
+    **Token lifetime:** In proxy mode, terminal/browser path tokens carry
+    the caller's role and have a 1 h lifetime (vs 12 h in other modes),
+    so role changes take effect within 1 h. The UI re-mints tokens on
+    every tab open, so this is invisible.
+
+    **No logout button:** In proxy mode the proxy owns the session.
+    `GET /api/auth/me` shows the user's email or name. A `401` in the SPA
+    shows "Session expired — reload the page" (the proxy will redirect to
+    the IdP on reload). This needs the proxy to answer unauthenticated
+    API calls with `401`, not a redirect to the IdP: a cross-origin
+    redirect makes the browser's `fetch` fail outright, and the UI then
+    shows "Failed to fetch" instead. For oauth2-proxy set
+    `--api-route=^/api/`; it redirects only page loads. Also set
+    `--cookie-refresh` shorter than the IdP's ID-token lifetime (often
+    1 h), since oauth2-proxy forwards the ID token and AgentHive rejects
+    it once it expires.
+
+    **NetworkPolicy (optional):** Setting `auth.networkPolicy.enabled: true`
+    creates a NetworkPolicy on AgentHive's pod, allowing ingress only from
+    the peers listed in `auth.networkPolicy.from` (each entry is a standard
+    NetworkPolicy peer; a `namespaceSelector` and `podSelector` in the
+    same entry mean "these pods in those namespaces"). Rendering fails if
+    `from` is empty, since that would deny all ingress. Agent pods can no
+    longer reach AgentHive's Service, and neither can any other in-cluster
+    API client outside an allowed peer.
+    - **Kubelet probes:** they come from the node. Cilium and Calico allow
+      node-to-pod traffic by default, so probes keep passing (checked
+      with Cilium). Check your CNI if it filters host traffic.
+    - **hostNetwork ingress:** if your ingress or Gateway proxy runs with
+      `hostNetwork` (e.g. Cilium's Gateway API envoy), no standard
+      NetworkPolicy peer selects it, so the policy would block it. Allow
+      the authenticating proxy's own pods instead (oauth2-proxy as the
+      upstream), or leave this off.
+    - Defense in depth only: not every CNI enforces NetworkPolicies.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`

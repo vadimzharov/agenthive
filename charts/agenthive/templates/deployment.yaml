@@ -117,6 +117,48 @@ spec:
               value: {{ .Values.auth.local.usersSecret | default "agenthive-local-users" | quote }}
             - name: AGENTHIVE_LOCAL_ADMIN_USERS
               value: {{ if kindIs "string" .Values.auth.local.adminUsers }}{{ .Values.auth.local.adminUsers | quote }}{{ else }}{{ join "," .Values.auth.local.adminUsers | default "admin" | quote }}{{ end }}
+            {{- else if eq (include "agenthive.authMode" .) "proxy" }}
+            # Proxy auth config (issue #225)
+            - name: AGENTHIVE_PROXY_TRUST
+              value: {{ .Values.auth.proxy.trust | default "jwt" | quote }}
+            {{- with .Values.auth.proxy.jwt }}
+            - name: AGENTHIVE_PROXY_JWT_HEADER
+              value: {{ .header | default "Authorization" | quote }}
+            {{- if .issuerURL }}
+            - name: AGENTHIVE_PROXY_JWT_ISSUER_URL
+              value: {{ .issuerURL | quote }}
+            {{- end }}
+            {{- if .jwksURL }}
+            - name: AGENTHIVE_PROXY_JWT_JWKS_URL
+              value: {{ .jwksURL | quote }}
+            {{- end }}
+            - name: AGENTHIVE_PROXY_JWT_AUDIENCE
+              value: {{ .audience | quote }}
+            - name: AGENTHIVE_PROXY_JWT_CLAIMS_SUBJECT
+              value: {{ (.claims | default dict).subject | default "sub" | quote }}
+            - name: AGENTHIVE_PROXY_JWT_CLAIMS_EMAIL
+              value: {{ (.claims | default dict).email | default "email" | quote }}
+            - name: AGENTHIVE_PROXY_JWT_CLAIMS_NAME
+              value: {{ (.claims | default dict).name | default "name" | quote }}
+            - name: AGENTHIVE_PROXY_JWT_CLAIMS_GROUPS
+              value: {{ (.claims | default dict).groups | default "groups" | quote }}
+            {{- end }}
+            {{- with .Values.auth.proxy.sharedSecret }}
+            - name: AGENTHIVE_PROXY_SHARED_SECRET_EXISTING_SECRET
+              value: {{ .existingSecret | default "agenthive-proxy-secret" | quote }}
+            - name: AGENTHIVE_PROXY_SHARED_SECRET_HEADER
+              value: {{ .header | default "X-AgentHive-Proxy-Auth" | quote }}
+            - name: AGENTHIVE_PROXY_SHARED_SECRET_USER_HEADER
+              value: {{ .userHeader | default "Remote-User" | quote }}
+            - name: AGENTHIVE_PROXY_SHARED_SECRET_EMAIL_HEADER
+              value: {{ .emailHeader | default "Remote-Email" | quote }}
+            - name: AGENTHIVE_PROXY_SHARED_SECRET_GROUPS_HEADER
+              value: {{ .groupsHeader | default "Remote-Groups" | quote }}
+            {{- end }}
+            - name: AGENTHIVE_PROXY_ADMIN_GROUPS
+              value: {{ join "," (.Values.auth.proxy.adminGroups | default list) | quote }}
+            - name: AGENTHIVE_PROXY_ADMIN_USERS
+              value: {{ join "," (.Values.auth.proxy.adminUsers | default list) | quote }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false

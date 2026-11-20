@@ -119,17 +119,24 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
           ))}
         </div>
 
-        {/* Logout button (auth.mode=local, issue #224) */}
+        {/* User info / logout (auth.mode=local, issue #224) */}
+        {/* In proxy mode there's no logout button — the proxy owns the session. */}
         {user && (
           <div className="px-2 pb-2 border-t border-border">
-            <button
-              type="button"
-              onClick={onLogout}
-              className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
-            >
-              <LogOut className="h-4 w-4" />
-              <span className="truncate">{user.name}</span>
-            </button>
+            {user.mode === "proxy" ? (
+              <div className="px-3 py-2 text-sm text-muted-foreground">
+                <span className="truncate block">{user.name || user.email}</span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onLogout}
+                className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <LogOut className="h-4 w-4" />
+                <span className="truncate">{user.name}</span>
+              </button>
+            )}
           </div>
         )}
       </nav>

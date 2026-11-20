@@ -57,7 +57,7 @@ func run() error {
 	case apiserver.AuthModeLocal:
 		// proceed — wired below after clientset is created
 	case apiserver.AuthModeProxy:
-		log.Fatal("AGENTHIVE_AUTH_MODE=proxy is not yet implemented (see #225)")
+		// proceed — wired below after clientset is created
 	default:
 		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\" or \"proxy\")", authMode)
 	}
@@ -175,6 +175,10 @@ func run() error {
 		la := apiserver.NewLocalAuthenticator(clientset, storeNamespace, usersSecret, adminUsers, sessionKey, srv.AuditLogger())
 		srv.SetLocalAuth(la)
 		la.Start(ctx)
+	} else if authMode == apiserver.AuthModeProxy {
+		if err := wireProxyAuth(ctx, clientset, storeNamespace, srv); err != nil {
+			return err
+		}
 	} else {
 		srv.SetAuthMode(authMode)
 	}
@@ -398,4 +402,98 @@ func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, name
 	}
 
 	return nil
+}
+
+// wireProxyAuth wires the proxy authenticator for auth.mode=proxy.
+func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespace string, srv *apiserver.Server) error {
+	trust := envOr("AGENTHIVE_PROXY_TRUST", "")
+	if trust == "" {
+		log.Fatal("auth.proxy.trust is required for auth.mode=proxy (set to \"jwt\" or \"sharedSecret\")")
+	}
+
+	adminGroupsRaw := envOr("AGENTHIVE_PROXY_ADMIN_GROUPS", "")
+	adminUsersRaw := envOr("AGENTHIVE_PROXY_ADMIN_USERS", "")
+	adminGroups := splitComma(adminGroupsRaw)
+	adminUsers := splitComma(adminUsersRaw)
+
+	if len(adminGroups) == 0 && len(adminUsers) == 0 {
+		log.Fatal("auth.mode=proxy with empty adminGroups and adminUsers: nobody would be an admin")
+	}
+
+	switch trust {
+	case "jwt":
+		issuerURL := envOr("AGENTHIVE_PROXY_JWT_ISSUER_URL", "")
+		jwksURL := envOr("AGENTHIVE_PROXY_JWT_JWKS_URL", "")
+		audience := envOr("AGENTHIVE_PROXY_JWT_AUDIENCE", "")
+		header := envOr("AGENTHIVE_PROXY_JWT_HEADER", "Authorization")
+
+		if issuerURL == "" && jwksURL == "" {
+			log.Fatal("one of auth.proxy.jwt.issuerURL or auth.proxy.jwt.jwksURL is required")
+		}
+		if audience == "" {
+			log.Fatal("auth.proxy.jwt.audience is required")
+		}
+
+		claims := apiserver.ClaimConfig{
+			Subject: envOr("AGENTHIVE_PROXY_JWT_CLAIMS_SUBJECT", "sub"),
+			Email:   envOr("AGENTHIVE_PROXY_JWT_CLAIMS_EMAIL", "email"),
+			Name:    envOr("AGENTHIVE_PROXY_JWT_CLAIMS_NAME", "name"),
+			Groups:  envOr("AGENTHIVE_PROXY_JWT_CLAIMS_GROUPS", "groups"),
+		}
+
+		jwtAuth, err := apiserver.NewJWTAuthenticator(ctx, issuerURL, jwksURL, audience, header, claims, adminGroups, adminUsers)
+		if err != nil {
+			return fmt.Errorf("creating JWT authenticator: %w", err)
+		}
+		srv.SetProxyAuth(jwtAuth)
+		apiserver.SetStripExtraHeaders(jwtAuth.GetStrippedHeaders())
+
+	case "sharedSecret":
+		secretName := envOr("AGENTHIVE_PROXY_SHARED_SECRET_EXISTING_SECRET", "agenthive-proxy-secret")
+		authHeader := envOr("AGENTHIVE_PROXY_SHARED_SECRET_HEADER", "X-AgentHive-Proxy-Auth")
+		userHeader := envOr("AGENTHIVE_PROXY_SHARED_SECRET_USER_HEADER", "Remote-User")
+		emailHeader := envOr("AGENTHIVE_PROXY_SHARED_SECRET_EMAIL_HEADER", "Remote-Email")
+		groupsHeader := envOr("AGENTHIVE_PROXY_SHARED_SECRET_GROUPS_HEADER", "Remote-Groups")
+
+		secret, err := readSecretValue(context.Background(), clientset, namespace, secretName, "secret")
+		if err != nil {
+			return fmt.Errorf("reading shared secret: %w", err)
+		}
+
+		ssAuth := apiserver.NewSharedSecretAuthenticator(secret, authHeader, userHeader, emailHeader, groupsHeader, adminGroups, adminUsers)
+		srv.SetProxyAuth(ssAuth)
+		apiserver.SetStripExtraHeaders(ssAuth.GetStrippedHeaders())
+
+	default:
+		log.Fatalf("auth.proxy.trust=%q is not valid (must be \"jwt\" or \"sharedSecret\")", trust)
+	}
+
+	return nil
+}
+
+func readSecretValue(ctx context.Context, clientset kubernetes.Interface, namespace, secretName, key string) ([]byte, error) {
+	sec, err := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("reading Secret %s/%s: %w", namespace, secretName, err)
+	}
+	val := sec.Data[key]
+	if len(val) == 0 {
+		return nil, fmt.Errorf("Secret %s/%s has no key %q", namespace, secretName, key)
+	}
+	return val, nil
+}
+
+func splitComma(s string) []string {
+	if s == "" {
+		return nil
+	}
+	parts := strings.Split(s, ",")
+	result := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			result = append(result, p)
+		}
+	}
+	return result
 }

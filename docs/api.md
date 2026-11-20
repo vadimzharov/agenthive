@@ -112,6 +112,19 @@ In `auth.mode=local`, the authenticated user's identity and role are returned:
 {"subject": "local:admin", "name": "admin", "role": "admin", "mode": "local", "via": "local"}
 ```
 
+### `GET /api/auth/config`
+
+Returns the current auth mode. Public (no authentication required). Used by
+the SPA to determine whether to show the local login form or the session-expired
+view on a `401` from `/api/auth/me`.
+
+```sh
+curl -s $AH/api/auth/config
+```
+```json
+{"mode": "proxy"}
+```
+
 ### `POST /api/auth/login` (auth.mode=local)
 
 Authenticate with username and password. Returns a session cookie

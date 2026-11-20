@@ -148,7 +148,7 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token := MintProxyToken(s.proxyTokenKey, target.ID, id.Subject)
+	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), target.ID, id.Subject, roleFromContext(r.Context()))
 	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }

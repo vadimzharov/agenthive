@@ -12,6 +12,59 @@ auth:
     # List of usernames that are admin users. On first start the
     # users Secret is created with these users.
     adminUsers: [admin]
+  proxy:
+    # trust: "jwt" (recommended, signature-verified) or "sharedSecret" (fallback).
+    trust: ""
+    jwt:
+      # Header containing the JWT token. Defaults to "Authorization"
+      # (value "Bearer <token>"). For Pomerium use "X-Pomerium-Jwt-Assertion",
+      # for Cloudflare Access use "Cf-Access-Jwt-Assertion".
+      header: Authorization
+      # OIDC issuer URL for discovery (e.g. https://sso.example.com/realms/x).
+      # Required unless jwksURL is set.
+      issuerURL: ""
+      # Explicit JWKS URL, overriding discovery. For Cloudflare Access:
+      # https://<team>.cloudflareaccess.com/cdn-cgi/access/certs.
+      # For Pomerium: https://<pomerium-host>/.well-known/pomerium/jwks.json.
+      jwksURL: ""
+      # Expected "aud" claim (the proxy's client ID / app's AUD tag).
+      audience: ""
+      # Claim paths for identity extraction. Dotted paths (e.g. "realm_access.roles")
+      # are supported for nested claims.
+      claims:
+        subject: sub
+        email: email
+        name: name
+        groups: groups
+    sharedSecret:
+      # Name of the existing Kubernetes Secret containing the shared secret.
+      # The secret value is read from the key "secret".
+      existingSecret: agenthive-proxy-secret
+      # Header the proxy sets with the shared secret value.
+      header: X-AgentHive-Proxy-Auth
+      # Headers the proxy sets with user identity information.
+      userHeader: Remote-User
+      emailHeader: Remote-Email
+      groupsHeader: Remote-Groups
+    # Groups whose members are admin users.
+    adminGroups: []
+    # Emails (or usernames for shared-secret mode) that are admin users.
+    adminUsers: []
+  networkPolicy:
+    # When true, creates a NetworkPolicy on AgentHive's pod allowing
+    # ingress only from the NetworkPolicy peers listed in "from" (must not
+    # be empty). Agent pods can't reach AgentHive's Service when this is
+    # on. Kubelet probes come from the node, which Cilium and Calico allow
+    # by default. A hostNetwork ingress/Gateway can't be selected by a
+    # peer -- see docs/security.md.
+    enabled: false
+    # List of NetworkPolicy peers (namespaceSelector, podSelector).
+    # e.g.:
+    #   from:
+    #     - namespaceSelector:
+    #         matchLabels:
+    #           kubernetes.io/metadata.name: oauth2-proxy
+    from: []
 
 # AgentHive control-plane image, built from this repo's Dockerfile.
 # Defaults to the public release image on GHCR; tag defaults to this
