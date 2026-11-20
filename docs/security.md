@@ -8,7 +8,7 @@ Read this before exposing AgentHive beyond your own workstation.
     Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
     it past a private network -- this is called out again in
     `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
-    and proxy-based auth (`auth.mode=proxy`) are available.
+    is available; proxy-based auth (`auth.mode=proxy`) is planned (#225).
 - **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
     Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
