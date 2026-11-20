@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -569,6 +570,188 @@ func mustGone(t *testing.T, h http.Header, names ...string) {
 		if v := h.Values(name); len(v) > 0 {
 			t.Errorf("header %s = %v, want empty", name, v)
 		}
+	}
+}
+
+// --- CSP header tests ---
+
+func TestTerminalProxySetsCSPHeaders(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html><body>test</body></html>"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// CSP header must be set
+	if v := rec.Header().Get("Content-Security-Policy"); v != proxyCSPHeader {
+		t.Errorf("Content-Security-Policy = %q, want %q", v, proxyCSPHeader)
+	}
+	// ACAO must be set
+	if v := rec.Header().Get("Access-Control-Allow-Origin"); v != "*" {
+		t.Errorf("Access-Control-Allow-Origin = %q, want %q", v, "*")
+	}
+	// Referrer-Policy must be set
+	if v := rec.Header().Get("Referrer-Policy"); v != "no-referrer" {
+		t.Errorf("Referrer-Policy = %q, want %q", v, "no-referrer")
+	}
+	// Upstream CSP must not survive
+	if v := rec.Header().Get("X-Frame-Options"); v != "" {
+		t.Errorf("X-Frame-Options = %q, want empty", v)
+	}
+}
+
+func TestBrowserProxySetsCSPHeaders(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html><body>test</body></html>"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess", true, "/retry", func() {})
+
+	req := httptest.NewRequest("GET", "/api/instances/test/browser/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// CSP header must be AgentHive's, not upstream's
+	if v := rec.Header().Get("Content-Security-Policy"); v != proxyCSPHeader {
+		t.Errorf("Content-Security-Policy = %q, want %q", v, proxyCSPHeader)
+	}
+	// Upstream X-Frame-Options must be stripped
+	if v := rec.Header().Get("X-Frame-Options"); v != "" {
+		t.Errorf("X-Frame-Options = %q, want empty", v)
+	}
+}
+
+func TestModifyResponseSkipsNonHTML(t *testing.T) {
+	// Verify that modifyProxyResponse skips body injection for non-HTML responses.
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("var x = 1;")),
+	}
+	resp.Header.Set("Content-Type", "application/javascript")
+
+	err := modifyProxyResponse(resp, "<script>alert(1)</script>", false)
+	if err != nil {
+		t.Fatalf("modifyProxyResponse: %v", err)
+	}
+
+	body, _ := io.ReadAll(resp.Body)
+	// Body should be unchanged
+	if string(body) != "var x = 1;" {
+		t.Errorf("body = %q, want %q", string(body), "var x = 1;")
+	}
+	// CSP headers should still be set
+	if v := resp.Header.Get("Content-Security-Policy"); v != proxyCSPHeader {
+		t.Errorf("Content-Security-Policy = %q, want %q", v, proxyCSPHeader)
+	}
+}
+
+func TestModifyResponseSkipsNon200(t *testing.T) {
+	// Verify that modifyProxyResponse skips body injection for non-200 responses
+	// (e.g., 101 WebSocket upgrade).
+	resp := &http.Response{
+		StatusCode: http.StatusSwitchingProtocols,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("")),
+	}
+	resp.Header.Set("Content-Type", "text/html")
+
+	err := modifyProxyResponse(resp, "<script>alert(1)</script>", false)
+	if err != nil {
+		t.Fatalf("modifyProxyResponse: %v", err)
+	}
+
+	// CSP headers should still be set (harmless on 101).
+	if v := resp.Header.Get("Content-Security-Policy"); v != proxyCSPHeader {
+		t.Errorf("Content-Security-Policy = %q, want %q", v, proxyCSPHeader)
+	}
+}
+
+func TestProxyDoesNotInjectOnNonHTML(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("var x = 1;"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/app/tokens", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// Body should be unchanged
+	body := rec.Body.String()
+	if body != "var x = 1;" {
+		t.Errorf("body = %q, want %q", body, "var x = 1;")
+	}
+	// CSP headers still set
+	if v := rec.Header().Get("Content-Security-Policy"); v != proxyCSPHeader {
+		t.Errorf("Content-Security-Policy = %q, want %q", v, proxyCSPHeader)
+	}
+}
+
+func TestHTMLInjectionContainsScript(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html><body><div>test</div></body></html>"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	// Should contain the injected script
+	if !strings.Contains(body, "ah-clipboard") {
+		t.Error("body should contain injected clipboard hook script")
+	}
+	// Should contain original content
+	if !strings.Contains(body, "<div>test</div>") {
+		t.Error("body should contain original content")
+	}
+}
+
+func TestBrowserHTMLInjectionContainsShim(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html><head><script type=\"module\" src=\"app/ui.js\"></script></head><body></body></html>"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess", true, "/retry", func() {})
+
+	req := httptest.NewRequest("GET", "/api/instances/test/browser/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	// Should contain the injected shim
+	if !strings.Contains(body, "serviceWorker") {
+		t.Error("body should contain injected noVNC shim script")
 	}
 }
 

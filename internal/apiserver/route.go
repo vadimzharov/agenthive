@@ -59,7 +59,8 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	// Terminal and browser proxy subtrees: only the page itself and
 	// WebSocket upgrades, never the many static assets (ttyd's token/CSS,
 	// noVNC's JS) each page load pulls through the same route. Checked
-	// before the sensitive flag, which both routes carry.
+	// before the sensitive flag, which both routes carry. Tokenized paths
+	// (/terminal/t/<token>/…) are handled the same way.
 	if strings.Contains(r.URL.Path, "/terminal/") {
 		return isTerminalPage(r) || isWebSocketUpgrade(r)
 	}
@@ -277,13 +278,33 @@ func isWebSocketUpgrade(r *http.Request) bool {
 }
 
 // isTerminalPage reports whether the request is for the terminal page itself
-// (exact path …/terminal/) rather than a ttyd asset.
+// (exact path …/terminal/ or …/terminal/t/<token>/) rather than a ttyd asset.
 func isTerminalPage(r *http.Request) bool {
-	return strings.HasSuffix(r.URL.Path, "/terminal/")
+	path := r.URL.Path
+	return strings.HasSuffix(path, "/terminal/") ||
+		isTokenizedPage(path, "/terminal/t/")
 }
 
 // isBrowserPage reports whether the request is for the browser page itself
-// (exact path …/browser/) rather than a noVNC asset.
+// (exact path …/browser/ or …/browser/t/<token>/) rather than a noVNC asset.
 func isBrowserPage(r *http.Request) bool {
-	return strings.HasSuffix(r.URL.Path, "/browser/")
+	path := r.URL.Path
+	return strings.HasSuffix(path, "/browser/") ||
+		isTokenizedPage(path, "/browser/t/")
+}
+
+// isTokenizedPage reports whether the path is the page request for a
+// tokenized proxy (…/terminal/t/<token>/ or …/browser/t/<token>/).
+func isTokenizedPage(path, prefix string) bool {
+	idx := strings.Index(path, prefix)
+	if idx < 0 {
+		return false
+	}
+	rest := path[idx+len(prefix):]
+	// The page request has the token followed by "/" or nothing.
+	slashIdx := strings.Index(rest, "/")
+	if slashIdx < 0 {
+		return true
+	}
+	return rest[slashIdx:] == "/"
 }

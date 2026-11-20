@@ -260,6 +260,7 @@ var ErrNoBrowser = fmt.Errorf("this instance has no browser capability enabled")
 // rather than Basic auth, so the proxy needs the raw credentials to
 // perform that login itself (see apiserver/browser.go).
 type BrowserTarget struct {
+	ID        string
 	Namespace string
 	Username  string
 	Password  string
@@ -285,7 +286,7 @@ func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (Br
 		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", name)
 	}
 	// Username is fixed to "admin" by the chart -- see browser-secret.yaml.
-	return BrowserTarget{Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
+	return BrowserTarget{ID: spec.ID, Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
 }
 
 // ErrNoTerminal means this instance has no embedded terminal to proxy --
@@ -305,6 +306,7 @@ var ErrNoTerminal = fmt.Errorf("this agent type has no embedded terminal")
 // anything else AgentHive already generated. Namespace is the
 // instance's StoredSpec.Namespace (hive-<id>), never its name.
 type TerminalTarget struct {
+	ID          string
 	Namespace   string
 	ServiceName string
 	AuthHeader  string
@@ -351,5 +353,5 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 	// convention either way (see templates/secret.yaml) -- ttyd's Basic
 	// auth doesn't care which agent type is running behind it.
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
-	return TerminalTarget{Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth}, nil
+	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth}, nil
 }

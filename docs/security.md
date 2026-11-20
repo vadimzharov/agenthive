@@ -3,26 +3,60 @@
 Read this before exposing AgentHive beyond your own workstation.
 
 - **AgentHive has no authentication of its own (yet).** In the default
-   `auth.mode=none` mode, whoever can reach its UI/API has full admin
-   access. Put a real authenticating proxy in front (oauth2-proxy,
-   Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
-   it past a private network -- this is called out again in
-   `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
-   and proxy-based auth (`auth.mode=proxy`) are planned for future
-   releases.
+    `auth.mode=none` mode, whoever can reach its UI/API has full admin
+    access. Put a real authenticating proxy in front (oauth2-proxy,
+    Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
+    it past a private network -- this is called out again in
+    `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
+    and proxy-based auth (`auth.mode=proxy`) are planned for future
+    releases.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`
   unset). Agent instance public hostnames (`hive-<id>-tty.<domain>`) share
   the parent domain, and a cookie scoped to `.example.com` would be sent
   directly to agent pods, bypassing AgentHive's proxy entirely.
+- **Terminal and browser proxies sandbox content in an opaque origin.** The
+  terminal (`/terminal/`) and browser (`/browser/`) embedded views are
+  delivered inside sandboxed iframes with
+  `Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'`.
+  This gives the iframe an opaque origin (`window.origin === null`),
+  preventing it from accessing the parent page or making authenticated
+  requests to AgentHive's API. The sandbox also prevents any JavaScript
+  running in the terminal or browser sidecar from stealing session cookies
+  or performing cross-origin attacks against the AgentHive UI.
+  `frame-ancestors 'self'` ensures only AgentHive itself can frame these
+  pages, preventing clickjacking.
+- **Terminal and browser proxies use a capability token for iframe auth.**
+  The bare paths (`/api/instances/{name}/terminal/`, `…/browser/`)
+  authenticate the caller via the normal session (cookie or `auth.mode`)
+  and redirect (302) to a tokenized path
+  (`…/terminal/t/<token>/`, `…/browser/t/<token>/`). The token is a
+  short-lived (12 h), HMAC-SHA256-signed claim bound to the instance ID
+  and the caller's subject. Once the redirect has happened, the iframe's
+  requests carry only this token — no session cookie — so even if the
+  iframe's content could make authenticated requests, it would only have
+  the token scoped to that one instance. When a token expires, the proxy
+  returns 401; reloading the tab goes through the bare path again and gets
+  a fresh token.
 - **Terminal and browser proxies strip caller credentials.** AgentHive's
   reverse proxies for the terminal (`/terminal/`) and browser (`/browser/`)
   embedded views strip the caller's cookies, `Authorization` and identity
   headers (e.g. `X-Forwarded-User`, `Cf-Access-Jwt-Assertion`) before
   forwarding to the agent pod, so an authenticating proxy's credentials
   never reach the agent's ttyd or browser sidecar. Upstream `Set-Cookie`
-  headers are also stripped to prevent cookie collisions.
+  headers are also stripped to prevent cookie collisions. The `Referer`
+  header is stripped so the token (embedded in the URL path) never reaches
+  the agent pod either.
+- **HTML injection for clipboard and sandbox compatibility.** AgentHive
+  injects a small script into the terminal's HTML page to handle clipboard
+  operations (Ctrl+C copy, OSC 52 writes) via `postMessage` to the parent,
+  since the sandboxed iframe cannot access the parent's `window.term`
+  directly. A separate shim script is injected into the browser sidecar's
+  page to make `navigator.serviceWorker` and `localStorage` safe in the
+  sandboxed context (noVNC depends on both). These scripts are embedded in
+  the binary via `//go:embed` and only injected into `200 text/html`
+  responses (not WebSocket upgrades or static assets).
 - **opencode's own basic auth (`serverPassword`) is a thin guard**, inherited
   from the original opencode-docker chart's own assessment of it -- fine
   behind a VPN, not a substitute for a real auth layer on anything

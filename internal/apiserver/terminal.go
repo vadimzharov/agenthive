@@ -19,7 +19,8 @@ func terminalPrefix(name string) string {
 
 // newTerminalProxy returns a reverse proxy that forwards to the given
 // upstream ttyd process, stripping the caller's credential headers and
-// injecting the upstream Authorization header.
+// injecting the upstream Authorization header. The prefix is the full
+// path to strip (e.g. /api/instances/foo/terminal/t/<token>).
 func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	baseDirector := proxy.Director
@@ -29,17 +30,13 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 		if req.URL.Path == "" {
 			req.URL.Path = "/"
 		}
-		// Path was just hand-edited above -- clear RawPath so Go
-		// re-derives the escaped form from Path instead of forwarding a
-		// now-mismatched one (http.Request docs: RawPath is only a hint
-		// when it doesn't correspond to EscapedPath(Path)).
 		req.URL.RawPath = ""
 		stripCallerCredentials(req.Header)
 		req.Header.Set("Authorization", authHeader)
+		req.Header.Del("Referer")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		resp.Header.Del("Set-Cookie")
-		return nil
+		return modifyProxyResponse(resp, ttydHookScript, false)
 	}
 	return proxy
 }
@@ -50,6 +47,12 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 // own namespace -- see instances.ResolveTerminalTarget for which one),
 // so the dashboard can embed it in an <iframe> instead of sending the
 // admin to a separate public URL.
+//
+// The bare path (/api/instances/{name}/terminal/) authenticates the
+// caller as usual and redirects (302) to the tokenized path
+// (/api/instances/{name}/terminal/t/<token>/). The tokenized path uses
+// the token as its sole credential, with CSP sandbox headers to give
+// the iframe an opaque origin.
 //
 // No path rewriting needed on ttyd's side (no --base-path flag, no chart
 // change at all): ttyd's own bundled JS computes its token/websocket URLs
@@ -68,6 +71,14 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 
+	// Check for tokenized path.
+	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+		s.handleTokenizedTerminal(w, r, name, tokenStr)
+		return
+	}
+
+	// Bare path: authenticate, resolve instance, mint token, redirect.
+	id := identityFromContext(r.Context())
 	target, err := s.provisioner.ResolveTerminalTarget(r.Context(), name)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
@@ -81,18 +92,52 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Namespace is the instance's own hive-<id> namespace; ServiceName is
-	// either the agent's own Service (e.g. "claude-01" -- Claude's/Codex's
-	// only Service, which IS its ttyd) or "<workload>-terminal" (opencode's
-	// dedicated terminal Service -- see instances.ResolveTerminalTarget).
+	token := MintProxyToken(s.proxyTokenKey, target.ID, id.Subject)
+	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
+	http.Redirect(w, r, redirectPath, http.StatusFound)
+}
+
+func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request, name, tokenStr string) {
+	// Validate token.
+	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
+	if err != nil {
+		if errors.Is(err, ErrTokenExpired) {
+			http.Error(w, ProxyTokenExpiredBody, http.StatusUnauthorized)
+			return
+		}
+		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)
+		return
+	}
+
+	// Resolve instance and check token is bound to it.
+	target, err := s.provisioner.ResolveTerminalTarget(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+		return
+	case errors.Is(err, instances.ErrNoTerminal):
+		writeError(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	if !TokenBoundToInstance(claims, target.ID) {
+		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
+		return
+	}
+
 	upstream, err := url.Parse("http://" + target.ServiceName + "." + target.Namespace + ".svc.cluster.local")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
 
-	prefix := terminalPrefix(name)
-	proxy := newTerminalProxy(upstream, prefix, target.AuthHeader)
+	// The prefix to strip is the full tokenized path:
+	// /api/instances/{name}/terminal/t/<token>/
+	tokenizedPrefix := terminalPrefix(name) + "/t/" + tokenStr
+	proxy := newTerminalProxy(upstream, tokenizedPrefix, target.AuthHeader)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		log.Printf("terminal proxy for %q: %v", name, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's terminal -- it may still be starting up"))

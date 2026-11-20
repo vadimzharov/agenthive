@@ -1,0 +1,45 @@
+<script>
+(function() {
+  var checkTerm = setInterval(function() {
+    if (!window.term) return;
+    clearInterval(checkTerm);
+    var term = window.term;
+
+    // Ctrl+C copy handler (same logic as clipboardKeyHandler in terminalClipboard.js)
+    term.attachCustomKeyEventHandler(function(e) {
+      if (e.type !== "keydown") return true;
+      var k = e.key.toLowerCase();
+      var ctrlOnly = e.ctrlKey && !e.altKey && !e.metaKey;
+      if (!ctrlOnly) return true;
+      var isCopy = k === "c" || (e.key === "Insert" && !e.shiftKey);
+      if (isCopy && term.hasSelection()) {
+        window.parent.postMessage({ type: "ah-clipboard", text: term.getSelection() }, "*");
+        term.clearSelection();
+        e.preventDefault();
+        return false;
+      }
+      if (k === "c" && e.shiftKey) { e.preventDefault(); return false; }
+      if (k === "v") return false;
+      return true;
+    });
+
+    // OSC 52 clipboard writes (same as registerOsc52 in terminalClipboard.js)
+    if (term.parser && term.parser.registerOscHandler) {
+      term.parser.registerOscHandler(52, function(data) {
+        var sep = data.indexOf(";");
+        if (sep < 0) return true;
+        var payload = data.slice(sep + 1);
+        if (payload === "" || payload === "?") return true;
+        var bin = window.atob(payload);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        var text = new TextDecoder().decode(bytes);
+        window.parent.postMessage({ type: "ah-clipboard", text: text }, "*");
+        return true;
+      });
+    }
+
+    window.parent.postMessage({ type: "ah-term-ready" }, "*");
+  }, 100);
+})();
+</script>

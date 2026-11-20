@@ -682,15 +682,46 @@ itself, so the browser never sees a password prompt. Everything under the
 prefix, including ttyd's WebSocket, is forwarded with the prefix stripped.
 Open it in a browser or an `<iframe>`; it isn't a JSON API.
 
+**Redirect to tokenized path:** A request to the bare path
+(`/api/instances/{name}/terminal/`) authenticates the caller as usual and
+responds `302` to a tokenized path
+(`/api/instances/{name}/terminal/t/<token>/`). The token is a short-lived
+(12 h), HMAC-SHA256-signed claim bound to the instance ID and the caller's
+subject. All subsequent requests from the iframe carry only this token (no
+session cookie), since the iframe is sandboxed with an opaque origin. When
+the token expires, the proxy returns `401`; reloading the tab gets a fresh
+token via the redirect.
+
+The proxy sets `Content-Security-Policy: sandbox allow-scripts; frame-ancestors 'self'`
+on every response, giving the iframe an opaque origin. It also sets
+`Access-Control-Allow-Origin: *` (required for ttyd's `/token` fetch from
+the opaque origin) and `Referrer-Policy: no-referrer` (to prevent the token
+from leaking in `Referer` headers). Upstream copies of security headers
+(`Content-Security-Policy`, `X-Frame-Options`, `Access-Control-Allow-*`,
+`Cross-Origin-Resource-Policy`, `Referrer-Policy`, `Set-Cookie`) are deleted
+before setting AgentHive's values.
+
+A small script is injected into the terminal's HTML page to handle clipboard
+operations (Ctrl+C copy, OSC 52 writes) via `postMessage` to the parent,
+since the sandboxed iframe cannot access the parent directly.
+
 `400` if the instance has no terminal, `404` if it doesn't exist, `502` if
-ttyd isn't reachable yet.
+ttyd isn't reachable yet, `401` if the token is expired or invalid, `403` if
+the token is not bound to this instance.
 
 ### `GET /api/instances/{name}/browser/…`
 
 Same idea for the Chromium sidecar's noVNC web UI (`browserEnabled`).
 AgentHive logs into the sidecar's web auth on your behalf and caches the
-session cookie. `400` if the browser capability is off, `404` if no such
-instance, `502` if the login fails (usually: still starting).
+session cookie. The same redirect-to-tokenized-path mechanism applies: the
+bare path authenticates and redirects (302) to `…/browser/t/<token>/`, and
+all subsequent iframe requests carry only the token. The same CSP sandbox
+headers are set. A shim script is injected into the noVNC page to make
+`navigator.serviceWorker` and `localStorage` safe in the sandboxed context.
+
+`400` if the browser capability is off, `404` if no such instance, `502` if
+the login fails (usually: still starting), `401` if the token is expired or
+invalid, `403` if the token is not bound to this instance.
 
 ### `GET /api/instances/{name}/shell` (WebSocket)
 

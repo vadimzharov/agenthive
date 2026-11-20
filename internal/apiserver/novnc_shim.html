@@ -1,0 +1,38 @@
+<script>
+(function() {
+  // Shim navigator.serviceWorker — in a sandboxed iframe without
+  // allow-same-origin, accessing navigator.serviceWorker throws.
+  // noVNC's registerWebApp (webutil.js) checks 'serviceWorker' in navigator
+  // synchronously; we replace the descriptor so it returns a no-op object.
+  try {
+    Object.defineProperty(Navigator.prototype, 'serviceWorker', {
+      get: function() {
+        return {
+          register: function() { return Promise.resolve(); },
+          getRegistration: function() { return Promise.resolve(undefined); },
+          getRegistrations: function() { return Promise.resolve([]); }
+        };
+      },
+      configurable: true
+    });
+  } catch(e) {
+    // If we can't define it (already exists), noVNC will handle it.
+  }
+
+  // Shim localStorage — noVNC's readSetting/writeSetting (webutil.js) use it;
+  // in an opaque origin it throws. Provide an in-memory fallback.
+  try {
+    localStorage.getItem('test');
+  } catch(e) {
+    var store = {};
+    window.localStorage = {
+      getItem: function(k) { return store[k] !== undefined ? store[k] : null; },
+      setItem: function(k, v) { store[k] = String(v); },
+      removeItem: function(k) { delete store[k]; },
+      clear: function() { store = {}; },
+      get length() { return Object.keys(store).length; },
+      key: function(i) { var keys = Object.keys(store); return keys[i] || null; }
+    };
+  }
+})();
+</script>

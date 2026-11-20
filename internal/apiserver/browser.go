@@ -71,13 +71,11 @@ func newBrowserProxy(
 		}
 		req.URL.RawPath = ""
 		stripCallerCredentials(req.Header)
-		// Replace, not append: the browser's own cookies belong to
-		// AgentHive's origin and mean nothing upstream, while a stale
-		// upstream-looking cookie could shadow the fresh session.
 		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
+		req.Header.Del("Referer")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
-		resp.Header.Del("Set-Cookie")
+		modifyProxyResponse(resp, novncShimScript, true)
 		// A redirect to the sidecar's own login page means our session
 		// cookie wasn't accepted -- webauth regenerates its signing keys
 		// on every container restart, so a perfectly cached cookie goes
@@ -100,6 +98,10 @@ func newBrowserProxy(
 // UI (the `browser` Service, port 80, in the instance's namespace), so
 // the dashboard can embed it as a tab exactly like the terminal.
 //
+// The bare path (/api/instances/{name}/browser/) authenticates the
+// caller and redirects (302) to the tokenized path. The tokenized path
+// uses the token as its sole credential, with CSP sandbox headers.
+//
 // Same prefix-strip/no-upstream-rewrite approach as the terminal proxy,
 // and for the same verified reason: every URL the sidecar's pages
 // reference is path-relative (asset hrefs like "app/styles/...", the
@@ -117,6 +119,65 @@ func newBrowserProxy(
 // as they never see ttyd's Basic-auth prompt through the terminal's.
 func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+
+	// Check for tokenized path.
+	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+		s.handleTokenizedBrowser(w, r, name, tokenStr)
+		return
+	}
+
+	// Bare path: authenticate, resolve instance, mint token, redirect.
+	id := identityFromContext(r.Context())
+	target, err := s.provisioner.ResolveBrowserTarget(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+		return
+	case errors.Is(err, instances.ErrNoBrowser):
+		writeError(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		log.Printf("browser proxy for %q: resolve: %v", name, err)
+		writeError(w, http.StatusBadGateway, errors.New("couldn't resolve this instance's browser target"))
+		return
+	}
+
+	token := MintProxyToken(s.proxyTokenKey, target.ID, id.Subject)
+	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
+	http.Redirect(w, r, redirectPath, http.StatusFound)
+}
+
+func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, name, tokenStr string) {
+	// Validate token.
+	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
+	if err != nil {
+		if errors.Is(err, ErrTokenExpired) {
+			http.Error(w, ProxyTokenExpiredBody, http.StatusUnauthorized)
+			return
+		}
+		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)
+		return
+	}
+
+	// Resolve instance and check token is bound to it.
+	target, err := s.provisioner.ResolveBrowserTarget(r.Context(), name)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+		return
+	case errors.Is(err, instances.ErrNoBrowser):
+		writeError(w, http.StatusBadRequest, err)
+		return
+	case err != nil:
+		log.Printf("browser proxy for %q: resolve: %v", name, err)
+		writeError(w, http.StatusBadGateway, errors.New("couldn't resolve this instance's browser target"))
+		return
+	}
+
+	if !TokenBoundToInstance(claims, target.ID) {
+		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
+		return
+	}
 
 	entry, freshLogin, err := s.browserSession(r.Context(), name)
 	switch {
@@ -139,23 +200,16 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	}
 	authCookie := entry.cookie
 
-	prefix := browserPrefix(name)
-	// Where to send the client back to when a cached session turns out
-	// to be stale (see newBrowserProxy's ModifyResponse) -- the exact URL
-	// it just asked for, prefix included.
+	// The prefix to strip is the full tokenized path.
+	tokenizedPrefix := browserPrefix(name) + "/t/" + tokenStr
 	retryURL := r.URL.RequestURI()
 
-	proxy := newBrowserProxy(upstream, prefix, authCookie, freshLogin, retryURL, func() {
+	proxy := newBrowserProxy(upstream, tokenizedPrefix, authCookie, freshLogin, retryURL, func() {
 		s.browserAuthMu.Lock()
 		delete(s.browserAuth, name)
 		s.browserAuthMu.Unlock()
 	})
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		// An unreachable upstream also invalidates the cached session:
-		// the instance may have been deleted (or be mid-recreate), and
-		// the next request should go back through the full resolve --
-		// which answers 404/400 truthfully instead of 502ing off a
-		// cached namespace forever.
 		s.browserAuthMu.Lock()
 		delete(s.browserAuth, name)
 		s.browserAuthMu.Unlock()
@@ -199,8 +253,7 @@ func (s *Server) browserSession(ctx context.Context, name string) (entry browser
 	req.AddCookie(&http.Cookie{Name: "login_failure_url", Value: "/login/"})
 
 	client := &http.Client{
-		Timeout: 10 * time.Second,
-		// The login response IS the redirect -- never follow it.
+		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
@@ -209,8 +262,6 @@ func (s *Server) browserSession(ctx context.Context, name string) (entry browser
 	}
 	defer resp.Body.Close()
 
-	// Success redirects to login_success_url ("/"); bad credentials
-	// redirect back to /login/ instead, with no auth cookie.
 	for _, c := range resp.Cookies() {
 		if c.Name == browserAuthCookieName && c.Value != "" {
 			entry := browserAuthEntry{namespace: target.Namespace, cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}

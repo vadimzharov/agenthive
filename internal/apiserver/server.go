@@ -5,6 +5,7 @@
 package apiserver
 
 import (
+	"crypto/rand"
 	"log"
 	"net/http"
 	"os"
@@ -29,6 +30,10 @@ type Server struct {
 	auditLogger   *AuditLogger
 	routeEntries  []routeEntry
 
+	// Proxy token signing key (32 random bytes). Used to sign tokens for
+	// the sandboxed terminal and browser proxy iframes.
+	proxyTokenKey []byte
+
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
 	browserAuthMu sync.Mutex
@@ -36,6 +41,12 @@ type Server struct {
 }
 
 func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string) *Server {
+	// Generate a random 32-byte signing key for proxy tokens.
+	proxyTokenKey := make([]byte, 32)
+	if _, err := rand.Read(proxyTokenKey); err != nil {
+		log.Fatalf("failed to generate proxy token signing key: %v", err)
+	}
+
 	s := &Server{
 		provisioner:   p,
 		creds:         creds,
@@ -46,6 +57,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		authMode:      AuthModeNone,
 		authenticator: &NoneAuthenticator{},
 		auditLogger:   NewAuditLogger(os.Stdout),
+		proxyTokenKey: proxyTokenKey,
 		browserAuth:   map[string]browserAuthEntry{},
 	}
 	s.routes()

@@ -1,39 +1,5 @@
 import React, { useCallback, useEffect, useRef } from "react";
-import { TTY_HINT, clipboardKeyHandler, registerOsc52 } from "../lib/terminalClipboard";
-
-// ttyd creates its xterm.js Terminal (exposed as window.term) only after
-// its own page has loaded, so poll briefly for it after the iframe's
-// load event. Hooked terminals are remembered so a second load event (or
-// ttyd reusing its Terminal across reconnects) never double-registers.
-const hookedTerms = new WeakSet();
-
-function hookTtydTerminal(iframe, isCancelled) {
-  let tries = 0;
-  const attempt = () => {
-    if (isCancelled()) return;
-    let win, term;
-    try {
-      win = iframe.contentWindow;
-      term = win?.term;
-    } catch {
-      return; // Not same-origin (shouldn't happen -- it's proxied by us).
-    }
-    if (!term?.attachCustomKeyEventHandler || !term.parser) {
-      if (++tries < 100) setTimeout(attempt, 100);
-      return;
-    }
-    if (hookedTerms.has(term)) return;
-    hookedTerms.add(term);
-    // Ctrl+C with a selection copies instead of interrupting the agent
-    // (ttyd already copies on select, so this mostly stops the ^C that
-    // used to wipe Claude's input box), and OSC 52 clipboard writes from
-    // the app -- opencode's own copy-on-release -- finally reach the
-    // clipboard (issue #60).
-    term.attachCustomKeyEventHandler(clipboardKeyHandler(term, win));
-    registerOsc52(term, win);
-  };
-  attempt();
-}
+import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 
 // Embeds an instance's own ttyd terminal directly in the dashboard,
 // reverse-proxied by AgentHive's backend (see internal/apiserver/
@@ -44,22 +10,34 @@ function hookTtydTerminal(iframe, isCancelled) {
 // opencode's own web UI is a different kind of thing entirely (a full
 // app, not a terminal), never embedded here regardless.
 //
+// The iframe is sandboxed with an opaque origin (window.origin === null),
+// preventing it from accessing the parent or making authenticated requests
+// to AgentHive's API. Clipboard operations from the terminal are handled
+// by an injected script that posts messages to the parent via postMessage.
+//
 // Pure content -- no header/back-button/loading chrome of its own. Those
 // live in AgentPage.jsx, which hosts this as one of its tabs alongside
 // ShellPage's content.
 export function AgentTerminalPage({ instance }) {
   const name = instance.spec.name;
   const iframeRef = useRef(null);
-  const cancelledRef = useRef(false);
+  const messageHandlerRef = useRef(null);
+
   useEffect(() => {
-    cancelledRef.current = false;
+    // Listen for clipboard messages from the sandboxed iframe.
+    const handler = (e) => {
+      if (e.source !== iframeRef.current?.contentWindow) return;
+      if (e.data && e.data.type === "ah-clipboard" && typeof e.data.text === "string" && e.data.text.length < 1048576) {
+        writeClipboard(window, e.data.text);
+      }
+    };
+    messageHandlerRef.current = handler;
+    window.addEventListener("message", handler);
     return () => {
-      cancelledRef.current = true;
+      window.removeEventListener("message", handler);
     };
   }, []);
-  const onLoad = useCallback(() => {
-    if (iframeRef.current) hookTtydTerminal(iframeRef.current, () => cancelledRef.current);
-  }, []);
+
   // Claude and Codex both wrap themselves in ttyd+tmux as their only UI
   // (no native web UI either way) -- opencode only has one when its own
   // separate "Terminal (ttyd)" toggle is on.
@@ -109,8 +87,7 @@ export function AgentTerminalPage({ instance }) {
       <iframe
         key={name}
         ref={iframeRef}
-        onLoad={onLoad}
-        allow="clipboard-write"
+        sandbox="allow-scripts"
         src={`/api/instances/${encodeURIComponent(name)}/terminal/`}
         title={`${name} terminal`}
         className="w-full flex-1 border-0"
