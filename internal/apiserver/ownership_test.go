@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,7 +13,6 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -728,6 +726,120 @@ func TestNameClaimRaceSameOwner(t *testing.T) {
 	}
 }
 
-// Suppress unused import warnings
-var _ = metav1.GetOptions{}
-var _ = io.ReadAll
+// ---------- Test: ?name= and ?owner= query filters ----------
+
+func TestListByNameFilter(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	s.addInstance(t, "bob-agent", "qrstvwxz2456", "local:bob")
+
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+
+	// alice querying for alice-agent should find it.
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances?name=alice-agent", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list ?name=alice-agent: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("list ?name=alice-agent: %d instances, want 1", len(result))
+	}
+	spec := result[0]["spec"].(map[string]any)
+	if spec["name"] != "alice-agent" {
+		t.Errorf("list[0] name = %v, want alice-agent", spec["name"])
+	}
+
+	// alice querying for bob-agent should get empty (filtered by owner first).
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances?name=bob-agent", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("list ?name=bob-agent: status = %d, want 200", rec2.Code)
+	}
+	var result2 []map[string]any
+	if err := json.NewDecoder(rec2.Body).Decode(&result2); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result2) != 0 {
+		t.Errorf("list ?name=bob-agent as alice: %d instances, want 0", len(result2))
+	}
+}
+
+func TestListByOwnerFilter(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	s.addInstance(t, "bob-agent", "qrstvwxz2456", "local:bob")
+
+	// Admin can filter by owner.
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances?owner=local:alice", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list ?owner= as admin: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("list ?owner=local:alice: %d instances, want 1", len(result))
+	}
+	spec := result[0]["spec"].(map[string]any)
+	if spec["name"] != "alice-agent" {
+		t.Errorf("list[0] name = %v, want alice-agent", spec["name"])
+	}
+
+	// Non-admin gets 403 for ?owner= filter.
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances?owner=local:alice", nil))
+	if rec2.Code != http.StatusForbidden {
+		t.Errorf("list ?owner= as non-admin: status = %d, want 403", rec2.Code)
+	}
+}
+
+func TestListAndDetailIncludeOwner(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.addInstance(t, "test-agent", "bcdfghjklmnp", "local:alice")
+
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+
+	// Check list response includes owner.
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("list: %d instances, want 1", len(result))
+	}
+	spec := result[0]["spec"].(map[string]any)
+	if spec["owner"] != "local:alice" {
+		t.Errorf("list[0].spec.owner = %v, want local:alice", spec["owner"])
+	}
+
+	// Check detail response includes owner.
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances/bcdfghjklmnp", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("get: status = %d, want 200", rec2.Code)
+	}
+	var detail map[string]any
+	if err := json.NewDecoder(rec2.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	dspec := detail["spec"].(map[string]any)
+	if dspec["owner"] != "local:alice" {
+		t.Errorf("detail.spec.owner = %v, want local:alice", dspec["owner"])
+	}
+}

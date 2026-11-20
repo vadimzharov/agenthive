@@ -72,6 +72,42 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	id := identityFromContext(r.Context())
 	role := roleFromContext(r.Context())
 	list = s.filterInstances(list, id, role)
+
+	// ?owner= filter: admin only.
+	ownerFilter := r.URL.Query().Get("owner")
+	if ownerFilter != "" {
+		if role != "admin" {
+			writeError(w, http.StatusForbidden, errors.New("owner filter requires admin"))
+			return
+		}
+		var filtered []*instances.Instance
+		for _, inst := range list {
+			if instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(ownerFilter) {
+				filtered = append(filtered, inst)
+			}
+		}
+		list = filtered
+		if list == nil {
+			list = []*instances.Instance{}
+		}
+	}
+
+	// ?name= filter: find instance(s) with the given name among what the
+	// caller may already see (post owner-filter).
+	nameFilter := r.URL.Query().Get("name")
+	if nameFilter != "" {
+		var filtered []*instances.Instance
+		for _, inst := range list {
+			if inst.Spec.Name == nameFilter {
+				filtered = append(filtered, inst)
+			}
+		}
+		list = filtered
+		if list == nil {
+			list = []*instances.Instance{}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, list)
 }
 
