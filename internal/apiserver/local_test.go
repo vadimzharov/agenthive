@@ -850,3 +850,48 @@ func TestLoginAuditRecordsActualRole(t *testing.T) {
 		t.Fatalf("actor = %+v, want subject local:bob role user", rec.Actor)
 	}
 }
+
+// Terminal/browser path tokens (#242) carry only the subject; in local
+// mode the middleware must resolve the subject's current role per request.
+func TestProxyTokenRoleResolvedInLocalMode(t *testing.T) {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("x"), bcrypt.MinCost)
+	la := &LocalAuthenticator{
+		dummyHash:   hash,
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"admin": hash, "bob": hash},
+		adminUsers: map[string]struct{}{"admin": {}},
+	})
+	s := &Server{
+		mux:           http.NewServeMux(),
+		authMode:      AuthModeLocal,
+		authenticator: la,
+		localAuth:     la,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	var got Identity
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		got = identityFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	do := func(subject string) int {
+		tok := MintProxyToken(s.proxyTokenKey, "inst", subject)
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+tok+"/", nil))
+		return rec.Code
+	}
+	if c := do("local:admin"); c != http.StatusOK || got.Role != "admin" {
+		t.Fatalf("admin token: status %d role %q, want 200 admin", c, got.Role)
+	}
+	// Non-admin: owner routes are admin-only until #226.
+	if c := do("local:bob"); c != http.StatusForbidden {
+		t.Fatalf("bob token: status %d, want 403", c)
+	}
+	// User removed from the Secret: outstanding tokens stop working.
+	if c := do("local:carol"); c != http.StatusUnauthorized {
+		t.Fatalf("unknown user's token: status %d, want 401", c)
+	}
+}

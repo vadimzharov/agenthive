@@ -129,6 +129,21 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 				return
 			}
 			id = Identity{Subject: claims.Subject, Via: "proxy-token"}
+			// The token carries only the subject. Where the authenticator
+			// can resolve a subject's current role (auth.mode=local), do
+			// it per request, so the role tracks adminUsers and a removed
+			// user's outstanding tokens stop working.
+			if rr, ok := s.authenticator.(subjectRoleResolver); ok {
+				role, known := rr.RoleForSubject(claims.Subject)
+				if !known {
+					writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
+					if s.auditLogger != nil {
+						s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))
+					}
+					return
+				}
+				id.Role = role
+			}
 		} else {
 			id, _ = s.authenticator.Auth(r)
 		}
@@ -367,4 +382,12 @@ func isTokenizedPage(path, prefix string) bool {
 func isProxySubtreePattern(pattern string) bool {
 	return pattern == "GET /api/instances/{name}/terminal/" ||
 		pattern == "GET /api/instances/{name}/browser/"
+}
+
+// subjectRoleResolver is implemented by authenticators that can compute a
+// subject's current role without a request credential -- used for the
+// terminal/browser path tokens (#242), which carry only the subject.
+// known is false when the subject no longer exists.
+type subjectRoleResolver interface {
+	RoleForSubject(subject string) (role string, known bool)
 }

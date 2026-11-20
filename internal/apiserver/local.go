@@ -369,6 +369,21 @@ func (la *LocalAuthenticator) emitAudit(r *http.Request, username, actorSubject 
 	la.audit.Log(rec)
 }
 
+// RoleForSubject implements subjectRoleResolver for the terminal/browser
+// path tokens: "local:<user>" -> the user's current role; known is false
+// if the user is no longer in the users Secret (or the subject isn't local).
+func (la *LocalAuthenticator) RoleForSubject(subject string) (string, bool) {
+	username, ok := strings.CutPrefix(subject, "local:")
+	if !ok {
+		return "", false
+	}
+	store := la.store.Load().(*userStore)
+	if _, exists := store.users[username]; !exists {
+		return "", false
+	}
+	return la.roleForUser(username), true
+}
+
 // roleForUser returns the role for a given username.
 func (la *LocalAuthenticator) roleForUser(username string) string {
 	store := la.store.Load().(*userStore)
