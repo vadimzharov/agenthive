@@ -1,0 +1,581 @@
+package apiserver
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/gorilla/websocket"
+)
+
+// --- stripCallerCredentials unit tests ---
+
+func TestStripCallerHeaders(t *testing.T) {
+	h := make(http.Header)
+	h.Set("Cookie", "probe=1")
+	h.Set("Authorization", "Bearer token")
+	h.Set("Proxy-Authorization", "Basic xyz")
+	h.Set("X-Forwarded-User", "alice")
+	h.Set("X-Forwarded-Email", "alice@example.com")
+	h.Set("X-Forwarded-Groups", "admin")
+	h.Set("X-Forwarded-Preferred-Username", "alice")
+	h.Set("X-Forwarded-Access-Token", "tok")
+	h.Set("Remote-User", "bob")
+	h.Set("Remote-Email", "bob@example.com")
+	h.Set("Remote-Groups", "users")
+	h.Set("Remote-Name", "Bob")
+	h.Set("Cf-Access-Jwt-Assertion", "jwt...")
+	h.Set("Cf-Access-Authenticated-User-Email", "user@example.com")
+	h.Set("X-Pomerium-Jwt-Assertion", "jwt...")
+	h.Set("X-AgentHive-Proxy-Auth", "secret")
+	// Prefix matches
+	h.Set("X-Auth-Request-Token", "tok")
+	h.Set("X-Auth-Request-Email", "alice@x.com")
+	h.Set("Tailscale-User-Login", "alice@x.com")
+	h.Set("Tailscale-User-Extra", "data")
+	// Harmless headers that must survive
+	h.Set("Accept", "text/html")
+	h.Set("Origin", "https://example.com")
+	h.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	h.Set("Sec-WebSocket-Version", "13")
+	h.Set("User-Agent", "test")
+	h.Set("X-Forwarded-For", "1.2.3.4")
+
+	stripCallerCredentials(h)
+
+	// All credential headers must be gone
+	mustGone(t, h,
+		"Cookie", "Authorization", "Proxy-Authorization",
+		"X-Forwarded-User", "X-Forwarded-Email", "X-Forwarded-Groups",
+		"X-Forwarded-Preferred-Username", "X-Forwarded-Access-Token",
+		"Remote-User", "Remote-Email", "Remote-Groups", "Remote-Name",
+		"Cf-Access-Jwt-Assertion", "Cf-Access-Authenticated-User-Email",
+		"X-Pomerium-Jwt-Assertion", "X-AgentHive-Proxy-Auth",
+		"X-Auth-Request-Token", "X-Auth-Request-Email",
+		"Tailscale-User-Login", "Tailscale-User-Extra",
+	)
+
+	// Harmless headers must survive
+	mustHave(t, h, "Accept", "text/html")
+	mustHave(t, h, "Origin", "https://example.com")
+	mustHave(t, h, "Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	mustHave(t, h, "Sec-WebSocket-Version", "13")
+	mustHave(t, h, "User-Agent", "test")
+	mustHave(t, h, "X-Forwarded-For", "1.2.3.4")
+}
+
+func TestStripCallerHeadersCaseInsensitive(t *testing.T) {
+	h := make(http.Header)
+	// http.Header canonicalizes keys, so setting lowercase produces
+	// the canonical form. Verify stripping still works.
+	h.Set("cookie", "probe=1")
+	h.Set("x-forwarded-user", "probe")
+	h.Set("cf-access-jwt-assertion", "probe")
+	stripCallerCredentials(h)
+	mustGone(t, h, "Cookie", "X-Forwarded-User", "Cf-Access-Jwt-Assertion")
+}
+
+// --- Terminal proxy tests ---
+
+func TestTerminalProxyStripsCredentials(t *testing.T) {
+	var receivedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/terminal"
+	proxy := newTerminalProxy(upstreamURL, prefix, "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", prefix+"/", nil)
+	req.Header.Set("Cookie", "probe=1")
+	req.Header.Set("X-Forwarded-User", "probe")
+	req.Header.Set("Cf-Access-Jwt-Assertion", "probe")
+	req.Header.Set("Accept", "text/html")
+	req.Header.Set("User-Agent", "test")
+
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// Credential headers must NOT reach upstream
+	for _, name := range []string{"Cookie", "X-Forwarded-User", "Cf-Access-Jwt-Assertion"} {
+		if v := receivedHeaders.Get(name); v != "" {
+			t.Errorf("upstream received %s=%q, want empty", name, v)
+		}
+	}
+
+	// Auth header must be the injected ttyd auth
+	if v := receivedHeaders.Get("Authorization"); v != "Basic dHl0OjEyMw==" {
+		t.Errorf("Authorization = %q, want %q", v, "Basic dHl0OjEyMw==")
+	}
+
+	// Harmless headers must survive
+	if v := receivedHeaders.Get("Accept"); v != "text/html" {
+		t.Errorf("Accept = %q, want %q", v, "text/html")
+	}
+	if v := receivedHeaders.Get("User-Agent"); v != "test" {
+		t.Errorf("User-Agent = %q, want %q", v, "test")
+	}
+}
+
+func TestTerminalProxyWebSocketUpgrade(t *testing.T) {
+	// Upstream: a WebSocket echo server using gorilla/websocket.
+	var echoUpstream *httptest.Server
+	wsUpgrader := websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+	echoUpstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Record headers before upgrade
+		conn, err := wsUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade failed: %v", err)
+			return
+		}
+		defer conn.Close()
+
+		// Read and echo a message
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			t.Errorf("read failed: %v", err)
+			return
+		}
+		conn.WriteMessage(websocket.TextMessage, msg)
+	}))
+	defer echoUpstream.Close()
+
+	upstreamURL, _ := url.Parse(echoUpstream.URL)
+	prefix := "/api/instances/test/terminal"
+	proxy := newTerminalProxy(upstreamURL, prefix, "Basic dHl0OjEyMw==")
+
+	// Start a test HTTP server that runs the proxy
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.ServeHTTP(w, r)
+	}))
+	defer proxyServer.Close()
+
+	// Upgrade to WebSocket through the proxy
+	dialURL := strings.Replace(proxyServer.URL, "http://", "ws://", 1) + prefix + "/"
+	conn, resp, err := websocket.DefaultDialer.Dial(dialURL, http.Header{
+		"Cookie":           {"probe=1"},
+		"X-Forwarded-User": {"probe"},
+	})
+	if err != nil {
+		t.Fatalf("dial failed (status %d): %v", resp.StatusCode, err)
+	}
+	defer conn.Close()
+
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("expected 101, got %d", resp.StatusCode)
+	}
+
+	// Send and receive a message
+	const msg = "hello"
+	err = conn.WriteMessage(websocket.TextMessage, []byte(msg))
+	if err != nil {
+		t.Fatalf("write failed: %v", err)
+	}
+
+	_, received, err := conn.ReadMessage()
+	if err != nil {
+		t.Fatalf("read failed: %v", err)
+	}
+	if string(received) != msg {
+		t.Errorf("echo = %q, want %q", string(received), msg)
+	}
+}
+
+func TestTerminalProxyStripsSetCookie(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "upstream=value")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	if v := rec.Header().Get("Set-Cookie"); v != "" {
+		t.Errorf("client received Set-Cookie=%q, want empty", v)
+	}
+}
+
+// --- Browser proxy tests ---
+
+func TestBrowserProxyStripsCredentials(t *testing.T) {
+	var receivedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("ok"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/browser"
+	authCookie := "session123"
+	invalidated := false
+	proxy := newBrowserProxy(upstreamURL, prefix, authCookie, true, "/retry", func() {
+		invalidated = true
+	})
+
+	req := httptest.NewRequest("GET", prefix+"/", nil)
+	req.Header.Set("Cookie", "probe=1")
+	req.Header.Set("X-Forwarded-User", "probe")
+	req.Header.Set("Cf-Access-Jwt-Assertion", "probe")
+	req.Header.Set("Accept", "text/html")
+
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// Credential headers must NOT reach upstream
+	for _, name := range []string{"X-Forwarded-User", "Cf-Access-Jwt-Assertion"} {
+		if v := receivedHeaders.Get(name); v != "" {
+			t.Errorf("upstream received %s=%q, want empty", name, v)
+		}
+	}
+
+	// Cookie must be only the auth cookie
+	if v := receivedHeaders.Get("Cookie"); v != browserAuthCookieName+"="+authCookie {
+		t.Errorf("Cookie = %q, want %q", v, browserAuthCookieName+"="+authCookie)
+	}
+
+	// Cache should NOT have been invalidated (fresh login, no stale redirect)
+	if invalidated {
+		t.Error("cache was invalidated unexpectedly")
+	}
+}
+
+func TestBrowserProxyStripsSetCookie(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "upstream=value")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "session123", true, "/retry", func() {})
+
+	req := httptest.NewRequest("GET", "/api/instances/test/browser/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	if v := rec.Header().Get("Set-Cookie"); v != "" {
+		t.Errorf("client received Set-Cookie=%q, want empty", v)
+	}
+}
+
+func TestBrowserProxyStaleSessionRedirect(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/login?redirect=/")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/browser"
+	authCookie := "stale-session"
+	retryURL := prefix + "/app/index.html"
+	var invalidated bool
+	proxy := newBrowserProxy(upstreamURL, prefix, authCookie, false, retryURL, func() {
+		invalidated = true
+	})
+
+	req := httptest.NewRequest("GET", retryURL, nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	if !invalidated {
+		t.Error("cache should have been invalidated")
+	}
+	if loc := rec.Header().Get("Location"); loc != retryURL {
+		t.Errorf("Location = %q, want %q", loc, retryURL)
+	}
+}
+
+func TestBrowserProxyFreshLoginPassthroughRedirect(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/login?redirect=/")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/browser"
+	var invalidated bool
+	proxy := newBrowserProxy(upstreamURL, prefix, "fresh-cookie", true, prefix, func() {
+		invalidated = true
+	})
+
+	req := httptest.NewRequest("GET", prefix+"/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// Fresh login: redirect should pass through, cache NOT invalidated
+	if invalidated {
+		t.Error("cache should NOT have been invalidated for fresh login")
+	}
+	if loc := rec.Header().Get("Location"); loc != "/login?redirect=/" {
+		t.Errorf("Location = %q, want %q", loc, "/login?redirect=/")
+	}
+}
+
+// --- Helper tests for the proxy path rewrite ---
+
+func TestTerminalProxyPathRewrite(t *testing.T) {
+	var receivedPath string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/terminal"
+	proxy := newTerminalProxy(upstreamURL, prefix, "Basic dHl0OjEyMw==")
+
+	// Test root path
+	req := httptest.NewRequest("GET", prefix+"/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+	if receivedPath != "/" {
+		t.Errorf("root path = %q, want %q", receivedPath, "/")
+	}
+
+	// Test subpath
+	req = httptest.NewRequest("GET", prefix+"/ws", nil)
+	rec = httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+	if receivedPath != "/ws" {
+		t.Errorf("subpath = %q, want %q", receivedPath, "/ws")
+	}
+}
+
+// --- Additional edge case tests ---
+
+func TestStripCallerHeadersDoesNotAffectEmptyHeader(t *testing.T) {
+	h := make(http.Header)
+	// Should not panic
+	stripCallerCredentials(h)
+}
+
+func TestTerminalProxyPreservesAcceptEncoding(t *testing.T) {
+	var receivedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeaders = r.Header
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	req.Header.Set("Accept-Encoding", "gzip, deflate")
+	req.Header.Set("Cookie", "probe=1")
+
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	if v := receivedHeaders.Get("Accept-Encoding"); v != "gzip, deflate" {
+		t.Errorf("Accept-Encoding = %q, want %q", v, "gzip, deflate")
+	}
+}
+
+// Test that the websocket upgrade works end-to-end with credential stripping.
+func TestTerminalProxyWebSocketNoCredentialsLeak(t *testing.T) {
+	var upstreamHeaders http.Header
+	wsUpgrader := websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+	echoUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHeaders = r.Header.Clone()
+		conn, err := wsUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Logf("upgrade failed: %v", err)
+			return
+		}
+		defer conn.Close()
+		// Read and echo
+		_, msg, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		conn.WriteMessage(websocket.TextMessage, msg)
+	}))
+	defer echoUpstream.Close()
+
+	upstreamURL, _ := url.Parse(echoUpstream.URL)
+	prefix := "/api/instances/test/terminal"
+	proxy := newTerminalProxy(upstreamURL, prefix, "Basic dHl0OjEyMw==")
+
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.ServeHTTP(w, r)
+	}))
+	defer proxyServer.Close()
+
+	dialURL := strings.Replace(proxyServer.URL, "http://", "ws://", 1) + prefix + "/"
+	conn, resp, err := websocket.DefaultDialer.Dial(dialURL, http.Header{
+		"Cookie":                  {"leak=1"},
+		"X-Forwarded-User":        {"leak"},
+		"Cf-Access-Jwt-Assertion": {"leak"},
+	})
+	if err != nil {
+		t.Fatalf("dial failed (status %d): %v", resp.StatusCode, err)
+	}
+	defer conn.Close()
+
+	// Check that credential headers did NOT reach the upstream
+	for _, name := range []string{"Cookie", "X-Forwarded-User", "Cf-Access-Jwt-Assertion"} {
+		if v := upstreamHeaders.Get(name); v != "" {
+			t.Errorf("upstream WebSocket saw %s=%q, want empty", name, v)
+		}
+	}
+
+	// Verify the auth header IS present
+	if v := upstreamHeaders.Get("Authorization"); v != "Basic dHl0OjEyMw==" {
+		t.Errorf("Authorization = %q, want %q", v, "Basic dHl0OjEyMw==")
+	}
+}
+
+// Test browser proxy with header echo to verify cookie replacement.
+func TestBrowserProxyCookieReplacement(t *testing.T) {
+	var receivedCookie string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedCookie = r.Header.Get("Cookie")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/browser"
+	proxy := newBrowserProxy(upstreamURL, prefix, "myauth123", true, prefix, func() {})
+
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.ServeHTTP(w, r)
+	}))
+	defer proxyServer.Close()
+
+	// Client sends its own cookies
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	req, _ := http.NewRequest("GET", proxyServer.URL+prefix+"/", nil)
+	req.Header.Set("Cookie", "session=abc; other=xyz")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	// Upstream should only see the auth cookie
+	if !strings.Contains(receivedCookie, browserAuthCookieName+"=myauth123") {
+		t.Errorf("upstream Cookie = %q, want to contain %q", receivedCookie, browserAuthCookieName+"=myauth123")
+	}
+	if strings.Contains(receivedCookie, "session=abc") {
+		t.Error("upstream should not see client's session cookie")
+	}
+	if strings.Contains(receivedCookie, "other=xyz") {
+		t.Error("upstream should not see client's other cookie")
+	}
+}
+
+// Test that the browser proxy strips X-Auth-Request-* and Tailscale-User-* prefixes.
+func TestBrowserProxyStripsPrefixHeaders(t *testing.T) {
+	var receivedHeaders http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		receivedHeaders = r.Header.Clone()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess", true, "/retry", func() {})
+
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.ServeHTTP(w, r)
+	}))
+	defer proxyServer.Close()
+
+	client := &http.Client{}
+	req, _ := http.NewRequest("GET", proxyServer.URL+"/api/instances/test/browser/", nil)
+	req.Header.Set("X-Auth-Request-Token", "probe")
+	req.Header.Set("Tailscale-User-Login", "probe")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("request failed: %v", err)
+	}
+	defer resp.Body.Close()
+
+	for _, name := range []string{"X-Auth-Request-Token", "Tailscale-User-Login"} {
+		if v := receivedHeaders.Get(name); v != "" {
+			t.Errorf("upstream received %s=%q, want empty", name, v)
+		}
+	}
+}
+
+// Test browser proxy WebSocket passthrough (noVNC uses websockets).
+func TestBrowserProxyWebSocketPassthrough(t *testing.T) {
+	var upstreamHeaders http.Header
+	wsUpgrader := websocket.Upgrader{
+		CheckOrigin: func(r *http.Request) bool { return true },
+	}
+	echoUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamHeaders = r.Header.Clone()
+		conn, err := wsUpgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+	}))
+	defer echoUpstream.Close()
+
+	upstreamURL, _ := url.Parse(echoUpstream.URL)
+	prefix := "/api/instances/test/browser"
+	proxy := newBrowserProxy(upstreamURL, prefix, "ws-cookie", true, prefix, func() {})
+
+	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxy.ServeHTTP(w, r)
+	}))
+	defer proxyServer.Close()
+
+	dialURL := strings.Replace(proxyServer.URL, "http://", "ws://", 1) + prefix + "/websockify"
+	conn, resp, err := websocket.DefaultDialer.Dial(dialURL, http.Header{
+		"Cookie": {"leak=1"},
+	})
+	if err != nil {
+		t.Fatalf("dial failed (status %d): %v", resp.StatusCode, err)
+	}
+	defer conn.Close()
+
+	// Auth cookie should be set, not the caller's cookie
+	if v := upstreamHeaders.Get("Cookie"); !strings.Contains(v, browserAuthCookieName+"=ws-cookie") {
+		t.Errorf("Cookie = %q, want to contain %q", v, browserAuthCookieName+"=ws-cookie")
+	}
+}
+
+// mustGone asserts that none of the given header names are present in h.
+func mustGone(t *testing.T, h http.Header, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if v := h.Values(name); len(v) > 0 {
+			t.Errorf("header %s = %v, want empty", name, v)
+		}
+	}
+}
+
+// mustHave asserts that h.Get(name) == want.
+func mustHave(t *testing.T, h http.Header, name, want string) {
+	t.Helper()
+	if got := h.Get(name); got != want {
+		t.Errorf("%s = %q, want %q", name, got, want)
+	}
+}

@@ -17,6 +17,33 @@ func terminalPrefix(name string) string {
 	return "/api/instances/" + name + "/terminal"
 }
 
+// newTerminalProxy returns a reverse proxy that forwards to the given
+// upstream ttyd process, stripping the caller's credential headers and
+// injecting the upstream Authorization header.
+func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.ReverseProxy {
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	baseDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		baseDirector(req)
+		req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
+		if req.URL.Path == "" {
+			req.URL.Path = "/"
+		}
+		// Path was just hand-edited above -- clear RawPath so Go
+		// re-derives the escaped form from Path instead of forwarding a
+		// now-mismatched one (http.Request docs: RawPath is only a hint
+		// when it doesn't correspond to EscapedPath(Path)).
+		req.URL.RawPath = ""
+		stripCallerCredentials(req.Header)
+		req.Header.Set("Authorization", authHeader)
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del("Set-Cookie")
+		return nil
+	}
+	return proxy
+}
+
 // handleInstanceTerminal reverse-proxies everything under
 // /api/instances/{name}/terminal/ straight to that instance's own ttyd
 // process (one of the chart's two Services, port 80, in the instance's
@@ -65,21 +92,7 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 	}
 
 	prefix := terminalPrefix(name)
-	proxy := httputil.NewSingleHostReverseProxy(upstream)
-	baseDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		baseDirector(req)
-		req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
-		if req.URL.Path == "" {
-			req.URL.Path = "/"
-		}
-		// Path was just hand-edited above -- clear RawPath so Go
-		// re-derives the escaped form from Path instead of forwarding a
-		// now-mismatched one (http.Request docs: RawPath is only a hint
-		// when it doesn't correspond to EscapedPath(Path)).
-		req.URL.RawPath = ""
-		req.Header.Set("Authorization", target.AuthHeader)
-	}
+	proxy := newTerminalProxy(upstream, prefix, target.AuthHeader)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		log.Printf("terminal proxy for %q: %v", name, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's terminal -- it may still be starting up"))
