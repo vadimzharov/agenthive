@@ -367,6 +367,7 @@ func (la *LocalAuthenticator) verifySession(cookieValue string) (Identity, error
 		Subject: "local:" + p.Username,
 		Name:    p.Username,
 		Via:     "local",
+		Role:    la.roleForUser(p.Username),
 	}, nil
 }
 
