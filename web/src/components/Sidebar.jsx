@@ -1,5 +1,5 @@
 import React from "react";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut } from "lucide-react";
 import { cn } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -57,7 +57,7 @@ const NAV_ITEMS = [
 // { type: "agent", name, tab }), not just a bare id, since highlighting
 // an instance row needs to know *which* instance, not just that the
 // Agents section is active.
-export function Sidebar({ active, onNavigate, instances }) {
+export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
   return (
     <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
@@ -118,6 +118,20 @@ export function Sidebar({ active, onNavigate, instances }) {
             </button>
           ))}
         </div>
+
+        {/* Logout button (auth.mode=local, issue #224) */}
+        {user && (
+          <div className="px-2 pb-2 border-t border-border">
+            <button
+              type="button"
+              onClick={onLogout}
+              className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            >
+              <LogOut className="h-4 w-4" />
+              <span className="truncate">{user.name}</span>
+            </button>
+          </div>
+        )}
       </nav>
     </aside>
   );

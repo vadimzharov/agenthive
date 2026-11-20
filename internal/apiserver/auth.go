@@ -23,6 +23,7 @@ type Identity struct {
 	Name    string   // display name, may be empty
 	Groups  []string // group memberships (proxy mode)
 	Via     string   // how the caller authenticated: "none", "local", "proxy-jwt", "proxy-secret", "api-key"
+	Role    string   // pre-computed role from authenticator (used by roleFor in local/proxy mode)
 }
 
 // Authenticator produces an Identity from an HTTP request.
@@ -66,13 +67,18 @@ const (
 )
 
 // roleFor computes the caller's role from their identity and the current
-// auth mode. In "none" mode every caller is admin. In "local" and "proxy"
-// mode (not yet implemented) the role comes from adminGroups/adminUsers config.
+// auth mode. In "none" mode every caller is admin. In "local" mode the
+// role comes from the adminUsers config (checked by the LocalAuthenticator
+// at login time and stored in the session). In "proxy" mode (not yet
+// implemented) the role comes from adminGroups config.
 func roleFor(id Identity, mode AuthMode) string {
 	switch mode {
 	case AuthModeNone:
 		return "admin"
 	default:
+		if id.Role != "" {
+			return id.Role
+		}
 		return "user"
 	}
 }

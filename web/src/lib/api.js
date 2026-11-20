@@ -2,9 +2,25 @@
 // identical endpoints the vanilla web/app.js UI uses, just consumed here
 // with fetch + async/await instead of DOM string-building.
 
+// Auth state, updated by login/logout handlers and checked by request().
+let _authState = { loggedIn: null }; // null = unknown
+
 async function request(url, options) {
   const res = await fetch(url, options);
   if (!res.ok && res.status !== 204) {
+    if (res.status === 401) {
+      _authState.loggedIn = false;
+      const body = await res.json().catch(() => ({}));
+      const err = new Error(body.error || `${res.status} ${res.statusText}`);
+      err.status = 401;
+      throw err;
+    }
+    if (res.status === 403) {
+      const body = await res.json().catch(() => ({}));
+      const err = new Error(body.error || `${res.status} ${res.statusText}`);
+      err.status = 403;
+      throw err;
+    }
     const body = await res.json().catch(() => ({}));
     throw new Error(body.error || `${res.status} ${res.statusText}`);
   }
@@ -79,13 +95,13 @@ export const api = {
   // 202: the instance shows as Deleting until the controller's teardown
   // finishes and it drops out of the list.
   deleteInstance: (name) =>
-    request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE" }),
+    request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
   getInstancePasswords: (name) => request(`/api/instances/${encodeURIComponent(name)}/password`),
   // Live pods, containers, volumes and events behind the Status tab (#42).
   getInstanceDetails: (name) => request(`/api/instances/${encodeURIComponent(name)}/details`),
   // Rolls the instance's pods so they pick up edits that didn't restart
   // them on save -- the "Restart pending" badge (issue #48).
-  restartInstance: (name) => request(`/api/instances/${encodeURIComponent(name)}/restart`, { method: "POST" }),
+  restartInstance: (name) => request(`/api/instances/${encodeURIComponent(name)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" } }),
 
   // Save a running Claude/Codex instance's config (login + session
   // history) onto AgentHive's own saved-configs PVC -- see issue #3.
@@ -98,14 +114,14 @@ export const api = {
       body: JSON.stringify({ name: savedConfigName || "" }),
     }),
   listSavedConfigs: () => request("/api/saved-configs"),
-  deleteSavedConfig: (name) => request(`/api/saved-configs/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  deleteSavedConfig: (name) => request(`/api/saved-configs/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
   // "Access files" on a saved config (issue #25). Start opens (or
   // reattaches to) the session; the terminal itself is the
   // .../edit-session/shell WebSocket (ExecTerminal). None of these return
   // file contents. saveAs, if given, saves as a new saved config instead
   // of overwriting this one. Both save and discard end the session.
   startConfigEditSession: (name) =>
-    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session`, { method: "POST" }),
+    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session`, { method: "POST", headers: { "Content-Type": "application/json" } }),
   saveConfigEditSession: (name, saveAs) =>
     request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session/save`, {
       method: "POST",
@@ -113,7 +129,7 @@ export const api = {
       body: JSON.stringify({ saveAs: saveAs || "" }),
     }),
   discardConfigEditSession: (name) =>
-    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session`, { method: "DELETE" }),
+    request(`/api/saved-configs/${encodeURIComponent(name)}/edit-session`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
   // Saved repositories (Repositories page, issue #22) -- SSH URLs only,
   // no secrets; keys stay in Credentials.
@@ -130,7 +146,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteRepository: (id) => request(`/api/repositories/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
   listCredentials: () => request("/api/credentials"),
   createCredential: (payload) =>
@@ -139,7 +155,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  deleteCredential: (name) => request(`/api/credentials/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  deleteCredential: (name) => request(`/api/credentials/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 
   // No PUT counterpart -- this isn't a fleet-wide setting, just what the
   // create/edit-instance form's RuntimeClass dropdown lists (see
@@ -249,6 +265,20 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // Auth endpoints (auth.mode=local, issue #224)
+  login: (username, password) =>
+    request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password }),
+    }).then(() => { _authState.loggedIn = true; }),
+  logout: () =>
+    request("/api/auth/logout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }).then(() => { _authState.loggedIn = false; }),
+  getMe: () => request("/api/auth/me"),
+
   // Custom skills library (Harness -> Skills tab, issue #27)
   listCustomSkills: () => request("/api/custom-skills"),
   createCustomSkill: (payload) =>
@@ -264,5 +294,5 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  deleteCustomSkill: (name) => request(`/api/custom-skills/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  deleteCustomSkill: (name) => request(`/api/custom-skills/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 };

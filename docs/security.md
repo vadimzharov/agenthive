@@ -8,8 +8,41 @@ Read this before exposing AgentHive beyond your own workstation.
     Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
     it past a private network -- this is called out again in
     `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
-    and proxy-based auth (`auth.mode=proxy`) are planned for future
-    releases.
+    is available; proxy-based auth (`auth.mode=proxy`) is planned (#225).
+- **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
+    Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
+    at load time). The session cookie (`agenthive-session`) is signed with
+    HMAC-SHA256, marked `HttpOnly`, `Secure`, and `SameSite=Lax`, and
+    contains a SHA-256 fingerprint of the user's bcrypt hash. Changing a
+    user's password in the Secret invalidates all existing sessions for
+    that user within seconds (the Secret is watched, not polled). The
+    cookie is valid for 12 hours.
+- **Local auth rate limits.** Failed login attempts are limited per
+    (username, IP) to 10 per minute and per username (across all IPs) to
+    30 per minute. The client IP is extracted without the ephemeral port
+    so requests from the same IP share a window. Behind an Ingress the
+    per-IP limit is effectively per-ingress-load-balancer, and a flood
+    targeting one username can delay that user's login for up to a minute.
+    Rate-limited attempts return `429` with a `Retry-After` header.
+    Rate-limiter memory is bounded: entries with expired windows are
+    cleaned up, and the total number of tracked keys is capped at 10,000.
+- **Local auth CSRF protection.** Every mutating API route (POST/PUT/PATCH/
+    DELETE) that carries a body or a `Content-Type` header requires
+    `Content-Type: application/json`; requests with a different content
+    type (e.g. `multipart/form-data` from a cross-site form) receive `415`.
+    Requests with no body and no `Content-Type` header pass through (e.g.
+    `curl -X DELETE` without `-H`). The WebSocket upgrade for the shell
+    uses gorilla/websocket's default Origin check, which rejects cross-origin
+    connections.
+- **Local auth audit.** Login and logout produce audit lines. Successful
+    login records the actor as `local:<username>`. Failed login and
+    rate-limited attempts record the target as `{"kind":"user","name":"<username>"}`
+    with an empty actor and the appropriate status (`401` or `429`). The
+    password never appears in audit output or in the `log` stream.
+- **Local auth requires HTTPS** (or `kubectl port-forward` to `localhost`).
+    The session cookie is marked `Secure`, so it will not be sent over
+    plain HTTP. Without HTTPS the cookie is never delivered and login
+    will fail.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`

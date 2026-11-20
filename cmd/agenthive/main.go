@@ -13,15 +13,18 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -52,7 +55,7 @@ func run() error {
 	case apiserver.AuthModeNone:
 		// proceed
 	case apiserver.AuthModeLocal:
-		log.Fatal("AGENTHIVE_AUTH_MODE=local is not yet implemented (see #224)")
+		// proceed — wired below after clientset is created
 	case apiserver.AuthModeProxy:
 		log.Fatal("AGENTHIVE_AUTH_MODE=proxy is not yet implemented (see #225)")
 	default:
@@ -142,17 +145,45 @@ func run() error {
 	}
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
-	srv.SetAuthMode(authMode)
-	httpServer := &http.Server{
-		Addr:              addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
 
 	// Created before any goroutine launch below so both the HTTP server
 	// and the task watcher share the same shutdown signal.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Wire auth mode.
+	if authMode == apiserver.AuthModeLocal {
+		// Ensure the session signing key Secret exists.
+		sessionKey, err := ensureSessionKey(context.Background(), clientset, storeNamespace)
+		if err != nil {
+			return fmt.Errorf("ensuring session signing key: %w", err)
+		}
+
+		// Ensure the users Secret exists (create with initial admin if not).
+		usersSecret := envOr("AGENTHIVE_LOCAL_USERS_SECRET", "agenthive-local-users")
+		adminUsersRaw := envOr("AGENTHIVE_LOCAL_ADMIN_USERS", "admin")
+		adminUsers := strings.Split(adminUsersRaw, ",")
+		for i := range adminUsers {
+			adminUsers[i] = strings.TrimSpace(adminUsers[i])
+		}
+
+		err = ensureUsersSecret(context.Background(), clientset, storeNamespace, usersSecret, adminUsers)
+		if err != nil {
+			return fmt.Errorf("ensuring users Secret: %w", err)
+		}
+
+		la := apiserver.NewLocalAuthenticator(clientset, storeNamespace, usersSecret, adminUsers, sessionKey, srv.AuditLogger())
+		srv.SetLocalAuth(la)
+		la.Start(ctx)
+	} else {
+		srv.SetAuthMode(authMode)
+	}
+
+	httpServer := &http.Server{
+		Addr:              addr,
+		Handler:           srv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
 
 	mgrErr := make(chan error, 1)
 	go func() { mgrErr <- mgr.Start(ctx) }()
@@ -248,4 +279,123 @@ func envOr(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// ensureSessionKey creates the agenthive-session-key Secret in the given
+// namespace if it doesn't exist, or reads it if it does. The key (32 random
+// bytes) is stored under the key "key" and is used to sign session cookies.
+func ensureSessionKey(ctx context.Context, clientset kubernetes.Interface, namespace string) ([]byte, error) {
+	const secretName = "agenthive-session-key"
+	sec, err := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err == nil {
+		key := sec.Data["key"]
+		if len(key) == 32 {
+			return key, nil
+		}
+		return nil, fmt.Errorf("session key Secret exists but key is %d bytes (expected 32)", len(key))
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("reading session key Secret: %w", err)
+	}
+	// Create it.
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("generating session key: %w", err)
+	}
+	_, err = clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      secretName,
+			Namespace: namespace,
+		},
+		Data: map[string][]byte{"key": key},
+	}, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		sec, getErr := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+		if getErr != nil {
+			return nil, fmt.Errorf("reading session key Secret after race: %w", getErr)
+		}
+		if key := sec.Data["key"]; len(key) == 32 {
+			return key, nil
+		}
+		return nil, fmt.Errorf("session key Secret exists but key is %d bytes (expected 32)", len(sec.Data["key"]))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("creating session key Secret: %w", err)
+	}
+	return key, nil
+}
+
+// ensureUsersSecret creates the users Secret with a single initial admin user
+// if it doesn't exist. Only the first entry of adminUsers is created, with a
+// randomly generated password. If the Secret already exists, it is left unchanged.
+// After creating the users Secret, it also creates the agenthive-initial-admin
+// Secret with the plain password and username (for the admin to retrieve once).
+func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, namespace, secretName string, adminUsers []string) error {
+	if len(adminUsers) == 0 {
+		return nil
+	}
+	firstAdmin := adminUsers[0]
+
+	_, err := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err == nil {
+		// Secret already exists — nothing to do.
+		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("reading users Secret: %w", err)
+	}
+
+	// Generate random password for the initial admin user.
+	passwordBytes := make([]byte, 16)
+	if _, err := rand.Read(passwordBytes); err != nil {
+		return fmt.Errorf("generating admin password: %w", err)
+	}
+	password := base64.StdEncoding.EncodeToString(passwordBytes)
+
+	// Hash with bcrypt.
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hashing admin password: %w", err)
+	}
+
+	// Build htpasswd content — only the first admin user.
+	htpasswd := firstAdmin + ":" + string(hash) + "\n"
+
+	// Create the users Secret.
+	_, err = clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      secretName,
+			Namespace: namespace,
+		},
+		Data: map[string][]byte{"htpasswd": []byte(htpasswd)},
+	}, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		// Race: another replica created it. Nothing to do.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("creating users Secret: %w", err)
+	}
+
+	// Create the initial-admin Secret with the plain password and username.
+	_, err = clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "agenthive-initial-admin",
+			Namespace: namespace,
+		},
+		StringData: map[string]string{
+			"username": firstAdmin,
+			"password": password,
+		},
+	}, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		// Another replica created it, or admin already retrieved it.
+		return nil
+	}
+	if err != nil {
+		log.Printf("warning: could not create initial-admin Secret: %v", err)
+		// Non-fatal: the admin can reset their password manually.
+	}
+
+	return nil
 }

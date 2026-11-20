@@ -74,6 +74,12 @@ export function useInstancesPoll(setInstances, setInstancesError, setInstancesLo
           if (!hasLoaded.current) {
             setInstancesError(err.message);
           }
+          // 401 → redirect to login, 403 → permission denied
+          if (err.status === 401) {
+            window.dispatchEvent(new CustomEvent("auth-401"));
+          } else if (err.status === 403) {
+            window.dispatchEvent(new CustomEvent("auth-403", { detail: err.message }));
+          }
           if (!errorLogged.current) {
             errorLogged.current = true;
             console.warn("[useInstancesPoll] poll failed:", err.message);
