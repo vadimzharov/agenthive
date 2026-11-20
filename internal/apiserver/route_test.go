@@ -13,8 +13,11 @@ import (
 	"net/http/httptest"
 	"path"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestStatusResponseWriter(t *testing.T) {
@@ -210,6 +213,83 @@ func TestMiddlewareRequestID(t *testing.T) {
 	}
 }
 
+// goldenRoutes is every route AgentHive registers, with its access level
+// and sensitive-read flag (design: docs/design/multi-user.md, table 2.2).
+// Adding, removing or re-levelling a route must update this table, which
+// makes the change visible in review.
+var goldenRoutes = []struct {
+	pattern   string
+	level     AccessLevel
+	sensitive bool
+}{
+	{"GET /healthz", public, false},
+	{"GET /api/version", public, false},
+	{"GET /api/auth/me", user, false},
+	{"GET /api/instances", userFiltered, false},
+	{"POST /api/instances", user, false},
+	{"POST /api/instances/check", user, false},
+	{"GET /api/instances/{name}", owner, false},
+	{"GET /api/instances/{name}/details", owner, false},
+	{"PUT /api/instances/{name}", owner, false},
+	{"POST /api/instances/{name}/check", owner, false},
+	{"DELETE /api/instances/{name}", owner, false},
+	{"POST /api/instances/{name}/restart", owner, false},
+	{"GET /api/instances/{name}/terminal/", owner, true},
+	{"GET /api/instances/{name}/browser/", owner, true},
+	{"GET /api/instances/{name}/password", owner, true},
+	{"GET /api/instances/{name}/shell", owner, true},
+	{"GET /api/instances/{name}/logs", owner, true},
+	{"POST /api/instances/{name}/save-config", owner, false},
+	{"GET /api/saved-configs", userFiltered, false},
+	{"DELETE /api/saved-configs/{name}", owner, false},
+	{"POST /api/saved-configs/{name}/edit-session", owner, false},
+	{"DELETE /api/saved-configs/{name}/edit-session", owner, false},
+	{"GET /api/saved-configs/{name}/edit-session/shell", owner, true},
+	{"POST /api/saved-configs/{name}/edit-session/save", owner, false},
+	{"GET /api/credentials", userFiltered, false},
+	{"POST /api/credentials", user, false},
+	{"DELETE /api/credentials/{name}", owner, false},
+	{"GET /api/custom-skills", user, false},
+	{"POST /api/custom-skills", admin, false},
+	{"GET /api/custom-skills/{name}", user, false},
+	{"PUT /api/custom-skills/{name}", admin, false},
+	{"DELETE /api/custom-skills/{name}", admin, false},
+	{"GET /api/repositories", userFiltered, false},
+	{"POST /api/repositories", user, false},
+	{"PUT /api/repositories/{id}", owner, false},
+	{"DELETE /api/repositories/{id}", owner, false},
+	{"GET /api/agent-defaults", user, false},
+	{"PUT /api/agent-defaults", admin, false},
+	{"GET /api/agent-resource-defaults", user, false},
+	{"PUT /api/agent-resource-defaults", admin, false},
+	{"GET /api/runtime-classes", user, false},
+	{"GET /api/settings/harness-tool-images", user, false},
+	{"PUT /api/settings/harness-tool-images", admin, false},
+	{"GET /api/settings/harness-runtime-image", admin, false},
+	{"PUT /api/settings/harness-runtime-image", admin, false},
+	{"GET /api/settings/harness-capability-images", admin, false},
+	{"PUT /api/settings/harness-capability-images", admin, false},
+	{"GET /api/settings/harness-capability-resources", admin, false},
+	{"PUT /api/settings/harness-capability-resources", admin, false},
+	{"GET /api/settings/harness-capability-labels", user, false},
+	{"PUT /api/settings/harness-capability-labels", admin, false},
+	{"GET /api/settings/harness-skills", admin, false},
+	{"PUT /api/settings/harness-skills", admin, false},
+	{"GET /api/settings/storage-class", admin, false},
+	{"PUT /api/settings/storage-class", admin, false},
+	{"GET /api/settings/domain", user, false},
+	{"PUT /api/settings/domain", admin, false},
+	{"GET /api/settings/routing", admin, false},
+	{"PUT /api/settings/routing", admin, false},
+	{"GET /api/settings/k8s-sandbox", admin, false},
+	{"PUT /api/settings/k8s-sandbox", admin, false},
+	{"GET /api/settings/llm-endpoints", user, false},
+	{"PUT /api/settings/llm-endpoints", admin, false},
+	{"GET /api/settings/litellm-endpoints", user, false},
+	{"PUT /api/settings/litellm-endpoints", admin, false},
+	{"GET /", public, false},
+}
+
 func TestRouteEntriesGolden(t *testing.T) {
 	s := &Server{
 		mux:           http.NewServeMux(),
@@ -221,21 +301,41 @@ func TestRouteEntriesGolden(t *testing.T) {
 	}
 	s.routes()
 
-	// We have 65 route entries: all s.route()/s.routeSensitive() calls
-	// The static UI uses s.mux.Handle directly, so not counted.
-	count := len(s.routeEntries)
-	if count != 66 {
-		t.Errorf("routeEntries count = %d, want 66", count)
+	type key struct {
+		level     AccessLevel
+		sensitive bool
 	}
-
-	// Every entry must have a non-zero level
-	for i, e := range s.routeEntries {
+	want := map[string]key{}
+	for _, g := range goldenRoutes {
+		if _, dup := want[g.pattern]; dup {
+			t.Fatalf("golden table lists %q twice", g.pattern)
+		}
+		want[g.pattern] = key{g.level, g.sensitive}
+	}
+	got := map[string]key{}
+	for _, e := range s.routeEntries {
 		if e.level == levelUnset {
-			t.Errorf("entry %d (%s): level is unset", i, e.pattern)
+			t.Errorf("%s: level is unset", e.pattern)
 		}
-		if e.pattern == "" {
-			t.Errorf("entry %d: pattern is empty", i)
+		got[e.pattern] = key{e.level, e.sensitiveRead}
+	}
+	for p, w := range want {
+		g, ok := got[p]
+		if !ok {
+			t.Errorf("route %q is in the golden table but not registered", p)
+			continue
 		}
+		if g != w {
+			t.Errorf("route %q: registered as level=%d sensitive=%v, golden table says level=%d sensitive=%v", p, g.level, g.sensitive, w.level, w.sensitive)
+		}
+	}
+	for p := range got {
+		if _, ok := want[p]; !ok {
+			t.Errorf("route %q is registered but missing from the golden table (add it with its access level)", p)
+		}
+	}
+	if len(s.routeEntries) != len(got) {
+		t.Errorf("%d routes registered but only %d distinct patterns", len(s.routeEntries), len(got))
 	}
 }
 
@@ -476,31 +576,107 @@ func TestAuditEarlyEmit(t *testing.T) {
 	}
 }
 
+// syncBuffer is a goroutine-safe audit sink: the server writes audit lines
+// from its own goroutines while the test reads them.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) lines() []map[string]any {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(b.buf.String()), "\n") {
+		if l == "" {
+			continue
+		}
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func TestAuditWebSocketHijack(t *testing.T) {
-	// Verify that Hijack triggers onStart callback with 101.
-	var calledStatus int
-	var called bool
-	sr := &statusResponseWriter{
-		ResponseWriter: httptest.NewRecorder(),
-		recorded:       false,
-		onStart: func(status int) {
-			called = true
-			calledStatus = status
-		},
+	// A real WebSocket upgrade through s.routeSensitive: the upgrader hijacks
+	// the connection through statusResponseWriter, which must emit exactly
+	// one audit line with status 101 while the connection is still open.
+	buf := &syncBuffer{}
+	s := newAuthTestServer()
+	s.auditLogger = NewAuditLogger(buf)
+	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	s.routeSensitive("GET /api/instances/{name}/shell", owner, func(w http.ResponseWriter, r *http.Request) {
+		c, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, msg, err := c.ReadMessage()
+		if err == nil {
+			_ = c.WriteMessage(websocket.TextMessage, msg)
+		}
+	})
+	srv := httptest.NewServer(s.mux)
+	defer srv.Close()
+
+	c, resp, err := websocket.DefaultDialer.Dial(strings.Replace(srv.URL, "http", "ws", 1)+"/api/instances/x/shell", nil)
+	if err != nil {
+		t.Fatalf("dial: %v", err)
 	}
-	// Simulate what Hijack does
-	if !sr.recorded {
-		sr.status = http.StatusSwitchingProtocols
-		sr.recorded = true
+	defer c.Close()
+	if resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("status = %d, want 101", resp.StatusCode)
 	}
-	if sr.onStart != nil {
-		sr.onStart(http.StatusSwitchingProtocols)
+	// The connection is open and the handler is still running: the audit
+	// line must already be there.
+	lines := buf.lines()
+	if len(lines) != 1 {
+		t.Fatalf("got %d audit lines while the WebSocket is open, want 1: %v", len(lines), lines)
 	}
-	if !called {
-		t.Fatal("onStart not called")
+	if lines[0]["status"] != float64(101) || lines[0]["action"] != "GET /api/instances/{name}/shell" {
+		t.Errorf("audit line = %v, want status 101 and the route pattern", lines[0])
 	}
-	if calledStatus != http.StatusSwitchingProtocols {
-		t.Errorf("onStart called with %d, want 101", calledStatus)
+	if err := c.WriteMessage(websocket.TextMessage, []byte("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg, err := c.ReadMessage(); err != nil || string(msg) != "hi" {
+		t.Fatalf("echo = %q, %v", msg, err)
+	}
+}
+
+func TestAuditTerminalSubtree(t *testing.T) {
+	// The terminal and browser proxies serve many sub-requests. Only the page
+	// itself and WebSocket upgrades are audited, never assets like ttyd's
+	// "token" or noVNC's JS files.
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/instances/x/terminal/", 1},
+		{"/api/instances/x/terminal/token", 0},
+		{"/api/instances/x/terminal/css/app.css", 0},
+		{"/api/instances/x/browser/", 1},
+		{"/api/instances/x/browser/app/ui.js", 0},
+	} {
+		buf := &syncBuffer{}
+		s := newAuthTestServer()
+		s.auditLogger = NewAuditLogger(buf)
+		ok := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
+		s.routeSensitive("GET /api/instances/{name}/terminal/", owner, ok)
+		s.routeSensitive("GET /api/instances/{name}/browser/", owner, ok)
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
+		if got := len(buf.lines()); got != tc.want {
+			t.Errorf("%s: %d audit lines, want %d", tc.path, got, tc.want)
+		}
 	}
 }
 

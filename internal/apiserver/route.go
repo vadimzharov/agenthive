@@ -56,17 +56,20 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return true
 	}
-	// Sensitive routes always audited
-	if sensitiveRead {
-		return true
-	}
-	// Terminal subtree: only audit page and WebSocket upgrades
+	// Terminal and browser proxy subtrees: only the page itself and
+	// WebSocket upgrades, never the many static assets (ttyd's token/CSS,
+	// noVNC's JS) each page load pulls through the same route. Checked
+	// before the sensitive flag, which both routes carry.
 	if strings.Contains(r.URL.Path, "/terminal/") {
 		return isTerminalPage(r) || isWebSocketUpgrade(r)
 	}
-	// Browser subtree: only audit page and WebSocket upgrades
 	if strings.Contains(r.URL.Path, "/browser/") {
 		return isBrowserPage(r) || isWebSocketUpgrade(r)
+	}
+	// Other sensitive routes (password, shell, logs, edit-session shell)
+	// are always audited.
+	if sensitiveRead {
+		return true
 	}
 	// Plain GET on non-sensitive route: no audit
 	return false
