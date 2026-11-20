@@ -52,9 +52,11 @@ auth:
     adminUsers: []
   networkPolicy:
     # When true, creates a NetworkPolicy on AgentHive's pod allowing
-    # ingress only from the namespaces/pods listed in "from". Kubelet
-    # health probes still work (they bypass NetworkPolicy). Agent pods
-    # cannot reach AgentHive's Service when this is enabled.
+    # ingress only from the NetworkPolicy peers listed in "from" (must not
+    # be empty). Agent pods can't reach AgentHive's Service when this is
+    # on. Kubelet probes come from the node, which Cilium and Calico allow
+    # by default. A hostNetwork ingress/Gateway can't be selected by a
+    # peer -- see docs/security.md.
     enabled: false
     # List of NetworkPolicy peers (namespaceSelector, podSelector).
     # e.g.:

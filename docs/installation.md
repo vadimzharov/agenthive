@@ -165,9 +165,19 @@ auth:
     adminUsers: [alice@example.com]
 ```
 
-**oauth2-proxy example:** Deploy oauth2-proxy with `--pass-authorization-header`
-and `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`
-(to let sandboxed iframe requests through without proxy auth).
+**oauth2-proxy example:** run oauth2-proxy in front of AgentHive (as the
+upstream, or via your ingress's `auth_request`) with:
+
+- `--pass-authorization-header`: forwards the ID token as
+  `Authorization: Bearer …`, which AgentHive verifies (`auth.proxy.jwt.audience`
+  = the client ID).
+- `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`: lets
+  the sandboxed Terminal/Browser frames' requests through; their path token
+  authenticates them. Without it the terminal shows "Press ⏎ to Reconnect".
+- `--api-route=^/api/`: answers unauthenticated API calls with `401`
+  instead of redirecting to the IdP, so the UI can show "Session expired".
+- `--cookie-refresh` shorter than the IdP's ID-token lifetime (e.g. `50m` for
+  a 1 h token).
 
 **NetworkPolicy (optional):** Set `auth.networkPolicy.enabled: true` and
 `auth.networkPolicy.from` to restrict ingress to AgentHive's pod to only

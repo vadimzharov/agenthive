@@ -86,16 +86,32 @@ Read this before exposing AgentHive beyond your own workstation.
     **No logout button:** In proxy mode the proxy owns the session.
     `GET /api/auth/me` shows the user's email or name. A `401` in the SPA
     shows "Session expired — reload the page" (the proxy will redirect to
-    the IdP on reload).
+    the IdP on reload). This needs the proxy to answer unauthenticated
+    API calls with `401`, not a redirect to the IdP: a cross-origin
+    redirect makes the browser's `fetch` fail outright, and the UI then
+    shows "Failed to fetch" instead. For oauth2-proxy set
+    `--api-route=^/api/`; it redirects only page loads. Also set
+    `--cookie-refresh` shorter than the IdP's ID-token lifetime (often
+    1 h), since oauth2-proxy forwards the ID token and AgentHive rejects
+    it once it expires.
 
     **NetworkPolicy (optional):** Setting `auth.networkPolicy.enabled: true`
     creates a NetworkPolicy on AgentHive's pod, allowing ingress only from
-    the namespaces/pods listed in `auth.networkPolicy.from`. Kubelet health
-    probes still work: verified on k8s-03 with Calico CNI — the kubelet's
-    in-node connectivity to the pod's network namespace is not subject to NetworkPolicy. Agent pods
-    cannot reach AgentHive's Service. Also blocks in-cluster API clients
-    unless they're in an allowed peer. Defense in depth only: not every CNI
-    enforces NetworkPolicies.
+    the peers listed in `auth.networkPolicy.from` (each entry is a standard
+    NetworkPolicy peer; a `namespaceSelector` and `podSelector` in the
+    same entry mean "these pods in those namespaces"). Rendering fails if
+    `from` is empty, since that would deny all ingress. Agent pods can no
+    longer reach AgentHive's Service, and neither can any other in-cluster
+    API client outside an allowed peer.
+    - **Kubelet probes:** they come from the node. Cilium and Calico allow
+      node-to-pod traffic by default, so probes keep passing (checked
+      with Cilium). Check your CNI if it filters host traffic.
+    - **hostNetwork ingress:** if your ingress or Gateway proxy runs with
+      `hostNetwork` (e.g. Cilium's Gateway API envoy), no standard
+      NetworkPolicy peer selects it, so the policy would block it. Allow
+      the authenticating proxy's own pods instead (oauth2-proxy as the
+      upstream), or leave this off.
+    - Defense in depth only: not every CNI enforces NetworkPolicies.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`
