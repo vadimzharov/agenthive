@@ -80,14 +80,15 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
         </button>
         {instances.map((inst) => {
           const name = inst.spec.name;
+          const id = inst.spec.id;
           const isTask = inst.spec.mode === "task";
-          const isActive = active.type === "agent" && active.name === name;
+          const isActive = active.type === "agent" && active.id === id;
           const Icon = isTask ? ListChecks : Terminal;
           return (
             <button
-              key={name}
+              key={id}
               type="button"
-              onClick={() => onNavigate({ type: "agent", name, tab: "terminal" })}
+              onClick={() => onNavigate({ type: "agent", id, tab: "terminal" })}
               title={isTask ? `${name} — one-shot task` : name}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-md py-1.5 pl-8 pr-3 text-sm transition-colors truncate min-w-0",

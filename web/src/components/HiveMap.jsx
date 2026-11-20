@@ -558,7 +558,7 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
   // Sorted so the scatter below is keyed by the instance *set*, not by
   // whatever order this particular fetch happened to return -- otherwise
   // two instances could swap scattered positions on a reorder alone.
-  const sortedNames = useMemo(() => instances.map((inst) => inst.spec.name).slice().sort(), [instances]);
+  const sortedIds = useMemo(() => instances.map((inst) => inst.spec.id).slice().sort(), [instances]);
   // Space clusters for the biggest one actually on the map -- a ring-2
   // cluster is larger than the ring-1 default SCATTER_BASE_R assumes.
   const baseR = useMemo(
@@ -569,13 +569,13 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
       }, SCATTER_BASE_R),
     [instances, skillsByName]
   );
-  const { posByName, scale } = useMemo(() => {
-    const { positions, scale: s } = computeScatter(sortedNames, mapSize.width, mapSize.height, baseR);
+  const { posById, scale } = useMemo(() => {
+    const { positions, scale: s } = computeScatter(sortedIds, mapSize.width, mapSize.height, baseR);
     const m = new Map();
-    sortedNames.forEach((name, i) => m.set(name, positions[i]));
-    return { posByName: m, scale: s };
+    sortedIds.forEach((id, i) => m.set(id, positions[i]));
+    return { posById: m, scale: s };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sortedNames.join("|"), mapSize.width, mapSize.height, baseR]);
+  }, [sortedIds.join("|"), mapSize.width, mapSize.height, baseR]);
 
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
@@ -589,11 +589,11 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
   return (
     <div ref={mapRef} className="relative h-full min-h-[560px] overflow-hidden">
       {instances.map((inst, i) => {
-        const pos = posByName.get(inst.spec.name);
+        const pos = posById.get(inst.spec.id);
         if (!pos) return null;
         return (
           <AgentCluster
-            key={inst.spec.name}
+            key={inst.spec.id}
             instance={inst}
             index={i}
             pos={pos}
@@ -602,9 +602,9 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
             onRestart={onRestart}
             labels={labels}
             skillsByName={skillsByName}
-            hovered={hoveredName === inst.spec.name}
-            dimmed={hoveredName !== null && hoveredName !== inst.spec.name}
-            onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.name)}
+            hovered={hoveredName === inst.spec.id}
+            dimmed={hoveredName !== null && hoveredName !== inst.spec.id}
+            onHoverChange={(h) => setHoveredName(h === null ? null : inst.spec.id)}
             reducedMotion={reducedMotion}
           />
         );

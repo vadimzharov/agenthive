@@ -169,6 +169,7 @@ const EMPTY_FORM = {
 };
 
 export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground }) {
+  const editingId = instance ? instance.spec.id : null;
   const editingName = instance ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
@@ -525,7 +526,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         // Save anyway: re-check for errors.
         setSubmitting(true);
         try {
-          const result = await api.checkUpdateInstance(editingName, buildPayload(false));
+          const result = await api.checkUpdateInstance(editingId, buildPayload(false));
           const w = result?.warnings || [];
           if (w.length > 0) {
             // Still has warnings -- user confirmed, proceed.
@@ -541,12 +542,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         setSubmitting(true);
         let accepted = null;
         try {
-          accepted = await api.updateInstance(editingName, buildPayload(false));
+          accepted = await api.updateInstance(editingId, buildPayload(false));
           setApplying(true);
           const ctrl = new AbortController();
           waitAbort.current = ctrl;
           setProgress(null);
-          const updated = await api.waitForRequest(editingName, accepted.requestId, {
+          const updated = await api.waitForRequest(editingId, accepted.requestId, {
             signal: ctrl.signal,
             onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
           });
@@ -585,7 +586,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     } else if (editingName) {
       // Pre-check for hostname conflicts before saving.
       try {
-        const result = await api.checkUpdateInstance(editingName, buildPayload(false));
+        const result = await api.checkUpdateInstance(editingId, buildPayload(false));
         const warnings = result?.warnings || [];
         if (warnings.length > 0) {
           setHostWarnings(formatConflictWarnings(warnings));
@@ -599,12 +600,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       setSubmitting(true);
       let accepted = null;
       try {
-        accepted = await api.updateInstance(editingName, buildPayload(false));
+        accepted = await api.updateInstance(editingId, buildPayload(false));
         setApplying(true);
         const ctrl = new AbortController();
         waitAbort.current = ctrl;
         setProgress(null);
-        const updated = await api.waitForRequest(editingName, accepted.requestId, {
+        const updated = await api.waitForRequest(editingId, accepted.requestId, {
           signal: ctrl.signal,
           onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
         });

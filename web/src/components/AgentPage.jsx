@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowLeft, ExternalLink, KeyRound, Check } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -16,7 +16,7 @@ import { api } from "../lib/api";
 // #13/#4) rather than separate sidebar destinations -- the sidebar just
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
-export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh }) {
+export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode }) {
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
   // backend proxy; see browser.go). Same on-click-only fetch contract as
@@ -50,6 +50,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
   const name = instance.spec.name;
   const hasBrowser = instance.spec.browserEnabled === true;
+  // Ownership banner: show when admin viewing another user's instance.
+  const effectiveOwner = instance.spec.owner || "none:";
+  const showOwnerBanner =
+    authMode !== "none" &&
+    user &&
+    user.role === "admin" &&
+    effectiveOwner !== user.subject;
+  const ownerDisplay = effectiveOwner === "none:" ? "Unowned" : effectiveOwner.split(":")[1] || effectiveOwner;
   const tabs = [
     { id: "terminal", label: "TTY" },
     { id: "shell-root", label: "Bash (root)" },
@@ -65,7 +73,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     setCopyError("");
     setCopying(true);
     try {
-      const pw = await api.getInstancePasswords(name);
+      const pw = await api.getInstancePasswords(instance.spec.id);
       await navigator.clipboard.writeText(pw.browserPassword || "");
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -174,6 +182,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">{headerRight}</div>
       </div>
+      {showOwnerBanner && (
+        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
+          <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+          You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent
+        </div>
+      )}
 
       <div className="flex-1 overflow-hidden">
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
@@ -205,7 +219,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             : "This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
         }
         onConfirm={async () => {
-          await api.deleteInstance(name);
+          await api.deleteInstance(instance.spec.id);
           onRefresh?.();
           onBack();
         }}

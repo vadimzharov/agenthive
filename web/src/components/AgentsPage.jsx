@@ -28,6 +28,8 @@ export function AgentsPage({
   onViewTaskOutput,
   onOpenStatus,
   onOpenAgent,
+  isAdmin,
+  onTransferOwner,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
@@ -81,11 +83,11 @@ export function AgentsPage({
     setInstanceDialogOpen(false);
     onCreate(payload);
   }
-  function handleDelete(name) {
-    setDeleteTarget(instances.find((i) => i.spec.name === name) || null);
+  function handleDelete(id) {
+    setDeleteTarget(instances.find((i) => i.spec.id === id) || null);
   }
   async function confirmDelete() {
-    await api.deleteInstance(deleteTarget.spec.name);
+    await api.deleteInstance(deleteTarget.spec.id);
     await onRefresh();
   }
 
@@ -187,6 +189,8 @@ export function AgentsPage({
             onRestart={setRestartTarget}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
+            isAdmin={isAdmin}
+            onTransferOwner={onTransferOwner}
           />
         </Card>
       ) : (

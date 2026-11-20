@@ -36,6 +36,7 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 	followRef.current = follow;
 
 	const name = instance ? instance.spec.name : "";
+	const id = instance ? instance.spec.id : "";
 	const isRunning =
 		instance && (instance.taskStatus === "Running" || !instance.taskStatus);
 
@@ -84,7 +85,7 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 			}
 
 			const url = new URL(
-				`/api/instances/${name}/logs`,
+				`/api/instances/${id}/logs`,
 				window.location.origin
 			);
 			url.searchParams.set("follow", "true");

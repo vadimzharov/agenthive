@@ -19,6 +19,7 @@ import React from "react";
 // contract as AgentTerminalPage/ShellPage.
 export function AgentBrowserPage({ instance }) {
   const name = instance.spec.name;
+  const id = instance.spec.id;
   const hasBrowser = instance.spec.browserEnabled === true;
   const isRunning = instance.phase === "Running";
 
@@ -46,9 +47,9 @@ export function AgentBrowserPage({ instance }) {
 
   return (
     <iframe
-      key={name}
+      key={id}
       sandbox="allow-scripts"
-      src={`/api/instances/${encodeURIComponent(name)}/browser/`}
+      src={`/api/instances/${encodeURIComponent(id)}/browser/`}
       title={`${name} browser`}
       className="w-full h-full border-0"
     />
