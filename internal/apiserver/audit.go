@@ -6,31 +6,27 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"os"
+	"io"
 	"time"
 )
 
-// AuditRecord is a single audit log line, written as JSON to stdout.
+// AuditRecord is a single audit log line, written as JSON.
 type AuditRecord struct {
-	// Always present
-	Timestamp string `json:"timestamp"`
+	Time      string `json:"time"`
 	Audit     bool   `json:"audit"`
 	RequestID string `json:"requestId"`
 	Client    string `json:"client"`
 
-	// Actor
 	Actor struct {
 		Subject string `json:"subject"`
 		Role    string `json:"role"`
 		Via     string `json:"via"`
 	} `json:"actor"`
 
-	// Action
-	Action    string `json:"action"` // "METHOD /path"
+	Action    string `json:"action"`
 	Status    int    `json:"status"`
 	Sensitive bool   `json:"sensitive,omitempty"`
 
-	// Target (derived from route pattern + PathValue)
 	Target struct {
 		Kind string `json:"kind,omitempty"`
 		Name string `json:"name,omitempty"`
@@ -38,18 +34,28 @@ type AuditRecord struct {
 	} `json:"target,omitempty"`
 }
 
-// AuditLogger writes JSON audit lines to os.Stdout.
-type AuditLogger struct{}
+// AuditLogger writes JSON audit lines to an io.Writer.
+type AuditLogger struct {
+	out io.Writer
+}
 
-// Log writes a single audit line to stdout.
+// NewAuditLogger creates an AuditLogger writing to the given writer.
+func NewAuditLogger(out io.Writer) *AuditLogger {
+	return &AuditLogger{out: out}
+}
+
+// Log writes a single audit line. Skips if writer is nil.
 func (l *AuditLogger) Log(rec AuditRecord) {
+	if l.out == nil {
+		return
+	}
 	rec.Audit = true
-	rec.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	rec.Time = time.Now().UTC().Format(time.RFC3339Nano)
 	data, err := json.Marshal(rec)
 	if err != nil {
 		return
 	}
-	fmt.Fprintln(os.Stdout, string(data))
+	fmt.Fprintln(l.out, string(data))
 }
 
 // generateRequestID returns a 16-byte random hex string.

@@ -38,6 +38,22 @@ func main() {
 }
 
 func run() error {
+	// Validate auth mode first, before any cluster client or controller setup.
+	authModeEnv := os.Getenv("AGENTHIVE_AUTH_MODE")
+	authMode := apiserver.AuthMode(authModeEnv)
+	switch authMode {
+	case "":
+		log.Fatal("AGENTHIVE_AUTH_MODE is required (set to \"none\", \"local\" or \"proxy\")")
+	case apiserver.AuthModeNone:
+		// proceed
+	case apiserver.AuthModeLocal:
+		log.Fatal("AGENTHIVE_AUTH_MODE=local is not yet implemented (see #224)")
+	case apiserver.AuthModeProxy:
+		log.Fatal("AGENTHIVE_AUTH_MODE=proxy is not yet implemented (see #225)")
+	default:
+		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\" or \"proxy\")", authMode)
+	}
+
 	addr := envOr("LISTEN_ADDR", ":8080")
 	// web/ is a React+Vite app -- this must point at its *built* output
 	// (web/dist after `cd web && npm install && npm run build`), not the
@@ -111,21 +127,6 @@ func run() error {
 	}
 	if err := provisioner.SetupController(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
-	}
-
-	// Auth mode (issue #223)
-	authMode := apiserver.AuthMode(os.Getenv("AGENTHIVE_AUTH_MODE"))
-	switch authMode {
-	case "":
-		log.Fatal("AGENTHIVE_AUTH_MODE is required (set to \"none\", \"local\" or \"proxy\")")
-	case apiserver.AuthModeNone:
-		// proceed
-	case apiserver.AuthModeLocal:
-		log.Fatal("AGENTHIVE_AUTH_MODE=local is not yet implemented (see #224)")
-	case apiserver.AuthModeProxy:
-		log.Fatal("AGENTHIVE_AUTH_MODE=proxy is not yet implemented (see #225)")
-	default:
-		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\" or \"proxy\")", authMode)
 	}
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir)

@@ -389,6 +389,7 @@ type StoredSpec struct {
 
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
+	UpdatedBy string    `json:"updatedBy,omitempty"`
 
 	// Mode is "" / "persistent" (an always-on StatefulSet behind an
 	// Ingress -- everything above this field) or "task" (a one-shot Job

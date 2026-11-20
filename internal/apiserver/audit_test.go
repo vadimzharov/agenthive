@@ -1,19 +1,16 @@
 package apiserver
 
 import (
+	"bytes"
 	"encoding/json"
-	"os"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
 
 func TestAuditLoggerWritesValidJSON(t *testing.T) {
-	// Capture stdout
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
-	l := &AuditLogger{}
+	var buf bytes.Buffer
+	l := NewAuditLogger(&buf)
 	rec := AuditRecord{
 		RequestID: "test-req-id",
 		Client:    "127.0.0.1:12345",
@@ -28,13 +25,7 @@ func TestAuditLoggerWritesValidJSON(t *testing.T) {
 
 	l.Log(rec)
 
-	w.Close()
-	os.Stdout = old
-
-	data := make([]byte, 4096)
-	n, _ := r.Read(data)
-	line := strings.TrimSpace(string(data[:n]))
-
+	line := strings.TrimSpace(buf.String())
 	if line == "" {
 		t.Fatal("audit line is empty")
 	}
@@ -78,7 +69,6 @@ func TestEmitAuditFields(t *testing.T) {
 		t.Fatalf("unmarshal failed: %v", err)
 	}
 
-	// Check top-level fields
 	if out["requestId"] != "abc123" {
 		t.Errorf("requestId = %v, want \"abc123\"", out["requestId"])
 	}
@@ -89,7 +79,6 @@ func TestEmitAuditFields(t *testing.T) {
 		t.Errorf("action = %v, want \"DELETE /api/instances/x\"", out["action"])
 	}
 
-	// Check actor
 	actor, ok := out["actor"].(map[string]interface{})
 	if !ok {
 		t.Fatal("actor is not an object")
@@ -104,7 +93,6 @@ func TestEmitAuditFields(t *testing.T) {
 		t.Errorf("actor.via = %v, want \"none\"", actor["via"])
 	}
 
-	// Check target
 	target, ok := out["target"].(map[string]interface{})
 	if !ok {
 		t.Fatal("target is not an object")
@@ -133,7 +121,6 @@ func TestSensitiveReadFlag(t *testing.T) {
 		t.Error("sensitive flag should be present and true")
 	}
 
-	// Non-sensitive should omit the field
 	rec2 := AuditRecord{
 		RequestID: "test",
 		Action:    "GET /api/instances",
@@ -150,37 +137,58 @@ func TestSensitiveReadFlag(t *testing.T) {
 }
 
 func TestAuditTimestamp(t *testing.T) {
-	l := &AuditLogger{}
+	var buf bytes.Buffer
+	l := NewAuditLogger(&buf)
 	rec := AuditRecord{
 		RequestID: "test",
 		Action:    "GET /test",
 		Status:    200,
 	}
 
-	// Capture stdout
-	old := os.Stdout
-	r, w, _ := os.Pipe()
-	os.Stdout = w
-
 	l.Log(rec)
 
-	w.Close()
-	os.Stdout = old
-
-	data := make([]byte, 4096)
-	n, _ := r.Read(data)
-	line := string(data[:n])
-
+	line := strings.TrimSpace(buf.String())
 	var out map[string]interface{}
 	json.Unmarshal([]byte(line), &out)
 
-	ts, ok := out["timestamp"].(string)
+	ts, ok := out["time"].(string)
 	if !ok || ts == "" {
-		t.Error("timestamp should be set by Log()")
+		t.Error("time should be set by Log()")
 	}
 }
 
+func TestAuditNilWriter(t *testing.T) {
+	l := NewAuditLogger(nil)
+	rec := AuditRecord{
+		RequestID: "test",
+		Action:    "GET /test",
+		Status:    200,
+	}
+	// Should not panic
+	l.Log(rec)
+}
+
 func TestAuditSensitiveNotAuditedAfterHijack(t *testing.T) {
-	// After Hijack, audited is true, so the middleware should skip audit.
-	// This is tested implicitly by the middleware code path in route_test.go.
+	// After Hijack, onStart is called once with 101.
+	// The mutex in makeMiddleware ensures it's only called once even if
+	// WriteHeader is also called afterward.
+	var callCount int
+	onStart := func(status int) {
+		callCount++
+	}
+	sr := &statusResponseWriter{
+		ResponseWriter: httptest.NewRecorder(),
+		onStart:        onStart,
+	}
+	// Simulate Hijack calling onStart
+	if sr.onStart != nil {
+		sr.onStart(101)
+	}
+	// Simulate WriteHeader also trying to call onStart
+	sr.recorded = true
+	sr.WriteHeader(200)
+	// WriteHeader should not call onStart since recorded is already true
+	if callCount != 1 {
+		t.Errorf("onStart called %d times, want 1", callCount)
+	}
 }

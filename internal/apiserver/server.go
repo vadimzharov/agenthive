@@ -7,6 +7,7 @@ package apiserver
 import (
 	"log"
 	"net/http"
+	"os"
 	"sync"
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -44,7 +45,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		mux:           http.NewServeMux(),
 		authMode:      AuthModeNone,
 		authenticator: &NoneAuthenticator{},
-		auditLogger:   &AuditLogger{},
+		auditLogger:   NewAuditLogger(os.Stdout),
 		browserAuth:   map[string]browserAuthEntry{},
 	}
 	s.routes()
@@ -185,7 +186,9 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/litellm-endpoints", admin, s.handleSetLLMEndpoints)
 
 	// Static admin UI last, as the catch-all.
-	s.mux.Handle("/", http.FileServer(http.Dir(s.webDir)))
+	s.route("GET /", public, func(w http.ResponseWriter, r *http.Request) {
+		http.FileServer(http.Dir(s.webDir)).ServeHTTP(w, r)
+	})
 }
 
 // handleAuthMe returns the authenticated caller's identity and role.

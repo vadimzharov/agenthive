@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 )
@@ -40,6 +41,37 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, handler))
 }
 
+// shouldAudit reports whether this request should produce an audit line.
+// Audit: mutating methods (POST/PUT/PATCH/DELETE), sensitive routes,
+// terminal page/WS, browser page/WS, and auth failures (401/403).
+// Do NOT audit plain GET on non-sensitive routes or static assets.
+func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
+	method := r.Method
+	// Mutating methods always audited
+	if method == http.MethodPost || method == http.MethodPut ||
+		method == http.MethodPatch || method == http.MethodDelete {
+		return true
+	}
+	// Auth failures always audited
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		return true
+	}
+	// Sensitive routes always audited
+	if sensitiveRead {
+		return true
+	}
+	// Terminal subtree: only audit page and WebSocket upgrades
+	if strings.Contains(r.URL.Path, "/terminal/") {
+		return isTerminalPage(r) || isWebSocketUpgrade(r)
+	}
+	// Browser subtree: only audit page and WebSocket upgrades
+	if strings.Contains(r.URL.Path, "/browser/") {
+		return isBrowserPage(r) || isWebSocketUpgrade(r)
+	}
+	// Plain GET on non-sensitive route: no audit
+	return false
+}
+
 // makeMiddleware builds the middleware chain for a route.
 func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead bool, handler http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -58,25 +90,54 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		ctx = actor.With(ctx, id.Subject)
 		r = r.WithContext(ctx)
 
-		// 5. Authorize
-		if !authorize(level, role) {
-			writeError(w, http.StatusForbidden, errors.New("forbidden"))
+		// 5. Check user level requires identity
+		if level != public && id.Subject == "" {
+			writeError(w, http.StatusUnauthorized, errors.New("unauthorized"))
 			if s.auditLogger != nil {
-				s.auditLogger.Log(s.auditRecord(r, id, role, http.StatusForbidden, sensitiveRead))
+				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, http.StatusUnauthorized, sensitiveRead))
 			}
 			return
 		}
 
-		// 6. Wrap ResponseWriter
-		srw := &statusResponseWriter{ResponseWriter: w, recorded: false}
+		// 6. Authorize
+		if !authorize(level, role) {
+			writeError(w, http.StatusForbidden, errors.New("forbidden"))
+			if s.auditLogger != nil {
+				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, http.StatusForbidden, sensitiveRead))
+			}
+			return
+		}
 
-		// 7. Run handler
+		// 7. Wrap ResponseWriter with onStart callback
+		var mu sync.Mutex
+		var emitted bool
+		onStart := func(status int) {
+			mu.Lock()
+			defer mu.Unlock()
+			if emitted {
+				return
+			}
+			emitted = true
+			if s.auditLogger != nil && shouldAudit(r, sensitiveRead, status) {
+				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, status, sensitiveRead))
+			}
+		}
+		srw := &statusResponseWriter{
+			ResponseWriter: w,
+			recorded:       false,
+			onStart:        onStart,
+		}
+
+		// 8. Run handler
 		handler(srw, r)
 
-		// 8. Audit (if not already emitted by Hijack)
-		if srw.status > 0 && !srw.audited {
-			if s.auditLogger != nil {
-				s.auditLogger.Log(s.auditRecord(r, id, role, srw.status, sensitiveRead))
+		// 9. If handler returned without writing (e.g., 204 No Content),
+		// emit audit if needed.
+		if !srw.recorded {
+			// Handler didn't write anything — check if we should audit
+			// (only for mutating methods that return 204)
+			if shouldAudit(r, sensitiveRead, http.StatusNoContent) {
+				onStart(http.StatusNoContent)
 			}
 		}
 	})
@@ -101,12 +162,12 @@ func authorize(level AccessLevel, role string) bool {
 }
 
 // statusResponseWriter wraps http.ResponseWriter to capture the status code
-// and support Hijack, Flush, Unwrap, and ReadFrom.
+// and support Hijack, Flush, Unwrap, and early audit emission.
 type statusResponseWriter struct {
 	http.ResponseWriter
 	status   int
 	recorded bool
-	audited  bool
+	onStart  func(status int)
 }
 
 func (sr *statusResponseWriter) WriteHeader(code int) {
@@ -115,6 +176,9 @@ func (sr *statusResponseWriter) WriteHeader(code int) {
 	}
 	sr.status = code
 	sr.recorded = true
+	if sr.onStart != nil {
+		sr.onStart(code)
+	}
 	sr.ResponseWriter.WriteHeader(code)
 }
 
@@ -122,6 +186,9 @@ func (sr *statusResponseWriter) Write(b []byte) (int, error) {
 	if !sr.recorded {
 		sr.status = http.StatusOK
 		sr.recorded = true
+		if sr.onStart != nil {
+			sr.onStart(http.StatusOK)
+		}
 	}
 	return sr.ResponseWriter.Write(b)
 }
@@ -131,7 +198,9 @@ func (sr *statusResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 		sr.status = http.StatusSwitchingProtocols
 		sr.recorded = true
 	}
-	sr.audited = true
+	if sr.onStart != nil {
+		sr.onStart(http.StatusSwitchingProtocols)
+	}
 	return sr.ResponseWriter.(http.Hijacker).Hijack()
 }
 
@@ -147,23 +216,14 @@ func (sr *statusResponseWriter) Unwrap() http.ResponseWriter {
 	return sr.ResponseWriter
 }
 
-// ReadFrom delegates to the underlying writer if it implements io.ReaderFrom.
-func (sr *statusResponseWriter) ReadFrom(r interface{}) (int64, error) {
-	type readerFrom interface {
-		ReadFrom(interface{}) (int64, error)
-	}
-	if rf, ok := sr.ResponseWriter.(readerFrom); ok {
-		return rf.ReadFrom(r)
-	}
-	return 0, fmt.Errorf("ReadFrom not supported")
-}
-
 // auditRecord builds an AuditRecord from the request and route info.
-func (s *Server) auditRecord(r *http.Request, id Identity, role string, status int, sensitive bool) AuditRecord {
+// The action is the route pattern (e.g. "PUT /api/instances/{name}"),
+// not the raw request path.
+func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role string, status int, sensitive bool) AuditRecord {
 	rec := AuditRecord{
 		RequestID: requestIDFromContext(r.Context()),
 		Client:    r.RemoteAddr,
-		Action:    fmt.Sprintf("%s %s", r.Method, r.URL.Path),
+		Action:    pattern,
 		Status:    status,
 		Sensitive: sensitive,
 	}

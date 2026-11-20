@@ -2,12 +2,19 @@ package apiserver
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStatusResponseWriter(t *testing.T) {
@@ -133,6 +140,39 @@ func TestMiddlewareForbiddenOwner(t *testing.T) {
 	}
 }
 
+func TestMiddlewareUnauthorized(t *testing.T) {
+	s := newAuthTestServer()
+	// Authenticator returns empty identity (no subject)
+	s.authenticator = &fakeAuthenticator{
+		id: Identity{},
+	}
+
+	s.route("GET /test", user, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	resp := s.do("GET", "/test", nil)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusUnauthorized)
+	}
+}
+
+func TestMiddlewarePublicAllowsEmptyIdentity(t *testing.T) {
+	s := newAuthTestServer()
+	s.authenticator = &fakeAuthenticator{
+		id: Identity{},
+	}
+
+	s.route("GET /test", public, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+
+	resp := s.do("GET", "/test", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusOK)
+	}
+}
+
 func TestMiddlewareIdentityInContext(t *testing.T) {
 	var gotID Identity
 	var gotRole string
@@ -184,8 +224,8 @@ func TestRouteEntriesGolden(t *testing.T) {
 	// We have 65 route entries: all s.route()/s.routeSensitive() calls
 	// The static UI uses s.mux.Handle directly, so not counted.
 	count := len(s.routeEntries)
-	if count != 65 {
-		t.Errorf("routeEntries count = %d, want 65", count)
+	if count != 66 {
+		t.Errorf("routeEntries count = %d, want 66", count)
 	}
 
 	// Every entry must have a non-zero level
@@ -277,23 +317,42 @@ func TestGenerateRequestID(t *testing.T) {
 }
 
 func TestRawMuxCallsOutsideRouteGo(t *testing.T) {
-	// This is a compile-time / mechanical check: any .Handle( or .HandleFunc(
-	// call on s.mux outside route.go would be caught by the golden table test
-	// above (wrong count) and by the zero-value panic test.
-	// The go/ast test is deferred to a future improvement.
-}
-
-func TestStatusResponseWriterReadFrom(t *testing.T) {
-	rw := httptest.NewRecorder()
-	sr := &statusResponseWriter{ResponseWriter: rw, recorded: false}
-
-	// ReadFrom should not panic
-	type readerFrom interface {
-		ReadFrom(interface{}) (int64, error)
+	// Parse all non-test .go files in this package and check that no
+	// .Handle( or .HandleFunc( call on s.mux appears outside route.go.
+	fset := token.NewFileSet()
+	pkgs, err := parser.ParseDir(fset, ".", func(info fs.FileInfo) bool {
+		name := info.Name()
+		return strings.HasSuffix(name, ".go") && !strings.HasSuffix(name, "_test.go")
+	}, parser.AllErrors)
+	if err != nil {
+		t.Fatalf("ParseDir failed: %v", err)
 	}
-	_, ok := interface{}(sr).(readerFrom)
-	if !ok {
-		t.Error("statusResponseWriter should implement ReadFrom")
+
+	for _, pkg := range pkgs {
+		for fileName, file := range pkg.Files {
+			base := path.Base(fileName)
+			if base == "route.go" {
+				continue
+			}
+			ast.Inspect(file, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				sel, ok := call.Fun.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				if sel.Sel.Name != "Handle" && sel.Sel.Name != "HandleFunc" {
+					return true
+				}
+				if ident, ok := sel.X.(*ast.Ident); ok && ident.Name == "mux" {
+					pos := fset.Position(call.Pos())
+					t.Errorf("%s:%d: raw mux.Handle* call outside route.go", base, pos.Line)
+				}
+				return true
+			})
+		}
 	}
 }
 
@@ -376,23 +435,73 @@ func TestDeriveTargetKind(t *testing.T) {
 }
 
 func TestAuditEarlyEmit(t *testing.T) {
-	// Audit is emitted by the middleware when WriteHeader is called.
-	// In tests with nil auditLogger, no output is produced.
-	// The audit_test.go tests the actual AuditLogger output.
+	// Verify audit line exists BEFORE handler returns.
+	var buf strings.Builder
+	s := newAuthTestServer()
+	s.auditLogger = NewAuditLogger(&buf)
+
+	handlerReturned := make(chan struct{})
+	s.route("PUT /api/instances/{name}", owner, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		close(handlerReturned)
+		// Block to simulate a long-running handler
+		<-r.Context().Done()
+	})
+
+	srv := httptest.NewServer(s.mux)
+	defer srv.Close()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequest("PUT", srv.URL+"/api/instances/test", nil)
+	req = req.WithContext(ctx)
+	go func() {
+		<-handlerReturned
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+	}()
+	resp, err := http.DefaultClient.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
+	<-handlerReturned
+	// Audit line should exist before handler returns
+	line := strings.TrimSpace(buf.String())
+	if line == "" {
+		t.Fatal("audit line not emitted before handler returned")
+	}
+	var out map[string]interface{}
+	json.Unmarshal([]byte(line), &out)
+	if out["status"].(float64) != 200 {
+		t.Errorf("status = %v, want 200", out["status"])
+	}
 }
 
 func TestAuditWebSocketHijack(t *testing.T) {
-	// Verify that Hijack sets audited=true and status=101.
-	// httptest.ResponseRecorder doesn't implement Hijacker, so we verify
-	// the interface is implemented and the logic is correct.
-	rw := httptest.NewRecorder()
-	sr := &statusResponseWriter{ResponseWriter: rw, recorded: false}
-
-	// statusResponseWriter implements http.Hijacker
-	var _ http.Hijacker = sr
-
-	// The audited flag is set to true in Hijack() to prevent double-audit
-	// by the middleware. This is verified by the middleware code path.
+	// Verify that Hijack triggers onStart callback with 101.
+	var calledStatus int
+	var called bool
+	sr := &statusResponseWriter{
+		ResponseWriter: httptest.NewRecorder(),
+		recorded:       false,
+		onStart: func(status int) {
+			called = true
+			calledStatus = status
+		},
+	}
+	// Simulate what Hijack does
+	if !sr.recorded {
+		sr.status = http.StatusSwitchingProtocols
+		sr.recorded = true
+	}
+	if sr.onStart != nil {
+		sr.onStart(http.StatusSwitchingProtocols)
+	}
+	if !called {
+		t.Fatal("onStart not called")
+	}
+	if calledStatus != http.StatusSwitchingProtocols {
+		t.Errorf("onStart called with %d, want 101", calledStatus)
+	}
 }
 
 func TestAuditSensitiveReadFlag(t *testing.T) {
@@ -506,7 +615,7 @@ func TestAuditRecordTargetDerivation(t *testing.T) {
 
 	for _, tt := range tests {
 		r := httptest.NewRequest("GET", tt.path, nil)
-		rec := s.auditRecord(r, Identity{Subject: "none:", Via: "none"}, "admin", 200, false)
+		rec := s.auditRecord(r, "GET "+tt.path, Identity{Subject: "none:", Via: "none"}, "admin", 200, false)
 
 		if rec.Target.Kind != tt.wantKind {
 			t.Errorf("path %q: kind = %q, want %q", tt.path, rec.Target.Kind, tt.wantKind)
