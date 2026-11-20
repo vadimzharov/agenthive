@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -348,6 +349,10 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Owner == "" {
 		writeError(w, http.StatusBadRequest, errors.New("owner is required"))
+		return
+	}
+	if !strings.Contains(req.Owner, ":") {
+		writeError(w, http.StatusBadRequest, errors.New("owner must be a valid subject (e.g. local:alice, proxy:uuid, none:)"))
 		return
 	}
 
