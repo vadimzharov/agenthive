@@ -8,6 +8,19 @@ Read this before exposing AgentHive beyond your own workstation.
   proxy in front (oauth2-proxy, Cloudflare Access, Tailscale, your SSO's
   forward-auth) before exposing it past a private network -- this is called
   out again in `charts/agenthive/values.yaml`.
+- **Keep your proxy's cookie host-only.** If you put an authenticating proxy
+  (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
+  cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`
+  unset). Agent instance public hostnames (`hive-<id>-tty.<domain>`) share
+  the parent domain, and a cookie scoped to `.example.com` would be sent
+  directly to agent pods, bypassing AgentHive's proxy entirely.
+- **Terminal and browser proxies strip caller credentials.** AgentHive's
+  reverse proxies for the terminal (`/terminal/`) and browser (`/browser/`)
+  embedded views strip the caller's cookies, `Authorization` and identity
+  headers (e.g. `X-Forwarded-User`, `Cf-Access-Jwt-Assertion`) before
+  forwarding to the agent pod, so an authenticating proxy's credentials
+  never reach the agent's ttyd or browser sidecar. Upstream `Set-Cookie`
+  headers are also stripped to prevent cookie collisions.
 - **opencode's own basic auth (`serverPassword`) is a thin guard**, inherited
   from the original opencode-docker chart's own assessment of it -- fine
   behind a VPN, not a substitute for a real auth layer on anything

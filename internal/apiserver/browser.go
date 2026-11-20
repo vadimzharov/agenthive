@@ -43,6 +43,55 @@ type browserAuthEntry struct {
 // source) and checks, via nginx auth_request, on every other request.
 const browserAuthCookieName = "auth"
 
+// newBrowserProxy returns a reverse proxy that forwards to the given
+// upstream browser sidecar, stripping the caller's credential headers,
+// injecting the auth cookie, stripping upstream Set-Cookie, and
+// handling stale session redirects.
+//
+// freshLogin indicates whether the session was just obtained (true) or
+// came from cache (false). When false and the upstream redirects to
+// /login, the proxy calls invalidateCache() and rewrites the Location
+// to retryURL. When true (fresh login just performed), redirects
+// to /login are passed through unchanged to avoid infinite loops.
+func newBrowserProxy(
+	upstream *url.URL,
+	prefix string,
+	authCookie string,
+	freshLogin bool,
+	retryURL string,
+	invalidateCache func(),
+) *httputil.ReverseProxy {
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	baseDirector := proxy.Director
+	proxy.Director = func(req *http.Request) {
+		baseDirector(req)
+		req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
+		if req.URL.Path == "" {
+			req.URL.Path = "/"
+		}
+		req.URL.RawPath = ""
+		stripCallerCredentials(req.Header)
+		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
+	}
+	proxy.ModifyResponse = func(resp *http.Response) error {
+		resp.Header.Del("Set-Cookie")
+		// A redirect to the sidecar's own login page means our session
+		// cookie wasn't accepted -- webauth regenerates its signing keys
+		// on every container restart, so a perfectly cached cookie goes
+		// stale whenever the pod rolls. Drop the cache and bounce the
+		// client back to the same URL; the retry lands in
+		// browserAuthCookie's fresh-login path. Only for CACHED sessions:
+		// if a login we just performed still bounces, pass the redirect
+		// through rather than looping.
+		if !freshLogin && resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), "/login") {
+			invalidateCache()
+			resp.Header.Set("Location", retryURL)
+		}
+		return nil
+	}
+	return proxy
+}
+
 // handleInstanceBrowser reverse-proxies everything under
 // /api/instances/{name}/browser/ to that instance's browser sidecar web
 // UI (the `browser` Service, port 80, in the instance's namespace), so
@@ -88,42 +137,13 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	authCookie := entry.cookie
 
 	prefix := browserPrefix(name)
-	// Where to send the client back to when a cached session turns out
-	// to be stale (see ModifyResponse below) -- the exact URL it just
-	// asked for, prefix included.
 	retryURL := r.URL.RequestURI()
 
-	proxy := httputil.NewSingleHostReverseProxy(upstream)
-	baseDirector := proxy.Director
-	proxy.Director = func(req *http.Request) {
-		baseDirector(req)
-		req.URL.Path = strings.TrimPrefix(req.URL.Path, prefix)
-		if req.URL.Path == "" {
-			req.URL.Path = "/"
-		}
-		req.URL.RawPath = ""
-		// Replace, not append: the browser's own cookies belong to
-		// AgentHive's origin and mean nothing upstream, while a stale
-		// upstream-looking cookie could shadow the fresh session.
-		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
-	}
-	proxy.ModifyResponse = func(resp *http.Response) error {
-		// A redirect to the sidecar's own login page means our session
-		// cookie wasn't accepted -- webauth regenerates its signing keys
-		// on every container restart, so a perfectly cached cookie goes
-		// stale whenever the pod rolls. Drop the cache and bounce the
-		// client back to the same URL; the retry lands in
-		// browserAuthCookie's fresh-login path. Only for CACHED sessions:
-		// if a login we just performed still bounces, pass the redirect
-		// through rather than looping.
-		if !freshLogin && resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), "/login") {
-			s.browserAuthMu.Lock()
-			delete(s.browserAuth, name)
-			s.browserAuthMu.Unlock()
-			resp.Header.Set("Location", retryURL)
-		}
-		return nil
-	}
+	proxy := newBrowserProxy(upstream, prefix, authCookie, freshLogin, retryURL, func() {
+		s.browserAuthMu.Lock()
+		delete(s.browserAuth, name)
+		s.browserAuthMu.Unlock()
+	})
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		// An unreachable upstream also invalidates the cached session:
 		// the instance may have been deleted (or be mid-recreate), and
