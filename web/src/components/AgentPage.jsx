@@ -183,7 +183,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           <span>
-            You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent
+            {effectiveOwner(instance.spec.owner) === "none:" ? (
+              <>You're viewing an <strong className="font-semibold">unowned</strong> agent</>
+            ) : (
+              <>You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent</>
+            )}
           </span>
         </div>
       )}
