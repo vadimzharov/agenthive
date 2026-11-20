@@ -71,6 +71,9 @@ func newBrowserProxy(
 		}
 		req.URL.RawPath = ""
 		stripCallerCredentials(req.Header)
+		// Replace, not append: the browser's own cookies belong to
+		// AgentHive's origin and mean nothing upstream, while a stale
+		// upstream-looking cookie could shadow the fresh session.
 		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
@@ -137,6 +140,9 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	authCookie := entry.cookie
 
 	prefix := browserPrefix(name)
+	// Where to send the client back to when a cached session turns out
+	// to be stale (see newBrowserProxy's ModifyResponse) -- the exact URL
+	// it just asked for, prefix included.
 	retryURL := r.URL.RequestURI()
 
 	proxy := newBrowserProxy(upstream, prefix, authCookie, freshLogin, retryURL, func() {

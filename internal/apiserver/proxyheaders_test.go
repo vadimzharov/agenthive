@@ -161,7 +161,7 @@ func TestTerminalProxyWebSocketUpgrade(t *testing.T) {
 	// Upgrade to WebSocket through the proxy
 	dialURL := strings.Replace(proxyServer.URL, "http://", "ws://", 1) + prefix + "/"
 	conn, resp, err := websocket.DefaultDialer.Dial(dialURL, http.Header{
-		"Cookie":         {"probe=1"},
+		"Cookie":           {"probe=1"},
 		"X-Forwarded-User": {"probe"},
 	})
 	if err != nil {

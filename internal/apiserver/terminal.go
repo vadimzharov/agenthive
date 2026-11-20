@@ -29,6 +29,10 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 		if req.URL.Path == "" {
 			req.URL.Path = "/"
 		}
+		// Path was just hand-edited above -- clear RawPath so Go
+		// re-derives the escaped form from Path instead of forwarding a
+		// now-mismatched one (http.Request docs: RawPath is only a hint
+		// when it doesn't correspond to EscapedPath(Path)).
 		req.URL.RawPath = ""
 		stripCallerCredentials(req.Header)
 		req.Header.Set("Authorization", authHeader)
