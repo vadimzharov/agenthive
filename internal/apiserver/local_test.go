@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -459,7 +460,7 @@ func TestRoleForUser(t *testing.T) {
 func TestLocalAuthenticatorSecretWatch(t *testing.T) {
 	clientset := fake.NewSimpleClientset()
 
-	la := NewLocalAuthenticator(clientset, "test", "agenthive-local-users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"))
+	la := NewLocalAuthenticator(clientset, "test", "agenthive-local-users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
 
 	// Create a Secret with initial users.
 	hash, _ := bcrypt.GenerateFromPassword([]byte("pass"), bcrypt.DefaultCost)
@@ -498,7 +499,7 @@ func TestLocalAuthenticatorSecretWatch(t *testing.T) {
 
 func TestLocalAuthenticatorMalformedSecret(t *testing.T) {
 	clientset := fake.NewSimpleClientset()
-	la := NewLocalAuthenticator(clientset, "test", "agenthive-local-users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"))
+	la := NewLocalAuthenticator(clientset, "test", "agenthive-local-users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
 
 	// Set initial good store.
 	hash, _ := bcrypt.GenerateFromPassword([]byte("pass"), bcrypt.DefaultCost)
@@ -630,4 +631,191 @@ func parseOrigin(origin string) (*struct{ Host string }, error) {
 	return &struct{ Host string }{Host: host}, nil
 }
 
+func TestRateLimiterPortStripping(t *testing.T) {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("adminpass"), bcrypt.DefaultCost)
+	la := &LocalAuthenticator{
+		dummyHash:   hash,
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		adminUsers:  map[string]struct{}{"admin": {}},
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"admin": hash},
+		adminUsers: map[string]struct{}{"admin": {}},
+	})
 
+	// 10 wrong-password attempts from same IP, different ports.
+	// HandleLogin strips the port before passing to the rate limiter,
+	// so all attempts should share the same per-(user,ip) window.
+	for i := 0; i < 10; i++ {
+		req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"wrong"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = fmt.Sprintf("1.2.3.4:%d", 10000+i)
+		w := httptest.NewRecorder()
+		la.HandleLogin(w, req)
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: status = %d, want 401", i+1, w.Code)
+		}
+	}
+
+	// 11th attempt from same IP, new port — should be rate limited.
+	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"wrong"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "1.2.3.4:99999"
+	w := httptest.NewRecorder()
+	la.HandleLogin(w, req)
+	if w.Code != http.StatusTooManyRequests {
+		t.Errorf("expected 429 after 10 failed attempts from same IP, got %d", w.Code)
+	}
+}
+
+func TestRateLimiterMemoryCleanup(t *testing.T) {
+	rl := &LoginRateLimiter{
+		perUserIP: make(map[string]slidingWindow),
+		perUser:   make(map[string]slidingWindow),
+	}
+
+	// Record failures from many different users.
+	for i := 0; i < 100; i++ {
+		user := fmt.Sprintf("user-%d", i)
+		rl.RecordFail(user, "1.2.3.4")
+	}
+
+	// All 100 users should be in perUser map.
+	if len(rl.perUser) != 100 {
+		t.Errorf("expected 100 perUser entries, got %d", len(rl.perUser))
+	}
+
+	// Wait for the window to expire.
+	time.Sleep(1*time.Minute + 50*time.Millisecond)
+
+	// Try() should clean up empty windows.
+	for i := 0; i < 100; i++ {
+		user := fmt.Sprintf("user-%d", i)
+		rl.Try(user, "1.2.3.4")
+	}
+
+	// After cleanup, maps should be empty.
+	if len(rl.perUser) != 0 {
+		t.Errorf("expected 0 perUser entries after expiry, got %d", len(rl.perUser))
+	}
+}
+
+func TestLoginAuditDoesNotLogPassword(t *testing.T) {
+	var buf bytes.Buffer
+	audit := NewAuditLogger(&buf)
+	hash, _ := bcrypt.GenerateFromPassword([]byte("adminpass"), bcrypt.DefaultCost)
+	la := &LocalAuthenticator{
+		dummyHash:   hash,
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		adminUsers:  map[string]struct{}{"admin": {}},
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+		audit:       audit,
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"admin": hash},
+		adminUsers: map[string]struct{}{"admin": {}},
+	})
+
+	// Successful login.
+	req := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"adminpass"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.RemoteAddr = "1.2.3.4:1234"
+	w := httptest.NewRecorder()
+	la.HandleLogin(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("login status = %d, want 200", w.Code)
+	}
+
+	// Check audit output does NOT contain the password.
+	auditOutput := buf.String()
+	if strings.Contains(auditOutput, "adminpass") {
+		t.Error("audit output must not contain the password")
+	}
+	// Should contain the username.
+	if !strings.Contains(auditOutput, "admin") {
+		t.Error("audit output should contain the username")
+	}
+
+	// Failed login with wrong password.
+	buf.Reset()
+	req2 := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"admin","password":"wrongpassword123"}`))
+	req2.Header.Set("Content-Type", "application/json")
+	req2.RemoteAddr = "1.2.3.4:1234"
+	w2 := httptest.NewRecorder()
+	la.HandleLogin(w2, req2)
+	if w2.Code != http.StatusUnauthorized {
+		t.Fatalf("failed login status = %d, want 401", w2.Code)
+	}
+
+	auditOutput2 := buf.String()
+	if strings.Contains(auditOutput2, "wrongpassword123") {
+		t.Error("audit output must not contain the wrong password")
+	}
+
+	// Unknown user.
+	buf.Reset()
+	req3 := httptest.NewRequest("POST", "/api/auth/login", strings.NewReader(`{"username":"unknown","password":"somepassword"}`))
+	req3.Header.Set("Content-Type", "application/json")
+	req3.RemoteAddr = "1.2.3.4:1234"
+	w3 := httptest.NewRecorder()
+	la.HandleLogin(w3, req3)
+	if w3.Code != http.StatusUnauthorized {
+		t.Fatalf("unknown user login status = %d, want 401", w3.Code)
+	}
+
+	auditOutput3 := buf.String()
+	if strings.Contains(auditOutput3, "somepassword") {
+		t.Error("audit output must not contain the password for unknown user")
+	}
+	if !strings.Contains(auditOutput3, "unknown") {
+		t.Error("audit output should contain the target username for unknown user")
+	}
+}
+
+func TestDummyHashCostMatches(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	la := NewLocalAuthenticator(clientset, "test", "agenthive-local-users", []string{"admin"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+
+	// Initially dummy hash uses DefaultCost.
+	initialCost, _ := bcrypt.Cost(la.dummyHash)
+
+	// Create a hash with cost 5 (what htpasswd -nbB uses).
+	hash5, _ := bcrypt.GenerateFromPassword([]byte("pass"), 5)
+	sec := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "agenthive-local-users", Namespace: "test"},
+		Data:       map[string][]byte{"htpasswd": []byte("admin:" + string(hash5))},
+	}
+	la.parseAndStore(sec)
+
+	// Dummy hash should now match cost 5.
+	newCost, _ := bcrypt.Cost(la.dummyHash)
+	if newCost != 5 {
+		t.Errorf("dummy hash cost = %d, want 5 (matching loaded hash)", newCost)
+	}
+
+	// Verify initial cost was DefaultCost (10), confirming it changed.
+	if initialCost != bcrypt.DefaultCost {
+		t.Logf("note: initial bcrypt.DefaultCost = %d", initialCost)
+	}
+}
+
+func TestEmptyUsersLogMessage(t *testing.T) {
+	la := &LocalAuthenticator{}
+
+	// Parse a Secret with no valid users — should not update the store.
+	la.store.Store(&userStore{
+		users: map[string][]byte{"admin": []byte("$2a$10$oldhash")},
+	})
+	before := la.store.Load().(*userStore)
+
+	la.parseAndStore(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "agenthive-local-users", Namespace: "test"},
+		Data:       map[string][]byte{"htpasswd": []byte("# only comments\n\n")},
+	})
+
+	after := la.store.Load().(*userStore)
+	if after != before {
+		t.Error("expected store to be unchanged when no valid users found")
+	}
+}

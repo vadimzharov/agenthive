@@ -17,12 +17,14 @@ chart.
   in AgentHive's namespace.
 - A default StorageClass, or set `savedConfigs.storageClassName`.
 - A plan for access control. The `auth.mode` chart value is **required**
-  and has no default; the chart refuses to render without it. In this
-  version the only accepted value is `none`: no login, everyone is an
-  admin, so keep AgentHive behind port-forward, a VPN, or an
-  authenticating proxy (see [security.md](security.md)). `local` (built-in
-  accounts) and `proxy` (an authenticating proxy) come in a later version;
-  the chart rejects them at render time until then.
+   and has no default; the chart refuses to render without it. Accepted
+   values:
+  - `none` (no login, everyone is admin — keep AgentHive behind port-forward,
+    a VPN, or an authenticating proxy, see [security.md](security.md));
+  - `local` (built-in accounts, bcrypt-only htpasswd Secret, login page in
+    the UI, see below);
+  - `proxy` (an authenticating proxy in front of AgentHive) comes in a later
+    version; the chart rejects it at render time until then.
 - Release images are `linux/amd64` only.
 
 ## Deploying for real
@@ -77,6 +79,43 @@ chart.
 
 Every chart option is documented in the comments of
 [`charts/agenthive/values.yaml`](../charts/agenthive/values.yaml).
+
+## Local accounts (auth.mode=local)
+
+With `auth.mode=local`, AgentHive reads user credentials from a Kubernetes
+Secret in htpasswd format (bcrypt only). On first start it creates the users
+Secret with a single admin user (the first entry of `auth.local.adminUsers`,
+default `admin`) and a randomly generated password. The password is stored in
+the Secret `agenthive-initial-admin` (keys `username` and `password`). Read it
+with:
+
+```sh
+kubectl -n agenthive get secret agenthive-initial-admin -o jsonpath='{.data.username}' | base64 -d
+kubectl -n agenthive get secret agenthive-initial-admin -o jsonpath='{.data.password}' | base64 -d
+```
+
+The initial-admin Secret is created only once. If the users Secret already
+exists (e.g. from a previous install), no initial admin is created.
+
+To add or change users, write the htpasswd content to the Secret:
+
+```sh
+# Add a user (htpasswd -nbB produces bcrypt)
+htpasswd -nbB bob 'some-password' >> /tmp/htpasswd
+kubectl -n agenthive create secret generic agenthive-local-users \
+  --from-file=htpasswd=/tmp/htpasswd --dry-run=client -o yaml | kubectl apply -f -
+```
+
+AgentHive watches the Secret and picks up changes within seconds. Changing a
+user's hash invalidates all their existing sessions immediately. No restart
+is needed.
+
+Chart values for local auth:
+
+| Value | Default | Description |
+|---|---|---|
+| `auth.local.adminUsers` | `[admin]` | List (or single string) of usernames that get the `admin` role. Only the first entry is used for the initial admin. |
+| `auth.local.usersSecret` | `agenthive-local-users` | Name of the Secret holding the htpasswd content. |
 
 ## Without an Ingress or HTTPRoute
 

@@ -29,14 +29,20 @@ use `$AH` for it:
 export AH=http://localhost:8080
 ```
 
-**No authentication.** AgentHive has no login, tokens or roles. Anyone who can
-reach the API has full admin access: they can create instances, store
-credentials, open root shells in agent pods and read instance passwords. Put
-an authenticating proxy in front of it before exposing it beyond a trusted
-network. See [security.md](security.md).
+**Authentication.** In `auth.mode=none` (the default), anyone who can reach
+the API has full admin access. In `auth.mode=local`, the caller must be
+authenticated via a session cookie (obtained through
+[`POST /api/auth/login`](#post-apiauthlogin)). See [security.md](security.md)
+for details.
 
 **JSON.** Request and response bodies are JSON (`Content-Type:
 application/json`). Unknown request fields are ignored.
+
+**CSRF protection.** Every mutating route (POST/PUT/PATCH/DELETE) that carries
+a body or a `Content-Type` header requires `Content-Type: application/json`.
+Requests with a different content type (e.g. `multipart/form-data`) receive
+`415 Unsupported Media Type`. Requests with no body and no `Content-Type`
+pass through. The shell WebSocket rejects cross-origin upgrades.
 
 **Errors.** Every error response has the same shape:
 
@@ -100,8 +106,51 @@ curl -s $AH/api/auth/me
 {"subject": "none:", "role": "admin", "mode": "none"}
 ```
 
-Future auth modes (`local`, `proxy`) will return the authenticated user's
-identity and their computed role (`admin`, `readonly`, or `denied`).
+In `auth.mode=local`, the authenticated user's identity and role are returned:
+
+```json
+{"subject": "local:admin", "name": "admin", "role": "admin", "mode": "local", "via": "local"}
+```
+
+### `POST /api/auth/login` (auth.mode=local)
+
+Authenticate with username and password. Returns a session cookie
+(`agenthive-session`, `HttpOnly`, `Secure`, `SameSite=Lax`, 12 h expiry).
+
+```sh
+curl -s -X POST $AH/api/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"secret"}' \
+  -c /tmp/cookies.txt
+```
+```json
+{"subject": "local:admin", "role": "admin"}
+```
+
+| Status | Meaning |
+|---|---|
+| `200` | Login succeeded; session cookie set. |
+| `400` | Missing fields or invalid JSON. |
+| `401` | Invalid username or password. |
+| `415` | `Content-Type` is not `application/json`. |
+| `429` | Rate limited. `Retry-After` header gives seconds until reset. |
+
+Rate limits: 10 failed attempts per (username, IP) per minute, 30 per username
+across all IPs. The password is never logged.
+
+Using the cookie jar for subsequent requests:
+
+```sh
+curl -s $AH/api/auth/me -b /tmp/cookies.txt
+```
+
+### `POST /api/auth/logout` (auth.mode=local)
+
+Invalidate the current session by clearing the cookie. No body. Returns `204`.
+
+```sh
+curl -s -X POST $AH/api/auth/logout -b /tmp/cookies.txt
+```
 
 ## Instances
 

@@ -74,6 +74,11 @@ func (s *Server) SetAuthMode(mode AuthMode) {
 	}
 }
 
+// AuditLogger returns the server's audit logger.
+func (s *Server) AuditLogger() *AuditLogger {
+	return s.auditLogger
+}
+
 // SetLocalAuth sets the LocalAuthenticator for auth.mode=local.
 func (s *Server) SetLocalAuth(la *LocalAuthenticator) {
 	s.localAuth = la

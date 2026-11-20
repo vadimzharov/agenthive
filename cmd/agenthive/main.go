@@ -172,7 +172,7 @@ func run() error {
 			return fmt.Errorf("ensuring users Secret: %w", err)
 		}
 
-		la := apiserver.NewLocalAuthenticator(clientset, storeNamespace, usersSecret, adminUsers, sessionKey)
+		la := apiserver.NewLocalAuthenticator(clientset, storeNamespace, usersSecret, adminUsers, sessionKey, srv.AuditLogger())
 		srv.SetLocalAuth(la)
 		la.Start(ctx)
 	} else {
@@ -325,11 +325,17 @@ func ensureSessionKey(ctx context.Context, clientset kubernetes.Interface, names
 	return key, nil
 }
 
-// ensureUsersSecret creates the users Secret with an initial admin user if
-// it doesn't exist. If the Secret already exists, it is left unchanged.
+// ensureUsersSecret creates the users Secret with a single initial admin user
+// if it doesn't exist. Only the first entry of adminUsers is created, with a
+// randomly generated password. If the Secret already exists, it is left unchanged.
 // After creating the users Secret, it also creates the agenthive-initial-admin
-// Secret with the plain password (for the admin to retrieve once).
+// Secret with the plain password and username (for the admin to retrieve once).
 func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, namespace, secretName string, adminUsers []string) error {
+	if len(adminUsers) == 0 {
+		return nil
+	}
+	firstAdmin := adminUsers[0]
+
 	_, err := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
 	if err == nil {
 		// Secret already exists — nothing to do.
@@ -339,7 +345,7 @@ func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, name
 		return fmt.Errorf("reading users Secret: %w", err)
 	}
 
-	// Generate random password for the first admin user.
+	// Generate random password for the initial admin user.
 	passwordBytes := make([]byte, 16)
 	if _, err := rand.Read(passwordBytes); err != nil {
 		return fmt.Errorf("generating admin password: %w", err)
@@ -352,12 +358,8 @@ func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, name
 		return fmt.Errorf("hashing admin password: %w", err)
 	}
 
-	// Build htpasswd content.
-	var lines []string
-	for _, adminUser := range adminUsers {
-		lines = append(lines, adminUser+":"+string(hash))
-	}
-	htpasswd := strings.Join(lines, "\n") + "\n"
+	// Build htpasswd content — only the first admin user.
+	htpasswd := firstAdmin + ":" + string(hash) + "\n"
 
 	// Create the users Secret.
 	_, err = clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
@@ -375,13 +377,16 @@ func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, name
 		return fmt.Errorf("creating users Secret: %w", err)
 	}
 
-	// Create the initial-admin Secret with the plain password.
+	// Create the initial-admin Secret with the plain password and username.
 	_, err = clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "agenthive-initial-admin",
 			Namespace: namespace,
 		},
-		StringData: map[string]string{"password": password},
+		StringData: map[string]string{
+			"username": firstAdmin,
+			"password": password,
+		},
 	}, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
 		// Another replica created it, or admin already retrieved it.

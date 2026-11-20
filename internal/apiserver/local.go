@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -34,9 +35,10 @@ type LocalAuthenticator struct {
 	adminUsers  map[string]struct{}
 	sessionKey  []byte
 	store       atomic.Value // *userStore
-	dummyHash   []byte       // bcrypt hash of "dummy" for constant-time comparison
+	dummyHash   []byte       // bcrypt hash for constant-time comparison (cost matches loaded hashes)
 	rateLimiter *LoginRateLimiter
 	stopCh      chan struct{}
+	audit       *AuditLogger
 }
 
 // userStore holds the parsed user data, swapped atomically on Secret updates.
@@ -47,11 +49,15 @@ type userStore struct {
 
 // LoginRateLimiter tracks failed login attempts per (username, clientIP)
 // and per username (cross-client), using sliding window counters.
+// Memory is bounded: keys with empty windows are deleted, and a periodic
+// sweep caps total entries at maxRateLimiterKeys.
 type LoginRateLimiter struct {
 	mu        sync.Mutex
 	perUserIP map[string]slidingWindow // "username|ip" → window
 	perUser   map[string]slidingWindow // "username" → window
 }
+
+const maxRateLimiterKeys = 10000
 
 type slidingWindow struct {
 	timestamps []time.Time
@@ -63,6 +69,7 @@ func NewLocalAuthenticator(
 	namespace, secretName string,
 	adminUsers []string,
 	sessionKey []byte,
+	audit *AuditLogger,
 ) *LocalAuthenticator {
 	adminMap := make(map[string]struct{}, len(adminUsers))
 	for _, u := range adminUsers {
@@ -70,6 +77,9 @@ func NewLocalAuthenticator(
 	}
 
 	// Generate a dummy bcrypt hash for constant-time comparison of unknown users.
+	// Uses DefaultCost initially; will be regenerated to match loaded hashes
+	// in parseAndStore so the dummy takes the same time as a real comparison
+	// (prevents a timing-based username oracle).
 	dummyHash, _ := bcrypt.GenerateFromPassword([]byte("dummy"), bcrypt.DefaultCost)
 
 	la := &LocalAuthenticator{
@@ -84,6 +94,7 @@ func NewLocalAuthenticator(
 			perUser:   make(map[string]slidingWindow),
 		},
 		stopCh: make(chan struct{}),
+		audit:  audit,
 	}
 
 	// Initialize with empty store.
@@ -141,8 +152,22 @@ func (la *LocalAuthenticator) parseAndStore(sec *corev1.Secret) {
 
 	users, adminUsers := parseHtpasswd(content, la.adminUsers)
 	if len(users) == 0 {
-		log.Printf("[local-auth] users Secret %q: no valid users found", sec.Name)
+		log.Printf("[local-auth] users Secret %q: no valid users found — nobody can log in until the Secret has a bcrypt line", sec.Name)
 		return
+	}
+
+	// Regenerate dummy hash to match the cost of the first loaded hash,
+	// so constant-time comparison for unknown users takes the same time
+	// as a real comparison (prevents a timing-based username oracle).
+	for _, h := range users {
+		cost, err := bcrypt.Cost(h)
+		if err == nil && cost > 0 {
+			dummy, err := bcrypt.GenerateFromPassword([]byte("dummy"), cost)
+			if err == nil {
+				la.dummyHash = dummy
+			}
+			break
+		}
 	}
 
 	la.store.Store(&userStore{
@@ -225,8 +250,11 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Get client IP for rate limiting.
-	clientIP := r.RemoteAddr
+	// Get client IP for rate limiting (strip port so same IP shares window).
+	clientIP, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if clientIP == "" {
+		clientIP = r.RemoteAddr
+	}
 
 	// Check rate limit (failed attempts only).
 	store := la.store.Load().(*userStore)
@@ -237,6 +265,7 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 		if !la.rateLimiter.Try(req.Username, clientIP) {
 			retryAfter := la.rateLimiter.RetryAfter(req.Username, clientIP)
 			w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
+			la.emitAudit(r, req.Username, "", http.StatusTooManyRequests)
 			writeError(w, http.StatusTooManyRequests, fmt.Errorf("too many login attempts, try again in %ds", retryAfter))
 			return
 		}
@@ -244,6 +273,7 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 		la.rateLimiter.RecordFail(req.Username, clientIP)
 		// Compare against dummy hash for constant time.
 		_ = bcrypt.CompareHashAndPassword(la.dummyHash, []byte(req.Password))
+		la.emitAudit(r, req.Username, "", http.StatusUnauthorized)
 		writeError(w, http.StatusUnauthorized, errors.New("invalid username or password"))
 		return
 	}
@@ -252,6 +282,7 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 	if !la.rateLimiter.Try(req.Username, clientIP) {
 		retryAfter := la.rateLimiter.RetryAfter(req.Username, clientIP)
 		w.Header().Set("Retry-After", fmt.Sprintf("%d", retryAfter))
+		la.emitAudit(r, req.Username, "", http.StatusTooManyRequests)
 		writeError(w, http.StatusTooManyRequests, fmt.Errorf("too many login attempts, try again in %ds", retryAfter))
 		return
 	}
@@ -260,6 +291,7 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 	if err := bcrypt.CompareHashAndPassword(hash, []byte(req.Password)); err != nil {
 		// Record the failure.
 		la.rateLimiter.RecordFail(req.Username, clientIP)
+		la.emitAudit(r, req.Username, "", http.StatusUnauthorized)
 		writeError(w, http.StatusUnauthorized, errors.New("invalid username or password"))
 		return
 	}
@@ -278,14 +310,21 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 		SameSite: http.SameSiteLaxMode,
 	})
 
+	role := la.roleForUser(req.Username)
+	la.emitAudit(r, req.Username, "local:"+req.Username, http.StatusOK)
 	writeJSON(w, http.StatusOK, map[string]string{
 		"subject": "local:" + req.Username,
-		"role":    la.roleForUser(req.Username),
+		"role":    role,
 	})
 }
 
 // HandleLogout handles POST /api/auth/logout.
 func (la *LocalAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	id := identityFromContext(r.Context())
+	username := ""
+	if id.Name != "" {
+		username = id.Name
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name:     "agenthive-session",
 		Value:    "",
@@ -296,7 +335,32 @@ func (la *LocalAuthenticator) HandleLogout(w http.ResponseWriter, r *http.Reques
 		Secure:   true,
 		SameSite: http.SameSiteLaxMode,
 	})
+	la.emitAudit(r, username, id.Subject, http.StatusNoContent)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// emitAudit writes a login/logout audit line. The password never appears
+// in the record; only the username is logged as the target.
+func (la *LocalAuthenticator) emitAudit(r *http.Request, username, actorSubject string, status int) {
+	if la.audit == nil {
+		return
+	}
+	rec := AuditRecord{
+		RequestID: requestIDFromContext(r.Context()),
+		Client:    r.RemoteAddr,
+		Action:    r.Method + " /api/auth/" + r.URL.Path[len("/api/auth/"):],
+		Status:    status,
+	}
+	rec.Actor.Subject = actorSubject
+	if actorSubject != "" {
+		rec.Actor.Role = "admin"
+		rec.Actor.Via = "local"
+	}
+	if username != "" {
+		rec.Target.Kind = "user"
+		rec.Target.Name = username
+	}
+	la.audit.Log(rec)
 }
 
 // roleForUser returns the role for a given username.
@@ -409,6 +473,11 @@ func (rl *LoginRateLimiter) Try(username, clientIP string) bool {
 	// Check per-user+IP limit (10/min).
 	sw := rl.perUserIP[userIPKey]
 	sw.timestamps = filterTimestamps(sw.timestamps, windowStart)
+	if len(sw.timestamps) == 0 {
+		delete(rl.perUserIP, userIPKey)
+	} else {
+		rl.perUserIP[userIPKey] = sw
+	}
 	if len(sw.timestamps) >= 10 {
 		return false
 	}
@@ -416,6 +485,11 @@ func (rl *LoginRateLimiter) Try(username, clientIP string) bool {
 	// Check per-user limit (30/min).
 	sw2 := rl.perUser[username]
 	sw2.timestamps = filterTimestamps(sw2.timestamps, windowStart)
+	if len(sw2.timestamps) == 0 {
+		delete(rl.perUser, username)
+	} else {
+		rl.perUser[username] = sw2
+	}
 	if len(sw2.timestamps) >= 30 {
 		return false
 	}
@@ -435,11 +509,43 @@ func (rl *LoginRateLimiter) RecordFail(username, clientIP string) {
 
 	sw := rl.perUserIP[userIPKey]
 	sw.timestamps = append(filterTimestamps(sw.timestamps, windowStart), now)
-	rl.perUserIP[userIPKey] = sw
+	if len(sw.timestamps) == 0 {
+		delete(rl.perUserIP, userIPKey)
+	} else {
+		rl.perUserIP[userIPKey] = sw
+	}
 
 	sw2 := rl.perUser[username]
 	sw2.timestamps = append(filterTimestamps(sw2.timestamps, windowStart), now)
-	rl.perUser[username] = sw2
+	if len(sw2.timestamps) == 0 {
+		delete(rl.perUser, username)
+	} else {
+		rl.perUser[username] = sw2
+	}
+
+	// Cap total keys to prevent unbounded memory growth from random usernames.
+	rl.sweepIfOverLimit()
+}
+
+func (rl *LoginRateLimiter) sweepIfOverLimit() {
+	if len(rl.perUser) > maxRateLimiterKeys {
+		cutoff := time.Now().Add(-1 * time.Minute)
+		for k, sw := range rl.perUser {
+			sw.timestamps = filterTimestamps(sw.timestamps, cutoff)
+			if len(sw.timestamps) == 0 {
+				delete(rl.perUser, k)
+			}
+		}
+	}
+	if len(rl.perUserIP) > maxRateLimiterKeys {
+		cutoff := time.Now().Add(-1 * time.Minute)
+		for k, sw := range rl.perUserIP {
+			sw.timestamps = filterTimestamps(sw.timestamps, cutoff)
+			if len(sw.timestamps) == 0 {
+				delete(rl.perUserIP, k)
+			}
+		}
+	}
 }
 
 // RetryAfter returns the number of seconds until the rate limit resets.

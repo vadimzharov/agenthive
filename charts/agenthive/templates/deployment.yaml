@@ -116,7 +116,7 @@ spec:
             - name: AGENTHIVE_LOCAL_USERS_SECRET
               value: {{ .Values.auth.local.usersSecret | default "agenthive-local-users" | quote }}
             - name: AGENTHIVE_LOCAL_ADMIN_USERS
-              value: {{ join "," .Values.auth.local.adminUsers | default "admin" | quote }}
+              value: {{ if kindIs "string" .Values.auth.local.adminUsers }}{{ .Values.auth.local.adminUsers | quote }}{{ else }}{{ join "," .Values.auth.local.adminUsers | default "admin" | quote }}{{ end }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
