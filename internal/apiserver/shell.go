@@ -63,9 +63,10 @@ func parseShellAs(q string) (string, error) {
 // shell runs as root (default, backward compatible) or as the agent's
 // uid/gid (drops privileges via su-exec).
 func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
-	idParam := r.PathValue("id")
-	if idParam == "" {
-		idParam = r.PathValue("name")
+	// Use instanceFor to resolve + owner-check.
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
 	}
 
 	as, err := parseShellAs(r.URL.Query().Get("as"))
@@ -77,7 +78,7 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 	// Resolved (and any error reported as a normal HTTP response) BEFORE
 	// upgrading -- once upgraded there's no clean way back to a JSON
 	// error body, only closing the socket with a message.
-	target, err := s.provisioner.ResolveShellTargetByID(r.Context(), idParam)
+	target, err := s.provisioner.ResolveShellTargetByID(r.Context(), spec.ID)
 	if err != nil {
 		switch {
 		case errors.Is(err, instances.ErrNotFound):
@@ -97,7 +98,7 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 		return s.provisioner.ExecByID(r.Context(), target, stdin, stdout, sizeQueue)
 	}
 
-	serveExecWebSocket(w, r, "shell for "+idParam, execFunc)
+	serveExecWebSocket(w, r, "shell for "+spec.ID, execFunc)
 }
 
 // serveExecWebSocket upgrades to the shell WebSocket protocol (wsMessage)

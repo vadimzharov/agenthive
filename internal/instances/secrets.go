@@ -260,10 +260,12 @@ var ErrNoBrowser = fmt.Errorf("this instance has no browser capability enabled")
 // rather than Basic auth, so the proxy needs the raw credentials to
 // perform that login itself (see apiserver/browser.go).
 type BrowserTarget struct {
-	ID        string
-	Namespace string
-	Username  string
-	Password  string
+	ID           string
+	InstanceName string
+	Namespace    string
+	Username     string
+	Password     string
+	Owner        string
 }
 
 // ResolveBrowserTarget looks up what's needed to proxy name's browser
@@ -286,7 +288,7 @@ func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (Br
 		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", name)
 	}
 	// Username is fixed to "admin" by the chart -- see browser-secret.yaml.
-	return BrowserTarget{ID: spec.ID, Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
+	return BrowserTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, Username: "admin", Password: pw, Owner: spec.Owner}, nil
 }
 
 // ErrNoTerminal means this instance has no embedded terminal to proxy --
@@ -306,11 +308,12 @@ var ErrNoTerminal = fmt.Errorf("this agent type has no embedded terminal")
 // anything else AgentHive already generated. Namespace is the
 // instance's StoredSpec.Namespace (hive-<id>), never its name.
 type TerminalTarget struct {
-	ID          string
-	Namespace   string
-	ServiceName string
-	AuthHeader  string
-	Owner       string
+	ID           string
+	InstanceName string
+	Namespace    string
+	ServiceName  string
+	AuthHeader   string
+	Owner        string
 }
 
 // ResolveTerminalTarget looks up what's needed to proxy name's embedded
@@ -354,7 +357,7 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 	// convention either way (see templates/secret.yaml) -- ttyd's Basic
 	// auth doesn't care which agent type is running behind it.
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
-	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+	return TerminalTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
 }
 
 // ResolveTerminalTargetByID resolves a terminal target from an instance ID.
@@ -386,7 +389,7 @@ func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) 
 		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", id)
 	}
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
-	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+	return TerminalTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
 }
 
 // ResolveBrowserTargetByID resolves a browser target from an instance ID.
@@ -409,5 +412,5 @@ func (p *Provisioner) ResolveBrowserTargetByID(ctx context.Context, id string) (
 	if !ok {
 		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", id)
 	}
-	return BrowserTarget{ID: spec.ID, Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
+	return BrowserTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, Username: "admin", Password: pw, Owner: spec.Owner}, nil
 }

@@ -556,6 +556,7 @@ func (s *Store) MigrateNameClaims(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listing instances for name-claim migration: %w", err)
 	}
+	var backfilled, createdClaims int
 	for _, spec := range specs {
 		// Backfill owner to "none:" if empty.
 		if spec.Owner == "" {
@@ -563,6 +564,8 @@ func (s *Store) MigrateNameClaims(ctx context.Context) error {
 			reqID, _ := newRequestID()
 			if err := s.SaveSpec(ctx, spec, reqID); err != nil {
 				log.Printf("store: migration: could not backfill owner for %q: %v", spec.Name, err)
+			} else {
+				backfilled++
 			}
 		}
 		// Create per-owner claim if it doesn't exist.
@@ -581,8 +584,9 @@ func (s *Store) MigrateNameClaims(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("creating per-owner name claim for %q: %w", spec.Name, err)
 		}
-		log.Printf("store: migration: created per-owner name claim for %q (owner %q)", spec.Name, owner)
+		createdClaims++
 	}
+	log.Printf("store: migration complete: %d instances scanned, %d owners backfilled, %d per-owner claims created", len(specs), backfilled, createdClaims)
 	return nil
 }
 

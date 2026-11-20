@@ -135,23 +135,14 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Bare path: authenticate, resolve instance, mint token, redirect.
-	id := identityFromContext(r.Context())
-	target, err := s.provisioner.ResolveBrowserTargetByID(r.Context(), idParam)
-	switch {
-	case errors.Is(err, instances.ErrNotFound):
-		writeError(w, http.StatusNotFound, err)
-		return
-	case errors.Is(err, instances.ErrNoBrowser):
-		writeError(w, http.StatusBadRequest, err)
-		return
-	case err != nil:
-		log.Printf("browser proxy for %q: resolve: %v", idParam, err)
-		writeError(w, http.StatusBadGateway, errors.New("couldn't resolve this instance's browser target"))
+	// Bare path: use instanceFor to resolve + owner-check.
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
 		return
 	}
 
-	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), target.ID, id.Subject, roleFromContext(r.Context()))
+	id := identityFromContext(r.Context())
+	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()))
 	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }
@@ -185,6 +176,23 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 	if !TokenBoundToInstance(claims, target.ID) {
 		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
 		return
+	}
+
+	// Owner check on the tokenized subtree.
+	tokenID := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	crossUser := role == "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(tokenID.Subject)
+	if role != "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(tokenID.Subject) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+
+	// Stamp audit target for the tokenized path.
+	if h := instanceTargetFromContext(r.Context()); h != nil {
+		h.id = target.ID
+		h.name = target.InstanceName
+		h.owner = target.Owner
+		h.crossUser = crossUser
 	}
 
 	entry, freshLogin, err := s.browserSessionByID(r.Context(), idParam)

@@ -160,10 +160,13 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		// 3. Generate request ID
 		reqID := generateRequestID()
 
-		// 4. Build context with identity, role, request ID, and actor
+		// 4. Build context with identity, role, request ID, actor, and
+		// mutable instance target holder (filled by instanceFor in the
+		// handler, read by auditRecord when the audit fires).
 		ctx := withRequestID(r.Context(), reqID)
 		ctx = withIdentity(ctx, id, role)
 		ctx = actor.With(ctx, id.Subject)
+		ctx = withInstanceTargetHolder(ctx)
 		r = r.WithContext(ctx)
 
 		// 5. Check user level requires identity
@@ -323,12 +326,20 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	switch {
 	case strings.HasPrefix(path, "/api/instances/"):
 		targetKind = "instance"
-		// Try {id} first, then {name} for backward compat.
-		targetID := r.PathValue("id")
-		if targetID == "" {
-			targetID = r.PathValue("name")
+		// Try the instance target holder first (filled by instanceFor).
+		if h := instanceTargetFromContext(r.Context()); h != nil && h.id != "" {
+			targetID = h.id
+			targetName = h.name
+			rec.Target.Owner = h.owner
+			rec.CrossUser = h.crossUser
+		} else {
+			// Fallback: extract from path.
+			pathVal := r.PathValue("id")
+			if pathVal == "" {
+				pathVal = r.PathValue("name")
+			}
+			targetName = pathVal
 		}
-		targetName = targetID
 	case strings.HasPrefix(path, "/api/saved-configs"):
 		targetKind = "saved-config"
 		targetName = r.PathValue("name")

@@ -89,28 +89,14 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Bare path: authenticate, resolve instance, mint token, redirect.
+	// Bare path: use instanceFor to resolve + owner-check.
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+
 	id := identityFromContext(r.Context())
-	target, err := s.provisioner.ResolveTerminalTargetByID(r.Context(), idParam)
-	switch {
-	case errors.Is(err, instances.ErrNotFound):
-		writeError(w, http.StatusNotFound, err)
-		return
-	case errors.Is(err, instances.ErrNoTerminal):
-		writeError(w, http.StatusBadRequest, err)
-		return
-	case err != nil:
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-
-	// Owner check.
-	if roleFromContext(r.Context()) != "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(id.Subject) {
-		writeError(w, http.StatusNotFound, instances.ErrNotFound)
-		return
-	}
-
-	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), target.ID, id.Subject, roleFromContext(r.Context()))
+	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()))
 	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }
@@ -143,6 +129,24 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	if !TokenBoundToInstance(claims, target.ID) {
 		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
 		return
+	}
+
+	// Owner check on the tokenized subtree: the token's subject must
+	// still own the instance, or be an admin.
+	tokenID := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	crossUser := role == "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(tokenID.Subject)
+	if role != "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(tokenID.Subject) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+
+	// Stamp audit target for the tokenized path.
+	if h := instanceTargetFromContext(r.Context()); h != nil {
+		h.id = target.ID
+		h.name = target.InstanceName
+		h.owner = target.Owner
+		h.crossUser = crossUser
 	}
 
 	// Namespace is the instance's own hive-<id> namespace; ServiceName is

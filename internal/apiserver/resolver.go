@@ -14,7 +14,7 @@ var instanceIDPattern = regexp.MustCompile(`^[bcdfghjklmnpqrstvwxz2456789]{12}$`
 
 // deprecationUnixSeconds is the RFC 9745 structured date for the
 // {name} alias deprecation. Set to the date this PR was opened.
-const deprecationUnixSeconds = "1762540800" // 2025-11-07 in Unix seconds
+const deprecationUnixSeconds = "1795132800" // 2026-11-20 in Unix seconds
 
 // instanceFor resolves the target instance for an {id} route. It:
 //  1. Tries the path parameter as an ID first.
@@ -76,10 +76,13 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 		w.Header().Set("Link", "</api/instances/"+spec.ID+">; rel=\"successor-version\"")
 	}
 
-	// Stamp audit context.
-	ctx := r.Context()
-	ctx = withInstanceTarget(ctx, spec.ID, spec.Name, spec.Owner, crossUser)
-	r = r.WithContext(ctx)
+	// Stamp audit target in the mutable holder so auditRecord can read it.
+	if h := instanceTargetFromContext(r.Context()); h != nil {
+		h.id = spec.ID
+		h.name = spec.Name
+		h.owner = spec.Owner
+		h.crossUser = crossUser
+	}
 
 	return spec, isAlias, crossUser
 }
@@ -87,27 +90,25 @@ func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances
 // instanceTargetKey is the context key for the resolved instance target.
 type instanceTargetKey struct{}
 
-type instanceTarget struct {
+// instanceTargetHolder is a mutable holder that instanceFor fills and
+// auditRecord reads. Using a pointer so the handler can mutate the
+// struct that the middleware's audit closure will later read.
+type instanceTargetHolder struct {
 	id        string
 	name      string
 	owner     string
 	crossUser bool
 }
 
-func withInstanceTarget(ctx context.Context, id, name, owner string, crossUser bool) context.Context {
-	return context.WithValue(ctx, instanceTargetKey{}, instanceTarget{
-		id:        id,
-		name:      name,
-		owner:     owner,
-		crossUser: crossUser,
-	})
+func withInstanceTargetHolder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, instanceTargetKey{}, &instanceTargetHolder{})
 }
 
-func instanceTargetFromContext(ctx context.Context) instanceTarget {
-	if t, ok := ctx.Value(instanceTargetKey{}).(instanceTarget); ok {
-		return t
+func instanceTargetFromContext(ctx context.Context) *instanceTargetHolder {
+	if h, ok := ctx.Value(instanceTargetKey{}).(*instanceTargetHolder); ok {
+		return h
 	}
-	return instanceTarget{}
+	return nil
 }
 
 // filterByOwner filters a list of specs to only those owned by the given

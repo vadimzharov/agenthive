@@ -31,11 +31,6 @@ var heartbeatInterval = 15 * time.Second
 // SSE stream (follow=true): streams log lines as they arrive, with heartbeats
 // and resume support via Last-Event-ID / SinceTime.
 func (s *Server) handleInstanceLogs(w http.ResponseWriter, r *http.Request) {
-	idParam := r.PathValue("id")
-	if idParam == "" {
-		idParam = r.PathValue("name")
-	}
-
 	// Check instance exists and is task mode.
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {
