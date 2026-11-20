@@ -873,7 +873,7 @@ func TestProxyTokenRoleResolvedInLocalMode(t *testing.T) {
 		browserAuth:   map[string]browserAuthEntry{},
 	}
 	var got Identity
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		got = identityFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
@@ -886,9 +886,9 @@ func TestProxyTokenRoleResolvedInLocalMode(t *testing.T) {
 	if c := do("local:admin"); c != http.StatusOK || got.Role != "admin" {
 		t.Fatalf("admin token: status %d role %q, want 200 admin", c, got.Role)
 	}
-	// Non-admin: owner routes are admin-only until #226.
-	if c := do("local:bob"); c != http.StatusForbidden {
-		t.Fatalf("bob token: status %d, want 403", c)
+	// Non-admin: owner routes pass through at middleware; handler checks ownership.
+	if c := do("local:bob"); c != http.StatusOK {
+		t.Fatalf("bob token: status %d, want 200", c)
 	}
 	// User removed from the Secret: outstanding tokens stop working.
 	if c := do("local:carol"); c != http.StatusUnauthorized {

@@ -310,6 +310,7 @@ type TerminalTarget struct {
 	Namespace   string
 	ServiceName string
 	AuthHeader  string
+	Owner       string
 }
 
 // ResolveTerminalTarget looks up what's needed to proxy name's embedded
@@ -353,5 +354,60 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 	// convention either way (see templates/secret.yaml) -- ttyd's Basic
 	// auth doesn't care which agent type is running behind it.
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
-	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth}, nil
+	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+}
+
+// ResolveTerminalTargetByID resolves a terminal target from an instance ID.
+func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) (TerminalTarget, error) {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return TerminalTarget{}, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := p.store.Get(ctx, spec.Name)
+		if err == nil {
+			spec.TaskOutput = out.TaskOutput
+		}
+	}
+
+	var serviceName string
+	switch {
+	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+		serviceName = spec.workloadName()
+	case spec.OpencodeTerminalEnabled:
+		serviceName = spec.terminalServiceName()
+	default:
+		return TerminalTarget{}, ErrNoTerminal
+	}
+
+	pw, ok := p.existingServerPassword(ctx, spec)
+	if !ok {
+		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", id)
+	}
+	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
+	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+}
+
+// ResolveBrowserTargetByID resolves a browser target from an instance ID.
+func (p *Provisioner) ResolveBrowserTargetByID(ctx context.Context, id string) (BrowserTarget, error) {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return BrowserTarget{}, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := p.store.Get(ctx, spec.Name)
+		if err == nil {
+			spec.TaskOutput = out.TaskOutput
+		}
+	}
+	if !spec.BrowserEnabled {
+		return BrowserTarget{}, ErrNoBrowser
+	}
+	pw, ok := p.existingBrowserPassword(ctx, spec.Namespace)
+	if !ok {
+		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", id)
+	}
+	return BrowserTarget{ID: spec.ID, Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
 }

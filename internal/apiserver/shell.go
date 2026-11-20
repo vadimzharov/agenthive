@@ -63,7 +63,10 @@ func parseShellAs(q string) (string, error) {
 // shell runs as root (default, backward compatible) or as the agent's
 // uid/gid (drops privileges via su-exec).
 func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	idParam := r.PathValue("id")
+	if idParam == "" {
+		idParam = r.PathValue("name")
+	}
 
 	as, err := parseShellAs(r.URL.Query().Get("as"))
 	if err != nil {
@@ -74,7 +77,8 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 	// Resolved (and any error reported as a normal HTTP response) BEFORE
 	// upgrading -- once upgraded there's no clean way back to a JSON
 	// error body, only closing the socket with a message.
-	if _, err := s.provisioner.ResolveShellTarget(r.Context(), name); err != nil {
+	target, err := s.provisioner.ResolveShellTargetByID(r.Context(), idParam)
+	if err != nil {
 		switch {
 		case errors.Is(err, instances.ErrNotFound):
 			writeError(w, http.StatusNotFound, err)
@@ -88,12 +92,12 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 
 	execFunc := func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
 		if as == shellAsAgent {
-			return s.provisioner.ExecAgent(r.Context(), name, stdin, stdout, sizeQueue)
+			return s.provisioner.ExecAgentByID(r.Context(), target, stdin, stdout, sizeQueue)
 		}
-		return s.provisioner.Exec(r.Context(), name, stdin, stdout, sizeQueue)
+		return s.provisioner.ExecByID(r.Context(), target, stdin, stdout, sizeQueue)
 	}
 
-	serveExecWebSocket(w, r, "shell for "+name, execFunc)
+	serveExecWebSocket(w, r, "shell for "+idParam, execFunc)
 }
 
 // serveExecWebSocket upgrades to the shell WebSocket protocol (wsMessage)

@@ -220,6 +220,9 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 }
 
 // authorize checks whether the caller's role meets the route's access level.
+// For owner and userFiltered, this only gates admin vs non-admin at the
+// middleware level. The actual per-instance ownership check is done by
+// s.instanceFor() in the handler (approval point 3).
 func authorize(level AccessLevel, role string) bool {
 	switch level {
 	case public:
@@ -227,9 +230,13 @@ func authorize(level AccessLevel, role string) bool {
 	case user:
 		return true
 	case userFiltered:
-		return role == "admin"
+		// Non-admin users can reach the handler; the handler filters
+		// to their own instances.
+		return true
 	case owner:
-		return role == "admin"
+		// Non-admin users can reach the handler; the handler checks
+		// ownership via s.instanceFor().
+		return true
 	case admin:
 		return role == "admin"
 	default:
@@ -316,7 +323,12 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	switch {
 	case strings.HasPrefix(path, "/api/instances/"):
 		targetKind = "instance"
-		targetName = r.PathValue("name")
+		// Try {id} first, then {name} for backward compat.
+		targetID := r.PathValue("id")
+		if targetID == "" {
+			targetID = r.PathValue("name")
+		}
+		targetName = targetID
 	case strings.HasPrefix(path, "/api/saved-configs"):
 		targetKind = "saved-config"
 		targetName = r.PathValue("name")
@@ -386,8 +398,8 @@ func isTokenizedPage(path, prefix string) bool {
 // authenticated by the path token alone. Every other route ignores a
 // "/terminal/t/" or "/browser/t/" segment in its path.
 func isProxySubtreePattern(pattern string) bool {
-	return pattern == "GET /api/instances/{name}/terminal/" ||
-		pattern == "GET /api/instances/{name}/browser/"
+	return pattern == "GET /api/instances/{id}/terminal/" ||
+		pattern == "GET /api/instances/{id}/browser/"
 }
 
 // subjectRoleResolver is implemented by authenticators that can compute a

@@ -22,7 +22,7 @@ func TestProxyModeTokenRoleInMiddleware(t *testing.T) {
 		browserAuth:   map[string]browserAuthEntry{},
 	}
 	var got Identity
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		got = identityFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})
@@ -46,13 +46,13 @@ func TestProxyModeTokenRoleInMiddleware(t *testing.T) {
 	if d := time.Until(time.Unix(claims.Expiry, 0)); d > time.Hour || d < 59*time.Minute {
 		t.Fatalf("proxy-mode token lifetime %s, want 1h", d)
 	}
-	// Owner routes are admin-only until #226.
-	if c := do(mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")); c != http.StatusForbidden {
-		t.Fatalf("user token: status %d, want 403", c)
+	// Owner routes pass through at middleware; ownership is checked in handler.
+	if c := do(mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")); c != http.StatusOK {
+		t.Fatalf("user token: status %d, want 200", c)
 	}
-	// No "r" claim: fail closed to "user", never admin.
-	if c := do(MintProxyToken(s.proxyTokenKey, "inst", sub)); c != http.StatusForbidden {
-		t.Fatalf("token without r: status %d, want 403 (role user)", c)
+	// No "r" claim: fail closed to "user", passes middleware (handler checks ownership).
+	if c := do(MintProxyToken(s.proxyTokenKey, "inst", sub)); c != http.StatusOK {
+		t.Fatalf("token without r: status %d, want 200 (role user)", c)
 	}
 	// Tampered "r": the MAC no longer matches.
 	userTok := mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")

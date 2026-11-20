@@ -31,19 +31,17 @@ var heartbeatInterval = 15 * time.Second
 // SSE stream (follow=true): streams log lines as they arrive, with heartbeats
 // and resume support via Last-Event-ID / SinceTime.
 func (s *Server) handleInstanceLogs(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	idParam := r.PathValue("id")
+	if idParam == "" {
+		idParam = r.PathValue("name")
+	}
 
 	// Check instance exists and is task mode.
-	inst, err := s.provisioner.Get(r.Context(), name)
-	if errors.Is(err, instances.ErrNotFound) {
-		writeError(w, http.StatusNotFound, err)
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
 		return
 	}
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	if inst.Spec.Mode != "task" {
+	if spec.Mode != "task" {
 		writeError(w, http.StatusBadRequest, errors.New("logs endpoint is only available for task-mode instances"))
 		return
 	}
@@ -61,11 +59,11 @@ func (s *Server) handleInstanceLogs(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !follow {
-		s.handleLogPlain(w, r, name, tailLines)
+		s.handleLogPlain(w, r, spec.Name, tailLines)
 		return
 	}
 
-	s.handleLogStream(w, r, name, tailLines)
+	s.handleLogStream(w, r, spec.Name, tailLines)
 }
 
 func (s *Server) handleLogPlain(w http.ResponseWriter, r *http.Request, name string, tailLines int) {

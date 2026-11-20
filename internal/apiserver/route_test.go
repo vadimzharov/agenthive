@@ -122,8 +122,10 @@ func TestMiddlewareForbiddenUserFiltered(t *testing.T) {
 	})
 
 	resp := s.do("GET", "/test", nil)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
+	// userFiltered now passes through at middleware; ownership is checked
+	// in the handler (instanceFor resolver).
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 }
 
@@ -139,8 +141,10 @@ func TestMiddlewareForbiddenOwner(t *testing.T) {
 	})
 
 	resp := s.do("GET", "/test", nil)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusForbidden)
+	// owner now passes through at middleware; ownership is checked in the
+	// handler (instanceFor resolver).
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusOK)
 	}
 }
 
@@ -232,18 +236,19 @@ var goldenRoutes = []struct {
 	{"GET /api/instances", userFiltered, false},
 	{"POST /api/instances", user, false},
 	{"POST /api/instances/check", user, false},
-	{"GET /api/instances/{name}", owner, false},
-	{"GET /api/instances/{name}/details", owner, false},
-	{"PUT /api/instances/{name}", owner, false},
-	{"POST /api/instances/{name}/check", owner, false},
-	{"DELETE /api/instances/{name}", owner, false},
-	{"POST /api/instances/{name}/restart", owner, false},
-	{"GET /api/instances/{name}/terminal/", owner, true},
-	{"GET /api/instances/{name}/browser/", owner, true},
-	{"GET /api/instances/{name}/password", owner, true},
-	{"GET /api/instances/{name}/shell", owner, true},
-	{"GET /api/instances/{name}/logs", owner, true},
-	{"POST /api/instances/{name}/save-config", owner, false},
+	{"GET /api/instances/{id}", owner, false},
+	{"GET /api/instances/{id}/details", owner, false},
+	{"PUT /api/instances/{id}", owner, false},
+	{"POST /api/instances/{id}/check", owner, false},
+	{"DELETE /api/instances/{id}", owner, false},
+	{"POST /api/instances/{id}/restart", owner, false},
+	{"GET /api/instances/{id}/terminal/", owner, true},
+	{"GET /api/instances/{id}/browser/", owner, true},
+	{"GET /api/instances/{id}/password", owner, true},
+	{"GET /api/instances/{id}/shell", owner, true},
+	{"GET /api/instances/{id}/logs", owner, true},
+	{"POST /api/instances/{id}/save-config", owner, false},
+	{"PUT /api/instances/{id}/owner", admin, false},
 	{"GET /api/saved-configs", userFiltered, false},
 	{"DELETE /api/saved-configs/{name}", owner, false},
 	{"POST /api/saved-configs/{name}/edit-session", owner, false},
@@ -546,7 +551,7 @@ func TestAuditEarlyEmit(t *testing.T) {
 	s.auditLogger = NewAuditLogger(&buf)
 
 	handlerReturned := make(chan struct{})
-	s.route("PUT /api/instances/{name}", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.route("PUT /api/instances/{id}", owner, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		close(handlerReturned)
 		// Block to simulate a long-running handler
@@ -618,7 +623,7 @@ func TestAuditWebSocketHijack(t *testing.T) {
 	s := newAuthTestServer()
 	s.auditLogger = NewAuditLogger(buf)
 	up := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
-	s.routeSensitive("GET /api/instances/{name}/shell", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/shell", owner, func(w http.ResponseWriter, r *http.Request) {
 		c, err := up.Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -646,7 +651,7 @@ func TestAuditWebSocketHijack(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("got %d audit lines while the WebSocket is open, want 1: %v", len(lines), lines)
 	}
-	if lines[0]["status"] != float64(101) || lines[0]["action"] != "GET /api/instances/{name}/shell" {
+	if lines[0]["status"] != float64(101) || lines[0]["action"] != "GET /api/instances/{id}/shell" {
 		t.Errorf("audit line = %v, want status 101 and the route pattern", lines[0])
 	}
 	if err := c.WriteMessage(websocket.TextMessage, []byte("hi")); err != nil {
@@ -675,8 +680,8 @@ func TestAuditTerminalSubtree(t *testing.T) {
 		s := newAuthTestServer()
 		s.auditLogger = NewAuditLogger(buf)
 		ok := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
-		s.routeSensitive("GET /api/instances/{name}/terminal/", owner, ok)
-		s.routeSensitive("GET /api/instances/{name}/browser/", owner, ok)
+		s.routeSensitive("GET /api/instances/{id}/terminal/", owner, ok)
+		s.routeSensitive("GET /api/instances/{id}/browser/", owner, ok)
 		rec := httptest.NewRecorder()
 		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
 		if got := len(buf.lines()); got != tc.want {
@@ -816,7 +821,7 @@ func TestBarePathNotTokenized(t *testing.T) {
 	// Bare path is NOT a tokenized path, so middleware uses the normal
 	// authenticator (not token validation). The handler then redirects.
 	s := newAuthTestServer()
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		// Handler sees the identity from NoneAuthenticator.
 		id := identityFromContext(r.Context())
 		if id.Subject != "none:" {
@@ -840,7 +845,7 @@ func TestTokenizedPathMiddlewareAuth(t *testing.T) {
 	key := []byte("test-key-must-be-32-bytes-long!!")
 	s := newAuthTestServer()
 
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		// The handler runs after middleware auth succeeded.
 		w.WriteHeader(http.StatusOK)
 	})
@@ -857,7 +862,7 @@ func TestTokenizedPathMiddlewareAuth(t *testing.T) {
 func TestTokenizedPathInvalidToken(t *testing.T) {
 	// Invalid token should get 401 from the middleware.
 	s := newAuthTestServer()
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		t.Error("handler should not be called")
 	})
 
@@ -887,8 +892,8 @@ func TestTokenizedAudit(t *testing.T) {
 		s := newAuthTestServer()
 		s.auditLogger = NewAuditLogger(buf)
 		ok := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
-		s.routeSensitive("GET /api/instances/{name}/terminal/", owner, ok)
-		s.routeSensitive("GET /api/instances/{name}/browser/", owner, ok)
+		s.routeSensitive("GET /api/instances/{id}/terminal/", owner, ok)
+		s.routeSensitive("GET /api/instances/{id}/browser/", owner, ok)
 		rec := httptest.NewRecorder()
 		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
 		if got := len(buf.lines()); got != tc.want {
@@ -904,7 +909,7 @@ func TestTokenizedAuditWebSocket(t *testing.T) {
 	buf := &syncBuffer{}
 	s := newAuthTestServer()
 	s.auditLogger = NewAuditLogger(buf)
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	rec := httptest.NewRecorder()
@@ -948,7 +953,7 @@ func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
 	ra := &rejectingAuthenticator{}
 	s.authenticator = ra
 	var got Identity
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
 		got = identityFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})

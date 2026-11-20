@@ -13,8 +13,8 @@ import (
 
 // terminalPrefix must match exactly what handleInstanceTerminal strips
 // before forwarding upstream -- see that function.
-func terminalPrefix(name string) string {
-	return "/api/instances/" + name + "/terminal"
+func terminalPrefix(id string) string {
+	return "/api/instances/" + id + "/terminal"
 }
 
 // newTerminalProxy returns a reverse proxy that forwards to the given
@@ -78,17 +78,20 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 // sees or re-enters ttyd's own basic-auth prompt going through this path,
 // same as they're never asked to separately log into code-server.
 func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	idParam := r.PathValue("id")
+	if idParam == "" {
+		idParam = r.PathValue("name")
+	}
 
 	// Check for tokenized path.
 	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
-		s.handleTokenizedTerminal(w, r, name, tokenStr)
+		s.handleTokenizedTerminal(w, r, idParam, tokenStr)
 		return
 	}
 
 	// Bare path: authenticate, resolve instance, mint token, redirect.
 	id := identityFromContext(r.Context())
-	target, err := s.provisioner.ResolveTerminalTarget(r.Context(), name)
+	target, err := s.provisioner.ResolveTerminalTargetByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -101,12 +104,18 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Owner check.
+	if roleFromContext(r.Context()) != "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(id.Subject) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return
+	}
+
 	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), target.ID, id.Subject, roleFromContext(r.Context()))
 	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }
 
-func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request, name, tokenStr string) {
+func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request, idParam, tokenStr string) {
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
@@ -117,8 +126,8 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Resolve instance and check token is bound to it.
-	target, err := s.provisioner.ResolveTerminalTarget(r.Context(), name)
+	// Resolve instance by ID and check token is bound to it.
+	target, err := s.provisioner.ResolveTerminalTargetByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -147,11 +156,11 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	}
 
 	// The prefix to strip is the full tokenized path:
-	// /api/instances/{name}/terminal/t/<token>/
-	tokenizedPrefix := terminalPrefix(name) + "/t/" + tokenStr
+	// /api/instances/{id}/terminal/t/<token>/
+	tokenizedPrefix := terminalPrefix(idParam) + "/t/" + tokenStr
 	proxy := newTerminalProxy(upstream, tokenizedPrefix, target.AuthHeader)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-		log.Printf("terminal proxy for %q: %v", name, err)
+		log.Printf("terminal proxy for %q: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's terminal -- it may still be starting up"))
 	}
 	proxy.ServeHTTP(w, r)

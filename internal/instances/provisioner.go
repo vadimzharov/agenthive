@@ -216,6 +216,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		Namespace:                   instanceNamespace(id),
 		Provisioning:                true,
 		AgentType:                   agentType,
+		Owner:                       ActorFrom(ctx),
 		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
 		RuntimeClassName:            req.RuntimeClassName,
 		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
@@ -514,17 +515,25 @@ func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, for
 }
 
 // checkNameAvailable is Create's own first checks (name shape, duplicate
-// instance), factored out so CheckCreateAvailable below can run exactly
-// the same checks without duplicating them. Store.Reserve re-checks the
-// duplicate atomically at the point of no return.
+// instance for the same owner), factored out so CheckCreateAvailable below
+// can run exactly the same checks without duplicating them. Store.Reserve
+// re-checks the duplicate atomically at the point of no return.
 func (p *Provisioner) checkNameAvailable(ctx context.Context, name string) error {
 	if err := ValidateName(name); err != nil {
 		return err
 	}
-	if _, err := p.store.Get(ctx, name); err == nil {
-		return ErrAlreadyExists
-	} else if !apierrors.IsNotFound(err) {
+	owner := ActorFrom(ctx)
+	if owner == "" {
+		owner = "none:"
+	}
+	specs, err := p.store.List(ctx)
+	if err != nil {
 		return fmt.Errorf("checking for existing instance: %w", err)
+	}
+	for _, s := range specs {
+		if s.Name == name && effectiveOwner(s.Owner) == effectiveOwner(owner) {
+			return ErrAlreadyExists
+		}
 	}
 	return nil
 }
@@ -956,6 +965,60 @@ func (p *Provisioner) Delete(ctx context.Context, name string, wait bool) (*Inst
 	return p.toInstance(ctx, *latest), nil
 }
 
+// TransferOwner changes the owner of an instance to a new subject.
+// Admin-only. Creates a new per-owner claim first (409 if taken),
+// then updates spec.owner and the namespace label, then deletes the
+// previous owner's claim. Rolls back the new claim if the CR update fails.
+func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*Instance, error) {
+	spec, err := p.GetStoredSpecByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	oldOwner := effectiveOwner(spec.Owner)
+	newOwnerEff := effectiveOwner(newOwner)
+	if oldOwner == newOwnerEff {
+		return p.toInstance(ctx, *spec), nil
+	}
+
+	// Check new owner doesn't already have an instance with this name.
+	newOwnerKey := ownerKey(newOwnerEff)
+	newClaimName := ownerNameClaimName(newOwnerKey, spec.Name)
+	claimLabels := recordLabels(*spec)
+	claimLabels[nameClaimLabel] = "true"
+	newClaim := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: newClaimName, Namespace: p.store.namespace, Labels: claimLabels},
+		Data:       map[string]string{nameClaimIDKey: spec.ID},
+	}
+	_, err = p.store.client.CoreV1().ConfigMaps(p.store.namespace).Create(ctx, newClaim, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		return nil, ErrAlreadyExists
+	}
+	if err != nil {
+		return nil, fmt.Errorf("creating new owner claim: %w", err)
+	}
+
+	// Update CR spec.owner.
+	spec.Owner = newOwner
+	reqID, _ := newRequestID()
+	if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
+		// Roll back new claim.
+		_ = p.store.client.CoreV1().ConfigMaps(p.store.namespace).Delete(context.WithoutCancel(ctx), newClaimName, metav1.DeleteOptions{})
+		return nil, fmt.Errorf("updating instance owner: %w", err)
+	}
+
+	// Delete old owner's claim.
+	oldOwnerKey := ownerKey(oldOwner)
+	oldClaimName := ownerNameClaimName(oldOwnerKey, spec.Name)
+	_ = p.store.client.CoreV1().ConfigMaps(p.store.namespace).Delete(context.WithoutCancel(ctx), oldClaimName, metav1.DeleteOptions{})
+
+	// Re-create with updated spec for labels.
+	latest, err := p.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return latest, nil
+}
+
 func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
 	spec, err := p.store.Get(ctx, name)
 	if apierrors.IsNotFound(err) {
@@ -968,6 +1031,51 @@ func (p *Provisioner) Get(ctx context.Context, name string) (*Instance, error) {
 		log.Printf("warning: could not load custom skill library for %s: %v", name, err)
 	}
 	return p.toInstanceWithLibrary(ctx, *spec, library), nil
+}
+
+// GetByID returns the instance with the given ID.
+func (p *Provisioner) GetByID(ctx context.Context, id string) (*Instance, error) {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := p.store.Get(ctx, spec.Name)
+		if err == nil {
+			spec.TaskOutput = out.TaskOutput
+		}
+	}
+	library, libErr := p.customSkillLibrary(ctx)
+	if libErr != nil {
+		log.Printf("warning: could not load custom skill library for %s: %v", id, libErr)
+	}
+	return p.toInstanceWithLibrary(ctx, spec, library), nil
+}
+
+// GetStoredSpecByID returns the StoredSpec for the given ID.
+func (p *Provisioner) GetStoredSpecByID(ctx context.Context, id string) (*StoredSpec, error) {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	spec := crToSpec(cr)
+	return &spec, nil
+}
+
+// GetByOwnerAndName returns the instance with the given name owned by the
+// given subject. Returns ErrNotFound if no matching instance exists.
+func (p *Provisioner) GetByOwnerAndName(ctx context.Context, owner, name string) (*StoredSpec, error) {
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range specs {
+		if s.Name == name && effectiveOwner(s.Owner) == effectiveOwner(owner) {
+			return &s, nil
+		}
+	}
+	return nil, ErrNotFound
 }
 
 func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {

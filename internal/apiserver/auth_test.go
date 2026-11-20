@@ -95,9 +95,9 @@ func TestAuthorize(t *testing.T) {
 		{user, "admin", true},
 		{user, "user", true},
 		{userFiltered, "admin", true},
-		{userFiltered, "user", false},
+		{userFiltered, "user", true}, // passes middleware; handler checks ownership
 		{owner, "admin", true},
-		{owner, "user", false},
+		{owner, "user", true}, // passes middleware; handler checks ownership
 		{admin, "admin", true},
 		{admin, "user", false},
 	}

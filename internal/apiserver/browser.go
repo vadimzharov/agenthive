@@ -124,17 +124,20 @@ func newBrowserProxy(
 // the admin never sees the sidecar's login page through this path, same
 // as they never see ttyd's Basic-auth prompt through the terminal's.
 func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	idParam := r.PathValue("id")
+	if idParam == "" {
+		idParam = r.PathValue("name")
+	}
 
 	// Check for tokenized path.
 	if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
-		s.handleTokenizedBrowser(w, r, name, tokenStr)
+		s.handleTokenizedBrowser(w, r, idParam, tokenStr)
 		return
 	}
 
 	// Bare path: authenticate, resolve instance, mint token, redirect.
 	id := identityFromContext(r.Context())
-	target, err := s.provisioner.ResolveBrowserTarget(r.Context(), name)
+	target, err := s.provisioner.ResolveBrowserTargetByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -143,7 +146,7 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	case err != nil:
-		log.Printf("browser proxy for %q: resolve: %v", name, err)
+		log.Printf("browser proxy for %q: resolve: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't resolve this instance's browser target"))
 		return
 	}
@@ -153,7 +156,7 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }
 
-func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, name, tokenStr string) {
+func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, idParam, tokenStr string) {
 	// Token already validated in the middleware; re-extract claims for
 	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
@@ -164,8 +167,8 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	// Resolve instance and check token is bound to it.
-	target, err := s.provisioner.ResolveBrowserTarget(r.Context(), name)
+	// Resolve instance by ID and check token is bound to it.
+	target, err := s.provisioner.ResolveBrowserTargetByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -174,7 +177,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	case err != nil:
-		log.Printf("browser proxy for %q: resolve: %v", name, err)
+		log.Printf("browser proxy for %q: resolve: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't resolve this instance's browser target"))
 		return
 	}
@@ -184,7 +187,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	entry, freshLogin, err := s.browserSession(r.Context(), name)
+	entry, freshLogin, err := s.browserSessionByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -193,7 +196,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	case err != nil:
-		log.Printf("browser proxy for %q: webauth login: %v", name, err)
+		log.Printf("browser proxy for %q: webauth login: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't log into this instance's browser UI -- it may still be starting up"))
 		return
 	}
@@ -206,12 +209,12 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 	authCookie := entry.cookie
 
 	// The prefix to strip is the full tokenized path.
-	tokenizedPrefix := browserPrefix(name) + "/t/" + tokenStr
+	tokenizedPrefix := browserPrefix(idParam) + "/t/" + tokenStr
 	retryURL := r.URL.RequestURI()
 
 	proxy := newBrowserProxy(upstream, tokenizedPrefix, authCookie, freshLogin, retryURL, func() {
 		s.browserAuthMu.Lock()
-		delete(s.browserAuth, name)
+		delete(s.browserAuth, idParam)
 		s.browserAuthMu.Unlock()
 	})
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
@@ -221,33 +224,25 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		// which answers 404/400 truthfully instead of 502ing off a
 		// cached namespace forever.
 		s.browserAuthMu.Lock()
-		delete(s.browserAuth, name)
+		delete(s.browserAuth, idParam)
 		s.browserAuthMu.Unlock()
-		log.Printf("browser proxy for %q: %v", name, err)
+		log.Printf("browser proxy for %q: %v", idParam, err)
 		writeError(w, http.StatusBadGateway, errors.New("couldn't reach this instance's browser -- it may still be starting up"))
 	}
 	proxy.ServeHTTP(w, r)
 }
 
-// browserSession returns a usable webauth session (upstream namespace +
-// session cookie) for name's browser sidecar -- the cached one when
-// still fresh (fresh == false), otherwise by resolving the instance's
-// browser target and performing the sidecar's own login flow
-// (fresh == true): POST the credentials to /login/login carrying the
-// two redirect-URL cookies the login page would normally have set
-// client-side (webauth 400s without them -- confirmed against its
-// source and a live sidecar), then keep the `auth` cookie the 302
-// response sets. Resolve errors pass through unwrapped so the caller
-// can map ErrNotFound/ErrNoBrowser to their proper status codes.
-func (s *Server) browserSession(ctx context.Context, name string) (entry browserAuthEntry, fresh bool, err error) {
+// browserSessionByID returns a usable webauth session (upstream namespace +
+// session cookie) for id's browser sidecar, keyed by instance ID.
+func (s *Server) browserSessionByID(ctx context.Context, id string) (entry browserAuthEntry, fresh bool, err error) {
 	s.browserAuthMu.Lock()
-	cached, ok := s.browserAuth[name]
+	cached, ok := s.browserAuth[id]
 	s.browserAuthMu.Unlock()
 	if ok && time.Now().Before(cached.expires) {
 		return cached, false, nil
 	}
 
-	target, err := s.provisioner.ResolveBrowserTarget(ctx, name)
+	target, err := s.provisioner.ResolveBrowserTargetByID(ctx, id)
 	if err != nil {
 		return browserAuthEntry{}, false, err
 	}
@@ -263,8 +258,7 @@ func (s *Server) browserSession(ctx context.Context, name string) (entry browser
 	req.AddCookie(&http.Cookie{Name: "login_failure_url", Value: "/login/"})
 
 	client := &http.Client{
-		Timeout: 10 * time.Second,
-		// The login response IS the redirect -- never follow it.
+		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
@@ -273,13 +267,11 @@ func (s *Server) browserSession(ctx context.Context, name string) (entry browser
 	}
 	defer resp.Body.Close()
 
-	// Success redirects to login_success_url ("/"); bad credentials
-	// redirect back to /login/ instead, with no auth cookie.
 	for _, c := range resp.Cookies() {
 		if c.Name == browserAuthCookieName && c.Value != "" {
 			entry := browserAuthEntry{namespace: target.Namespace, cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}
 			s.browserAuthMu.Lock()
-			s.browserAuth[name] = entry
+			s.browserAuth[id] = entry
 			s.browserAuthMu.Unlock()
 			return entry, true, nil
 		}

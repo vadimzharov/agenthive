@@ -178,6 +178,10 @@ spec:
                 type: boolean
               opencodeTerminalHost:
                 type: string
+              owner:
+                description: Owner is the subject (e.g. "local:alice") who created
+                  this instance.  Only the owner and admins can access it.
+                type: string
               registryEnabled:
                 type: boolean
               repos:
