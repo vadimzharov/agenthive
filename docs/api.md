@@ -228,8 +228,9 @@ Top-level fields:
 
 | Field | Type | Description |
 |---|---|---|
-| `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `id`, `namespace`, `provisioning`, `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
+| `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `id`, `namespace`, `owner`, `provisioning`, `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
 | `spec.id` | string | Read-only. Random 12-character ID assigned at creation, never changes. |
+| `spec.owner` | string | Read-only. The subject that owns this instance (e.g. `local:alice`). Empty for instances created in `auth.mode=none`. In `auth.mode=local`, set automatically to the creator's subject. Admins can change it with [`PUT .../owner`](#put-apiinstancesidowner). |
 | `spec.namespace` | string | Read-only. The Kubernetes namespace the instance lives in: `hive-<id>`. Also its Helm release name. Use this (or the namespace label `agenthive.io/instance-id`), never the instance name, to find the instance's objects in the cluster. |
 | `spec.provisioning` | bool | Read-only. `true` until the create has finished. AgentHive's controller finishes an interrupted create after a restart. While it's running, edits return `409`; once it has failed (`applyError` set, `phase: Failed`), edits are allowed, to fix it. |
 | `phase` | string | `Provisioning`, `Updating` (an accepted change is being applied), `Running`, `Degraded`, `Failed` (the create failed), `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
@@ -293,13 +294,28 @@ curl -s $AH/api/instances/demo-claude | jq '{phase, applyError}'
 
 ### `GET /api/instances`
 
-List all instances.
+List all instances. Supports optional query parameters for filtering.
 
 ```sh
 curl -s $AH/api/instances
 ```
 
 `200`: array of [`Instance`](#the-instance-object). `[]` when there are none.
+
+**Query parameters:**
+
+| Parameter | Description | Access |
+|---|---|---|
+| `name=<string>` | Return only instances whose `spec.name` matches exactly. | Any authenticated user (filters to the caller's instances first, then by name). |
+| `owner=<subject>` | Return only instances owned by the given subject (e.g. `local:alice`). | Admin only (`403` for non-admin users). |
+
+```sh
+# List all instances owned by a specific user (admin only)
+curl -s "$AH/api/instances?owner=local:alice"
+
+# Find an instance by name
+curl -s "$AH/api/instances?name=my-agent"
+```
 
 ### `GET /api/instances/{name}`
 
@@ -710,6 +726,30 @@ Secret with `kubectl`. The UI only calls it when you click **Copy password**.
 
 `serverPassword` protects the agent UI and ttyd terminal. The other two are
 present only when that sidecar is enabled. `404` if no such instance.
+
+### `PUT /api/instances/{id}/owner`
+
+Change the owner of an instance to a different subject. Admin-only. The
+instance's namespace label (`agenthive.io/instance-owner`) is updated, and
+a new per-owner name claim is created (the old claim is deleted). The
+instance is **not** restarted.
+
+```sh
+curl -s -X PUT "$AH/api/instances/k7x2mq9dbr4z/owner" \
+  -H 'Content-Type: application/json' \
+  -d '{"owner": "local:bob"}'
+```
+
+`200` with the updated [`Instance`](#the-instance-object). The audit log
+records the transfer with `crossUser: true`.
+
+| Status | Meaning |
+|---|---|
+| `200` | Owner changed. Body is the updated instance. |
+| `400` | Invalid JSON or empty owner. |
+| `403` | Caller is not an admin. |
+| `404` | Instance not found. |
+| `409` | The target owner already has an instance with the same name (per-owner name uniqueness). |
 
 ### `POST /api/instances/{name}/save-config`
 
@@ -1245,6 +1285,7 @@ data.
 | GET | `/api/instances/{name}/details` | [Details](#get-apiinstancesnamedetails) |
 | POST | `/api/instances/{name}/restart` | [Restart](#restart-an-instance) |
 | GET | `/api/instances/{name}/password` | [Passwords](#get-apiinstancesnamepassword) |
+| PUT | `/api/instances/{id}/owner` | [Change owner](#put-apiinstancesidowner) |
 | POST | `/api/instances/{name}/save-config` | [Save config](#post-apiinstancesnamesave-config) |
 | GET | `/api/instances/{name}/terminal/…` | [Terminal](#instance-terminal-browser-and-shell) |
 | GET | `/api/instances/{name}/browser/…` | [Browser](#instance-terminal-browser-and-shell) |
