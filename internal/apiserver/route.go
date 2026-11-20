@@ -59,7 +59,8 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 	// Terminal and browser proxy subtrees: only the page itself and
 	// WebSocket upgrades, never the many static assets (ttyd's token/CSS,
 	// noVNC's JS) each page load pulls through the same route. Checked
-	// before the sensitive flag, which both routes carry.
+	// before the sensitive flag, which both routes carry. Tokenized paths
+	// (/terminal/t/<token>/…) are handled the same way.
 	if strings.Contains(r.URL.Path, "/terminal/") {
 		return isTerminalPage(r) || isWebSocketUpgrade(r)
 	}
@@ -78,8 +79,29 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 // makeMiddleware builds the middleware chain for a route.
 func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead bool, handler http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. Authenticate
-		id, _ := s.authenticator.Auth(r)
+		// 1. Authenticate — tokenized proxy paths use the token as their
+		// sole credential (the sandboxed iframe has no cookies or headers).
+		var id Identity
+		if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok && isProxySubtreePattern(pattern) {
+			claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
+			switch {
+			case errors.Is(err, ErrTokenExpired):
+				writeError(w, http.StatusUnauthorized, errors.New("proxy token expired — reload the tab"))
+				if s.auditLogger != nil {
+					s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))
+				}
+				return
+			case err != nil:
+				writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
+				if s.auditLogger != nil {
+					s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))
+				}
+				return
+			}
+			id = Identity{Subject: claims.Subject, Via: "proxy-token"}
+		} else {
+			id, _ = s.authenticator.Auth(r)
+		}
 
 		// 2. Compute role
 		role := roleFor(id, s.authMode)
@@ -277,13 +299,42 @@ func isWebSocketUpgrade(r *http.Request) bool {
 }
 
 // isTerminalPage reports whether the request is for the terminal page itself
-// (exact path …/terminal/) rather than a ttyd asset.
+// (exact path …/terminal/ or …/terminal/t/<token>/) rather than a ttyd asset.
 func isTerminalPage(r *http.Request) bool {
-	return strings.HasSuffix(r.URL.Path, "/terminal/")
+	path := r.URL.Path
+	return strings.HasSuffix(path, "/terminal/") ||
+		isTokenizedPage(path, "/terminal/t/")
 }
 
 // isBrowserPage reports whether the request is for the browser page itself
-// (exact path …/browser/) rather than a noVNC asset.
+// (exact path …/browser/ or …/browser/t/<token>/) rather than a noVNC asset.
 func isBrowserPage(r *http.Request) bool {
-	return strings.HasSuffix(r.URL.Path, "/browser/")
+	path := r.URL.Path
+	return strings.HasSuffix(path, "/browser/") ||
+		isTokenizedPage(path, "/browser/t/")
+}
+
+// isTokenizedPage reports whether the path is the page request for a
+// tokenized proxy (…/terminal/t/<token>/ or …/browser/t/<token>/).
+func isTokenizedPage(path, prefix string) bool {
+	idx := strings.Index(path, prefix)
+	if idx < 0 {
+		return false
+	}
+	rest := path[idx+len(prefix):]
+	// The page request has the token followed by "/" or nothing.
+	slashIdx := strings.Index(rest, "/")
+	if slashIdx < 0 {
+		return true
+	}
+	return rest[slashIdx:] == "/"
+}
+
+// isProxySubtreePattern reports whether pattern is one of the two proxy
+// subtree routes (terminal, browser) whose tokenized paths are
+// authenticated by the path token alone. Every other route ignores a
+// "/terminal/t/" or "/browser/t/" segment in its path.
+func isProxySubtreePattern(pattern string) bool {
+	return pattern == "GET /api/instances/{name}/terminal/" ||
+		pattern == "GET /api/instances/{name}/browser/"
 }

@@ -29,13 +29,19 @@ type Server struct {
 	auditLogger   *AuditLogger
 	routeEntries  []routeEntry
 
+	// Proxy token signing key (32 random bytes), persisted in the
+	// agenthive-proxy-token-key Secret so tokens survive restarts.
+	// Used to sign tokens for the sandboxed terminal and browser
+	// proxy iframes.
+	proxyTokenKey []byte
+
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
 	browserAuthMu sync.Mutex
 	browserAuth   map[string]browserAuthEntry
 }
 
-func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string) *Server {
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte) *Server {
 	s := &Server{
 		provisioner:   p,
 		creds:         creds,
@@ -46,6 +52,7 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 		authMode:      AuthModeNone,
 		authenticator: &NoneAuthenticator{},
 		auditLogger:   NewAuditLogger(os.Stdout),
+		proxyTokenKey: proxyTokenKey,
 		browserAuth:   map[string]browserAuthEntry{},
 	}
 	s.routes()

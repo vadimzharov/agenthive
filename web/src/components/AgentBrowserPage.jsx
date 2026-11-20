@@ -10,6 +10,11 @@ import React from "react";
 // that password is one click away via the header's "Copy password"
 // button (AgentPage.jsx).
 //
+// The iframe is sandboxed with an opaque origin (window.origin === null),
+// preventing it from accessing the parent or making authenticated requests
+// to AgentHive's API. A shim script is injected to handle sandbox-hostile
+// APIs (navigator.serviceWorker, localStorage) that noVNC depends on.
+//
 // Pure content -- no header/back-button/loading chrome of its own, same
 // contract as AgentTerminalPage/ShellPage.
 export function AgentBrowserPage({ instance }) {
@@ -42,6 +47,7 @@ export function AgentBrowserPage({ instance }) {
   return (
     <iframe
       key={name}
+      sandbox="allow-scripts"
       src={`/api/instances/${encodeURIComponent(name)}/browser/`}
       title={`${name} browser`}
       className="w-full h-full border-0"

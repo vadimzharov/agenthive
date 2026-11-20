@@ -12,6 +12,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -21,7 +22,11 @@ import (
 	"syscall"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/kubernetes"
 
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -129,7 +134,14 @@ func run() error {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
 	}
 
-	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir)
+	// Ensure the proxy token signing key Secret exists (created on first
+	// start, re-read on subsequent starts) so tokens survive restarts.
+	proxyTokenKey, err := ensureProxyTokenKey(context.Background(), clientset, storeNamespace)
+	if err != nil {
+		return fmt.Errorf("ensuring proxy token signing key: %w", err)
+	}
+
+	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
 	srv.SetAuthMode(authMode)
 	httpServer := &http.Server{
 		Addr:              addr,
@@ -178,6 +190,57 @@ func run() error {
 		return httpServer.Shutdown(shutdownCtx)
 	}
 	return nil
+}
+
+// ensureProxyTokenKey creates the agenthive-proxy-token-key Secret in the
+// given namespace if it doesn't exist, or reads it if it does. The key
+// (32 random bytes) is stored under the key "key" and is used to sign
+// proxy tokens for sandboxed terminal/browser iframes. Tokens survive
+// AgentHive restarts because the key is persisted in the Secret.
+func ensureProxyTokenKey(ctx context.Context, clientset kubernetes.Interface, namespace string) ([]byte, error) {
+	const secretName = "agenthive-proxy-token-key"
+	sec, err := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err == nil {
+		key := sec.Data["key"]
+		if len(key) == 32 {
+			return key, nil
+		}
+		return nil, fmt.Errorf("proxy token key Secret exists but key is %d bytes (expected 32)", len(key))
+	}
+	if !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("reading proxy token key Secret: %w", err)
+	}
+	// Create it.
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, fmt.Errorf("generating proxy token key: %w", err)
+	}
+	_, err = clientset.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      secretName,
+			Namespace: namespace,
+		},
+		// Data, not StringData: the key is raw random bytes, and StringData
+		// is a string field that a JSON-encoded request would mangle (any
+		// invalid UTF-8 byte becomes U+FFFD), leaving a Secret that no
+		// longer matches the key this process signs with.
+		Data: map[string][]byte{"key": key},
+	}, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		// Race: another replica created it between our Get and Create.
+		sec, getErr := clientset.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+		if getErr != nil {
+			return nil, fmt.Errorf("reading proxy token key Secret after race: %w", getErr)
+		}
+		if key := sec.Data["key"]; len(key) == 32 {
+			return key, nil
+		}
+		return nil, fmt.Errorf("proxy token key Secret exists but key is %d bytes (expected 32)", len(sec.Data["key"]))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("creating proxy token key Secret: %w", err)
+	}
+	return key, nil
 }
 
 func envOr(key, fallback string) string {

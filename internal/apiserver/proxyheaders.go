@@ -1,7 +1,14 @@
 package apiserver
 
 import (
+	"bytes"
+	"compress/gzip"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -57,4 +64,149 @@ func stripCallerCredentials(h http.Header) {
 			}
 		}
 	}
+}
+
+// Embedded injected scripts for sandboxed proxy iframes.
+
+//go:embed ttyd_hook.html
+var ttydHookScript string
+
+//go:embed novnc_shim.html
+var novncShimScript string
+
+// proxyCSPHeader is the Content-Security-Policy header applied to every
+// proxied response from the terminal and browser proxies. The sandbox
+// directive gives the iframe an opaque origin (window.origin === null),
+// preventing it from accessing the parent or making authenticated requests
+// to AgentHive's API. frame-ancestors 'self' ensures only AgentHive can
+// frame the page.
+const proxyCSPHeader = "sandbox allow-scripts; frame-ancestors 'self'"
+
+// stripUpstreamSecurityHeaders removes security-related headers that the
+// upstream (ttyd, noVNC/nginx) may have set, so AgentHive's own headers
+// take full effect.
+func stripUpstreamSecurityHeaders(h http.Header) {
+	h.Del("Content-Security-Policy")
+	h.Del("Content-Security-Policy-Report-Only")
+	h.Del("X-Frame-Options")
+	h.Del("Access-Control-Allow-Origin")
+	h.Del("Access-Control-Allow-Headers")
+	h.Del("Cross-Origin-Resource-Policy")
+	h.Del("Referrer-Policy")
+	h.Del("Set-Cookie")
+}
+
+// setProxyResponseHeaders sets the security and CORS headers on every
+// proxied response from the terminal and browser proxies.
+func setProxyResponseHeaders(h http.Header) {
+	stripUpstreamSecurityHeaders(h)
+	h.Set("Content-Security-Policy", proxyCSPHeader)
+	h.Set("Access-Control-Allow-Origin", "*")
+	h.Set("Referrer-Policy", "no-referrer")
+}
+
+// isHTMLPage reports whether the response is a 200 OK with text/html content.
+func isHTMLPage(resp *http.Response) bool {
+	return resp.StatusCode == http.StatusOK &&
+		strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html")
+}
+
+// decompressGzipBody decompresses a gzip-encoded response body in place.
+// Returns the decompressed body and whether the response was gzip-encoded.
+// If the response uses an encoding we can't decode (e.g. br), it returns
+// (nil, false, ErrUnsupportedEncoding) so the caller knows to skip injection.
+var errUnsupportedEncoding = fmt.Errorf("unsupported content encoding")
+
+func decompressGzipBody(resp *http.Response) ([]byte, bool, error) {
+	encoding := resp.Header.Get("Content-Encoding")
+	if encoding == "" {
+		return nil, false, nil
+	}
+	if encoding != "gzip" {
+		// Can't decode this encoding (e.g. br) — skip injection.
+		return nil, false, errUnsupportedEncoding
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, true, err
+	}
+	resp.Body.Close()
+	gr, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return nil, true, err
+	}
+	decompressed, err := io.ReadAll(gr)
+	gr.Close()
+	if err != nil {
+		return nil, true, err
+	}
+	return decompressed, true, nil
+}
+
+// injectIntoHTML injects the given script into the HTML body.
+// For ttyd: appends before </body>.
+// For noVNC: inserts before the first <script type="module">.
+func injectIntoHTML(html []byte, script string, injectBeforeModule bool) []byte {
+	scriptStr := string(script)
+	if injectBeforeModule {
+		// noVNC: inject before first <script type="module">
+		idx := strings.Index(string(html), "<script type=\"module\"")
+		if idx >= 0 {
+			return append(append([]byte{}, html[:idx]...), append([]byte(scriptStr), html[idx:]...)...)
+		}
+		// Fallback: inject before </head>
+		idx = strings.LastIndex(string(html), "</head>")
+		if idx >= 0 {
+			return append(append([]byte{}, html[:idx]...), append([]byte(scriptStr), html[idx:]...)...)
+		}
+	} else {
+		// ttyd: inject before </body>
+		idx := strings.LastIndex(string(html), "</body>")
+		if idx >= 0 {
+			return append(append([]byte{}, html[:idx]...), append([]byte(scriptStr), html[idx:]...)...)
+		}
+	}
+	// Fallback: append at end
+	return append(html, []byte(scriptStr)...)
+}
+
+// modifyProxyResponse handles the ModifyResponse callback for both proxies:
+// decompresses gzip if needed, injects the appropriate script into HTML
+// pages, sets CSP/CORS headers, and fixes Content-Length. For encodings
+// we can't decode (e.g. br), it passes the body through unmodified.
+func modifyProxyResponse(resp *http.Response, script string, injectBeforeModule bool) error {
+	setProxyResponseHeaders(resp.Header)
+
+	if !isHTMLPage(resp) {
+		return nil
+	}
+
+	body, wasGzip, err := decompressGzipBody(resp)
+	if errors.Is(err, errUnsupportedEncoding) {
+		// Can't decode this encoding — pass through unchanged.
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	if wasGzip {
+		resp.Header.Del("Content-Encoding")
+	}
+
+	// If body was not gzip, we need to read it (resp.Body is still open).
+	if !wasGzip {
+		body, err = io.ReadAll(resp.Body)
+		if err != nil {
+			return err
+		}
+		resp.Body.Close()
+	}
+
+	modified := injectIntoHTML(body, script, injectBeforeModule)
+	resp.Body = io.NopCloser(bytes.NewReader(modified))
+	resp.ContentLength = int64(len(modified))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(modified)))
+
+	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -354,6 +355,7 @@ func newAuthTestServer() *Server {
 		authenticator: &NoneAuthenticator{},
 		authMode:      AuthModeNone,
 		auditLogger:   nil, // suppress audit output in tests
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
 		browserAuth:   map[string]browserAuthEntry{},
 	}
 }
@@ -805,4 +807,181 @@ func TestAuditRecordTargetDerivation(t *testing.T) {
 func TestBufioReadWriter(t *testing.T) {
 	// Verify the Hijack return type matches
 	var _ func() (interface{}, *bufio.ReadWriter, error)
+}
+
+func TestBarePathNotTokenized(t *testing.T) {
+	// Bare path is NOT a tokenized path, so middleware uses the normal
+	// authenticator (not token validation). The handler then redirects.
+	s := newAuthTestServer()
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		// Handler sees the identity from NoneAuthenticator.
+		id := identityFromContext(r.Context())
+		if id.Subject != "none:" {
+			t.Errorf("Subject = %q, want %q", id.Subject, "none:")
+		}
+		if id.Via != "none" {
+			t.Errorf("Via = %q, want %q", id.Via, "none")
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/", nil))
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestTokenizedPathMiddlewareAuth(t *testing.T) {
+	// Middleware must authenticate the token for tokenized paths.
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	s := newAuthTestServer()
+
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		// The handler runs after middleware auth succeeded.
+		w.WriteHeader(http.StatusOK)
+	})
+
+	token := MintProxyToken(key, "inst-test", "none:")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/", nil))
+	// Should reach the handler (200), not 401.
+	if rec.Code != http.StatusOK {
+		t.Errorf("status = %d, want 200", rec.Code)
+	}
+}
+
+func TestTokenizedPathInvalidToken(t *testing.T) {
+	// Invalid token should get 401 from the middleware.
+	s := newAuthTestServer()
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("handler should not be called")
+	})
+
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/invalid-token/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestTokenizedAudit(t *testing.T) {
+	// Tokenized paths: one audit line for the page, one per WebSocket,
+	// none for assets (token endpoint, CSS, JS).
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	token := MintProxyToken(key, "inst-test", "none:")
+	for _, tc := range []struct {
+		path string
+		want int
+	}{
+		{"/api/instances/x/terminal/t/" + token + "/", 1},
+		{"/api/instances/x/terminal/t/" + token + "/token", 0},
+		{"/api/instances/x/terminal/t/" + token + "/css/app.css", 0},
+		{"/api/instances/x/browser/t/" + token + "/", 1},
+		{"/api/instances/x/browser/t/" + token + "/app/ui.js", 0},
+	} {
+		buf := &syncBuffer{}
+		s := newAuthTestServer()
+		s.auditLogger = NewAuditLogger(buf)
+		ok := func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) }
+		s.routeSensitive("GET /api/instances/{name}/terminal/", owner, ok)
+		s.routeSensitive("GET /api/instances/{name}/browser/", owner, ok)
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
+		if got := len(buf.lines()); got != tc.want {
+			t.Errorf("%s: %d audit lines, want %d", tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestTokenizedAuditWebSocket(t *testing.T) {
+	// WebSocket upgrade on tokenized path should be audited.
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	token := MintProxyToken(key, "inst-test", "none:")
+	buf := &syncBuffer{}
+	s := newAuthTestServer()
+	s.auditLogger = NewAuditLogger(buf)
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/ws", nil)
+	req.Header.Set("Connection", "upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	s.mux.ServeHTTP(rec, req)
+	if got := len(buf.lines()); got != 1 {
+		t.Errorf("WebSocket: %d audit lines, want 1", got)
+	}
+}
+
+func TestWrongInstanceToken403(t *testing.T) {
+	// Token valid but bound to a different instance should get 403.
+	// This is tested at the handler level; the middleware only checks
+	// token validity. The handler checks instance binding.
+	// We verify the TokenBoundToInstance logic directly.
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	token := MintProxyToken(key, "inst-abc123", "none:")
+	claims, err := ValidateProxyToken(key, token)
+	if err != nil {
+		t.Fatalf("ValidateProxyToken: %v", err)
+	}
+	if TokenBoundToInstance(claims, "inst-other") {
+		t.Error("TokenBoundToInstance: want false for wrong instance")
+	}
+}
+
+// rejectingAuthenticator stands in for a cookie/header authenticator that
+// finds no credential (e.g. auth.mode=local and a sandboxed frame's
+// cookie-less request).
+type rejectingAuthenticator struct{ calls int }
+
+func (a *rejectingAuthenticator) Auth(*http.Request) (Identity, error) {
+	a.calls++
+	return Identity{}, errors.New("no credential")
+}
+
+func TestTokenizedPathIgnoresCallerAuthenticator(t *testing.T) {
+	s := newAuthTestServer()
+	ra := &rejectingAuthenticator{}
+	s.authenticator = ra
+	var got Identity
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		got = identityFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/token", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid token, no caller credential: status = %d, want 200", rec.Code)
+	}
+	if got.Subject != "local:alice" || got.Via != "proxy-token" {
+		t.Fatalf("identity = %+v, want subject local:alice via proxy-token", got)
+	}
+	if ra.calls != 0 {
+		t.Fatalf("caller authenticator consulted %d times on a tokenized path, want 0", ra.calls)
+	}
+
+	// The bare path still uses the caller's credentials (and here has none).
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("bare path without credential: status = %d, want 401", rec.Code)
+	}
+}
+
+func TestTokenAuthOnlyOnProxyRoutes(t *testing.T) {
+	// A valid token in the path of any other route must not authenticate it.
+	s := newAuthTestServer()
+	s.authenticator = &rejectingAuthenticator{}
+	s.route("GET /api/other/", user, func(w http.ResponseWriter, r *http.Request) {
+		t.Error("handler must not run")
+	})
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/other/terminal/t/"+token+"/", nil))
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
+	}
 }
