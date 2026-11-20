@@ -13,6 +13,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+
+	"github.com/vadimzharov/agenthive/internal/actor"
 )
 
 const (
@@ -51,6 +53,10 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 
 	var secretData map[string]string
 	cred := Credential{Name: req.Name, Kind: req.Kind, CreatedAt: time.Now()}
+	if a := actor.From(ctx); a != "" {
+		cred.UpdatedBy = a
+		cred.UpdatedAt = time.Now().UTC()
+	}
 
 	switch req.Kind {
 	case KindSSH:

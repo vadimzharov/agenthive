@@ -33,6 +33,10 @@ type CustomSkill struct {
 	Body        string    `json:"body"`
 	ContentHash string    `json:"contentHash"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// UpdatedBy is the actor who last created/modified this skill (issue #223).
+	UpdatedBy string `json:"updatedBy,omitempty"`
+	// UpdatedAt is when the skill was last created/modified (issue #223).
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 	SkillHiveDisplay
 }
 
@@ -136,6 +140,10 @@ func (m *CustomSkillManager) Create(ctx context.Context, name, description, body
 		return nil, err
 	}
 	skill := &CustomSkill{Name: name, Description: description, Body: body, ContentHash: ComputeContentHash(name, description, body), CreatedAt: time.Now(), SkillHiveDisplay: hive}
+	if a := ActorFrom(ctx); a != "" {
+		skill.UpdatedBy = a
+		skill.UpdatedAt = time.Now().UTC()
+	}
 	if err := m.save(ctx, skill, true); err != nil {
 		return nil, err
 	}
@@ -188,6 +196,10 @@ func (m *CustomSkillManager) Update(ctx context.Context, name, description, body
 		return nil, err
 	}
 	skill := &CustomSkill{Name: name, Description: description, Body: body, ContentHash: ComputeContentHash(name, description, body), CreatedAt: existing.CreatedAt, SkillHiveDisplay: hive}
+	if a := ActorFrom(ctx); a != "" {
+		skill.UpdatedBy = a
+		skill.UpdatedAt = time.Now().UTC()
+	}
 	if err := m.save(ctx, skill, false); err != nil {
 		return nil, err
 	}

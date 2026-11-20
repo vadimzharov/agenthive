@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -27,6 +28,11 @@ import (
 // storageClassName below) get their own flat key. Plain strings, not
 // JSON, since that's all there is to store per entry.
 const agentSettingsConfigMapName = "agent-settings"
+
+// settingsUpdatedAnnotation is the annotation on agent-settings ConfigMap
+// that tracks which settings key was last updated by whom and when (issue #223).
+// Value is JSON: {"<key>":{"by":"<actor>","at":"<RFC3339>"}}
+const settingsUpdatedAnnotation = "agenthive.io/settings-updated"
 
 // storageClassNameKey is the flat key storing the fleet-wide default
 // StorageClass -- applied to every PVC (config/data/workspace,
@@ -915,6 +921,13 @@ func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate fun
 			cm.Data = map[string]string{}
 		}
 		mutate(cm.Data)
+		// Stamp updatedBy/updatedAt annotation (issue #223)
+		if actor := ActorFrom(ctx); actor != "" {
+			if cm.Annotations == nil {
+				cm.Annotations = map[string]string{}
+			}
+			cm.Annotations[settingsUpdatedAnnotation] = fmt.Sprintf(`{"by":%q,"at":%q}`, actor, time.Now().UTC().Format(time.RFC3339))
+		}
 		_, err = s.client.CoreV1().ConfigMaps(s.namespace).Update(ctx, cm, metav1.UpdateOptions{})
 		return err
 	})

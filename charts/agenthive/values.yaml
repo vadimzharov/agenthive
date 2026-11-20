@@ -1,3 +1,9 @@
+# Authentication mode. "none" is the only supported value for now.
+# "local" (password-based) and "proxy" (forward-auth) are planned for
+# future releases and will fail at startup with a link to their issues.
+auth:
+  mode: ""
+
 # AgentHive control-plane image, built from this repo's Dockerfile.
 # Defaults to the public release image on GHCR; tag defaults to this
 # chart's appVersion (the release it was published with). Point both at
@@ -77,6 +83,12 @@ affinity: {}
 
 service:
   port: 80
+
+# Authentication mode (issue #223). Only "none" is supported in this chart
+# version. "local" (built-in accounts) and "proxy" (an authenticating proxy)
+# come in a later AgentHive version.
+# auth:
+#   mode: ""
 
 # No auth of its own (see docs/security.md) -- neither Ingress nor HTTPRoute below is
 # a guard. Put a real authenticating proxy in front (oauth2-proxy,

@@ -42,6 +42,10 @@ type Credential struct {
 	// EnvKeys above (the username/password themselves never round-trip).
 	RegistryServer string    `json:"registryServer,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
+	// UpdatedBy is the actor who last created/modified this credential (issue #223).
+	UpdatedBy string `json:"updatedBy,omitempty"`
+	// UpdatedAt is when the credential was last created/modified (issue #223).
+	UpdatedAt time.Time `json:"updatedAt,omitempty"`
 }
 
 // CreateRequest is the payload for creating one credential. Exactly one of

@@ -6,6 +6,7 @@ script.
 
 - [Conventions](#conventions)
 - [Health and version](#health-and-version)
+- [Auth](#auth)
 - [Instances](#instances)
 - [Instance terminal, browser, shell and logs](#instance-terminal-browser-and-shell)
 - [Saved configs](#saved-configs)
@@ -84,6 +85,23 @@ curl -s $AH/api/version
 ```json
 {"version": "v0.1.0"}
 ```
+
+## Auth
+
+### `GET /api/auth/me`
+
+Returns the current caller's identity and role. In `auth.mode=none` (the
+default), every caller is an admin:
+
+```sh
+curl -s $AH/api/auth/me
+```
+```json
+{"subject": "none:", "role": "admin", "mode": "none"}
+```
+
+Future auth modes (`local`, `proxy`) will return the authenticated user's
+identity and their computed role (`admin`, `readonly`, or `denied`).
 
 ## Instances
 
@@ -1127,6 +1145,7 @@ data.
 |---|---|---|
 | GET | `/healthz` | [Health](#health-and-version) |
 | GET | `/api/version` | [Health](#health-and-version) |
+| GET | `/api/auth/me` | [Auth](#auth) |
 | GET, POST | `/api/instances` | [Instances](#instances) |
 | POST | `/api/instances/check` | [Instances](#post-apiinstancescheck) |
 | GET, PUT, DELETE | `/api/instances/{name}` | [Instances](#instances) |

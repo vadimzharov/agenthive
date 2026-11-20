@@ -1,8 +1,7 @@
 // Package apiserver exposes instances.Provisioner over a small JSON REST
 // API, plus serves the static admin UI (web/dist, a React+Vite build) at
-// "/". No auth/session layer of its own -- see this repo's docs/security.md for why
-// that's deliberately left to whatever sits in front of AgentHive (an
-// authenticating ingress/oauth2-proxy/SSO), not reimplemented here.
+// "/". Authentication and authorization are now handled through the auth
+// layer (see auth.go, route.go).
 package apiserver
 
 import (
@@ -23,6 +22,12 @@ type Server struct {
 	webDir        string
 	mux           *http.ServeMux
 
+	// Auth layer
+	authMode      AuthMode
+	authenticator Authenticator
+	auditLogger   *AuditLogger
+	routeEntries  []routeEntry
+
 	// Cached webauth session cookies for each instance's browser
 	// sidecar, keyed by instance name -- see browser.go.
 	browserAuthMu sync.Mutex
@@ -30,9 +35,31 @@ type Server struct {
 }
 
 func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string) *Server {
-	s := &Server{provisioner: p, creds: creds, agentSettings: agentSettings, customSkills: customSkills, webDir: webDir, mux: http.NewServeMux(), browserAuth: map[string]browserAuthEntry{}}
+	s := &Server{
+		provisioner:   p,
+		creds:         creds,
+		agentSettings: agentSettings,
+		customSkills:  customSkills,
+		webDir:        webDir,
+		mux:           http.NewServeMux(),
+		authMode:      AuthModeNone,
+		authenticator: &NoneAuthenticator{},
+		auditLogger:   &AuditLogger{},
+		browserAuth:   map[string]browserAuthEntry{},
+	}
 	s.routes()
 	return s
+}
+
+func (s *Server) SetAuthMode(mode AuthMode) {
+	s.authMode = mode
+	switch mode {
+	case AuthModeNone:
+		s.authenticator = &NoneAuthenticator{}
+	default:
+		// Other modes not yet implemented.
+		s.authenticator = &NoneAuthenticator{}
+	}
 }
 
 func (s *Server) Handler() http.Handler {
@@ -40,122 +67,139 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) routes() {
-	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+	s.route("GET /healthz", public, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 
 	// Which build is running -- lets anyone tell a release (v0.1.0) from
 	// a dev image (sha-<shortsha>) on a given cluster without kubectl.
-	s.mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
+	s.route("GET /api/version", public, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"version": version.Version})
 	})
 
-	s.mux.HandleFunc("GET /api/instances", s.handleList)
-	s.mux.HandleFunc("POST /api/instances", s.handleCreate)
+	// Auth identity endpoint (issue #223)
+	s.route("GET /api/auth/me", user, s.handleAuthMe)
+
+	s.route("GET /api/instances", userFiltered, s.handleList)
+	s.route("POST /api/instances", user, s.handleCreate)
 	// Pre-flight only: the create-instance dialog calls this before
 	// closing itself -- see handleCheckCreate's own doc comment.
-	s.mux.HandleFunc("POST /api/instances/check", s.handleCheckCreate)
-	s.mux.HandleFunc("GET /api/instances/{name}", s.handleGet)
-	s.mux.HandleFunc("GET /api/instances/{name}/details", s.handleDetails)
-	s.mux.HandleFunc("PUT /api/instances/{name}", s.handleUpdate)
+	s.route("POST /api/instances/check", user, s.handleCheckCreate)
+	s.route("GET /api/instances/{name}", owner, s.handleGet)
+	s.route("GET /api/instances/{name}/details", owner, s.handleDetails)
+	s.route("PUT /api/instances/{name}", owner, s.handleUpdate)
 	// Pre-flight for Edit: the edit dialog calls this before saving, so
 	// hostname conflicts are shown before the dialog closes (issue #106).
-	s.mux.HandleFunc("POST /api/instances/{name}/check", s.handleCheckUpdate)
-	s.mux.HandleFunc("DELETE /api/instances/{name}", s.handleDelete)
+	s.route("POST /api/instances/{name}/check", owner, s.handleCheckUpdate)
+	s.route("DELETE /api/instances/{name}", owner, s.handleDelete)
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
 	// edit made (the "Restart pending" badge) -- issue #48.
-	s.mux.HandleFunc("POST /api/instances/{name}/restart", s.handleRestart)
+	s.route("POST /api/instances/{name}/restart", owner, s.handleRestart)
 
 	// Subtree pattern (trailing slash): matches this path and everything
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc
 	// comment for why no path rewriting happens on ttyd's own side.
-	s.mux.HandleFunc("GET /api/instances/{name}/terminal/", s.handleInstanceTerminal)
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, s.handleInstanceTerminal)
 	// Same subtree convention as the terminal route above, for the
 	// browser sidecar's web UI (noVNC + assets + its websockify
 	// websocket, all path-relative) -- see browser.go for the webauth
 	// login the proxy performs on the admin's behalf.
-	s.mux.HandleFunc("GET /api/instances/{name}/browser/", s.handleInstanceBrowser)
-	s.mux.HandleFunc("GET /api/instances/{name}/password", s.handleGetInstancePasswords)
+	s.routeSensitive("GET /api/instances/{name}/browser/", owner, s.handleInstanceBrowser)
+	s.routeSensitive("GET /api/instances/{name}/password", owner, s.handleGetInstancePasswords)
 	// Exact path, not a subtree like the terminal route above: this is
 	// one logical WebSocket connection with no sub-resources of its own
 	// (see shell.go).
-	s.mux.HandleFunc("GET /api/instances/{name}/shell", s.handleInstanceShell)
-	s.mux.HandleFunc("GET /api/instances/{name}/logs", s.handleInstanceLogs)
+	s.routeSensitive("GET /api/instances/{name}/shell", owner, s.handleInstanceShell)
+	s.routeSensitive("GET /api/instances/{name}/logs", owner, s.handleInstanceLogs)
 	// Save that running instance's config (login + session history) onto
 	// AgentHive's own saved-configs PVC -- see instances.Provisioner.
 	// SaveConfig and issue #3. Independent of Delete: an admin saves
 	// explicitly, whenever, not as a delete-time checkbox.
-	s.mux.HandleFunc("POST /api/instances/{name}/save-config", s.handleSaveConfig)
+	s.route("POST /api/instances/{name}/save-config", owner, s.handleSaveConfig)
 
-	s.mux.HandleFunc("GET /api/saved-configs", s.handleListSavedConfigs)
-	s.mux.HandleFunc("DELETE /api/saved-configs/{name}", s.handleDeleteSavedConfig)
+	s.route("GET /api/saved-configs", userFiltered, s.handleListSavedConfigs)
+	s.route("DELETE /api/saved-configs/{name}", owner, s.handleDeleteSavedConfig)
 	// "Access files" on a saved config -- a terminal into a helper pod
 	// holding its extracted files (configeditor.go, issue #25).
-	s.mux.HandleFunc("POST /api/saved-configs/{name}/edit-session", s.handleStartEditSession)
-	s.mux.HandleFunc("DELETE /api/saved-configs/{name}/edit-session", s.handleDiscardEditSession)
-	s.mux.HandleFunc("GET /api/saved-configs/{name}/edit-session/shell", s.handleEditSessionShell)
-	s.mux.HandleFunc("POST /api/saved-configs/{name}/edit-session/save", s.handleSaveEditSession)
+	s.route("POST /api/saved-configs/{name}/edit-session", owner, s.handleStartEditSession)
+	s.route("DELETE /api/saved-configs/{name}/edit-session", owner, s.handleDiscardEditSession)
+	s.routeSensitive("GET /api/saved-configs/{name}/edit-session/shell", owner, s.handleEditSessionShell)
+	s.route("POST /api/saved-configs/{name}/edit-session/save", owner, s.handleSaveEditSession)
 
-	s.mux.HandleFunc("GET /api/credentials", s.handleListCredentials)
-	s.mux.HandleFunc("POST /api/credentials", s.handleCreateCredential)
-	s.mux.HandleFunc("DELETE /api/credentials/{name}", s.handleDeleteCredential)
+	s.route("GET /api/credentials", userFiltered, s.handleListCredentials)
+	s.route("POST /api/credentials", user, s.handleCreateCredential)
+	s.route("DELETE /api/credentials/{name}", owner, s.handleDeleteCredential)
 
-	s.mux.HandleFunc("GET /api/custom-skills", s.handleListCustomSkills)
-	s.mux.HandleFunc("POST /api/custom-skills", s.handleCreateCustomSkill)
-	s.mux.HandleFunc("GET /api/custom-skills/{name}", s.handleGetCustomSkill)
-	s.mux.HandleFunc("PUT /api/custom-skills/{name}", s.handleUpdateCustomSkill)
-	s.mux.HandleFunc("DELETE /api/custom-skills/{name}", s.handleDeleteCustomSkill)
+	s.route("GET /api/custom-skills", user, s.handleListCustomSkills)
+	s.route("POST /api/custom-skills", admin, s.handleCreateCustomSkill)
+	s.route("GET /api/custom-skills/{name}", user, s.handleGetCustomSkill)
+	s.route("PUT /api/custom-skills/{name}", admin, s.handleUpdateCustomSkill)
+	s.route("DELETE /api/custom-skills/{name}", admin, s.handleDeleteCustomSkill)
 
-	s.mux.HandleFunc("GET /api/repositories", s.handleListRepositories)
-	s.mux.HandleFunc("POST /api/repositories", s.handleCreateRepository)
-	s.mux.HandleFunc("PUT /api/repositories/{id}", s.handleUpdateRepository)
-	s.mux.HandleFunc("DELETE /api/repositories/{id}", s.handleDeleteRepository)
+	s.route("GET /api/repositories", userFiltered, s.handleListRepositories)
+	s.route("POST /api/repositories", user, s.handleCreateRepository)
+	s.route("PUT /api/repositories/{id}", owner, s.handleUpdateRepository)
+	s.route("DELETE /api/repositories/{id}", owner, s.handleDeleteRepository)
 
-	s.mux.HandleFunc("GET /api/agent-defaults", s.handleGetAgentDefaults)
-	s.mux.HandleFunc("PUT /api/agent-defaults", s.handleSetAgentDefaults)
-	s.mux.HandleFunc("GET /api/agent-resource-defaults", s.handleGetAgentResourceDefaults)
-	s.mux.HandleFunc("PUT /api/agent-resource-defaults", s.handleSetAgentResourceDefaults)
+	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
+	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)
+	s.route("GET /api/agent-resource-defaults", user, s.handleGetAgentResourceDefaults)
+	s.route("PUT /api/agent-resource-defaults", admin, s.handleSetAgentResourceDefaults)
 
 	// Read-only, no Settings-panel counterpart (unlike storage-class
 	// below): RuntimeClassName is a per-instance, opt-in choice the
 	// create/edit form offers directly, not a fleet-wide default.
-	s.mux.HandleFunc("GET /api/runtime-classes", s.handleListRuntimeClasses)
+	s.route("GET /api/runtime-classes", user, s.handleListRuntimeClasses)
 
-	s.mux.HandleFunc("GET /api/settings/harness-tool-images", s.handleListHarnessToolImages)
-	s.mux.HandleFunc("PUT /api/settings/harness-tool-images", s.handleSetHarnessToolImages)
-	s.mux.HandleFunc("GET /api/settings/harness-runtime-image", s.handleGetHarnessRuntimeImage)
-	s.mux.HandleFunc("PUT /api/settings/harness-runtime-image", s.handleSetHarnessRuntimeImage)
-	s.mux.HandleFunc("GET /api/settings/harness-capability-images", s.handleGetHarnessCapabilityImages)
-	s.mux.HandleFunc("PUT /api/settings/harness-capability-images", s.handleSetHarnessCapabilityImages)
-	s.mux.HandleFunc("GET /api/settings/harness-capability-resources", s.handleGetHarnessCapabilityResources)
-	s.mux.HandleFunc("PUT /api/settings/harness-capability-resources", s.handleSetHarnessCapabilityResources)
-	s.mux.HandleFunc("GET /api/settings/harness-capability-labels", s.handleGetHarnessCapabilityLabels)
-	s.mux.HandleFunc("PUT /api/settings/harness-capability-labels", s.handleSetHarnessCapabilityLabels)
-	s.mux.HandleFunc("GET /api/settings/harness-skills", s.handleGetHarnessSkills)
-	s.mux.HandleFunc("PUT /api/settings/harness-skills", s.handleSetHarnessSkills)
+	s.route("GET /api/settings/harness-tool-images", user, s.handleListHarnessToolImages)
+	s.route("PUT /api/settings/harness-tool-images", admin, s.handleSetHarnessToolImages)
+	s.route("GET /api/settings/harness-runtime-image", admin, s.handleGetHarnessRuntimeImage)
+	s.route("PUT /api/settings/harness-runtime-image", admin, s.handleSetHarnessRuntimeImage)
+	s.route("GET /api/settings/harness-capability-images", admin, s.handleGetHarnessCapabilityImages)
+	s.route("PUT /api/settings/harness-capability-images", admin, s.handleSetHarnessCapabilityImages)
+	s.route("GET /api/settings/harness-capability-resources", admin, s.handleGetHarnessCapabilityResources)
+	s.route("PUT /api/settings/harness-capability-resources", admin, s.handleSetHarnessCapabilityResources)
+	s.route("GET /api/settings/harness-capability-labels", user, s.handleGetHarnessCapabilityLabels)
+	s.route("PUT /api/settings/harness-capability-labels", admin, s.handleSetHarnessCapabilityLabels)
+	s.route("GET /api/settings/harness-skills", admin, s.handleGetHarnessSkills)
+	s.route("PUT /api/settings/harness-skills", admin, s.handleSetHarnessSkills)
 
-	s.mux.HandleFunc("GET /api/settings/storage-class", s.handleGetStorageClassSettings)
-	s.mux.HandleFunc("PUT /api/settings/storage-class", s.handleSetStorageClassSettings)
+	s.route("GET /api/settings/storage-class", admin, s.handleGetStorageClassSettings)
+	s.route("PUT /api/settings/storage-class", admin, s.handleSetStorageClassSettings)
 
-	s.mux.HandleFunc("GET /api/settings/domain", s.handleGetDomainSettings)
-	s.mux.HandleFunc("PUT /api/settings/domain", s.handleSetDomainSettings)
+	s.route("GET /api/settings/domain", user, s.handleGetDomainSettings)
+	s.route("PUT /api/settings/domain", admin, s.handleSetDomainSettings)
 
-	s.mux.HandleFunc("GET /api/settings/routing", s.handleGetRoutingSettings)
-	s.mux.HandleFunc("PUT /api/settings/routing", s.handleSetRoutingSettings)
+	s.route("GET /api/settings/routing", admin, s.handleGetRoutingSettings)
+	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 
-	s.mux.HandleFunc("GET /api/settings/k8s-sandbox", s.handleGetK8sSandboxSettings)
-	s.mux.HandleFunc("PUT /api/settings/k8s-sandbox", s.handleSetK8sSandboxSettings)
+	s.route("GET /api/settings/k8s-sandbox", admin, s.handleGetK8sSandboxSettings)
+	s.route("PUT /api/settings/k8s-sandbox", admin, s.handleSetK8sSandboxSettings)
 
-	s.mux.HandleFunc("GET /api/settings/llm-endpoints", s.handleGetLLMEndpoints)
-	s.mux.HandleFunc("PUT /api/settings/llm-endpoints", s.handleSetLLMEndpoints)
+	s.route("GET /api/settings/llm-endpoints", user, s.handleGetLLMEndpoints)
+	s.route("PUT /api/settings/llm-endpoints", admin, s.handleSetLLMEndpoints)
 	// Pre-issue-#5 names for the same two routes, kept so existing API
 	// clients don't break.
-	s.mux.HandleFunc("GET /api/settings/litellm-endpoints", s.handleGetLLMEndpoints)
-	s.mux.HandleFunc("PUT /api/settings/litellm-endpoints", s.handleSetLLMEndpoints)
+	s.route("GET /api/settings/litellm-endpoints", user, s.handleGetLLMEndpoints)
+	s.route("PUT /api/settings/litellm-endpoints", admin, s.handleSetLLMEndpoints)
 
 	// Static admin UI last, as the catch-all.
 	s.mux.Handle("/", http.FileServer(http.Dir(s.webDir)))
+}
+
+// handleAuthMe returns the authenticated caller's identity and role.
+func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	writeJSON(w, http.StatusOK, map[string]string{
+		"subject": id.Subject,
+		"email":   id.Email,
+		"name":    id.Name,
+		"role":    role,
+		"mode":    string(s.authMode),
+		"via":     id.Via,
+	})
 }
 
 func withLogging(next http.Handler) http.Handler {

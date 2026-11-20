@@ -2,12 +2,14 @@
 
 Read this before exposing AgentHive beyond your own workstation.
 
-- **AgentHive has no authentication of its own.** Whoever can reach its
-  UI/API can create SSH deploy keys and API-token secrets in any namespace
-  it provisions, and see which instances exist. Put a real authenticating
-  proxy in front (oauth2-proxy, Cloudflare Access, Tailscale, your SSO's
-  forward-auth) before exposing it past a private network -- this is called
-  out again in `charts/agenthive/values.yaml`.
+- **AgentHive has no authentication of its own (yet).** In the default
+   `auth.mode=none` mode, whoever can reach its UI/API has full admin
+   access. Put a real authenticating proxy in front (oauth2-proxy,
+   Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
+   it past a private network -- this is called out again in
+   `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
+   and proxy-based auth (`auth.mode=proxy`) are planned for future
+   releases.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`

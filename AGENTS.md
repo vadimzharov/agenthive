@@ -46,7 +46,7 @@ Neither of these alone proves a change works -- see "Verify live" below.
 `.content`, for instance) or a capability silently failing to render into
 the pod it's supposed to. Before calling a change done:
 
-1. Run the real binary against k8s03 (never production): `KUBECONFIG=<path>
+1. Run the real binary against k8s03 (never production): `AGENTHIVE_AUTH_MODE=none KUBECONFIG=<path>
    go run ./cmd/agenthive`, binds `:8080` -- or deploy a dev image there
    (see "Versioning" below). See `docs/development.md`'s "Running
    locally" for `AGENTHIVE_NAMESPACE`/`WEB_DIR` details. **Inside a pod

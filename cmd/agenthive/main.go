@@ -113,7 +113,23 @@ func run() error {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
 	}
 
+	// Auth mode (issue #223)
+	authMode := apiserver.AuthMode(os.Getenv("AGENTHIVE_AUTH_MODE"))
+	switch authMode {
+	case "":
+		log.Fatal("AGENTHIVE_AUTH_MODE is required (set to \"none\", \"local\" or \"proxy\")")
+	case apiserver.AuthModeNone:
+		// proceed
+	case apiserver.AuthModeLocal:
+		log.Fatal("AGENTHIVE_AUTH_MODE=local is not yet implemented (see #224)")
+	case apiserver.AuthModeProxy:
+		log.Fatal("AGENTHIVE_AUTH_MODE=proxy is not yet implemented (see #225)")
+	default:
+		log.Fatalf("AGENTHIVE_AUTH_MODE=%q is not a valid mode (must be \"none\", \"local\" or \"proxy\")", authMode)
+	}
+
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir)
+	srv.SetAuthMode(authMode)
 	httpServer := &http.Server{
 		Addr:              addr,
 		Handler:           srv.Handler(),

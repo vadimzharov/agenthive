@@ -55,7 +55,7 @@ cd web && npm install && npm run build && cd ..
 Then, against whatever cluster your kubeconfig currently points at:
 
 ```sh
-go run ./cmd/agenthive
+AGENTHIVE_AUTH_MODE=none go run ./cmd/agenthive
 ```
 
 This binds `:8080`, reads `web/dist` from the repo for the UI (`WEB_DIR` env
@@ -73,7 +73,7 @@ point it at one you already have access to:
 >
 > ```sh
 > env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT \
->   KUBECONFIG=<path> AGENTHIVE_NAMESPACE=<store-namespace> go run ./cmd/agenthive
+>   KUBECONFIG=<path> AGENTHIVE_NAMESPACE=<store-namespace> AGENTHIVE_AUTH_MODE=none go run ./cmd/agenthive
 > ```
 >
 > A separate `AGENTHIVE_NAMESPACE` also gives you a store of your own, so the
@@ -130,8 +130,14 @@ left to maintain from either.)
 export CGO_ENABLED=0
 go build ./... && go vet ./... && gofmt -l . && go test ./...
 cd web && npm install && npm run build
-helm lint charts/agenthive charts/agenthive-instance
+helm lint charts/agenthive --set auth.mode=none charts/agenthive-instance
 ```
+
+`AGENTHIVE_AUTH_MODE=none` must be set when running the binary locally.
+The `auth.mode` chart value must also be set (to `none`) for `helm lint`
+and `helm upgrade` — see [Installation](installation.md) for details.
+Local auth (`auth.mode=local`) and proxy auth (`auth.mode=proxy`) are
+planned for future releases.
 
 These only prove the code builds. [`AGENTS.md`](../AGENTS.md) explains how to
 verify a change against a real cluster.
