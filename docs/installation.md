@@ -16,13 +16,13 @@ chart.
   `agentinstances.agenthive.io`: each agent instance is an `AgentInstance`
   in AgentHive's namespace.
 - A default StorageClass, or set `savedConfigs.storageClassName`.
-- A plan for access control: AgentHive supports three auth modes controlled
-   by the `auth.mode` chart value (default `none`):
-   - `none` — no authentication; everyone is an admin. Keep it behind
-     port-forward, a VPN, or an authenticating proxy. See
-     [security.md](security.md).
-   - `local` and `proxy` are planned for future releases and will fail at
-     startup with a link to their respective issues.
+- A plan for access control. The `auth.mode` chart value is **required**
+  and has no default; the chart refuses to render without it. In this
+  version the only accepted value is `none`: no login, everyone is an
+  admin, so keep AgentHive behind port-forward, a VPN, or an
+  authenticating proxy (see [security.md](security.md)). `local` (built-in
+  accounts) and `proxy` (an authenticating proxy) come in a later version;
+  the chart rejects them at render time until then.
 - Release images are `linux/amd64` only.
 
 ## Deploying for real
@@ -158,7 +158,7 @@ helm upgrade agenthive oci://ghcr.io/vadimzharov/charts/agenthive \
 ```
 
 > [!IMPORTANT]
-> **Upgrading to v0.5.0 or later** requires `auth.mode` to be set. If your
+> **Upgrading from v0.5.1 or earlier** requires `auth.mode` to be set. If your
 > values file doesn't include it, add `auth.mode: none` or pass
 > `--set auth.mode=none` on the command line. Without it, the chart will
 > fail to render.

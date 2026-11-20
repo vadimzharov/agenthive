@@ -411,6 +411,7 @@ Common problems:
 | New pod `ContainerCreating`, event `Multi-Attach error` | For a few seconds: normal, the old pod is releasing the volume. Stuck: target 0.1.0 on a multi-node cluster (issue #50). Patch to `Recreate` (step 7). |
 | `conflict with "kubectl-patch" … .spec.strategy.type` | The old #50 workaround was applied and Helm 4 uses server-side apply. Rerun with `--force-conflicts` (step 7). |
 | `ImagePullBackOff` on the new pod | Image override points at a tag that doesn't exist, or a private registry without `imagePullSecrets`. |
+| `helm template`/`helm upgrade` fails with `auth.mode is required` | The target version requires `auth.mode` (#223). Add `auth:` / `mode: none` to the values file, which keeps the previous behavior (no login, everyone is admin). |
 | `/api/version` still shows the old version | `image.tag` is still pinned in the values file. |
 | Creating or editing an instance returns `400 no agent-runtime image configured` | No runtime image with a tag: set `instanceDefaults.runtimeImage` in the values file, or one on the Harness page (Toolbox tab → **Agent runtime**). |
 | An agent pod is stuck in `Init:ImagePullBackOff` on `agent-runtime-copy` (or its `agent-runtime` volume) after a restart | The runtime image isn't pullable from the agent namespaces: a mirror is missing the tag, or the registry needs credentials. Fix the image, then restart the instance. |
