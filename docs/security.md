@@ -38,7 +38,11 @@ Read this before exposing AgentHive beyond your own workstation.
   iframe's content could make authenticated requests, it would only have
   the token scoped to that one instance. When a token expires, the proxy
   returns 401; reloading the tab goes through the bare path again and gets
-  a fresh token.
+  a fresh token. The signing key (32 random bytes) lives in the Secret
+  `agenthive-proxy-token-key` in AgentHive's namespace, created on first
+  start, so tokens survive restarts and are shared by replicas. Deleting
+  that Secret and restarting AgentHive rotates the key and invalidates
+  every outstanding token.
 - **Terminal and browser proxies strip caller credentials.** AgentHive's
   reverse proxies for the terminal (`/terminal/`) and browser (`/browser/`)
   embedded views strip the caller's cookies, `Authorization` and identity
