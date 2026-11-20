@@ -49,10 +49,13 @@ export default function App() {
   useEffect(() => {
     const handle401 = () => {
       setUser(null);
+      setPermissionError("");
       setView({ type: "login" });
     };
-    const handle403 = (e) => {
-      setPermissionError(e.detail || "You don't have permission to view agents. Contact your administrator.");
+    const handle403 = () => {
+      // The server's 403 body is just "forbidden"; show what it means here.
+      // Non-admin users see no agents until per-owner access lands (#226).
+      setPermissionError("You don't have permission to view agents yet. Ask an AgentHive admin.");
       setView({ type: "agents" });
     };
     window.addEventListener("auth-401", handle401);
@@ -69,6 +72,7 @@ export default function App() {
       await api.login(username, password);
       const me = await api.getMe();
       setUser({ name: me.name, role: me.role });
+      setPermissionError("");
       setView({ type: "agents" });
     } catch (err) {
       setLoginError(err.message);
@@ -78,6 +82,7 @@ export default function App() {
   const handleLogout = useCallback(async () => {
     await api.logout();
     setUser(null);
+    setPermissionError("");
     setView({ type: "login" });
   }, []);
 
