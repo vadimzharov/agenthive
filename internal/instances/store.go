@@ -242,6 +242,24 @@ func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 	return &spec, nil
 }
 
+// GetByID returns the record with the given ID.
+func (s *Store) GetByID(ctx context.Context, id string) (*StoredSpec, error) {
+	cr, err := s.GetCR(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskOutputName(spec.ID), metav1.GetOptions{})
+		if err == nil {
+			spec.TaskOutput = out.Data[taskOutputKey]
+		} else if !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("reading task output for %q: %w", id, err)
+		}
+	}
+	return &spec, nil
+}
+
 // RequestDelete starts deleting the record: the CR gets its
 // deletionTimestamp, and the controller's finalizer tears the instance
 // down and then calls FinalizeRecord. requestID stamps the request, so the

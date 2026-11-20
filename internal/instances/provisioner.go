@@ -928,13 +928,7 @@ func (p *Provisioner) finishRequest(ctx context.Context, spec StoredSpec, reques
 // (Provisioning still set): Create writes the record before touching the
 // cluster, so there's always a record to find the namespace from -- the
 // name alone no longer identifies a namespace (issue #110).
-func (p *Provisioner) Delete(ctx context.Context, name string, wait bool) (*Instance, error) {
-	spec, err := p.store.Get(ctx, name)
-	if apierrors.IsNotFound(err) {
-		return nil, ErrNotFound
-	} else if err != nil {
-		return nil, fmt.Errorf("loading instance: %w", err)
-	}
+func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*Instance, error) {
 	cr, err := p.store.GetCR(ctx, spec.ID)
 	if errors.Is(err, ErrNotFound) {
 		return nil, nil
@@ -956,7 +950,7 @@ func (p *Provisioner) Delete(ctx context.Context, name string, wait bool) (*Inst
 		return nil, p.store.WaitForDeletion(ctx, spec.ID, reqID)
 	}
 	// Accepted: the instance shows as Deleting until it's gone.
-	latest, err := p.store.Get(ctx, name)
+	latest, err := p.store.GetByID(ctx, spec.ID)
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	} else if err != nil {

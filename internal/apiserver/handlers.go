@@ -314,7 +314,7 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Delete(ctx, spec.Name, waitRequested(r))
+	inst, err := s.provisioner.Delete(ctx, *spec, waitRequested(r))
 	if err == nil {
 		// The browser proxy caches a login per instance ID, pointing at
 		// that instance's namespace. A later instance re-using the name
