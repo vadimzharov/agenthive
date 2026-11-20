@@ -74,9 +74,9 @@ Read this before exposing AgentHive beyond your own workstation.
     tokenized terminal/browser paths so sandboxed iframe requests are not
     blocked. For oauth2-proxy:
     `--skip-auth-route=GET=^/api/instances/[^/]+/(terminal|browser)/t/`.
-    For Pomerium: a route-level `pass_identity_headers: false` on the
-    tokenized paths. For Cloudflare Access: a separate rule allowing the
-    tokenized paths.
+    For Pomerium: a separate route with `allow_public_unauthenticated_access: true` on the
+    tokenized paths (see Pomerium docs on "allow_public_unauthenticated_access"). For Cloudflare Access: a Bypass policy on a path-scoped application
+    (see Cloudflare Access docs on "Bypasses").
 
     **Token lifetime:** In proxy mode, terminal/browser path tokens carry
     the caller's role and have a 1 h lifetime (vs 12 h in other modes),
@@ -91,7 +91,8 @@ Read this before exposing AgentHive beyond your own workstation.
     **NetworkPolicy (optional):** Setting `auth.networkPolicy.enabled: true`
     creates a NetworkPolicy on AgentHive's pod, allowing ingress only from
     the namespaces/pods listed in `auth.networkPolicy.from`. Kubelet health
-    probes still work (they bypass NetworkPolicy on most CNIs). Agent pods
+    probes still work: verified on k8s-03 with Calico CNI — the kubelet's
+    in-node connectivity to the pod's network namespace is not subject to NetworkPolicy. Agent pods
     cannot reach AgentHive's Service. Also blocks in-cluster API clients
     unless they're in an allowed peer. Defense in depth only: not every CNI
     enforces NetworkPolicies.

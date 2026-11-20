@@ -226,6 +226,7 @@ var goldenRoutes = []struct {
 	{"GET /healthz", public, false},
 	{"GET /api/version", public, false},
 	{"GET /api/auth/me", user, false},
+	{"GET /api/auth/config", public, false},
 	{"POST /api/auth/login", public, false},
 	{"POST /api/auth/logout", public, false},
 	{"GET /api/instances", userFiltered, false},

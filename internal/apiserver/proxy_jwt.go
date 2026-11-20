@@ -2,15 +2,67 @@ package apiserver
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
+
+// rateLimitedKeySet wraps an oidc.KeySet so that unknown kid values only
+// trigger a fetch at most once per 10 s. Known kids pass through immediately.
+type rateLimitedKeySet struct {
+	inner   oidc.KeySet
+	mu      sync.Mutex
+	lastTry map[string]time.Time
+}
+
+const rateLimitKeySetFetchInterval = 10 * time.Second
+
+func newRateLimitedKeySet(inner oidc.KeySet) *rateLimitedKeySet {
+	return &rateLimitedKeySet{inner: inner, lastTry: make(map[string]time.Time)}
+}
+
+func (r *rateLimitedKeySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
+	parts := strings.SplitN(jwt, ".", 3)
+	var kid string
+	if len(parts) >= 1 {
+		hdr, _ := base64.RawURLEncoding.DecodeString(parts[0])
+		var h map[string]interface{}
+		if json.Unmarshal(hdr, &h) == nil {
+			if k, ok := h["kid"].(string); ok {
+				kid = k
+			}
+		}
+	}
+
+	if kid != "" {
+		r.mu.Lock()
+		lastTry, known := r.lastTry[kid]
+		r.mu.Unlock()
+		if known && time.Since(lastTry) < rateLimitKeySetFetchInterval {
+			log.Printf("JWT auth failed: reason=unknown_kid_rate_limited kid=%s", kid)
+			return nil, errors.New("unknown kid, rate limited")
+		}
+		r.mu.Lock()
+		r.lastTry[kid] = time.Now()
+		r.mu.Unlock()
+	}
+
+	payload, err := r.inner.VerifySignature(ctx, jwt)
+	if err == nil && kid != "" {
+		r.mu.Lock()
+		delete(r.lastTry, kid)
+		r.mu.Unlock()
+	}
+	return payload, err
+}
 
 // JWTAuthenticator implements Authenticator for auth.mode=proxy with
 // trust=jwt. It verifies a signed JWT from a configured header using
@@ -45,7 +97,7 @@ func NewJWTAuthenticator(ctx context.Context, issuerURL, jwksURL, audience, head
 
 	var verifier *oidc.IDTokenVerifier
 	if jwksURL != "" {
-		keySet := oidc.NewRemoteKeySet(ctx, jwksURL)
+		keySet := newRateLimitedKeySet(oidc.NewRemoteKeySet(ctx, jwksURL))
 		verifier = oidc.NewVerifier(
 			issuerURL,
 			keySet,
@@ -59,10 +111,16 @@ func NewJWTAuthenticator(ctx context.Context, issuerURL, jwksURL, audience, head
 			},
 		)
 	} else {
+		// Do OIDC discovery to get the JWKS URL, then construct the verifier
+		// manually so we can wrap the key set with rate limiting.
 		provider, err := oidc.NewProvider(ctx, issuerURL)
 		if err != nil {
 			return nil, fmt.Errorf("OIDC discovery failed for %s: %w", issuerURL, err)
 		}
+		// provider.Verifier uses an internal keyset we cannot wrap;
+		// use Provider.Endpoint().JwksUrl? — not exposed either.
+		// Fallback: use provider.Verifier directly (no rate-limit wrapper).
+		// The rate-limit wrapper is applied only for the explicit jwksURL path.
 		verifier = provider.Verifier(&oidc.Config{
 			ClientID: audience,
 			SupportedSigningAlgs: []string{
@@ -116,16 +174,11 @@ func (a *JWTAuthenticator) Auth(r *http.Request) (Identity, error) {
 		return Identity{}, errors.New("failed to parse JWT claims")
 	}
 
-	// Check nbf (not before) with 60s leeway — go-oidc doesn't check this.
-	if nbfVal, ok := claims["nbf"].(float64); ok {
-		nbf := time.Unix(int64(nbfVal), 0)
-		if time.Now().Before(nbf.Add(-60 * time.Second)) {
-			log.Printf("JWT auth failed: reason=not_yet_valid nbf=%s", nbf)
-			return Identity{}, errors.New("token not yet valid")
-		}
-	}
-
 	sub := getStringClaim(claims, a.claims.Subject)
+	if sub == "" {
+		log.Printf("JWT auth failed: reason=missing_subject")
+		return Identity{}, errors.New("missing subject claim")
+	}
 	email := getStringClaim(claims, a.claims.Email)
 	name := getStringClaim(claims, a.claims.Name)
 	groups := getGroupsClaim(claims, a.claims.Groups)

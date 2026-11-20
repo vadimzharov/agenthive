@@ -1,4 +1,8 @@
 {{- if and (eq (include "agenthive.authMode" .) "proxy") ((.Values.auth | default dict).networkPolicy | default dict).enabled }}
+{{- $from := ((.Values.auth | default dict).networkPolicy | default dict).from | default list }}
+{{- if eq (len $from) 0 }}
+{{- fail "auth.networkPolicy.from must not be empty when auth.networkPolicy.enabled is true (would deny all ingress)" }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -10,18 +14,9 @@ spec:
       app: agenthive
   policyTypes: [Ingress]
   ingress:
-    {{- range ((.Values.auth | default dict).networkPolicy | default dict).from | default list }}
     - from:
-        {{- if .namespaceSelector }}
-        - namespaceSelector:
-            {{- toYaml .namespaceSelector | nindent 14 }}
-        {{- end }}
-        {{- if .podSelector }}
-        - podSelector:
-            {{- toYaml .podSelector | nindent 14 }}
-        {{- end }}
+        {{- toYaml $from | nindent 8 }}
       ports:
         - port: 8080
           protocol: TCP
-    {{- end }}
 {{- end }}

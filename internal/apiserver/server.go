@@ -115,6 +115,13 @@ func (s *Server) routes() {
 	// Auth identity endpoint (issue #223)
 	s.route("GET /api/auth/me", user, s.handleAuthMe)
 
+	// Public config endpoint for the SPA to determine auth mode before
+	// attempting to authenticate. In proxy mode a 401 on /api/auth/me
+	// should show "Session expired" not the local login form.
+	s.route("GET /api/auth/config", public, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"mode": string(s.authMode)})
+	})
+
 	// Login/logout (auth.mode=local, issue #224) — public routes since
 	// an unauthenticated user needs to reach them.
 	s.route("POST /api/auth/login", public, s.handleLogin)
