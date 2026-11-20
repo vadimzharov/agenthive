@@ -10,6 +10,7 @@ import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
 import { LoginPage } from "./components/LoginPage";
+import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 
@@ -168,12 +169,7 @@ export default function App() {
         <div className="text-center max-w-md">
           <h2 className="font-mono text-lg font-semibold mb-2">Session expired</h2>
           <p className="text-muted-foreground text-sm mb-4">Your session expired. Reload the page to log in again.</p>
-          <button
-            className="px-4 py-2 bg-primary text-primary-foreground rounded-sm text-sm font-mono hover:opacity-90"
-            onClick={() => window.location.reload()}
-          >
-            Reload
-          </button>
+          <Button onClick={() => window.location.reload()}>Reload</Button>
         </div>
       </div>
     );

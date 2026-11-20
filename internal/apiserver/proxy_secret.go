@@ -54,7 +54,8 @@ func (a *SharedSecretAuthenticator) Auth(r *http.Request) (Identity, error) {
 	// Verify shared secret.
 	authVal := r.Header.Get(a.authHeader)
 	if authVal == "" {
-		log.Printf("shared-secret auth failed: reason=missing_auth_header header=%s", a.authHeader)
+		// No credentials is normal (public routes, kubelet probes) and is
+		// audited by the middleware when a route needs auth; don't log it.
 		return Identity{}, errors.New("missing auth header")
 	}
 

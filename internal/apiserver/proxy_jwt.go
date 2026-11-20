@@ -85,23 +85,14 @@ func NewJWTAuthenticator(ctx context.Context, issuerURL, jwksURL, audience, head
 func (a *JWTAuthenticator) Auth(r *http.Request) (Identity, error) {
 	token := extractJWTToken(r, a.header)
 	if token == "" {
-		log.Printf("JWT auth failed: reason=missing_jwt_header header=%s", a.header)
+		// No credentials is normal (public routes, kubelet probes) and is
+		// audited by the middleware when a route needs auth; don't log it.
 		return Identity{}, errors.New("missing JWT header")
 	}
 
 	idToken, err := a.verifier.Verify(r.Context(), token)
 	if err != nil {
-		// Determine reason from error.
-		reason := "signature_invalid"
-		if strings.Contains(err.Error(), "issuer") {
-			reason = "issuer_mismatch"
-		} else if strings.Contains(err.Error(), "audience") {
-			reason = "audience_mismatch"
-		} else if strings.Contains(err.Error(), "expired") || strings.Contains(err.Error(), "exp") {
-			reason = "token_expired"
-		} else if strings.Contains(err.Error(), "alg") {
-			reason = "algorithm_not_allowed"
-		}
+		reason := jwtFailureReason(err)
 		log.Printf("JWT auth failed: reason=%s err=%v", reason, err)
 		return Identity{}, errors.New("invalid JWT token")
 	}
@@ -258,4 +249,30 @@ func computeProxyRole(sub, email string, groups []string, adminGroups, adminUser
 		}
 	}
 	return "user"
+}
+
+// jwtFailureReason maps a go-oidc verification error to a log reason, by the
+// error type or go-oidc v3.21's messages (verify.go:244-322). Never matches on
+// short substrings like "exp", which also appear in "expected"/"unexpected".
+func jwtFailureReason(err error) string {
+	var expired *oidc.TokenExpiredError
+	msg := err.Error()
+	switch {
+	case errors.As(err, &expired):
+		return "token_expired"
+	case strings.Contains(msg, "issued by a different provider"):
+		return "issuer_mismatch"
+	case strings.Contains(msg, "expected audience"):
+		return "audience_mismatch"
+	case strings.Contains(msg, "before the nbf"):
+		return "not_yet_valid"
+	case strings.Contains(msg, "signature algorithm"), strings.Contains(msg, "not signed"):
+		return "algorithm_not_allowed"
+	case strings.Contains(msg, "malformed jwt"):
+		return "malformed"
+	case strings.Contains(msg, "rate-limited"):
+		return "jwks_refetch_rate_limited"
+	default:
+		return "signature_invalid"
+	}
 }

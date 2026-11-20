@@ -263,3 +263,33 @@ func TestJWKSRotationAndRefetchRateLimit(t *testing.T) {
 		t.Fatalf("JWKS hits after rotation = %d, want 2", h)
 	}
 }
+
+func TestJWTFailureReasons(t *testing.T) {
+	rk := rsaKey(t, "rsa1")
+	idp := newTestIdP(t, rk)
+	a := newTestJWTAuth(t, idp, "")
+	a.keySet.minInterval = 0
+	iss := idp.srv.URL
+	mk := func(mod func(c map[string]any)) string {
+		c := baseClaims(iss)
+		mod(c)
+		return signJWT(t, rk, jose.RS256, c)
+	}
+	cases := map[string]string{
+		"token_expired":         mk(func(c map[string]any) { c["exp"] = time.Now().Add(-time.Minute).Unix() }),
+		"issuer_mismatch":       mk(func(c map[string]any) { c["iss"] = "https://evil.example" }),
+		"audience_mismatch":     mk(func(c map[string]any) { c["aud"] = "other" }),
+		"not_yet_valid":         mk(func(c map[string]any) { c["nbf"] = time.Now().Add(10 * time.Minute).Unix() }),
+		"algorithm_not_allowed": unsignedJWT(map[string]any{"alg": "none"}, baseClaims(iss), func(string) string { return "" }),
+		"signature_invalid":     signJWT(t, rsaKey(t, "rsa1"), jose.RS256, baseClaims(iss)),
+	}
+	for want, tok := range cases {
+		_, err := a.verifier.Verify(context.Background(), tok)
+		if err == nil {
+			t.Fatalf("%s: verified", want)
+		}
+		if got := jwtFailureReason(err); got != want {
+			t.Errorf("reason = %q, want %q (err: %v)", got, want, err)
+		}
+	}
+}
