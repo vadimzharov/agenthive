@@ -169,118 +169,106 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 
 // ---------- Test 2: Tokenized subtree ----------
 
+// Terminal/browser path tokens (#242) through the real tokenized routes:
+// the token's identity -- role resolved per request in local mode, frozen
+// in the "r" claim in proxy mode -- must own the instance or be admin, and
+// a transfer revokes the old owner's outstanding tokens.
 func TestTokenOwnerCheck(t *testing.T) {
 	hash, _ := bcrypt.GenerateFromPassword([]byte("x"), bcrypt.MinCost)
+	type who struct{ subject, role string }
 
 	for _, mode := range []string{"local", "proxy"} {
 		t.Run(mode, func(t *testing.T) {
-			la := &LocalAuthenticator{
-				dummyHash:   hash,
-				sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
-				rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
-			}
-			la.store.Store(&userStore{
-				users:      map[string][]byte{"admin": hash, "alice": hash, "bob": hash},
-				adminUsers: map[string]struct{}{"admin": {}},
-			})
-
 			k8s := fake.NewSimpleClientset()
 			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 				map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 			store := instances.NewStore(k8s, dyn, ownershipTestNS)
 			prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 
-			var buf strings.Builder
+			var buf bytes.Buffer
 			s := &Server{
 				provisioner:   prov,
 				mux:           http.NewServeMux(),
 				authMode:      AuthMode(mode),
-				authenticator: la,
-				localAuth:     la,
 				auditLogger:   NewAuditLogger(&buf),
 				proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
 				browserAuth:   map[string]browserAuthEntry{},
 			}
+			alice, bob, admin := who{"local:alice", "user"}, who{"local:bob", "user"}, who{"local:admin", "admin"}
+			if mode == "local" {
+				la := &LocalAuthenticator{
+					dummyHash:   hash,
+					sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+					rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+				}
+				la.store.Store(&userStore{
+					users:      map[string][]byte{"admin": hash, "alice": hash, "bob": hash},
+					adminUsers: map[string]struct{}{"admin": {}},
+				})
+				s.authenticator, s.localAuth = la, la
+			} else {
+				// Proxy mode: no subject->role resolver; the role comes from "r".
+				s.authenticator = &rejectingAuthenticator{}
+				alice, bob, admin = who{"jwt:https://idp#alice", "user"}, who{"jwt:https://idp#bob", "user"}, who{"jwt:https://idp#admin", "admin"}
+			}
 			s.routes()
 
-			spec := addInstanceToStore(t, store, "x", "bcdfghjklmnp", "local:alice")
-
-			var mintToken func(subject string) string
-			if mode == "proxy" {
-				mintToken = func(subject string) string {
-					role := "user"
-					if strings.HasSuffix(subject, "admin") {
-						role = "admin"
-					}
-					return mintTokenForMode(s.proxyTokenKey, "proxy", spec.ID, subject, role)
+			x := addInstanceToStore(t, store, "x", "bcdfghjklmnp", alice.subject)
+			mint := func(w who, instanceID string) string {
+				if mode == "proxy" {
+					return mintTokenForMode(s.proxyTokenKey, "proxy", instanceID, w.subject, w.role)
 				}
-			} else {
-				mintToken = func(subject string) string {
-					return MintProxyToken(s.proxyTokenKey, spec.ID, subject)
+				return mintTokenForMode(s.proxyTokenKey, "local", instanceID, w.subject, "")
+			}
+			do := func(sub, id, tok string) (int, string) {
+				rec := httptest.NewRecorder()
+				s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/"+id+"/"+sub+"/t/"+tok+"/", nil))
+				return rec.Code, rec.Body.String()
+			}
+			const unknownID = "zzzzzzzzzzzz"
+
+			for _, sub := range []string{"terminal", "browser"} {
+				_, unknownBody := do(sub, unknownID, mint(bob, unknownID))
+
+				// The owner gets past the ownership check (the fake cluster has
+				// no pod, so the upstream lookup fails with 400/502 -- not 404).
+				if c, _ := do(sub, x.ID, mint(alice, x.ID)); c == http.StatusNotFound || c == http.StatusUnauthorized || c == http.StatusForbidden {
+					t.Errorf("%s: owner's token: status %d, want past the ownership check", sub, c)
+				}
+				// Another user's token bound to X: 404 identical to an unknown ID.
+				if c, body := do(sub, x.ID, mint(bob, x.ID)); c != http.StatusNotFound || body != unknownBody {
+					t.Errorf("%s: other user's token: status %d body %q, want 404 %q", sub, c, body, unknownBody)
+				}
+				// Admin: allowed, audited as cross-user.
+				buf.Reset()
+				if c, _ := do(sub, x.ID, mint(admin, x.ID)); c == http.StatusNotFound || c == http.StatusForbidden {
+					t.Errorf("%s: admin token: status %d", sub, c)
+				}
+				var rec AuditRecord
+				if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
+					t.Fatalf("%s: admin audit line %q: %v", sub, buf.String(), err)
+				}
+				if !rec.CrossUser || rec.Target.ID != x.ID || rec.Target.Owner != alice.subject || rec.Actor.Via != "proxy-token" {
+					t.Errorf("%s: admin audit = %+v, want crossUser, target %s owned by %s, via proxy-token", sub, rec, x.ID, alice.subject)
 				}
 			}
 
-			_ = mintToken
-
-			// B on A's instance X -> 404.
-			// Test via GET /api/instances/{id} which calls instanceFor directly.
-			// Terminal/browser tokenized paths have a different resolution path
-			// (ResolveTerminalTargetByID) that may return 400 before the owner check.
-
-			// Test ownership via a direct GET with B's identity.
-			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
-			rec2 := httptest.NewRecorder()
-			s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances/"+spec.ID, nil))
-			if rec2.Code != http.StatusNotFound {
-				t.Errorf("B GET A's instance: status = %d, want 404", rec2.Code)
+			// A token for X can't be replayed on another instance.
+			y := addInstanceToStore(t, store, "y", "qrstvwxz2456", alice.subject)
+			if c, _ := do("terminal", y.ID, mint(alice, x.ID)); c != http.StatusForbidden && c != http.StatusUnauthorized {
+				t.Errorf("token for X used on Y: status %d, want 403/401", c)
 			}
 
-			// Transfer X to B.
-			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
-			transferBody := strings.NewReader(`{"owner":"local:bob"}`)
-			transferRec := httptest.NewRecorder()
-			transferReq := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", transferBody)
-			transferReq.Header.Set("Content-Type", "application/json")
-			s.mux.ServeHTTP(transferRec, transferReq)
-			if transferRec.Code != http.StatusOK {
-				t.Fatalf("transfer owner: status = %d, body = %s", transferRec.Code, transferRec.Body.String())
+			// Transfer X to bob: alice's outstanding token stops working, bob's works.
+			aliceTok, bobTok := mint(alice, x.ID), mint(bob, x.ID)
+			if _, err := prov.TransferOwner(context.Background(), x.ID, bob.subject); err != nil {
+				t.Fatalf("transfer: %v", err)
 			}
-
-			// A after transfer to B -> 404.
-			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
-			rec3 := httptest.NewRecorder()
-			s.mux.ServeHTTP(rec3, httptest.NewRequest("GET", "/api/instances/"+spec.ID, nil))
-			if rec3.Code != http.StatusNotFound {
-				t.Errorf("A GET after transfer to B: status = %d, want 404", rec3.Code)
+			if c, _ := do("terminal", x.ID, aliceTok); c != http.StatusNotFound {
+				t.Errorf("old owner's token after transfer: status %d, want 404", c)
 			}
-
-			// Admin on A's instance -> not 404.
-			spec2 := addInstanceToStore(t, store, "y", "qrstvwxz2456", "local:alice")
-			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
-			recAdmin := httptest.NewRecorder()
-			s.mux.ServeHTTP(recAdmin, httptest.NewRequest("GET", "/api/instances/"+spec2.ID, nil))
-			if recAdmin.Code == http.StatusNotFound {
-				t.Errorf("admin on A's instance: status = 404, want not 404")
-			}
-
-			// Check audit for cross-user admin access.
-			auditLines := buf.String()
-			for _, line := range strings.Split(strings.TrimSpace(auditLines), "\n") {
-				if line == "" {
-					continue
-				}
-				var auditRec map[string]any
-				if json.Unmarshal([]byte(line), &auditRec) != nil {
-					continue
-				}
-				if crossUser, ok := auditRec["crossUser"].(bool); ok && crossUser {
-					if target, ok := auditRec["target"].(map[string]any); ok {
-						if _, hasOwner := target["owner"]; !hasOwner {
-							t.Errorf("cross-user audit missing target.owner: %v", auditRec)
-						}
-					}
-					return // found what we needed
-				}
+			if c, _ := do("terminal", x.ID, bobTok); c == http.StatusNotFound {
+				t.Errorf("new owner's token after transfer: status 404")
 			}
 		})
 	}

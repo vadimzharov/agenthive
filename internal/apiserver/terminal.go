@@ -112,7 +112,13 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	// Resolve instance by ID and check token is bound to it.
+	// Existence, token binding and ownership first -- before resolving the
+	// upstream -- so a foreign or unknown ID gets the same 404.
+	if _, ok := s.tokenizedInstanceFor(w, r, idParam, claims); !ok {
+		return
+	}
+
+	// Resolve the terminal upstream.
 	target, err := s.provisioner.ResolveTerminalTargetByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
@@ -124,29 +130,6 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 		return
-	}
-
-	if !TokenBoundToInstance(claims, target.ID) {
-		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
-		return
-	}
-
-	// Owner check on the tokenized subtree: the token's subject must
-	// still own the instance, or be an admin.
-	tokenID := identityFromContext(r.Context())
-	role := roleFromContext(r.Context())
-	crossUser := role == "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(tokenID.Subject)
-	if role != "admin" && instances.EffectiveOwner(target.Owner) != instances.EffectiveOwner(tokenID.Subject) {
-		writeError(w, http.StatusNotFound, instances.ErrNotFound)
-		return
-	}
-
-	// Stamp audit target for the tokenized path.
-	if h := instanceTargetFromContext(r.Context()); h != nil {
-		h.id = target.ID
-		h.name = target.InstanceName
-		h.owner = target.Owner
-		h.crossUser = crossUser
 	}
 
 	// Namespace is the instance's own hive-<id> namespace; ServiceName is

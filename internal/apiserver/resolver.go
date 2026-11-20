@@ -158,3 +158,31 @@ func ownerDisplayName(owner string) string {
 	}
 	return e
 }
+
+// tokenizedInstanceFor is instanceFor for the #242 tokenized subtree:
+// the instance must exist, the path token must be bound to it, and the
+// token's identity (role per request in local mode, the "r" claim in proxy
+// mode) must own it or be admin. It runs before any upstream is resolved,
+// so a foreign or unknown ID gets the same 404 without touching the pod.
+func (s *Server) tokenizedInstanceFor(w http.ResponseWriter, r *http.Request, idParam string, claims ProxyTokenClaims) (*instances.StoredSpec, bool) {
+	spec, err := s.provisioner.GetStoredSpecByID(r.Context(), idParam)
+	if err != nil {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false
+	}
+	if !TokenBoundToInstance(claims, spec.ID) {
+		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
+		return nil, false
+	}
+	id := identityFromContext(r.Context())
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	mine := instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(id.Subject)
+	if !isAdmin && !mine {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false
+	}
+	if h := instanceTargetFromContext(r.Context()); h != nil {
+		h.id, h.name, h.owner, h.crossUser = spec.ID, spec.Name, spec.Owner, isAdmin && !mine
+	}
+	return spec, true
+}

@@ -351,8 +351,8 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("owner is required"))
 		return
 	}
-	if !strings.Contains(req.Owner, ":") {
-		writeError(w, http.StatusBadRequest, errors.New("owner must be a valid subject (e.g. local:alice, proxy:uuid, none:)"))
+	if err := s.validateOwnerSubject(req.Owner); err != nil {
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
@@ -1111,4 +1111,33 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// validateOwnerSubject accepts only mode-prefixed subjects: "none:" (unowned),
+// "local:<user>", "jwt:<iss>#<sub>" or "header:<user>". In local mode the
+// user must exist in the users Secret; proxy mode has no user directory.
+func (s *Server) validateOwnerSubject(owner string) error {
+	if owner == "none:" {
+		return nil
+	}
+	prefix, rest, ok := strings.Cut(owner, ":")
+	if !ok || rest == "" {
+		return errors.New(`owner must be a subject: "none:", "local:<user>", "jwt:<issuer>#<sub>" or "header:<user>"`)
+	}
+	switch prefix {
+	case "local":
+		if s.localAuth != nil {
+			if _, known := s.localAuth.RoleForSubject(owner); !known {
+				return fmt.Errorf("no local user %q", rest)
+			}
+		}
+	case "jwt":
+		if !strings.Contains(rest, "#") {
+			return errors.New(`a jwt subject is "jwt:<issuer>#<sub>"`)
+		}
+	case "header":
+	default:
+		return fmt.Errorf("unknown subject prefix %q", prefix+":")
+	}
+	return nil
 }
