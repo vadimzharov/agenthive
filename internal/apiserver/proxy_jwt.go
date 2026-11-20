@@ -2,67 +2,14 @@ package apiserver
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 )
-
-// rateLimitedKeySet wraps an oidc.KeySet so that unknown kid values only
-// trigger a fetch at most once per 10 s. Known kids pass through immediately.
-type rateLimitedKeySet struct {
-	inner   oidc.KeySet
-	mu      sync.Mutex
-	lastTry map[string]time.Time
-}
-
-const rateLimitKeySetFetchInterval = 10 * time.Second
-
-func newRateLimitedKeySet(inner oidc.KeySet) *rateLimitedKeySet {
-	return &rateLimitedKeySet{inner: inner, lastTry: make(map[string]time.Time)}
-}
-
-func (r *rateLimitedKeySet) VerifySignature(ctx context.Context, jwt string) ([]byte, error) {
-	parts := strings.SplitN(jwt, ".", 3)
-	var kid string
-	if len(parts) >= 1 {
-		hdr, _ := base64.RawURLEncoding.DecodeString(parts[0])
-		var h map[string]interface{}
-		if json.Unmarshal(hdr, &h) == nil {
-			if k, ok := h["kid"].(string); ok {
-				kid = k
-			}
-		}
-	}
-
-	if kid != "" {
-		r.mu.Lock()
-		lastTry, known := r.lastTry[kid]
-		r.mu.Unlock()
-		if known && time.Since(lastTry) < rateLimitKeySetFetchInterval {
-			log.Printf("JWT auth failed: reason=unknown_kid_rate_limited kid=%s", kid)
-			return nil, errors.New("unknown kid, rate limited")
-		}
-		r.mu.Lock()
-		r.lastTry[kid] = time.Now()
-		r.mu.Unlock()
-	}
-
-	payload, err := r.inner.VerifySignature(ctx, jwt)
-	if err == nil && kid != "" {
-		r.mu.Lock()
-		delete(r.lastTry, kid)
-		r.mu.Unlock()
-	}
-	return payload, err
-}
 
 // JWTAuthenticator implements Authenticator for auth.mode=proxy with
 // trust=jwt. It verifies a signed JWT from a configured header using
@@ -72,6 +19,7 @@ type JWTAuthenticator struct {
 	issuer      string
 	audience    string
 	verifier    *oidc.IDTokenVerifier
+	keySet      *refreshingKeySet
 	claims      ClaimConfig
 	adminGroups []string
 	adminUsers  []string
@@ -95,47 +43,37 @@ func NewJWTAuthenticator(ctx context.Context, issuerURL, jwksURL, audience, head
 		return nil, errors.New("one of issuerURL or jwksURL is required for JWT proxy auth")
 	}
 
-	var verifier *oidc.IDTokenVerifier
-	if jwksURL != "" {
-		keySet := newRateLimitedKeySet(oidc.NewRemoteKeySet(ctx, jwksURL))
-		verifier = oidc.NewVerifier(
-			issuerURL,
-			keySet,
-			&oidc.Config{
-				ClientID: audience,
-				SupportedSigningAlgs: []string{
-					"RS256", "RS384", "RS512",
-					"ES256", "ES384", "ES512",
-					"PS256", "PS384", "PS512",
-				},
-			},
-		)
-	} else {
-		// Do OIDC discovery to get the JWKS URL, then construct the verifier
-		// manually so we can wrap the key set with rate limiting.
+	// Discovery is used only to find jwks_uri; the key set is ours either
+	// way so JWKS refetches are rate-limited (see refreshingKeySet).
+	if jwksURL == "" {
 		provider, err := oidc.NewProvider(ctx, issuerURL)
 		if err != nil {
 			return nil, fmt.Errorf("OIDC discovery failed for %s: %w", issuerURL, err)
 		}
-		// provider.Verifier uses an internal keyset we cannot wrap;
-		// use Provider.Endpoint().JwksUrl? — not exposed either.
-		// Fallback: use provider.Verifier directly (no rate-limit wrapper).
-		// The rate-limit wrapper is applied only for the explicit jwksURL path.
-		verifier = provider.Verifier(&oidc.Config{
-			ClientID: audience,
-			SupportedSigningAlgs: []string{
-				"RS256", "RS384", "RS512",
-				"ES256", "ES384", "ES512",
-				"PS256", "PS384", "PS512",
-			},
-		})
+		var meta struct {
+			JWKSURL string `json:"jwks_uri"`
+		}
+		if err := provider.Claims(&meta); err != nil || meta.JWKSURL == "" {
+			return nil, fmt.Errorf("OIDC discovery for %s returned no jwks_uri", issuerURL)
+		}
+		jwksURL = meta.JWKSURL
 	}
+	keySet := newRefreshingKeySet(jwksURL, nil)
+	verifier := oidc.NewVerifier(issuerURL, keySet, &oidc.Config{
+		ClientID: audience,
+		SupportedSigningAlgs: []string{
+			"RS256", "RS384", "RS512",
+			"ES256", "ES384", "ES512",
+			"PS256", "PS384", "PS512",
+		},
+	})
 
 	return &JWTAuthenticator{
 		header:         header,
 		issuer:         issuerURL,
 		audience:       audience,
 		verifier:       verifier,
+		keySet:         keySet,
 		claims:         claims,
 		adminGroups:    adminGroups,
 		adminUsers:     adminUsers,

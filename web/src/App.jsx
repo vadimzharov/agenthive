@@ -32,16 +32,31 @@ export default function App() {
   const [loginError, setLoginError] = useState("");
   const [permissionError, setPermissionError] = useState("");
   const [sessionExpired, setSessionExpired] = useState(false);
+  // auth.mode from the public GET /api/auth/config, known before login, so
+  // a 401 shows the local login form only in "local" mode (issue #225).
+  const [authMode, setAuthMode] = useState(null);
 
-  // Check auth on mount (issue #224).
+  // Check auth on mount (issues #224, #225).
   useEffect(() => {
-    api.getMe()
+    let mode = null;
+    api.getAuthConfig()
+      .then((c) => {
+        mode = c.mode;
+        setAuthMode(c.mode);
+      })
+      .catch(() => {})
+      .then(() => api.getMe())
       .then((me) => {
         setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
       })
       .catch((err) => {
         if (err.status === 401) {
-          setView({ type: "login" });
+          if (mode === "local") {
+            setView({ type: "login" });
+          } else {
+            // proxy mode: the proxy owns the session -- never a login form here.
+            setSessionExpired(true);
+          }
         }
       });
   }, []);
@@ -51,11 +66,12 @@ export default function App() {
     const handle401 = () => {
       setUser(null);
       setPermissionError("");
-      // In proxy mode the proxy owns the session; show a reload prompt.
-      if (user?.mode === "proxy") {
-        setSessionExpired(true);
-      } else {
+      // Only "local" mode has a login form; elsewhere (proxy) the proxy
+      // owns the session, so show a reload prompt.
+      if (authMode === "local") {
         setView({ type: "login" });
+      } else {
+        setSessionExpired(true);
       }
     };
     const handle403 = () => {
@@ -70,7 +86,7 @@ export default function App() {
       window.removeEventListener("auth-401", handle401);
       window.removeEventListener("auth-403", handle403);
     };
-  }, [user]);
+  }, [authMode]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");

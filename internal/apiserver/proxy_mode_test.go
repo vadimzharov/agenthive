@@ -1,0 +1,109 @@
+package apiserver
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+// In proxy mode the #242 path token carries the caller's role ("r"),
+// frozen for a 1 h lifetime; the authenticator can't resolve it per request.
+func TestProxyModeTokenRoleInMiddleware(t *testing.T) {
+	s := &Server{
+		mux:           http.NewServeMux(),
+		authMode:      AuthModeProxy,
+		authenticator: &rejectingAuthenticator{},
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	var got Identity
+	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, func(w http.ResponseWriter, r *http.Request) {
+		got = identityFromContext(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	do := func(tok string) int {
+		got = Identity{}
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+tok+"/", nil))
+		return rec.Code
+	}
+	sub := "jwt:https://idp#u1"
+
+	admin := mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "admin")
+	if c := do(admin); c != http.StatusOK || got.Role != "admin" || got.Via != "proxy-token" {
+		t.Fatalf("admin token: status %d identity %+v, want 200 admin via proxy-token", c, got)
+	}
+	// 1 h lifetime in proxy mode.
+	claims, err := ValidateProxyToken(s.proxyTokenKey, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Until(time.Unix(claims.Expiry, 0)); d > time.Hour || d < 59*time.Minute {
+		t.Fatalf("proxy-mode token lifetime %s, want 1h", d)
+	}
+	// Owner routes are admin-only until #226.
+	if c := do(mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")); c != http.StatusForbidden {
+		t.Fatalf("user token: status %d, want 403", c)
+	}
+	// No "r" claim: fail closed to "user", never admin.
+	if c := do(MintProxyToken(s.proxyTokenKey, "inst", sub)); c != http.StatusForbidden {
+		t.Fatalf("token without r: status %d, want 403 (role user)", c)
+	}
+	// Tampered "r": the MAC no longer matches.
+	userTok := mintTokenForMode(s.proxyTokenKey, "proxy", "inst", sub, "user")
+	dot := strings.IndexByte(userTok, '.')
+	raw, _ := base64.RawURLEncoding.DecodeString(userTok[:dot])
+	var c map[string]any
+	json.Unmarshal(raw, &c)
+	c["r"] = "admin"
+	forged, _ := json.Marshal(c)
+	if code := do(base64.RawURLEncoding.EncodeToString(forged) + userTok[dot:]); code != http.StatusUnauthorized {
+		t.Fatalf("tampered r: status %d, want 401", code)
+	}
+}
+
+// The configured proxy-auth header names (jwt.header, sharedSecret headers)
+// must not reach agent pods through the terminal/browser proxies.
+func TestConfiguredProxyHeadersStrippedByProxies(t *testing.T) {
+	ss := NewSharedSecretAuthenticator([]byte("s3cret"), "X-Custom-Proxy-Auth", "X-Custom-User", "X-Custom-Email", "X-Custom-Groups", nil, []string{"a"})
+	jwt := &JWTAuthenticator{strippedHeader: "x-custom-jwt"}
+	SetStripExtraHeaders(append(ss.GetStrippedHeaders(), jwt.GetStrippedHeaders()...))
+	t.Cleanup(func() { SetStripExtraHeaders(nil) })
+
+	var got http.Header
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+	}))
+	defer upstream.Close()
+	u, _ := url.Parse(upstream.URL)
+	custom := []string{"X-Custom-Proxy-Auth", "X-Custom-User", "X-Custom-Email", "X-Custom-Groups", "X-Custom-Jwt"}
+
+	for name, h := range map[string]http.Handler{
+		"terminal": newTerminalProxy(u, "/api/instances/test/terminal", "Basic dHl0OjEyMw=="),
+		"browser":  newBrowserProxy(u, "/api/instances/test/browser", "session123", true, "/retry", func() {}),
+	} {
+		got = nil
+		req := httptest.NewRequest("GET", "/api/instances/test/"+name+"/", nil)
+		for _, hd := range custom {
+			req.Header.Set(hd, "probe")
+		}
+		req.Header.Set("Accept", "text/html")
+		h.ServeHTTP(httptest.NewRecorder(), req)
+		if got == nil {
+			t.Fatalf("%s: upstream not reached", name)
+		}
+		for _, hd := range custom {
+			if v := got.Get(hd); v != "" {
+				t.Errorf("%s proxy forwarded %s=%q", name, hd, v)
+			}
+		}
+		if got.Get("Accept") != "text/html" {
+			t.Errorf("%s proxy dropped a harmless header", name)
+		}
+	}
+}

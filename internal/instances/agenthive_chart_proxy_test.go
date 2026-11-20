@@ -1,0 +1,117 @@
+package instances
+
+import (
+	"strings"
+	"testing"
+
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	"sigs.k8s.io/yaml"
+)
+
+// renderAgentHiveChart renders charts/agenthive (the control plane's own
+// chart) with the given auth values.
+func renderAgentHiveChart(t *testing.T, auth map[string]any) (map[string]string, error) {
+	t.Helper()
+	chart, err := loader.LoadDir("../../charts/agenthive")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := chartutil.ToRenderValues(chart, map[string]any{"auth": auth},
+		chartutil.ReleaseOptions{Name: "agenthive", Namespace: "agenthive"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return engine.Render(chart, values)
+}
+
+func proxyJWTAuth() map[string]any {
+	return map[string]any{
+		"mode": "proxy",
+		"proxy": map[string]any{
+			"trust":      "jwt",
+			"jwt":        map[string]any{"issuerURL": "https://idp.example", "audience": "agenthive"},
+			"adminUsers": []any{"admin@example.com"},
+		},
+	}
+}
+
+func TestAgentHiveChartProxyModeFails(t *testing.T) {
+	cases := []struct {
+		name string
+		mod  func(a map[string]any)
+		want string
+	}{
+		{"no trust", func(a map[string]any) { delete(a["proxy"].(map[string]any), "trust") }, "auth.proxy.trust is required"},
+		{"jwt without issuer or jwks", func(a map[string]any) {
+			a["proxy"].(map[string]any)["jwt"] = map[string]any{"audience": "agenthive"}
+		}, "one of auth.proxy.jwt.issuerURL or auth.proxy.jwt.jwksURL is required"},
+		{"jwt without audience", func(a map[string]any) {
+			a["proxy"].(map[string]any)["jwt"] = map[string]any{"issuerURL": "https://idp.example"}
+		}, "auth.proxy.jwt.audience is required"},
+		{"no admins", func(a map[string]any) { delete(a["proxy"].(map[string]any), "adminUsers") }, "at least one of auth.proxy.adminGroups or auth.proxy.adminUsers"},
+		{"networkPolicy with empty from", func(a map[string]any) {
+			a["networkPolicy"] = map[string]any{"enabled": true, "from": []any{}}
+		}, "auth.networkPolicy.from must not be empty"},
+	}
+	for _, tc := range cases {
+		a := proxyJWTAuth()
+		tc.mod(a)
+		_, err := renderAgentHiveChart(t, a)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want it to contain %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestAgentHiveChartProxyNetworkPolicy(t *testing.T) {
+	a := proxyJWTAuth()
+	// One peer = ingress-nginx's controller pods IN the ingress-nginx namespace (AND).
+	a["networkPolicy"] = map[string]any{"enabled": true, "from": []any{map[string]any{
+		"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "ingress-nginx"}},
+		"podSelector":       map[string]any{"matchLabels": map[string]any{"app.kubernetes.io/name": "ingress-nginx"}},
+	}}}
+	out, err := renderAgentHiveChart(t, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var np networkingv1.NetworkPolicy
+	for name, m := range out {
+		if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
+			if err := yaml.Unmarshal([]byte(m), &np); err != nil {
+				t.Fatalf("%v\n%s", err, m)
+			}
+		}
+	}
+	if np.Name == "" {
+		t.Fatal("networkpolicy.yaml not rendered")
+	}
+	if len(np.Spec.Ingress) != 1 || len(np.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("want 1 ingress rule with 1 peer, got %+v", np.Spec.Ingress)
+	}
+	p := np.Spec.Ingress[0].From[0]
+	if p.NamespaceSelector == nil || p.PodSelector == nil {
+		t.Fatalf("peer split into separate selectors (OR instead of AND): %+v", p)
+	}
+	if len(np.Spec.Ingress[0].Ports) != 1 || np.Spec.Ingress[0].Ports[0].Port.IntValue() != 8080 ||
+		*np.Spec.Ingress[0].Ports[0].Protocol != corev1.ProtocolTCP {
+		t.Fatalf("ports = %+v, want 8080/TCP", np.Spec.Ingress[0].Ports)
+	}
+	if np.Spec.PodSelector.MatchLabels["app"] != "agenthive" {
+		t.Fatalf("podSelector = %+v", np.Spec.PodSelector)
+	}
+
+	// Not rendered outside proxy mode.
+	out, err = renderAgentHiveChart(t, map[string]any{"mode": "none", "networkPolicy": a["networkPolicy"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, m := range out {
+		if strings.HasSuffix(name, "networkpolicy.yaml") && strings.TrimSpace(m) != "" {
+			t.Fatalf("NetworkPolicy rendered in mode none:\n%s", m)
+		}
+	}
+}
