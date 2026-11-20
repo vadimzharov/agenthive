@@ -31,9 +31,18 @@ func newTerminalProxy(upstream *url.URL, prefix, authHeader string) *httputil.Re
 			req.URL.Path = "/"
 		}
 		req.URL.RawPath = ""
+		// Path was just hand-edited above -- clear RawPath so Go
+		// re-derives the escaped form from Path instead of forwarding a
+		// now-mismatched one (http.Request docs: RawPath is only a hint
+		// when it doesn't correspond to EscapedPath(Path)).
 		stripCallerCredentials(req.Header)
 		req.Header.Set("Authorization", authHeader)
 		req.Header.Del("Referer")
+		// Remove Accept-Encoding so we control decompression (needed for
+		// HTML injection). The upstream still sends the body; we handle
+		// gzip in modifyProxyResponse and pass through encodings we can't
+		// decode (e.g. br) without injecting.
+		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		return modifyProxyResponse(resp, ttydHookScript, false)
@@ -98,13 +107,12 @@ func (s *Server) handleInstanceTerminal(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request, name, tokenStr string) {
-	// Validate token.
+	// Token already validated in the middleware; re-extract claims for
+	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
 	if err != nil {
-		if errors.Is(err, ErrTokenExpired) {
-			http.Error(w, ProxyTokenExpiredBody, http.StatusUnauthorized)
-			return
-		}
+		// Should not reach here (middleware already rejected), but
+		// defend against direct calls.
 		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)
 		return
 	}
@@ -128,6 +136,10 @@ func (s *Server) handleTokenizedTerminal(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// Namespace is the instance's own hive-<id> namespace; ServiceName is
+	// either the agent's own Service (e.g. "claude-01" -- Claude's/Codex's
+	// only Service, which IS its ttyd) or "<workload>-terminal" (opencode's
+	// dedicated terminal Service -- see instances.ResolveTerminalTarget).
 	upstream, err := url.Parse("http://" + target.ServiceName + "." + target.Namespace + ".svc.cluster.local")
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)

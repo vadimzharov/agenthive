@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"compress/gzip"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -368,7 +369,10 @@ func TestStripCallerHeadersDoesNotAffectEmptyHeader(t *testing.T) {
 	stripCallerCredentials(h)
 }
 
-func TestTerminalProxyPreservesAcceptEncoding(t *testing.T) {
+func TestTerminalProxyStripsAcceptEncoding(t *testing.T) {
+	// The proxy strips Accept-Encoding so it can control decompression
+	// for HTML injection. The upstream should NOT see the client's
+	// Accept-Encoding header.
 	var receivedHeaders http.Header
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedHeaders = r.Header
@@ -386,8 +390,11 @@ func TestTerminalProxyPreservesAcceptEncoding(t *testing.T) {
 	rec := httptest.NewRecorder()
 	proxy.ServeHTTP(rec, req)
 
-	if v := receivedHeaders.Get("Accept-Encoding"); v != "gzip, deflate" {
-		t.Errorf("Accept-Encoding = %q, want %q", v, "gzip, deflate")
+	// Note: httputil.ReverseProxy may add its own Accept-Encoding: gzip.
+	// What matters is that the client's "gzip, deflate" is not forwarded.
+	ae := receivedHeaders.Get("Accept-Encoding")
+	if ae == "gzip, deflate" {
+		t.Errorf("Accept-Encoding = %q, client value must be stripped", ae)
 	}
 }
 
@@ -760,5 +767,126 @@ func mustHave(t *testing.T, h http.Header, name, want string) {
 	t.Helper()
 	if got := h.Get(name); got != want {
 		t.Errorf("%s = %q, want %q", name, got, want)
+	}
+}
+
+func TestGzipHTMLInjection(t *testing.T) {
+	// When the upstream returns a gzip-encoded HTML body, the proxy must
+	// decompress it, inject the script, and return the uncompressed result.
+	buf := new(strings.Builder)
+	gw, _ := gzip.NewWriterLevel(buf, gzip.BestSpeed)
+	gw.Write([]byte("<html><body><div>test</div></body></html>"))
+	gw.Close()
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(buf.String()))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	// Should contain the injected script
+	if !strings.Contains(body, "ah-clipboard") {
+		t.Error("body should contain injected clipboard hook script")
+	}
+	// Should contain original content
+	if !strings.Contains(body, "<div>test</div>") {
+		t.Error("body should contain original content")
+	}
+	// Content-Encoding must be stripped (we decompressed)
+	if v := rec.Header().Get("Content-Encoding"); v != "" {
+		t.Errorf("Content-Encoding = %q, want empty", v)
+	}
+}
+
+func TestBrotliHTMLPassthrough(t *testing.T) {
+	// When the upstream returns a brotli-encoded HTML body, the proxy
+	// must pass it through unchanged (can't decode brotli).
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Content-Encoding", "br")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("fake-brotli-data"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	body := rec.Body.String()
+	// Body should be passed through unchanged
+	if body != "fake-brotli-data" {
+		t.Errorf("body = %q, want %q", body, "fake-brotli-data")
+	}
+	// Content-Encoding should still be br (we didn't modify it)
+	if v := rec.Header().Get("Content-Encoding"); v != "br" {
+		t.Errorf("Content-Encoding = %q, want %q", v, "br")
+	}
+}
+
+func TestDirectorStripsAcceptEncoding(t *testing.T) {
+	// The proxy Director must strip the client's Accept-Encoding so the
+	// upstream returns uncompressed content (needed for HTML injection).
+	// httputil.ReverseProxy may set its own "gzip" — what matters is
+	// the client's value ("gzip, br") is not forwarded.
+	var sawAcceptEncoding string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawAcceptEncoding = r.Header.Get("Accept-Encoding")
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html></html>"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	req.Header.Set("Accept-Encoding", "gzip, br")
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// The client's "gzip, br" must not reach the upstream.
+	// httputil.ReverseProxy may add "gzip" itself, which is fine.
+	if sawAcceptEncoding == "gzip, br" {
+		t.Errorf("client Accept-Encoding forwarded to upstream")
+	}
+}
+
+func TestDirectorStripsReferer(t *testing.T) {
+	// The proxy Director must strip Referer so the upstream doesn't see
+	// the AgentHive host or token in the Referer header.
+	var sawReferer string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawReferer = r.Header.Get("Referer")
+		w.Header().Set("Content-Type", "text/html")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("<html></html>"))
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	proxy := newTerminalProxy(upstreamURL, "/api/instances/test/terminal", "Basic dHl0OjEyMw==")
+
+	req := httptest.NewRequest("GET", "/api/instances/test/terminal/", nil)
+	req.Header.Set("Referer", "https://example.com/page")
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	if sawReferer != "" {
+		t.Errorf("upstream saw Referer = %q, want empty", sawReferer)
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	_ "embed"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -111,9 +113,18 @@ func isHTMLPage(resp *http.Response) bool {
 
 // decompressGzipBody decompresses a gzip-encoded response body in place.
 // Returns the decompressed body and whether the response was gzip-encoded.
+// If the response uses an encoding we can't decode (e.g. br), it returns
+// (nil, false, ErrUnsupportedEncoding) so the caller knows to skip injection.
+var errUnsupportedEncoding = fmt.Errorf("unsupported content encoding")
+
 func decompressGzipBody(resp *http.Response) ([]byte, bool, error) {
-	if resp.Header.Get("Content-Encoding") != "gzip" {
+	encoding := resp.Header.Get("Content-Encoding")
+	if encoding == "" {
 		return nil, false, nil
+	}
+	if encoding != "gzip" {
+		// Can't decode this encoding (e.g. br) — skip injection.
+		return nil, false, errUnsupportedEncoding
 	}
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -161,7 +172,8 @@ func injectIntoHTML(html []byte, script string, injectBeforeModule bool) []byte 
 
 // modifyProxyResponse handles the ModifyResponse callback for both proxies:
 // decompresses gzip if needed, injects the appropriate script into HTML
-// pages, sets CSP/CORS headers, and fixes Content-Length.
+// pages, sets CSP/CORS headers, and fixes Content-Length. For encodings
+// we can't decode (e.g. br), it passes the body through unmodified.
 func modifyProxyResponse(resp *http.Response, script string, injectBeforeModule bool) error {
 	setProxyResponseHeaders(resp.Header)
 
@@ -170,6 +182,10 @@ func modifyProxyResponse(resp *http.Response, script string, injectBeforeModule 
 	}
 
 	body, wasGzip, err := decompressGzipBody(resp)
+	if errors.Is(err, errUnsupportedEncoding) {
+		// Can't decode this encoding — pass through unchanged.
+		return nil
+	}
 	if err != nil {
 		return err
 	}

@@ -5,7 +5,6 @@
 package apiserver
 
 import (
-	"crypto/rand"
 	"log"
 	"net/http"
 	"os"
@@ -30,8 +29,10 @@ type Server struct {
 	auditLogger   *AuditLogger
 	routeEntries  []routeEntry
 
-	// Proxy token signing key (32 random bytes). Used to sign tokens for
-	// the sandboxed terminal and browser proxy iframes.
+	// Proxy token signing key (32 random bytes), persisted in the
+	// agenthive-proxy-token-key Secret so tokens survive restarts.
+	// Used to sign tokens for the sandboxed terminal and browser
+	// proxy iframes.
 	proxyTokenKey []byte
 
 	// Cached webauth session cookies for each instance's browser
@@ -40,13 +41,7 @@ type Server struct {
 	browserAuth   map[string]browserAuthEntry
 }
 
-func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string) *Server {
-	// Generate a random 32-byte signing key for proxy tokens.
-	proxyTokenKey := make([]byte, 32)
-	if _, err := rand.Read(proxyTokenKey); err != nil {
-		log.Fatalf("failed to generate proxy token signing key: %v", err)
-	}
-
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte) *Server {
 	s := &Server{
 		provisioner:   p,
 		creds:         creds,

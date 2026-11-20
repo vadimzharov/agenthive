@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 	"time"
 )
@@ -15,10 +14,11 @@ import (
 const ProxyTokenLifetime = 12 * time.Hour
 
 // ProxyTokenClaims holds the claims embedded in a proxy token.
+// JSON tags use compact field names to keep the token small.
 type ProxyTokenClaims struct {
-	InstanceID string // instance ID the token is bound to
-	Subject    string // caller subject (e.g. "none:")
-	Expiry     int64  // Unix timestamp
+	InstanceID string `json:"i"` // instance ID the token is bound to
+	Subject    string `json:"s"` // caller subject (e.g. "none:")
+	Expiry     int64  `json:"e"` // Unix timestamp
 }
 
 // MintProxyToken creates a signed token for the given instance ID and subject.
@@ -83,37 +83,6 @@ func hmacSHA256(key, msg []byte) []byte {
 	mac := hmac.New(sha256.New, key)
 	mac.Write(msg)
 	return mac.Sum(nil)
-}
-
-// ProxyTokenAuthenticator implements Authenticator for the tokenized proxy
-// routes (…/terminal/t/<token>/ and …/browser/t/<token>/). It extracts the
-// token from the URL path and validates it against the signing key.
-type ProxyTokenAuthenticator struct {
-	key []byte
-}
-
-func NewProxyTokenAuthenticator(key []byte) *ProxyTokenAuthenticator {
-	return &ProxyTokenAuthenticator{key: key}
-}
-
-func (a *ProxyTokenAuthenticator) Auth(r *http.Request) (Identity, error) {
-	token := r.PathValue("token")
-	if token == "" {
-		return Identity{}, errors.New("no token in path")
-	}
-
-	claims, err := ValidateProxyToken(a.key, token)
-	if err != nil {
-		if errors.Is(err, ErrTokenExpired) {
-			return Identity{}, err
-		}
-		return Identity{}, errors.New("invalid token")
-	}
-
-	return Identity{
-		Subject: claims.Subject,
-		Via:     "proxy-token",
-	}, nil
 }
 
 // ExtractTokenFromPath finds the token in a path like

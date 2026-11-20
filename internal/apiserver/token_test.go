@@ -6,7 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +23,39 @@ func TestTokenRoundTrip(t *testing.T) {
 	}
 	if claims.Subject != "none:" {
 		t.Errorf("Subject = %q, want %q", claims.Subject, "none:")
+	}
+}
+
+func TestTokenCompactJSON(t *testing.T) {
+	// Verify the JSON payload uses compact field names (i, s, e).
+	key := []byte("test-key-must-be-32-bytes-long!!")
+	token := MintProxyToken(key, "inst-abc123", "none:")
+	// The token is base64url(payload).base64url(mac).
+	dotIdx := strings.Index(token, ".")
+	if dotIdx < 0 {
+		t.Fatal("token has no dot")
+	}
+	payloadB64 := token[:dotIdx]
+	payload, err := base64.RawURLEncoding.DecodeString(payloadB64)
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	// The JSON should use compact keys: {"i":"...","s":"...","e":...}
+	if !strings.Contains(string(payload), `"i"`) {
+		t.Errorf("payload = %s, want compact key \"i\"", string(payload))
+	}
+	if !strings.Contains(string(payload), `"s"`) {
+		t.Errorf("payload = %s, want compact key \"s\"", string(payload))
+	}
+	if !strings.Contains(string(payload), `"e"`) {
+		t.Errorf("payload = %s, want compact key \"e\"", string(payload))
+	}
+	// Should NOT contain the long field names.
+	if strings.Contains(string(payload), "InstanceID") {
+		t.Error("payload should not contain long field name InstanceID")
+	}
+	if strings.Contains(string(payload), "Subject") {
+		t.Error("payload should not contain long field name Subject")
 	}
 }
 
@@ -162,32 +194,5 @@ func TestStripTokenFromPath(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("stripTokenFromPath(%q) = %q, want %q", tt.path, got, tt.want)
 		}
-	}
-}
-
-func TestProxyTokenAuthenticator(t *testing.T) {
-	key := []byte("test-key-must-be-32-bytes-long!!")
-	auth := NewProxyTokenAuthenticator(key)
-
-	// Valid token.
-	token := MintProxyToken(key, "inst-abc123", "none:")
-	req, _ := http.NewRequest("GET", "/api/instances/foo/terminal/t/"+token+"/", nil)
-	req.SetPathValue("token", token)
-	id, err := auth.Auth(req)
-	if err != nil {
-		t.Fatalf("Auth: %v", err)
-	}
-	if id.Subject != "none:" {
-		t.Errorf("Subject = %q, want %q", id.Subject, "none:")
-	}
-	if id.Via != "proxy-token" {
-		t.Errorf("Via = %q, want %q", id.Via, "proxy-token")
-	}
-
-	// No token.
-	req2, _ := http.NewRequest("GET", "/api/instances/foo/terminal/", nil)
-	_, err = auth.Auth(req2)
-	if err == nil {
-		t.Error("Auth: want error for missing token")
 	}
 }

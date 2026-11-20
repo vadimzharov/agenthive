@@ -79,8 +79,29 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 // makeMiddleware builds the middleware chain for a route.
 func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead bool, handler http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// 1. Authenticate
-		id, _ := s.authenticator.Auth(r)
+		// 1. Authenticate — tokenized proxy paths use the token as their
+		// sole credential (the sandboxed iframe has no cookies or headers).
+		var id Identity
+		if tokenStr, _, ok := ExtractTokenFromPath(r.URL.Path); ok {
+			claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
+			switch {
+			case errors.Is(err, ErrTokenExpired):
+				writeError(w, http.StatusUnauthorized, errors.New("proxy token expired — reload the tab"))
+				if s.auditLogger != nil {
+					s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))
+				}
+				return
+			case err != nil:
+				writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
+				if s.auditLogger != nil {
+					s.auditLogger.Log(s.auditRecord(r, pattern, id, "", http.StatusUnauthorized, sensitiveRead))
+				}
+				return
+			}
+			id = Identity{Subject: claims.Subject, Via: "proxy-token"}
+		} else {
+			id, _ = s.authenticator.Auth(r)
+		}
 
 		// 2. Compute role
 		role := roleFor(id, s.authMode)

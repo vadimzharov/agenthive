@@ -71,8 +71,14 @@ func newBrowserProxy(
 		}
 		req.URL.RawPath = ""
 		stripCallerCredentials(req.Header)
+		// Replace, not append: the browser's own cookies belong to
+		// AgentHive's origin and mean nothing upstream, while a stale
+		// upstream-looking cookie could shadow the fresh session.
 		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
 		req.Header.Del("Referer")
+		// Remove Accept-Encoding so we control decompression (needed for
+		// HTML injection). See terminal.go Director for rationale.
+		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		modifyProxyResponse(resp, novncShimScript, true)
@@ -148,13 +154,12 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, name, tokenStr string) {
-	// Validate token.
+	// Token already validated in the middleware; re-extract claims for
+	// the instance-ID binding check.
 	claims, err := ValidateProxyToken(s.proxyTokenKey, tokenStr)
 	if err != nil {
-		if errors.Is(err, ErrTokenExpired) {
-			http.Error(w, ProxyTokenExpiredBody, http.StatusUnauthorized)
-			return
-		}
+		// Should not reach here (middleware already rejected), but
+		// defend against direct calls.
 		http.Error(w, ProxyTokenInvalidBody, http.StatusUnauthorized)
 		return
 	}
@@ -210,6 +215,11 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		s.browserAuthMu.Unlock()
 	})
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
+		// An unreachable upstream also invalidates the cached session:
+		// the instance may have been deleted (or be mid-recreate), and
+		// the next request should go back through the full resolve --
+		// which answers 404/400 truthfully instead of 502ing off a
+		// cached namespace forever.
 		s.browserAuthMu.Lock()
 		delete(s.browserAuth, name)
 		s.browserAuthMu.Unlock()
@@ -253,7 +263,8 @@ func (s *Server) browserSession(ctx context.Context, name string) (entry browser
 	req.AddCookie(&http.Cookie{Name: "login_failure_url", Value: "/login/"})
 
 	client := &http.Client{
-		Timeout:       10 * time.Second,
+		Timeout: 10 * time.Second,
+		// The login response IS the redirect -- never follow it.
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	resp, err := client.Do(req)
@@ -262,6 +273,8 @@ func (s *Server) browserSession(ctx context.Context, name string) (entry browser
 	}
 	defer resp.Body.Close()
 
+	// Success redirects to login_success_url ("/"); bad credentials
+	// redirect back to /login/ instead, with no auth cookie.
 	for _, c := range resp.Cookies() {
 		if c.Name == browserAuthCookieName && c.Value != "" {
 			entry := browserAuthEntry{namespace: target.Namespace, cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}

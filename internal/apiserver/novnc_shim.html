@@ -21,18 +21,24 @@
 
   // Shim localStorage — noVNC's readSetting/writeSetting (webutil.js) use it;
   // in an opaque origin it throws. Provide an in-memory fallback.
+  // window.localStorage is a getter-only accessor on Window, so a plain
+  // assignment is a silent no-op; use Object.defineProperty instead.
   try {
     localStorage.getItem('test');
   } catch(e) {
     var store = {};
-    window.localStorage = {
-      getItem: function(k) { return store[k] !== undefined ? store[k] : null; },
-      setItem: function(k, v) { store[k] = String(v); },
-      removeItem: function(k) { delete store[k]; },
-      clear: function() { store = {}; },
-      get length() { return Object.keys(store).length; },
-      key: function(i) { var keys = Object.keys(store); return keys[i] || null; }
-    };
+    Object.defineProperty(window, 'localStorage', {
+      value: {
+        getItem: function(k) { return store[k] !== undefined ? store[k] : null; },
+        setItem: function(k, v) { store[k] = String(v); },
+        removeItem: function(k) { delete store[k]; },
+        clear: function() { store = {}; },
+        get length() { return Object.keys(store).length; },
+        key: function(i) { var keys = Object.keys(store); return keys[i] || null; }
+      },
+      configurable: true,
+      writable: true
+    });
   }
 })();
 </script>
