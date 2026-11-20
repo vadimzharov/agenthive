@@ -15,8 +15,8 @@ import (
 // stripHeaders is the list of caller credential headers that must never
 // reach an agent pod through the terminal or browser proxies.
 //
-// This is the fixed list; #225 will append configured header names
-// (e.g. auth.proxy.sharedSecret.userHeader) at runtime.
+// This is the fixed list; additional headers from the configured proxy
+// authenticator are appended at runtime via stripExtraHeaders.
 var stripHeaders = []string{
 	"cookie",
 	"authorization",
@@ -43,6 +43,17 @@ var stripPrefixes = []string{
 	"tailscale-user-",
 }
 
+// stripExtraHeaders are additional headers from the configured proxy
+// authenticator (e.g. auth.proxy.jwt.header, auth.proxy.sharedSecret headers)
+// that must be stripped from forwarded requests. Set at startup.
+var stripExtraHeaders []string
+
+// SetStripExtraHeaders sets the additional headers to strip from forwarded
+// requests, based on the configured proxy authenticator.
+func SetStripExtraHeaders(headers []string) {
+	stripExtraHeaders = headers
+}
+
 // stripCallerCredentials removes caller-sent credential, identity, and
 // session headers from h so they never leak to an upstream agent pod.
 // Call this after the reverse proxy's baseDirector has cloned the
@@ -53,6 +64,9 @@ var stripPrefixes = []string{
 // X-Forwarded-Proto are not credentials and are also left alone.
 func stripCallerCredentials(h http.Header) {
 	for _, name := range stripHeaders {
+		h.Del(name)
+	}
+	for _, name := range stripExtraHeaders {
 		h.Del(name)
 	}
 	for key := range h {

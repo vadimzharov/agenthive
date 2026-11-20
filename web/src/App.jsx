@@ -28,15 +28,16 @@ export default function App() {
   const [leaveGuard, setLeaveGuard] = useState(null);
 
   // Auth state (issue #224)
-  const [user, setUser] = useState(null); // { name, role } or null
+  const [user, setUser] = useState(null); // { name, email, role, mode } or null
   const [loginError, setLoginError] = useState("");
   const [permissionError, setPermissionError] = useState("");
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // Check auth on mount (issue #224).
   useEffect(() => {
     api.getMe()
       .then((me) => {
-        setUser({ name: me.name, role: me.role });
+        setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
       })
       .catch((err) => {
         if (err.status === 401) {
@@ -50,7 +51,12 @@ export default function App() {
     const handle401 = () => {
       setUser(null);
       setPermissionError("");
-      setView({ type: "login" });
+      // In proxy mode the proxy owns the session; show a reload prompt.
+      if (user?.mode === "proxy") {
+        setSessionExpired(true);
+      } else {
+        setView({ type: "login" });
+      }
     };
     const handle403 = () => {
       // The server's 403 body is just "forbidden"; show what it means here.
@@ -64,14 +70,14 @@ export default function App() {
       window.removeEventListener("auth-401", handle401);
       window.removeEventListener("auth-403", handle403);
     };
-  }, []);
+  }, [user]);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
     try {
       await api.login(username, password);
       const me = await api.getMe();
-      setUser({ name: me.name, role: me.role });
+      setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
       setPermissionError("");
       setView({ type: "agents" });
     } catch (err) {
@@ -140,7 +146,22 @@ export default function App() {
   );
 
   let page;
-  if (view.type === "login") {
+  if (sessionExpired) {
+    page = (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-center max-w-md">
+          <h2 className="font-mono text-lg font-semibold mb-2">Session expired</h2>
+          <p className="text-muted-foreground text-sm mb-4">Your session expired. Reload the page to log in again.</p>
+          <button
+            className="px-4 py-2 bg-primary text-primary-foreground rounded-sm text-sm font-mono hover:opacity-90"
+            onClick={() => window.location.reload()}
+          >
+            Reload
+          </button>
+        </div>
+      </div>
+    );
+  } else if (view.type === "login") {
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
   } else if (view.type === "agent") {
     const instance = instances.find((i) => i.spec.name === view.name);

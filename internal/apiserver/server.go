@@ -33,6 +33,9 @@ type Server struct {
 	// Local auth (auth.mode=local)
 	localAuth *LocalAuthenticator
 
+	// Proxy auth (auth.mode=proxy)
+	proxyAuth Authenticator
+
 	// Proxy token signing key (32 random bytes), persisted in the
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
 	// Used to sign tokens for the sandboxed terminal and browser
@@ -84,6 +87,13 @@ func (s *Server) SetLocalAuth(la *LocalAuthenticator) {
 	s.localAuth = la
 	s.authMode = AuthModeLocal
 	s.authenticator = la
+}
+
+// SetProxyAuth sets the proxy authenticator for auth.mode=proxy.
+func (s *Server) SetProxyAuth(pa Authenticator) {
+	s.proxyAuth = pa
+	s.authMode = AuthModeProxy
+	s.authenticator = pa
 }
 
 func (s *Server) Handler() http.Handler {

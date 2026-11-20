@@ -132,7 +132,8 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			// The token carries only the subject. Where the authenticator
 			// can resolve a subject's current role (auth.mode=local), do
 			// it per request, so the role tracks adminUsers and a removed
-			// user's outstanding tokens stop working.
+			// user's outstanding tokens stop working. For proxy mode the
+			// role is frozen in the token's "r" claim (shorter lifetime).
 			if rr, ok := s.authenticator.(subjectRoleResolver); ok {
 				role, known := rr.RoleForSubject(claims.Subject)
 				if !known {
@@ -143,7 +144,12 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 					return
 				}
 				id.Role = role
+			} else if claims.Role != "" {
+				// Proxy mode: role is embedded in the token.
+				id.Role = claims.Role
 			}
+			// Token without "r" falls back to roleFor which returns "user"
+			// for proxy mode (fail closed, never admin).
 		} else {
 			id, _ = s.authenticator.Auth(r)
 		}

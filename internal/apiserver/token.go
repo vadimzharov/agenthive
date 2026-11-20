@@ -10,30 +10,54 @@ import (
 	"time"
 )
 
-// ProxyTokenLifetime is the duration a proxy token remains valid.
+// ProxyTokenLifetime is the default duration a proxy token remains valid.
 const ProxyTokenLifetime = 12 * time.Hour
+
+// ProxyTokenLifetimeProxyMode is the shorter token lifetime for proxy mode.
+// In proxy mode the role is frozen in the token for its lifetime, so a
+// shorter window means role changes (e.g. removal from admin group) take
+// effect faster. The UI re-mints on every tab open, so this is invisible.
+const ProxyTokenLifetimeProxyMode = 1 * time.Hour
 
 // ProxyTokenClaims holds the claims embedded in a proxy token.
 // JSON tags use compact field names to keep the token small.
 type ProxyTokenClaims struct {
-	InstanceID string `json:"i"` // instance ID the token is bound to
-	Subject    string `json:"s"` // caller subject (e.g. "none:")
-	Expiry     int64  `json:"e"` // Unix timestamp
+	InstanceID string `json:"i"`           // instance ID the token is bound to
+	Subject    string `json:"s"`           // caller subject (e.g. "none:")
+	Expiry     int64  `json:"e"`           // Unix timestamp
+	Role       string `json:"r,omitempty"` // caller role (proxy mode only)
 }
 
 // MintProxyToken creates a signed token for the given instance ID and subject.
 // Format: base64url(payload).base64url(HMAC-SHA256(key, base64url(payload)))
 func MintProxyToken(key []byte, instanceID, subject string) string {
+	return MintProxyTokenWithRole(key, instanceID, subject, "", ProxyTokenLifetime)
+}
+
+// MintProxyTokenWithRole creates a signed token with an explicit role and lifetime.
+// Used by proxy mode to freeze the caller's role in the token.
+func MintProxyTokenWithRole(key []byte, instanceID, subject, role string, lifetime time.Duration) string {
 	claims := ProxyTokenClaims{
 		InstanceID: instanceID,
 		Subject:    subject,
-		Expiry:     time.Now().Add(ProxyTokenLifetime).Unix(),
+		Expiry:     time.Now().Add(lifetime).Unix(),
+		Role:       role,
 	}
 	payload, _ := json.Marshal(claims)
 	payloadB64 := base64.RawURLEncoding.EncodeToString(payload)
 	mac := hmacSHA256(key, []byte(payloadB64))
 	macB64 := base64.RawURLEncoding.EncodeToString(mac)
 	return payloadB64 + "." + macB64
+}
+
+// mintTokenForMode creates a token with the correct lifetime and role
+// for the given auth mode. In proxy mode the role is frozen in the token
+// and the lifetime is shorter (1h vs 12h).
+func mintTokenForMode(key []byte, authMode string, instanceID, subject, role string) string {
+	if authMode == "proxy" {
+		return MintProxyTokenWithRole(key, instanceID, subject, role, ProxyTokenLifetimeProxyMode)
+	}
+	return MintProxyToken(key, instanceID, subject)
 }
 
 // ValidateProxyToken verifies the token signature and returns the claims.
