@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
@@ -9,6 +9,7 @@ import { SavedConfigsPage } from "./components/SavedConfigsPage";
 import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
 import { HarnessPage } from "./components/HarnessPage";
+import { LoginPage } from "./components/LoginPage";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
 
@@ -25,6 +26,60 @@ export default function App() {
   // Set by a page with something to lose on leaving (ConfigFilesPage's
   // open "Access files" session): returns false to cancel navigation.
   const [leaveGuard, setLeaveGuard] = useState(null);
+
+  // Auth state (issue #224)
+  const [user, setUser] = useState(null); // { name, role } or null
+  const [loginError, setLoginError] = useState("");
+  const [permissionError, setPermissionError] = useState("");
+
+  // Check auth on mount (issue #224).
+  useEffect(() => {
+    api.getMe()
+      .then((me) => {
+        setUser({ name: me.name, role: me.role });
+      })
+      .catch((err) => {
+        if (err.status === 401) {
+          setView({ type: "login" });
+        }
+      });
+  }, []);
+
+  // Listen for 401/403 from the instances poll (issue #224).
+  useEffect(() => {
+    const handle401 = () => {
+      setUser(null);
+      setView({ type: "login" });
+    };
+    const handle403 = (e) => {
+      setPermissionError(e.detail || "You don't have permission to view agents. Contact your administrator.");
+      setView({ type: "agents" });
+    };
+    window.addEventListener("auth-401", handle401);
+    window.addEventListener("auth-403", handle403);
+    return () => {
+      window.removeEventListener("auth-401", handle401);
+      window.removeEventListener("auth-403", handle403);
+    };
+  }, []);
+
+  const handleLogin = useCallback(async (username, password) => {
+    setLoginError("");
+    try {
+      await api.login(username, password);
+      const me = await api.getMe();
+      setUser({ name: me.name, role: me.role });
+      setView({ type: "agents" });
+    } catch (err) {
+      setLoginError(err.message);
+    }
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await api.logout();
+    setUser(null);
+    setView({ type: "login" });
+  }, []);
 
   const navigate = useCallback(
     (next, { force = false } = {}) => {
@@ -80,7 +135,9 @@ export default function App() {
   );
 
   let page;
-  if (view.type === "agent") {
+  if (view.type === "login") {
+    page = <LoginPage onLogin={handleLogin} error={loginError} />;
+  } else if (view.type === "agent") {
     const instance = instances.find((i) => i.spec.name === view.name);
     page = (
       <AgentPage
@@ -121,6 +178,15 @@ export default function App() {
     );
   } else if (view.type === "harness") {
     page = <HarnessPage />;
+  } else if (permissionError) {
+    page = (
+      <div className="flex items-center justify-center py-20">
+        <div className="text-center max-w-md">
+          <h2 className="font-mono text-lg font-semibold mb-2">Access denied</h2>
+          <p className="text-muted-foreground text-sm">{permissionError}</p>
+        </div>
+      </div>
+    );
   } else {
     page = (
       <AgentsPage
@@ -143,12 +209,23 @@ export default function App() {
   // fill the space it's given, same reasoning a code editor panel would.
   const isFullBleed = view.type === "agent" || view.type === "saved-config-files";
 
+  // Login view: no sidebar, full-width centered form.
+  if (view.type === "login") {
+    return (
+      <div className="flex min-h-screen bg-background">
+        <main className="flex-1 overflow-y-auto">{page}</main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-background">
       <Sidebar
         active={view.type === "saved-config-files" ? { type: "saved-configs" } : view}
         onNavigate={navigate}
         instances={instances}
+        user={user}
+        onLogout={handleLogout}
       />
       <main className="flex-1 overflow-y-auto">
         {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}

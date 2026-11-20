@@ -4,6 +4,14 @@
 # come in a later AgentHive version.
 auth:
   mode: ""
+  local:
+    # Name of the Kubernetes Secret containing user credentials in
+    # htpasswd format (bcrypt only). Created automatically on first
+    # start with an initial admin user.
+    usersSecret: agenthive-local-users
+    # List of usernames that are admin users. On first start the
+    # users Secret is created with these users.
+    adminUsers: [admin]
 
 # AgentHive control-plane image, built from this repo's Dockerfile.
 # Defaults to the public release image on GHCR; tag defaults to this

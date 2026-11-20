@@ -111,6 +111,13 @@ spec:
             # Auth mode (issue #223) -- validated at render time in _helpers.tpl
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
+            {{- if eq (include "agenthive.authMode" .) "local" }}
+            # Local auth config (issue #224)
+            - name: AGENTHIVE_LOCAL_USERS_SECRET
+              value: {{ .Values.auth.local.usersSecret | default "agenthive-local-users" | quote }}
+            - name: AGENTHIVE_LOCAL_ADMIN_USERS
+              value: {{ join "," .Values.auth.local.adminUsers | default "admin" | quote }}
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

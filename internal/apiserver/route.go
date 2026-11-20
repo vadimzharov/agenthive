@@ -79,6 +79,30 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 // makeMiddleware builds the middleware chain for a route.
 func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead bool, handler http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// 0. CSRF Content-Type check for mutating methods.
+		// Every POST/PUT/PATCH/DELETE that has a body OR any Content-Type
+		// header must have Content-Type: application/json, else 415.
+		// A request with neither body nor Content-Type passes (e.g. curl
+		// DELETE without -H). This prevents cross-site form POSTs (which
+		// always send a form Content-Type) while allowing scripts.
+		if r.Method == http.MethodPost || r.Method == http.MethodPut ||
+			r.Method == http.MethodPatch || r.Method == http.MethodDelete {
+			ct := r.Header.Get("Content-Type")
+			// r.Body is never nil (httptest always sets it), so check
+			// ContentLength > 0 for actual body presence. A request with
+			// no Content-Type header and no body is allowed through.
+			hasBody := r.ContentLength > 0
+			if hasBody || ct != "" {
+				if !strings.HasPrefix(ct, "application/json") {
+					writeError(w, http.StatusUnsupportedMediaType, errors.New("Content-Type must be application/json for mutating requests"))
+					if s.auditLogger != nil {
+						s.auditLogger.Log(s.auditRecord(r, pattern, Identity{}, "", http.StatusUnsupportedMediaType, sensitiveRead))
+					}
+					return
+				}
+			}
+		}
+
 		// 1. Authenticate — tokenized proxy paths use the token as their
 		// sole credential (the sandboxed iframe has no cookies or headers).
 		var id Identity

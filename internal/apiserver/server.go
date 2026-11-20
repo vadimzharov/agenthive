@@ -5,6 +5,7 @@
 package apiserver
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"os"
@@ -28,6 +29,9 @@ type Server struct {
 	authenticator Authenticator
 	auditLogger   *AuditLogger
 	routeEntries  []routeEntry
+
+	// Local auth (auth.mode=local)
+	localAuth *LocalAuthenticator
 
 	// Proxy token signing key (32 random bytes), persisted in the
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
@@ -70,6 +74,13 @@ func (s *Server) SetAuthMode(mode AuthMode) {
 	}
 }
 
+// SetLocalAuth sets the LocalAuthenticator for auth.mode=local.
+func (s *Server) SetLocalAuth(la *LocalAuthenticator) {
+	s.localAuth = la
+	s.authMode = AuthModeLocal
+	s.authenticator = la
+}
+
 func (s *Server) Handler() http.Handler {
 	return withLogging(s.mux)
 }
@@ -88,6 +99,11 @@ func (s *Server) routes() {
 
 	// Auth identity endpoint (issue #223)
 	s.route("GET /api/auth/me", user, s.handleAuthMe)
+
+	// Login/logout (auth.mode=local, issue #224) — public routes since
+	// an unauthenticated user needs to reach them.
+	s.route("POST /api/auth/login", public, s.handleLogin)
+	s.route("POST /api/auth/logout", public, s.handleLogout)
 
 	s.route("GET /api/instances", userFiltered, s.handleList)
 	s.route("POST /api/instances", user, s.handleCreate)
@@ -210,6 +226,24 @@ func (s *Server) handleAuthMe(w http.ResponseWriter, r *http.Request) {
 		"mode":    string(s.authMode),
 		"via":     id.Via,
 	})
+}
+
+// handleLogin delegates to the LocalAuthenticator.
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if s.localAuth == nil {
+		writeError(w, http.StatusMethodNotAllowed, errors.New("login not available in this auth mode"))
+		return
+	}
+	s.localAuth.HandleLogin(w, r)
+}
+
+// handleLogout delegates to the LocalAuthenticator.
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if s.localAuth == nil {
+		writeError(w, http.StatusMethodNotAllowed, errors.New("logout not available in this auth mode"))
+		return
+	}
+	s.localAuth.HandleLogout(w, r)
 }
 
 func withLogging(next http.Handler) http.Handler {

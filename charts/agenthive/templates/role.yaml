@@ -20,6 +20,16 @@ rules:
   - apiGroups: ["coordination.k8s.io"]
     resources: ["leases"]
     verbs: ["get", "create", "update"]
+  {{- if eq (include "agenthive.authMode" .) "local" }}
+  # Local auth (issue #224): watch the users Secret for changes so new
+  # users or password changes take effect without a restart. The field
+  # selector (metadata.name=<usersSecret>) restricts the watch to one
+  # Secret, so resourceNames limits RBAC to exactly that Secret.
+  - apiGroups: [""]
+    resources: ["secrets"]
+    resourceNames: [{{ .Values.auth.local.usersSecret | default "agenthive-local-users" }}]
+    verbs: ["get", "list", "watch"]
+  {{- end }}
   # controller-runtime records leader-election events.
   - apiGroups: [""]
     resources: ["events"]
