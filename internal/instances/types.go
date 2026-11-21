@@ -930,10 +930,11 @@ type FieldGatedError struct {
 }
 
 func (e *FieldGatedError) Error() string {
+	s := fmt.Sprintf("not allowed for your role: %s", strings.Join(e.Fields, ", "))
 	if e.Detail != "" {
-		return e.Detail
+		s += "; " + e.Detail
 	}
-	return fmt.Sprintf("not allowed for your role: %s", strings.Join(e.Fields, ", "))
+	return s
 }
 
 // ---- Actor context key (issue #223) ----

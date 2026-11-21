@@ -63,7 +63,7 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 	if req.RuntimeClassName != "" {
 		if !isValidRuntimeClass(req.RuntimeClassName, settings) {
 			fields = append(fields, "runtimeClassName")
-			details = append(details, fmt.Sprintf("allowed values: %v", allowedRuntimeClassNames(settings)))
+			details = append(details, fmt.Sprintf("allowed runtime classes: %v", allowedRuntimeClassNames(settings)))
 		}
 	}
 
@@ -173,7 +173,7 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 	if req.RuntimeClassName != "" && req.RuntimeClassName != existing.RuntimeClassName {
 		if !isValidRuntimeClass(req.RuntimeClassName, settings) {
 			fields = append(fields, "runtimeClassName")
-			details = append(details, fmt.Sprintf("allowed values: %v", allowedRuntimeClassNames(settings)))
+			details = append(details, fmt.Sprintf("allowed runtime classes: %v", allowedRuntimeClassNames(settings)))
 		}
 	}
 
