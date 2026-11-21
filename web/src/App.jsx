@@ -173,6 +173,9 @@ export default function App() {
   // every instance unowned, so the Owner column and "Change owner" are noise there.
   const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
 
+  const isAdmin = user?.role === "admin";
+  const activeView = !isAdmin && ["settings", "harness"].includes(view.type) ? { type: "agents" } : view;
+
   let page;
   if (sessionExpired) {
     page = (
@@ -184,24 +187,24 @@ export default function App() {
         </div>
       </div>
     );
-  } else if (view.type === "login") {
+  } else if (activeView.type === "login") {
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
-  } else if (view.type === "agent") {
-    const instance = instances.find((i) => i.spec.id === view.id);
+  } else if (activeView.type === "agent") {
+    const instance = instances.find((i) => i.spec.id === activeView.id);
     page = (
       <AgentPage
         instance={instance}
         loading={instancesLoading && !instance}
-        tab={view.tab}
-        onTabChange={(tab) => setView({ type: "agent", id: view.id, tab })}
+        tab={activeView.tab}
+        onTabChange={(tab) => setView({ type: "agent", id: activeView.id, tab })}
         onBack={() => navigate({ type: "agents" })}
         onRefresh={refreshInstances}
         user={user}
         authMode={authMode}
       />
     );
-  } else if (view.type === "task-output") {
-    const instance = instances.find((i) => i.spec.id === view.id);
+  } else if (activeView.type === "task-output") {
+    const instance = instances.find((i) => i.spec.id === activeView.id);
     page = (
       <TaskOutputPage
         instance={instance}
@@ -210,15 +213,15 @@ export default function App() {
         onRefresh={refreshInstances}
       />
     );
-  } else if (view.type === "settings") {
+  } else if (activeView.type === "settings") {
     page = <SettingsPage />;
-  } else if (view.type === "credentials") {
+  } else if (activeView.type === "credentials") {
     page = <CredentialsPage />;
-  } else if (view.type === "repositories") {
+  } else if (activeView.type === "repositories") {
     page = <RepositoriesPage />;
-  } else if (view.type === "saved-configs") {
+  } else if (activeView.type === "saved-configs") {
     page = <SavedConfigsPage onAccessFiles={(name) => navigate({ type: "saved-config-files", name })} />;
-  } else if (view.type === "saved-config-files") {
+  } else if (activeView.type === "saved-config-files") {
     page = (
       <ConfigFilesPage
         key={view.name}
@@ -227,9 +230,9 @@ export default function App() {
         setLeaveGuard={setLeaveGuard}
       />
     );
-  } else if (view.type === "harness") {
+  } else if (activeView.type === "harness") {
     page = <HarnessPage />;
-  } else if (permissionError) {
+  } else if (permissionError && activeView.type !== "agents") {
     page = (
       <div className="flex items-center justify-center py-20">
         <div className="text-center max-w-md">
@@ -261,10 +264,10 @@ export default function App() {
   // The agent page (TTY/Shell tabs) wants the full viewport (no centered
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
-  const isFullBleed = view.type === "agent" || view.type === "saved-config-files";
+  const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
 
   // Login view: no sidebar, full-width centered form.
-  if (view.type === "login") {
+  if (activeView.type === "login") {
     return (
       <div className="flex min-h-screen bg-background">
         <main className="flex-1 overflow-y-auto">{page}</main>
@@ -275,11 +278,12 @@ export default function App() {
   return (
     <div className="flex min-h-screen bg-background">
       <Sidebar
-        active={view.type === "saved-config-files" ? { type: "saved-configs" } : view}
+        active={activeView.type === "saved-config-files" ? { type: "saved-configs" } : activeView}
         onNavigate={navigate}
         instances={instances}
         user={user}
         onLogout={handleLogout}
+        isAdmin={isAdmin}
       />
       <main className="flex-1 overflow-y-auto">
         {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}

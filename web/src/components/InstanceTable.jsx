@@ -32,7 +32,6 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
       <Thead>
         <Tr>
           <Th>Name</Th>
-          {showOwners && <Th>Owner</Th>}
           <Th>Agent</Th>
           <Th>Phase</Th>
           <Th>Terminal</Th>
@@ -156,11 +155,13 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
         >
           {inst.spec.name}
         </button>
+        {showOwners && (
+          <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>by {ownerDisplay}</div>
+        )}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
       </Td>
-      {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(inst.spec.owner)}>{ownerDisplay}</Td>}
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">

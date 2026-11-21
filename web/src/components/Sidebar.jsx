@@ -41,11 +41,14 @@ function BeeMark({ className }) {
   );
 }
 
-const NAV_ITEMS = [
-  { id: "harness", label: "Harness", icon: Wrench },
+const USER_NAV_ITEMS = [
   { id: "credentials", label: "Credentials", icon: KeyRound },
   { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
+];
+
+const ADMIN_NAV_ITEMS = [
+  { id: "harness", label: "Harness", icon: Wrench },
   { id: "settings", label: "Settings", icon: Settings },
 ];
 
@@ -57,7 +60,7 @@ const NAV_ITEMS = [
 // { type: "agent", name, tab }), not just a bare id, since highlighting
 // an instance row needs to know *which* instance, not just that the
 // Agents section is active.
-export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin }) {
   return (
     <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
@@ -102,7 +105,23 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
         })}
 
         <div className="pt-2 space-y-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+          {USER_NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => onNavigate({ type: id })}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                active.type === id
+                  ? "bg-accent/10 text-accent"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              )}
+            >
+              <Icon className="h-4 w-4" />
+              {label}
+            </button>
+          ))}
+          {isAdmin && ADMIN_NAV_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
