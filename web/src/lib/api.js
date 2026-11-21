@@ -19,6 +19,9 @@ async function request(url, options) {
       const body = await res.json().catch(() => ({}));
       const err = new Error(body.error || `${res.status} ${res.statusText}`);
       err.status = 403;
+      if (body.fields) {
+        err.fields = body.fields;
+      }
       throw err;
     }
     const body = await res.json().catch(() => ({}));
