@@ -153,6 +153,72 @@ func TestReferenceUsage(t *testing.T) {
 	}
 }
 
+func TestAdminKeepsAlreadyAttachedPersonalCredOnUpdate(t *testing.T) {
+	reader := migrationCredentialReader{byName: map[string]CredentialMetadata{
+		"alice-key": {ID: "bcdfghjklmnp", Name: "alice-key", Kind: "ssh", Owner: "local:alice"},
+	}}
+	p := &Provisioner{creds: reader}
+	before := &StoredSpec{SSHCredentialID: "bcdfghjklmnp"}
+	ctx := WithActor(context.Background(), "local:admin")
+	if err := p.authorizeCredentialAttachments(ctx, before, "bcdfghjklmnp", nil, nil); err != nil {
+		t.Fatalf("admin updating alice's instance, keeping her key: %v", err)
+	}
+}
+
+func TestAdminAddingAnotherPersonalCredGetsError(t *testing.T) {
+	reader := migrationCredentialReader{byName: map[string]CredentialMetadata{
+		"alice-key": {ID: "bcdfghjklmnp", Name: "alice-key", Kind: "ssh", Owner: "local:alice"},
+		"alice2":    {ID: "qrstvwxz2456", Name: "alice2", Kind: "ssh", Owner: "local:alice"},
+	}}
+	p := &Provisioner{creds: reader}
+	before := &StoredSpec{SSHCredentialID: ""}
+	ctx := WithActor(context.Background(), "local:admin")
+	err := p.authorizeCredentialAttachments(ctx, before, "qrstvwxz2456", nil, nil)
+	if err == nil {
+		t.Fatal("admin adding alice's other key: want error")
+	}
+	if !strings.Contains(err.Error(), "qrstvwxz2456") || !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("error should use #214 template: %v", err)
+	}
+	// Byte-identical to unknown ID
+	unknownErr := fmt.Errorf("SSH credential %q does not exist -- detach it or recreate it", "qrstvwxz2456")
+	if err.Error() != unknownErr.Error() {
+		t.Fatalf("foreign=%q, unknown=%q — not byte-identical", err.Error(), unknownErr.Error())
+	}
+}
+
+func TestUserEditsAfterUnshare(t *testing.T) {
+	reader := migrationCredentialReader{byName: map[string]CredentialMetadata{
+		"shared-cred": {ID: "bcdfghjklmnp", Name: "shared-cred", Kind: "ssh", Owner: "none:", Shared: false},
+	}}
+	p := &Provisioner{creds: reader}
+	before := &StoredSpec{SSHCredentialID: "bcdfghjklmnp"}
+	ctx := WithActor(context.Background(), "local:alice")
+	// Credential is no longer shared, but already attached — should be accepted
+	if err := p.authorizeCredentialAttachments(ctx, before, "bcdfghjklmnp", nil, nil); err != nil {
+		t.Fatalf("alice editing after unshare: %v", err)
+	}
+}
+
+func TestIDOnlyUpdateStoresNames(t *testing.T) {
+	reader := migrationCredentialReader{byName: map[string]CredentialMetadata{
+		"env1": {ID: "bcdfghjklmnp", Name: "env1", Kind: "env", Owner: "local:alice"},
+		"env2": {ID: "qrstvwxz2456", Name: "env2", Kind: "env", Owner: "local:alice"},
+		"reg1": {ID: "vwxz24567890", Name: "reg1", Kind: "registry", Owner: "local:alice"},
+	}}
+	p := &Provisioner{creds: reader}
+	_, envIDs, registryIDs, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", "", nil, []string{"bcdfghjklmnp", "qrstvwxz2456"}, nil, []string{"vwxz24567890"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(envIDs, []string{"bcdfghjklmnp", "qrstvwxz2456"}) {
+		t.Fatalf("envIDs = %v", envIDs)
+	}
+	if !reflect.DeepEqual(registryIDs, []string{"vwxz24567890"}) {
+		t.Fatalf("registryIDs = %v", registryIDs)
+	}
+}
+
 func TestSkillsOutdatedIgnoresMissingSkills(t *testing.T) {
 	spec := StoredSpec{
 		CustomSkills:        []string{"kept", "changed", "gone"},
