@@ -21,6 +21,9 @@ const (
 	managedByLabel = "app.kubernetes.io/managed-by"
 	managedByValue = "agenthive"
 	kindLabel      = "agenthive.io/credential-kind"
+	credentialIDLabel = "agenthive.io/credential-id"
+	claimPrefix = "agenthive-credname-"
+	claimIDKey = "id"
 	metaKey        = "meta.json"
 )
 
