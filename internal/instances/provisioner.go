@@ -10,6 +10,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -54,8 +55,9 @@ type Provisioner struct {
 	// hostCache is a shared, lazily-refreshed index of all Ingress and
 	// HTTPRoute hostnames cluster-wide (issue #106).
 	hostCache *hostnameCache
-	// ciliumCRDExists is set once at startup by checkCiliumCRD.
-	ciliumCRDExists bool
+	// ciliumCRDExists is set once at startup by CheckCiliumCRD, which runs
+	// concurrently with the controller's applyCreate/applyUpdate, hence atomic.
+	ciliumCRDExists atomic.Bool
 }
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {

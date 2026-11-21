@@ -274,22 +274,31 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		}
 	}
 
-	// Cilium Gateway add-on (best-effort, only when CRD exists and mode is auto).
-	_ = p.ensureCiliumGatewayPolicy(ctx, namespace, exposedPorts)
+	// Cilium Gateway add-on (only when the CRD was detected and mode is auto).
+	// A failure here is logged, not returned: the standard policies above are
+	// in place, and only public hostnames through Cilium's Gateway are affected.
+	if err := p.ensureCiliumGatewayPolicy(ctx, namespace, exposedPorts); err != nil {
+		log.Printf("network policy: namespace %q: %v", namespace, err)
+	}
 
 	return nil
 }
 
 // ensureCiliumGatewayPolicy creates a CiliumNetworkPolicy with fromEntities:[ingress]
 // to allow Gateway traffic in restricted mode. Standard NetworkPolicy cannot match
-// Cilium Gateway traffic (the envoy runs hostNetwork). This is a best-effort
-// add-on: if the CRD doesn't exist or the create fails, the policy is simply not created.
+// Cilium Gateway traffic (the envoy runs hostNetwork). It's skipped when
+// ciliumGatewayIngress is "false" or the CRD wasn't detected at startup; with
+// nil ports (sandbox namespaces) the rule allows every port.
 func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace string, exposedPorts []networkingv1.NetworkPolicyPort) error {
 	if p.cfg.CiliumGatewayIngress == "false" {
 		return nil
 	}
-	if !p.ciliumCRDExists {
+	if !p.ciliumCRDExists.Load() {
 		return nil
+	}
+	rule := map[string]interface{}{"fromEntities": []interface{}{"ingress"}}
+	if len(exposedPorts) > 0 {
+		rule["toPorts"] = []interface{}{map[string]interface{}{"ports": portsToCiliumPorts(exposedPorts)}}
 	}
 
 	// Build CiliumNetworkPolicy as unstructured.
@@ -306,16 +315,7 @@ func (p *Provisioner) ensureCiliumGatewayPolicy(ctx context.Context, namespace s
 			},
 			"spec": map[string]interface{}{
 				"endpointSelector": map[string]interface{}{},
-				"ingress": []interface{}{
-					map[string]interface{}{
-						"fromEntities": []interface{}{"ingress"},
-						"toPorts": []interface{}{
-							map[string]interface{}{
-								"ports": portsToCiliumPorts(exposedPorts),
-							},
-						},
-					},
-				},
+				"ingress":          []interface{}{rule},
 			},
 		},
 	}
@@ -339,18 +339,26 @@ func portsToCiliumPorts(ports []networkingv1.NetworkPolicyPort) []interface{} {
 }
 
 func (p *Provisioner) upsertUnstructured(ctx context.Context, namespace string, obj *unstructured.Unstructured) error {
-	gvr := ciliumNetworkPolicyGVR
-
-	dynClient := p.dyn
-	if dynClient == nil {
+	if p.dyn == nil {
 		return fmt.Errorf("dynamic client not available")
 	}
-
-	nsClient := dynClient.Resource(gvr).Namespace(namespace)
-	_, err := nsClient.Create(ctx, obj, metav1.CreateOptions{})
-	if apierrors.IsAlreadyExists(err) {
-		_, err = nsClient.Update(ctx, obj, metav1.UpdateOptions{})
+	client := p.dyn.Resource(ciliumNetworkPolicyGVR).Namespace(namespace)
+	_, err := client.Create(ctx, obj, metav1.CreateOptions{})
+	if !apierrors.IsAlreadyExists(err) {
+		return err
 	}
+	// Custom resources don't accept an unconditional update: carry over the
+	// live resourceVersion. Never take over a same-named policy someone else
+	// created (no AgentHive label).
+	existing, err := client.Get(ctx, obj.GetName(), metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if existing.GetLabels()[managedByLabel] != managedByValue {
+		return fmt.Errorf("%s/%s exists without the %s=%s label; leaving it alone", namespace, obj.GetName(), managedByLabel, managedByValue)
+	}
+	obj.SetResourceVersion(existing.GetResourceVersion())
+	_, err = client.Update(ctx, obj, metav1.UpdateOptions{})
 	return err
 }
 
@@ -417,9 +425,10 @@ func (p *Provisioner) ensureSandboxNetworkPolicies(ctx context.Context, sandboxN
 		}
 	}
 
-	// Cilium Gateway add-on for sandbox.
-	if p.cfg.CiliumGatewayIngress != "false" && p.ciliumCRDExists {
-		_ = p.ensureCiliumGatewayPolicy(ctx, sandboxNS, nil)
+	// Cilium Gateway add-on for sandbox: workloads the agent exposes there can
+	// listen on any port, so the rule isn't port-scoped.
+	if err := p.ensureCiliumGatewayPolicy(ctx, sandboxNS, nil); err != nil {
+		log.Printf("network policy: sandbox namespace %q: %v", sandboxNS, err)
 	}
 
 	return nil
@@ -433,7 +442,7 @@ func (p *Provisioner) ReconcileNetworkPolicies(ctx context.Context) {
 	if mode == "open" {
 		// Clean up any leftover CiliumNetworkPolicy objects from a previous
 		// restricted run.
-		if p.ciliumCRDExists {
+		if p.ciliumCRDExists.Load() {
 			p.deleteCiliumGatewayPolicies(ctx)
 		}
 	}
@@ -468,11 +477,15 @@ func (p *Provisioner) ReconcileNetworkPolicies(ctx context.Context) {
 // when switching from restricted to open mode.
 func (p *Provisioner) cleanupSandboxNetworkPolicies(ctx context.Context, sandboxNS string) {
 	for _, name := range []string{"default-deny-ingress", "allow-sandbox-ingress"} {
-		_ = p.deleteAgentHivePolicy(ctx, sandboxNS, name)
+		if err := p.deleteAgentHivePolicy(ctx, sandboxNS, name); err != nil {
+			log.Printf("network policy reconcile: sandbox namespace %q, policy %q: %v", sandboxNS, name, err)
+		}
 	}
 	// Cilium add-on.
-	if p.ciliumCRDExists {
-		p.deleteCiliumGatewayPolicy(ctx, sandboxNS)
+	if p.ciliumCRDExists.Load() {
+		if err := p.deleteCiliumGatewayPolicy(ctx, sandboxNS); err != nil {
+			log.Printf("network policy: sandbox namespace %q: %v", sandboxNS, err)
+		}
 	}
 }
 
@@ -491,25 +504,29 @@ func (p *Provisioner) deleteAgentHivePolicy(ctx context.Context, namespace, name
 	return p.k8s.NetworkingV1().NetworkPolicies(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 }
 
-// deleteCiliumGatewayPolicy deletes the AgentHive-labelled allow-gateway-ingress CiliumNetworkPolicy.
+// deleteCiliumGatewayPolicy deletes the allow-gateway-ingress
+// CiliumNetworkPolicy, but only when it carries AgentHive's managed-by label:
+// an admin's own policy of the same name is left alone.
 func (p *Provisioner) deleteCiliumGatewayPolicy(ctx context.Context, namespace string) error {
-	gvr := schema.GroupVersionResource{
-		Group:    "cilium.io",
-		Version:  "v2",
-		Resource: "ciliumnetworkpolicies",
-	}
-	dynClient := p.dyn
-	if dynClient == nil {
+	if p.dyn == nil {
 		return nil
 	}
-	_, err := dynClient.Resource(gvr).Namespace(namespace).Get(ctx, "allow-gateway-ingress", metav1.GetOptions{})
+	client := p.dyn.Resource(ciliumNetworkPolicyGVR).Namespace(namespace)
+	obj, err := client.Get(ctx, "allow-gateway-ingress", metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
 	if err != nil {
+		return fmt.Errorf("reading CiliumNetworkPolicy: %w", err)
+	}
+	if obj.GetLabels()[managedByLabel] != managedByValue {
 		return nil
 	}
-	return dynClient.Resource(gvr).Namespace(namespace).Delete(ctx, "allow-gateway-ingress", metav1.DeleteOptions{})
+	err = client.Delete(ctx, "allow-gateway-ingress", metav1.DeleteOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting CiliumNetworkPolicy: %w", err)
+	}
+	return nil
 }
 
 // deleteCiliumGatewayPolicies removes all AgentHive-labelled allow-gateway-ingress
@@ -517,12 +534,18 @@ func (p *Provisioner) deleteCiliumGatewayPolicy(ctx context.Context, namespace s
 func (p *Provisioner) deleteCiliumGatewayPolicies(ctx context.Context) {
 	instances, err := p.store.List(ctx)
 	if err != nil {
+		log.Printf("network policy reconcile: listing instances: %v", err)
 		return
 	}
 	for _, spec := range instances {
-		_ = p.deleteCiliumGatewayPolicy(ctx, spec.Namespace)
+		namespaces := []string{spec.Namespace}
 		if spec.K8sSandboxEnabled || spec.K8sSandboxNamespace != "" {
-			_ = p.deleteCiliumGatewayPolicy(ctx, spec.sandboxNamespace())
+			namespaces = append(namespaces, spec.sandboxNamespace())
+		}
+		for _, ns := range namespaces {
+			if err := p.deleteCiliumGatewayPolicy(ctx, ns); err != nil {
+				log.Printf("network policy reconcile: namespace %q: %v", ns, err)
+			}
 		}
 	}
 }
@@ -530,6 +553,11 @@ func (p *Provisioner) deleteCiliumGatewayPolicies(ctx context.Context) {
 // CheckCiliumCRD checks whether the CiliumNetworkPolicy CRD exists on the
 // cluster, using the discovery client. Called once at startup.
 func (p *Provisioner) CheckCiliumCRD(ctx context.Context) {
+	if p.cfg.CiliumGatewayIngress == "false" {
+		log.Printf("network policy: Cilium Gateway add-on disabled (ciliumGatewayIngress=false)")
+		p.ciliumCRDExists.Store(false)
+		return
+	}
 	discoveryClient, err := discovery.NewDiscoveryClientForConfig(p.restConfig)
 	if err != nil {
 		log.Printf("network policy: cannot create discovery client: %v", err)
@@ -538,16 +566,16 @@ func (p *Provisioner) CheckCiliumCRD(ctx context.Context) {
 	apiResources, err := discoveryClient.ServerResourcesForGroupVersion("cilium.io/v2")
 	if err != nil {
 		log.Printf("network policy: Cilium CRD not available (cluster may not have Cilium): %v", err)
-		p.ciliumCRDExists = false
+		p.ciliumCRDExists.Store(false)
 		return
 	}
 	for _, r := range apiResources.APIResources {
 		if r.Name == "ciliumnetworkpolicies" {
 			log.Printf("network policy: CiliumNetworkPolicy CRD found, Gateway add-on enabled (auto)")
-			p.ciliumCRDExists = true
+			p.ciliumCRDExists.Store(true)
 			return
 		}
 	}
 	log.Printf("network policy: CiliumNetworkPolicy CRD not found, Gateway add-on disabled")
-	p.ciliumCRDExists = false
+	p.ciliumCRDExists.Store(false)
 }

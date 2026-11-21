@@ -9,6 +9,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -46,7 +47,7 @@ func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIng
 	}
 
 	if ciliumCRD {
-		p.ciliumCRDExists = true
+		p.ciliumCRDExists.Store(true)
 	}
 
 	return p, client
@@ -250,13 +251,13 @@ func TestNetworkPolicyRestrictedCiliumAuto(t *testing.T) {
 	cfg.AgentHiveNamespace = "agenthive"
 
 	p := &Provisioner{
-		k8s:             client,
-		dyn:             dyn,
-		store:           store,
-		agentSettings:   settings,
-		cfg:             cfg,
-		ciliumCRDExists: true,
+		k8s:           client,
+		dyn:           dyn,
+		store:         store,
+		agentSettings: settings,
+		cfg:           cfg,
 	}
+	p.ciliumCRDExists.Store(true)
 
 	ctx := context.Background()
 	ports := []networkingv1.NetworkPolicyPort{
@@ -304,13 +305,13 @@ func TestNetworkPolicyRestrictedCiliumFalse(t *testing.T) {
 	cfg.AgentHiveNamespace = "agenthive"
 
 	p := &Provisioner{
-		k8s:             client,
-		dyn:             dyn,
-		store:           store,
-		agentSettings:   settings,
-		cfg:             cfg,
-		ciliumCRDExists: true,
+		k8s:           client,
+		dyn:           dyn,
+		store:         store,
+		agentSettings: settings,
+		cfg:           cfg,
 	}
+	p.ciliumCRDExists.Store(true)
 
 	ctx := context.Background()
 	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
@@ -703,3 +704,103 @@ func portsEqual(a, b []int32) bool {
 
 // Suppress unused import warning.
 var _ = fmt.Sprintf
+
+// cnpFor returns the allow-gateway-ingress CiliumNetworkPolicy in ns, or nil.
+func cnpFor(t *testing.T, p *Provisioner, ns string) *unstructured.Unstructured {
+	t.Helper()
+	obj, err := p.dyn.Resource(ciliumNetworkPolicyGVR).Namespace(ns).Get(context.Background(), "allow-gateway-ingress", metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return obj
+}
+
+func foreignCNP(ns string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "cilium.io/v2",
+		"kind":       "CiliumNetworkPolicy",
+		"metadata":   map[string]interface{}{"name": "allow-gateway-ingress", "namespace": ns},
+		"spec":       map[string]interface{}{"endpointSelector": map[string]interface{}{}, "description": "admin-owned"},
+	}}
+}
+
+func TestCiliumPolicyReappliedAndForeignLeftAlone(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "restricted", "auto", true)
+	ctx := context.Background()
+
+	// Applying twice updates AgentHive's own object in place.
+	for i := 0; i < 2; i++ {
+		if err := p.ensureNetworkPolicies(ctx, "hive-a", "opencode-01"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := cnpFor(t, p, "hive-a")
+	if own == nil || own.GetLabels()[managedByLabel] != managedByValue {
+		t.Fatalf("own CiliumNetworkPolicy missing or unlabelled: %v", own)
+	}
+	rules, _, _ := unstructured.NestedSlice(own.Object, "spec", "ingress")
+	if len(rules) != 1 {
+		t.Fatalf("ingress rules = %d, want 1", len(rules))
+	}
+	toPorts, ok := rules[0].(map[string]interface{})["toPorts"].([]interface{})
+	if !ok || len(toPorts) != 1 {
+		t.Fatalf("instance namespace rule must be port-scoped, got %v", rules[0])
+	}
+
+	// A same-named policy without AgentHive's label is neither overwritten
+	// nor deleted.
+	if _, err := p.dyn.Resource(ciliumNetworkPolicyGVR).Namespace("hive-b").Create(ctx, foreignCNP("hive-b"), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ensureNetworkPolicies(ctx, "hive-b", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+	if got := cnpFor(t, p, "hive-b"); got == nil || got.GetLabels()[managedByLabel] == managedByValue {
+		t.Fatalf("foreign CiliumNetworkPolicy was taken over: %v", got)
+	}
+	if err := p.deleteCiliumGatewayPolicy(ctx, "hive-b"); err != nil {
+		t.Fatal(err)
+	}
+	if cnpFor(t, p, "hive-b") == nil {
+		t.Fatal("foreign CiliumNetworkPolicy was deleted")
+	}
+	if err := p.deleteCiliumGatewayPolicy(ctx, "hive-a"); err != nil {
+		t.Fatal(err)
+	}
+	if cnpFor(t, p, "hive-a") != nil {
+		t.Fatal("AgentHive's own CiliumNetworkPolicy was not deleted")
+	}
+}
+
+func TestSandboxCiliumPolicyNotPortScoped(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "restricted", "auto", true)
+	if err := p.ensureSandboxNetworkPolicies(context.Background(), "hive-a-sandbox", "hive-a"); err != nil {
+		t.Fatal(err)
+	}
+	cnp := cnpFor(t, p, "hive-a-sandbox")
+	if cnp == nil {
+		t.Fatal("sandbox CiliumNetworkPolicy not created")
+	}
+	rules, _, _ := unstructured.NestedSlice(cnp.Object, "spec", "ingress")
+	if len(rules) != 1 {
+		t.Fatalf("ingress rules = %d, want 1", len(rules))
+	}
+	rule := rules[0].(map[string]interface{})
+	if _, has := rule["toPorts"]; has {
+		t.Fatalf("sandbox rule must allow every port, got toPorts %v", rule["toPorts"])
+	}
+	if ents, _ := rule["fromEntities"].([]interface{}); len(ents) != 1 || ents[0] != "ingress" {
+		t.Fatalf("fromEntities = %v, want [ingress]", rule["fromEntities"])
+	}
+}
+
+func TestCiliumFalseSkipsDiscovery(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "local", "restricted", "false", true)
+	p.CheckCiliumCRD(context.Background()) // no restConfig: must not reach discovery
+	if p.ciliumCRDExists.Load() {
+		t.Fatal("ciliumGatewayIngress=false must leave the add-on off")
+	}
+}
