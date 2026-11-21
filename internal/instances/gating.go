@@ -17,6 +17,9 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 	if isAdmin {
 		return nil
 	}
+	if p.agentSettings == nil {
+		return nil
+	}
 
 	settings, err := p.agentSettings.GetUserFieldGatingSettings(ctx)
 	if err != nil {
@@ -118,6 +121,9 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateRequest, existing *StoredSpec) error {
 	isAdmin := role.IsAdmin(ctx)
 	if isAdmin {
+		return nil
+	}
+	if p.agentSettings == nil {
 		return nil
 	}
 
