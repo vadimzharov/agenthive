@@ -382,6 +382,64 @@ Post-upgrade actions agreed in step 4:
   Don't restart anything the user didn't pick.
 - Anything else the **Upgrade notes** listed as a manual step.
 
+### Multi-user upgrade
+
+If the release notes mention multi-user changes, the impact depends on your
+`auth.mode`:
+
+**`auth.mode: none` (almost no change).** Existing installs in `none` mode
+see minimal impact:
+- `auth.mode` must be set (add `auth.mode: none` if it isn't).
+- Audit log lines appear on stdout for mutating calls and sensitive reads.
+- `updatedBy`/`updatedAt` are recorded on instances, settings, credentials,
+  repositories and custom skills (saved configs record `savedBy`), with
+  `"none:"` as the actor.
+- Instance routes now take the ID (`/api/instances/{id}/…`); name paths
+  still work for one more release with a `Deprecation` header.
+- Non-admin features (ownership, field gating, network isolation) have no
+  effect in `none` mode — everyone is admin.
+
+**Switching from `none` to `local` or `proxy`.** This is where most changes
+land:
+
+- **Existing instances become "Unowned"** (`spec.owner: none:`). Only admins
+  see them. Assign them to users with `PUT /api/instances/{id}/owner` or the
+  **Change owner** button in the UI.
+- **Existing credentials, repositories and saved configs become unowned and
+  admin-only.** Users don't see them until an admin shares a credential or
+  repository. Saved configs can't be shared.
+- **Startup migration.** On first start, AgentHive adds IDs and owners to
+  existing credentials (metadata and labels only; Secret data is never
+  rewritten), repositories and saved configs (metadata only; files keep
+  their names). It also fills credential IDs into instance specs that
+  reference credentials by name. Errors on single objects are logged and
+  never block startup.
+- **`{name}` → `{id}` routes.** API clients must move to
+  `/api/instances/{id}/…` paths. The `{name}` form still works for one
+  release, only for the caller's own objects, with a `Deprecation` header.
+  Scripts that create instances with `sshCredentialName`/`envCredentialNames`/
+  `dockerConfigCredentialNames`/`restoreConfigFrom` should switch to the
+  `…Id`/`…Ids` fields.
+- **Field gating.** Non-admin users can't set hostname overrides, buildkit,
+  the k8s sandbox, or a runtime class until an admin allows them in
+  Settings → User field gating, and can only use the default agent image and
+  tools images from the Harness catalog. The runtime-class default applies to every
+  create.
+- **Non-admin users no longer see Settings and Harness.** These pages are
+  admin-only in `local`/`proxy` mode.
+- **Network isolation.** Nothing changes by default
+  (`networkPolicy.exposedPorts: open`). To isolate users' agents, set it to
+  `restricted` (see [agentic-install.md](agentic-install.md) question 9).
+  Switching `ciliumGatewayIngress` from `auto` to `false` leaves Cilium
+  objects behind — remove them with
+  `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+- **Expect "Restart pending"** on existing instances after the first start,
+  because the migration may have changed their chart output (e.g. filling in
+  credential IDs). Nothing restarts by itself; restart them when convenient.
+- **Rollback.** If you need to roll back, delete credentials and saved
+  configs created after the upgrade first. The previous version lists them
+  but can't use or delete them. Pre-upgrade objects keep working.
+
 ## Step 9: Rolling back
 
 If verification fails and you can't fix it quickly, offer to roll back:

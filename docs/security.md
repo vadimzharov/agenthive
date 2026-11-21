@@ -2,13 +2,13 @@
 
 Read this before exposing AgentHive beyond your own workstation.
 
-- **AgentHive has no authentication of its own (yet).** In the default
-    `auth.mode=none` mode, whoever can reach its UI/API has full admin
-    access. Put a real authenticating proxy in front (oauth2-proxy,
-    Cloudflare Access, Tailscale, your SSO's forward-auth) before exposing
-    it past a private network -- this is called out again in
-    `charts/agenthive/values.yaml`. Local password auth (`auth.mode=local`)
-    and proxy-based auth (`auth.mode=proxy`) are both available.
+- **`auth.mode` is required.** The chart refuses to render without it.
+    `none` (no login, everyone is admin — keep behind port-forward or a VPN),
+    `local` (built-in accounts, bcrypt htpasswd, login page in the UI), or
+    `proxy` (an authenticating proxy in front of AgentHive). In `none` mode
+    whoever can reach the UI/API has full admin access. In `local` and
+    `proxy` modes, non-admin users see only their own agents, credentials,
+    repositories and saved configs (details in the bullets below).
 - **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
     Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
@@ -112,6 +112,25 @@ Read this before exposing AgentHive beyond your own workstation.
       the authenticating proxy's own pods instead (oauth2-proxy as the
       upstream), or leave this off.
     - Defense in depth only: not every CNI enforces NetworkPolicies.
+- **Ownership enforcement.** In `auth.mode=local` and `auth.mode=proxy`,
+  every instance route (`GET`, `PUT`, `DELETE`, terminal, browser, shell,
+  logs, password) checks that the caller owns the instance or is an admin.
+  Someone else's instance returns `404` with exactly the same body as an
+  ID that doesn't exist — the response never reveals that the instance
+  exists but belongs to someone else. Admins reach every instance; the
+  audit line for an admin acting on another user's instance carries
+  `"crossUser": true` and `target.owner` (see [Audit log](#audit-log)
+  below).
+- **Terminal and browser path tokens as bearer links.** The tokenized
+  paths (`…/terminal/t/<token>/`, `…/browser/t/<token>/`) act as
+  short-lived bearer links: whoever has the token acts as the subject
+  it was minted for, on that one instance. A token is a
+  12-hour (local mode) or 1-hour (proxy mode), HMAC-SHA256-signed claim
+  bound to the instance ID and the caller's subject. Every request still
+  checks that this subject owns the instance (or is an admin), so a token
+  stops working as soon as the instance is transferred to another owner,
+  deleted, or, in local mode, the user is removed. A token for one
+  instance is refused on any other.
 - **Personal and shared resources follow the authenticated subject.** In
   `auth.mode=local` and `auth.mode=proxy`, credentials and saved repositories
   are personal by default and are visible only to their owner; administrators
@@ -121,6 +140,21 @@ Read this before exposing AgentHive beyond your own workstation.
   copied Secret on reconciliation. Keep Kubernetes access to AgentHive's and
   instance namespaces restricted accordingly, since namespace access can
   bypass the UI's per-user visibility rules and expose copied secret material.
+- **Sharing a credential discloses its value.** Attaching a shared
+  credential copies its value into the instance's own Secret in `hive-<id>`,
+  and from there into the agent's environment. Any user who attaches a
+  shared credential can read its value from their agent's terminal.
+  Unsharing doesn't revoke copies already in running agents — rotate the
+  credential value to revoke it.
+- **Admins can't attach another user's personal credential.** If an admin
+  tries to attach a credential that belongs to another user (not shared,
+  not unowned), the API returns the same "unknown credential" error as a
+  dangling reference, so it doesn't reveal that the ID exists. Foreign and
+  unknown credential IDs get identical errors.
+- **Saved configs are personal and restorable only by their owner.** Saved
+  configs (Claude/Codex: login and session history) are never shared.
+  Only the owner can restore or delete them. Admins can also restore or
+  delete unowned saved configs (`owner: none:`).
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`
@@ -336,6 +370,35 @@ Read this before exposing AgentHive beyond your own workstation.
   `allow-gateway-ingress` objects left from an earlier `auto` run are then
   not removed automatically (AgentHive no longer has the RBAC): delete them
   with `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+
+## Audit log
+
+Every mutating API call, every sensitive read (terminal, shell, browser,
+password, logs, saved-config edit session and shell), every login attempt,
+and every `401`/`403` produces one JSON line on stdout:
+
+```json
+{"audit":true,"time":"2026-11-19T18:02:11Z","requestId":"7f3c…",
+ "actor":{"subject":"local:alice","role":"user","via":"local"},
+ "action":"PUT /api/instances/{id}",
+ "target":{"kind":"instance","id":"k7x2m9pq4rtz","name":"dev","owner":"local:alice"},
+ "status":200,"client":"10.42.0.17"}
+```
+
+- **`crossUser: true`** when an admin acts on another user's resource,
+  so those accesses are easy to filter (the key is absent otherwise).
+- **`action`** is the route pattern (e.g. `PUT /api/instances/{id}`), not
+  the raw URL, so it never carries IDs in the path.
+- **`sensitive: true`** on terminal, shell, browser, password, logs, and
+  edit-session shell routes.
+- **Never recorded:** request or response bodies, secret values, passwords,
+  tokens, cookies. For settings, the names of the fields that changed, not
+  their values.
+
+Without a log collector (Loki, ELK, `kubectl logs -f`), history only lasts
+as long as the pod's log buffer. To collect them, filter on `"audit":true`
+in your log pipeline. The `"audit":true` key is always present, so a simple
+JSON filter is enough.
 
 ## See also
 
