@@ -8,8 +8,7 @@ Read this before exposing AgentHive beyond your own workstation.
     `proxy` (an authenticating proxy in front of AgentHive). In `none` mode
     whoever can reach the UI/API has full admin access. In `local` and
     `proxy` modes, non-admin users see only their own agents, credentials,
-    repositories and saved configs. See [Multi-user access control](#multi-user-access-control)
-    below.
+    repositories and saved configs (details in the bullets below).
 - **Local accounts (`auth.mode=local`).** Users are stored in a Kubernetes
     Secret in htpasswd format (bcrypt only; non-bcrypt hashes are rejected
     at load time). The session cookie (`agenthive-session`) is signed with
@@ -383,11 +382,11 @@ and every `401`/`403` produces one JSON line on stdout:
  "actor":{"subject":"local:alice","role":"user","via":"local"},
  "action":"PUT /api/instances/{id}",
  "target":{"kind":"instance","id":"k7x2m9pq4rtz","name":"dev","owner":"local:alice"},
- "crossUser":false,"status":200,"client":"10.42.0.17"}
+ "status":200,"client":"10.42.0.17"}
 ```
 
 - **`crossUser: true`** when an admin acts on another user's resource,
-  so those accesses are easy to filter.
+  so those accesses are easy to filter (the key is absent otherwise).
 - **`action`** is the route pattern (e.g. `PUT /api/instances/{id}`), not
   the raw URL, so it never carries IDs in the path.
 - **`sensitive: true`** on terminal, shell, browser, password, logs, and

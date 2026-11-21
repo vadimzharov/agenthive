@@ -391,9 +391,9 @@ If the release notes mention multi-user changes, the impact depends on your
 see minimal impact:
 - `auth.mode` must be set (add `auth.mode: none` if it isn't).
 - Audit log lines appear on stdout for mutating calls and sensitive reads.
-- `updatedBy`/`updatedAt` are populated on instances, settings, credentials,
-  repositories, saved configs, and custom skills (showing `"none:"` as the
-  actor).
+- `updatedBy`/`updatedAt` are recorded on instances, settings, credentials,
+  repositories and custom skills (saved configs record `savedBy`), with
+  `"none:"` as the actor.
 - Instance routes now take the ID (`/api/instances/{id}/…`); name paths
   still work for one more release with a `Deprecation` header.
 - Non-admin features (ownership, field gating, network isolation) have no
@@ -421,8 +421,9 @@ land:
   `dockerConfigCredentialNames`/`restoreConfigFrom` should switch to the
   `…Id`/`…Ids` fields.
 - **Field gating.** Non-admin users can't set hostname overrides, buildkit,
-  the k8s sandbox, or choose a runtime class until an admin allows them in
-  Settings → User field gating. The runtime-class default applies to every
+  the k8s sandbox, or a runtime class until an admin allows them in
+  Settings → User field gating, and can only use the default agent image and
+  tools images from the Harness catalog. The runtime-class default applies to every
   create.
 - **Non-admin users no longer see Settings and Harness.** These pages are
   admin-only in `local`/`proxy` mode.

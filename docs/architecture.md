@@ -308,8 +308,8 @@ section summarises what's implemented.
 **Identity.** Every request produces one `Identity` value regardless of how
 the user authenticated: `subject` (stable, mode-prefixed: `none:`,
 `local:alice`, `jwt:<issuer>#<sub>`, `header:<user>`), `email`, `name`,
-`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`,
-`proxy-token`). The authenticator chain is in `internal/apiserver/auth.go`.
+`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`, or
+`proxy-token` for terminal/browser path tokens). The authenticator chain is in `internal/apiserver/auth.go`.
 Everything downstream (role, route check, owner check) only sees the
 `Identity`, so adding a new auth mode never touches authorization code.
 
@@ -326,9 +326,9 @@ items only), `owner` (resource owner or admin), `admin`. A route without a
 level fails at startup. The full table is in
 [design/multi-user.md §2.2](design/multi-user.md#22-route-by-route-table).
 
-**Ownership.** Every instance has `spec.owner` (the creator's subject). The
-namespace gets the label `agenthive.io/owner=<owner-key>` (a short hash of
-the subject, since label values can't hold an email or `:`). Non-admin users
+**Ownership.** Every instance has `spec.owner` (the creator's subject). Its
+`AgentInstance` resource gets the label `agenthive.io/owner=<owner-key>` (a
+short hash of the subject, since label values can't hold an email or `:`). Non-admin users
 see, open and change only their own instances. Someone else's instance
 returns `404` with the same body as a non-existent ID. Admins reach every
 instance; access to another user's sensitive routes (terminal, shell,
@@ -345,13 +345,23 @@ not the name. A `{name}` alias exists for one release: if a path segment
 isn't a known ID, it's resolved as a name among the caller's own instances,
 with `Deprecation` and `Link` response headers.
 
-**Credentials and repositories.** Personal by default, plus admin-shared.
-Each has an `owner` and `shared` flag. Shared credentials disclose their
-value to every user who attaches them. Saved configs are personal only,
-never shared.
+**Credentials, repositories and saved configs.** Each has a stable ID and an
+`owner`; credentials and repositories also have a `shared` flag (set only by
+an admin, on their own or unowned objects). Instance specs reference
+credentials and saved configs by ID (`sshCredentialId`, `envCredentialIds`,
+`dockerConfigCredentialIds`, `restoreConfigFromId`); the old name fields are
+still accepted and resolved among what the caller may use. Credential names
+are unique per owner, enforced with claim ConfigMaps
+(`agenthive-credname-<owner-key>-<name>`), the same way as instance names.
+Saved configs are personal only and never shared; new ones are stored as
+`<id>.*` files, while configs that existed before the upgrade keep their
+`<name>.*` files. A startup migration adds IDs and owners (`none:`, unshared)
+to pre-existing objects and fills credential IDs into instance specs; errors
+on single objects are logged and never block startup.
 
 **Field gating.** Non-admin users can't set hostname overrides, buildkit,
-the k8s sandbox, or choose a runtime class by default. An admin controls
+the k8s sandbox, or pick a runtime class outside the admin's allowlist by
+default, and can only use the default agent image and catalog tools images. An admin controls
 what's allowed via `PUT /api/settings/user-field-gating`. The gated fields
 are refused with `403` naming the field.
 

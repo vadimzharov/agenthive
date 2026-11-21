@@ -24,16 +24,13 @@ account; read its credentials from the `agenthive-initial-admin` Secret
 
 After logging in, the sidebar shows your username and a **Logout** button.
 
-![Admin sidebar with username and logout](images/admin.png)
-
 ### Proxy mode sidebar
 
 In `auth.mode=proxy`, the sidebar shows your email or name (from the proxy's
 identity headers), but no **Logout** button — the proxy owns the session.
 
-![Proxy mode admin sidebar](images/ui-admin.png)
-
-If your session expires, the UI shows "Session expired — reload the page".
+If your session expires, the UI shows **Session expired** with a **Reload**
+button.
 Reloading redirects you to the proxy's login flow.
 
 ![Session expired view](images/session-expired.png)
@@ -47,10 +44,9 @@ Non-admin users see a restricted set of pages in the sidebar: **Agents**,
 **Credentials**, **Repositories** and **Saved configs**. The **Settings**
 and **Harness** pages are hidden entirely — those are admin-only.
 
-If a non-admin tries to reach a protected URL directly, they see
-"No permission to view agents yet" (or the equivalent for that page).
-
-![Non-admin view](images/non-admin.png)
+If a request is refused anyway (for example, an admin demoted you while the
+page was open), the UI shows **Access denied** -- "You don't have permission
+to view this resource." -- and the server stays the authority either way.
 
 Non-admin users can create agents, manage their own credentials, repositories
 and saved configs, but cannot change fleet-wide settings, manage the Harness
@@ -72,15 +68,15 @@ In `local` and `proxy` mode, each instance has an owner — the user who
 created it. Under the instance name, the table shows "by alice" (or
 "Unowned" for instances created in `none` mode that haven't been assigned).
 
-![Admin agents table with owner column](images/admin-table.png)
+![Admin agents table with each owner under the instance name](images/admin-table.png)
 
 **Non-admin users** see only their own agents. They can't see, open, or
 change another user's agents.
 
 ![Non-admin agents view](images/alice-agents.png)
 
-**Admins** see all agents and get an **Owner** column and an owner filter
-dropdown (All owners / Mine / Unowned / per user). The filter applies to
+**Admins** see all agents, with the owner under each name, and get an owner
+filter dropdown (All owners / Mine / Unowned / per user). The filter applies to
 both the table and the Hive view, and is remembered in the browser.
 
 ![Admin owner filter — Mine (empty)](images/admin-filter-mine-empty.png)
@@ -92,11 +88,9 @@ both the table and the Hive view, and is remembered in the browser.
 Admins can transfer an instance to another user with the **Change owner**
 button (row action). The dialog asks for the target user. If the target user
 already has an instance with the same name, the transfer fails with `409`
-(per-owner name uniqueness). An invalid subject returns `400`.
-
-![Change owner — 400 invalid user](images/05-change-owner-400.png)
-
-![Change owner — 409 name collision](images/06-change-owner-409.png)
+(per-owner name uniqueness). An invalid subject returns `400`. The owner is
+entered as a subject: `local:<user>`, `header:<user>`, `jwt:<issuer>#<sub>`,
+or `none:` for unowned.
 
 After a successful transfer, the previous owner loses access immediately,
 including terminal and browser links they already had open.
@@ -448,8 +442,9 @@ instance fields by default. An admin controls what's allowed in Settings →
   ID-derived default hostname.
 - **Buildkit** and **Kubernetes sandbox:** shown as "(admin-only)" and
   disabled. The user can still turn them off if they're already on.
-- **Agent image and tools image:** read-only — the user can only pick from
-  the Harness catalog (if the admin has populated it).
+- **Images:** the agent image must be the agent type's default (the dialog
+  shows it read-only), and the tools image must be the fleet default or one
+  from the Harness catalog -- no free-text images.
 - **Runtime class:** a dropdown with "default (<class>)" plus the admin's
   allowlist.
 
@@ -566,7 +561,8 @@ and, for env bundles, the variable names.
 ### Credentials in multi-user mode
 
 In `auth.mode=local` and `auth.mode=proxy`, credentials are personal by
-default. The table shows **Owner** and **Access** columns for admins.
+default. The table has an **Access** column (Personal / Shared); admins
+also get an **Owner** column.
 
 ![Admin credentials with Owner and Access columns](images/admin-credentials.png)
 
@@ -577,13 +573,18 @@ them. Shared credentials can't be edited — only an admin can change them.
 
 **Sharing:** Admins can share their own or unowned credentials with all
 users using the **Share** button. A confirmation dialog warns that sharing
-discloses the credential's value to every user who attaches it. Use
-**Unshare** to revoke access (existing agent pods still have the value —
-rotate the credential to revoke it).
+discloses the credential's value to every user who attaches it. **Unshare**
+stops other users from attaching it; instances that already have it keep it,
+and their agents still have the value, so rotate the credential to revoke it.
 
-![Edit dialog — credential not shared](images/alice-edit-unshared-credential.png)
+When you edit an instance with an attached credential that isn't in your list,
+the dialog shows it as "not in your credentials (deleted, or no longer shared
+with you)". A credential that was only unshared stays attached and keeps
+working; a deleted one makes saving fail until you uncheck it.
 
-In `auth.mode=none` there's no Owner or Access column, and no sharing.
+![Edit dialog — a credential that's no longer shared with you](images/alice-edit-unshared-credential.png)
+
+In `auth.mode=none` there's no Owner column and no Share button.
 
 The **Used by** column lists the agents each credential is attached to. While
 it's attached to any, **Delete** is disabled (hover it to see which agents):
@@ -599,8 +600,8 @@ that the create dialog's **Repository** section offers.
 ### Repositories in multi-user mode
 
 In `auth.mode=local` and `auth.mode=proxy`, repositories follow the same
-ownership model as credentials: personal by default, with **Owner** and
-**Access** columns for admins. Admins can share admin-owned or unowned
+ownership model as credentials: personal by default, with an **Access**
+column and, for admins, an **Owner** column. Admins can share admin-owned or unowned
 repositories with all users using **Share** / **Unshare**. Non-admin users
 see their own plus shared repositories. Access keys stay in Credentials,
 and users also need access to a matching SSH credential to clone a shared
@@ -629,10 +630,6 @@ current user, even when done from another user's instance (admins only).
 ![Admin saved configs with Owner column](images/admin-saved-configs.png)
 
 ![Non-admin saved configs view](images/alice-saved-configs.png)
-
-When editing an instance, if an attached saved config isn't in your list
-(deleted, or no longer accessible), it's shown as "not in your saved configs"
-and stays attached if it still exists.
 
 ## Settings
 

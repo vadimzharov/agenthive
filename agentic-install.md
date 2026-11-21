@@ -187,7 +187,8 @@ are missing or ambiguous.
 10. **Field gating for non-admin users.** Only if `auth.mode` is `local`
     or `proxy` and there will be non-admin users: *"By default non-admin
     users cannot set hostname overrides, buildkit, the k8s sandbox, or
-    choose a runtime class. They can only use defaults. Should any of these
+    choose a runtime class, and can only use the default agent image and
+    tools images from the Harness catalog. Should any of these
     be allowed for non-admin users?"* If the user wants to allow any, note
     it — the admin can toggle them later in Settings → User field gating.
 
