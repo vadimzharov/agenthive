@@ -192,6 +192,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 	// Validated before anything is created -- same checks
 	// CheckCreateAvailable runs for the dialog's pre-flight.
+	if err := p.validateCreateGating(ctx, req); err != nil {
+		return nil, err
+	}
 	repos := normalizeRepos(req.Repos, req.RepoURL, req.RepoRef)
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
 		return nil, err
@@ -567,6 +570,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateCreateGating(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
 		return checkCreateWarnings{}, err
@@ -670,6 +676,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
 	}
+	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	// Build the proposed spec by merging req over existing.
 	proposed := *existing
@@ -736,6 +745,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if existing.Deleting {
 		return nil, ErrNotFound
+	}
+	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
+		return nil, err
 	}
 
 	// Resolved even though most Updates won't need it, specifically for

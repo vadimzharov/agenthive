@@ -1100,10 +1100,10 @@ var defaultUserFieldGatingSettings = UserFieldGatingSettings{}
 
 const (
 	userGatingAllowHostnameOverrides = "userGating.allowHostnameOverrides"
-	userGatingAllowBuildkit           = "userGating.allowBuildkit"
+	userGatingAllowBuildkit          = "userGating.allowBuildkit"
 	userGatingAllowK8sSandbox        = "userGating.allowK8sSandbox"
 	userGatingAllowedRuntimeClasses  = "userGating.allowedRuntimeClasses"
-	userGatingDefaultRuntimeClass   = "userGating.defaultRuntimeClass"
+	userGatingDefaultRuntimeClass    = "userGating.defaultRuntimeClass"
 )
 
 // GetUserFieldGatingSettings returns the effective user-field-gating
