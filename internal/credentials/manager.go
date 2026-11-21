@@ -636,14 +636,9 @@ func (m *Manager) AccessibleCredentialIDs(ctx context.Context, owner string) ([]
 	}
 	owner = effectiveOwner(owner)
 	ids := make([]string, 0, len(creds))
-	if actor.RoleFrom(ctx) == "admin" {
-		for _, cred := range creds {
-			ids = append(ids, cred.ID)
-		}
-		return ids, nil
-	}
+	isAdmin := actor.RoleFrom(ctx) == "admin"
 	for _, cred := range creds {
-		if cred.Owner == owner || cred.Shared {
+		if cred.Owner == owner || cred.Shared || isAdmin && cred.Owner == "none:" {
 			ids = append(ids, cred.ID)
 		}
 	}

@@ -271,6 +271,19 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 	if err != nil || len(accessible) != 2 || !containsString(accessible, personal.ID) || !containsString(accessible, shared.ID) {
 		t.Fatalf("accessible=%v err=%v", accessible, err)
 	}
+	admin := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	adminPersonal, err := manager.Create(admin, CreateRequest{Name: "admin-only", Kind: KindEnv, EnvValues: map[string]string{"K": "admin"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	unowned, err := manager.Create(actor.WithRole(context.Background(), "admin"), CreateRequest{Name: "unowned", Kind: KindEnv, EnvValues: map[string]string{"K": "unowned"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminIDs, err := manager.AccessibleCredentialIDs(admin, "local:admin")
+	if err != nil || !containsString(adminIDs, adminPersonal.ID) || !containsString(adminIDs, shared.ID) || !containsString(adminIDs, unowned.ID) || containsString(adminIDs, personal.ID) {
+		t.Fatalf("admin accessible=%v err=%v", adminIDs, err)
+	}
 	if _, found, err := manager.ResolveCredentialName(alice, "deploy", nil); err != nil || found {
 		t.Fatalf("empty allowlist found=%v err=%v", found, err)
 	}
