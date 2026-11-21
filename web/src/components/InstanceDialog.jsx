@@ -569,7 +569,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       for (const [field, key] of HOST_FIELDS) {
         if (!hostTouched[key]) delete payload[field];
       }
-      payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
+      payload.restoreConfigFromId = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
       payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
       payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
       payload.llmSetDefault = form.llmSetDefault;
@@ -1146,12 +1146,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectContent>
                             <SelectItem value={NONE}>— start empty —</SelectItem>
                             {savedConfigs
-                              .filter((c) => c.agentType === form.agentType)
-                              .map((c) => (
-                                <SelectItem key={c.name} value={c.name}>
-                                  {c.name} (from {c.sourceInstance})
-                                </SelectItem>
-                              ))}
+                               .filter((c) => c.agentType === form.agentType)
+                               .map((c) => (
+                                 <SelectItem key={c.id || c.name} value={c.id}>
+                                   {c.name} (from {c.sourceInstance})
+                                 </SelectItem>
+                               ))}
                           </SelectContent>
                         </Select>
                       </Field>

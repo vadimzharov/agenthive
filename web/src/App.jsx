@@ -220,7 +220,7 @@ export default function App() {
   } else if (activeView.type === "repositories") {
     page = <RepositoriesPage user={user} authMode={authMode} />;
   } else if (activeView.type === "saved-configs") {
-    page = <SavedConfigsPage onAccessFiles={(name) => navigate({ type: "saved-config-files", name })} />;
+    page = <SavedConfigsPage onAccessFiles={(id) => navigate({ type: "saved-config-files", name: id })} user={user} />;
   } else if (activeView.type === "saved-config-files") {
     page = (
       <ConfigFilesPage
