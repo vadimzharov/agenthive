@@ -10,6 +10,7 @@ For a short overview, see the [README](../README.md#how-it-works).
 
 - [Overview](#overview)
 - [Design principles](#design-principles)
+- [Multi-user: identity, ownership, isolation](#multi-user-identity-ownership-isolation)
 - [Agent types and images](#agent-types-and-images)
 - [Task mode](#task-mode)
 - [Capabilities](#capabilities)
@@ -298,6 +299,71 @@ an admin who can already create/edit/delete the instance can already
 derive the same value with `kubectl get secret`; this just saves the
 trip. Only ever fetched on click (never preloaded for the whole table)
 via a "Copy password" button per row.
+
+## Multi-user: identity, ownership, isolation
+
+The full design is in [design/multi-user.md](design/multi-user.md). This
+section summarises what's implemented.
+
+**Identity.** Every request produces one `Identity` value regardless of how
+the user authenticated: `subject` (stable, mode-prefixed: `none:`,
+`local:alice`, `jwt:<issuer>#<sub>`, `header:<user>`), `email`, `name`,
+`via` (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`,
+`proxy-token`). The authenticator chain is in `internal/apiserver/auth.go`.
+Everything downstream (role, route check, owner check) only sees the
+`Identity`, so adding a new auth mode never touches authorization code.
+
+**Roles.** Two roles: `admin` and `user`. In `auth.mode=none` every caller
+is `admin`. In `auth.mode=local` admins come from
+`auth.local.adminUsers` (htpasswd has no groups). In `auth.mode=proxy`
+admins come from `auth.proxy.adminGroups` (group membership) and
+`auth.proxy.adminUsers` (static list, case-insensitive). Roles are computed
+per request from the current configuration, not stored.
+
+**Route access levels.** Every route is registered with a required access
+level: `public` (no auth), `user` (authenticated), `userFiltered` (own
+items only), `owner` (resource owner or admin), `admin`. A route without a
+level fails at startup. The full table is in
+[design/multi-user.md §2.2](design/multi-user.md#22-route-by-route-table).
+
+**Ownership.** Every instance has `spec.owner` (the creator's subject). The
+namespace gets the label `agenthive.io/owner=<owner-key>` (a short hash of
+the subject, since label values can't hold an email or `:`). Non-admin users
+see, open and change only their own instances. Someone else's instance
+returns `404` with the same body as a non-existent ID. Admins reach every
+instance; access to another user's sensitive routes (terminal, shell,
+browser, password, logs) is audited with `"crossUser": true`.
+
+**Per-owner name claims.** Instance names are unique per owner, not
+globally. The name claim ConfigMap is `agenthive-name-<owner-key>-<name>`,
+where `<owner-key>` is a short hash of the owner's subject. Two users can
+each create a `dev`. On upgrade, old global name claims (`agenthive-name-<name>`)
+are kept for rollback safety; new instances only use per-owner claims.
+
+**ID-based routes.** Instance routes take the ID (`/api/instances/{id}/…`),
+not the name. A `{name}` alias exists for one release: if a path segment
+isn't a known ID, it's resolved as a name among the caller's own instances,
+with `Deprecation` and `Link` response headers.
+
+**Credentials and repositories.** Personal by default, plus admin-shared.
+Each has an `owner` and `shared` flag. Shared credentials disclose their
+value to every user who attaches them. Saved configs are personal only,
+never shared.
+
+**Field gating.** Non-admin users can't set hostname overrides, buildkit,
+the k8s sandbox, or choose a runtime class by default. An admin controls
+what's allowed via `PUT /api/settings/user-field-gating`. The gated fields
+are refused with `403` naming the field.
+
+**Network isolation between users.** When
+`networkPolicy.exposedPorts` is `restricted` (only effective with `local`
+or `proxy` mode), each instance namespace gets a default-deny ingress
+policy allowing traffic only from its own namespace, its sandbox,
+AgentHive's namespace, and configured peers (`ingressFrom`). On Cilium's
+Gateway API, `ciliumGatewayIngress: auto` adds a `CiliumNetworkPolicy`
+per namespace to allow the host-network Gateway proxy. Standard
+`NetworkPolicy` objects require a CNI that enforces them (Calico, Cilium,
+kube-router).
 
 ## Agent types and images
 
