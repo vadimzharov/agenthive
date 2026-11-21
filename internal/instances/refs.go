@@ -76,7 +76,7 @@ func (p *Provisioner) validateReferences(ctx context.Context, sshID string, envI
 	return nil
 }
 
-func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner string, sshName, sshID string, envNames, envIDs, registryNames, registryIDs []string) (string, []string, []string, error) {
+func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner string, sshName, sshID string, envNames, envIDs, registryNames, registryIDs []string, existingIDs map[string]bool) (string, []string, []string, error) {
 	reader, ok := p.creds.(CredentialMetadataReader)
 	if !ok {
 		if sshID == "" {
@@ -113,6 +113,15 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 		key := id
 		if key == "" {
 			key = name
+		}
+		// Already attached to this instance: accepted on the ID path
+		// without the accessibility check, but still validated to exist
+		// and be the right kind.
+		if existingIDs != nil && existingIDs[id] {
+			if meta.Kind != kind {
+				return "", fmt.Errorf("%s credential %q is of kind %s, not %s", kind, key, meta.Kind, kind)
+			}
+			return meta.ID, nil
 		}
 		if !found || !containsString(accessible, meta.ID) {
 			return "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", kind, key)
@@ -200,11 +209,29 @@ func (p *Provisioner) authorizeCredentialAttachments(ctx context.Context, existi
 			old[id] = true
 		}
 	}
-	for _, id := range append(append([]string{sshID}, envIDs...), registryIDs...) {
-		if id == "" || old[id] || containsString(accessible, id) {
+	slots := []struct {
+		id   string
+		slot string
+	}{
+		{sshID, "SSH"},
+	}
+	for _, id := range envIDs {
+		slots = append(slots, struct {
+			id   string
+			slot string
+		}{id, "env"})
+	}
+	for _, id := range registryIDs {
+		slots = append(slots, struct {
+			id   string
+			slot string
+		}{id, "registry"})
+	}
+	for _, s := range slots {
+		if s.id == "" || old[s.id] || containsString(accessible, s.id) {
 			continue
 		}
-		return fmt.Errorf("credential %q is not accessible", id)
+		return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", s.slot, s.id)
 	}
 	return nil
 }

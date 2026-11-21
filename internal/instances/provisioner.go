@@ -91,7 +91,7 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
-	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs)
+	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -595,7 +595,7 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
-	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs)
+	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
 	if err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -896,6 +896,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
 	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
 	spec.ResourceLimitsMemory = firstNonEmpty(req.ResourceLimitsMemory, spec.ResourceLimitsMemory)
+	existingIDs := map[string]bool{}
+	if existing.SSHCredentialID != "" {
+		existingIDs[existing.SSHCredentialID] = true
+	}
+	for _, id := range existing.EnvCredentialIDs {
+		existingIDs[id] = true
+	}
+	for _, id := range existing.DockerConfigCredentialIDs {
+		existingIDs[id] = true
+	}
 	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
 		name := ""
 		if req.SSHCredentialName != nil {
@@ -905,7 +915,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if req.SSHCredentialID != nil {
 			id = *req.SSHCredentialID
 		}
-		resolved, _, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), name, id, nil, nil, nil, nil)
+		resolved, _, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), name, id, nil, nil, nil, nil, existingIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -925,19 +935,43 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
 		names, ids := req.EnvCredentialNames, req.EnvCredentialIDs
-		_, resolved, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", names, ids, nil, nil)
+		_, resolved, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", names, ids, nil, nil, existingIDs)
 		if err != nil {
 			return nil, err
 		}
-		spec.EnvCredentialIDs, spec.EnvCredentialNames = resolved, names
+		spec.EnvCredentialIDs = resolved
+		if ids != nil {
+			spec.EnvCredentialNames = make([]string, len(ids))
+			for i, id := range ids {
+				if reader, ok := p.creds.(CredentialMetadataReader); ok {
+					if meta, found, err := reader.CredentialByID(ctx, id); err == nil && found {
+						spec.EnvCredentialNames[i] = meta.Name
+					}
+				}
+			}
+		} else {
+			spec.EnvCredentialNames = names
+		}
 	}
 	if req.DockerConfigCredentialIDs != nil || req.DockerConfigCredentialNames != nil {
 		names, ids := req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs
-		_, _, resolved, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", nil, nil, names, ids)
+		_, _, resolved, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", nil, nil, names, ids, existingIDs)
 		if err != nil {
 			return nil, err
 		}
-		spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames = resolved, names
+		spec.DockerConfigCredentialIDs = resolved
+		if ids != nil {
+			spec.DockerConfigCredentialNames = make([]string, len(ids))
+			for i, id := range ids {
+				if reader, ok := p.creds.(CredentialMetadataReader); ok {
+					if meta, found, err := reader.CredentialByID(ctx, id); err == nil && found {
+						spec.DockerConfigCredentialNames[i] = meta.Name
+					}
+				}
+			}
+		} else {
+			spec.DockerConfigCredentialNames = names
+		}
 	}
 	if req.CustomSkills != nil {
 		spec.CustomSkills = customSkills

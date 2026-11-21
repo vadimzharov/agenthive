@@ -285,6 +285,7 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 		t.Fatalf("admin accessible=%v err=%v", adminIDs, err)
 	}
 	unownedDeploy, err := manager.Create(actor.WithRole(context.Background(), "admin"), CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "unowned"}})
+	_ = unownedDeploy
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,9 +293,11 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both "deploy" credentials (shared and unownedDeploy) are in the admin's
+	// accessible set, so the name is ambiguous -- no silent preference.
 	resolved, found, err = manager.ResolveCredentialName(admin, "deploy", adminIDs)
-	if err != nil || !found || resolved.ID != unownedDeploy.ID {
-		t.Fatalf("admin name resolution = %#v found=%v err=%v, want unowned %q", resolved, found, err, unownedDeploy.ID)
+	if !errors.Is(err, ErrNameAmbiguous) || found {
+		t.Fatalf("admin name resolution = %#v found=%v err=%v, want ambiguity", resolved, found, err)
 	}
 	if _, found, err := manager.ResolveCredentialName(alice, "deploy", nil); err != nil || found {
 		t.Fatalf("empty allowlist found=%v err=%v", found, err)

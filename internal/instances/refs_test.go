@@ -86,7 +86,7 @@ func TestResolveCredentialReferencesAndAttachmentAuthorization(t *testing.T) {
 		"env-name": {ID: "qrstvwxz2456", Name: "env-name", Kind: "env", Owner: "local:alice"},
 	}}
 	p := &Provisioner{creds: reader}
-	sshID, envIDs, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "ssh-name", "", []string{"env-name"}, nil, nil, nil)
+	sshID, envIDs, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "ssh-name", "", []string{"env-name"}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,9 +113,9 @@ func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testin
 		"bob-key":   {ID: "qrstvwxz2456", Name: "bob-key", Kind: "ssh", Owner: "local:bob"},
 	}}
 	p := &Provisioner{creds: reader}
-	_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", "qrstvwxz2456", nil, nil, nil, nil)
+	_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", "qrstvwxz2456", nil, nil, nil, nil, nil)
 	foreignErr := err
-	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "", "zzzzzzzzzzzz", nil, nil, nil, nil)
+	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "", "zzzzzzzzzzzz", nil, nil, nil, nil, nil)
 	unknownErr := err
 	if foreignErr == nil || unknownErr == nil {
 		t.Fatalf("foreign=%v unknown=%v, want errors", foreignErr, unknownErr)
@@ -127,12 +127,12 @@ func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testin
 	if fmt.Sprintf(wantTemplate, "qrstvwxz2456") != foreignErr.Error() || fmt.Sprintf(wantTemplate, "zzzzzzzzzzzz") != unknownErr.Error() {
 		t.Fatalf("errors should follow template: foreign=%v unknown=%v", foreignErr, unknownErr)
 	}
-	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "bob-key", "", nil, nil, nil, nil)
+	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "bob-key", "", nil, nil, nil, nil, nil)
 	nameErr := err
 	if nameErr == nil || fmt.Sprintf(wantTemplate, "bob-key") != nameErr.Error() {
 		t.Fatalf("name=%v, want template error for bob-key", nameErr)
 	}
-	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:bob", "bob-key", "", nil, nil, nil, nil)
+	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:bob", "bob-key", "", nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("bob attaching bob-key: %v", err)
 	}

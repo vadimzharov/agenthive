@@ -653,13 +653,6 @@ func (m *Manager) ResolveCredentialName(ctx context.Context, name string, access
 		}
 	}
 	if len(matches) > 1 {
-		if actor.RoleFrom(ctx) == "admin" {
-			for _, cred := range matches {
-				if cred.Owner == "none:" {
-					return metadata(cred), true, nil
-				}
-			}
-		}
 		return CredentialMetadata{}, false, ambiguousNameError(matches)
 	}
 	if len(matches) == 0 {
