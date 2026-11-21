@@ -758,6 +758,17 @@ So Bob's agent can push over an image in Alice's registry that her
 sandbox deploys from, or run builds on Alice's buildkitd, which pushes
 with her registry credentials.
 
+> **Correction (#229):** the table above overstates it. Before #229 the
+> registry and buildkitd were already reachable only from their own
+> namespace (`allow-registry-from-same-namespace`,
+> `allow-buildkitd-from-same-namespace`). The real gaps were the UI
+> ports (open to every namespace) and sandbox namespaces (no policy at
+> all). The setting is `networkPolicy.ingressFrom` (raw peers), not
+> `ingressNamespaces`, and it's opt-in via `networkPolicy.exposedPorts:
+> restricted` rather than automatic in `local`/`proxy` mode; on Cilium's
+> Gateway an optional `CiliumNetworkPolicy` add-on is needed (see
+> `docs/security.md`).
+
 **Decision (2026-11-19): a baseline NetworkPolicy per instance.** When
 `auth.mode` is `local` or `proxy`, every instance namespace and its
 sandbox namespace get a default policy:

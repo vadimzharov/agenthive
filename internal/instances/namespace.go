@@ -6,7 +6,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -164,139 +163,10 @@ func (p *Provisioner) ensureQuota(ctx context.Context, namespace string) error {
 	return nil
 }
 
-// ensureNetworkPolicies isolates each instance's namespace from every other
-// one: default-deny all ingress, then explicitly re-allow traffic on just
-// the two ports anything actually needs to reach from outside the pod --
-// opencode's own UI (4096) and code-server's (8080) -- from ANY source,
-// not scoped to a particular ingress-controller namespace. That's a
-// deliberate choice, not an oversight: Gateway API implementations (this
-// repo's own deployment uses Cilium's, see ProvisionerConfig.
-// GatewayParentRefs) don't necessarily proxy through an identifiable
-// "ingress controller pod in its own namespace" the way ingress-nginx
-// does -- Cilium can terminate Gateway API traffic at the node/eBPF level,
-// where a NamespaceSelector-based allow rule either doesn't match at all
-// (silently breaking every exposed instance) or depends on
-// implementation-specific Cilium identities that aren't portable across
-// Gateway API implementations anyway. The ports themselves are opencode's
-// and code-server's own UIs, meant to be reached from outside the cluster
-// by design -- the thing this NetworkPolicy actually needs to prevent is
-// lateral movement between instance namespaces on OTHER ports/paths, which
-// default-deny-ingress plus this narrow two-port allowlist still does.
-// A third rule (allowBuildkitd below) permits the buildkitd sidecar's own
-// port, scoped to same-namespace traffic only, since otherwise opencode's
-// own `buildctl` calls to it would be caught by the same default-deny. A
-// fourth (allowRegistry) does the same for the bundled registry's port,
-// for the same reason.
-//
-// Egress is deliberately left unrestricted -- opencode needs to reach git
-// remotes, package registries, and whatever LLM API opencode.json points
-// at, and enumerating a safe egress allowlist for that is cluster/
-// provider-specific. If your threat model requires locking that down too
-// (e.g. these agents shouldn't reach your internal network), add an egress
-// NetworkPolicy here scoped to your environment.
-func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, workloadName string) error {
-	denyAll := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "default-deny-ingress",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-		},
-	}
-
-	allowIngress := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-exposed-ports",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": workloadName}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				// No `From` -- an omitted (not empty-list) selector means
-				// "any source", which is what makes this safe to leave
-				// un-scoped to a specific namespace/identity: see the
-				// func doc comment above for why.
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(4096))}, // opencode's own web UI
-					{Port: ptrIntOrString(intstr.FromInt32(7681))}, // claude agentType's ttyd terminal
-					{Port: ptrIntOrString(intstr.FromInt32(8080))}, // codeServer sidecar, either agent type
-					{Port: ptrIntOrString(intstr.FromInt32(5800))}, // browser sidecar's web UI -- NOT its CDP port (9222), which stays pod-internal on purpose
-				},
-			}},
-		},
-	}
-
-	// buildkitd (templates/buildkitd-deployment.yaml, labeled
-	// `app: <release>-buildkitd` -- release name == namespace name,
-	// see StoredSpec.releaseName) is also caught by denyAll above, since
-	// that policy's empty PodSelector matches every pod in the namespace,
-	// not just the opencode one. Without this, opencode's own `buildctl`
-	// calls to it over the Service ClusterIP would time out -- confirmed
-	// the hard way against a real cluster. From is scoped to "any pod in
-	// this same namespace" (a PodSelector with no NamespaceSelector means
-	// exactly that), not opened to the world like allowIngress above:
-	// buildkitd's build socket has no auth of its own, so it shouldn't be
-	// reachable cross-namespace or from outside the cluster at all.
-	allowBuildkitd := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-buildkitd-from-same-namespace",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-buildkitd"}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(1234))},
-				},
-			}},
-		},
-	}
-
-	// Bundled registry (templates/registry-deployment.yaml, labeled
-	// `app: <release>-registry`) -- same reasoning as allowBuildkitd
-	// above: it's a push/pull target for buildctl calls from the same
-	// namespace, has no auth of its own (plain HTTP), so same-namespace
-	// only, never opened to the world.
-	allowRegistry := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-registry-from-same-namespace",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-registry"}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(5000))},
-				},
-			}},
-		},
-	}
-
-	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowBuildkitd, allowRegistry} {
-		np := np
-		if err := upsert(ctx, func() error {
-			_, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Create(ctx, np, metav1.CreateOptions{})
-			return err
-		}, func() error {
-			_, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Update(ctx, np, metav1.UpdateOptions{})
-			return err
-		}); err != nil {
-			return fmt.Errorf("applying NetworkPolicy %q: %w", np.Name, err)
-		}
-	}
-	return nil
-}
+// ensureNetworkPolicies is defined in networkpolicy_multiuser.go.
+// This comment block is kept here for context: the function delegates
+// to ensureNetworkPoliciesOpen (auth.mode=none / exposedPorts=open) or
+// ensureNetworkPoliciesRestricted (auth.mode=local/proxy, exposedPorts=restricted).
 
 func ptrIntOrString(v intstr.IntOrString) *intstr.IntOrString { return &v }
 

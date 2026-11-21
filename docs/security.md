@@ -266,8 +266,54 @@ Read this before exposing AgentHive beyond your own workstation.
   -- opencode needs outbound access to git remotes, package registries, and
   whatever LLM API `opencode.json` points at, and a safe default egress
   allowlist for that is cluster/provider-specific. Add one yourself in
-  `internal/instances/namespace.go` if your threat model needs it (e.g.
+  `internal/instances/networkpolicy_multiuser.go` if your threat model needs it (e.g.
   these agents should never reach your internal network).
+- **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
+  Every instance namespace gets a `default-deny-ingress` policy plus allow
+  rules: buildkitd (`:1234`) and the registry (`:5000`) only from the same
+  namespace, and the agent's UI ports (4096, 7681, 8080, 5800) through
+  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on
+  `networkPolicy.exposedPorts`:
+  - **`open` (the default):** the UI ports from any source, as before #229.
+    Every pod in the cluster can reach every agent's UI port; the per-instance
+    password is the only barrier.
+  - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
+    under `none` AgentHive logs that it's ignored and keeps `open`): the UI
+    ports only from the instance's own namespace, its sandbox namespace,
+    AgentHive's namespace (terminal, browser and edit-session proxies) and
+    each peer in `networkPolicy.ingressFrom` (raw `NetworkPolicyPeer`
+    objects: set it to your ingress controller's or Gateway's namespace or
+    pods, or public hostnames stop answering). buildkitd and the registry
+    also accept the sandbox namespace. The sandbox namespace gets its own
+    `default-deny-ingress` plus `allow-sandbox-ingress` (from the parent
+    instance namespace, itself, and `ingressFrom`). Another user's agent is
+    denied everywhere.
+
+  These are standard `NetworkPolicy` objects, so they need a CNI that
+  enforces them (Calico, Cilium, kube-router, ...). On a non-enforcing CNI
+  (plain flannel) they're silently a no-op and agents can reach each
+  other's registry and buildkitd, which have no auth of their own: don't
+  give users buildkit or the registry on such a cluster. AgentHive labels
+  everything it creates `app.kubernetes.io/managed-by: agenthive` and only
+  ever updates or deletes objects with that label; switching back to `open`
+  removes the sandbox policies and restores the open allow rule on the next
+  start. The policies apply to existing instances at AgentHive's startup,
+  and to new or edited ones when they're applied.
+- **Cilium Gateway add-on (`networkPolicy.ciliumGatewayIngress`).** Cilium's
+  Gateway API proxy runs on the host network, so no standard
+  `namespaceSelector`/`podSelector`/`ipBlock` peer matches its traffic, and
+  public hostnames time out in `restricted` mode. With `auto` (the default)
+  AgentHive checks once at startup whether the `ciliumnetworkpolicies.cilium.io`
+  CRD exists (and logs the result); if it does, each instance namespace in
+  `restricted` mode also gets an `allow-gateway-ingress` `CiliumNetworkPolicy`
+  allowing `fromEntities: [ingress]` on the UI ports, and each sandbox
+  namespace one on all ports. A failed create is logged per namespace.
+  With `false`, the chart grants no `cilium.io` RBAC and AgentHive never
+  touches Cilium objects: AgentHive stays on standard policies only, and
+  public hostnames through Cilium's Gateway break in `restricted` mode.
+  `allow-gateway-ingress` objects left from an earlier `auto` run are then
+  not removed automatically (AgentHive no longer has the RBAC): delete them
+  with `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
 
 ## See also
 

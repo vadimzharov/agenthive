@@ -32,7 +32,7 @@ func newTestServer(t *testing.T) *testServer {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, testNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 	return &testServer{
 		Server: &Server{provisioner: prov, mux: http.NewServeMux()},
 		k8s:    k8s,
