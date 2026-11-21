@@ -6,6 +6,57 @@ instance under **Agents** for one-click access to its terminal.
 The screenshots come from a demo install with throwaway data (`example.com`
 hostnames, fake credentials).
 
+## Multi-user
+
+In `auth.mode=local` and `auth.mode=proxy`, AgentHive distinguishes between
+**admin** and **user** roles. The UI adapts to your role: admins see
+everything, non-admin users see only their own resources. In `auth.mode=none`
+everyone is an admin and none of the multi-user features appear.
+
+### Logging in (local mode)
+
+![Login page](images/login.png)
+
+With `auth.mode=local`, the first thing you see is the login page. Enter your
+username and password. On first start, AgentHive creates an initial admin
+account; read its credentials from the `agenthive-initial-admin` Secret
+(see [installation.md](installation.md#local-accounts-authmodelocal)).
+
+After logging in, the sidebar shows your username and a **Logout** button.
+
+![Admin sidebar with username and logout](images/admin.png)
+
+### Proxy mode sidebar
+
+In `auth.mode=proxy`, the sidebar shows your email or name (from the proxy's
+identity headers), but no **Logout** button — the proxy owns the session.
+
+![Proxy mode admin sidebar](images/ui-admin.png)
+
+If your session expires, the UI shows "Session expired — reload the page".
+Reloading redirects you to the proxy's login flow.
+
+![Session expired view](images/session-expired.png)
+
+For this to work, the proxy must answer unauthenticated API calls with `401`
+(not a redirect). For oauth2-proxy, set `--api-route=^/api/`.
+
+### Non-admin users
+
+Non-admin users see a restricted set of pages in the sidebar: **Agents**,
+**Credentials**, **Repositories** and **Saved configs**. The **Settings**
+and **Harness** pages are hidden entirely — those are admin-only.
+
+If a non-admin tries to reach a protected URL directly, they see
+"No permission to view agents yet" (or the equivalent for that page).
+
+![Non-admin view](images/non-admin.png)
+
+Non-admin users can create agents, manage their own credentials, repositories
+and saved configs, but cannot change fleet-wide settings, manage the Harness
+catalog, or access another user's resources. See [security.md](security.md)
+for the full access model.
+
 ## Agents
 
 ![Agents table](images/agents.png)
@@ -14,6 +65,56 @@ The **Agents** page lists every instance: one Helm release in its own
 namespace, `hive-<id>`, shown under the instance name. Click the name to
 open the instance's own page (the same page its sidebar entry opens). Each
 row shows the agent type, the live phase, the public URLs and actions.
+
+### Owners and visibility (`auth.mode=local` / `proxy`)
+
+In `local` and `proxy` mode, each instance has an owner — the user who
+created it. Under the instance name, the table shows "by alice" (or
+"Unowned" for instances created in `none` mode that haven't been assigned).
+
+![Admin agents table with owner column](images/admin-table.png)
+
+**Non-admin users** see only their own agents. They can't see, open, or
+change another user's agents.
+
+![Non-admin agents view](images/alice-agents.png)
+
+**Admins** see all agents and get an **Owner** column and an owner filter
+dropdown (All owners / Mine / Unowned / per user). The filter applies to
+both the table and the Hive view, and is remembered in the browser.
+
+![Admin owner filter — Mine (empty)](images/admin-filter-mine-empty.png)
+
+![Admin Hive view filtered by owner](images/admin-hive-filter-bob.png)
+
+### Change owner
+
+Admins can transfer an instance to another user with the **Change owner**
+button (row action). The dialog asks for the target user. If the target user
+already has an instance with the same name, the transfer fails with `409`
+(per-owner name uniqueness). An invalid subject returns `400`.
+
+![Change owner — 400 invalid user](images/05-change-owner-400.png)
+
+![Change owner — 409 name collision](images/06-change-owner-409.png)
+
+After a successful transfer, the previous owner loses access immediately,
+including terminal and browser links they already had open.
+
+### Owner banner
+
+When an admin opens another user's agent page, a banner at the top says
+"You're viewing alice's agent". For unowned agents, it says "an unowned
+agent".
+
+![Banner — viewing another user's agent](images/09-banner-bob.png)
+
+![Banner — unowned agent](images/08-banner-unowned.png)
+
+In `auth.mode=none`, none of this appears: there's no Owner column, no
+filter, no banner, and no Change owner button.
+
+![None mode — no owner UI](images/10-none-mode.png)
 
 The URL columns are **Terminal**, **WEB UI** and **IDE**. Each cell has two
 icon buttons instead of the printed URL: **Copy** copies the URL (the icon
@@ -337,6 +438,26 @@ instance. The same check runs for in-instance duplicates (e.g. `browserHost`
 and `codeServerHost` set to the same value). After deployment, conflicting
 instances show `Degraded` with the conflict details on the Status tab.
 
+### Field gating for non-admin users
+
+In `auth.mode=local` and `auth.mode=proxy`, non-admin users can't set certain
+instance fields by default. An admin controls what's allowed in Settings →
+**User field gating**. The gated fields and what a non-admin sees:
+
+- **Hostname overrides:** read-only, "Set by an admin". The user gets the
+  ID-derived default hostname.
+- **Buildkit** and **Kubernetes sandbox:** shown as "(admin-only)" and
+  disabled. The user can still turn them off if they're already on.
+- **Agent image and tools image:** read-only — the user can only pick from
+  the Harness catalog (if the admin has populated it).
+- **Runtime class:** a dropdown with "default (<class>)" plus the admin's
+  allowlist.
+
+If a non-admin sends a request with a gated field set, the API returns `403`
+with the field name. In the dialog, the refused field is outlined in red.
+
+In `auth.mode=none` everyone is admin, so field gating has no effect.
+
 ## Working with an instance
 
 ![Embedded terminal](images/terminal.png)
@@ -440,9 +561,29 @@ Everything AgentHive deploys alongside the agent itself:
 Secrets you create once and attach to many instances: SSH deploy keys, env
 var bundles (`ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, ...) and
 registry logins. Values are never shown again after creation, only the name
-and, for env bundles, the variable names. Credentials are personal by default;
-admins can share admin-owned credentials with other users. Anyone who attaches
-a shared credential can read its value from their agent.
+and, for env bundles, the variable names.
+
+### Credentials in multi-user mode
+
+In `auth.mode=local` and `auth.mode=proxy`, credentials are personal by
+default. The table shows **Owner** and **Access** columns for admins.
+
+![Admin credentials with Owner and Access columns](images/admin-credentials.png)
+
+**Non-admin users** see only their own credentials plus any shared with
+them. Shared credentials can't be edited — only an admin can change them.
+
+![Non-admin credentials view](images/alice-credentials.png)
+
+**Sharing:** Admins can share their own or unowned credentials with all
+users using the **Share** button. A confirmation dialog warns that sharing
+discloses the credential's value to every user who attaches it. Use
+**Unshare** to revoke access (existing agent pods still have the value —
+rotate the credential to revoke it).
+
+![Edit dialog — credential not shared](images/alice-edit-unshared-credential.png)
+
+In `auth.mode=none` there's no Owner or Access column, and no sharing.
 
 The **Used by** column lists the agents each credential is attached to. While
 it's attached to any, **Delete** is disabled (hover it to see which agents):
@@ -453,10 +594,17 @@ detach it from each one with **Edit** first.
 ![Repositories page](images/repositories.png)
 
 A per-user list of git repositories (SSH URL, display name, default branch)
-that the create dialog's **Repository** section offers. Repositories are
-personal by default; admins can share admin-owned repositories. Access keys stay
-in Credentials, and users also need access to a matching SSH credential to
-clone a shared repository.
+that the create dialog's **Repository** section offers.
+
+### Repositories in multi-user mode
+
+In `auth.mode=local` and `auth.mode=proxy`, repositories follow the same
+ownership model as credentials: personal by default, with **Owner** and
+**Access** columns for admins. Admins can share admin-owned or unowned
+repositories with all users using **Share** / **Unshare**. Non-admin users
+see their own plus shared repositories. Access keys stay in Credentials,
+and users also need access to a matching SSH credential to clone a shared
+repository.
 
 The **Used by** column lists the agents that were created with each
 repository (matched by URL). Deleting a repository is always allowed and
@@ -470,6 +618,21 @@ one in the create dialog to start a new instance already logged in.
 **Access files** opens a terminal on a temporary copy of the files, so you can
 inspect or edit them. Then **Save changes**, **Save as** a new saved config,
 or **Discard**.
+
+### Saved configs in multi-user mode
+
+In `auth.mode=local` and `auth.mode=proxy`, saved configs are personal and
+can't be shared. Non-admin users see only their own. Admins see all saved
+configs, including an **Owner** column. "Save config" always saves as the
+current user, even when done from another user's instance (admins only).
+
+![Admin saved configs with Owner column](images/admin-saved-configs.png)
+
+![Non-admin saved configs view](images/alice-saved-configs.png)
+
+When editing an instance, if an attached saved config isn't in your list
+(deleted, or no longer accessible), it's shown as "not in your saved configs"
+and stays attached if it still exists.
 
 ## Settings
 
@@ -485,6 +648,11 @@ Fleet-wide settings:
   Gateway) or Ingress, plus extra labels and annotations for every route.
 - **LLM gateway endpoints**: named LLM gateways (LiteLLM or any
   OpenAI/Anthropic-compatible proxy) the create dialog can fill in.
+- **User field gating** (admin only): controls which instance fields
+  non-admin users may set. Toggles for hostname overrides, buildkit, and
+  the k8s sandbox. A runtime-class allowlist with a default. All switches
+  default to off — non-admins can only use defaults and de-escalate
+  existing gated fields until an admin turns them on.
 
 Changes to defaults affect new instances. Routing, sandbox quota and
 capability images reach an existing instance on its next edit.
