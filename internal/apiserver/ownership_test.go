@@ -29,7 +29,7 @@ func newOwnershipTestServer(t *testing.T) *ownershipTestServer {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, ownershipTestNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 	s := &Server{
 		provisioner:   prov,
 		mux:           http.NewServeMux(),
@@ -181,7 +181,7 @@ func TestTokenOwnerCheck(t *testing.T) {
 			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 				map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 			store := instances.NewStore(k8s, dyn, ownershipTestNS)
-			prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+			prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 
 			var buf bytes.Buffer
 			s := &Server{
@@ -279,7 +279,7 @@ func TestInstanceForAuditTarget(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, ownershipTestNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 
 	var buf strings.Builder
 	s := &Server{
@@ -366,7 +366,7 @@ func TestNameAliasDeprecationHeaders(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, ownershipTestNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 
 	s := &Server{
 		provisioner:   prov,
@@ -424,7 +424,7 @@ func TestListFilteredByOwner(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, ownershipTestNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 
 	s := &Server{
 		provisioner:   prov,
@@ -530,7 +530,7 @@ func TestTransferOwnerUnknownUserLocalMode(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
 	store := instances.NewStore(k8s, dyn, ownershipTestNS)
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 
 	s := &Server{
 		provisioner:   prov,

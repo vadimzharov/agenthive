@@ -317,7 +317,13 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
 			return err
 		}
-		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
+		if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
+			return err
+		}
+		if spec.K8sSandboxEnabled && exposedPortsMode(p.cfg.AuthMode, p.cfg.ExposedPorts) == "restricted" {
+			return p.ensureSandboxNetworkPolicies(ctx, spec.sandboxNamespace(), spec.Namespace)
+		}
+		return nil
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -432,7 +438,13 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
 			return err
 		}
-		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
+		if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
+			return err
+		}
+		if spec.K8sSandboxEnabled && exposedPortsMode(p.cfg.AuthMode, p.cfg.ExposedPorts) == "restricted" {
+			return p.ensureSandboxNetworkPolicies(ctx, spec.sandboxNamespace(), spec.Namespace)
+		}
+		return nil
 	}); err != nil {
 		return applyResult{}, err
 	}
