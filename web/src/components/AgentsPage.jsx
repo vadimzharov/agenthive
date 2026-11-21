@@ -68,11 +68,6 @@ export function AgentsPage({
     [instances, showFinishedTasks]
   );
 
-  // Owner filter: only visible to admins.
-  useEffect(() => {
-    try { localStorage.setItem("ownerFilter", effectiveOwnerFilter); } catch { /* noop */ }
-  }, [effectiveOwnerFilter]);
-
   const uniqueOwners = useMemo(() => {
     const set = new Set(instances.map((i) => effectiveOwner(i.spec.owner)));
     return [...set].filter((o) => o !== "none:").sort();
@@ -81,6 +76,11 @@ export function AgentsPage({
   const validOwnerFilters = new Set(["all", "mine", "unowned", ...uniqueOwners]);
   const effectiveOwnerFilter = validOwnerFilters.has(ownerFilter) ? ownerFilter : "all";
   const ownerFilteringEnabled = showOwners && user?.mode !== "none";
+
+  // Persist owner filter to localStorage (runs after effectiveOwnerFilter is defined).
+  useEffect(() => {
+    try { localStorage.setItem("ownerFilter", effectiveOwnerFilter); } catch { /* noop */ }
+  }, [effectiveOwnerFilter]);
 
   const ownerFilteredInstances = useMemo(() => {
     if (!ownerFilteringEnabled || effectiveOwnerFilter === "all") return filteredInstances;
