@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import { api } from "../lib/api";
 import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut } from "lucide-react";
 import { cn } from "../lib/utils";
 
@@ -57,9 +58,44 @@ const NAV_ITEMS = [
 // { type: "agent", name, tab }), not just a bare id, since highlighting
 // an instance row needs to know *which* instance, not just that the
 // Agents section is active.
+// Release tags (v1.2.3) link to their GitHub release; dev builds
+// (sha-abc1234) and anything else are shown as plain text.
+const RELEASES_URL = "https://github.com/vadimzharov/agenthive/releases/tag/";
+
+function VersionLabel() {
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    api.getVersion().then((v) => {
+      if (!cancelled) setVersion(v);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  if (!version) return null;
+  const isRelease = /^v\d+\.\d+\.\d+/.test(version);
+  const cls = "block truncate px-4 py-3 border-t border-border font-mono text-[11px] text-muted-foreground";
+  return isRelease ? (
+    <a
+      href={RELEASES_URL + encodeURIComponent(version)}
+      target="_blank"
+      rel="noreferrer"
+      title="AgentHive version -- open the release notes"
+      className={cn(cls, "hover:text-foreground transition-colors")}
+    >
+      {version}
+    </a>
+  ) : (
+    <span title="AgentHive version" className={cls}>
+      {version}
+    </span>
+  );
+}
+
 export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin }) {
   return (
-    <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
+    <aside className="sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
         <BeeMark className="h-5 w-5 text-accent" />
         <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
@@ -141,6 +177,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
           </div>
         )}
       </nav>
+      <VersionLabel />
     </aside>
   );
 }
