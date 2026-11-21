@@ -259,9 +259,8 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 	if _, found, err := manager.CredentialByName(context.Background(), "deploy"); !errors.Is(err, ErrNameAmbiguous) || found {
 		t.Fatalf("CredentialByName found=%v err=%v, want ambiguity", found, err)
 	}
-	resolvedPersonal, found, err := manager.ResolveCredentialName(alice, "deploy", []string{shared.ID, personal.ID})
-	if err != nil || !found || resolvedPersonal.ID != personal.ID {
-		t.Fatalf("ResolveCredentialName result=%#v found=%v err=%v, want personal credential", resolvedPersonal, found, err)
+	if _, found, err := manager.ResolveCredentialName(alice, "deploy", []string{shared.ID, personal.ID}); !errors.Is(err, ErrNameAmbiguous) || found || !strings.Contains(err.Error(), personal.ID) || !strings.Contains(err.Error(), shared.ID) {
+		t.Fatalf("ResolveCredentialName found=%v err=%v, want ambiguity naming both IDs", found, err)
 	}
 	resolved, found, err := manager.ResolveCredentialName(alice, "deploy", []string{shared.ID})
 	if err != nil || !found || resolved.ID != shared.ID {

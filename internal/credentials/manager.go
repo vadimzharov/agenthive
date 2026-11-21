@@ -60,7 +60,26 @@ func objectName(id string) string { return credentialPrefix + id }
 
 var ErrNotFound = fmt.Errorf("credential not found")
 var ErrAlreadyExists = fmt.Errorf("credential already exists")
-var ErrNameAmbiguous = fmt.Errorf("credential name is ambiguous")
+var ErrNameAmbiguous = errors.New("credential name is ambiguous")
+
+type AmbiguousNameError struct {
+	IDs []string
+}
+
+func (e AmbiguousNameError) Error() string {
+	return ErrNameAmbiguous.Error() + "; matching IDs: " + strings.Join(e.IDs, ", ")
+}
+
+func (e AmbiguousNameError) Unwrap() error { return ErrNameAmbiguous }
+
+func ambiguousNameError(creds []Credential) error {
+	ids := make([]string, 0, len(creds))
+	for _, cred := range creds {
+		ids = append(ids, cred.ID)
+	}
+	sort.Strings(ids)
+	return AmbiguousNameError{IDs: ids}
+}
 
 type CredentialMetadata struct {
 	ID     string
@@ -586,7 +605,13 @@ func (m *Manager) CredentialByName(ctx context.Context, name string) (Credential
 			continue
 		}
 		if found != nil {
-			return CredentialMetadata{}, false, ErrNameAmbiguous
+			matches := make([]Credential, 0, len(creds))
+			for j := range creds {
+				if creds[j].Name == name {
+					matches = append(matches, creds[j])
+				}
+			}
+			return CredentialMetadata{}, false, ambiguousNameError(matches)
 		}
 		found = &creds[i]
 	}
@@ -601,32 +626,23 @@ func (m *Manager) ResolveCredentialName(ctx context.Context, name string, access
 	if err != nil {
 		return CredentialMetadata{}, false, err
 	}
-	var found *Credential
+	allowed := make(map[string]bool, len(accessibleIDs))
 	for _, id := range accessibleIDs {
-		for i := range creds {
-			if creds[i].ID != id || creds[i].Name != name {
-				continue
-			}
-			if found != nil && found.ID != creds[i].ID {
-				if actor.RoleFrom(ctx) == "admin" {
-					return CredentialMetadata{}, false, ErrNameAmbiguous
-				}
-				if found.Owner == effectiveOwner(actor.From(ctx)) {
-					continue
-				}
-				if creds[i].Owner == effectiveOwner(actor.From(ctx)) {
-					found = &creds[i]
-					continue
-				}
-				return CredentialMetadata{}, false, ErrNameAmbiguous
-			}
-			found = &creds[i]
+		allowed[id] = true
+	}
+	matches := make([]Credential, 0, 1)
+	for _, cred := range creds {
+		if cred.Name == name && allowed[cred.ID] {
+			matches = append(matches, cred)
 		}
 	}
-	if found == nil {
+	if len(matches) > 1 {
+		return CredentialMetadata{}, false, ambiguousNameError(matches)
+	}
+	if len(matches) == 0 {
 		return CredentialMetadata{}, false, nil
 	}
-	return metadata(*found), true, nil
+	return metadata(matches[0]), true, nil
 }
 
 func (m *Manager) AccessibleCredentialIDs(ctx context.Context, owner string) ([]string, error) {

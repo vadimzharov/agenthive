@@ -124,6 +124,10 @@ func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testin
 	if nameErr == nil || nameErr.Error() != foreignErr.Error() {
 		t.Fatalf("name=%v foreign=%v, want identical errors", nameErr, foreignErr)
 	}
+	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:bob", "bob-key", "", nil, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("bob attaching bob-key: %v", err)
+	}
 }
 
 func TestReferenceUsage(t *testing.T) {
