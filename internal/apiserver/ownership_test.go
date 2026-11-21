@@ -897,8 +897,8 @@ func TestCredentialOwnershipRoutes(t *testing.T) {
 	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, httptest.NewRequest("DELETE", "/api/credentials/duplicate", nil))
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "ambiguous") {
-		t.Fatalf("ambiguous credential alias status %d, body %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("admin alias to foreign credential status %d, body %s, want 404", rec.Code, rec.Body.String())
 	}
 }
 

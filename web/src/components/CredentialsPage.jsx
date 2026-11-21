@@ -187,7 +187,7 @@ export function CredentialsPage({ user, authMode }) {
                   <Td className="text-right whitespace-nowrap">
                     {/* In use: the API refuses the delete (409), so say why up front. */}
                     <span title={c.usedBy?.length ? `Attached to ${c.usedBy.join(", ")} -- detach it from each agent first` : undefined}>
-                      {isAdmin && authMode !== "none" && canManage(c) && (
+                      {isAdmin && authMode !== "none" && (effectiveOwner(c.owner) === "none:" || effectiveOwner(c.owner) === effectiveOwner(user?.subject)) && (
                         <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(c)}>
                           <Users className="h-3.5 w-3.5" /> {c.shared ? "Unshare" : "Share"}
                         </Button>

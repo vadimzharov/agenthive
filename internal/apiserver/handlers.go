@@ -641,6 +641,8 @@ func (s *Server) handleShareCredential(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, credentials.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
+	case strings.Contains(err.Error(), "only unowned"):
+		writeError(w, http.StatusForbidden, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
 	default:
@@ -1326,6 +1328,8 @@ func (s *Server) handleShareRepository(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrRepositoryNotOwner):
 		writeError(w, http.StatusForbidden, err)
+	case err != nil && strings.Contains(err.Error(), "already in the list"):
+		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
 	default:

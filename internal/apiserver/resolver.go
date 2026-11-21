@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -197,6 +198,11 @@ func (s *Server) credentialFor(w http.ResponseWriter, r *http.Request, write boo
 		writeError(w, http.StatusInternalServerError, err)
 		return nil, false
 	}
+	ownCreds, err := s.creds.List(actor.WithRole(r.Context(), "user"), instances.EffectiveOwner(id.Subject))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return nil, false
+	}
 
 	var cred *credentials.Credential
 	isAlias := false
@@ -207,15 +213,15 @@ func (s *Server) credentialFor(w http.ResponseWriter, r *http.Request, write boo
 		}
 	}
 	if cred == nil {
-		for i := range creds {
-			if creds[i].Name != param {
+		for i := range ownCreds {
+			if ownCreds[i].Name != param {
 				continue
 			}
 			if cred != nil {
 				writeError(w, http.StatusConflict, errors.New("credential name is ambiguous; use its ID"))
 				return nil, false
 			}
-			cred = &creds[i]
+			cred = &ownCreds[i]
 			isAlias = true
 		}
 	}

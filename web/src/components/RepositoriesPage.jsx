@@ -157,7 +157,7 @@ export function RepositoriesPage({ user, authMode }) {
                   <Td>{r.shared ? "Shared" : "Personal"}</Td>
                   <Td className="text-muted-foreground">{r.usedBy?.length ? r.usedBy.join(", ") : "—"}</Td>
                   <Td className="text-right whitespace-nowrap">
-                    {isAdmin && authMode !== "none" && canManage(r) && (
+                    {isAdmin && authMode !== "none" && (effectiveOwner(r.owner) === "none:" || effectiveOwner(r.owner) === effectiveOwner(user?.subject)) && (
                       <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(r)}>
                         <Users className="h-3.5 w-3.5" /> {r.shared ? "Unshare" : "Share"}
                       </Button>
