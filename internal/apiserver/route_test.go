@@ -296,6 +296,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/llm-endpoints", admin, false},
 	{"GET /api/settings/litellm-endpoints", user, false},
 	{"PUT /api/settings/litellm-endpoints", admin, false},
+	{"GET /api/settings/user-field-gating", user, false},
+	{"PUT /api/settings/user-field-gating", admin, false},
 	{"GET /", public, false},
 }
 

@@ -30,6 +30,7 @@ export function AgentsPage({
   onOpenAgent,
   showOwners,
   onTransferOwner,
+  user,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
@@ -217,6 +218,7 @@ export function AgentsPage({
         instance={editingInstance}
         onSaved={handleSaved}
         onApplyingInBackground={() => onRefresh()}
+        user={user}
       />
 
       <ConfirmDialog

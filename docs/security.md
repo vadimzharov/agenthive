@@ -268,6 +268,19 @@ Read this before exposing AgentHive beyond your own workstation.
   allowlist for that is cluster/provider-specific. Add one yourself in
   `internal/instances/networkpolicy_multiuser.go` if your threat model needs it (e.g.
   these agents should never reach your internal network).
+- **User field gating (issue #228).** In `auth.mode=local` or `proxy`,
+  non-admin users cannot set certain instance fields by default: hostname
+  overrides (`ingressHost`, `codeServerHost`, `browserHost`,
+  `opencodeTerminalHost`), buildkit (`buildkitEnabled` — privileged
+  container with `hostPID`), the k8s sandbox (`k8sSandboxEnabled` —
+  separate namespace with `admin` ClusterRole), and runtime class
+  (controlled by an admin-set allowlist with a default). These controls
+  live at `PUT /api/settings/user-field-gating` (admin-only). An admin
+  can toggle each one to allow non-admin users to set the corresponding
+  field. De-escalation (turning off buildkit or sandbox) is always
+  allowed for any user. Existing instances keep their values; gating
+  only applies to Create and Update operations. In `auth.mode=none`
+  everyone is admin, so gating has no effect.
 - **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
   rules: buildkitd (`:1234`) and the registry (`:5000`) only from the same
