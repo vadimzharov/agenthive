@@ -80,17 +80,18 @@ export function AgentsPage({
 
   const validOwnerFilters = new Set(["all", "mine", "unowned", ...uniqueOwners]);
   const effectiveOwnerFilter = validOwnerFilters.has(ownerFilter) ? ownerFilter : "all";
+  const ownerFilteringEnabled = showOwners && user?.mode !== "none";
 
   const ownerFilteredInstances = useMemo(() => {
-    if (effectiveOwnerFilter === "all") return filteredInstances;
+    if (!ownerFilteringEnabled || effectiveOwnerFilter === "all") return filteredInstances;
     if (effectiveOwnerFilter === "mine") {
       return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwner(user?.subject));
     }
     if (effectiveOwnerFilter === "unowned") return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === "none:");
     return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwnerFilter);
-  }, [filteredInstances, effectiveOwnerFilter, user]);
-  const displayedInstances = showOwners ? ownerFilteredInstances : filteredInstances;
-  const noAgentsForOwner = showOwners && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
+  }, [filteredInstances, effectiveOwnerFilter, ownerFilteringEnabled, user]);
+  const displayedInstances = ownerFilteringEnabled ? ownerFilteredInstances : filteredInstances;
+  const noAgentsForOwner = ownerFilteringEnabled && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
 
   function openCreate() {
     setEditingInstance(null);
@@ -170,7 +171,7 @@ export function AgentsPage({
               {!showFinishedTasks && <span className="text-muted-foreground/70">({finishedTaskCount} hidden)</span>}
             </label>
           )}
-          {showOwners && (
+           {ownerFilteringEnabled && (
             <select
               value={effectiveOwnerFilter}
               onChange={(e) => setOwnerFilter(e.target.value)}
