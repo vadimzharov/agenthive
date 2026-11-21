@@ -18,6 +18,8 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -32,6 +34,8 @@ func newOwnershipTestServer(t *testing.T) *ownershipTestServer {
 	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
 	s := &Server{
 		provisioner:   prov,
+		creds:         credentials.NewManager(k8s, ownershipTestNS),
+		agentSettings: instances.NewAgentSettingsStore(k8s, ownershipTestNS),
 		mux:           http.NewServeMux(),
 		authenticator: &NoneAuthenticator{},
 		authMode:      AuthModeNone,
@@ -186,6 +190,8 @@ func TestTokenOwnerCheck(t *testing.T) {
 			var buf bytes.Buffer
 			s := &Server{
 				provisioner:   prov,
+				creds:         credentials.NewManager(k8s, ownershipTestNS),
+				agentSettings: instances.NewAgentSettingsStore(k8s, ownershipTestNS),
 				mux:           http.NewServeMux(),
 				authMode:      AuthMode(mode),
 				auditLogger:   NewAuditLogger(&buf),
@@ -844,11 +850,111 @@ func TestListAndDetailIncludeOwner(t *testing.T) {
 	}
 }
 
-// Names are unique only per owner (#226), so two users can each own an
-// instance called "dup". Every {id} route must then act on the instance
-// it was given, not trip over the shared name: before this was fixed,
-// Details/Check/Update/Restart/Passwords/Logs/SaveConfig looked records up
-// by name and failed with "2 AgentInstance objects are named ...".
+func TestCredentialOwnershipRoutes(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	ctxAlice := actor.With(context.Background(), "local:alice")
+	own, err := s.creds.Create(ctxAlice, credentials.CreateRequest{Name: "own", Kind: credentials.KindEnv, EnvValues: map[string]string{"A": "1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := s.creds.Create(actor.WithRole(ctxAlice, "admin"), credentials.CreateRequest{Name: "shared", Kind: credentials.KindEnv, EnvValues: map[string]string{"B": "2"}, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.authMode = AuthModeLocal
+	do := func(subject, method, path, body string) *httptest.ResponseRecorder {
+		s.authenticator = &fakeAuthenticator{id: Identity{Subject: subject, Via: "local"}}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		s.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := do("local:bob", "GET", "/api/credentials", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), shared.ID) || strings.Contains(rec.Body.String(), own.ID) {
+		t.Fatalf("filtered credential list: status %d body %s", rec.Code, rec.Body.String())
+	}
+	foreign := do("local:bob", "DELETE", "/api/credentials/"+own.ID, "")
+	unknown := do("local:bob", "DELETE", "/api/credentials/zzzzzzzzzzzz", "")
+	if foreign.Code != http.StatusNotFound || foreign.Body.String() != unknown.Body.String() {
+		t.Fatalf("foreign/unknown credential responses differ: %d %q; %d %q", foreign.Code, foreign.Body.String(), unknown.Code, unknown.Body.String())
+	}
+	if rec := do("local:bob", "DELETE", "/api/credentials/"+shared.ID, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("shared credential delete status %d, want 403", rec.Code)
+	}
+	if rec := do("local:bob", "DELETE", "/api/credentials/own", ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("foreign credential name alias status %d, want 404", rec.Code)
+	}
+	if rec := do("local:alice", "DELETE", "/api/credentials/own", ""); rec.Code != http.StatusNoContent || rec.Header().Get("Deprecation") == "" {
+		t.Fatalf("credential alias delete status %d, deprecation %q", rec.Code, rec.Header().Get("Deprecation"))
+	}
+	for _, owner := range []string{"local:alice", "local:bob"} {
+		if _, err := s.creds.Create(actor.With(context.Background(), owner), credentials.CreateRequest{Name: "duplicate", Kind: credentials.KindEnv, EnvValues: map[string]string{"A": "1"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("DELETE", "/api/credentials/duplicate", nil))
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "ambiguous") {
+		t.Fatalf("ambiguous credential alias status %d, body %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRepositoryOwnershipRoutes(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	aliceCtx := actor.With(context.Background(), "local:alice")
+	repo, err := s.agentSettings.CreateRepository(aliceCtx, instances.SavedRepository{URL: "git@github.com:alice/repo.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.authMode = AuthModeLocal
+	do := func(subject, method, path, body string) *httptest.ResponseRecorder {
+		s.authenticator = &fakeAuthenticator{id: Identity{Subject: subject, Via: "local"}}
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		s.mux.ServeHTTP(rec, req)
+		return rec
+	}
+	foreign := do("local:bob", "DELETE", "/api/repositories/"+repo.ID, "")
+	unknown := do("local:bob", "DELETE", "/api/repositories/unknown", "")
+	if foreign.Code != http.StatusNotFound || foreign.Body.String() != unknown.Body.String() {
+		t.Fatalf("foreign/unknown repository responses differ: %d %q; %d %q", foreign.Code, foreign.Body.String(), unknown.Code, unknown.Body.String())
+	}
+	if rec := do("local:alice", "PUT", "/api/repositories/"+repo.ID+"/shared", `{"shared":true}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("non-admin share repository status %d, want 403", rec.Code)
+	}
+	if rec := do("local:bob", "PUT", "/api/repositories/"+repo.ID, `{"url":"git@github.com:alice/new.git"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("foreign repository update status %d, want 404", rec.Code)
+	}
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	foreignAdminShare := httptest.NewRecorder()
+	foreignAdminReq := httptest.NewRequest("PUT", "/api/repositories/"+repo.ID+"/shared", strings.NewReader(`{"shared":true}`))
+	foreignAdminReq.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(foreignAdminShare, foreignAdminReq)
+	if foreignAdminShare.Code != http.StatusForbidden {
+		t.Fatalf("admin share of user-owned repository status %d, want 403", foreignAdminShare.Code)
+	}
+	adminRepo, err := s.agentSettings.CreateRepository(actor.With(context.Background(), "local:admin"), instances.SavedRepository{URL: "git@github.com:admin/repo.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminShare := httptest.NewRecorder()
+	adminReq := httptest.NewRequest("PUT", "/api/repositories/"+adminRepo.ID+"/shared", strings.NewReader(`{"shared":true}`))
+	adminReq.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(adminShare, adminReq)
+	if adminShare.Code != http.StatusOK {
+		t.Fatalf("admin share repository status %d, body %s", adminShare.Code, adminShare.Body.String())
+	}
+	if rec := do("local:bob", "DELETE", "/api/repositories/"+adminRepo.ID, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("delete shared repository status %d, want 403", rec.Code)
+	}
+}
+
 func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
 	s := newOwnershipTestServer(t)
 	a := s.addInstance(t, "dup", "bcdfghjklmnp", "local:alice")

@@ -85,11 +85,19 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
+	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs)
+	if err != nil {
+		return nil, err
+	}
+	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
+		return nil, err
+	}
 	resolvedSkills, err := p.resolveCustomSkills(ctx, req.CustomSkills)
 	if err != nil {
 		return nil, err
 	}
-	if err := p.validateReferences(ctx, req.SSHCredentialName, req.EnvCredentialNames, req.DockerConfigCredentialNames, nil); err != nil {
+	if err := p.validateReferences(ctx, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName), credentialRefs(req.EnvCredentialIDs, req.EnvCredentialNames), credentialRefs(req.DockerConfigCredentialIDs, req.DockerConfigCredentialNames), nil); err != nil {
 		return nil, err
 	}
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
@@ -196,7 +204,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
 		return nil, err
 	}
-	if err := validateClonePlan(repos, req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
+	if err := validateClonePlan(repos, req.CloneIntoSubdir, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)); err != nil {
 		return nil, err
 	}
 
@@ -248,8 +256,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		ResourceRequestsMemory:      firstNonEmpty(req.ResourceRequestsMemory, defaultResourceRequestsMemory),
 		ResourceLimitsMemory:        firstNonEmpty(req.ResourceLimitsMemory, defaultResourceLimitsMemory),
 		SSHCredentialName:           req.SSHCredentialName,
+		SSHCredentialID:             req.SSHCredentialID,
 		EnvCredentialNames:          req.EnvCredentialNames,
+		EnvCredentialIDs:            req.EnvCredentialIDs,
 		DockerConfigCredentialNames: req.DockerConfigCredentialNames,
+		DockerConfigCredentialIDs:   req.DockerConfigCredentialIDs,
 		CustomSkills:                req.CustomSkills,
 		AppliedCustomSkills:         customSkillContentHashes(resolvedSkills),
 		RestoredConfigFrom:          req.RestoreConfigFrom,
@@ -564,11 +575,19 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	req.SSHCredentialID, req.EnvCredentialIDs, req.DockerConfigCredentialIDs = sshID, envIDs, registryIDs
+	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return checkCreateWarnings{}, err
 	}
 
-	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, req.SSHCredentialName); err != nil {
+	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
@@ -600,7 +619,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := validateToolbox(checkSpec); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := p.validateReferences(ctx, req.SSHCredentialName, req.EnvCredentialNames, req.DockerConfigCredentialNames, req.CustomSkills); err != nil {
+	if err := p.validateReferences(ctx, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName), credentialRefs(req.EnvCredentialIDs, req.EnvCredentialNames), credentialRefs(req.DockerConfigCredentialIDs, req.DockerConfigCredentialNames), req.CustomSkills); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	// Task-mode browser precheck: same native-sidecar version gate as
@@ -848,23 +867,60 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	spec.ResourceRequestsCPU = firstNonEmpty(req.ResourceRequestsCPU, spec.ResourceRequestsCPU)
 	spec.ResourceRequestsMemory = firstNonEmpty(req.ResourceRequestsMemory, spec.ResourceRequestsMemory)
 	spec.ResourceLimitsMemory = firstNonEmpty(req.ResourceLimitsMemory, spec.ResourceLimitsMemory)
-	if req.SSHCredentialName != nil {
-		spec.SSHCredentialName = *req.SSHCredentialName
+	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
+		name := ""
+		if req.SSHCredentialName != nil {
+			name = *req.SSHCredentialName
+		}
+		id := ""
+		if req.SSHCredentialID != nil {
+			id = *req.SSHCredentialID
+		}
+		resolved, _, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), name, id, nil, nil, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		spec.SSHCredentialID = resolved
+		spec.SSHCredentialName = ""
+		if resolved != "" {
+			if id == "" {
+				spec.SSHCredentialName = name
+			} else if reader, ok := p.creds.(CredentialMetadataReader); ok {
+				if meta, found, err := reader.CredentialByID(ctx, resolved); err != nil {
+					return nil, err
+				} else if found {
+					spec.SSHCredentialName = meta.Name
+				}
+			}
+		}
 	}
-	if req.EnvCredentialNames != nil {
-		spec.EnvCredentialNames = req.EnvCredentialNames
+	if req.EnvCredentialIDs != nil || req.EnvCredentialNames != nil {
+		names, ids := req.EnvCredentialNames, req.EnvCredentialIDs
+		_, resolved, _, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", names, ids, nil, nil)
+		if err != nil {
+			return nil, err
+		}
+		spec.EnvCredentialIDs, spec.EnvCredentialNames = resolved, names
 	}
-	if req.DockerConfigCredentialNames != nil {
-		spec.DockerConfigCredentialNames = req.DockerConfigCredentialNames
+	if req.DockerConfigCredentialIDs != nil || req.DockerConfigCredentialNames != nil {
+		names, ids := req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs
+		_, _, resolved, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), "", "", nil, nil, names, ids)
+		if err != nil {
+			return nil, err
+		}
+		spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames = resolved, names
 	}
 	if req.CustomSkills != nil {
 		spec.CustomSkills = customSkills
+	}
+	if err := p.authorizeCredentialAttachments(ctx, existing, spec.SSHCredentialID, spec.EnvCredentialIDs, spec.DockerConfigCredentialIDs); err != nil {
+		return nil, err
 	}
 	// Every attached credential and skill must exist, checked against
 	// the merged spec so an Update that detaches a missing item passes
 	// (issue #101). Only checked here; the controller copies their
 	// content when it applies the change.
-	if err := p.validateReferences(ctx, spec.SSHCredentialName, spec.EnvCredentialNames, spec.DockerConfigCredentialNames, spec.CustomSkills); err != nil {
+	if err := p.validateReferences(ctx, firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName), credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames), credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames), spec.CustomSkills); err != nil {
 		return nil, err
 	}
 	// One pass over every registered capability's validation rule --
@@ -1491,13 +1547,13 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 		}
 	}
 
-	if spec.SSHCredentialName != "" {
+	if firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName) != "" {
 		values["sshSecretName"] = sshSecretName(spec.releaseName())
 	}
-	if len(spec.EnvCredentialNames) > 0 {
+	if len(credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)) > 0 {
 		values["envSecretName"] = envSecretName(spec.releaseName())
 	}
-	if len(spec.DockerConfigCredentialNames) > 0 {
+	if len(credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)) > 0 {
 		values["dockerConfigSecretName"] = dockerConfigSecretName(spec.releaseName())
 	}
 

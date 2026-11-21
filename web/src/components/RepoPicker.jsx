@@ -90,6 +90,7 @@ export function RepoPicker({ savedRepos, value, onChange, cloneIntoSubdir, onClo
                 onCheckedChange={(v) => toggleSaved(r, v === true)}
               />
               <span className="font-medium shrink-0">{r.displayName}</span>
+              {r.shared && <span className="text-[10px] uppercase tracking-wide text-accent shrink-0">Shared</span>}
               <span className="font-mono text-xs text-muted-foreground truncate">{r.url}</span>
             </label>
           ))}

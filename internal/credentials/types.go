@@ -30,9 +30,9 @@ const (
 // EnvSecretKeys -- "that it's configured and what the env keys are called",
 // not what they're set to).
 type Credential struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Kind Kind   `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   Kind   `json:"kind"`
 	Owner  string `json:"owner"`
 	Shared bool   `json:"shared"`
 	// EnvKeys is only populated for Kind == KindEnv -- the env var names

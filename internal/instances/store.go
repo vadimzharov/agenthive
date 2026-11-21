@@ -547,6 +547,72 @@ func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance,
 // an empty owner. Leaves old-format claims in place (they carry an
 // ownerReference to the CR, so Kubernetes garbage-collects them when the
 // instance is deleted). Idempotent: AlreadyExists counts as done.
+func (s *Store) MigrateCredentialReferences(ctx context.Context, reader interface {
+	CredentialByName(ctx context.Context, name string) (CredentialMetadata, bool, error)
+	CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error)
+}) error {
+	if reader == nil {
+		return fmt.Errorf("credential metadata reader is not configured")
+	}
+	specs, err := s.List(ctx)
+	if err != nil {
+		return fmt.Errorf("listing instances for credential-reference migration: %w", err)
+	}
+	for _, spec := range specs {
+		changed := false
+		if spec.SSHCredentialID == "" && spec.SSHCredentialName != "" {
+			meta, found, err := reader.CredentialByName(ctx, spec.SSHCredentialName)
+			if err != nil {
+				return fmt.Errorf("looking up SSH credential %q: %w", spec.SSHCredentialName, err)
+			}
+			if found && meta.Kind == "ssh" {
+				spec.SSHCredentialID, changed = meta.ID, true
+			}
+		}
+		migrate := func(names, ids []string, kind string) ([]string, bool, error) {
+			if len(ids) > 0 {
+				return ids, false, nil
+			}
+			out := make([]string, len(names))
+			any := false
+			for i, name := range names {
+				meta, found, err := reader.CredentialByName(ctx, name)
+				if err != nil {
+					return nil, false, fmt.Errorf("looking up %s credential %q: %w", kind, name, err)
+				}
+				if found && meta.Kind == kind {
+					out[i], any = meta.ID, true
+				}
+			}
+			if !any {
+				return nil, false, nil
+			}
+			return out, true, nil
+		}
+		var did bool
+		spec.EnvCredentialIDs, did, err = migrate(spec.EnvCredentialNames, spec.EnvCredentialIDs, "env")
+		if err != nil {
+			return err
+		}
+		changed = changed || did
+		spec.DockerConfigCredentialIDs, did, err = migrate(spec.DockerConfigCredentialNames, spec.DockerConfigCredentialIDs, "registry")
+		if err != nil {
+			return err
+		}
+		changed = changed || did
+		if changed {
+			reqID, err := newRequestID()
+			if err != nil {
+				return err
+			}
+			if err := s.SaveSpec(ctx, spec, reqID); err != nil {
+				return fmt.Errorf("saving credential references for %q: %w", spec.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
 func (s *Store) MigrateNameClaims(ctx context.Context) error {
 	specs, err := s.List(ctx)
 	if err != nil {

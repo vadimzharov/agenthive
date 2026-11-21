@@ -65,6 +65,29 @@ func newReconcileTestProvisioner(t *testing.T) (*Provisioner, *fake.Clientset) {
 	return &Provisioner{k8s: client, store: store, agentSettings: settings, cfg: DefaultConfig()}, client
 }
 
+func TestApplyCredentialsDeletesDetachedSecrets(t *testing.T) {
+	ctx := context.Background()
+	namespace := "hive-bcdfghjklmnp"
+	release := namespace
+	secrets := []*corev1.Secret{
+		{ObjectMeta: metav1.ObjectMeta{Name: sshSecretName(release), Namespace: namespace}},
+		{ObjectMeta: metav1.ObjectMeta{Name: envSecretName(release), Namespace: namespace}},
+		{ObjectMeta: metav1.ObjectMeta{Name: dockerConfigSecretName(release), Namespace: namespace}},
+	}
+	client := fake.NewSimpleClientset(secrets[0], secrets[1], secrets[2])
+	p := &Provisioner{k8s: client}
+	spec := StoredSpec{Name: "agent", Namespace: namespace, WorkloadName: release}
+
+	if err := p.applyCredentials(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range secrets {
+		if _, err := client.CoreV1().Secrets(namespace).Get(ctx, secret.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Errorf("Secret %q still exists or returned unexpected error: %v", secret.Name, err)
+		}
+	}
+}
+
 func createTestCR(t *testing.T, p *Provisioner, spec StoredSpec, gen int64, requestID string) {
 	t.Helper()
 	cr := specToCR(spec, storeTestNS)

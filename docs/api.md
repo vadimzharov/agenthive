@@ -455,13 +455,14 @@ afterwards; recreate the instance instead.
 | `llmBaseUrl`, `llmModels` | string, string[] | An LLM gateway: any OpenAI/Anthropic-compatible proxy, e.g. LiteLLM. A non-empty URL turns it on. opencode gets a generated `provider.llm`; Claude gets `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`; Codex gets a generated system config at `/etc/codex/config.toml` with `model_providers.llm`. Codex's writable `~/.codex/config.toml` overrides these defaults and is saved/restored with its config PVC; `llm` is reserved because a user provider with that name replaces the gateway provider. A user's `/model` choice persists even if a later `llmModels` change removes it, then Codex reports it unavailable on a request. Attach the API key as an env credential (`LLM_API_KEY` for opencode and Codex, `ANTHROPIC_API_KEY` for Claude). The old names from before the LLM gateway rename, `litellmBaseUrl`/`litellmModels`, are still accepted; the new names win if both are sent. |
 | `llmSetDefault` | bool | **Create-only.** opencode: start sessions on `llm/<first model>`. Also accepted as `litellmSetDefault`. |
 | `opencodeConfigJson` | string | opencode only: raw `opencode.json`. With an LLM gateway set, the generated `provider.llm` is merged into it; see [opencode.json and the LLM gateway](#opencodejson-and-the-llm-gateway). |
-| `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires `sshCredentialName`. |
+| `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires an attached SSH credential (`sshCredentialId`; deprecated `sshCredentialName` is also accepted). |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
 | `restoreConfigFrom` | string | **Create-only.** Name of a [saved config](#saved-configs) to restore into the new `config` PVC. Persistent Claude/Codex only, and the agent type must match. |
-| `sshCredentialName` | string | An SSH [credential](#credentials) to attach. Must exist and be of kind `ssh`, or it's a `400`. |
-| `envCredentialNames` | string[] | Env credentials to attach. Merged into one env Secret; later names win on a key collision. Each must exist and be of kind `env`. |
-| `dockerConfigCredentialNames` | string[] | Registry credentials to attach (for `buildctl` pushes). Each must exist and be of kind `registry`. |
+| `sshCredentialId` | string | Stable ID of an accessible SSH [credential](#credentials) to attach. Must be of kind `ssh`, or it's a `400`. |
+| `envCredentialIds` | string[] | Stable IDs of accessible env credentials to attach. Merged into one env Secret; later IDs win on a key collision. Each must be of kind `env`. |
+| `dockerConfigCredentialIds` | string[] | Stable IDs of accessible registry credentials to attach (for `buildctl` pushes). Each must be of kind `registry`. |
+| `sshCredentialName`, `envCredentialNames`, `dockerConfigCredentialNames` | string, string[] | Deprecated name-based compatibility fields. Names resolve only among credentials the caller may attach; use IDs to avoid ambiguity. Responses include both IDs and names. |
 | `customSkills` | string[] | [Custom skills](#custom-skills) to mount. Unknown names are a `400`. |
 | `serverPassword`, `codeServerPassword`, `browserPassword` | string | **Write-only.** Basic-auth passwords for the agent UI/terminal, code-server and the browser UI. Generated when empty. |
 
@@ -648,9 +649,10 @@ and the merge rules differ by field type:
 | Strings (`imageTag`, `ingressHost`, `runtimeClassName`, `llmBaseUrl`, …) | Keep the current value. There's no way to clear these back to empty. | Replace. |
 | Booleans (`toolboxEnabled`, `codeServerEnabled`, `buildkitEnabled`, `k8sSandboxEnabled`, …) | Omitted: keep. | `true`/`false`: set. |
 | `opencodeConfigJson` | Omitted: keep. | `""` clears it; any other string replaces it. |
-| `sshCredentialName` | Omitted: keep. | `""` detaches; a name replaces. |
+| `sshCredentialId` | Omitted: keep. | `""` detaches; an accessible ID replaces. |
+| `sshCredentialName` | Deprecated; omitted: keep. | `""` detaches; an accessible name replaces. |
 | `volumeRetentionPolicy` | Omitted: keep. | `"delete"` or `""`: delete volumes with the instance; `"retain"`: keep them. Saved only, no restart and no `restartPending`. |
-| Lists (`envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `llmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. |
+| Lists (`envCredentialIds`, `dockerConfigCredentialIds`, `envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `llmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. Prefer ID lists for credentials. |
 
 `k8sSandboxNamespace` can't be chosen: omit it, or send the current value
 (`hive-<id>-sandbox`). Turning a capability (`codeServerEnabled`,
@@ -660,16 +662,16 @@ it the [default hostname](#hostnames).
 ```sh
 # Detach all env credentials and enable the browser sidecar
 curl -s -X PUT $AH/api/instances/demo-claude -H 'Content-Type: application/json' \
-  -d '{"envCredentialNames": [], "browserEnabled": true, "browserHost": "demo-claude-web.agents.example.com"}'
+  -d '{"envCredentialIds": [], "browserEnabled": true, "browserHost": "demo-claude-web.agents.example.com"}'
 ```
 
 ### Missing credentials and skills
 
-An instance refers to credentials and custom skills by name. Deleting one
-that's still attached is refused (`409`), but a reference can still be left
-pointing at nothing: the credential's Secret or ConfigMap, or the skill's
-ConfigMap, was deleted directly in Kubernetes, or it was deleted before
-these checks existed.
+An instance refers to credentials by stable ID and custom skills by name.
+Deleting a credential that's still attached is refused (`409`), but a reference
+can still be left pointing at nothing: the credential's Secret or ConfigMap, or
+the skill's ConfigMap, was deleted directly in Kubernetes, or it was deleted
+before these checks existed.
 
 The running agent isn't affected: its pod uses the instance's own copy of
 the credentials and skills, so pod restarts and
@@ -687,9 +689,8 @@ that's missing or attached in a slot of the wrong kind:
 
 The update checks the merged spec, so it's rejected even when the request
 doesn't touch these fields, and nothing is saved. To fix it, send the list
-without the missing name (for example `"envCredentialNames": ["llm-keys"]`,
-or `"sshCredentialName": ""`), or recreate the item with the same name and
-kind.
+without the missing credential ID (for example `"envCredentialIds": ["bcdfghjklmnp"]`,
+or `"sshCredentialId": ""`), or recreate the credential and attach its new ID.
 
 ### Restart an instance
 
@@ -984,29 +985,38 @@ The session object:
 ## Credentials
 
 Reusable secrets, created once and attached to any number of instances by
-name. Values are stored in a Secret in AgentHive's namespace and copied into
-an instance's own Secret when it's created or updated. **No endpoint returns
-a value.**
+stable ID. Values are stored in a Secret in AgentHive's namespace and copied
+into an instance's own Secret when it's created or updated. **No endpoint
+returns a value.** Users see their personal credentials and shared credentials;
+admins see all credentials. Credentials are personal by default. Only an admin
+can share an unowned or admin-owned credential, and attached shared values are
+readable by users who can open their own instance terminal.
 
 ### The `Credential` object
 
 ```json
-{"name": "demo-llm-keys", "kind": "env", "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z", "usedBy": ["demo-claude"]}
+{"id": "bcdfghjklmnp", "name": "demo-llm-keys", "kind": "env", "owner": "local:alice", "shared": false, "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z", "usedBy": ["demo-claude"]}
 ```
 
-`envKeys` is set for `env` credentials and `registryServer` for `registry`
-credentials. SSH credentials only show the name. `usedBy` lists the
-instances that have the credential attached, sorted (`[]` when none). It's
-returned by `GET /api/credentials` only, not by `POST`.
+`id` is the stable credential identifier; routes and instance references use
+it. `owner` is the owning subject (`none:` means unowned), and `shared` controls
+whether non-owners can list and attach the credential. `envKeys` is set for
+`env` credentials and `registryServer` for `registry` credentials. SSH
+credentials only show the name. `usedBy` lists visible instances that have the
+credential attached, sorted (`[]` when none). It is returned by
+`GET /api/credentials` only, not by `POST`.
 
 ### `GET /api/credentials`
 
-`200`: array of `Credential`, sorted by name.
+`200`: array of `Credential`, sorted by name. Users receive their own and
+shared credentials; admins receive all.
 
 ### `POST /api/credentials`
 
-Create a credential. `name` follows the same rules as instance names. Set the
-fields that match `kind`:
+Create a credential. `name` follows the same rules as instance names and must
+be unique within its owner scope. It is personal by default. `shared: true` is
+admin-only and can only be requested by an admin creating an admin-owned
+credential. Set the fields that match `kind`:
 
 | `kind` | Fields |
 |---|---|
@@ -1023,12 +1033,19 @@ curl -s -X POST $AH/api/credentials -H 'Content-Type: application/json' -d '{
 ```
 
 `201` with the `Credential` (no values), `400` on validation errors, `409` if
-the name exists. There's no update: to rotate a value, detach it everywhere,
-delete it and create it again.
+the name is already used in that owner/shared scope. There's no value update:
+to rotate it, detach it everywhere, delete it and create it again. Admins can
+share or unshare an admin-owned (or unowned) credential:
 
-### `DELETE /api/credentials/{name}`
+### `PUT /api/credentials/{id}/shared`
 
-`204` on success, `404` if missing, `409` if any instance still has it
+Body `{"shared": true}` (or `false`). Admin only; returns the updated
+`Credential`. Sharing does not revoke values already copied into instances.
+
+### `DELETE /api/credentials/{id}`
+
+`204` on success, `404` if missing or inaccessible, `403` if a shared
+credential is being changed by a non-owner, `409` if any instance still has it
 attached. The error message names those instances:
 
 ```json
@@ -1074,33 +1091,40 @@ existed have them off.
 | `POST /api/custom-skills` | Body `{name, description, body, showOnHive, hiveLabel}`. `name`: lowercase words joined by `-`, at most 57 characters, not a built-in skill name. `description`: required, one line. `showOnHive`/`hiveLabel`: optional, see above. `201`, `400` (validation), `409` (exists). |
 | `GET /api/custom-skills/{name}` | `200` or `404`. |
 | `PUT /api/custom-skills/{name}` | Body `{description, body, showOnHive, hiveLabel}`. A full replace: an omitted `showOnHive`/`hiveLabel` turns the hex off. The name can't change. `200`, `400`, `404`. |
-| `DELETE /api/custom-skills/{name}` | `204`, `404`, or `409` if still attached to instances; the message names them, same as for [credentials](#delete-apicredentialsname). |
+| `DELETE /api/custom-skills/{name}` | `204`, `404`, or `409` if still attached to instances; the message names them, same as for [credentials](#delete-apicredentialsid). |
 
 ## Repositories
 
-A fleet-wide list of git repositories that the create dialog offers in its
+A per-user list of git repositories that the create dialog offers in its
 repository picker. These are just URLs; access keys stay in
-[credentials](#credentials).
+[credentials](#credentials). Users see their personal and shared repositories;
+admins see all. Sharing a repository requires an admin-owned repository; users
+who attach a shared repository must also be allowed to use the matching SSH
+credential.
 
 ```json
-{"id": "3f9edb294f13", "url": "git@github.com:example/demo-app.git", "name": "demo-app", "defaultRef": "main", "displayName": "demo-app", "usedBy": ["demo-claude"]}
+{"id": "3f9edb294f13", "url": "git@github.com:example/demo-app.git", "name": "demo-app", "defaultRef": "main", "displayName": "demo-app", "owner": "local:alice", "shared": false, "usedBy": ["demo-claude"]}
 ```
 
-`id` is generated. `displayName` is computed (`name`, or the repository name
-from the URL) and never stored. `usedBy` (from `GET` only) lists the
-instances that were created with this repository, matched by URL (a trailing
-`/` or `.git` doesn't matter).
+`id` is generated. `owner` is the owning subject (`none:` means unowned), and
+`shared` controls whether non-owners can list and select the repository.
+`displayName` is computed (`name`, or the repository name from the URL) and
+never stored. `usedBy` (from `GET` only) lists visible instances that were
+created with this repository, matched by URL (a trailing `/` or `.git` doesn't
+matter).
 
 Deleting a repository is never blocked: an instance keeps its own copy of the
 URL, and its cloned workspace is untouched. It only disappears from this list
-and the create dialog's picker.
+and the create dialog's picker. The owner can update or delete personal
+repositories; shared repositories can only be changed by admins.
 
 | Route | Description |
 |---|---|
-| `GET /api/repositories` | `200`: array. |
-| `POST /api/repositories` | Body `{url, name?, defaultRef?}`. `201` or `400`. |
-| `PUT /api/repositories/{id}` | Same body. `200`, `400` or `404`. |
-| `DELETE /api/repositories/{id}` | `204` or `404`. |
+| `GET /api/repositories` | `200`: personal and shared array for users; all for admins. |
+| `POST /api/repositories` | Body `{url, name?, defaultRef?}`. Creates a personal repository. `201` or `400`. |
+| `PUT /api/repositories/{id}` | Same body. Owner only for personal; admin for shared. `200`, `400`, `403` or `404`. |
+| `DELETE /api/repositories/{id}` | Owner only for personal; admin for shared. `204`, `403` or `404`. |
+| `PUT /api/repositories/{id}/shared` | Body `{"shared": true}` (or `false`). Admin only and only for an admin-owned repository. `200`, `400` or `404`. |
 
 ## Agent defaults
 
@@ -1331,11 +1355,13 @@ data.
 | POST | `/api/saved-configs/{name}/edit-session/save` | [Edit sessions](#edit-sessions-access-files) |
 | GET (WS) | `/api/saved-configs/{name}/edit-session/shell` | [Edit sessions](#edit-sessions-access-files) |
 | GET, POST | `/api/credentials` | [Credentials](#credentials) |
-| DELETE | `/api/credentials/{name}` | [Credentials](#credentials) |
+| DELETE | `/api/credentials/{id}` | [Credentials](#credentials) |
+| PUT | `/api/credentials/{id}/shared` | [Credentials](#credentials) |
 | GET, POST | `/api/custom-skills` | [Custom skills](#custom-skills) |
 | GET, PUT, DELETE | `/api/custom-skills/{name}` | [Custom skills](#custom-skills) |
 | GET, POST | `/api/repositories` | [Repositories](#repositories) |
 | PUT, DELETE | `/api/repositories/{id}` | [Repositories](#repositories) |
+| PUT | `/api/repositories/{id}/shared` | [Repositories](#repositories) |
 | GET, PUT | `/api/agent-defaults` | [Agent defaults](#agent-defaults) |
 | GET, PUT | `/api/agent-resource-defaults` | [Agent defaults](#agent-resource-defaults) |
 | GET | `/api/runtime-classes` | [Agent defaults](#get-apiruntime-classes) |

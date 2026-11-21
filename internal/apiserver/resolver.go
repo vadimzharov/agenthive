@@ -2,10 +2,12 @@ package apiserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
@@ -159,11 +161,119 @@ func ownerDisplayName(owner string) string {
 	return e
 }
 
+type resourceTargetKey struct{}
+
+type resourceTargetHolder struct {
+	kind      string
+	id        string
+	name      string
+	owner     string
+	crossUser bool
+}
+
+func withResourceTargetHolder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, resourceTargetKey{}, &resourceTargetHolder{})
+}
+
+func resourceTargetFromContext(ctx context.Context) *resourceTargetHolder {
+	if h, ok := ctx.Value(resourceTargetKey{}).(*resourceTargetHolder); ok {
+		return h
+	}
+	return nil
+}
+
 // tokenizedInstanceFor is instanceFor for the #242 tokenized subtree:
 // the instance must exist, the path token must be bound to it, and the
 // token's identity (role per request in local mode, the "r" claim in proxy
 // mode) must own it or be admin. It runs before any upstream is resolved,
 // so a foreign or unknown ID gets the same 404 without touching the pod.
+func (s *Server) credentialFor(w http.ResponseWriter, r *http.Request, write bool) (*credentials.Credential, bool) {
+	param := r.PathValue("id")
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	isAdmin := role == "admin"
+	creds, err := s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return nil, false
+	}
+
+	var cred *credentials.Credential
+	isAlias := false
+	for i := range creds {
+		if creds[i].ID == param {
+			cred = &creds[i]
+			break
+		}
+	}
+	if cred == nil {
+		for i := range creds {
+			if creds[i].Name != param {
+				continue
+			}
+			if cred != nil {
+				writeError(w, http.StatusConflict, errors.New("credential name is ambiguous; use its ID"))
+				return nil, false
+			}
+			cred = &creds[i]
+			isAlias = true
+		}
+	}
+	if cred == nil || (!isAdmin && instances.EffectiveOwner(cred.Owner) != instances.EffectiveOwner(id.Subject) && !cred.Shared) {
+		writeError(w, http.StatusNotFound, credentials.ErrNotFound)
+		return nil, false
+	}
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.name, h.owner = "credential", cred.ID, cred.Name, cred.Owner
+		h.crossUser = isAdmin && instances.EffectiveOwner(cred.Owner) != instances.EffectiveOwner(id.Subject)
+	}
+	if write && !isAdmin && (cred.Shared || instances.EffectiveOwner(cred.Owner) != instances.EffectiveOwner(id.Subject)) {
+		writeError(w, http.StatusForbidden, errors.New("shared credentials can only be changed by an admin"))
+		return nil, false
+	}
+	if isAlias {
+		w.Header().Set("Deprecation", "@"+deprecationUnixSeconds)
+		w.Header().Set("Link", "</api/credentials/"+cred.ID+">; rel=\"successor-version\"")
+	}
+	return cred, true
+}
+
+func (s *Server) repositoryFor(w http.ResponseWriter, r *http.Request, write bool) (*instances.SavedRepository, bool) {
+	id := identityFromContext(r.Context())
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	var repos []instances.SavedRepository
+	var err error
+	if isAdmin {
+		repos, err = s.agentSettings.ListRepositories(r.Context())
+	} else {
+		repos, err = s.agentSettings.ListRepositoriesForOwner(r.Context(), instances.EffectiveOwner(id.Subject))
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return nil, false
+	}
+	var repo *instances.SavedRepository
+	for i := range repos {
+		if repos[i].ID == r.PathValue("id") {
+			repo = &repos[i]
+			break
+		}
+	}
+	if repo == nil || (!isAdmin && !repo.Shared && instances.EffectiveOwner(repo.Owner) != instances.EffectiveOwner(id.Subject)) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false
+	}
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.name, h.owner = "repository", repo.ID, repo.DisplayName, repo.Owner
+		h.crossUser = isAdmin && instances.EffectiveOwner(repo.Owner) != instances.EffectiveOwner(id.Subject)
+	}
+	if write && !isAdmin && (repo.Shared || instances.EffectiveOwner(repo.Owner) != instances.EffectiveOwner(id.Subject)) {
+		writeError(w, http.StatusForbidden, errors.New("shared repositories can only be changed by an admin"))
+		return nil, false
+	}
+	return repo, true
+}
+
 func (s *Server) tokenizedInstanceFor(w http.ResponseWriter, r *http.Request, idParam string, claims ProxyTokenClaims) (*instances.StoredSpec, bool) {
 	spec, err := s.provisioner.GetStoredSpecByID(r.Context(), idParam)
 	if err != nil {

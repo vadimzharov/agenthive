@@ -166,7 +166,9 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		ctx := withRequestID(r.Context(), reqID)
 		ctx = withIdentity(ctx, id, role)
 		ctx = actor.With(ctx, id.Subject)
+		ctx = actor.WithRole(ctx, role)
 		ctx = withInstanceTargetHolder(ctx)
+		ctx = withResourceTargetHolder(ctx)
 		r = r.WithContext(ctx)
 
 		// 5. Check user level requires identity
@@ -345,13 +347,24 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 		targetName = r.PathValue("name")
 	case strings.HasPrefix(path, "/api/credentials"):
 		targetKind = "credential"
-		targetName = r.PathValue("name")
+		if h := resourceTargetFromContext(r.Context()); h != nil && h.kind == targetKind {
+			targetID, targetName = h.id, h.name
+			rec.Target.Owner, rec.CrossUser = h.owner, h.crossUser
+		} else {
+			targetID = r.PathValue("id")
+			targetName = r.PathValue("name")
+		}
 	case strings.HasPrefix(path, "/api/custom-skills"):
 		targetKind = "custom-skill"
 		targetName = r.PathValue("name")
 	case strings.HasPrefix(path, "/api/repositories"):
 		targetKind = "repository"
-		targetID = r.PathValue("id")
+		if h := resourceTargetFromContext(r.Context()); h != nil && h.kind == targetKind {
+			targetID, targetName = h.id, h.name
+			rec.Target.Owner, rec.CrossUser = h.owner, h.crossUser
+		} else {
+			targetID = r.PathValue("id")
+		}
 	case strings.HasPrefix(path, "/api/settings"):
 		targetKind = "setting"
 		targetName = strings.TrimPrefix(path, "/api/settings/")

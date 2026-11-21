@@ -358,14 +358,14 @@ type StoredSpec struct {
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
 
-	// SSHCredentialName/EnvCredentialNames are references into the
-	// credentials library (internal/credentials) -- the names an admin
-	// gave each saved SSH keypair / env bundle when creating it, not the
-	// values. Empty/nil means "none attached".
+	// Credential IDs are stable references; names are retained for display
+	// and compatibility with existing clients. Empty means "none attached".
 	SSHCredentialName  string   `json:"sshCredentialName,omitempty"`
+	SSHCredentialID    string   `json:"sshCredentialId,omitempty"`
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
+	EnvCredentialIDs   []string `json:"envCredentialIds,omitempty"`
 
-	// DockerConfigCredentialNames optionally names one or more saved
+	// DockerConfigCredentialNames retains the display names for one or more saved
 	// registry credentials (credentials.KindRegistry) -- their
 	// dockerconfigjson `auths` entries are merged into this instance's
 	// own docker-config Secret (see Provisioner.applyCredentials/
@@ -379,6 +379,7 @@ type StoredSpec struct {
 	// an existing instance (plain Secret references, not anything
 	// immutable).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
+	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds,omitempty"`
 
 	// CustomSkills lists the names of custom skills attached to this instance.
 	// Unlike the capability booleans, this is a list of user-defined skill names
@@ -632,19 +633,22 @@ type CreateRequest struct {
 	// this instance's own ssh Secret at create time. Leave empty to skip
 	// SSH entirely.
 	SSHCredentialName string `json:"sshCredentialName,omitempty"`
+	SSHCredentialID   string `json:"sshCredentialId,omitempty"`
 
 	// EnvCredentialNames optionally names one or more saved env-var
 	// bundles to attach; their values are merged (later names in the list
 	// win on a key collision) into this instance's own env Secret.
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
+	EnvCredentialIDs   []string `json:"envCredentialIds,omitempty"`
 
-	// DockerConfigCredentialNames optionally names one or more saved
+	// DockerConfigCredentialNames retains the display names for one or more saved
 	// registry credentials (see StoredSpec's own doc comment) to attach
 	// -- their merged dockerconfigjson is copied into this instance's own
 	// docker-config Secret at create time. Leave empty to skip entirely
 	// (buildctl pushes only work against an unauthenticated registry,
 	// e.g. this instance's own RegistryEnabled one, until this is set).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
+	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds,omitempty"`
 
 	// CustomSkills lists the names of custom skills to attach.
 	// These must exist in the custom skill library (400 if any name doesn't exist).
@@ -784,6 +788,7 @@ type UpdateRequest struct {
 	// entirely). Using a pointer here, unlike StoredSpec's plain string,
 	// is exactly what makes "explicitly detach" expressible at all.
 	SSHCredentialName *string `json:"sshCredentialName,omitempty"`
+	SSHCredentialID   *string `json:"sshCredentialId,omitempty"`
 
 	// EnvCredentialNames: nil (field omitted) means "leave the current set
 	// alone"; a non-nil slice -- including an empty one -- REPLACES the
@@ -791,6 +796,7 @@ type UpdateRequest struct {
 	// complete desired set on every save, since that's the natural shape
 	// of a multi-select.
 	EnvCredentialNames []string `json:"envCredentialNames"`
+	EnvCredentialIDs   []string `json:"envCredentialIds"`
 
 	// DockerConfigCredentialNames: nil (field omitted) means "leave the
 	// current set alone"; a non-nil slice -- including an empty one --
@@ -798,6 +804,7 @@ type UpdateRequest struct {
 	// present/absent convention as EnvCredentialNames above, for the
 	// same reason.
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames"`
+	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds"`
 
 	// CustomSkills: nil (field omitted) means "leave the current set alone";
 	// a non-nil slice -- including an empty one -- REPLACES the full attached

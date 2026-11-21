@@ -177,7 +177,8 @@ func (s *Server) routes() {
 
 	s.route("GET /api/credentials", userFiltered, s.handleListCredentials)
 	s.route("POST /api/credentials", user, s.handleCreateCredential)
-	s.route("DELETE /api/credentials/{name}", owner, s.handleDeleteCredential)
+	s.route("DELETE /api/credentials/{id}", owner, s.handleDeleteCredential)
+	s.route("PUT /api/credentials/{id}/shared", admin, s.handleShareCredential)
 
 	s.route("GET /api/custom-skills", user, s.handleListCustomSkills)
 	s.route("POST /api/custom-skills", admin, s.handleCreateCustomSkill)
@@ -189,6 +190,7 @@ func (s *Server) routes() {
 	s.route("POST /api/repositories", user, s.handleCreateRepository)
 	s.route("PUT /api/repositories/{id}", owner, s.handleUpdateRepository)
 	s.route("DELETE /api/repositories/{id}", owner, s.handleDeleteRepository)
+	s.route("PUT /api/repositories/{id}/shared", admin, s.handleShareRepository)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

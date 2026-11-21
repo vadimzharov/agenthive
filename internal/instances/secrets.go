@@ -11,20 +11,30 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// CredentialReader is the read side of the credentials library
-// (internal/credentials.Manager implements this structurally -- instances
-// never imports that package, avoiding any cycle) that Provisioner needs:
-// given the credential name(s) an admin attached to an instance, fetch
-// their *current* values so they can be copied into that instance's own
-// namespace. instances never stores these values itself (see StoredSpec's
-// doc comment) -- only the reference names.
+// CredentialReader provides credential material by stable ID for reconciliation.
 type CredentialReader interface {
-	SSHMaterial(ctx context.Context, name string) (map[string]string, error)
-	EnvMaterial(ctx context.Context, names []string) (map[string]string, error)
-	MergedDockerConfigJSON(ctx context.Context, names []string) (string, error)
-	// CredentialKind is "" for a credential that doesn't exist (see
-	// validateReferences).
-	CredentialKind(ctx context.Context, name string) (string, error)
+	SSHMaterial(ctx context.Context, id string) (map[string]string, error)
+	EnvMaterial(ctx context.Context, ids []string) (map[string]string, error)
+	MergedDockerConfigJSON(ctx context.Context, ids []string) (string, error)
+}
+
+type CredentialValidator interface {
+	CredentialKind(ctx context.Context, id string) (string, error)
+}
+
+type CredentialMetadata struct {
+	ID     string
+	Name   string
+	Kind   string
+	Owner  string
+	Shared bool
+}
+
+type CredentialMetadataReader interface {
+	CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error)
+	CredentialByName(ctx context.Context, name string) (CredentialMetadata, bool, error)
+	ResolveCredentialName(ctx context.Context, name string, accessibleIDs []string) (CredentialMetadata, bool, error)
+	AccessibleCredentialIDs(ctx context.Context, owner string) ([]string, error)
 }
 
 // sshSecretName/envSecretName are the deterministic per-instance Secret
@@ -49,7 +59,7 @@ func dockerConfigSecretName(release string) string { return release + "-docker-c
 // applyCredentials copies the current value of whatever credentials spec
 // references (from the library, via reader) into this instance's own
 // ssh/env Secrets -- a full replace each time, not a merge: the set of
-// attached credential names in spec is the complete desired state, so a
+// attached credential IDs in spec is the complete desired state, so a
 // credential that was detached since the last call must actually
 // disappear from the instance's Secret, not linger. Called on every
 // Create and every Update, so editing an instance (even with nothing
@@ -58,35 +68,44 @@ func dockerConfigSecretName(release string) string { return release + "-docker-c
 // last picked it up.
 func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) error {
 	namespace, release := spec.Namespace, spec.releaseName()
-	if spec.SSHCredentialName != "" {
-		data, err := p.creds.SSHMaterial(ctx, spec.SSHCredentialName)
+	sshID := firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName)
+	if sshID != "" {
+		data, err := p.creds.SSHMaterial(ctx, sshID)
 		if err != nil {
-			return fmt.Errorf("fetching ssh credential %q: %w", spec.SSHCredentialName, err)
+			return fmt.Errorf("fetching ssh credential %q: %w", sshID, err)
 		}
 		if err := p.replaceSecret(ctx, namespace, sshSecretName(release), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing ssh secret: %w", err)
 		}
+	} else if err := p.deleteSecret(ctx, namespace, sshSecretName(release)); err != nil {
+		return fmt.Errorf("deleting ssh secret: %w", err)
 	}
 
-	if len(spec.EnvCredentialNames) > 0 {
-		data, err := p.creds.EnvMaterial(ctx, spec.EnvCredentialNames)
+	envIDs := credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)
+	if len(envIDs) > 0 {
+		data, err := p.creds.EnvMaterial(ctx, envIDs)
 		if err != nil {
-			return fmt.Errorf("fetching env credentials %v: %w", spec.EnvCredentialNames, err)
+			return fmt.Errorf("fetching env credentials %v: %w", envIDs, err)
 		}
 		if err := p.replaceSecret(ctx, namespace, envSecretName(release), corev1.SecretTypeOpaque, data); err != nil {
 			return fmt.Errorf("writing env secret: %w", err)
 		}
+	} else if err := p.deleteSecret(ctx, namespace, envSecretName(release)); err != nil {
+		return fmt.Errorf("deleting env secret: %w", err)
 	}
 
-	if len(spec.DockerConfigCredentialNames) > 0 {
-		blob, err := p.creds.MergedDockerConfigJSON(ctx, spec.DockerConfigCredentialNames)
+	registryIDs := credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)
+	if len(registryIDs) > 0 {
+		blob, err := p.creds.MergedDockerConfigJSON(ctx, registryIDs)
 		if err != nil {
-			return fmt.Errorf("fetching registry credentials %v: %w", spec.DockerConfigCredentialNames, err)
+			return fmt.Errorf("fetching registry credentials %v: %w", registryIDs, err)
 		}
 		data := map[string]string{corev1.DockerConfigJsonKey: blob}
 		if err := p.replaceSecret(ctx, namespace, dockerConfigSecretName(release), corev1.SecretTypeDockerConfigJson, data); err != nil {
 			return fmt.Errorf("writing docker-config secret: %w", err)
 		}
+	} else if err := p.deleteSecret(ctx, namespace, dockerConfigSecretName(release)); err != nil {
+		return fmt.Errorf("deleting docker-config secret: %w", err)
 	}
 
 	return nil
@@ -128,6 +147,14 @@ func (p *Provisioner) replaceSecret(ctx context.Context, namespace, name string,
 	existing.Data = nil
 	existing.StringData = data
 	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
+	return err
+}
+
+func (p *Provisioner) deleteSecret(ctx context.Context, namespace, name string) error {
+	err := p.k8s.CoreV1().Secrets(namespace).Delete(ctx, name, metav1.DeleteOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
 	return err
 }
 

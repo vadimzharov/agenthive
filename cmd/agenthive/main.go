@@ -110,7 +110,18 @@ func run() error {
 		log.Printf("warning: sweeping leftover pending credentials: %v", err)
 	}
 	credsManager := credentials.NewManager(clientset, storeNamespace)
+	if err := credsManager.Migrate(context.Background()); err != nil {
+		return fmt.Errorf("migrating credentials: %w", err)
+	}
+	if reader, ok := any(credsManager).(instances.CredentialMetadataReader); ok {
+		if err := store.MigrateCredentialReferences(context.Background(), reader); err != nil {
+			return fmt.Errorf("migrating credential references: %w", err)
+		}
+	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
+	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
+		return fmt.Errorf("migrating repository owners: %w", err)
+	}
 	// Fleet-wide defaults that are inherently cluster-specific, so they
 	// come from the agenthive chart's instanceDefaults (see
 	// charts/agenthive/templates/deployment.yaml) rather than being baked

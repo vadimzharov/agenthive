@@ -24,6 +24,23 @@ func (f fakeCredKinds) MergedDockerConfigJSON(context.Context, []string) (string
 func (f fakeCredKinds) CredentialKind(_ context.Context, name string) (string, error) {
 	return f[name], nil
 }
+func (f fakeCredKinds) CredentialByID(_ context.Context, id string) (CredentialMetadata, bool, error) {
+	kind, ok := f[id]
+	return CredentialMetadata{ID: id, Kind: kind}, ok, nil
+}
+func (f fakeCredKinds) CredentialByName(ctx context.Context, name string) (CredentialMetadata, bool, error) {
+	return f.CredentialByID(ctx, name)
+}
+func (f fakeCredKinds) ResolveCredentialName(ctx context.Context, name string, _ []string) (CredentialMetadata, bool, error) {
+	return f.CredentialByID(ctx, name)
+}
+func (f fakeCredKinds) AccessibleCredentialIDs(context.Context, string) ([]string, error) {
+	ids := make([]string, 0, len(f))
+	for id := range f {
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
 
 func TestValidateReferences(t *testing.T) {
 	ctx := context.Background()
@@ -62,13 +79,40 @@ func TestValidateReferences(t *testing.T) {
 	}
 }
 
+func TestResolveCredentialReferencesAndAttachmentAuthorization(t *testing.T) {
+	reader := migrationCredentialReader{byName: map[string]CredentialMetadata{
+		"ssh-name": {ID: "bcdfghjklmnp", Name: "ssh-name", Kind: "ssh", Owner: "local:alice"},
+		"env-name": {ID: "qrstvwxz2456", Name: "env-name", Kind: "env", Owner: "local:alice"},
+	}}
+	p := &Provisioner{creds: reader}
+	sshID, envIDs, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "ssh-name", "", []string{"env-name"}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sshID != "bcdfghjklmnp" || !reflect.DeepEqual(envIDs, []string{"qrstvwxz2456"}) {
+		t.Fatalf("resolved ids = %q, %v", sshID, envIDs)
+	}
+	ctx := WithActor(context.Background(), "local:alice")
+	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, nil); err != nil {
+		t.Fatalf("attach accessible refs: %v", err)
+	}
+	before := &StoredSpec{SSHCredentialID: sshID}
+	reader.byName["ssh-name"] = CredentialMetadata{ID: sshID, Name: "ssh-name", Kind: "ssh", Owner: "local:bob"}
+	if err := p.authorizeCredentialAttachments(ctx, before, sshID, nil, nil); err != nil {
+		t.Fatalf("keep existing inaccessible ref: %v", err)
+	}
+	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, nil, nil); err == nil {
+		t.Fatal("expected newly attached inaccessible credential to be rejected")
+	}
+}
+
 func TestReferenceUsage(t *testing.T) {
 	u := referenceUsage([]StoredSpec{
-		{Name: "b", SSHCredentialName: "key", EnvCredentialNames: []string{"tok"}, Repos: []RepoSpec{{URL: "git@github.com:o/r.git"}}},
-		{Name: "a", SSHCredentialName: "key", EnvCredentialNames: []string{"tok", "tok"}, DockerConfigCredentialNames: []string{"ghcr"}},
+		{Name: "b", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id"}, Repos: []RepoSpec{{URL: "git@github.com:o/r.git"}}},
+		{Name: "a", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id", "env-id"}, DockerConfigCredentialIDs: []string{"registry-id"}},
 		{Name: "c", RepoURL: " git@github.com:o/r/ "},
 	})
-	want := map[string][]string{"key": {"a", "b"}, "tok": {"a", "b"}, "ghcr": {"a"}}
+	want := map[string][]string{"ssh-id": {"a", "b"}, "env-id": {"a", "b"}, "registry-id": {"a"}}
 	if !reflect.DeepEqual(u.Credentials, want) {
 		t.Fatalf("credentials usage = %v, want %v", u.Credentials, want)
 	}

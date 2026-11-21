@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { GitBranch, Pencil, Plus, Trash2 } from "lucide-react";
+import { GitBranch, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
@@ -9,6 +9,7 @@ import { Field } from "./ui/label";
 import { Input } from "./ui/input";
 import { api } from "../lib/api";
 import { repoDirName, validateSSHRepoUrl } from "../lib/repos";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 const EMPTY = { url: "", name: "", defaultRef: "" };
 
@@ -16,7 +17,7 @@ const EMPTY = { url: "", name: "", defaultRef: "" };
 // Repository tab can pick from (issue #22). No secrets live here -- the
 // SSH key that can actually clone them is a Credentials entry attached
 // per instance.
-export function RepositoriesPage() {
+export function RepositoriesPage({ user, authMode }) {
   const [repos, setRepos] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -25,6 +26,9 @@ export function RepositoriesPage() {
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const isAdmin = user?.role === "admin";
+  const showOwners = !!authMode && authMode !== "none" && isAdmin;
+  const canManage = (repo) => isAdmin || effectiveOwner(repo.owner) === effectiveOwner(user?.subject);
 
   useEffect(() => {
     refresh();
@@ -77,6 +81,16 @@ export function RepositoriesPage() {
     await refresh();
   }
 
+  async function toggleShared(repo) {
+    setError("");
+    try {
+      await api.setRepositoryShared(repo.id, !repo.shared);
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   const urlError = editing && editing.url.trim() ? validateSSHRepoUrl(editing.url) : "";
 
   return (
@@ -103,6 +117,8 @@ export function RepositoriesPage() {
               <Th>Name</Th>
               <Th>URL</Th>
               <Th>Default branch/tag</Th>
+              {showOwners && <Th>Owner</Th>}
+              <Th>Access</Th>
               <Th>Used by</Th>
               <Th></Th>
             </Tr>
@@ -110,19 +126,19 @@ export function RepositoriesPage() {
           <Tbody>
             {error ? (
               <Tr>
-                <Td colSpan={5} className="text-destructive">
+                <Td colSpan={showOwners ? 7 : 6} className="text-destructive">
                   {error}
                 </Td>
               </Tr>
             ) : loading ? (
               <Tr>
-                <Td colSpan={5} className="text-muted-foreground">
+                <Td colSpan={showOwners ? 7 : 6} className="text-muted-foreground">
                   Loading…
                 </Td>
               </Tr>
             ) : repos.length === 0 ? (
               <Tr>
-                <Td colSpan={5} className="text-muted-foreground">
+                <Td colSpan={showOwners ? 7 : 6} className="text-muted-foreground">
                   No repositories saved yet.
                 </Td>
               </Tr>
@@ -137,14 +153,25 @@ export function RepositoriesPage() {
                   </Td>
                   <Td className="font-mono text-xs text-muted-foreground break-all">{r.url}</Td>
                   <Td className="text-muted-foreground">{r.defaultRef || "— remote default —"}</Td>
+                  {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(r.owner)}>{ownerLabel(r.owner)}</Td>}
+                  <Td>{r.shared ? "Shared" : "Personal"}</Td>
                   <Td className="text-muted-foreground">{r.usedBy?.length ? r.usedBy.join(", ") : "—"}</Td>
                   <Td className="text-right whitespace-nowrap">
-                    <Button variant="secondary" size="sm" className="mr-2" onClick={() => openEdit(r)}>
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </Button>
-                    <Button variant="danger" size="sm" onClick={() => setDeleteTarget(r)}>
-                      <Trash2 className="h-3.5 w-3.5" /> Delete
-                    </Button>
+                    {isAdmin && authMode !== "none" && canManage(r) && (
+                      <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(r)}>
+                        <Users className="h-3.5 w-3.5" /> {r.shared ? "Unshare" : "Share"}
+                      </Button>
+                    )}
+                    {canManage(r) && (
+                      <>
+                        <Button variant="secondary" size="sm" className="mr-2" onClick={() => openEdit(r)}>
+                          <Pencil className="h-3.5 w-3.5" /> Edit
+                        </Button>
+                        <Button variant="danger" size="sm" onClick={() => setDeleteTarget(r)}>
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
+                        </Button>
+                      </>
+                    )}
                   </Td>
                 </Tr>
               ))

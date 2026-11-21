@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { KeyRound, Plus, Container, Trash2 } from "lucide-react";
+import { KeyRound, Plus, Container, Trash2, Users } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input, Textarea } from "./ui/input";
@@ -8,6 +8,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 function parseEnvLines(raw) {
   const out = {};
@@ -25,7 +26,7 @@ const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnown
 const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
 const EMPTY_REGISTRY_FORM = { name: "", registryServer: "", registryUsername: "", registryPassword: "" };
 
-export function CredentialsPage() {
+export function CredentialsPage({ user, authMode }) {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
   const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env" | "registry"
@@ -33,6 +34,10 @@ export function CredentialsPage() {
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
   const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY_FORM);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [shareTarget, setShareTarget] = useState(null);
+  const isAdmin = user?.role === "admin";
+  const showOwners = !!authMode && authMode !== "none" && isAdmin;
+  const canManage = (credential) => isAdmin || effectiveOwner(credential.owner) === effectiveOwner(user?.subject);
 
   useEffect(() => {
     refresh();
@@ -93,11 +98,28 @@ export function CredentialsPage() {
     }
   }
 
-  function handleDelete(name) {
-    setDeleteTarget(name);
+  function handleDelete(credential) {
+    setDeleteTarget(credential);
   }
   async function confirmDelete() {
-    await api.deleteCredential(deleteTarget);
+    await api.deleteCredential(deleteTarget.id);
+    await refresh();
+  }
+  async function toggleShared(credential) {
+    if (!credential.shared) {
+      setShareTarget(credential);
+      return;
+    }
+    setError("");
+    try {
+      await api.setCredentialShared(credential.id, false);
+      await refresh();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+  async function confirmShare() {
+    await api.setCredentialShared(shareTarget.id, true);
     await refresh();
   }
 
@@ -132,6 +154,8 @@ export function CredentialsPage() {
               <Th>Name</Th>
               <Th>Kind</Th>
               <Th>Details</Th>
+              {showOwners && <Th>Owner</Th>}
+              <Th>Access</Th>
               <Th>Used by</Th>
               <Th></Th>
             </Tr>
@@ -139,13 +163,13 @@ export function CredentialsPage() {
           <Tbody>
             {creds.length === 0 ? (
               <Tr>
-                <Td colSpan={5} className="text-muted-foreground">
+                <Td colSpan={showOwners ? 7 : 6} className="text-muted-foreground">
                   No credentials saved yet.
                 </Td>
               </Tr>
             ) : (
               creds.map((c) => (
-                <Tr key={c.name}>
+                <Tr key={c.id}>
                   <Td className="font-medium">{c.name}</Td>
                   <Td>{c.kind}</Td>
                   <Td className="text-muted-foreground">
@@ -155,20 +179,27 @@ export function CredentialsPage() {
                       ? c.registryServer
                       : "deploy keypair"}
                   </Td>
+                  {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(c.owner)}>{ownerLabel(c.owner)}</Td>}
+                  <Td>{c.shared ? "Shared" : "Personal"}</Td>
                   <Td className="text-muted-foreground">
                     {c.usedBy && c.usedBy.length > 0 ? c.usedBy.join(", ") : "—"}
                   </Td>
-                  <Td className="text-right">
+                  <Td className="text-right whitespace-nowrap">
                     {/* In use: the API refuses the delete (409), so say why up front. */}
                     <span title={c.usedBy?.length ? `Attached to ${c.usedBy.join(", ")} -- detach it from each agent first` : undefined}>
-                      <Button
+                      {isAdmin && authMode !== "none" && canManage(c) && (
+                        <Button variant="secondary" size="sm" className="mr-2" onClick={() => toggleShared(c)}>
+                          <Users className="h-3.5 w-3.5" /> {c.shared ? "Unshare" : "Share"}
+                        </Button>
+                      )}
+                      {canManage(c) && <Button
                         variant="danger"
                         size="sm"
                         disabled={c.usedBy?.length > 0}
-                        onClick={() => handleDelete(c.name)}
+                        onClick={() => handleDelete(c)}
                       >
                         <Trash2 className="h-3.5 w-3.5" /> Delete
-                      </Button>
+                      </Button>}
                     </span>
                   </Td>
                 </Tr>
@@ -336,9 +367,19 @@ export function CredentialsPage() {
       </Dialog>
 
       <ConfirmDialog
+        open={!!shareTarget}
+        onOpenChange={(v) => !v && setShareTarget(null)}
+        title={`Share credential "${shareTarget?.name}"?`}
+        description="Users who attach this credential can read its value from their agent. Unsharing later does not revoke values already copied into existing instances."
+        confirmLabel="Share credential"
+        destructive={false}
+        onConfirm={confirmShare}
+      />
+
+      <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(v) => !v && setDeleteTarget(null)}
-        title={`Delete credential "${deleteTarget}"?`}
+        title={`Delete credential "${deleteTarget?.name}"?`}
         onConfirm={confirmDelete}
       />
     </div>

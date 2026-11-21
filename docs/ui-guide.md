@@ -440,7 +440,9 @@ Everything AgentHive deploys alongside the agent itself:
 Secrets you create once and attach to many instances: SSH deploy keys, env
 var bundles (`ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, ...) and
 registry logins. Values are never shown again after creation, only the name
-and, for env bundles, the variable names.
+and, for env bundles, the variable names. Credentials are personal by default;
+admins can share admin-owned credentials with other users. Anyone who attaches
+a shared credential can read its value from their agent.
 
 The **Used by** column lists the agents each credential is attached to. While
 it's attached to any, **Delete** is disabled (hover it to see which agents):
@@ -450,9 +452,11 @@ detach it from each one with **Edit** first.
 
 ![Repositories page](images/repositories.png)
 
-A shared list of git repositories (SSH URL, display name, default branch)
-that the create dialog's **Repository** section offers. Access keys stay in
-Credentials.
+A per-user list of git repositories (SSH URL, display name, default branch)
+that the create dialog's **Repository** section offers. Repositories are
+personal by default; admins can share admin-owned repositories. Access keys stay
+in Credentials, and users also need access to a matching SSH credential to
+clone a shared repository.
 
 The **Used by** column lists the agents that were created with each
 repository (matched by URL). Deleting a repository is always allowed and

@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/actor"
 )
 
 // RepoSpec is one git repository to clone into a new instance's
@@ -227,12 +229,15 @@ type SavedRepository struct {
 	UpdatedBy string `json:"updatedBy,omitempty"`
 	// UpdatedAt is when the repo was last created/modified (issue #223).
 	UpdatedAt string `json:"updatedAt,omitempty"`
+	Owner     string `json:"owner,omitempty"`
+	Shared    bool   `json:"shared,omitempty"`
 }
 
 const savedRepositoriesKey = "repositories"
 
 // ErrRepositoryNotFound is returned by Update/Delete for an unknown ID.
 var ErrRepositoryNotFound = errors.New("repository not found")
+var ErrRepositoryNotOwner = errors.New("repository can only be shared by its owner")
 
 func decodeSavedRepositories(data map[string]string) ([]SavedRepository, error) {
 	raw := data[savedRepositoriesKey]
@@ -269,6 +274,32 @@ func (s *AgentSettingsStore) ListRepositories(ctx context.Context) ([]SavedRepos
 		return nil, err
 	}
 	return withDisplayNames(repos), nil
+}
+
+func (s *AgentSettingsStore) ListRepositoriesForOwner(ctx context.Context, owner string) ([]SavedRepository, error) {
+	repos, err := s.ListRepositories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	visible := make([]SavedRepository, 0, len(repos))
+	for _, r := range repos {
+		if r.Shared || r.Owner == owner {
+			visible = append(visible, r)
+		}
+	}
+	return visible, nil
+}
+
+func (s *AgentSettingsStore) MigrateRepositoryOwners(ctx context.Context) error {
+	return s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
+		for i := range repos {
+			if repos[i].Owner == "" {
+				repos[i].Owner = "none:"
+				repos[i].Shared = true
+			}
+		}
+		return repos, nil
+	})
 }
 
 func cleanSavedRepository(r SavedRepository) (SavedRepository, error) {
@@ -315,11 +346,18 @@ func (s *AgentSettingsStore) mutateRepositories(ctx context.Context, fn func([]S
 	return err
 }
 
-func checkDuplicateRepoURL(repos []SavedRepository, u, exceptID string) error {
-	key := normalizeRepoURL(u)
+func sameRepositoryScope(a, b SavedRepository) bool {
+	if a.Shared || b.Shared {
+		return a.Shared && b.Shared
+	}
+	return a.Owner == b.Owner
+}
+
+func checkDuplicateRepoURL(repos []SavedRepository, candidate SavedRepository, exceptID string) error {
+	key := normalizeRepoURL(candidate.URL)
 	for _, r := range repos {
-		if r.ID != exceptID && normalizeRepoURL(r.URL) == key {
-			return fmt.Errorf("repository %q is already in the list", u)
+		if r.ID != exceptID && sameRepositoryScope(r, candidate) && normalizeRepoURL(r.URL) == key {
+			return fmt.Errorf("repository %q is already in the list", candidate.URL)
 		}
 	}
 	return nil
@@ -336,13 +374,15 @@ func (s *AgentSettingsStore) CreateRepository(ctx context.Context, r SavedReposi
 		return nil, err
 	}
 	r.ID = hex.EncodeToString(idBytes)
+	r.Owner = ActorFrom(ctx)
+	r.Shared = false
 	// Stamp updatedBy/updatedAt (issue #223)
 	if a := ActorFrom(ctx); a != "" {
 		r.UpdatedBy = a
 		r.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	err = s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
-		if err := checkDuplicateRepoURL(repos, r.URL, ""); err != nil {
+		if err := checkDuplicateRepoURL(repos, r, ""); err != nil {
 			return nil, err
 		}
 		return append(repos, r), nil
@@ -367,11 +407,13 @@ func (s *AgentSettingsStore) UpdateRepository(ctx context.Context, id string, r 
 		r.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 	}
 	err = s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
-		if err := checkDuplicateRepoURL(repos, r.URL, id); err != nil {
-			return nil, err
-		}
 		for i := range repos {
 			if repos[i].ID == id {
+				r.Owner = repos[i].Owner
+				r.Shared = repos[i].Shared
+				if err := checkDuplicateRepoURL(repos, r, id); err != nil {
+					return nil, err
+				}
 				repos[i] = r
 				return repos, nil
 			}
@@ -382,6 +424,39 @@ func (s *AgentSettingsStore) UpdateRepository(ctx context.Context, id string, r 
 		return nil, err
 	}
 	out := withDisplayNames([]SavedRepository{r})[0]
+	return &out, nil
+}
+
+func (s *AgentSettingsStore) ShareRepository(ctx context.Context, id string, shared bool) (*SavedRepository, error) {
+	subject := ActorFrom(ctx)
+	var updated SavedRepository
+	err := s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
+		for i := range repos {
+			if repos[i].ID != id {
+				continue
+			}
+			if repos[i].Owner != subject && !(repos[i].Owner == "none:" && actor.RoleFrom(ctx) == "admin") {
+				return nil, ErrRepositoryNotOwner
+			}
+			candidate := repos[i]
+			candidate.Shared = shared
+			if err := checkDuplicateRepoURL(repos, candidate, id); err != nil {
+				return nil, err
+			}
+			candidate.UpdatedBy = subject
+			if subject != "" {
+				candidate.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			}
+			repos[i] = candidate
+			updated = candidate
+			return repos, nil
+		}
+		return nil, ErrRepositoryNotFound
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := withDisplayNames([]SavedRepository{updated})[0]
 	return &out, nil
 }
 

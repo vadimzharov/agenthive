@@ -171,10 +171,110 @@ func (s *Server) handleGetInstancePasswords(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, pw)
 }
 
+func stringValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, sshID *string, sshName *string, envIDs *[]string, envNames *[]string, registryIDs *[]string, registryNames *[]string) error {
+	if *sshID == "" && *sshName == "" && len(*envIDs) == 0 && len(*envNames) == 0 && len(*registryIDs) == 0 && len(*registryNames) == 0 {
+		return nil
+	}
+	identity := identityFromContext(r.Context())
+	list, err := manager.List(r.Context(), instances.EffectiveOwner(identity.Subject))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return err
+	}
+	findCredentialByID := func(id string) (credentials.Credential, bool) {
+		for _, cred := range list {
+			if cred.ID == id {
+				return cred, true
+			}
+		}
+		return credentials.Credential{}, false
+	}
+	resolve := func(name, slot string) (string, string, error) {
+		var found *credentials.Credential
+		var matches []string
+		for i := range list {
+			if list[i].Name != name {
+				continue
+			}
+			matches = append(matches, list[i].ID)
+			if found == nil {
+				found = &list[i]
+			}
+		}
+		if len(matches) == 0 {
+			return "", "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, name)
+		}
+		if len(matches) > 1 {
+			return "", "", fmt.Errorf("credential name %q is ambiguous; use its ID", name)
+		}
+		return found.ID, found.Name, nil
+	}
+	if *sshID != "" {
+		if cred, found := findCredentialByID(*sshID); found {
+			*sshName = cred.Name
+		} else {
+			err := fmt.Errorf("SSH credential %q does not exist -- detach it or recreate it", *sshID)
+			writeError(w, http.StatusBadRequest, err)
+			return err
+		}
+	} else if *sshName != "" {
+		resolved, currentName, err := resolve(*sshName, "SSH")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return err
+		}
+		*sshID, *sshName = resolved, currentName
+		w.Header().Set("Deprecation", "@"+deprecationUnixSeconds)
+	}
+	resolveList := func(names []string, ids *[]string, slot string) error {
+		if len(*ids) > 0 {
+			for _, id := range *ids {
+				if _, found := findCredentialByID(id); !found {
+					return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, id)
+				}
+			}
+			return nil
+		}
+		if names == nil || len(names) == 0 {
+			return nil
+		}
+		resolved := make([]string, 0, len(names))
+		for _, name := range names {
+			id, _, err := resolve(name, slot)
+			if err != nil {
+				return err
+			}
+			resolved = append(resolved, id)
+		}
+		*ids = resolved
+		w.Header().Set("Deprecation", "@"+deprecationUnixSeconds)
+		return nil
+	}
+	if err := resolveList(*envNames, envIDs, "env"); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return err
+	}
+	if err := resolveList(*registryNames, registryIDs, "registry"); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return err
+	}
+	return nil
+}
+
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if resolveCredentialRequestNames(w, r, s.creds, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
 
@@ -210,6 +310,9 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	if resolveCredentialRequestNames(w, r, s.creds, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+		return
+	}
 
 	warnings, err := s.provisioner.CheckCreateAvailable(r.Context(), req)
 	switch {
@@ -236,6 +339,14 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
+	if resolveCredentialRequestNames(w, r, s.creds, &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+		return
+	}
+	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
+		req.SSHCredentialID = &sshID
+		req.SSHCredentialName = nil
+	}
 
 	warnings, err := s.provisioner.CheckUpdateAvailable(r.Context(), spec.ID, req)
 	switch {
@@ -257,6 +368,14 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
+	}
+	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
+	if resolveCredentialRequestNames(w, r, s.creds, &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+		return
+	}
+	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
+		req.SSHCredentialID = &sshID
+		req.SSHCredentialName = nil
 	}
 
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
@@ -438,7 +557,9 @@ type credentialResponse struct {
 }
 
 func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
-	list, err := s.creds.List(r.Context())
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	list, err := s.creds.List(r.Context(), instances.EffectiveOwner(id.Subject))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -448,24 +569,48 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	visibleInstances, err := s.provisioner.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	visibleNames := map[string]bool{}
+	for _, inst := range visibleInstances {
+		if role == "admin" || instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+			visibleNames[inst.Spec.Name] = true
+		}
+	}
 	out := make([]credentialResponse, 0, len(list))
 	for _, c := range list {
-		out = append(out, credentialResponse{Credential: c, UsedBy: nonNil(usage.Credentials[c.Name])})
+		usedBy := make([]string, 0, len(usage.Credentials[c.ID]))
+		if len(usage.Credentials[c.ID]) == 0 {
+			usedBy = make([]string, 0, len(usage.Credentials[c.Name]))
+			for _, name := range usage.Credentials[c.Name] {
+				if visibleNames[name] {
+					usedBy = append(usedBy, name)
+				}
+			}
+		} else {
+			for _, name := range usage.Credentials[c.ID] {
+				if visibleNames[name] {
+					usedBy = append(usedBy, name)
+				}
+			}
+		}
+
+		out = append(out, credentialResponse{Credential: c, UsedBy: usedBy})
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func nonNil(s []string) []string {
-	if s == nil {
-		return []string{}
-	}
-	return s
 }
 
 func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) {
 	var req credentials.CreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Shared && roleFromContext(r.Context()) != "admin" {
+		writeError(w, http.StatusForbidden, errors.New("sharing credentials requires admin"))
 		return
 	}
 
@@ -480,8 +625,34 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+func (s *Server) handleShareCredential(w http.ResponseWriter, r *http.Request) {
+	cred, ok := s.credentialFor(w, r, true)
+	if !ok {
+		return
+	}
+	var req struct {
+		Shared bool `json:"shared"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.creds.SetShared(r.Context(), cred.ID, req.Shared)
+	switch {
+	case errors.Is(err, credentials.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
 func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	cred, ok := s.credentialFor(w, r, true)
+	if !ok {
+		return
+	}
 
 	// A credential can be attached to any number of instances (that's the
 	// whole point of the library) -- deleting it out from under them would
@@ -494,13 +665,13 @@ func (s *Server) handleDeleteCredential(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	inUse := usage.Credentials[name]
+	inUse := usage.Credentials[cred.ID]
 	if len(inUse) > 0 {
 		writeError(w, http.StatusConflict, fmt.Errorf("still attached to instance(s): %v -- detach it from each first", inUse))
 		return
 	}
 
-	err = s.creds.Delete(r.Context(), name)
+	err = s.creds.Delete(r.Context(), cred.ID)
 	switch {
 	case errors.Is(err, credentials.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -1089,7 +1260,15 @@ type repositoryResponse struct {
 }
 
 func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) {
-	repos, err := s.agentSettings.ListRepositories(r.Context())
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	var repos []instances.SavedRepository
+	var err error
+	if role == "admin" {
+		repos, err = s.agentSettings.ListRepositories(r.Context())
+	} else {
+		repos, err = s.agentSettings.ListRepositoriesForOwner(r.Context(), instances.EffectiveOwner(id.Subject))
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
@@ -1099,11 +1278,59 @@ func (s *Server) handleListRepositories(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	visibleInstances, err := s.provisioner.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	visibleNames := map[string]bool{}
+	visibleIDs := map[string]bool{}
+	visibleNamesForID := map[string]string{}
+	for _, inst := range visibleInstances {
+		if role == "admin" || instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+			visibleNames[inst.Spec.Name] = true
+			visibleIDs[inst.Spec.ID] = true
+			visibleNamesForID[inst.Spec.ID] = inst.Spec.Name
+		}
+	}
 	out := make([]repositoryResponse, 0, len(repos))
 	for _, repo := range repos {
-		out = append(out, repositoryResponse{SavedRepository: repo, UsedBy: nonNil(usage.RepoURLs[instances.RepoURLKey(repo.URL)])})
+		usedBy := make([]string, 0, len(usage.RepoURLs[instances.RepoURLKey(repo.URL)]))
+		for _, target := range usage.RepoURLs[instances.RepoURLKey(repo.URL)] {
+			if visibleIDs[target] {
+				usedBy = append(usedBy, visibleNamesForID[target])
+			} else if visibleNames[target] {
+				usedBy = append(usedBy, target)
+			}
+		}
+		out = append(out, repositoryResponse{SavedRepository: repo, UsedBy: usedBy})
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleShareRepository(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.repositoryFor(w, r, true)
+	if !ok {
+		return
+	}
+	var req struct {
+		Shared bool `json:"shared"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.agentSettings.ShareRepository(r.Context(), repo.ID, req.Shared)
+	switch {
+	case errors.Is(err, instances.ErrRepositoryNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrRepositoryNotOwner):
+		writeError(w, http.StatusForbidden, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, updated)
+	}
 }
 
 func (s *Server) handleCreateRepository(w http.ResponseWriter, r *http.Request) {
@@ -1121,12 +1348,16 @@ func (s *Server) handleCreateRepository(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleUpdateRepository(w http.ResponseWriter, r *http.Request) {
+	repoTarget, ok := s.repositoryFor(w, r, true)
+	if !ok {
+		return
+	}
 	var req instances.SavedRepository
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	repo, err := s.agentSettings.UpdateRepository(r.Context(), r.PathValue("id"), req)
+	repo, err := s.agentSettings.UpdateRepository(r.Context(), repoTarget.ID, req)
 	switch {
 	case errors.Is(err, instances.ErrRepositoryNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -1138,7 +1369,11 @@ func (s *Server) handleUpdateRepository(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) {
-	err := s.agentSettings.DeleteRepository(r.Context(), r.PathValue("id"))
+	repo, ok := s.repositoryFor(w, r, true)
+	if !ok {
+		return
+	}
+	err := s.agentSettings.DeleteRepository(r.Context(), repo.ID)
 	switch {
 	case errors.Is(err, instances.ErrRepositoryNotFound):
 		writeError(w, http.StatusNotFound, err)

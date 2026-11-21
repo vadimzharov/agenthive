@@ -110,7 +110,15 @@ spec:
                 items:
                   type: string
                 type: array
+              dockerConfigCredentialIds:
+                items:
+                  type: string
+                type: array
               dockerConfigCredentialNames:
+                items:
+                  type: string
+                type: array
+              envCredentialIds:
                 items:
                   type: string
                 type: array
@@ -215,6 +223,8 @@ spec:
                   Immutable.
                 type: string
               runtimeClassName:
+                type: string
+              sshCredentialId:
                 type: string
               sshCredentialName:
                 type: string

@@ -13,7 +13,7 @@ import (
 // the agenthive.io/instance label. Names stay unique through a separate
 // name-claim object, not through this object's name.
 //
-// Never holds secret material: credentials are referenced by name, and
+// Never holds secret material: credentials are referenced by ID, with names retained for display, and
 // passwords live only in Secrets.
 //
 // +kubebuilder:object:root=true
@@ -210,14 +210,20 @@ type AgentInstanceSpec struct {
 	// +optional
 	ResourceLimitsMemory string `json:"resourceLimitsMemory,omitempty"`
 
-	// ---- References (by name, never values) ----
+	// ---- References (IDs are stable; names remain for display) ----
 
 	// +optional
 	SSHCredentialName string `json:"sshCredentialName,omitempty"`
 	// +optional
+	SSHCredentialID string `json:"sshCredentialId,omitempty"`
+	// +optional
 	EnvCredentialNames []string `json:"envCredentialNames,omitempty"`
 	// +optional
+	EnvCredentialIDs []string `json:"envCredentialIds,omitempty"`
+	// +optional
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
+	// +optional
+	DockerConfigCredentialIDs []string `json:"dockerConfigCredentialIds,omitempty"`
 	// +optional
 	CustomSkills []string `json:"customSkills,omitempty"`
 

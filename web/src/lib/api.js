@@ -164,7 +164,19 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  deleteCredential: (name) => request(`/api/credentials/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+  deleteCredential: (id) => request(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+  setCredentialShared: (id, shared) =>
+    request(`/api/credentials/${encodeURIComponent(id)}/shared`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shared }),
+    }),
+  setRepositoryShared: (id, shared) =>
+    request(`/api/repositories/${encodeURIComponent(id)}/shared`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shared }),
+    }),
 
   // No PUT counterpart -- this isn't a fleet-wide setting, just what the
   // create/edit-instance form's RuntimeClass dropdown lists (see

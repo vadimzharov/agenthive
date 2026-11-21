@@ -1,0 +1,367 @@
+package credentials
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/internal/actor"
+)
+
+func TestCreateUsesIDAndOwnerMetadata(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.WithRole(actor.With(context.Background(), "local:alice"), "admin")
+	created, err := manager.Create(ctx, CreateRequest{Name: "deploy-key", Kind: KindEnv, EnvValues: map[string]string{"TOKEN": "secret"}, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(created.ID) != idLength {
+		t.Fatalf("ID length = %d, want %d", len(created.ID), idLength)
+	}
+	for _, char := range created.ID {
+		if !containsRune(idAlphabet, char) {
+			t.Fatalf("ID %q contains invalid character %q", created.ID, char)
+		}
+	}
+	if created.Owner != "local:alice" || !created.Shared {
+		t.Fatalf("metadata = %#v, want owner local:alice and shared", created)
+	}
+	cm, err := client.CoreV1().ConfigMaps("agenthive").Get(context.Background(), objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed Credential
+	if err := json.Unmarshal([]byte(cm.Data[metaKey]), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.ID != created.ID || parsed.Owner != created.Owner || !parsed.Shared {
+		t.Fatalf("stored metadata = %#v", parsed)
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(context.Background(), objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret.Labels[credentialIDLabel] != created.ID || secret.Labels[ownerLabel] != ownerKey(created.Owner) || secret.Labels[sharedLabel] != "true" {
+		t.Fatalf("secret labels = %#v", secret.Labels)
+	}
+}
+
+func TestListFiltersOwnerAndIncludesShared(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	for _, item := range []struct {
+		owner  string
+		name   string
+		shared bool
+	}{
+		{owner: "local:alice", name: "alice-only"},
+		{owner: "local:bob", name: "bob-only"},
+		{owner: "local:bob", name: "shared", shared: true},
+	} {
+		ctx := actor.With(context.Background(), item.owner)
+		if item.shared {
+			ctx = actor.WithRole(ctx, "admin")
+		}
+		_, err := manager.Create(ctx, CreateRequest{Name: item.name, Kind: KindEnv, EnvValues: map[string]string{"K": "V"}, Shared: item.shared})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := manager.List(context.Background(), "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "alice-only" || list[1].Name != "shared" {
+		t.Fatalf("filtered list = %#v", list)
+	}
+}
+
+func TestCredentialNameClaimsAndRelease(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	first, err := manager.Create(ctx, CreateRequest{Name: "same", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Create(ctx, CreateRequest{Name: "same", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}}); !errors.Is(err, ErrAlreadyExists) {
+		t.Fatalf("duplicate error = %v, want ErrAlreadyExists", err)
+	}
+	if _, err := manager.Create(actor.With(context.Background(), "local:bob"), CreateRequest{Name: "same", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}}); err != nil {
+		t.Fatalf("other owner create: %v", err)
+	}
+	if _, err := manager.Create(actor.WithRole(context.Background(), "admin"), CreateRequest{Name: "same", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}, Shared: true}); err != nil {
+		t.Fatalf("personal and shared names should coexist: %v", err)
+	}
+	if _, err := manager.Create(actor.WithRole(actor.With(context.Background(), "local:bob"), "admin"), CreateRequest{Name: "same", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}, Shared: true}); !errors.Is(err, ErrAlreadyExists) {
+		t.Fatalf("shared collision error = %v, want ErrAlreadyExists", err)
+	}
+	if err := manager.Delete(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Create(ctx, CreateRequest{Name: "same", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}}); err != nil {
+		t.Fatalf("create after claim release: %v", err)
+	}
+	shared, err := manager.Create(actor.WithRole(context.Background(), "admin"), CreateRequest{Name: "claim-move", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Create(actor.With(context.Background(), "local:bob"), CreateRequest{Name: "claim-move", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}}); err != nil {
+		t.Fatalf("personal claim should coexist with shared claim: %v", err)
+	}
+	if err := manager.Delete(context.Background(), shared.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationIsIdempotentAndDoesNotWriteSecretData(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "credential-legacy", Namespace: "agenthive", Labels: map[string]string{managedByLabel: managedByValue, kindLabel: string(KindEnv)}}, Data: map[string]string{metaKey: `{"name":"legacy","kind":"env"}`}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credential-legacy", Namespace: "agenthive", ResourceVersion: "17", Labels: map[string]string{managedByLabel: managedByValue, kindLabel: string(KindEnv)}}, Data: map[string][]byte{"TOKEN": []byte("preserve-me")}},
+	)
+	manager := NewManager(client, "agenthive")
+	if err := manager.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cm, err := client.CoreV1().ConfigMaps("agenthive").Get(ctx, "credential-legacy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed Credential
+	if err := json.Unmarshal([]byte(cm.Data[metaKey]), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.ID == "" || parsed.Owner != "none:" || !parsed.Shared {
+		t.Fatalf("migrated metadata = %#v", parsed)
+	}
+	visible, err := manager.List(actor.With(context.Background(), "local:alice"), "local:alice")
+	if err != nil || len(visible) != 1 || visible[0].ID != parsed.ID {
+		t.Fatalf("legacy credential visibility = %#v, err = %v", visible, err)
+	}
+	if _, found, err := manager.lookup(ctx, parsed.ID); err != nil || found.Name != "legacy" {
+		t.Fatalf("lookup by migrated ID = %#v, %v", found, err)
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(ctx, "credential-legacy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret.ResourceVersion != "17" {
+		t.Fatalf("secret resourceVersion = %q, want unchanged 17", secret.ResourceVersion)
+	}
+	for key, value := range credentialLabels(parsed) {
+		if secret.Labels[key] != value {
+			t.Fatalf("secret label %q = %q, want %q", key, secret.Labels[key], value)
+		}
+	}
+	if string(secret.Data["TOKEN"]) != "preserve-me" {
+		t.Fatalf("secret data changed: %#v", secret.Data)
+	}
+	firstID := parsed.ID
+	if err := manager.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	cmAfter, err := client.CoreV1().ConfigMaps("agenthive").Get(ctx, "credential-legacy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(cmAfter.Data[metaKey]), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.ID != firstID {
+		t.Fatalf("migration changed ID from %q to %q", firstID, parsed.ID)
+	}
+	secretAfter, err := client.CoreV1().Secrets("agenthive").Get(ctx, "credential-legacy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secretAfter.ResourceVersion != "17" {
+		t.Fatalf("second migration changed secret resourceVersion to %q", secretAfter.ResourceVersion)
+	}
+}
+
+func TestIDLookupRequiresMatchingLabelOnCanonicalName(t *testing.T) {
+	ctx := context.Background()
+	id := "bcdfghjklmnp"
+	cred := Credential{ID: "differentid12", Name: "named-like-id", Kind: KindEnv, Owner: "none:"}
+	meta, err := json.Marshal(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: objectName(id), Namespace: "agenthive", Labels: map[string]string{managedByLabel: managedByValue, credentialIDLabel: cred.ID}},
+		Data:       map[string]string{metaKey: string(meta)},
+	})
+	manager := NewManager(client, "agenthive")
+	if _, _, err := manager.lookup(ctx, id); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("lookup with mismatched canonical label error=%v, want ErrNotFound", err)
+	}
+}
+
+func TestIDLookupFindsLegacyObjectNameAndRejectsMismatchedLabel(t *testing.T) {
+	ctx := context.Background()
+	cred := Credential{ID: "bcdfghjklmnp", Name: "legacy", Kind: KindEnv, Owner: "none:"}
+	meta, err := json.Marshal(cred)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := fake.NewSimpleClientset(
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "credential-legacy", Namespace: "agenthive", Labels: map[string]string{managedByLabel: managedByValue, credentialIDLabel: cred.ID, kindLabel: string(KindEnv)}}, Data: map[string]string{metaKey: string(meta)}},
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credential-legacy", Namespace: "agenthive", Labels: map[string]string{credentialIDLabel: cred.ID}}, Data: map[string][]byte{"TOKEN": []byte("value")}},
+	)
+	manager := NewManager(client, "agenthive")
+	material, err := manager.secretData(ctx, cred.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if material["TOKEN"] != "value" {
+		t.Fatalf("material = %#v", material)
+	}
+	cm, err := client.CoreV1().ConfigMaps("agenthive").Get(ctx, "credential-legacy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cm.Labels[credentialIDLabel] = "differentid12"
+	if _, err := client.CoreV1().ConfigMaps("agenthive").Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := manager.lookup(ctx, cred.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("mismatched label lookup error = %v, want ErrNotFound", err)
+	}
+	if !apierrors.IsNotFound(apierrors.NewNotFound(corev1.Resource("configmaps"), "missing")) {
+		t.Fatal("expected Kubernetes not-found status check to remain available")
+	}
+}
+
+func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	alice := actor.With(context.Background(), "local:alice")
+	bob := actor.With(context.Background(), "local:bob")
+	personal, err := manager.Create(alice, CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "personal"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := manager.Create(actor.WithRole(bob, "admin"), CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "shared"}, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := manager.CredentialByID(context.Background(), personal.ID); err != nil || !found {
+		t.Fatalf("CredentialByID found=%v err=%v", found, err)
+	}
+	if _, found, err := manager.CredentialByName(context.Background(), "deploy"); !errors.Is(err, ErrNameAmbiguous) || found {
+		t.Fatalf("CredentialByName found=%v err=%v, want ambiguity", found, err)
+	}
+	resolvedPersonal, found, err := manager.ResolveCredentialName(alice, "deploy", []string{shared.ID, personal.ID})
+	if err != nil || !found || resolvedPersonal.ID != personal.ID {
+		t.Fatalf("ResolveCredentialName result=%#v found=%v err=%v, want personal credential", resolvedPersonal, found, err)
+	}
+	resolved, found, err := manager.ResolveCredentialName(alice, "deploy", []string{shared.ID})
+	if err != nil || !found || resolved.ID != shared.ID {
+		t.Fatalf("resolved=%#v found=%v err=%v", resolved, found, err)
+	}
+	accessible, err := manager.AccessibleCredentialIDs(alice, "local:alice")
+	if err != nil || len(accessible) != 2 || !containsString(accessible, personal.ID) || !containsString(accessible, shared.ID) {
+		t.Fatalf("accessible=%v err=%v", accessible, err)
+	}
+	if _, found, err := manager.ResolveCredentialName(alice, "deploy", nil); err != nil || found {
+		t.Fatalf("empty allowlist found=%v err=%v", found, err)
+	}
+}
+
+func TestNameIsNotAcceptedForSecretOperations(t *testing.T) {
+	ctx := actor.With(context.Background(), "local:alice")
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	cred, err := manager.Create(ctx, CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.secretData(ctx, cred.Name); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("secretData by name error=%v, want ErrNotFound", err)
+	}
+	if kind, err := manager.CredentialKind(ctx, cred.Name); err != nil || kind != "" {
+		t.Fatalf("CredentialKind by name kind=%q err=%v", kind, err)
+	}
+	if err := manager.Delete(ctx, cred.Name); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Delete by name error=%v, want ErrNotFound", err)
+	}
+	if _, found, err := manager.CredentialByName(ctx, cred.Name); err != nil || !found {
+		t.Fatalf("metadata name lookup found=%v err=%v", found, err)
+	}
+}
+
+func TestSetSharedMovesClaimsAndRequiresOwner(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	alice := actor.With(context.Background(), "local:alice")
+	bob := actor.With(context.Background(), "local:bob")
+	cred, err := manager.Create(alice, CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminAlice := actor.WithRole(alice, "admin")
+	if _, err := manager.SetShared(actor.WithRole(bob, "admin"), cred.ID, true); err == nil {
+		t.Fatal("admin sharing another user's credential succeeded")
+	}
+	shared, err := manager.SetShared(adminAlice, cred.ID, true)
+	if err != nil || !shared.Shared {
+		t.Fatalf("shared=%#v err=%v", shared, err)
+	}
+	claims := client.CoreV1().ConfigMaps("agenthive")
+	if _, err := claims.Get(context.Background(), claimName("local:alice", cred.Name), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("personal claim should be released: %v", err)
+	}
+	if _, err := claims.Get(context.Background(), claimName("*", cred.Name), metav1.GetOptions{}); err != nil {
+		t.Fatalf("shared claim missing: %v", err)
+	}
+	personal, err := manager.SetShared(adminAlice, cred.ID, false)
+	if err != nil || personal.Shared {
+		t.Fatalf("personal=%#v err=%v", personal, err)
+	}
+	if _, err := claims.Get(context.Background(), claimName("*", cred.Name), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("shared claim should be released: %v", err)
+	}
+	if _, err := claims.Get(context.Background(), claimName("local:alice", cred.Name), metav1.GetOptions{}); err != nil {
+		t.Fatalf("personal claim missing: %v", err)
+	}
+	cm, err := client.CoreV1().ConfigMaps("agenthive").Get(context.Background(), objectName(cred.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Labels[sharedLabel] != "false" {
+		t.Fatalf("metadata shared label=%q", cm.Labels[sharedLabel])
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(context.Background(), objectName(cred.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret.Labels[sharedLabel] != "false" {
+		t.Fatalf("secret shared label=%q", secret.Labels[sharedLabel])
+	}
+}
+
+func containsString(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+func containsRune(s string, r rune) bool {
+	for _, candidate := range s {
+		if candidate == r {
+			return true
+		}
+	}
+	return false
+}
