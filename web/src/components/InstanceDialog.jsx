@@ -1284,7 +1284,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             {...hostFieldProps("ingressHost", "ingress")}
                           />
                         ) : (
-                          <Field label="Ingress host" hint="Admin-only in your Settings — uses the server-assigned default hostname.">
+                          <Field label="Ingress host" hint="Set by an admin; the default hostname is used.">
                             <Input disabled value={form.ingressHost || "(auto-assigned)"} />
                           </Field>
                         )}
@@ -1347,7 +1347,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {allowHostnames ? (
                       <HostField label="IDE host" suffix="code" {...hostFieldProps("codeServerHost", "codeServer")} />
                     ) : (
-                      <Field label="IDE host" hint="Admin-only in your Settings — uses the server-assigned default hostname.">
+                      <Field label="IDE host" hint="Set by an admin; the default hostname is used.">
                         <Input disabled value={form.codeServerHost || "(auto-assigned)"} />
                       </Field>
                     )}
@@ -1381,7 +1381,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {...hostFieldProps("browserHost", "browser")}
                       />
                     ) : (
-                      <Field label="Browser host" hint="Admin-only in your Settings — uses the server-assigned default hostname.">
+                      <Field label="Browser host" hint="Set by an admin; the default hostname is used.">
                         <Input disabled value={form.browserHost || "(auto-assigned)"} />
                       </Field>
                     ))}
@@ -1416,7 +1416,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {allowHostnames ? (
                       <HostField label="Terminal host" suffix="tty" {...hostFieldProps("opencodeTerminalHost", "terminal")} />
                     ) : (
-                      <Field label="Terminal host" hint="Admin-only in your Settings — uses the server-assigned default hostname.">
+                      <Field label="Terminal host" hint="Set by an admin; the default hostname is used.">
                         <Input disabled value={form.opencodeTerminalHost || "(auto-assigned)"} />
                       </Field>
                     )}
