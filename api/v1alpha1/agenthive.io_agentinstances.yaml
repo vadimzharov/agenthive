@@ -1,0 +1,608 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: agentinstances.agenthive.io
+spec:
+  group: agenthive.io
+  names:
+    categories:
+    - agenthive
+    kind: AgentInstance
+    listKind: AgentInstanceList
+    plural: agentinstances
+    shortNames:
+    - agi
+    singular: agentinstance
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.name
+      name: Agent
+      type: string
+    - jsonPath: .spec.agentType
+      name: Type
+      type: string
+    - jsonPath: .spec.mode
+      name: Mode
+      priority: 1
+      type: string
+    - jsonPath: .spec.namespace
+      name: Namespace
+      priority: 1
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AgentInstance is one agent: the desired state AgentHive provisions into
+          its own namespace (hive-<id>) as a Helm release of
+          charts/agenthive-instance.
+
+          The object's name is the instance's immutable ID, not its display name
+          (docs/design/operator.md). The display name is spec.name, mirrored in
+          the agenthive.io/instance label. Names stay unique through a separate
+          name-claim object, not through this object's name.
+
+          Never holds secret material: credentials are referenced by ID, with names retained for display, and
+          passwords live only in Secrets.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: |-
+              AgentInstanceSpec is the desired state of an agent. Field names and JSON
+              keys follow the REST API (and the StoredSpec records they replace), so
+              the API's "spec" view and this object read the same.
+
+              Fields that only Create can set are immutable here too.
+            properties:
+              agentType:
+                description: AgentType is the coding agent this instance runs.
+                enum:
+                - opencode
+                - claude
+                - codex
+                type: string
+                x-kubernetes-validations:
+                - message: agentType is immutable
+                  rule: self == oldSelf
+              browserEnabled:
+                type: boolean
+              browserHost:
+                type: string
+              buildkitEnabled:
+                type: boolean
+              cloneIntoSubdir:
+                description: |-
+                  CloneIntoSubdir clones a single repo into its own subdirectory.
+                  Immutable.
+                type: boolean
+              codeServerEnabled:
+                type: boolean
+              codeServerHost:
+                type: string
+              customSkills:
+                items:
+                  type: string
+                type: array
+              dockerConfigCredentialIds:
+                items:
+                  type: string
+                type: array
+              dockerConfigCredentialNames:
+                items:
+                  type: string
+                type: array
+              envCredentialIds:
+                items:
+                  type: string
+                type: array
+              envCredentialNames:
+                items:
+                  type: string
+                type: array
+              id:
+                description: ID is the instance's immutable random ID, and this object's
+                  name.
+                pattern: ^[bcdfghjklmnpqrstvwxz2456789]{12}$
+                type: string
+                x-kubernetes-validations:
+                - message: id is immutable
+                  rule: self == oldSelf
+              imageRepository:
+                type: string
+              imageTag:
+                type: string
+              ingressHost:
+                type: string
+              k8sAwarenessEnabled:
+                type: boolean
+              k8sSandboxEnabled:
+                description: |-
+                  K8sSandboxEnabled gives the agent admin in its own sandbox
+                  namespace, hive-<id>-sandbox.
+                type: boolean
+              llmBaseUrl:
+                type: string
+              llmModels:
+                items:
+                  type: string
+                type: array
+              llmSetDefault:
+                type: boolean
+              mode:
+                description: |-
+                  Mode is "persistent" (empty means the same) or "task" (a one-shot
+                  Job). Immutable.
+                enum:
+                - ""
+                - persistent
+                - task
+                type: string
+              name:
+                description: |-
+                  Name is the display and lookup name: the {name} in
+                  /api/instances/{name}. Unique, enforced by AgentHive's name claims.
+                maxLength: 63
+                minLength: 1
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
+              namespace:
+                description: Namespace is the instance's own namespace, always hive-<id>.
+                type: string
+                x-kubernetes-validations:
+                - message: namespace is immutable
+                  rule: self == oldSelf
+              opencodeConfigJson:
+                description: OpencodeConfigJSON is opencode.json's content (opencode
+                  only).
+                type: string
+              opencodeTerminalEnabled:
+                type: boolean
+              opencodeTerminalHost:
+                type: string
+              owner:
+                description: |-
+                  Owner is the subject that owns this instance (e.g. "local:alice",
+                  "proxy:uuid", "none:"). Set at create time from the caller's
+                  identity. Empty means unowned (treated as "none:").
+                type: string
+              registryEnabled:
+                type: boolean
+              repos:
+                description: Repos are cloned into the workspace once, at create.
+                  Immutable.
+                items:
+                  description: RepoSpec is one repository cloned into the workspace
+                    at create.
+                  properties:
+                    ref:
+                      description: Ref is a branch, tag or commit. Empty means the
+                        default branch.
+                      type: string
+                    url:
+                      minLength: 1
+                      type: string
+                  required:
+                  - url
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              resourceLimitsMemory:
+                type: string
+              resourceRequestsCpu:
+                type: string
+              resourceRequestsMemory:
+                type: string
+              restoredConfigFrom:
+                description: |-
+                  RestoredConfigFrom is the saved config restored at create.
+                  Immutable.
+                type: string
+              restoredConfigFromId:
+                description: |-
+                  RestoredConfigFromID is the stable ID of the saved config restored at create.
+                  Immutable.
+                type: string
+              runtimeClassName:
+                type: string
+              sshCredentialId:
+                type: string
+              sshCredentialName:
+                type: string
+              storageClassName:
+                description: |-
+                  StorageClassName is the StorageClass of every PVC, resolved at
+                  create. Empty means the cluster default. Immutable.
+                type: string
+              storageConfigSize:
+                type: string
+              storageDataSize:
+                type: string
+              storageWorkspaceSize:
+                type: string
+              taskInstructions:
+                description: TaskInstructions is the prompt a task-mode instance runs.
+                  Immutable.
+                type: string
+              toolboxDisabled:
+                description: ToolboxDisabled runs the agent on the minimal runtime
+                  only (#102).
+                type: boolean
+              toolsDeliveryMode:
+                description: |-
+                  ToolsDeliveryMode is how the toolbox reaches the pod. Empty means
+                  "copy".
+                enum:
+                - ""
+                - copy
+                - image-volume
+                type: string
+              toolsImageRepository:
+                type: string
+              toolsImageTag:
+                type: string
+              volumeRetentionPolicy:
+                description: |-
+                  VolumeRetentionPolicy is "" / "delete" (PVs deleted with the
+                  instance) or "retain" (PVs survive namespace deletion as Released).
+                enum:
+                - ""
+                - delete
+                - retain
+                type: string
+              workloadName:
+                description: |-
+                  WorkloadName is the agent StatefulSet's name. Empty means the
+                  pre-#38 fixed name. Immutable.
+                type: string
+            required:
+            - agentType
+            - id
+            - name
+            - namespace
+            type: object
+            x-kubernetes-validations:
+            - message: mode is immutable
+              rule: has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode
+                == oldSelf.mode)
+            - message: workloadName is immutable
+              rule: has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName)
+                || self.workloadName == oldSelf.workloadName)
+            - message: storageClassName is immutable
+              rule: has(self.storageClassName) == has(oldSelf.storageClassName) &&
+                (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)
+            - message: taskInstructions is immutable
+              rule: has(self.taskInstructions) == has(oldSelf.taskInstructions) &&
+                (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions)
+            - message: restoredConfigFrom is immutable
+              rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
+                && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)
+            - message: repos is immutable
+              rule: has(self.repos) == has(oldSelf.repos) && (!has(self.repos) ||
+                self.repos == oldSelf.repos)
+            - message: cloneIntoSubdir is immutable
+              rule: (has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir)
+                && oldSelf.cloneIntoSubdir)
+            - message: namespace must be hive-<id>
+              rule: self.namespace == 'hive-' + self.id
+          status:
+            description: |-
+              AgentInstanceStatus is the observed state, written by AgentHive (the
+              store until #140, the controller after it), never by users.
+            properties:
+              appliedCustomSkills:
+                additionalProperties:
+                  type: string
+                description: |-
+                  AppliedCustomSkills maps each custom skill to the content hash the
+                  pod last got, to flag outdated skills.
+                type: object
+              conditions:
+                description: |-
+                  Conditions are the detailed state: Applied (the spec is applied) and
+                  Ready (the workload is up), with reasons (#141).
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              createdAt:
+                description: |-
+                  CreatedAt is when the instance was first created. Kept separately
+                  from metadata.creationTimestamp so records migrated from ConfigMaps
+                  keep their original time.
+                format: date-time
+                type: string
+              hostConflicts:
+                description: |-
+                  HostConflicts lists every hostname from this instance's spec that
+                  collides with another Ingress or HTTPRoute on the cluster (issue
+                  #106). Populated by the controller during observe. The HostConflict
+                  condition (True/False) summarises whether there is at least one
+                  entry here.
+                items:
+                  description: |-
+                    HostConflictEntry describes one hostname collision detected by the
+                    controller (issue #106).
+                  properties:
+                    conflictsWith:
+                      description: |-
+                        ConflictsWith identifies the cluster object that already claims
+                        this hostname.
+                      properties:
+                        instance:
+                          description: |-
+                            Instance is the AgentHive instance name when the conflicting
+                            resource belongs to another AgentHive instance (empty for
+                            foreign objects).
+                          type: string
+                        kind:
+                          description: Kind is "Ingress" or "HTTPRoute".
+                          type: string
+                        name:
+                          description: Name is the resource name.
+                          type: string
+                        namespace:
+                          description: Namespace is the namespace the resource lives
+                            in.
+                          type: string
+                      required:
+                      - kind
+                      - name
+                      - namespace
+                      type: object
+                    field:
+                      description: |-
+                        Field is the StoredSpec field that uses this host
+                        (e.g. "browserHost", "codeServerHost", "ingressHost",
+                        "opencodeTerminalHost").
+                      type: string
+                    host:
+                      description: Host is the conflicting hostname.
+                      type: string
+                  required:
+                  - conflictsWith
+                  - field
+                  - host
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              message:
+                description: Message explains Phase, when there's something to say.
+                type: string
+              observedGeneration:
+                description: ObservedGeneration is the spec generation the status
+                  describes.
+                format: int64
+                type: integer
+              observedRequest:
+                description: |-
+                  ObservedRequest is the last agenthive.io/request annotation the
+                  controller handled, successfully or not. AgentHive's API sets the
+                  annotation on every change and waits for it to show up here.
+                type: string
+              phase:
+                description: |-
+                  Phase is the summary shown in the UI: Provisioning, Running,
+                  Degraded, Failed, Succeeded, Deleting or Unknown.
+                type: string
+              provisioning:
+                description: |-
+                  Provisioning is set while a create hasn't finished. Before the
+                  controller (#140), an instance still Provisioning after AgentHive
+                  restarts was interrupted, and Delete cleans it up.
+                type: boolean
+              reconcileError:
+                description: |-
+                  ReconcileError is why the last attempt to apply the spec failed.
+                  Empty once an attempt succeeds. The controller keeps retrying.
+                type: string
+              replacedStuckPods:
+                description: |-
+                  ReplacedStuckPods are the agent pods the last applied change
+                  replaced because they never came up on the old template (#37).
+                items:
+                  description: |-
+                    ReplacedPod is one agent pod a change replaced, and why it counted as
+                    stuck.
+                  properties:
+                    pod:
+                      type: string
+                    reason:
+                      type: string
+                  required:
+                  - pod
+                  - reason
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              sandboxNamespace:
+                description: SandboxNamespace is the k8s sandbox namespace while enabled.
+                type: string
+              steps:
+                description: 'Steps are the progress of the latest apply, in order
+                  (#141, #42).'
+                items:
+                  description: |-
+                    Step is one step of applying an instance's spec, e.g. "Namespace" or
+                    "Helm release".
+                  properties:
+                    error:
+                      description: Error is why the step failed.
+                      type: string
+                    finishedAt:
+                      format: date-time
+                      type: string
+                    items:
+                      description: |-
+                        Items break a step down further: the repositories the "Helm
+                        release" step's clone Job cloned, in order (#42).
+                      items:
+                        description: StepItem is one part of a step, e.g. one repository
+                          of the clone.
+                        properties:
+                          error:
+                            description: |-
+                              Error is why the item failed, e.g. git's own error output, with
+                              any credentials in URLs removed.
+                            type: string
+                          name:
+                            description: Name identifies the item, e.g. the repository
+                              URL.
+                            type: string
+                          state:
+                            description: StepState is where one apply step is.
+                            enum:
+                            - Pending
+                            - Running
+                            - Done
+                            - Failed
+                            - Skipped
+                            type: string
+                        required:
+                        - name
+                        - state
+                        type: object
+                      type: array
+                      x-kubernetes-list-type: atomic
+                    name:
+                      type: string
+                    startedAt:
+                      format: date-time
+                      type: string
+                    state:
+                      description: StepState is where one apply step is.
+                      enum:
+                      - Pending
+                      - Running
+                      - Done
+                      - Failed
+                      - Skipped
+                      type: string
+                  required:
+                  - name
+                  - state
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              stepsRequest:
+                description: StepsRequest is the request (agenthive.io/request) Steps
+                  belong to.
+                type: string
+              taskCompletedAt:
+                format: date-time
+                type: string
+              taskStatus:
+                description: |-
+                  TaskStatus is a task-mode instance's result: Running, Succeeded or
+                  Failed. Its captured output is kept outside this object.
+                enum:
+                - ""
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              updatedAt:
+                description: UpdatedAt is the last successful edit.
+                format: date-time
+                type: string
+              workloadMessage:
+                type: string
+              workloadPhase:
+                description: |-
+                  WorkloadPhase and WorkloadMessage are what the agent's workload
+                  (StatefulSet, or Job in task mode) itself says, as last observed by
+                  the controller: Running, Degraded, Provisioning, Succeeded, Failed or
+                  Unknown. Phase combines this with the record's own state (being
+                  created, updated or deleted, a failed change).
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: metadata.name must equal spec.id
+          rule: self.metadata.name == self.spec.id
+    served: true
+    storage: true
+    subresources:
+      status: {}

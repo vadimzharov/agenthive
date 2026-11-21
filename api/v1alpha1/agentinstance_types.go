@@ -200,6 +200,10 @@ type AgentInstanceSpec struct {
 	// Immutable.
 	// +optional
 	RestoredConfigFrom string `json:"restoredConfigFrom,omitempty"`
+	// RestoredConfigFromID is the stable ID of the saved config restored at create.
+	// Immutable.
+	// +optional
+	RestoredConfigFromID string `json:"restoredConfigFromId,omitempty"`
 
 	// ---- Resources ----
 

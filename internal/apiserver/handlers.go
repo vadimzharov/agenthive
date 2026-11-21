@@ -499,7 +499,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	cfg, err := s.provisioner.SaveConfig(r.Context(), spec.ID, req.Name)
+	cfg, err := s.provisioner.SaveConfig(r.Context(), spec.ID, req.Name, identityFromContext(r.Context()).Subject)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -549,20 +549,35 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSavedConfigs(w http.ResponseWriter, r *http.Request) {
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
 	list, err := s.provisioner.ListSavedConfigs(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	if role != "admin" {
+		var filtered []instances.SavedConfig
+		for _, cfg := range list {
+			if instances.EffectiveOwner(cfg.Owner) == instances.EffectiveOwner(id.Subject) {
+				filtered = append(filtered, cfg)
+			}
+		}
+		list = filtered
+	}
+	if list == nil {
+		list = []instances.SavedConfig{}
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
 func (s *Server) handleDeleteSavedConfig(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	err := s.provisioner.DeleteSavedConfig(r.Context(), name)
+	cfg, ok := s.savedConfigFor(w, r, false)
+	if !ok {
+		return
+	}
+	err := s.provisioner.DeleteSavedConfig(r.Context(), cfg.ID)
 	switch {
-	case errors.Is(err, instances.ErrSavedConfigNotFound):
-		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrEditSessionOpen):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:

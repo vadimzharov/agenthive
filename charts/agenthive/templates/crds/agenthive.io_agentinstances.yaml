@@ -53,7 +53,7 @@ spec:
           the agenthive.io/instance label. Names stay unique through a separate
           name-claim object, not through this object's name.
 
-          Never holds secret material: credentials are referenced by name, and
+          Never holds secret material: credentials are referenced by ID, with names retained for display, and
           passwords live only in Secrets.
         properties:
           apiVersion:
@@ -187,8 +187,10 @@ spec:
               opencodeTerminalHost:
                 type: string
               owner:
-                description: Owner is the subject (e.g. "local:alice") who created
-                  this instance.  Only the owner and admins can access it.
+                description: |-
+                  Owner is the subject that owns this instance (e.g. "local:alice",
+                  "proxy:uuid", "none:"). Set at create time from the caller's
+                  identity. Empty means unowned (treated as "none:").
                 type: string
               registryEnabled:
                 type: boolean
@@ -220,6 +222,11 @@ spec:
               restoredConfigFrom:
                 description: |-
                   RestoredConfigFrom is the saved config restored at create.
+                  Immutable.
+                type: string
+              restoredConfigFromId:
+                description: |-
+                  RestoredConfigFromID is the stable ID of the saved config restored at create.
                   Immutable.
                 type: string
               runtimeClassName:

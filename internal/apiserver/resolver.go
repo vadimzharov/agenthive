@@ -280,6 +280,64 @@ func (s *Server) repositoryFor(w http.ResponseWriter, r *http.Request, write boo
 	return repo, true
 }
 
+func (s *Server) savedConfigFor(w http.ResponseWriter, r *http.Request, write bool) (*instances.SavedConfig, bool) {
+	param := r.PathValue("id")
+	id := identityFromContext(r.Context())
+	isAdmin := roleFromContext(r.Context()) == "admin"
+
+	list, err := s.provisioner.ListSavedConfigs(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return nil, false
+	}
+
+	var ownConfigs []instances.SavedConfig
+	for _, cfg := range list {
+		if instances.EffectiveOwner(cfg.Owner) == instances.EffectiveOwner(id.Subject) {
+			ownConfigs = append(ownConfigs, cfg)
+		}
+	}
+
+	var cfg *instances.SavedConfig
+	isAlias := false
+
+	// Try as ID first.
+	for i := range list {
+		if list[i].ID == param {
+			cfg = &list[i]
+			break
+		}
+	}
+
+	// If not found as ID, try as name alias among caller's own configs.
+	if cfg == nil {
+		for i := range ownConfigs {
+			if ownConfigs[i].Name == param {
+				cfg = &ownConfigs[i]
+				isAlias = true
+				break
+			}
+		}
+	}
+
+	if cfg == nil || (!isAdmin && instances.EffectiveOwner(cfg.Owner) != instances.EffectiveOwner(id.Subject)) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false
+	}
+
+	if h := resourceTargetFromContext(r.Context()); h != nil {
+		h.kind, h.id, h.name, h.owner = "savedconfig", cfg.ID, cfg.Name, cfg.Owner
+		h.crossUser = isAdmin && instances.EffectiveOwner(cfg.Owner) != instances.EffectiveOwner(id.Subject)
+	}
+
+	if isAlias {
+		w.Header().Set("Deprecation", "@"+deprecationUnixSeconds)
+		w.Header().Set("Link", "</api/saved-configs/"+cfg.ID+">; rel=\"successor-version\"")
+	}
+
+	return cfg, true
+}
+
 func (s *Server) tokenizedInstanceFor(w http.ResponseWriter, r *http.Request, idParam string, claims ProxyTokenClaims) (*instances.StoredSpec, bool) {
 	spec, err := s.provisioner.GetStoredSpecByID(r.Context(), idParam)
 	if err != nil {

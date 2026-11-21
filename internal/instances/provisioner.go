@@ -99,6 +99,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.authorizeCredentialAttachments(ctx, nil, sshID, envIDs, registryIDs); err != nil {
 		return nil, err
 	}
+	// Resolve saved config reference (point 6).
+	restoreID, restoreName, err := p.resolveSavedConfigForCreate(ctx, req.RestoreConfigFrom, req.RestoreConfigFromID)
+	if err != nil {
+		return nil, err
+	}
+	req.RestoreConfigFrom = restoreName
+	req.RestoreConfigFromID = restoreID
 	resolvedSkills, err := p.resolveCustomSkills(ctx, req.CustomSkills)
 	if err != nil {
 		return nil, err
@@ -159,11 +166,11 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
-		if req.RestoreConfigFrom != "" {
+		if req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "" {
 			return nil, fmt.Errorf(`restoreConfigFrom is not supported for mode "task" -- its config directory is a plain emptyDir, not the persisted PVC a saved config restores into`)
 		}
 	}
-	if req.RestoreConfigFrom != "" && agentProfiles[agentType].ConfigHomePath == "" {
+	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && agentProfiles[agentType].ConfigHomePath == "" {
 		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
 	}
 	// Admin-overridable (Settings panel / AgentSettingsStore), falling
@@ -284,6 +291,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		CustomSkills:                req.CustomSkills,
 		AppliedCustomSkills:         customSkillContentHashes(resolvedSkills),
 		RestoredConfigFrom:          req.RestoreConfigFrom,
+		RestoredConfigFromID:        req.RestoreConfigFromID,
 		CreatedAt:                   time.Now(),
 	}
 	applyCreateHosts(&spec, req, domain)

@@ -32,7 +32,11 @@ func writeEditSessionError(w http.ResponseWriter, err error, fallback int) {
 // a second "Access files" reattaches). Slow on first open: it waits for
 // the helper pod and extracts the tarball before responding.
 func (s *Server) handleStartEditSession(w http.ResponseWriter, r *http.Request) {
-	sess, err := s.provisioner.StartEditSession(r.Context(), r.PathValue("name"))
+	cfg, ok := s.savedConfigFor(w, r, false)
+	if !ok {
+		return
+	}
+	sess, err := s.provisioner.StartEditSession(r.Context(), cfg.ID)
 	if err != nil {
 		writeEditSessionError(w, err, http.StatusInternalServerError)
 		return
@@ -41,19 +45,26 @@ func (s *Server) handleStartEditSession(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleEditSessionShell(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	if err := s.provisioner.CheckEditSession(r.Context(), name); err != nil {
+	cfg, ok := s.savedConfigFor(w, r, false)
+	if !ok {
+		return
+	}
+	if err := s.provisioner.CheckEditSession(r.Context(), cfg.ID); err != nil {
 		writeEditSessionError(w, err, http.StatusInternalServerError)
 		return
 	}
-	serveExecWebSocket(w, r, "config editor shell for "+name, func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-		return s.provisioner.EditSessionShell(r.Context(), name, stdin, stdout, sizeQueue)
+	serveExecWebSocket(w, r, "config editor shell for "+cfg.Name, func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+		return s.provisioner.EditSessionShell(r.Context(), cfg.ID, stdin, stdout, sizeQueue)
 	})
 }
 
 // handleSaveEditSession writes the session's files back -- over the same
 // saved config, or as a new one with {"saveAs": "<name>"} -- and ends it.
 func (s *Server) handleSaveEditSession(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.savedConfigFor(w, r, true)
+	if !ok {
+		return
+	}
 	var req struct {
 		SaveAs string `json:"saveAs"`
 	}
@@ -63,16 +74,20 @@ func (s *Server) handleSaveEditSession(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cfg, err := s.provisioner.SaveEditSession(r.Context(), r.PathValue("name"), req.SaveAs)
+	saved, err := s.provisioner.SaveEditSession(r.Context(), cfg.ID, req.SaveAs)
 	if err != nil {
 		writeEditSessionError(w, err, http.StatusBadRequest)
 		return
 	}
-	writeJSON(w, http.StatusOK, cfg)
+	writeJSON(w, http.StatusOK, saved)
 }
 
 func (s *Server) handleDiscardEditSession(w http.ResponseWriter, r *http.Request) {
-	if err := s.provisioner.DiscardEditSession(r.Context(), r.PathValue("name")); err != nil {
+	cfg, ok := s.savedConfigFor(w, r, true)
+	if !ok {
+		return
+	}
+	if err := s.provisioner.DiscardEditSession(r.Context(), cfg.ID); err != nil {
 		writeEditSessionError(w, err, http.StatusInternalServerError)
 		return
 	}

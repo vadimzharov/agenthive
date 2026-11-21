@@ -15,19 +15,19 @@ func TestSavedConfigOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	s := NewSavedConfigStore(dir)
 
-	if _, err := s.Overwrite(ctx, "missing", strings.NewReader("x")); !errors.Is(err, ErrSavedConfigNotFound) {
+	if _, err := s.Overwrite(ctx, "bcdfghjklmnp", strings.NewReader("x")); !errors.Is(err, ErrSavedConfigNotFound) {
 		t.Fatalf("Overwrite of a missing config: got %v, want ErrSavedConfigNotFound", err)
 	}
 
-	orig, err := s.Save(ctx, "cfg", AgentClaude, "src-instance", strings.NewReader("original"))
+	orig, err := s.Save(ctx, "cfg", AgentClaude, "src-instance", "local:testuser", strings.NewReader("original"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Overwrite(ctx, "cfg", strings.NewReader("")); err == nil {
+	if _, err := s.Overwrite(ctx, orig.ID, strings.NewReader("")); err == nil {
 		t.Fatal("Overwrite with an empty tarball: want error")
 	}
 
-	got, err := s.Overwrite(ctx, "cfg", strings.NewReader("edited contents"))
+	got, err := s.Overwrite(ctx, orig.ID, strings.NewReader("edited contents"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +37,10 @@ func TestSavedConfigOverwrite(t *testing.T) {
 	if got.SizeBytes != int64(len("edited contents")) || !got.SavedAt.After(orig.SavedAt) {
 		t.Errorf("size/savedAt not updated: %+v (was %+v)", got, orig)
 	}
-	if meta, _ := s.Get(ctx, "cfg"); meta.SizeBytes != got.SizeBytes || !meta.SavedAt.Equal(got.SavedAt) || meta.SourceInstance != got.SourceInstance {
+	if meta, _ := s.GetByID(ctx, orig.ID); meta.SizeBytes != got.SizeBytes || !meta.SavedAt.Equal(got.SavedAt) || meta.SourceInstance != got.SourceInstance {
 		t.Errorf("stored metadata %+v != returned %+v", meta, got)
 	}
-	r, err := s.Open(ctx, "cfg")
+	r, err := s.Open(ctx, orig.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

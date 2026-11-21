@@ -354,7 +354,8 @@ type StoredSpec struct {
 	// identical reason: it drives restoreConfig.enabled, which picks
 	// between a standalone PVC and the usual volumeClaimTemplate --
 	// immutable on an existing StatefulSet either way.
-	RestoredConfigFrom string `json:"restoredConfigFrom,omitempty"`
+	RestoredConfigFrom   string `json:"restoredConfigFrom,omitempty"`
+	RestoredConfigFromID string `json:"restoredConfigFromId,omitempty"`
 
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
@@ -607,7 +608,8 @@ type CreateRequest struct {
 	// standalone PVC before the chart's own immutable volumeClaimTemplate
 	// shape is ever decided) -- leave empty for a normal, empty config
 	// PVC.
-	RestoreConfigFrom string `json:"restoreConfigFrom,omitempty"`
+	RestoreConfigFrom   string `json:"restoreConfigFrom,omitempty"`
+	RestoreConfigFromID string `json:"restoreConfigFromId,omitempty"`
 
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`

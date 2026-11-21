@@ -332,10 +332,14 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 	// Before the Helm install: the chart's restoreConfig branch only
 	// references the PVC this creates and fills.
-	if spec.RestoredConfigFrom != "" {
+	restoreConfigID := spec.RestoredConfigFromID
+	if restoreConfigID == "" {
+		restoreConfigID = spec.RestoredConfigFrom
+	}
+	if restoreConfigID != "" {
 		if err := steps.run(ctx, stepRestore, func() error {
-			if err := p.restoreConfig(ctx, spec, spec.RestoredConfigFrom); err != nil {
-				return fmt.Errorf("restoring saved config %q: %w", spec.RestoredConfigFrom, err)
+			if err := p.restoreConfig(ctx, spec, restoreConfigID); err != nil {
+				return fmt.Errorf("restoring saved config %q: %w", restoreConfigID, err)
 			}
 			return nil
 		}); err != nil {

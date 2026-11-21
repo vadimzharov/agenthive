@@ -2,12 +2,16 @@ package instances
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
+	"math/big"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -19,8 +23,14 @@ import (
 // to the source instance's own name in the UI) so one saved config can be
 // restored into more than one future instance, or kept around under a name
 // that outlives the instance it came from.
+//
+// ID is a stable 12-char base32 identifier. Owner is the subject who
+// saved this config (or "none:" for legacy configs). Saved configs are
+// personal only: no sharing.
 type SavedConfig struct {
 	Name           string    `json:"name"`
+	ID             string    `json:"id,omitempty"`
+	Owner          string    `json:"owner,omitempty"`
 	AgentType      AgentType `json:"agentType"`
 	SourceInstance string    `json:"sourceInstance"`
 	SizeBytes      int64     `json:"sizeBytes"`
@@ -29,16 +39,44 @@ type SavedConfig struct {
 	SavedBy string `json:"savedBy,omitempty"`
 }
 
+const savedConfigIDAlphabet = "bcdfghjklmnpqrstvwxz2456789"
+const savedConfigIDLength = 12
+
+func newSavedConfigID() (string, error) {
+	max := big.NewInt(int64(len(savedConfigIDAlphabet)))
+	buf := make([]byte, savedConfigIDLength)
+	for i := range buf {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", fmt.Errorf("generating saved config ID: %w", err)
+		}
+		buf[i] = savedConfigIDAlphabet[n.Int64()]
+	}
+	return string(buf), nil
+}
+
+func isSavedConfigID(s string) bool {
+	if len(s) != savedConfigIDLength {
+		return false
+	}
+	for _, r := range s {
+		if !strings.ContainsRune(savedConfigIDAlphabet, r) {
+			return false
+		}
+	}
+	return true
+}
+
 // SavedConfigStore persists saved config tarballs as plain files on a
 // local directory -- meant to be a PVC mounted into AgentHive's own
 // Deployment (see charts/agenthive/templates/deployment.yaml and
 // pvc.yaml), not AgentHive's ConfigMap-backed Store (store.go): a
 // session history tarball can run well past etcd's ~1MiB object limit,
 // which ConfigMaps/Secrets are not a fit for. Each saved config is two
-// files, "<name>.tar.gz" and "<name>.json" (the SavedConfig metadata) --
-// kept separate like credentials.Manager's ConfigMap+Secret pair, so
-// List (which only needs the small metadata file) never has to read a
-// potentially-large tarball just to show a name in a table.
+// files. Legacy configs use "<name>.tar.gz" and "<name>.json". New
+// configs use "<id>.tar.gz" and "<id>.json" (the SavedConfig metadata
+// JSON contains both id and name). List reads all .json files and uses
+// the id field to locate the tarball.
 type SavedConfigStore struct {
 	dir string
 }
@@ -71,8 +109,14 @@ func joinErrs(errs []string) string {
 	return out
 }
 
-func (s *SavedConfigStore) tarPath(name string) string  { return filepath.Join(s.dir, name+".tar.gz") }
-func (s *SavedConfigStore) metaPath(name string) string { return filepath.Join(s.dir, name+".json") }
+func (s *SavedConfigStore) tarPathByID(id string) string  { return filepath.Join(s.dir, id+".tar.gz") }
+func (s *SavedConfigStore) metaPathByID(id string) string { return filepath.Join(s.dir, id+".json") }
+func (s *SavedConfigStore) tarPathByName(name string) string {
+	return filepath.Join(s.dir, name+".tar.gz")
+}
+func (s *SavedConfigStore) metaPathByName(name string) string {
+	return filepath.Join(s.dir, name+".json")
+}
 
 // List returns every saved config's metadata, sorted by name. Always a
 // non-nil slice, even when empty -- same convention as every other list
@@ -92,23 +136,35 @@ func (s *SavedConfigStore) List(ctx context.Context) ([]SavedConfig, error) {
 	}
 
 	out := []SavedConfig{}
+	seen := map[string]bool{}
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
 		}
-		name := e.Name()[:len(e.Name())-len(".json")]
-		cfg, err := s.readMeta(name)
+		filename := e.Name()[:len(e.Name())-len(".json")]
+		var cfg *SavedConfig
+		var err error
+		if isSavedConfigID(filename) {
+			cfg, err = s.readMetaByID(filename)
+		} else {
+			cfg, err = s.readMetaByName(filename)
+		}
 		if err != nil {
 			continue // a corrupt record shouldn't take the whole list down
 		}
+		// Deduplicate: a migrated legacy config has both <name>.json and <id>.json
+		if cfg.ID != "" && seen[cfg.ID] {
+			continue
+		}
+		seen[cfg.ID] = true
 		out = append(out, *cfg)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
 }
 
-func (s *SavedConfigStore) readMeta(name string) (*SavedConfig, error) {
-	data, err := os.ReadFile(s.metaPath(name))
+func (s *SavedConfigStore) readMetaByName(name string) (*SavedConfig, error) {
+	data, err := os.ReadFile(s.metaPathByName(name))
 	if err != nil {
 		return nil, err
 	}
@@ -119,8 +175,21 @@ func (s *SavedConfigStore) readMeta(name string) (*SavedConfig, error) {
 	return &cfg, nil
 }
 
-func (s *SavedConfigStore) Get(ctx context.Context, name string) (*SavedConfig, error) {
-	cfg, err := s.readMeta(name)
+func (s *SavedConfigStore) readMetaByID(id string) (*SavedConfig, error) {
+	data, err := os.ReadFile(s.metaPathByID(id))
+	if err != nil {
+		return nil, err
+	}
+	var cfg SavedConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// GetByName retrieves a saved config by name (legacy path).
+func (s *SavedConfigStore) GetByName(ctx context.Context, name string) (*SavedConfig, error) {
+	cfg, err := s.readMetaByName(name)
 	if os.IsNotExist(err) {
 		return nil, ErrSavedConfigNotFound
 	}
@@ -130,30 +199,88 @@ func (s *SavedConfigStore) Get(ctx context.Context, name string) (*SavedConfig, 
 	return cfg, nil
 }
 
+// GetByID retrieves a saved config by ID. For legacy configs without an
+// ID, falls back to looking up by name (the name may match the filename).
+func (s *SavedConfigStore) GetByID(ctx context.Context, id string) (*SavedConfig, error) {
+	if isSavedConfigID(id) {
+		cfg, err := s.readMetaByID(id)
+		if err == nil {
+			return cfg, nil
+		}
+		if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("reading saved config metadata: %w", err)
+		}
+	}
+	// Fallback: search all configs for matching ID (legacy config that was migrated)
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, cfg := range list {
+		if cfg.ID == id {
+			return &cfg, nil
+		}
+	}
+	return nil, ErrSavedConfigNotFound
+}
+
+// GetByNameOrID tries ID first, then name. Used by the resolver.
+func (s *SavedConfigStore) GetByNameOrID(ctx context.Context, nameOrID string) (*SavedConfig, error) {
+	if isSavedConfigID(nameOrID) {
+		return s.GetByID(ctx, nameOrID)
+	}
+	return s.GetByName(ctx, nameOrID)
+}
+
+// Get is the legacy name-based getter, kept for callers that pass a
+// filename-derived name (the edit session code paths).
+func (s *SavedConfigStore) Get(ctx context.Context, name string) (*SavedConfig, error) {
+	return s.GetByName(ctx, name)
+}
+
+// Delete is the legacy name-based deleter, kept for callers that pass a
+// filename-derived name.
+func (s *SavedConfigStore) Delete(ctx context.Context, name string) error {
+	return s.DeleteByID(ctx, name)
+}
+
 // Save streams tarball (as produced by `tar czf -` inside the source
-// instance's container -- see Provisioner.SaveConfig) to disk under name,
-// then writes its metadata. The tarball is written to a temp file and
-// renamed into place only once the stream completes successfully, so a
-// client that disconnects or errs partway through an exec never leaves a
-// half-written tarball visible to List/Get -- os.Rename within the same
-// directory is atomic on every filesystem this is expected to run on.
-func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType AgentType, sourceInstance string, tarball io.Reader) (*SavedConfig, error) {
+// instance's container -- see Provisioner.SaveConfig) to disk under a
+// generated ID, then writes its metadata. Files are named <id>.tar.gz
+// and <id>.json. The tarball is written to a temp file and renamed into
+// place only once the stream completes successfully, so a client that
+// disconnects or errs partway through an exec never leaves a half-written
+// tarball visible to List/Get -- os.Rename within the same directory is
+// atomic on every filesystem this is expected to run on.
+func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType AgentType, sourceInstance, owner string, tarball io.Reader) (*SavedConfig, error) {
 	if err := validateSavedConfigName(name); err != nil {
 		return nil, err
 	}
-	if _, err := s.Get(ctx, name); err == nil {
+	id, err := newSavedConfigID()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := s.GetByName(ctx, name); err == nil {
 		return nil, ErrSavedConfigAlreadyExists
 	} else if err != ErrSavedConfigNotFound {
 		return nil, err
 	}
 
-	tmpPath, size, err := s.writeTempTarball(name, tarball)
+	tmpPath, size, err := s.writeTempTarball(id, tarball)
 	if err != nil {
 		return nil, err
 	}
 	defer os.Remove(tmpPath) // no-op once the rename below succeeds
 
-	cfg := SavedConfig{Name: name, AgentType: agentType, SourceInstance: sourceInstance, SizeBytes: size, SavedAt: time.Now()}
+	cfg := SavedConfig{
+		Name:           name,
+		ID:             id,
+		Owner:          effectiveOwner(owner),
+		AgentType:      agentType,
+		SourceInstance: sourceInstance,
+		SizeBytes:      size,
+		SavedAt:        time.Now(),
+	}
 	if a := ActorFrom(ctx); a != "" {
 		cfg.SavedBy = a
 	}
@@ -161,13 +288,13 @@ func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType Agen
 	if err != nil {
 		return nil, fmt.Errorf("encoding metadata: %w", err)
 	}
-	if err := os.Rename(tmpPath, s.tarPath(name)); err != nil {
+	if err := os.Rename(tmpPath, s.tarPathByID(id)); err != nil {
 		return nil, fmt.Errorf("finalizing tarball: %w", err)
 	}
-	if err := os.WriteFile(s.metaPath(name), metaData, 0o644); err != nil {
+	if err := os.WriteFile(s.metaPathByID(id), metaData, 0o644); err != nil {
 		// Best-effort cleanup so a failed metadata write doesn't leave an
 		// orphaned tarball with no corresponding list entry.
-		_ = os.Remove(s.tarPath(name))
+		_ = os.Remove(s.tarPathByID(id))
 		return nil, fmt.Errorf("writing metadata: %w", err)
 	}
 	return &cfg, nil
@@ -175,18 +302,24 @@ func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType Agen
 
 // Overwrite replaces an existing saved config's tarball in place --
 // the config editor's "Save changes" (configeditor.go), the one path
-// that writes back under a name that already exists. AgentType and
+// that writes back under an ID that already exists. AgentType and
 // SourceInstance carry over from the existing metadata; only SizeBytes
 // and SavedAt change. Same temp-file-then-rename shape as Save, and the
 // metadata is renamed into place too, so a reader never sees a new
 // tarball paired with half-written metadata.
-func (s *SavedConfigStore) Overwrite(ctx context.Context, name string, tarball io.Reader) (*SavedConfig, error) {
-	existing, err := s.Get(ctx, name)
+func (s *SavedConfigStore) Overwrite(ctx context.Context, id string, tarball io.Reader) (*SavedConfig, error) {
+	existing, err := s.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 
-	tmpPath, size, err := s.writeTempTarball(name, tarball)
+	// Determine the storage key (ID for new configs, name for legacy).
+	storageKey := id
+	if existing.ID == "" {
+		storageKey = existing.Name
+	}
+
+	tmpPath, size, err := s.writeTempTarball(storageKey, tarball)
 	if err != nil {
 		return nil, err
 	}
@@ -202,7 +335,7 @@ func (s *SavedConfigStore) Overwrite(ctx context.Context, name string, tarball i
 	if err != nil {
 		return nil, fmt.Errorf("encoding metadata: %w", err)
 	}
-	metaTmp, err := os.CreateTemp(s.dir, name+".json.tmp-*")
+	metaTmp, err := os.CreateTemp(s.dir, storageKey+".json.tmp-*")
 	if err != nil {
 		return nil, fmt.Errorf("creating temp metadata file: %w", err)
 	}
@@ -217,10 +350,17 @@ func (s *SavedConfigStore) Overwrite(ctx context.Context, name string, tarball i
 		return nil, fmt.Errorf("writing metadata: %w", closeErr)
 	}
 
-	if err := os.Rename(tmpPath, s.tarPath(name)); err != nil {
+	tarDest := s.tarPathByID(storageKey)
+	metaDest := s.metaPathByID(storageKey)
+	if existing.ID == "" {
+		tarDest = s.tarPathByName(storageKey)
+		metaDest = s.metaPathByName(storageKey)
+	}
+
+	if err := os.Rename(tmpPath, tarDest); err != nil {
 		return nil, fmt.Errorf("finalizing tarball: %w", err)
 	}
-	if err := os.Rename(metaTmpPath, s.metaPath(name)); err != nil {
+	if err := os.Rename(metaTmpPath, metaDest); err != nil {
 		return nil, fmt.Errorf("finalizing metadata: %w", err)
 	}
 	return &cfg, nil
@@ -261,8 +401,20 @@ func (s *SavedConfigStore) writeTempTarball(name string, tarball io.Reader) (str
 // Open returns a reader over a saved config's tarball, for
 // Provisioner.restoreConfig to stream as exec stdin into the new
 // instance's helper pod. The caller must Close it.
-func (s *SavedConfigStore) Open(ctx context.Context, name string) (io.ReadCloser, error) {
-	f, err := os.Open(s.tarPath(name))
+func (s *SavedConfigStore) Open(ctx context.Context, id string) (io.ReadCloser, error) {
+	cfg, err := s.GetByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	storageKey := cfg.ID
+	if storageKey == "" {
+		storageKey = cfg.Name
+	}
+	tarPath := s.tarPathByID(storageKey)
+	if cfg.ID == "" {
+		tarPath = s.tarPathByName(storageKey)
+	}
+	f, err := os.Open(tarPath)
 	if os.IsNotExist(err) {
 		return nil, ErrSavedConfigNotFound
 	}
@@ -272,15 +424,83 @@ func (s *SavedConfigStore) Open(ctx context.Context, name string) (io.ReadCloser
 	return f, nil
 }
 
-func (s *SavedConfigStore) Delete(ctx context.Context, name string) error {
-	if _, err := s.Get(ctx, name); err != nil {
+// DeleteByID removes a saved config by ID.
+func (s *SavedConfigStore) DeleteByID(ctx context.Context, id string) error {
+	cfg, err := s.GetByID(ctx, id)
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(s.tarPath(name)); err != nil && !os.IsNotExist(err) {
+	storageKey := cfg.ID
+	if storageKey == "" {
+		storageKey = cfg.Name
+	}
+	tarPath := s.tarPathByID(storageKey)
+	metaPath := s.metaPathByID(storageKey)
+	if cfg.ID == "" {
+		tarPath = s.tarPathByName(storageKey)
+		metaPath = s.metaPathByName(storageKey)
+	}
+	if err := os.Remove(tarPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("deleting tarball: %w", err)
 	}
-	if err := os.Remove(s.metaPath(name)); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(metaPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("deleting metadata: %w", err)
+	}
+	return nil
+}
+
+// Migrate iterates over all .json files in the store directory and adds
+// id and owner: "none:" to any that don't have them. Per-file errors are
+// logged and skipped, never fatal. Idempotent: running twice is safe.
+func (s *SavedConfigStore) Migrate(ctx context.Context) error {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("reading saved-configs directory: %w", err)
+	}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+			continue
+		}
+		filename := e.Name()[:len(e.Name())-len(".json")]
+		if isSavedConfigID(filename) {
+			continue // already ID-based
+		}
+		if err := s.migrateOne(ctx, filename); err != nil {
+			log.Printf("migrating saved config %q: %v (skipping)", filename, err)
+		}
+	}
+	return nil
+}
+
+func (s *SavedConfigStore) migrateOne(ctx context.Context, name string) error {
+	data, err := os.ReadFile(s.metaPathByName(name))
+	if err != nil {
+		return err
+	}
+	var cfg SavedConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return err
+	}
+	if cfg.ID != "" {
+		return nil // already migrated
+	}
+	id, err := newSavedConfigID()
+	if err != nil {
+		return err
+	}
+	cfg.ID = id
+	cfg.Owner = "none:"
+	metaData, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	// Write updated JSON alongside the existing file (don't rename,
+	// legacy code still reads <name>.json).
+	if err := os.WriteFile(s.metaPathByName(name), metaData, 0o644); err != nil {
+		return err
 	}
 	return nil
 }
