@@ -113,6 +113,12 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies", "ingresses"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
+  {{- if ne (toString .Values.networkPolicy.ciliumGatewayIngress) "false" }}
+  - apiGroups: ["cilium.io"]
+    resources: ["ciliumnetworkpolicies"]
+    verbs: ["get", "list", "create", "update", "patch", "delete"]
+  {{- end }}
+
 
   # Only relevant if the target cluster has the Gateway API CRDs installed
   # and an instance opts into httpRoute.enabled -- an RBAC rule for a kind

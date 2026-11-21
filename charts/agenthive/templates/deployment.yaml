@@ -111,6 +111,12 @@ spec:
             # Auth mode (issue #223) -- validated at render time in _helpers.tpl
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
+            - name: AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS
+              value: {{ .Values.networkPolicy.exposedPorts | quote }}
+            - name: AGENTHIVE_NETWORK_POLICY_INGRESS_FROM
+              value: {{ toJson (.Values.networkPolicy.ingressFrom | default list) | quote }}
+            - name: AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS
+              value: {{ .Values.networkPolicy.ciliumGatewayIngress | quote }}
             {{- if eq (include "agenthive.authMode" .) "local" }}
             # Local auth config (issue #224)
             - name: AGENTHIVE_LOCAL_USERS_SECRET

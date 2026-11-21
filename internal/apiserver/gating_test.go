@@ -45,7 +45,7 @@ func newGatingTestServer(t *testing.T, gatingSettings instances.UserFieldGatingS
 	// Seed runtime image (needed by Create, not by CheckCreateAvailable).
 	agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
 
-	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
 	s := &Server{
 		provisioner:   prov,
 		mux:           http.NewServeMux(),

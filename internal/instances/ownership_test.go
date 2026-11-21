@@ -251,7 +251,7 @@ func TestGetByOwnerAndName(t *testing.T) {
 	k8s := fake.NewSimpleClientset()
 	dyn := newFakeDynamic()
 	store := NewStore(k8s, dyn, "agenthive")
-	prov := NewProvisioner(k8s, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	prov := NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
 	ctx := context.Background()
 
 	spec := StoredSpec{
@@ -295,7 +295,7 @@ func TestTransferOwnerRollbackOnCRFailure(t *testing.T) {
 	})
 
 	store := NewStore(k8s, dyn, "agenthive")
-	prov := NewProvisioner(k8s, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	prov := NewProvisioner(k8s, nil, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
 	ctx := context.Background()
 
 	spec := StoredSpec{

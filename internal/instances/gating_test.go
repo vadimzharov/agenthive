@@ -40,7 +40,7 @@ func newGatingTestProvisioner(t *testing.T, settings UserFieldGatingSettings) *P
 		t.Fatalf("set harness tool images: %v", err)
 	}
 	store := NewStore(client, newFakeDynamic(), "agenthive")
-	return NewProvisioner(client, nil, nil, store, nil, agentSettings, nil, ProvisionerConfig{}, nil)
+	return NewProvisioner(client, nil, nil, nil, store, nil, agentSettings, nil, ProvisionerConfig{}, nil)
 }
 
 func userCtx() context.Context {
@@ -86,7 +86,7 @@ func TestValidateCreateGatingAdminNeverGated(t *testing.T) {
 func TestValidateCreateGatingNoSettingsStore(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	store := NewStore(client, newFakeDynamic(), "agenthive")
-	prov := NewProvisioner(client, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	prov := NewProvisioner(client, nil, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
 	ctx := userCtx()
 	trueVal := true
 	host := "custom.example.com"
