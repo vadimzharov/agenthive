@@ -34,6 +34,7 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
 - **Saved configs.** Keep an agent's login and session history and start new
   instances from it.
 - **Repositories.** Clone SSH repositories into the workspace at creation.
+- **Multi-user support.** Three auth modes (`none`, `local`, `proxy`) with role-based access, instance ownership, credential/repository sharing, field gating for non-admins, and per-user network isolation.
 - **Says what's wrong.** A Degraded or failed agent shows the reason inline
   (a crash loop, an image that can't be pulled, git's error for a clone),
   and its Status tab shows the pod, containers, volumes, recent events and
