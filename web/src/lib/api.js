@@ -311,6 +311,14 @@ export const api = {
     }).then(() => { _authState.loggedIn = false; }),
   getMe: () => request("/api/auth/me"),
   getAuthConfig: () => request("/api/auth/config"),
+  // Deliberately not request(): the version label is cosmetic, so a
+  // failure (or a 401 from a proxy in front of /api/) must never touch
+  // the auth state or surface as an error. Resolves to "" on any failure.
+  getVersion: () =>
+    fetch("/api/version")
+      .then((res) => (res.ok ? res.json() : {}))
+      .then((body) => (typeof body.version === "string" ? body.version : ""))
+      .catch(() => ""),
 
   // Custom skills library (Harness -> Skills tab, issue #27)
   listCustomSkills: () => request("/api/custom-skills"),

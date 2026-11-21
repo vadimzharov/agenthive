@@ -2,6 +2,9 @@
 
 A tour of the admin UI. The sidebar lists every page, plus each running
 instance under **Agents** for one-click access to its terminal.
+The bottom of the sidebar shows the running AgentHive version, the same
+value as `GET /api/version`: a release tag such as `v1.2.0`, which links to
+its GitHub release notes, or `sha-<shortsha>` for a dev build.
 
 The screenshots come from a demo install with throwaway data (`example.com`
 hostnames, fake credentials).
