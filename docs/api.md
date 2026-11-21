@@ -692,6 +692,13 @@ doesn't touch these fields, and nothing is saved. To fix it, send the list
 without the missing credential ID (for example `"envCredentialIds": ["bcdfghjklmnp"]`,
 or `"sshCredentialId": ""`), or recreate the credential and attach its new ID.
 
+**Credential name resolution rules:**
+- Names resolve only among credentials the caller may attach: own + shared + unowned (for admins).
+- Admins cannot attach another user's personal credential.
+- If a name matches more than one accessible credential, the request is rejected with `400` naming all matching IDs.
+- There is no silent preference for admins: ambiguity is always an error.
+- Already-attached credential IDs are accepted on update without re-checking accessibility, so an admin can edit an instance that has a user's personal credential attached.
+
 ### Restart an instance
 
 `POST /api/instances/{id}/restart`
@@ -1041,6 +1048,13 @@ share or unshare an admin-owned (or unowned) credential:
 
 Body `{"shared": true}` (or `false`). Admin only; returns the updated
 `Credential`. Sharing does not revoke values already copied into instances.
+
+| Status | When |
+|---|---|
+| `200` | Updated `Credential`. |
+| `400` | Target name collision: another credential already uses the name that would result. |
+| `403` | Only admin-owned or unowned credentials can be shared. |
+| `404` | Credential not found or not accessible. |
 
 ### `DELETE /api/credentials/{id}`
 
