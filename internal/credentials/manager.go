@@ -415,7 +415,7 @@ func (m *Manager) Migrate(ctx context.Context) error {
 		}
 		if cred.Owner == "" {
 			cred.Owner = "none:"
-			cred.Shared = true
+			cred.Shared = false
 		}
 		if cred.Kind == "" {
 			cred.Kind = Kind(cm.Labels[kindLabel])

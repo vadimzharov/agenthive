@@ -296,7 +296,7 @@ func (s *AgentSettingsStore) MigrateRepositoryOwners(ctx context.Context) error 
 		for i := range repos {
 			if repos[i].Owner == "" {
 				repos[i].Owner = "none:"
-				repos[i].Shared = true
+				repos[i].Shared = false
 			}
 		}
 		return repos, nil

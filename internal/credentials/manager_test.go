@@ -140,12 +140,12 @@ func TestMigrationIsIdempotentAndDoesNotWriteSecretData(t *testing.T) {
 	if err := json.Unmarshal([]byte(cm.Data[metaKey]), &parsed); err != nil {
 		t.Fatal(err)
 	}
-	if parsed.ID == "" || parsed.Owner != "none:" || !parsed.Shared {
+	if parsed.ID == "" || parsed.Owner != "none:" || parsed.Shared {
 		t.Fatalf("migrated metadata = %#v", parsed)
 	}
 	visible, err := manager.List(actor.With(context.Background(), "local:alice"), "local:alice")
-	if err != nil || len(visible) != 1 || visible[0].ID != parsed.ID {
-		t.Fatalf("legacy credential visibility = %#v, err = %v", visible, err)
+	if err != nil || len(visible) != 0 {
+		t.Fatalf("unshared legacy credential should not be visible to users = %#v, err = %v", visible, err)
 	}
 	if _, found, err := manager.lookup(ctx, parsed.ID); err != nil || found.Name != "legacy" {
 		t.Fatalf("lookup by migrated ID = %#v, %v", found, err)

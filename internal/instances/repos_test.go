@@ -181,13 +181,13 @@ func TestMigrateRepositoryOwnersIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repos[0].Owner != "none:" || !repos[0].Shared || repos[1].Owner != "local:alice" {
+	if repos[0].Owner != "none:" || repos[0].Shared || repos[1].Owner != "local:alice" {
 		t.Fatalf("repositories after migration = %+v", repos)
 	}
 	bob := WithActor(ctx, "local:bob")
 	visible, err := store.ListRepositoriesForOwner(bob, "local:bob")
-	if err != nil || len(visible) != 1 || visible[0].ID != "legacy" {
-		t.Fatalf("legacy repositories visible to users = %+v, err = %v", visible, err)
+	if err != nil || len(visible) != 0 {
+		t.Fatalf("unshared legacy repositories should not be visible to users = %+v, err = %v", visible, err)
 	}
 	admin := actor.WithRole(actor.With(ctx, "local:admin"), "admin")
 	if _, err := store.ShareRepository(admin, "legacy", false); err != nil {
