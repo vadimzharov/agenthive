@@ -260,10 +260,20 @@ func (s *SavedConfigStore) Save(ctx context.Context, name string, agentType Agen
 	if err != nil {
 		return nil, err
 	}
-	if _, err := s.GetByName(ctx, name); err == nil {
+	if existing, err := s.GetByName(ctx, name); err == nil && existing.Owner == effectiveOwner(owner) {
 		return nil, ErrSavedConfigAlreadyExists
-	} else if err != ErrSavedConfigNotFound {
+	} else if err != nil && err != ErrSavedConfigNotFound {
 		return nil, err
+	}
+	// Also check ID-based configs (GetByName only reads legacy <name>.json).
+	all, err := s.List(ctx)
+	if err == nil {
+		effective := effectiveOwner(owner)
+		for _, cfg := range all {
+			if cfg.Name == name && cfg.Owner == effective {
+				return nil, ErrSavedConfigAlreadyExists
+			}
+		}
 	}
 
 	tmpPath, size, err := s.writeTempTarball(id, tarball)
