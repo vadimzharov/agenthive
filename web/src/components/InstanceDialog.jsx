@@ -1117,7 +1117,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={NONE}>— cluster default (usually runc) —</SelectItem>
+                          <SelectItem value={NONE}>
+                            {gatingSettings?.defaultRuntimeClass
+                              ? `— default (${gatingSettings.defaultRuntimeClass}) —`
+                              : "— cluster default (usually runc) —"}
+                          </SelectItem>
                           {allowedRuntimeClasses.map((rc) => (
                             <SelectItem key={rc.name} value={rc.name}>
                               {rc.name} ({rc.handler})

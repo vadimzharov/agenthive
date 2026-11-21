@@ -655,10 +655,10 @@ func TestFieldGatedErrorErrorFormat(t *testing.T) {
 	t.Run("with detail", func(t *testing.T) {
 		e := &FieldGatedError{
 			Fields: []string{"runtimeClassName"},
-			Detail: "allowed runtime classes: [gvisor (cluster default)]",
+			Detail: "allowed runtime classes: gvisor, (cluster default)",
 		}
 		got := e.Error()
-		want := "not allowed for your role: runtimeClassName; allowed runtime classes: [gvisor (cluster default)]"
+		want := "not allowed for your role: runtimeClassName; allowed runtime classes: gvisor, (cluster default)"
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}

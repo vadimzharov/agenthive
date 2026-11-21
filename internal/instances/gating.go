@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/vadimzharov/agenthive/internal/role"
 )
@@ -63,7 +64,7 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 	if req.RuntimeClassName != "" {
 		if !isValidRuntimeClass(req.RuntimeClassName, settings) {
 			fields = append(fields, "runtimeClassName")
-			details = append(details, fmt.Sprintf("allowed runtime classes: %v", allowedRuntimeClassNames(settings)))
+			details = append(details, "allowed runtime classes: "+strings.Join(allowedRuntimeClassNames(settings), ", "))
 		}
 	}
 
@@ -174,7 +175,7 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 	if req.RuntimeClassName != "" && req.RuntimeClassName != existing.RuntimeClassName {
 		if !isValidRuntimeClass(req.RuntimeClassName, settings) {
 			fields = append(fields, "runtimeClassName")
-			details = append(details, fmt.Sprintf("allowed runtime classes: %v", allowedRuntimeClassNames(settings)))
+			details = append(details, "allowed runtime classes: "+strings.Join(allowedRuntimeClassNames(settings), ", "))
 		}
 	}
 

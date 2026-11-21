@@ -1346,7 +1346,7 @@ names; when a runtime class was refused, a detail clause is appended:
 ```
 
 ```json
-{"error": "not allowed for your role: runtimeClassName; allowed runtime classes: [gvisor (cluster default)]", "fields": ["runtimeClassName"]}
+{"error": "not allowed for your role: runtimeClassName; allowed runtime classes: gvisor, kata-qemu", "fields": ["runtimeClassName"]}
 ```
 
 The `POST /api/instances/check` and `POST /api/instances/{id}/check`
