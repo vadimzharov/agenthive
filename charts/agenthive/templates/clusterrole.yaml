@@ -113,7 +113,7 @@ rules:
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies", "ingresses"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]
-  {{- if ne (toString .Values.networkPolicy.ciliumGatewayIngress) "false" }}
+  {{- if ne (include "agenthive.ciliumGatewayIngress" .) "false" }}
   - apiGroups: ["cilium.io"]
     resources: ["ciliumnetworkpolicies"]
     verbs: ["get", "list", "create", "update", "patch", "delete"]

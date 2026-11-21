@@ -143,7 +143,11 @@ func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 
 	id := identityFromContext(r.Context())
 	token := mintTokenForMode(s.proxyTokenKey, string(s.authMode), spec.ID, id.Subject, roleFromContext(r.Context()))
-	redirectPath := ProxyTokenRedirectPath(r.URL.Path, token)
+	// Redirect to the ID form even when the caller used the deprecated
+	// name form (/api/instances/<name>/...): the tokenized handler
+	// resolves instances by ID only, so keeping the name in the path
+	// would 404 (bookmarks and tabs from before v0.5.2 use names).
+	redirectPath := ProxyTokenRedirectPath(browserPrefix(spec.ID)+"/", token)
 	http.Redirect(w, r, redirectPath, http.StatusFound)
 }
 
