@@ -111,16 +111,18 @@ func run() error {
 	}
 	credsManager := credentials.NewManager(clientset, storeNamespace)
 	if err := credsManager.Migrate(context.Background()); err != nil {
-		return fmt.Errorf("migrating credentials: %w", err)
+		log.Printf("warning: credential migration errors: %v", err)
 	}
-	if reader, ok := any(credsManager).(instances.CredentialMetadataReader); ok {
+	if reader, ok := any(credsManager).(interface {
+		CredentialByNameForOwner(ctx context.Context, name, owner string) (instances.CredentialMetadata, bool, error)
+	}); ok {
 		if err := store.MigrateCredentialReferences(context.Background(), reader); err != nil {
-			return fmt.Errorf("migrating credential references: %w", err)
+			log.Printf("warning: credential reference migration errors: %v", err)
 		}
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
-		return fmt.Errorf("migrating repository owners: %w", err)
+		log.Printf("warning: repository owner migration errors: %v", err)
 	}
 	// Fleet-wide defaults that are inherently cluster-specific, so they
 	// come from the agenthive chart's instanceDefaults (see

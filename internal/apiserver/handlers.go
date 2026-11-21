@@ -212,7 +212,7 @@ func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manag
 			return "", "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, name)
 		}
 		if len(matches) > 1 {
-			return "", "", fmt.Errorf("credential name %q is ambiguous; use its ID", name)
+			return "", "", fmt.Errorf("credential name %q is ambiguous; matching IDs: %s", name, strings.Join(matches, ", "))
 		}
 		return found.ID, found.Name, nil
 	}

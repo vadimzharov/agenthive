@@ -548,8 +548,7 @@ func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance,
 // ownerReference to the CR, so Kubernetes garbage-collects them when the
 // instance is deleted). Idempotent: AlreadyExists counts as done.
 func (s *Store) MigrateCredentialReferences(ctx context.Context, reader interface {
-	CredentialByName(ctx context.Context, name string) (CredentialMetadata, bool, error)
-	CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error)
+	CredentialByNameForOwner(ctx context.Context, name, owner string) (CredentialMetadata, bool, error)
 }) error {
 	if reader == nil {
 		return fmt.Errorf("credential metadata reader is not configured")
@@ -561,9 +560,10 @@ func (s *Store) MigrateCredentialReferences(ctx context.Context, reader interfac
 	for _, spec := range specs {
 		changed := false
 		if spec.SSHCredentialID == "" && spec.SSHCredentialName != "" {
-			meta, found, err := reader.CredentialByName(ctx, spec.SSHCredentialName)
+			meta, found, err := reader.CredentialByNameForOwner(ctx, spec.SSHCredentialName, "none:")
 			if err != nil {
-				return fmt.Errorf("looking up SSH credential %q: %w", spec.SSHCredentialName, err)
+				log.Printf("store: migration: could not resolve SSH credential %q for instance %q: %v", spec.SSHCredentialName, spec.Name, err)
+				continue
 			}
 			if found && meta.Kind == "ssh" {
 				spec.SSHCredentialID, changed = meta.ID, true
@@ -576,9 +576,10 @@ func (s *Store) MigrateCredentialReferences(ctx context.Context, reader interfac
 			out := make([]string, len(names))
 			any := false
 			for i, name := range names {
-				meta, found, err := reader.CredentialByName(ctx, name)
+				meta, found, err := reader.CredentialByNameForOwner(ctx, name, "none:")
 				if err != nil {
-					return nil, false, fmt.Errorf("looking up %s credential %q: %w", kind, name, err)
+					log.Printf("store: migration: could not resolve %s credential %q for instance %q: %v", kind, name, spec.Name, err)
+					continue
 				}
 				if found && meta.Kind == kind {
 					out[i], any = meta.ID, true
@@ -606,7 +607,8 @@ func (s *Store) MigrateCredentialReferences(ctx context.Context, reader interfac
 				return err
 			}
 			if err := s.SaveSpec(ctx, spec, reqID); err != nil {
-				return fmt.Errorf("saving credential references for %q: %w", spec.Name, err)
+				log.Printf("store: migration: could not save credential references for %q: %v", spec.Name, err)
+				continue
 			}
 		}
 	}

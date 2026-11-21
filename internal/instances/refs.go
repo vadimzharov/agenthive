@@ -2,9 +2,12 @@ package instances
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 // References from an instance to library items (issue #101).
@@ -100,6 +103,9 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 			meta, found, err = reader.ResolveCredentialName(ctx, name, accessible)
 		} else {
 			return "", nil
+		}
+		if errors.Is(err, credentials.ErrNameAmbiguous) {
+			return "", err
 		}
 		if err != nil {
 			return "", err

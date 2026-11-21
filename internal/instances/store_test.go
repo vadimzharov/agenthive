@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -96,9 +97,9 @@ func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
 	}
 	reader := migrationCredentialReader{
 		byName: map[string]CredentialMetadata{
-			"ssh-old":      {ID: "bcdfghjklmnp", Name: "ssh-old", Kind: "ssh"},
-			"env-old":      {ID: "qrstvwxz2456", Name: "env-old", Kind: "env"},
-			"registry-old": {ID: "bcdfghjklmnp", Name: "registry-old", Kind: "registry"},
+			"ssh-old":      {ID: "bcdfghjklmnp", Name: "ssh-old", Kind: "ssh", Owner: "none:"},
+			"env-old":      {ID: "qrstvwxz2456", Name: "env-old", Kind: "env", Owner: "none:"},
+			"registry-old": {ID: "bcdfghjklmnp", Name: "registry-old", Kind: "registry", Owner: "none:"},
 		},
 	}
 	if err := store.MigrateCredentialReferences(ctx, reader); err != nil {
@@ -139,6 +140,18 @@ func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
 	if missing.SSHCredentialID != "" || len(missing.EnvCredentialIDs) != 0 || missing.SSHCredentialName != "gone" || !reflect.DeepEqual(missing.EnvCredentialNames, []string{"gone-env"}) {
 		t.Fatalf("dangling references were not preserved with empty IDs: %+v", missing)
 	}
+	reader.byName["personal-gone-a"] = CredentialMetadata{ID: "bcdfghjklmnp", Name: "gone", Kind: "ssh", Owner: "local:alice"}
+	reader.byName["personal-gone-b"] = CredentialMetadata{ID: "qrstvwxz2456", Name: "gone", Kind: "ssh", Owner: "local:bob"}
+	if err := store.MigrateCredentialReferences(ctx, reader); err != nil {
+		t.Fatalf("migration blocked by ambiguous personal credentials: %v", err)
+	}
+	stillDangling, err := store.Get(ctx, dangling.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillDangling.SSHCredentialName != "gone" || stillDangling.SSHCredentialID != "" {
+		t.Fatalf("ambiguous personal credentials changed legacy name reference: %+v", stillDangling)
+	}
 }
 
 type migrationCredentialReader struct{ byName map[string]CredentialMetadata }
@@ -170,6 +183,19 @@ func (r migrationCredentialReader) CredentialByID(_ context.Context, id string) 
 func (r migrationCredentialReader) CredentialByName(_ context.Context, name string) (CredentialMetadata, bool, error) {
 	item, ok := r.byName[name]
 	return item, ok, nil
+}
+func (r migrationCredentialReader) CredentialByNameForOwner(_ context.Context, name, owner string) (CredentialMetadata, bool, error) {
+	var found CredentialMetadata
+	for _, item := range r.byName {
+		if item.Name != name || effectiveOwner(item.Owner) != effectiveOwner(owner) {
+			continue
+		}
+		if found.ID != "" {
+			return CredentialMetadata{}, false, fmt.Errorf("credential name is ambiguous")
+		}
+		found = item
+	}
+	return found, found.ID != "", nil
 }
 func (r migrationCredentialReader) ResolveCredentialName(_ context.Context, name string, _ []string) (CredentialMetadata, bool, error) {
 	item, ok := r.byName[name]

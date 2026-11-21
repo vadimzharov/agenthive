@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math/big"
 	"sort"
 	"strings"
@@ -392,20 +393,25 @@ func (m *Manager) Migrate(ctx context.Context) error {
 		if cred.ID == "" {
 			id, err := newCredentialID()
 			if err != nil {
-				return err
+				log.Printf("credentials: migration: could not generate ID for %q: %v", cm.Name, err)
+				continue
 			}
 			cred.ID = id
 		}
 		if existingID := cm.Labels[credentialIDLabel]; existingID != "" && existingID != cred.ID {
-			return fmt.Errorf("credential metadata %q ID %q does not match label %q", cm.Name, cred.ID, existingID)
+			log.Printf("credentials: migration: ID %q does not match label %q for %q, skipping", cred.ID, existingID, cm.Name)
+			continue
 		}
 		if !validID(cred.ID) {
-			return fmt.Errorf("credential metadata %q has invalid ID %q", cm.Name, cred.ID)
+			log.Printf("credentials: migration: invalid ID %q for %q, skipping", cred.ID, cm.Name)
+			continue
 		}
 		if existing, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Get(ctx, objectName(cred.ID), metav1.GetOptions{}); err == nil && existing.Name != cm.Name {
-			return fmt.Errorf("credential metadata %q ID %q is already in use by %q", cm.Name, cred.ID, existing.Name)
+			log.Printf("credentials: migration: ID %q already in use by %q for %q, skipping", cred.ID, existing.Name, cm.Name)
+			continue
 		} else if err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("checking credential metadata ID %q: %w", cred.ID, err)
+			log.Printf("credentials: migration: checking ID %q: %v", cred.ID, err)
+			continue
 		}
 		if cred.Owner == "" {
 			cred.Owner = "none:"
@@ -417,7 +423,8 @@ func (m *Manager) Migrate(ctx context.Context) error {
 		labels := credentialLabels(cred)
 		updated, err := json.Marshal(cred)
 		if err != nil {
-			return err
+			log.Printf("credentials: migration: encoding %q: %v", cm.Name, err)
+			continue
 		}
 		metadataChanged := cm.Data[metaKey] != string(updated)
 		for key, value := range labels {
@@ -427,7 +434,8 @@ func (m *Manager) Migrate(ctx context.Context) error {
 		}
 		secret, secretErr := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
 		if secretErr != nil && !apierrors.IsNotFound(secretErr) {
-			return fmt.Errorf("checking credential secret %q: %w", cm.Name, secretErr)
+			log.Printf("credentials: migration: checking secret %q: %v", cm.Name, secretErr)
+			continue
 		}
 		if secretErr == nil {
 			secretLabels := mergeLabels(secret.Labels, labels)
@@ -439,7 +447,7 @@ func (m *Manager) Migrate(ctx context.Context) error {
 			}
 			if secretChanged {
 				if err := m.patchLabels(ctx, "secrets", cm.Name, secretLabels); err != nil {
-					return fmt.Errorf("migrating credential secret %q: %w", cm.Name, err)
+					log.Printf("credentials: migration: updating secret %q: %v", cm.Name, err)
 				}
 			}
 		}
@@ -447,23 +455,25 @@ func (m *Manager) Migrate(ctx context.Context) error {
 			metadataLabels := mergeLabels(cm.Labels, labels)
 			patch, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"labels": metadataLabels}, "data": map[string]string{metaKey: string(updated)}})
 			if err != nil {
-				return err
+				log.Printf("credentials: migration: patching metadata %q: %v", cm.Name, err)
+				continue
 			}
 			if _, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Patch(ctx, cm.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
-				return fmt.Errorf("migrating credential metadata %q: %w", cm.Name, err)
+				log.Printf("credentials: migration: updating credential metadata %q: %v", cm.Name, err)
+				continue
 			}
 		}
 
 		if err := m.claim(ctx, cred); err != nil {
-			return err
+			log.Printf("credentials: migration: claiming %q: %v", cm.Name, err)
 		}
 		if cred.Shared {
 			if err := m.deleteClaim(ctx, claimName(cred.Owner, cred.Name), cred.ID); err != nil {
-				return err
+				log.Printf("credentials: migration: deleting personal claim %q: %v", cm.Name, err)
 			}
 		} else {
 			if err := m.deleteClaim(ctx, claimName("*", cred.Name), cred.ID); err != nil {
-				return err
+				log.Printf("credentials: migration: deleting shared claim %q: %v", cm.Name, err)
 			}
 		}
 	}
@@ -595,25 +605,31 @@ func (m *Manager) credentials(ctx context.Context) ([]Credential, error) {
 }
 
 func (m *Manager) CredentialByName(ctx context.Context, name string) (CredentialMetadata, bool, error) {
+	return m.credentialByName(ctx, name, "", false)
+}
+
+func (m *Manager) CredentialByNameForOwner(ctx context.Context, name, owner string) (CredentialMetadata, bool, error) {
+	return m.credentialByName(ctx, name, effectiveOwner(owner), true)
+}
+
+func (m *Manager) credentialByName(ctx context.Context, name, owner string, filterOwner bool) (CredentialMetadata, bool, error) {
 	creds, err := m.credentials(ctx)
 	if err != nil {
 		return CredentialMetadata{}, false, err
 	}
 	var found *Credential
+	var matches []Credential
 	for i := range creds {
-		if creds[i].Name != name {
+		if creds[i].Name != name || filterOwner && effectiveOwner(creds[i].Owner) != owner {
 			continue
 		}
-		if found != nil {
-			matches := make([]Credential, 0, len(creds))
-			for j := range creds {
-				if creds[j].Name == name {
-					matches = append(matches, creds[j])
-				}
-			}
-			return CredentialMetadata{}, false, ambiguousNameError(matches)
-		}
-		found = &creds[i]
+		matches = append(matches, creds[i])
+	}
+	if len(matches) > 1 {
+		return CredentialMetadata{}, false, ambiguousNameError(matches)
+	}
+	if len(matches) == 1 {
+		found = &matches[0]
 	}
 	if found == nil {
 		return CredentialMetadata{}, false, nil
@@ -637,6 +653,13 @@ func (m *Manager) ResolveCredentialName(ctx context.Context, name string, access
 		}
 	}
 	if len(matches) > 1 {
+		if actor.RoleFrom(ctx) == "admin" {
+			for _, cred := range matches {
+				if cred.Owner == "none:" {
+					return metadata(cred), true, nil
+				}
+			}
+		}
 		return CredentialMetadata{}, false, ambiguousNameError(matches)
 	}
 	if len(matches) == 0 {

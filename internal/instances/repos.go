@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"regexp"
 	"strings"
@@ -291,7 +292,7 @@ func (s *AgentSettingsStore) ListRepositoriesForOwner(ctx context.Context, owner
 }
 
 func (s *AgentSettingsStore) MigrateRepositoryOwners(ctx context.Context) error {
-	return s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
+	err := s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
 		for i := range repos {
 			if repos[i].Owner == "" {
 				repos[i].Owner = "none:"
@@ -300,6 +301,10 @@ func (s *AgentSettingsStore) MigrateRepositoryOwners(ctx context.Context) error 
 		}
 		return repos, nil
 	})
+	if err != nil {
+		log.Printf("store: migration: could not migrate repository owners: %v", err)
+	}
+	return nil
 }
 
 func cleanSavedRepository(r SavedRepository) (SavedRepository, error) {

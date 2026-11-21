@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -116,13 +117,20 @@ func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testin
 	foreignErr := err
 	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "", "zzzzzzzzzzzz", nil, nil, nil, nil)
 	unknownErr := err
-	if foreignErr == nil || unknownErr == nil || foreignErr.Error() != unknownErr.Error() {
-		t.Fatalf("foreign=%v unknown=%v, want identical errors", foreignErr, unknownErr)
+	if foreignErr == nil || unknownErr == nil {
+		t.Fatalf("foreign=%v unknown=%v, want errors", foreignErr, unknownErr)
+	}
+	if !strings.Contains(foreignErr.Error(), "qrstvwxz2456") || !strings.Contains(unknownErr.Error(), "zzzzzzzzzzzz") {
+		t.Fatalf("errors should contain identifiers: foreign=%v unknown=%v", foreignErr, unknownErr)
+	}
+	wantTemplate := "ssh credential \"%s\" does not exist -- detach it or recreate it"
+	if fmt.Sprintf(wantTemplate, "qrstvwxz2456") != foreignErr.Error() || fmt.Sprintf(wantTemplate, "zzzzzzzzzzzz") != unknownErr.Error() {
+		t.Fatalf("errors should follow template: foreign=%v unknown=%v", foreignErr, unknownErr)
 	}
 	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "bob-key", "", nil, nil, nil, nil)
 	nameErr := err
-	if nameErr == nil || nameErr.Error() != foreignErr.Error() {
-		t.Fatalf("name=%v foreign=%v, want identical errors", nameErr, foreignErr)
+	if nameErr == nil || fmt.Sprintf(wantTemplate, "bob-key") != nameErr.Error() {
+		t.Fatalf("name=%v, want template error for bob-key", nameErr)
 	}
 	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:bob", "bob-key", "", nil, nil, nil, nil)
 	if err != nil {
