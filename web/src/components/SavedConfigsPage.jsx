@@ -5,6 +5,7 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 function formatSize(bytes) {
   if (!bytes) return "0 B";
@@ -26,7 +27,11 @@ function formatSize(bytes) {
 // jsx) for editing one in a terminal -- see issue #3 for why there's no
 // "save from instance" action here: that always starts from a specific
 // running instance, not from this page.
-export function SavedConfigsPage({ onAccessFiles }) {
+export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
+  // Owners exist only when users do (auth.mode local/proxy); same rule as
+  // the Agents and Credentials pages.
+  const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
+  const ownerCols = showOwners ? 1 : 0;
   const [configs, setConfigs] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -47,8 +52,8 @@ export function SavedConfigsPage({ onAccessFiles }) {
     }
   }
 
-  function handleDelete(name) {
-    setDeleteTarget(name);
+  function handleDelete(id) {
+    setDeleteTarget(id);
   }
   async function confirmDelete() {
     await api.deleteSavedConfig(deleteTarget);
@@ -72,6 +77,7 @@ export function SavedConfigsPage({ onAccessFiles }) {
           <Thead>
             <Tr>
               <Th>Name</Th>
+              {showOwners && <Th>Owner</Th>}
               <Th>Agent</Th>
               <Th>Saved from</Th>
               <Th>Size</Th>
@@ -82,41 +88,44 @@ export function SavedConfigsPage({ onAccessFiles }) {
           <Tbody>
             {error ? (
               <Tr>
-                <Td colSpan={6} className="text-destructive">
+                <Td colSpan={6 + ownerCols} className="text-destructive">
                   {error}
                 </Td>
               </Tr>
             ) : loading ? (
               <Tr>
-                <Td colSpan={6} className="text-muted-foreground">
+                <Td colSpan={6 + ownerCols} className="text-muted-foreground">
                   Loading…
                 </Td>
               </Tr>
             ) : configs.length === 0 ? (
               <Tr>
-                <Td colSpan={6} className="text-muted-foreground">
+                <Td colSpan={6 + ownerCols} className="text-muted-foreground">
                   No saved configs yet.
                 </Td>
               </Tr>
             ) : (
               configs.map((c) => (
-                <Tr key={c.name}>
+                <Tr key={c.id || c.name}>
                   <Td className="font-medium">
                     <span className="inline-flex items-center gap-1.5">
                       <Archive className="h-3.5 w-3.5 text-muted-foreground" />
                       {c.name}
                     </span>
                   </Td>
+                  {showOwners && (
+                    <Td className="text-muted-foreground text-xs" title={effectiveOwner(c.owner)}>{ownerLabel(c.owner)}</Td>
+                  )}
                   <Td className="text-muted-foreground">{c.agentType}</Td>
                   <Td className="text-muted-foreground">{c.sourceInstance}</Td>
                   <Td className="text-muted-foreground">{formatSize(c.sizeBytes)}</Td>
                   <Td className="text-muted-foreground">{c.savedAt ? new Date(c.savedAt).toLocaleString() : "—"}</Td>
                   <Td className="text-right">
                     <div className="inline-flex gap-2">
-                      <Button variant="secondary" size="sm" onClick={() => onAccessFiles(c.name)}>
+                      <Button variant="secondary" size="sm" onClick={() => onAccessFiles(c.id)}>
                         <FolderOpen className="h-3.5 w-3.5" /> Access files
                       </Button>
-                      <Button variant="danger" size="sm" onClick={() => handleDelete(c.name)}>
+                      <Button variant="danger" size="sm" onClick={() => handleDelete(c.id)}>
                         <Trash2 className="h-3.5 w-3.5" /> Delete
                       </Button>
                     </div>

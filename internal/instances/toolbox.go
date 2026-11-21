@@ -89,7 +89,7 @@ func validateToolbox(spec StoredSpec) error {
 	if len(spec.cloneRepos()) > 0 {
 		return validationErrorf("cloning repositories needs git, which is only in the toolbox: turn the toolbox on, or remove the repositories")
 	}
-	if spec.SSHCredentialName != "" {
+	if spec.SSHCredentialID != "" || spec.SSHCredentialName != "" {
 		return validationErrorf("an SSH credential needs git/ssh, which are only in the toolbox: turn the toolbox on, or detach the SSH credential")
 	}
 	for _, cap := range capabilityRegistry {

@@ -2,14 +2,17 @@ package instances
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 // References from an instance to library items (issue #101).
 //
-// An instance names credentials and custom skills by reference; their
+// An instance references credentials and custom skills by stable ID; names remain for display.
 // content is copied in by the controller on every apply. Deleting an
 // item that's still attached is blocked by the API (409), but a reference
 // can still dangle: objects removed by hand in Kubernetes, a race between
@@ -28,40 +31,207 @@ import (
 // names exists (and that each credential is the kind of the slot it's
 // in). Only called with a spec's complete, merged references, so an
 // Update that detaches the missing item passes.
-func (p *Provisioner) validateReferences(ctx context.Context, sshName string, envNames, registryNames, skills []string) error {
-	check := func(slot, kind, name string) error {
-		if p.creds == nil {
+func (p *Provisioner) validateReferences(ctx context.Context, sshID string, envIDs, registryIDs, skills []string) error {
+	check := func(slot, kind, id string) error {
+		validator, ok := p.creds.(CredentialValidator)
+		if !ok {
 			return fmt.Errorf("credential library is not configured")
 		}
-		have, err := p.creds.CredentialKind(ctx, name)
+		have, err := validator.CredentialKind(ctx, id)
 		if err != nil {
-			return fmt.Errorf("checking %s credential %q: %w", slot, name, err)
+			return fmt.Errorf("checking %s credential %q: %w", slot, id, err)
 		}
 		if have == "" {
-			return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, name)
+			return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, id)
 		}
 		if have != kind {
-			return fmt.Errorf("%s credential %q is of kind %s, not %s -- detach it or pick one of kind %s", slot, name, have, kind, kind)
+			return fmt.Errorf("%s credential %q is of kind %s, not %s -- detach it or pick one of kind %s", slot, id, have, kind, kind)
 		}
 		return nil
 	}
-	if sshName != "" {
-		if err := check("SSH", "ssh", sshName); err != nil {
+	if sshID != "" {
+		if err := check("SSH", "ssh", sshID); err != nil {
 			return err
 		}
 	}
-	for _, name := range envNames {
-		if err := check("env", "env", name); err != nil {
+	for _, id := range envIDs {
+		if id == "" {
+			continue
+		}
+		if err := check("env", "env", id); err != nil {
 			return err
 		}
 	}
-	for _, name := range registryNames {
-		if err := check("registry", "registry", name); err != nil {
+	for _, id := range registryIDs {
+		if id == "" {
+			continue
+		}
+		if err := check("registry", "registry", id); err != nil {
 			return err
 		}
 	}
 	if _, err := p.resolveCustomSkills(ctx, skills); err != nil {
 		return err
+	}
+	return nil
+}
+
+func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner string, sshName, sshID string, envNames, envIDs, registryNames, registryIDs []string, existingIDs map[string]bool) (string, []string, []string, error) {
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		if sshID == "" {
+			sshID = sshName
+		}
+		if envIDs == nil {
+			envIDs = append([]string(nil), envNames...)
+		}
+		if registryIDs == nil {
+			registryIDs = append([]string(nil), registryNames...)
+		}
+		return sshID, envIDs, registryIDs, nil
+	}
+	accessible, err := reader.AccessibleCredentialIDs(ctx, effectiveOwner(owner))
+	if err != nil {
+		return "", nil, nil, err
+	}
+	resolve := func(id, name, kind string) (string, error) {
+		var meta CredentialMetadata
+		var found bool
+		if id != "" {
+			meta, found, err = reader.CredentialByID(ctx, id)
+		} else if name != "" {
+			meta, found, err = reader.ResolveCredentialName(ctx, name, accessible)
+		} else {
+			return "", nil
+		}
+		if errors.Is(err, credentials.ErrNameAmbiguous) {
+			return "", err
+		}
+		if err != nil {
+			return "", err
+		}
+		key := id
+		if key == "" {
+			key = name
+		}
+		// Already attached to this instance: accepted on the ID path
+		// without the accessibility check, but still validated to exist
+		// and be the right kind.
+		if existingIDs != nil && existingIDs[id] {
+			if meta.Kind != kind {
+				return "", fmt.Errorf("%s credential %q is of kind %s, not %s", kind, key, meta.Kind, kind)
+			}
+			return meta.ID, nil
+		}
+		if !found || !containsString(accessible, meta.ID) {
+			return "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", kind, key)
+		}
+		if meta.Kind != kind {
+			return "", fmt.Errorf("%s credential %q is of kind %s, not %s", kind, key, meta.Kind, kind)
+		}
+		return meta.ID, nil
+	}
+	sshID, err = resolve(sshID, sshName, "ssh")
+	if err != nil {
+		return "", nil, nil, err
+	}
+	resolveList := func(ids, names []string, kind string) ([]string, error) {
+		out := make([]string, 0, max(len(ids), len(names)))
+		if len(ids) > 0 {
+			for _, id := range ids {
+				resolved, err := resolve(id, "", kind)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, resolved)
+			}
+			return out, nil
+		}
+		for _, name := range names {
+			resolved, err := resolve("", name, kind)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, resolved)
+		}
+		return out, nil
+	}
+	envIDs, err = resolveList(envIDs, envNames, "env")
+	if err != nil {
+		return "", nil, nil, err
+	}
+	registryIDs, err = resolveList(registryIDs, registryNames, "registry")
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return sshID, envIDs, registryIDs, nil
+}
+
+func credentialRefs(ids, names []string) []string {
+	if ids == nil {
+		return names
+	}
+	out := append([]string(nil), ids...)
+	for i := range out {
+		if out[i] == "" && i < len(names) {
+			out[i] = names[i]
+		}
+	}
+	return out
+}
+
+func containsString(values []string, value string) bool {
+	for _, candidate := range values {
+		if candidate == value {
+			return true
+		}
+	}
+	return false
+}
+
+func (p *Provisioner) authorizeCredentialAttachments(ctx context.Context, existing *StoredSpec, sshID string, envIDs, registryIDs []string) error {
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		return nil
+	}
+	owner := effectiveOwner(ActorFrom(ctx))
+	accessible, err := reader.AccessibleCredentialIDs(ctx, owner)
+	if err != nil {
+		return err
+	}
+	old := map[string]bool{}
+	if existing != nil {
+		old[existing.SSHCredentialID] = existing.SSHCredentialID != ""
+		for _, id := range existing.EnvCredentialIDs {
+			old[id] = true
+		}
+		for _, id := range existing.DockerConfigCredentialIDs {
+			old[id] = true
+		}
+	}
+	slots := []struct {
+		id   string
+		slot string
+	}{
+		{sshID, "SSH"},
+	}
+	for _, id := range envIDs {
+		slots = append(slots, struct {
+			id   string
+			slot string
+		}{id, "env"})
+	}
+	for _, id := range registryIDs {
+		slots = append(slots, struct {
+			id   string
+			slot string
+		}{id, "registry"})
+	}
+	for _, s := range slots {
+		if s.id == "" || old[s.id] || containsString(accessible, s.id) {
+			continue
+		}
+		return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", s.slot, s.id)
 	}
 	return nil
 }
@@ -97,14 +267,16 @@ func referenceUsage(specs []StoredSpec) ReferenceUsage {
 		m[key] = append(m[key], inst)
 	}
 	for _, spec := range specs {
-		if spec.SSHCredentialName != "" {
+		if spec.SSHCredentialID != "" {
+			add(u.Credentials, spec.SSHCredentialID, spec.Name)
+		} else if spec.SSHCredentialName != "" {
 			add(u.Credentials, spec.SSHCredentialName, spec.Name)
 		}
-		for _, n := range spec.EnvCredentialNames {
-			add(u.Credentials, n, spec.Name)
+		for _, id := range credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames) {
+			add(u.Credentials, id, spec.Name)
 		}
-		for _, n := range spec.DockerConfigCredentialNames {
-			add(u.Credentials, n, spec.Name)
+		for _, id := range credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames) {
+			add(u.Credentials, id, spec.Name)
 		}
 		for _, r := range normalizeRepos(spec.Repos, spec.RepoURL, "") {
 			add(u.RepoURLs, RepoURLKey(r.URL), spec.Name)

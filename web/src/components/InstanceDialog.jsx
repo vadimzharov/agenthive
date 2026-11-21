@@ -54,12 +54,17 @@ function NeedsToolbox({ what }) {
 // the in-use delete checks existed (issue #101). Shown checked so the
 // admin can see it and uncheck it to detach; the backend rejects saving
 // while it's still attached.
-function MissingRefRow({ name, onDetach }) {
+// credential: a credential reference missing from the caller's list may
+// also exist but be invisible to them -- unshared by an admin, or another
+// user's credential on an instance an admin is editing -- and the server
+// keeps those attached (#227), so don't claim it's gone.
+function MissingRefRow({ name, onDetach, credential = false }) {
   return (
     <label className="flex items-center gap-2 text-sm text-destructive">
       <Checkbox checked onCheckedChange={(v) => v !== true && onDetach()} />
       <span>
-        <span className="font-medium">{name}</span> -- no longer exists; uncheck to detach
+        <span className="font-medium">{name}</span> --{" "}
+        {credential ? "not in your credentials (deleted, or no longer shared with you); uncheck to detach" : "no longer exists; uncheck to detach"}
       </span>
     </label>
   );
@@ -162,8 +167,11 @@ const EMPTY_FORM = {
   llmModels: "",
   llmSetDefault: false,
   opencodeConfigJson: "",
+  sshCredentialId: NONE,
   sshCredentialName: NONE,
+  envCredentialIds: [],
   envCredentialNames: [],
+  dockerConfigCredentialIds: [],
   dockerConfigCredentialNames: [],
   customSkills: [],
 };
@@ -270,20 +278,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
   const registryCreds = useMemo(() => creds.filter((c) => c.kind === "registry"), [creds]);
+  const missingFrom = (names, list) => names.filter((name) => !list.some((item) => item.name === name));
   // Attached names with no matching library item of the right kind.
-  const missingFrom = (names, list) => names.filter((n) => !list.some((c) => c.name === n));
-  const missingSsh =
-    credsLoaded && form.sshCredentialName !== NONE && !sshCreds.some((c) => c.name === form.sshCredentialName);
-  const missingEnv = credsLoaded ? missingFrom(form.envCredentialNames, envCreds) : [];
-  const missingRegistry = credsLoaded ? missingFrom(form.dockerConfigCredentialNames, registryCreds) : [];
+  const missingSsh = credsLoaded && form.sshCredentialId !== NONE && !sshCreds.some((c) => c.id === form.sshCredentialId);
+  const missingEnv = credsLoaded ? form.envCredentialIds.filter((id) => !envCreds.some((c) => c.id === id)) : [];
+  const missingRegistry = credsLoaded ? form.dockerConfigCredentialIds.filter((id) => !registryCreds.some((c) => c.id === id)) : [];
   const missingSkills = skillsLoaded ? missingFrom(form.customSkills, customSkills) : [];
   const missingRefs = [
     missingSsh && `SSH key "${form.sshCredentialName}" (Secrets)`,
-    ...missingEnv.map((n) => `env credential "${n}" (Secrets)`),
-    ...missingRegistry.map((n) => `registry credential "${n}" (Docker build)`),
+    ...missingEnv.map((id) => `env credential "${form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id}" (Secrets)`),
+    ...missingRegistry.map((id) => `registry credential "${form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id}" (Docker build)`),
     ...missingSkills.map((n) => `custom skill "${n}" (Custom skills)`),
   ].filter(Boolean);
-
   useEffect(() => {
     if (!open) return;
     setError("");
@@ -300,6 +306,33 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .then((c) => {
         setCreds(c);
         setCredsLoaded(true);
+        if (instance) {
+          const s = instance.spec;
+          const resolveOne = (id, name, kind) => {
+            if (!id && !name) return { id: NONE, name: NONE };
+            const credential = c.find((cred) => cred.kind === kind && (cred.id === id || cred.name === name));
+            return { id: credential?.id || id || name, name: credential?.name || name || id };
+          };
+          const resolveMany = (ids, names, kind) => {
+            const refs = ids?.length ? ids : names || [];
+            const credentials = refs.map((ref) => c.find((cred) => cred.kind === kind && (cred.id === ref || cred.name === ref)));
+            return {
+              ids: credentials.map((credential, index) => credential?.id || refs[index]),
+              names: credentials.map((credential, index) => credential?.name || (names || [])[index] || refs[index]),
+            };
+          };
+          const env = resolveMany(s.envCredentialIds, s.envCredentialNames, "env");
+          const registry = resolveMany(s.dockerConfigCredentialIds, s.dockerConfigCredentialNames, "registry");
+          setForm((f) => ({
+            ...f,
+            sshCredentialId: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").id,
+            sshCredentialName: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").name,
+            envCredentialIds: env.ids,
+            envCredentialNames: env.names,
+            dockerConfigCredentialIds: registry.ids,
+            dockerConfigCredentialNames: registry.names,
+          }));
+        }
       })
       .catch((err) => setError(`Failed to load saved credentials: ${err.message}`));
     api.listRuntimeClasses().then(setRuntimeClasses).catch(() => setRuntimeClasses([]));
@@ -376,8 +409,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         registryEnabled: s.registryEnabled === true,
         k8sSandboxEnabled: s.k8sSandboxEnabled === true,
         k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
+        sshCredentialId: s.sshCredentialId || s.sshCredentialName || NONE,
         sshCredentialName: s.sshCredentialName || NONE,
+        envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
         envCredentialNames: s.envCredentialNames || [],
+        dockerConfigCredentialIds: s.dockerConfigCredentialIds || s.dockerConfigCredentialNames || [],
         dockerConfigCredentialNames: s.dockerConfigCredentialNames || [],
         customSkills: s.customSkills || [],
       });
@@ -431,22 +467,40 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setForm((f) => ({ ...f, toolsImageRepository: match.repository, toolsImageTag: match.tag }));
   }
 
-  function toggleEnvCred(name, checked) {
-    setForm((f) => ({
-      ...f,
-      envCredentialNames: checked
-        ? [...f.envCredentialNames, name]
-        : f.envCredentialNames.filter((n) => n !== name),
-    }));
+  function toggleEnvCred(credential, checked) {
+    setForm((f) => {
+      if (checked) {
+        return {
+          ...f,
+          envCredentialIds: [...f.envCredentialIds, credential.id],
+          envCredentialNames: [...f.envCredentialNames, credential.name],
+        };
+      }
+      const index = f.envCredentialIds.indexOf(credential.id);
+      return {
+        ...f,
+        envCredentialIds: f.envCredentialIds.filter((id) => id !== credential.id),
+        envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index),
+      };
+    });
   }
 
-  function toggleDockerConfigCred(name, checked) {
-    setForm((f) => ({
-      ...f,
-      dockerConfigCredentialNames: checked
-        ? [...f.dockerConfigCredentialNames, name]
-        : f.dockerConfigCredentialNames.filter((n) => n !== name),
-    }));
+  function toggleDockerConfigCred(credential, checked) {
+    setForm((f) => {
+      if (checked) {
+        return {
+          ...f,
+          dockerConfigCredentialIds: [...f.dockerConfigCredentialIds, credential.id],
+          dockerConfigCredentialNames: [...f.dockerConfigCredentialNames, credential.name],
+        };
+      }
+      const index = f.dockerConfigCredentialIds.indexOf(credential.id);
+      return {
+        ...f,
+        dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((id) => id !== credential.id),
+        dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index),
+      };
+    });
   }
 
   function hostFieldProps(field, key) {
@@ -506,8 +560,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       registryEnabled: form.registryEnabled,
       k8sSandboxEnabled: form.k8sSandboxEnabled,
       k8sAwarenessEnabled: form.k8sAwarenessEnabled,
+      sshCredentialId: form.sshCredentialId === NONE ? "" : form.sshCredentialId,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
+      envCredentialIds: form.envCredentialIds,
       envCredentialNames: form.envCredentialNames,
+      dockerConfigCredentialIds: form.dockerConfigCredentialIds,
       dockerConfigCredentialNames: form.dockerConfigCredentialNames,
       customSkills: form.customSkills,
     };
@@ -517,7 +574,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       for (const [field, key] of HOST_FIELDS) {
         if (!hostTouched[key]) delete payload[field];
       }
-      payload.restoreConfigFrom = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
+      payload.restoreConfigFromId = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
       payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
       payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
       payload.llmSetDefault = form.llmSetDefault;
@@ -691,7 +748,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const toolboxConflicts = toolboxOff
     ? [
         form.repos.length > 0 && !editingName && "repositories",
-        form.sshCredentialName !== NONE && "the SSH deploy key",
+        form.sshCredentialId !== NONE && "the SSH deploy key",
         form.buildkitEnabled && "Docker build (buildkitd)",
         form.registryEnabled && "the container registry",
         form.k8sSandboxEnabled && "the Kubernetes sandbox",
@@ -1094,12 +1151,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectContent>
                             <SelectItem value={NONE}>— start empty —</SelectItem>
                             {savedConfigs
-                              .filter((c) => c.agentType === form.agentType)
-                              .map((c) => (
-                                <SelectItem key={c.name} value={c.name}>
-                                  {c.name} (from {c.sourceInstance})
-                                </SelectItem>
-                              ))}
+                               .filter((c) => c.agentType === form.agentType)
+                               .map((c) => (
+                                 <SelectItem key={c.id || c.name} value={c.id}>
+                                   {c.name} (from {c.sourceInstance})
+                                 </SelectItem>
+                               ))}
                           </SelectContent>
                         </Select>
                       </Field>
@@ -1320,7 +1377,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       onChange={(repos) => setForm((f) => ({ ...f, repos }))}
                       cloneIntoSubdir={form.cloneIntoSubdir}
                       onCloneIntoSubdirChange={(v) => setForm((f) => ({ ...f, cloneIntoSubdir: v }))}
-                      hasSshCredential={form.sshCredentialName !== NONE}
+                      hasSshCredential={form.sshCredentialId !== NONE}
                     />
                     </>
                     )
@@ -1464,16 +1521,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <p className="text-sm text-muted-foreground">No registry credentials saved yet.</p>
                       ) : (
                         <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
-                          {missingRegistry.map((n) => (
-                            <MissingRefRow key={n} name={n} onDetach={() => toggleDockerConfigCred(n, false)} />
+                          {missingRegistry.map((id) => (
+                            <MissingRefRow credential key={id} name={form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
+                              const index = f.dockerConfigCredentialIds.indexOf(id);
+                              return { ...f, dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((x) => x !== id), dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index) };
+                            })} />
                           ))}
                           {registryCreds.map((c) => (
-                            <label key={c.name} className="flex items-center gap-2 text-sm">
+                            <label key={c.id} className="flex items-center gap-2 text-sm">
                               <Checkbox
-                                checked={form.dockerConfigCredentialNames.includes(c.name)}
-                                onCheckedChange={(v) => toggleDockerConfigCred(c.name, v === true)}
+                                checked={form.dockerConfigCredentialIds.includes(c.id)}
+                                onCheckedChange={(v) => toggleDockerConfigCred(c, v === true)}
                               />
-                              {c.name} ({c.registryServer})
+                              {c.name} ({c.registryServer}){c.shared ? " · Shared" : ""}
                             </label>
                           ))}
                         </div>
@@ -1620,9 +1680,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
                     {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
                     <Select
-                      disabled={toolboxOff && form.sshCredentialName === NONE}
-                      value={form.sshCredentialName}
-                      onValueChange={(v) => setForm((f) => ({ ...f, sshCredentialName: v }))}
+                      disabled={toolboxOff && form.sshCredentialId === NONE}
+                      value={form.sshCredentialId}
+                      onValueChange={(v) => {
+                        const credential = sshCreds.find((c) => c.id === v);
+                        setForm((f) => ({ ...f, sshCredentialId: v, sshCredentialName: credential?.name || NONE }));
+                      }}
                     >
                       <SelectTrigger>
                         <SelectValue />
@@ -1630,18 +1693,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <SelectContent>
                         <SelectItem value={NONE}>— none —</SelectItem>
                         {missingSsh && (
-                          <SelectItem value={form.sshCredentialName}>{form.sshCredentialName} (no longer exists)</SelectItem>
+                          <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} (not in your credentials)</SelectItem>
                         )}
                         {sshCreds.map((c) => (
-                          <SelectItem key={c.name} value={c.name}>
-                            {c.name}
+                          <SelectItem key={c.id} value={c.id}>
+                            {c.name}{c.shared ? " · Shared" : ""}
                           </SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
-                        SSH credential "{form.sshCredentialName}" no longer exists -- pick another one or "none" to detach it.
+                        SSH credential "{form.sshCredentialName}" isn't in your credentials -- it was deleted, or is no longer shared with you. It stays attached if it still exists; pick another one or "none" to detach it.
                       </p>
                     )}
 
@@ -1651,16 +1714,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <p className="text-sm text-muted-foreground">No env credentials saved yet.</p>
                     ) : (
                       <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
-                        {missingEnv.map((n) => (
-                          <MissingRefRow key={n} name={n} onDetach={() => toggleEnvCred(n, false)} />
+                        {missingEnv.map((id) => (
+                          <MissingRefRow credential key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
+                            const index = f.envCredentialIds.indexOf(id);
+                            return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
+                          })} />
                         ))}
                         {envCreds.map((c) => (
-                          <label key={c.name} className="flex items-center gap-2 text-sm">
+                          <label key={c.id} className="flex items-center gap-2 text-sm">
                             <Checkbox
-                              checked={form.envCredentialNames.includes(c.name)}
-                              onCheckedChange={(v) => toggleEnvCred(c.name, v === true)}
+                              checked={form.envCredentialIds.includes(c.id)}
+                              onCheckedChange={(v) => toggleEnvCred(c, v === true)}
                             />
-                            {c.name} ({(c.envKeys || []).join(", ")})
+                            {c.name} ({(c.envKeys || []).join(", ")}){c.shared ? " · Shared" : ""}
                           </label>
                         ))}
                       </div>
@@ -1749,9 +1815,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               <p className="flex items-start gap-1.5 text-sm text-destructive px-6 py-3 border-t border-border">
                 <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
                 <span>
-                  This agent still refers to {missingRefs.length === 1 ? "an item that no longer exists" : "items that no longer exist"}:{" "}
-                  {missingRefs.join(", ")}. Detach {missingRefs.length === 1 ? "it" : "them"} in the section named, or recreate{" "}
-                  {missingRefs.length === 1 ? "it" : "them"}, before saving. The running agent isn't affected.
+                  This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists:{" "}
+                  {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the section named (or
+                  recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't
+                  affected.
                 </span>
               </p>
             )}

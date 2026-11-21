@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -49,9 +50,9 @@ func fullSpec() StoredSpec {
 		BuildkitEnabled: true, RegistryEnabled: true,
 		K8sSandboxEnabled: true, K8sSandboxNamespace: "hive-bcdfghjklmnp-sandbox", K8sAwarenessEnabled: true,
 		Repos:           []RepoSpec{{URL: "https://example.com/a.git", Ref: "main"}, {URL: "https://example.com/b.git"}},
-		CloneIntoSubdir: true, RestoredConfigFrom: "saved-1",
+		CloneIntoSubdir: true, RestoredConfigFrom: "saved-1", RestoredConfigFromID: "bcdfghjklmnp",
 		ResourceRequestsCPU: "100m", ResourceRequestsMemory: "256Mi", ResourceLimitsMemory: "1Gi",
-		SSHCredentialName: "ssh", EnvCredentialNames: []string{"env1"}, DockerConfigCredentialNames: []string{"dc1"},
+		SSHCredentialName: "ssh", SSHCredentialID: "qrstvwxz2456", EnvCredentialNames: []string{"env1"}, EnvCredentialIDs: []string{"bcdfghjklmnp"}, DockerConfigCredentialNames: []string{"dc1"}, DockerConfigCredentialIDs: []string{"qrstvwxz2456"},
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskStatus: "Succeeded", TaskCompletedAt: &done,
@@ -85,6 +86,129 @@ func TestCRConversionRoundTrip(t *testing.T) {
 			t.Errorf("fullSpec leaves %s unset -- set it and map it in specToCR/crToSpec", f)
 		}
 	}
+}
+
+func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
+	ctx := context.Background()
+	store, _ := newCRTestStore()
+	first := StoredSpec{Name: "first", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", SSHCredentialName: "ssh-old", EnvCredentialNames: []string{"env-old", "missing"}, DockerConfigCredentialNames: []string{"registry-old"}}
+	if err := store.Reserve(ctx, first, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	reader := migrationCredentialReader{
+		byName: map[string]CredentialMetadata{
+			"ssh-old":      {ID: "bcdfghjklmnp", Name: "ssh-old", Kind: "ssh", Owner: "none:"},
+			"env-old":      {ID: "qrstvwxz2456", Name: "env-old", Kind: "env", Owner: "none:"},
+			"registry-old": {ID: "bcdfghjklmnp", Name: "registry-old", Kind: "registry", Owner: "none:"},
+		},
+	}
+	if err := store.MigrateCredentialReferences(ctx, reader); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Get(ctx, first.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SSHCredentialID != "bcdfghjklmnp" || !reflect.DeepEqual(got.EnvCredentialIDs, []string{"qrstvwxz2456", ""}) || !reflect.DeepEqual(got.DockerConfigCredentialIDs, []string{"bcdfghjklmnp"}) {
+		t.Fatalf("migrated references = %+v", got)
+	}
+	if got.SSHCredentialName != first.SSHCredentialName || !reflect.DeepEqual(got.EnvCredentialNames, first.EnvCredentialNames) || !reflect.DeepEqual(got.DockerConfigCredentialNames, first.DockerConfigCredentialNames) {
+		t.Fatalf("migration changed reference names: %+v", got)
+	}
+	if err := store.MigrateCredentialReferences(ctx, reader); err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.Get(ctx, first.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, again) {
+		t.Fatalf("second migration changed spec: before=%+v after=%+v", got, again)
+	}
+
+	dangling := StoredSpec{Name: "dangling", ID: "qrstvwxz2456", Namespace: "hive-qrstvwxz2456", SSHCredentialName: "gone", EnvCredentialNames: []string{"gone-env"}}
+	if err := store.Reserve(ctx, dangling, "r2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.MigrateCredentialReferences(ctx, reader); err != nil {
+		t.Fatal(err)
+	}
+	missing, err := store.Get(ctx, dangling.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if missing.SSHCredentialID != "" || len(missing.EnvCredentialIDs) != 0 || missing.SSHCredentialName != "gone" || !reflect.DeepEqual(missing.EnvCredentialNames, []string{"gone-env"}) {
+		t.Fatalf("dangling references were not preserved with empty IDs: %+v", missing)
+	}
+	reader.byName["personal-gone-a"] = CredentialMetadata{ID: "bcdfghjklmnp", Name: "gone", Kind: "ssh", Owner: "local:alice"}
+	reader.byName["personal-gone-b"] = CredentialMetadata{ID: "qrstvwxz2456", Name: "gone", Kind: "ssh", Owner: "local:bob"}
+	if err := store.MigrateCredentialReferences(ctx, reader); err != nil {
+		t.Fatalf("migration blocked by ambiguous personal credentials: %v", err)
+	}
+	stillDangling, err := store.Get(ctx, dangling.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stillDangling.SSHCredentialName != "gone" || stillDangling.SSHCredentialID != "" {
+		t.Fatalf("ambiguous personal credentials changed legacy name reference: %+v", stillDangling)
+	}
+}
+
+type migrationCredentialReader struct{ byName map[string]CredentialMetadata }
+
+func (r migrationCredentialReader) SSHMaterial(context.Context, string) (map[string]string, error) {
+	return nil, nil
+}
+func (r migrationCredentialReader) EnvMaterial(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+func (r migrationCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
+	return "", nil
+}
+func (r migrationCredentialReader) CredentialKind(ctx context.Context, id string) (string, error) {
+	meta, ok, err := r.CredentialByID(ctx, id)
+	if !ok || err != nil {
+		return "", err
+	}
+	return meta.Kind, nil
+}
+func (r migrationCredentialReader) CredentialByID(_ context.Context, id string) (CredentialMetadata, bool, error) {
+	for _, item := range r.byName {
+		if item.ID == id {
+			return item, true, nil
+		}
+	}
+	return CredentialMetadata{}, false, nil
+}
+func (r migrationCredentialReader) CredentialByName(_ context.Context, name string) (CredentialMetadata, bool, error) {
+	item, ok := r.byName[name]
+	return item, ok, nil
+}
+func (r migrationCredentialReader) CredentialByNameForOwner(_ context.Context, name, owner string) (CredentialMetadata, bool, error) {
+	var found CredentialMetadata
+	for _, item := range r.byName {
+		if item.Name != name || effectiveOwner(item.Owner) != effectiveOwner(owner) {
+			continue
+		}
+		if found.ID != "" {
+			return CredentialMetadata{}, false, fmt.Errorf("credential name is ambiguous")
+		}
+		found = item
+	}
+	return found, found.ID != "", nil
+}
+func (r migrationCredentialReader) ResolveCredentialName(_ context.Context, name string, _ []string) (CredentialMetadata, bool, error) {
+	item, ok := r.byName[name]
+	return item, ok, nil
+}
+func (r migrationCredentialReader) AccessibleCredentialIDs(_ context.Context, owner string) ([]string, error) {
+	ids := make([]string, 0, len(r.byName))
+	for _, item := range r.byName {
+		if item.Owner == "" || item.Owner == owner || item.Shared {
+			ids = append(ids, item.ID)
+		}
+	}
+	return ids, nil
 }
 
 func TestCRConversionFoldsLegacyRepo(t *testing.T) {

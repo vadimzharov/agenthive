@@ -2,9 +2,15 @@ package credentials
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
+	"math/big"
 	"sort"
 	"strings"
 	"time"
@@ -12,21 +18,31 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 )
 
 const (
-	managedByLabel = "app.kubernetes.io/managed-by"
-	managedByValue = "agenthive"
-	kindLabel      = "agenthive.io/credential-kind"
-	metaKey        = "meta.json"
+	managedByLabel    = "app.kubernetes.io/managed-by"
+	managedByValue    = "agenthive"
+	kindLabel         = "agenthive.io/credential-kind"
+	credentialIDLabel = "agenthive.io/credential-id"
+	ownerLabel        = "agenthive.io/owner"
+	sharedLabel       = "agenthive.io/shared"
+	claimPrefix       = "agenthive-credname-"
+	claimIDKey        = "id"
+	claimNameKey      = "name"
+	metaKey           = "meta.json"
+	credentialPrefix  = "credential-"
+	idAlphabet        = "bcdfghjklmnpqrstvwxz2456789"
+	idLength          = 12
 )
 
 // Manager stores credentials as a ConfigMap (metadata, see Credential) +
 // Secret (the actual values) pair per credential, both named
-// "credential-<name>", both in AgentHive's own namespace. Kept as two
+// "credential-<id>", both in AgentHive's own namespace. Kept as two
 // objects rather than one so the metadata -- safe to return from the list
 // API -- and the values -- never returned once written -- have distinct,
 // obviously-different-looking storage, instead of one object where a
@@ -41,18 +57,93 @@ func NewManager(k8s kubernetes.Interface, namespace string) *Manager {
 	return &Manager{k8s: k8s, namespace: namespace}
 }
 
-func objectName(credentialName string) string { return "credential-" + credentialName }
+func objectName(id string) string { return credentialPrefix + id }
 
 var ErrNotFound = fmt.Errorf("credential not found")
 var ErrAlreadyExists = fmt.Errorf("credential already exists")
+var ErrNameAmbiguous = errors.New("credential name is ambiguous")
+
+type AmbiguousNameError struct {
+	IDs []string
+}
+
+func (e AmbiguousNameError) Error() string {
+	return ErrNameAmbiguous.Error() + "; matching IDs: " + strings.Join(e.IDs, ", ")
+}
+
+func (e AmbiguousNameError) Unwrap() error { return ErrNameAmbiguous }
+
+func ambiguousNameError(creds []Credential) error {
+	ids := make([]string, 0, len(creds))
+	for _, cred := range creds {
+		ids = append(ids, cred.ID)
+	}
+	sort.Strings(ids)
+	return AmbiguousNameError{IDs: ids}
+}
+
+type CredentialMetadata struct {
+	ID     string
+	Name   string
+	Kind   string
+	Owner  string
+	Shared bool
+}
+
+func validID(id string) bool {
+	if len(id) != idLength {
+		return false
+	}
+	for _, char := range id {
+		if !strings.ContainsRune(idAlphabet, char) {
+			return false
+		}
+	}
+	return true
+}
+
+func newCredentialID() (string, error) {
+	max := big.NewInt(int64(len(idAlphabet)))
+	buf := make([]byte, idLength)
+	for i := range buf {
+		n, err := rand.Int(rand.Reader, max)
+		if err != nil {
+			return "", fmt.Errorf("generating credential ID: %w", err)
+		}
+		buf[i] = idAlphabet[n.Int64()]
+	}
+	return string(buf), nil
+}
+
+func ownerKey(owner string) string {
+	sum := sha256.Sum256([]byte(owner))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+func effectiveOwner(owner string) string {
+	if owner == "" {
+		return "none:"
+	}
+	return owner
+}
+
+func claimName(owner, name string) string {
+	return claimPrefix + ownerKey(owner) + "-" + name
+}
 
 func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, error) {
 	if err := ValidateName(req.Name); err != nil {
 		return nil, err
 	}
+	id, err := newCredentialID()
+	if err != nil {
+		return nil, err
+	}
+	owner := effectiveOwner(actor.From(ctx))
+	shared := req.Shared && actor.RoleFrom(ctx) == "admin"
 
 	var secretData map[string]string
-	cred := Credential{Name: req.Name, Kind: req.Kind, CreatedAt: time.Now()}
+	cred := Credential{ID: id, Name: req.Name, Kind: req.Kind, Owner: owner, Shared: shared, CreatedAt: time.Now()}
 	if a := actor.From(ctx); a != "" {
 		cred.UpdatedBy = a
 		cred.UpdatedAt = time.Now().UTC()
@@ -124,17 +215,18 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		secretType = corev1.SecretTypeDockerConfigJson
 	}
 
-	name := objectName(req.Name)
+	if err := m.claim(ctx, cred); err != nil {
+		return nil, err
+	}
+	name := objectName(cred.ID)
+	labels := credentialLabels(cred)
 	secret := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: m.namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue, kindLabel: string(req.Kind)},
-		},
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: m.namespace, Labels: labels},
 		Type:       secretType,
 		StringData: secretData,
 	}
 	if _, err := m.k8s.CoreV1().Secrets(m.namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
+		_ = m.releaseClaim(ctx, cred)
 		if apierrors.IsAlreadyExists(err) {
 			return nil, ErrAlreadyExists
 		}
@@ -142,12 +234,126 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 	}
 
 	if err := m.saveMeta(ctx, cred); err != nil {
-		// Best-effort cleanup so a failed metadata write doesn't leave an
-		// orphaned Secret with no corresponding list entry.
 		_ = m.k8s.CoreV1().Secrets(m.namespace).Delete(ctx, name, metav1.DeleteOptions{})
+		_ = m.releaseClaim(ctx, cred)
 		return nil, err
 	}
 	return &cred, nil
+}
+
+func credentialLabels(cred Credential) map[string]string {
+	return map[string]string{
+		managedByLabel:    managedByValue,
+		kindLabel:         string(cred.Kind),
+		credentialIDLabel: cred.ID,
+		ownerLabel:        ownerKey(cred.Owner),
+		sharedLabel:       fmt.Sprint(cred.Shared),
+	}
+}
+
+func (m *Manager) claim(ctx context.Context, cred Credential) error {
+	claims := m.k8s.CoreV1().ConfigMaps(m.namespace)
+	lockName := claimPrefix + "lock-" + ownerKey(cred.Owner) + "-" + cred.Name
+	lock := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: lockName, Namespace: m.namespace},
+		Data:       map[string]string{claimIDKey: cred.ID, claimNameKey: cred.Name},
+	}
+	if _, err := claims.Create(ctx, lock, metav1.CreateOptions{}); err != nil {
+		if !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("locking credential name %q: %w", cred.Name, err)
+		}
+		existing, getErr := claims.Get(ctx, lockName, metav1.GetOptions{})
+		if getErr != nil {
+			return getErr
+		}
+		if existing.CreationTimestamp.IsZero() || time.Since(existing.CreationTimestamp.Time) < time.Minute {
+			return ErrAlreadyExists
+		}
+		uid := existing.UID
+		if err := claims.Delete(ctx, lockName, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}}); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+			return fmt.Errorf("removing stale credential name lock %q: %w", cred.Name, err)
+		}
+		if _, err := claims.Create(ctx, lock, metav1.CreateOptions{}); err != nil {
+			if apierrors.IsAlreadyExists(err) {
+				return ErrAlreadyExists
+			}
+			return fmt.Errorf("locking credential name %q: %w", cred.Name, err)
+		}
+	}
+	defer m.deleteClaim(context.WithoutCancel(ctx), lockName, cred.ID)
+
+	ownerClaim := claimName(cred.Owner, cred.Name)
+	sharedClaim := claimName("*", cred.Name)
+	claimNames := []string{ownerClaim}
+	if cred.Shared {
+		claimNames = []string{sharedClaim}
+	}
+	created := make([]string, 0, len(claimNames))
+	for _, name := range claimNames {
+		if existing, err := claims.Get(ctx, name, metav1.GetOptions{}); err == nil {
+			if existing.Data[claimIDKey] != cred.ID {
+				for _, createdName := range created {
+					_ = m.deleteClaim(ctx, createdName, cred.ID)
+				}
+				return ErrAlreadyExists
+			}
+			continue
+		} else if !apierrors.IsNotFound(err) {
+			for _, createdName := range created {
+				_ = m.deleteClaim(ctx, createdName, cred.ID)
+			}
+			return fmt.Errorf("checking credential name claim %q: %w", name, err)
+		}
+		cm := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: m.namespace},
+			Data:       map[string]string{claimIDKey: cred.ID},
+		}
+		if _, err := claims.Create(ctx, cm, metav1.CreateOptions{}); err != nil {
+			for _, createdName := range created {
+				_ = m.deleteClaim(ctx, createdName, cred.ID)
+			}
+			if apierrors.IsAlreadyExists(err) {
+				return ErrAlreadyExists
+			}
+			return fmt.Errorf("claiming credential name %q: %w", cred.Name, err)
+		}
+		created = append(created, name)
+	}
+	return nil
+}
+
+func (m *Manager) deleteClaim(ctx context.Context, name, id string) error {
+	claims := m.k8s.CoreV1().ConfigMaps(m.namespace)
+	claim, err := claims.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if claim.Data[claimIDKey] != id {
+		return nil
+	}
+	uid := claim.UID
+	err = claims.Delete(ctx, name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
+	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
+		return nil
+	}
+	return err
+}
+
+func (m *Manager) releaseClaim(ctx context.Context, cred Credential) error {
+	if err := m.deleteClaim(ctx, claimName(cred.Owner, cred.Name), cred.ID); err != nil {
+		return err
+	}
+	if err := m.deleteClaim(ctx, claimName("*", cred.Name), cred.ID); err != nil {
+		return err
+	}
+	lockName := claimPrefix + "lock-" + ownerKey(cred.Owner) + "-" + cred.Name
+	if err := m.deleteClaim(ctx, lockName, cred.ID); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (m *Manager) saveMeta(ctx context.Context, cred Credential) error {
@@ -157,9 +363,9 @@ func (m *Manager) saveMeta(ctx context.Context, cred Credential) error {
 	}
 	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      objectName(cred.Name),
+			Name:      objectName(cred.ID),
 			Namespace: m.namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue, kindLabel: string(cred.Kind)},
+			Labels:    credentialLabels(cred),
 		},
 		Data: map[string]string{metaKey: string(data)},
 	}
@@ -170,43 +376,391 @@ func (m *Manager) saveMeta(ctx context.Context, cred Credential) error {
 	return nil
 }
 
-func (m *Manager) List(ctx context.Context) ([]Credential, error) {
-	list, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: managedByLabel + "=" + managedByValue,
-	})
+func (m *Manager) Migrate(ctx context.Context) error {
+	cms, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
 	if err != nil {
-		return nil, err
+		return err
 	}
-
-	creds := make([]Credential, 0, len(list.Items))
-	for i := range list.Items {
-		raw, ok := list.Items[i].Data[metaKey]
-		if !ok {
+	for i := range cms.Items {
+		cm := &cms.Items[i]
+		if cm.Labels[kindLabel] == "" {
 			continue
 		}
 		var cred Credential
-		if err := json.Unmarshal([]byte(raw), &cred); err != nil {
-			continue // a corrupt record shouldn't take the whole list down
+		if json.Unmarshal([]byte(cm.Data[metaKey]), &cred) != nil {
+			continue
+		}
+		if cred.ID == "" {
+			id, err := newCredentialID()
+			if err != nil {
+				log.Printf("credentials: migration: could not generate ID for %q: %v", cm.Name, err)
+				continue
+			}
+			cred.ID = id
+		}
+		if existingID := cm.Labels[credentialIDLabel]; existingID != "" && existingID != cred.ID {
+			log.Printf("credentials: migration: ID %q does not match label %q for %q, skipping", cred.ID, existingID, cm.Name)
+			continue
+		}
+		if !validID(cred.ID) {
+			log.Printf("credentials: migration: invalid ID %q for %q, skipping", cred.ID, cm.Name)
+			continue
+		}
+		if existing, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Get(ctx, objectName(cred.ID), metav1.GetOptions{}); err == nil && existing.Name != cm.Name {
+			log.Printf("credentials: migration: ID %q already in use by %q for %q, skipping", cred.ID, existing.Name, cm.Name)
+			continue
+		} else if err != nil && !apierrors.IsNotFound(err) {
+			log.Printf("credentials: migration: checking ID %q: %v", cred.ID, err)
+			continue
+		}
+		if cred.Owner == "" {
+			cred.Owner = "none:"
+			cred.Shared = false
+		}
+		if cred.Kind == "" {
+			cred.Kind = Kind(cm.Labels[kindLabel])
+		}
+		labels := credentialLabels(cred)
+		updated, err := json.Marshal(cred)
+		if err != nil {
+			log.Printf("credentials: migration: encoding %q: %v", cm.Name, err)
+			continue
+		}
+		metadataChanged := cm.Data[metaKey] != string(updated)
+		for key, value := range labels {
+			if cm.Labels[key] != value {
+				metadataChanged = true
+			}
+		}
+		secret, secretErr := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
+		if secretErr != nil && !apierrors.IsNotFound(secretErr) {
+			log.Printf("credentials: migration: checking secret %q: %v", cm.Name, secretErr)
+			continue
+		}
+		if secretErr == nil {
+			secretLabels := mergeLabels(secret.Labels, labels)
+			secretChanged := false
+			for key, value := range labels {
+				if secret.Labels[key] != value {
+					secretChanged = true
+				}
+			}
+			if secretChanged {
+				if err := m.patchLabels(ctx, "secrets", cm.Name, secretLabels); err != nil {
+					log.Printf("credentials: migration: updating secret %q: %v", cm.Name, err)
+				}
+			}
+		}
+		if metadataChanged {
+			metadataLabels := mergeLabels(cm.Labels, labels)
+			patch, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"labels": metadataLabels}, "data": map[string]string{metaKey: string(updated)}})
+			if err != nil {
+				log.Printf("credentials: migration: patching metadata %q: %v", cm.Name, err)
+				continue
+			}
+			if _, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Patch(ctx, cm.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+				log.Printf("credentials: migration: updating credential metadata %q: %v", cm.Name, err)
+				continue
+			}
+		}
+
+		if err := m.claim(ctx, cred); err != nil {
+			log.Printf("credentials: migration: claiming %q: %v", cm.Name, err)
+		}
+		if cred.Shared {
+			if err := m.deleteClaim(ctx, claimName(cred.Owner, cred.Name), cred.ID); err != nil {
+				log.Printf("credentials: migration: deleting personal claim %q: %v", cm.Name, err)
+			}
+		} else {
+			if err := m.deleteClaim(ctx, claimName("*", cred.Name), cred.ID); err != nil {
+				log.Printf("credentials: migration: deleting shared claim %q: %v", cm.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Manager) patchLabels(ctx context.Context, resource, name string, labels map[string]string) error {
+	patch, err := json.Marshal(map[string]interface{}{"metadata": map[string]interface{}{"labels": labels}})
+	if err != nil {
+		return err
+	}
+	if resource == "configmaps" {
+		_, err = m.k8s.CoreV1().ConfigMaps(m.namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+	} else {
+		_, err = m.k8s.CoreV1().Secrets(m.namespace).Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
+	}
+	return err
+}
+
+func (m *Manager) List(ctx context.Context, owners ...string) ([]Credential, error) {
+	list, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
+	if err != nil {
+		return nil, err
+	}
+	owner := ""
+	if len(owners) > 0 {
+		owner = effectiveOwner(owners[0])
+	}
+	filterOwner := owner != "" && actor.RoleFrom(ctx) != "admin"
+	creds := make([]Credential, 0, len(list.Items))
+	for i := range list.Items {
+		var cred Credential
+		if err := json.Unmarshal([]byte(list.Items[i].Data[metaKey]), &cred); err != nil {
+			continue
+		}
+		labelID := list.Items[i].Labels[credentialIDLabel]
+		if cred.ID == "" {
+			cred.ID = labelID
+		}
+		if labelID != "" && labelID != cred.ID {
+			continue
+		}
+		if filterOwner && cred.Owner != owner && !cred.Shared {
+			continue
 		}
 		creds = append(creds, cred)
 	}
-	sort.Slice(creds, func(i, j int) bool { return creds[i].Name < creds[j].Name })
+	sort.Slice(creds, func(i, j int) bool {
+		if creds[i].Name == creds[j].Name {
+			return creds[i].ID < creds[j].ID
+		}
+		return creds[i].Name < creds[j].Name
+	})
 	return creds, nil
 }
 
-func (m *Manager) Delete(ctx context.Context, name string) error {
-	err := m.k8s.CoreV1().Secrets(m.namespace).Delete(ctx, objectName(name), metav1.DeleteOptions{})
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting credential secret: %w", err)
+func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Credential, error) {
+	cms := m.k8s.CoreV1().ConfigMaps(m.namespace)
+	cm, err := cms.Get(ctx, objectName(id), metav1.GetOptions{})
+	if err == nil && cm.Labels[credentialIDLabel] == id {
+		var cred Credential
+		if json.Unmarshal([]byte(cm.Data[metaKey]), &cred) == nil && (cred.ID == "" || cred.ID == id) {
+			if cred.ID == "" {
+				cred.ID = id
+			}
+			return cm, cred, nil
+		}
+	} else if err != nil && !apierrors.IsNotFound(err) {
+		return nil, Credential{}, err
 	}
-	err = m.k8s.CoreV1().ConfigMaps(m.namespace).Delete(ctx, objectName(name), metav1.DeleteOptions{})
-	if apierrors.IsNotFound(err) {
-		return ErrNotFound
+	list, err := cms.List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
+	if err != nil {
+		return nil, Credential{}, err
+	}
+	for i := range list.Items {
+		item := &list.Items[i]
+		var cred Credential
+		if json.Unmarshal([]byte(item.Data[metaKey]), &cred) != nil {
+			continue
+		}
+		labelID := item.Labels[credentialIDLabel]
+		if cred.ID == "" {
+			cred.ID = labelID
+		}
+		if cred.ID == id && labelID == id {
+			return item, cred, nil
+		}
+	}
+	return nil, Credential{}, ErrNotFound
+}
+
+func metadata(cred Credential) CredentialMetadata {
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared}
+}
+
+func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {
+	_, cred, err := m.lookup(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return CredentialMetadata{}, false, nil
 	}
 	if err != nil {
+		return CredentialMetadata{}, false, err
+	}
+	return metadata(cred), true, nil
+}
+
+func (m *Manager) credentials(ctx context.Context) ([]Credential, error) {
+	list, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Credential, 0, len(list.Items))
+	for i := range list.Items {
+		cm := &list.Items[i]
+		var cred Credential
+		if json.Unmarshal([]byte(cm.Data[metaKey]), &cred) != nil {
+			continue
+		}
+		labelID := cm.Labels[credentialIDLabel]
+		if cred.ID == "" {
+			cred.ID = labelID
+		}
+		if cred.ID == "" || labelID != "" && labelID != cred.ID {
+			continue
+		}
+		out = append(out, cred)
+	}
+	return out, nil
+}
+
+func (m *Manager) CredentialByName(ctx context.Context, name string) (CredentialMetadata, bool, error) {
+	return m.credentialByName(ctx, name, "", false)
+}
+
+func (m *Manager) CredentialByNameForOwner(ctx context.Context, name, owner string) (CredentialMetadata, bool, error) {
+	return m.credentialByName(ctx, name, effectiveOwner(owner), true)
+}
+
+func (m *Manager) credentialByName(ctx context.Context, name, owner string, filterOwner bool) (CredentialMetadata, bool, error) {
+	creds, err := m.credentials(ctx)
+	if err != nil {
+		return CredentialMetadata{}, false, err
+	}
+	var found *Credential
+	var matches []Credential
+	for i := range creds {
+		if creds[i].Name != name || filterOwner && effectiveOwner(creds[i].Owner) != owner {
+			continue
+		}
+		matches = append(matches, creds[i])
+	}
+	if len(matches) > 1 {
+		return CredentialMetadata{}, false, ambiguousNameError(matches)
+	}
+	if len(matches) == 1 {
+		found = &matches[0]
+	}
+	if found == nil {
+		return CredentialMetadata{}, false, nil
+	}
+	return metadata(*found), true, nil
+}
+
+func (m *Manager) ResolveCredentialName(ctx context.Context, name string, accessibleIDs []string) (CredentialMetadata, bool, error) {
+	creds, err := m.credentials(ctx)
+	if err != nil {
+		return CredentialMetadata{}, false, err
+	}
+	allowed := make(map[string]bool, len(accessibleIDs))
+	for _, id := range accessibleIDs {
+		allowed[id] = true
+	}
+	matches := make([]Credential, 0, 1)
+	for _, cred := range creds {
+		if cred.Name == name && allowed[cred.ID] {
+			matches = append(matches, cred)
+		}
+	}
+	if len(matches) > 1 {
+		return CredentialMetadata{}, false, ambiguousNameError(matches)
+	}
+	if len(matches) == 0 {
+		return CredentialMetadata{}, false, nil
+	}
+	return metadata(matches[0]), true, nil
+}
+
+func (m *Manager) AccessibleCredentialIDs(ctx context.Context, owner string) ([]string, error) {
+	creds, err := m.credentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owner = effectiveOwner(owner)
+	ids := make([]string, 0, len(creds))
+	isAdmin := actor.RoleFrom(ctx) == "admin"
+	for _, cred := range creds {
+		if cred.Owner == owner || cred.Shared || isAdmin && cred.Owner == "none:" {
+			ids = append(ids, cred.ID)
+		}
+	}
+	return ids, nil
+}
+
+func (m *Manager) SetShared(ctx context.Context, id string, shared bool) (*Credential, error) {
+	cm, cred, err := m.lookup(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if actor.RoleFrom(ctx) != "admin" {
+		return nil, fmt.Errorf("sharing credentials requires admin")
+	}
+	if cred.Owner != "none:" && cred.Owner != effectiveOwner(actor.From(ctx)) {
+		return nil, fmt.Errorf("only unowned credentials or the admin's own credentials can be shared")
+	}
+	if cred.Shared == shared {
+		return &cred, nil
+	}
+	updated := cred
+	updated.Shared = shared
+	if err := m.claim(ctx, updated); err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(updated)
+	if err != nil {
+		claimOwner := updated.Owner
+		if updated.Shared {
+			claimOwner = "*"
+		}
+		_ = m.deleteClaim(context.WithoutCancel(ctx), claimName(claimOwner, updated.Name), updated.ID)
+		return nil, err
+	}
+	cm.Data[metaKey] = string(data)
+	cm.Labels = mergeLabels(cm.Labels, credentialLabels(updated))
+	if _, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		claimOwner := updated.Owner
+		if updated.Shared {
+			claimOwner = "*"
+		}
+		_ = m.deleteClaim(context.WithoutCancel(ctx), claimName(claimOwner, updated.Name), updated.ID)
+		return nil, fmt.Errorf("updating credential metadata: %w", err)
+	}
+	secret, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("checking credential secret labels: %w", err)
+	}
+	if err == nil {
+		if err := m.patchLabels(ctx, "secrets", cm.Name, mergeLabels(secret.Labels, credentialLabels(updated))); err != nil {
+			return nil, fmt.Errorf("updating credential secret labels: %w", err)
+		}
+	}
+	oldClaimOwner := cred.Owner
+	if cred.Shared {
+		oldClaimOwner = "*"
+	}
+	if err := m.deleteClaim(ctx, claimName(oldClaimOwner, cred.Name), cred.ID); err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
+func mergeLabels(have, updates map[string]string) map[string]string {
+	out := make(map[string]string, len(have)+len(updates))
+	for key, value := range have {
+		out[key] = value
+	}
+	for key, value := range updates {
+		out[key] = value
+	}
+	return out
+}
+
+func (m *Manager) Delete(ctx context.Context, id string) error {
+	cm, cred, err := m.lookup(ctx, id)
+	if err != nil {
+		return err
+	}
+	secretName := cm.Name
+	if err := m.k8s.CoreV1().Secrets(m.namespace).Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting credential secret: %w", err)
+	}
+	if err := m.k8s.CoreV1().ConfigMaps(m.namespace).Delete(ctx, cm.Name, metav1.DeleteOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNotFound
+		}
 		return fmt.Errorf("deleting credential metadata: %w", err)
 	}
-	return nil
+	return m.releaseClaim(ctx, cred)
 }
 
 // CredentialKind returns the kind ("ssh", "env", "registry") of the named
@@ -217,20 +771,26 @@ func (m *Manager) Delete(ctx context.Context, name string) error {
 // or returns its values. Used to reject an instance Create/Update that
 // names a missing credential up front, instead of saving a spec the
 // controller can never apply (issue #101).
-func (m *Manager) CredentialKind(ctx context.Context, name string) (string, error) {
-	cm, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Get(ctx, objectName(name), metav1.GetOptions{})
+func (m *Manager) CredentialKind(ctx context.Context, id string) (string, error) {
+	cm, cred, err := m.lookup(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	secret, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return "", nil
 	}
 	if err != nil {
 		return "", err
 	}
-	_, err = m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, objectName(name), metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
+	if secretID := secret.Labels[credentialIDLabel]; secretID != "" && cred.ID != "" && secretID != cred.ID {
 		return "", nil
 	}
-	if err != nil {
-		return "", err
+	if cred.Kind != "" {
+		return string(cred.Kind), nil
 	}
 	return cm.Labels[kindLabel], nil
 }
@@ -240,13 +800,13 @@ func (m *Manager) CredentialKind(ctx context.Context, name string) (string, erro
 // instances.Provisioner writes straight into an instance's own ssh Secret
 // when the admin attaches this credential (see internal/instances/
 // secrets.go).
-func (m *Manager) SSHMaterial(ctx context.Context, name string) (map[string]string, error) {
-	return m.secretData(ctx, name)
+func (m *Manager) SSHMaterial(ctx context.Context, id string) (map[string]string, error) {
+	return m.secretData(ctx, id)
 }
 
-// EnvMaterial merges the Secret contents of every named env credential
+// EnvMaterial merges the Secret contents of every credential ID in the list
 // into one map, for an instance that attaches more than one bundle. Later
-// names in the list win on a key collision -- callers control order, so
+// IDs in the list win on a key collision -- callers control order, so
 // this is deterministic given the same input, not an arbitrary map
 // iteration race.
 func (m *Manager) EnvMaterial(ctx context.Context, names []string) (map[string]string, error) {
@@ -263,13 +823,13 @@ func (m *Manager) EnvMaterial(ctx context.Context, names []string) (map[string]s
 	return merged, nil
 }
 
-// MergedDockerConfigJSON merges the `auths` entries of every named
-// registry credential's stored dockerconfigjson blob into one combined
-// config.json -- the exact bytes instances.Provisioner writes straight
+// MergedDockerConfigJSON merges the `auths` entries of every registry
+// credential ID's stored dockerconfigjson blob into one combined config.json
+// -- the exact bytes instances.Provisioner writes straight
 // into an instance's own docker-config Secret when the admin attaches
 // these credentials (see internal/instances/secrets.go), same idiom as
 // EnvMaterial above but at the `auths`-map level instead of the whole
-// Secret. Later names in the list win on a duplicate registry-server
+// Secret. Later IDs in the list win on a duplicate registry-server
 // key, same determinism convention (caller controls order, not an
 // arbitrary map iteration race) as EnvMaterial.
 func (m *Manager) MergedDockerConfigJSON(ctx context.Context, names []string) (string, error) {
@@ -318,13 +878,20 @@ func GenerateDockerConfigJSON(server, username, password string) string {
 	return string(data)
 }
 
-func (m *Manager) secretData(ctx context.Context, name string) (map[string]string, error) {
-	secret, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, objectName(name), metav1.GetOptions{})
+func (m *Manager) secretData(ctx context.Context, id string) (map[string]string, error) {
+	cm, cred, err := m.lookup(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	secret, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
+	}
+	if cred.ID != "" && secret.Labels[credentialIDLabel] != "" && secret.Labels[credentialIDLabel] != cred.ID {
+		return nil, ErrNotFound
 	}
 	out := make(map[string]string, len(secret.Data))
 	for k, v := range secret.Data {

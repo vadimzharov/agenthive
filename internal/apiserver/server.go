@@ -167,17 +167,18 @@ func (s *Server) routes() {
 	s.route("PUT /api/instances/{id}/owner", admin, s.handleTransferOwner)
 
 	s.route("GET /api/saved-configs", userFiltered, s.handleListSavedConfigs)
-	s.route("DELETE /api/saved-configs/{name}", owner, s.handleDeleteSavedConfig)
+	s.route("DELETE /api/saved-configs/{id}", owner, s.handleDeleteSavedConfig)
 	// "Access files" on a saved config -- a terminal into a helper pod
 	// holding its extracted files (configeditor.go, issue #25).
-	s.route("POST /api/saved-configs/{name}/edit-session", owner, s.handleStartEditSession)
-	s.route("DELETE /api/saved-configs/{name}/edit-session", owner, s.handleDiscardEditSession)
-	s.routeSensitive("GET /api/saved-configs/{name}/edit-session/shell", owner, s.handleEditSessionShell)
-	s.route("POST /api/saved-configs/{name}/edit-session/save", owner, s.handleSaveEditSession)
+	s.route("POST /api/saved-configs/{id}/edit-session", owner, s.handleStartEditSession)
+	s.route("DELETE /api/saved-configs/{id}/edit-session", owner, s.handleDiscardEditSession)
+	s.routeSensitive("GET /api/saved-configs/{id}/edit-session/shell", owner, s.handleEditSessionShell)
+	s.route("POST /api/saved-configs/{id}/edit-session/save", owner, s.handleSaveEditSession)
 
 	s.route("GET /api/credentials", userFiltered, s.handleListCredentials)
 	s.route("POST /api/credentials", user, s.handleCreateCredential)
-	s.route("DELETE /api/credentials/{name}", owner, s.handleDeleteCredential)
+	s.route("DELETE /api/credentials/{id}", owner, s.handleDeleteCredential)
+	s.route("PUT /api/credentials/{id}/shared", admin, s.handleShareCredential)
 
 	s.route("GET /api/custom-skills", user, s.handleListCustomSkills)
 	s.route("POST /api/custom-skills", admin, s.handleCreateCustomSkill)
@@ -189,6 +190,7 @@ func (s *Server) routes() {
 	s.route("POST /api/repositories", user, s.handleCreateRepository)
 	s.route("PUT /api/repositories/{id}", owner, s.handleUpdateRepository)
 	s.route("DELETE /api/repositories/{id}", owner, s.handleDeleteRepository)
+	s.route("PUT /api/repositories/{id}/shared", admin, s.handleShareRepository)
 
 	s.route("GET /api/agent-defaults", user, s.handleGetAgentDefaults)
 	s.route("PUT /api/agent-defaults", admin, s.handleSetAgentDefaults)

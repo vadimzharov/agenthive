@@ -112,6 +112,15 @@ Read this before exposing AgentHive beyond your own workstation.
       the authenticating proxy's own pods instead (oauth2-proxy as the
       upstream), or leave this off.
     - Defense in depth only: not every CNI enforces NetworkPolicies.
+- **Personal and shared resources follow the authenticated subject.** In
+  `auth.mode=local` and `auth.mode=proxy`, credentials and saved repositories
+  are personal by default and are visible only to their owner; administrators
+  can see all resources. Shared credentials and repositories can be listed and
+  attached by every user. Sharing a credential does not revoke copies already
+  made into instance namespaces; detach it from an instance to remove its
+  copied Secret on reconciliation. Keep Kubernetes access to AgentHive's and
+  instance namespaces restricted accordingly, since namespace access can
+  bypass the UI's per-user visibility rules and expose copied secret material.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`

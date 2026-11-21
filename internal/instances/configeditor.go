@@ -127,11 +127,11 @@ func (e *configEditors) isReady(s *configEditorSession) bool {
 	return s.ready
 }
 
-func configEditorPodName(name string) string { return "config-editor-" + name }
+func configEditorPodName(id string) string { return "config-editor-" + id }
 
-// findConfigEditorPod returns name's editor pod, or nil if there isn't one.
-func (p *Provisioner) findConfigEditorPod(ctx context.Context, name string) (*corev1.Pod, error) {
-	pod, err := p.k8s.CoreV1().Pods(p.store.namespace).Get(ctx, configEditorPodName(name), metav1.GetOptions{})
+// findConfigEditorPod returns id's editor pod, or nil if there isn't one.
+func (p *Provisioner) findConfigEditorPod(ctx context.Context, id string) (*corev1.Pod, error) {
+	pod, err := p.k8s.CoreV1().Pods(p.store.namespace).Get(ctx, configEditorPodName(id), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
 	}
@@ -144,7 +144,7 @@ func (p *Provisioner) findConfigEditorPod(ctx context.Context, name string) (*co
 func editSessionFromPod(pod *corev1.Pod, agentType AgentType) *EditSession {
 	started := pod.CreationTimestamp.Time
 	return &EditSession{
-		Name:      pod.Labels[configEditorLabel],
+		Name:      pod.Labels[configEditorLabel], // the config's ID
 		AgentType: agentType,
 		StartedAt: started,
 		ExpiresAt: started.Add(configEditorDeadline),
@@ -158,22 +158,22 @@ func podUsable(pod *corev1.Pod) bool {
 	return pod.DeletionTimestamp == nil && pod.Status.Phase != corev1.PodFailed && pod.Status.Phase != corev1.PodSucceeded
 }
 
-// StartEditSession opens name's edit session, or returns the one already
+// StartEditSession opens id's edit session, or returns the one already
 // open (a second "Access files" reattaches rather than racing a second
 // pod into existence). A fresh session waits for the pod and extracts
 // the tarball before returning, so the terminal never opens onto an
 // empty directory.
-func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditSession, error) {
-	cfg, err := p.savedConfigs.Get(ctx, name)
+func (p *Provisioner) StartEditSession(ctx context.Context, id string) (*EditSession, error) {
+	cfg, err := p.savedConfigs.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 
-	sess := p.configEditors.get(name)
+	sess := p.configEditors.get(id)
 	sess.lock.Lock()
 	defer sess.lock.Unlock()
 
-	existing, err := p.findConfigEditorPod(ctx, name)
+	existing, err := p.findConfigEditorPod(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -183,10 +183,10 @@ func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditS
 		}
 		// Expired, crashed, or a start that never finished extracting --
 		// none of these hold anything worth keeping.
-		if err := p.deleteConfigEditorPod(ctx, name); err != nil {
+		if err := p.deleteConfigEditorPod(ctx, id); err != nil {
 			return nil, err
 		}
-		if err := p.waitForPodGone(ctx, p.store.namespace, configEditorPodName(name)); err != nil {
+		if err := p.waitForPodGone(ctx, p.store.namespace, configEditorPodName(id)); err != nil {
 			return nil, fmt.Errorf("waiting for the previous editor pod to go away: %w", err)
 		}
 	}
@@ -200,7 +200,7 @@ func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditS
 	}
 	p.ensureConfigEditorNetworkPolicy(ctx)
 
-	pod, err := p.k8s.CoreV1().Pods(p.store.namespace).Create(ctx, configEditorPod(p.store.namespace, name, toolsRepository+":"+toolsTag), metav1.CreateOptions{})
+	pod, err := p.k8s.CoreV1().Pods(p.store.namespace).Create(ctx, configEditorPod(p.store.namespace, id, cfg.Name, toolsRepository+":"+toolsTag), metav1.CreateOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("creating config editor pod: %w", err)
 	}
@@ -211,8 +211,8 @@ func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditS
 	var startErr error
 	defer func() {
 		if startErr != nil {
-			if delErr := p.deleteConfigEditorPod(context.Background(), name); delErr != nil {
-				log.Printf("config editor %q: failed to clean up after a failed start: %v", name, delErr)
+			if delErr := p.deleteConfigEditorPod(context.Background(), id); delErr != nil {
+				log.Printf("config editor %q: failed to clean up after a failed start: %v", id, delErr)
 			}
 		}
 	}()
@@ -223,7 +223,7 @@ func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditS
 		return nil, fmt.Errorf("waiting for config editor pod: %w", startErr)
 	}
 
-	tarball, startErr := p.savedConfigs.Open(ctx, name)
+	tarball, startErr := p.savedConfigs.Open(ctx, id)
 	if startErr != nil {
 		return nil, startErr
 	}
@@ -244,7 +244,7 @@ func (p *Provisioner) StartEditSession(ctx context.Context, name string) (*EditS
 // and cut off from the network by ensureConfigEditorNetworkPolicy (exec
 // goes through the kubelet, not the pod network, so the terminal itself
 // still works).
-func configEditorPod(namespace, name, image string) *corev1.Pod {
+func configEditorPod(namespace, id, name, image string) *corev1.Pod {
 	uid := int64(1000)
 	deadline := int64(configEditorDeadline / time.Second)
 	f := false
@@ -252,9 +252,9 @@ func configEditorPod(namespace, name, image string) *corev1.Pod {
 	toolsRoot := configEditorToolsRoot
 	return &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      configEditorPodName(name),
+			Name:      configEditorPodName(id),
 			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue, configEditorLabel: name},
+			Labels:    map[string]string{managedByLabel: managedByValue, configEditorLabel: id},
 		},
 		Spec: corev1.PodSpec{
 			RestartPolicy:                 corev1.RestartPolicyNever,
@@ -340,14 +340,14 @@ func (p *Provisioner) ensureConfigEditorNetworkPolicy(ctx context.Context) {
 	}
 }
 
-// resolveEditSession returns name's ready editor pod, or
+// resolveEditSession returns id's ready editor pod, or
 // ErrEditSessionNotFound.
-func (p *Provisioner) resolveEditSession(ctx context.Context, name string) (*corev1.Pod, error) {
-	pod, err := p.findConfigEditorPod(ctx, name)
+func (p *Provisioner) resolveEditSession(ctx context.Context, id string) (*corev1.Pod, error) {
+	pod, err := p.findConfigEditorPod(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if pod == nil || !podUsable(pod) || pod.Status.Phase != corev1.PodRunning || !p.configEditors.isReady(p.configEditors.get(name)) {
+	if pod == nil || !podUsable(pod) || pod.Status.Phase != corev1.PodRunning || !p.configEditors.isReady(p.configEditors.get(id)) {
 		return nil, ErrEditSessionNotFound
 	}
 	return pod, nil
@@ -355,24 +355,24 @@ func (p *Provisioner) resolveEditSession(ctx context.Context, name string) (*cor
 
 // CheckEditSession is the shell WebSocket's pre-upgrade check -- same
 // role ResolveShellTarget plays for an instance's Shell tab.
-func (p *Provisioner) CheckEditSession(ctx context.Context, name string) error {
-	_, err := p.resolveEditSession(ctx, name)
+func (p *Provisioner) CheckEditSession(ctx context.Context, id string) error {
+	_, err := p.resolveEditSession(ctx, id)
 	return err
 }
 
-// EditSessionShell opens an interactive shell in name's editor pod,
+// EditSessionShell opens an interactive shell in id's editor pod,
 // starting in the extracted config directory -- same exec/TTY shape as Exec (shell.go). bash if
 // the tools image has it (it does since agent-tools carries it in its apk
 // root), busybox sh otherwise. VIMRUNTIME points vim at its runtime files
 // under the prefixed apk root; its compiled-in default is the unprefixed
 // path, which doesn't exist here.
-func (p *Provisioner) EditSessionShell(ctx context.Context, name string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-	pod, err := p.resolveEditSession(ctx, name)
+func (p *Provisioner) EditSessionShell(ctx context.Context, id string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	pod, err := p.resolveEditSession(ctx, id)
 	if err != nil {
 		return err
 	}
 
-	sess := p.configEditors.get(name)
+	sess := p.configEditors.get(id)
 	p.configEditors.mu.Lock()
 	sess.attached++
 	p.configEditors.mu.Unlock()
@@ -418,12 +418,12 @@ exec sh`
 // over name itself (saveAs empty), or as a brand-new saved config saveAs
 // (same agent type and source instance as name, which stays untouched).
 // Either way the session ends: the pod is deleted once the save lands.
-func (p *Provisioner) SaveEditSession(ctx context.Context, name, saveAs string) (*SavedConfig, error) {
-	cfg, err := p.savedConfigs.Get(ctx, name)
+func (p *Provisioner) SaveEditSession(ctx context.Context, id, saveAs string) (*SavedConfig, error) {
+	cfg, err := p.savedConfigs.GetByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if saveAs == name {
+	if saveAs == cfg.Name {
 		saveAs = ""
 	}
 	if saveAs != "" {
@@ -432,11 +432,11 @@ func (p *Provisioner) SaveEditSession(ctx context.Context, name, saveAs string) 
 		}
 	}
 
-	sess := p.configEditors.get(name)
+	sess := p.configEditors.get(id)
 	sess.lock.Lock()
 	defer sess.lock.Unlock()
 
-	pod, err := p.resolveEditSession(ctx, name)
+	pod, err := p.resolveEditSession(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -450,39 +450,39 @@ func (p *Provisioner) SaveEditSession(ctx context.Context, name, saveAs string) 
 
 	var saved *SavedConfig
 	if saveAs == "" {
-		saved, err = p.savedConfigs.Overwrite(ctx, name, stdout)
+		saved, err = p.savedConfigs.Overwrite(ctx, id, stdout)
 	} else {
-		saved, err = p.savedConfigs.Save(ctx, saveAs, cfg.AgentType, cfg.SourceInstance, stdout)
+		saved, err = p.savedConfigs.Save(ctx, saveAs, cfg.AgentType, cfg.SourceInstance, ActorFrom(ctx), stdout)
 	}
 	if err != nil {
 		return nil, err
 	}
 
-	if err := p.deleteConfigEditorPod(ctx, name); err != nil {
-		log.Printf("config editor %q: saved, but failed to delete the editor pod (the reaper will retry): %v", name, err)
+	if err := p.deleteConfigEditorPod(ctx, id); err != nil {
+		log.Printf("config editor %q: saved, but failed to delete the editor pod (the reaper will retry): %v", id, err)
 	}
 	return saved, nil
 }
 
-// DiscardEditSession ends name's session without saving anything.
-func (p *Provisioner) DiscardEditSession(ctx context.Context, name string) error {
-	sess := p.configEditors.get(name)
+// DiscardEditSession ends id's session without saving anything.
+func (p *Provisioner) DiscardEditSession(ctx context.Context, id string) error {
+	sess := p.configEditors.get(id)
 	sess.lock.Lock()
 	defer sess.lock.Unlock()
 
-	pod, err := p.findConfigEditorPod(ctx, name)
+	pod, err := p.findConfigEditorPod(ctx, id)
 	if err != nil {
 		return err
 	}
 	if pod == nil {
 		return ErrEditSessionNotFound
 	}
-	return p.deleteConfigEditorPod(ctx, name)
+	return p.deleteConfigEditorPod(ctx, id)
 }
 
-func (p *Provisioner) deleteConfigEditorPod(ctx context.Context, name string) error {
-	p.configEditors.setReady(p.configEditors.get(name), false)
-	err := p.k8s.CoreV1().Pods(p.store.namespace).Delete(ctx, configEditorPodName(name), metav1.DeleteOptions{GracePeriodSeconds: ptrInt64(0)})
+func (p *Provisioner) deleteConfigEditorPod(ctx context.Context, id string) error {
+	p.configEditors.setReady(p.configEditors.get(id), false)
+	err := p.k8s.CoreV1().Pods(p.store.namespace).Delete(ctx, configEditorPodName(id), metav1.DeleteOptions{GracePeriodSeconds: ptrInt64(0)})
 	if err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("deleting config editor pod: %w", err)
 	}
@@ -508,10 +508,10 @@ func (p *Provisioner) waitForPodGone(ctx context.Context, namespace, podName str
 	return fmt.Errorf("pod %q still present after a minute", podName)
 }
 
-// hasEditSession reports whether name has any editor pod at all (ready or
+// hasEditSession reports whether id has any editor pod at all (ready or
 // not) -- what DeleteSavedConfig refuses on.
-func (p *Provisioner) hasEditSession(ctx context.Context, name string) (bool, error) {
-	pod, err := p.findConfigEditorPod(ctx, name)
+func (p *Provisioner) hasEditSession(ctx context.Context, id string) (bool, error) {
+	pod, err := p.findConfigEditorPod(ctx, id)
 	return pod != nil && pod.DeletionTimestamp == nil, err
 }
 
@@ -559,8 +559,8 @@ func (p *Provisioner) RunConfigEditorReaper(ctx context.Context) {
 			continue
 		}
 		for _, pod := range pods {
-			name := pod.Labels[configEditorLabel]
-			sess := p.configEditors.get(name)
+			id := pod.Labels[configEditorLabel]
+			sess := p.configEditors.get(id)
 			p.configEditors.mu.Lock()
 			idle := sess.attached == 0 && time.Since(sess.lastDetached) > configEditorIdleTimeout
 			p.configEditors.mu.Unlock()
@@ -570,8 +570,8 @@ func (p *Provisioner) RunConfigEditorReaper(ctx context.Context) {
 			if !sess.lock.TryLock() {
 				continue // a start/save/discard is in flight -- next tick
 			}
-			log.Printf("config editor reaper: discarding session %q (idle or expired)", name)
-			if err := p.deleteConfigEditorPod(ctx, name); err != nil {
+			log.Printf("config editor reaper: discarding session %q (idle or expired)", id)
+			if err := p.deleteConfigEditorPod(ctx, id); err != nil {
 				log.Printf("config editor reaper: %v", err)
 			}
 			sess.lock.Unlock()

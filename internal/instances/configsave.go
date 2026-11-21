@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/internal/actor"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -24,7 +25,7 @@ import (
 // instance with a running pod: a task-mode instance's `config` is a plain
 // emptyDir (see task-job.yaml), not something worth saving, and there's no
 // live container to exec into once it's exited anyway.
-func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigName string) (*SavedConfig, error) {
+func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigName, callerSubject string) (*SavedConfig, error) {
 	spec, err := p.store.GetByID(ctx, instanceID)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
@@ -79,7 +80,7 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigNam
 	}
 	defer stdout.Close()
 
-	cfg, err := p.savedConfigs.Save(ctx, savedConfigName, spec.AgentType, spec.Name, stdout)
+	cfg, err := p.savedConfigs.Save(ctx, savedConfigName, spec.AgentType, spec.Name, callerSubject, stdout)
 	if err != nil {
 		return nil, fmt.Errorf("saving config: %w", err)
 	}
@@ -107,6 +108,74 @@ func buildConfigSaveCommand(profile AgentProfile, excludes []string) []string {
 
 func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, error) {
 	return p.savedConfigs.List(ctx)
+}
+
+// resolveSavedConfigForCreate resolves the saved config reference for
+// CreateRequest. By ID: the config must be the caller's own; admins may
+// also use none: ones. By name (deprecated): resolve among the same set,
+// ambiguity -> 400 naming the IDs. Unknown or foreign -> error.
+func (p *Provisioner) resolveSavedConfigForCreate(ctx context.Context, name, id string) (string, string, error) {
+	if p.savedConfigs == nil {
+		// No saved config store configured — pass through as-is for legacy compat.
+		if id != "" {
+			return id, "", nil
+		}
+		if name != "" {
+			return "", name, nil
+		}
+		return "", "", nil
+	}
+	caller := effectiveOwner(ActorFrom(ctx))
+	isAdmin := actor.RoleFrom(ctx) == "admin"
+
+	list, err := p.savedConfigs.List(ctx)
+	if err != nil {
+		return "", "", err
+	}
+
+	// Filter to accessible configs.
+	var accessible []SavedConfig
+	for _, cfg := range list {
+		owner := effectiveOwner(cfg.Owner)
+		if owner == caller {
+			accessible = append(accessible, cfg)
+		} else if isAdmin && owner == "none:" {
+			accessible = append(accessible, cfg)
+		}
+	}
+
+	// Try ID first.
+	if id != "" {
+		for _, cfg := range accessible {
+			if cfg.ID == id {
+				return cfg.ID, cfg.Name, nil
+			}
+		}
+		return "", "", fmt.Errorf("saved config %q does not exist", id)
+	}
+
+	// Try name resolution among accessible configs.
+	if name != "" {
+		var matches []SavedConfig
+		for _, cfg := range accessible {
+			if cfg.Name == name {
+				matches = append(matches, cfg)
+			}
+		}
+		if len(matches) == 0 {
+			return "", "", fmt.Errorf("saved config %q does not exist", name)
+		}
+		if len(matches) > 1 {
+			ids := make([]string, 0, len(matches))
+			for _, m := range matches {
+				ids = append(ids, m.ID)
+			}
+			return "", "", fmt.Errorf("saved config name %q is ambiguous; matching IDs: %v", name, ids)
+		}
+		return matches[0].ID, matches[0].Name, nil
+	}
+
+	return "", "", nil
 }
 
 // buildTarExcludes returns the --exclude arguments for the tar command in
@@ -150,34 +219,34 @@ func buildTarExcludes(pod *corev1.Pod, containerName, configHomePath string, sta
 }
 
 // DeleteSavedConfig refuses while an "Access files" session is open on
-// name (configeditor.go) -- saving that session back would otherwise
+// id (configeditor.go) -- saving that session back would otherwise
 // resurrect a half-deleted record, or fail confusingly.
-func (p *Provisioner) DeleteSavedConfig(ctx context.Context, name string) error {
-	open, err := p.hasEditSession(ctx, name)
+func (p *Provisioner) DeleteSavedConfig(ctx context.Context, id string) error {
+	open, err := p.hasEditSession(ctx, id)
 	if err != nil {
 		return err
 	}
 	if open {
 		return ErrEditSessionOpen
 	}
-	return p.savedConfigs.Delete(ctx, name)
+	return p.savedConfigs.DeleteByID(ctx, id)
 }
 
 // restoreConfig is Create's own helper (see provisioner.go): creates a
 // standalone `<release>-config` PVC directly (never through the chart --
 // see values.yaml's restoreConfig comment for why), restores
-// savedConfigName's tarball into it via a short-lived helper pod, then
+// savedConfigID's tarball into it via a short-lived helper pod, then
 // returns -- the chart install that follows references this same PVC by
 // name (restoreConfig.enabled: true) instead of its usual
 // volumeClaimTemplate.
-func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedConfigName string) error {
+func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedConfigID string) error {
 	ns, agentType := spec.Namespace, spec.AgentType
-	cfg, err := p.savedConfigs.Get(ctx, savedConfigName)
+	cfg, err := p.savedConfigs.GetByID(ctx, savedConfigID)
 	if err != nil {
-		return fmt.Errorf("resolving saved config %q: %w", savedConfigName, err)
+		return fmt.Errorf("resolving saved config %q: %w", savedConfigID, err)
 	}
 	if cfg.AgentType != agentType {
-		return fmt.Errorf("saved config %q was saved from a %q instance, can't restore it into a %q instance", savedConfigName, cfg.AgentType, agentType)
+		return fmt.Errorf("saved config %q was saved from a %q instance, can't restore it into a %q instance", cfg.Name, cfg.AgentType, agentType)
 	}
 
 	// Must match statefulset.yaml's `{{ .Release.Name }}-config`.
@@ -250,14 +319,14 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		return fmt.Errorf("waiting for config-restore helper pod: %w", err)
 	}
 
-	tarball, err := p.savedConfigs.Open(ctx, savedConfigName)
+	tarball, err := p.savedConfigs.Open(ctx, savedConfigID)
 	if err != nil {
-		return fmt.Errorf("opening saved config %q: %w", savedConfigName, err)
+		return fmt.Errorf("opening saved config %q: %w", savedConfigID, err)
 	}
 	defer tarball.Close()
 
 	if err := p.execWithStdin(ctx, ns, podName, "restore", []string{"tar", "xzf", "-", "-C", "/config"}, tarball); err != nil {
-		return fmt.Errorf("restoring saved config %q: %w", savedConfigName, err)
+		return fmt.Errorf("restoring saved config %q: %w", savedConfigID, err)
 	}
 	return nil
 }

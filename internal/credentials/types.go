@@ -30,8 +30,11 @@ const (
 // EnvSecretKeys -- "that it's configured and what the env keys are called",
 // not what they're set to).
 type Credential struct {
-	Name string `json:"name"`
-	Kind Kind   `json:"kind"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   Kind   `json:"kind"`
+	Owner  string `json:"owner"`
+	Shared bool   `json:"shared"`
 	// EnvKeys is only populated for Kind == KindEnv -- the env var names
 	// this bundle sets, so the UI can show e.g. "GH_TOKEN, LLM_API_KEY"
 	// without ever seeing the values.
@@ -52,8 +55,9 @@ type Credential struct {
 // the SSH fields / EnvValues / Registry fields should be set, matching
 // Kind -- enforced in Manager.Create, not here.
 type CreateRequest struct {
-	Name string `json:"name"`
-	Kind Kind   `json:"kind"`
+	Name   string `json:"name"`
+	Kind   Kind   `json:"kind"`
+	Shared bool   `json:"shared,omitempty"`
 
 	// Kind == KindSSH: a dedicated deploy keypair, not anyone's real
 	// ~/.ssh.
