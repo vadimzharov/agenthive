@@ -27,7 +27,7 @@ rules:
   # Secret, so resourceNames limits RBAC to exactly that Secret.
   - apiGroups: [""]
     resources: ["secrets"]
-    resourceNames: [{{ .Values.auth.local.usersSecret | default "agenthive-local-users" }}]
+    resourceNames: [{{ ((.Values.auth | default dict).local | default dict).usersSecret | default "agenthive-local-users" }}]
     verbs: ["get", "list", "watch"]
   {{- end }}
   # controller-runtime records leader-election events.

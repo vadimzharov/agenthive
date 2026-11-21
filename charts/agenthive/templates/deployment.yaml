@@ -108,26 +108,33 @@ spec:
             - name: AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS
               value: {{ toJson . | quote }}
             {{- end }}
-            # Auth mode (issue #223) -- validated at render time in _helpers.tpl
+            # Auth mode (issue #223) -- validated at render time in _helpers.tpl.
+            # auth.* and networkPolicy.* are read through `default dict`:
+            # `helm upgrade --reuse-values` from a chart without them renders
+            # with the old chart's defaults, where these maps don't exist.
+            {{- $np := .Values.networkPolicy | default dict }}
+            {{- $auth := .Values.auth | default dict }}
+            {{- $local := $auth.local | default dict }}
+            {{- $proxy := $auth.proxy | default dict }}
             - name: AGENTHIVE_AUTH_MODE
               value: {{ include "agenthive.authMode" . | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS
-              value: {{ .Values.networkPolicy.exposedPorts | quote }}
+              value: {{ include "agenthive.exposedPorts" . | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_INGRESS_FROM
-              value: {{ toJson (.Values.networkPolicy.ingressFrom | default list) | quote }}
+              value: {{ toJson ($np.ingressFrom | default list) | quote }}
             - name: AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS
-              value: {{ .Values.networkPolicy.ciliumGatewayIngress | quote }}
+              value: {{ include "agenthive.ciliumGatewayIngress" . | quote }}
             {{- if eq (include "agenthive.authMode" .) "local" }}
             # Local auth config (issue #224)
             - name: AGENTHIVE_LOCAL_USERS_SECRET
-              value: {{ .Values.auth.local.usersSecret | default "agenthive-local-users" | quote }}
+              value: {{ $local.usersSecret | default "agenthive-local-users" | quote }}
             - name: AGENTHIVE_LOCAL_ADMIN_USERS
-              value: {{ if kindIs "string" .Values.auth.local.adminUsers }}{{ .Values.auth.local.adminUsers | quote }}{{ else }}{{ join "," .Values.auth.local.adminUsers | default "admin" | quote }}{{ end }}
+              value: {{ if kindIs "string" $local.adminUsers }}{{ $local.adminUsers | quote }}{{ else }}{{ join "," ($local.adminUsers | default list) | default "admin" | quote }}{{ end }}
             {{- else if eq (include "agenthive.authMode" .) "proxy" }}
             # Proxy auth config (issue #225)
             - name: AGENTHIVE_PROXY_TRUST
-              value: {{ .Values.auth.proxy.trust | default "jwt" | quote }}
-            {{- with .Values.auth.proxy.jwt }}
+              value: {{ $proxy.trust | default "jwt" | quote }}
+            {{- with $proxy.jwt }}
             - name: AGENTHIVE_PROXY_JWT_HEADER
               value: {{ .header | default "Authorization" | quote }}
             {{- if .issuerURL }}
@@ -149,7 +156,7 @@ spec:
             - name: AGENTHIVE_PROXY_JWT_CLAIMS_GROUPS
               value: {{ (.claims | default dict).groups | default "groups" | quote }}
             {{- end }}
-            {{- with .Values.auth.proxy.sharedSecret }}
+            {{- with $proxy.sharedSecret }}
             - name: AGENTHIVE_PROXY_SHARED_SECRET_EXISTING_SECRET
               value: {{ .existingSecret | default "agenthive-proxy-secret" | quote }}
             - name: AGENTHIVE_PROXY_SHARED_SECRET_HEADER
@@ -162,9 +169,9 @@ spec:
               value: {{ .groupsHeader | default "Remote-Groups" | quote }}
             {{- end }}
             - name: AGENTHIVE_PROXY_ADMIN_GROUPS
-              value: {{ join "," (.Values.auth.proxy.adminGroups | default list) | quote }}
+              value: {{ join "," ($proxy.adminGroups | default list) | quote }}
             - name: AGENTHIVE_PROXY_ADMIN_USERS
-              value: {{ join "," (.Values.auth.proxy.adminUsers | default list) | quote }}
+              value: {{ join "," ($proxy.adminUsers | default list) | quote }}
             {{- end }}
           securityContext:
             allowPrivilegeEscalation: false

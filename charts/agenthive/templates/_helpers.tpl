@@ -53,13 +53,34 @@ Validate proxy mode configuration. Called from agenthive.authMode.
 {{- end -}}
 {{- end -}}
 
-{{- define "agenthive.validateNetworkPolicy" -}}
+{{/*
+networkPolicy.* values, with their defaults applied in the template rather
+than only in values.yaml: `helm upgrade --reuse-values` renders with the
+*previous* chart's defaults, and charts before v0.5.2 have no networkPolicy
+section, so every read must survive a missing map.
+*/}}
+{{- define "agenthive.exposedPorts" -}}
+{{- (.Values.networkPolicy | default dict).exposedPorts | default "open" -}}
+{{- end -}}
+
+{{/*
+"auto" unless set. Not `default "auto"`: that would turn `false` into "auto".
+*/}}
+{{- define "agenthive.ciliumGatewayIngress" -}}
 {{- $np := .Values.networkPolicy | default dict -}}
-{{- $exposed := $np.exposedPorts | default "open" -}}
+{{- if and (hasKey $np "ciliumGatewayIngress") (not (kindIs "invalid" $np.ciliumGatewayIngress)) -}}
+{{- toString $np.ciliumGatewayIngress -}}
+{{- else -}}
+auto
+{{- end -}}
+{{- end -}}
+
+{{- define "agenthive.validateNetworkPolicy" -}}
+{{- $exposed := include "agenthive.exposedPorts" . -}}
 {{- if and (ne $exposed "open") (ne $exposed "restricted") -}}
 {{- fail "networkPolicy.exposedPorts must be \"open\" or \"restricted\"" -}}
 {{- end -}}
-{{- $cilium := $np.ciliumGatewayIngress | default "auto" | toString -}}
+{{- $cilium := include "agenthive.ciliumGatewayIngress" . -}}
 {{- if and (ne $cilium "auto") (ne $cilium "false") -}}
 {{- fail "networkPolicy.ciliumGatewayIngress must be \"auto\" or false" -}}
 {{- end -}}
