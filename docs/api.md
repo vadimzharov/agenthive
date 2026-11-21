@@ -1333,14 +1333,20 @@ users may set. `PUT` is admin-only.
   a non-admin may set. An empty list means only the `defaultRuntimeClass`
   is allowed.
 - **defaultRuntimeClass** (`string`, default `""`): the default runtime
-  class applied to new instances. `""` means the cluster default (usually
-  runc).
+  class applied to new instances when `runtimeClassName` is not set.
+  Applies to all callers, including admins. `""` means the cluster
+  default (usually runc).
 
 When a non-admin attempts to set a gated field, the API returns `403`
-with the refused field names:
+with the refused field names. The `error` field always lists the field
+names; when a runtime class was refused, a detail clause is appended:
 
 ```json
 {"error": "not allowed for your role: buildkitEnabled, ingressHost", "fields": ["buildkitEnabled", "ingressHost"]}
+```
+
+```json
+{"error": "not allowed for your role: runtimeClassName; allowed runtime classes: [gvisor (cluster default)]", "fields": ["runtimeClassName"]}
 ```
 
 The `POST /api/instances/check` and `POST /api/instances/{id}/check`
