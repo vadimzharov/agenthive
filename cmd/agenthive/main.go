@@ -161,6 +161,12 @@ func run() error {
 		log.Printf("networkPolicy.exposedPorts=restricted is ignored under auth.mode=none; instance namespaces keep the open policies")
 	}
 	savedConfigs := instances.NewSavedConfigStore(savedConfigsDir)
+	// Give pre-#227 saved configs an ID and the "none:" owner, so the
+	// ID-based routes and the UI can reach them. Per-file errors are logged
+	// and skipped inside Migrate; nothing here blocks startup.
+	if err := savedConfigs.Migrate(context.Background()); err != nil {
+		log.Printf("warning: saved config migration errors: %v", err)
+	}
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
 	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
 
