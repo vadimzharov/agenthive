@@ -684,7 +684,7 @@ func (s *Server) handleShareCredential(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, credentials.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case strings.Contains(err.Error(), "only unowned"):
+	case err != nil && strings.Contains(err.Error(), "only unowned"):
 		writeError(w, http.StatusForbidden, err)
 	case err != nil:
 		writeError(w, http.StatusBadRequest, err)
