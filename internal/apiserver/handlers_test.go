@@ -79,7 +79,7 @@ func TestResolveCredentialRequestNamesBlocksForeignCredentials(t *testing.T) {
 	envNames := []string{}
 	regIDs := []string{}
 	regNames := []string{}
-	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
 	if err == nil {
 		t.Fatal("admin attaching alice's credential should fail")
 	}
@@ -97,7 +97,7 @@ func TestResolveCredentialRequestNamesBlocksForeignCredentials(t *testing.T) {
 	envNames = []string{}
 	regIDs = []string{}
 	regNames = []string{}
-	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
 	if err == nil {
 		t.Fatal("admin resolving alice's credential by name should fail")
 	}
@@ -144,7 +144,7 @@ func TestResolveCredentialRequestNamesAmbiguousForAdmin(t *testing.T) {
 	envNames := []string{}
 	regIDs := []string{}
 	regNames := []string{}
-	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
 	if err == nil {
 		t.Fatal("admin resolving ambiguous name should fail")
 	}
@@ -180,7 +180,7 @@ func TestResolveCredentialRequestNamesWithRealManager(t *testing.T) {
 	envNames := []string{}
 	regIDs := []string{}
 	regNames := []string{}
-	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
 	if err != nil {
 		t.Fatalf("alice resolving own credential by ID: %v", err)
 	}
@@ -195,7 +195,7 @@ func TestResolveCredentialRequestNamesWithRealManager(t *testing.T) {
 	envNames = []string{"alice-env"}
 	regIDs = []string{}
 	regNames = []string{}
-	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	err = resolveCredentialRequestNames(w, r, manager, nil, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
 	if err != nil {
 		t.Fatalf("alice resolving own credential by name: %v", err)
 	}
@@ -204,5 +204,43 @@ func TestResolveCredentialRequestNamesWithRealManager(t *testing.T) {
 	}
 	if w.Header().Get("Deprecation") == "" {
 		t.Fatal("expected Deprecation header when resolving by name")
+	}
+}
+
+// On update, a credential already attached to the instance stays usable
+// even when the caller couldn't attach it anew (plan v2 section 4): an
+// admin editing alice's instance sends her attached key back unchanged.
+// Adding another of alice's credentials is still refused.
+func TestResolveCredentialRequestNamesAcceptsAttachedOnUpdate(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	manager := credentials.NewManager(clientset, "agenthive")
+	aliceCtx := actor.WithRole(actor.With(context.Background(), "local:alice"), "user")
+	attachedCred, err := manager.Create(aliceCtx, credentials.CreateRequest{Name: "alice-attached", Kind: credentials.KindEnv, EnvValues: map[string]string{"K": "dummy"}})
+	if err != nil {
+		t.Fatalf("create attached cred: %v", err)
+	}
+	otherCred, err := manager.Create(aliceCtx, credentials.CreateRequest{Name: "alice-other", Kind: credentials.KindEnv, EnvValues: map[string]string{"K": "dummy"}})
+	if err != nil {
+		t.Fatalf("create other cred: %v", err)
+	}
+	adminCtx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), Identity{Subject: "local:admin"}, "admin")
+	attached := map[string]bool{attachedCred.ID: true}
+	run := func(ids []string) error {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("PUT", "/api/instances/x", nil).WithContext(adminCtx)
+		sshID, sshName := "", ""
+		envNames, regIDs, regNames := []string{}, []string{}, []string{}
+		return resolveCredentialRequestNames(w, r, manager, attached, &sshID, &sshName, &ids, &envNames, &regIDs, &regNames)
+	}
+	if err := run([]string{attachedCred.ID}); err != nil {
+		t.Fatalf("admin re-sending alice's attached credential: %v", err)
+	}
+	err = run([]string{attachedCred.ID, otherCred.ID})
+	if err == nil {
+		t.Fatal("admin adding another of alice's credentials should fail")
+	}
+	want := `env credential "` + otherCred.ID + `" does not exist -- detach it or recreate it`
+	if err.Error() != want {
+		t.Fatalf("error = %q, want %q", err.Error(), want)
 	}
 }

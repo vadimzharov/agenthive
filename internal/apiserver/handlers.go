@@ -178,7 +178,28 @@ func stringValue(value *string) string {
 	return *value
 }
 
-func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, sshID *string, sshName *string, envIDs *[]string, envNames *[]string, registryIDs *[]string, registryNames *[]string) error {
+// attachedCredentialIDs returns the credential IDs already attached to an
+// instance, for resolveCredentialRequestNames on update.
+func attachedCredentialIDs(spec *instances.StoredSpec) map[string]bool {
+	ids := map[string]bool{}
+	if spec.SSHCredentialID != "" {
+		ids[spec.SSHCredentialID] = true
+	}
+	for _, id := range spec.EnvCredentialIDs {
+		ids[id] = true
+	}
+	for _, id := range spec.DockerConfigCredentialIDs {
+		ids[id] = true
+	}
+	return ids
+}
+
+// attached holds the credential IDs already on the instance being edited
+// (nil on create). Those stay usable on update even when the caller can't
+// attach them anew -- e.g. an admin editing alice's instance that carries
+// her personal key, or alice after an admin unshared a credential she
+// attached (plan v2 section 4). They must still exist.
+func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manager *credentials.Manager, attached map[string]bool, sshID *string, sshName *string, envIDs *[]string, envNames *[]string, registryIDs *[]string, registryNames *[]string) error {
 	if *sshID == "" && *sshName == "" && len(*envIDs) == 0 && len(*envNames) == 0 && len(*registryIDs) == 0 && len(*registryNames) == 0 {
 		return nil
 	}
@@ -194,7 +215,7 @@ func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manag
 		if err != nil {
 			return "", err
 		}
-		if !found || !containsString(accessible, meta.ID) {
+		if !found || !attached[meta.ID] && !containsString(accessible, meta.ID) {
 			return "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, id)
 		}
 		return meta.Name, nil
@@ -278,7 +299,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if resolveCredentialRequestNames(w, r, s.creds, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
 
@@ -321,7 +342,7 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if resolveCredentialRequestNames(w, r, s.creds, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
 
@@ -356,7 +377,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
-	if resolveCredentialRequestNames(w, r, s.creds, &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
 	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
@@ -391,7 +412,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sshID, sshName := stringValue(req.SSHCredentialID), stringValue(req.SSHCredentialName)
-	if resolveCredentialRequestNames(w, r, s.creds, &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
+	if resolveCredentialRequestNames(w, r, s.creds, attachedCredentialIDs(spec), &sshID, &sshName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
 	if req.SSHCredentialID != nil || req.SSHCredentialName != nil {
