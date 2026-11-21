@@ -232,7 +232,7 @@ export default function App() {
     );
   } else if (activeView.type === "harness") {
     page = <HarnessPage />;
-  } else if (permissionError && activeView.type !== "agents") {
+  } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">
         <div className="text-center max-w-md">
@@ -283,7 +283,7 @@ export default function App() {
         instances={instances}
         user={user}
         onLogout={handleLogout}
-        isAdmin={isAdmin}
+         isAdmin={user === null || isAdmin}
       />
       <main className="flex-1 overflow-y-auto">
         {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}
