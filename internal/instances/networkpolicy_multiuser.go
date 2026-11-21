@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -340,11 +339,7 @@ func portsToCiliumPorts(ports []networkingv1.NetworkPolicyPort) []interface{} {
 }
 
 func (p *Provisioner) upsertUnstructured(ctx context.Context, namespace string, obj *unstructured.Unstructured) error {
-	gvr := schema.GroupVersionResource{
-		Group:    "cilium.io",
-		Version:  "v2",
-		Resource: stringsLower(obj.GetKind()) + "s",
-	}
+	gvr := ciliumNetworkPolicyGVR
 
 	dynClient := p.dyn
 	if dynClient == nil {
@@ -357,10 +352,6 @@ func (p *Provisioner) upsertUnstructured(ctx context.Context, namespace string, 
 		_, err = nsClient.Update(ctx, obj, metav1.UpdateOptions{})
 	}
 	return err
-}
-
-func stringsLower(s string) string {
-	return strings.ToLower(s)
 }
 
 // ensureSandboxNetworkPolicies applies policies to the sandbox namespace in

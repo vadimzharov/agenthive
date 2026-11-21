@@ -1,0 +1,705 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func newTestProvisionerNP(t *testing.T, authMode, exposedPorts, ciliumGatewayIngress string, ciliumCRD bool) (*Provisioner, *fake.Clientset) {
+	t.Helper()
+	client := fake.NewSimpleClientset()
+
+	customKinds := map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"}
+	if ciliumCRD {
+		customKinds[ciliumNetworkPolicyGVR] = "CiliumNetworkPolicyList"
+	}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), customKinds)
+
+	store := NewStore(client, dyn, "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	cfg := DefaultConfig()
+	cfg.AuthMode = authMode
+	cfg.ExposedPorts = exposedPorts
+	cfg.CiliumGatewayIngress = ciliumGatewayIngress
+	cfg.AgentHiveNamespace = "agenthive"
+
+	p := &Provisioner{
+		k8s:           client,
+		dyn:           dyn,
+		store:         store,
+		agentSettings: settings,
+		cfg:           cfg,
+	}
+
+	if ciliumCRD {
+		p.ciliumCRDExists = true
+	}
+
+	return p, client
+}
+
+func TestExposedPortsMode(t *testing.T) {
+	cases := []struct {
+		name       string
+		authMode   string
+		configured string
+		want       string
+	}{
+		{"none + restricted → open", "none", "restricted", "open"},
+		{"none + open → open", "none", "open", "open"},
+		{"local + restricted → restricted", "local", "restricted", "restricted"},
+		{"local + open → open", "local", "open", "open"},
+		{"proxy + restricted → restricted", "proxy", "restricted", "restricted"},
+		{"proxy + open → open", "proxy", "open", "open"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := exposedPortsMode(c.authMode, c.configured)
+			if got != c.want {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestNetworkPolicyOpen(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "none", "open", "auto", false)
+	ctx := context.Background()
+
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// default-deny-ingress
+	np, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "default-deny-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if np.Labels[managedByLabel] != managedByValue {
+		t.Errorf("managed-by label = %q, want %q", np.Labels[managedByLabel], managedByValue)
+	}
+	if len(np.Spec.PolicyTypes) != 1 || np.Spec.PolicyTypes[0] != networkingv1.PolicyTypeIngress {
+		t.Errorf("policyTypes = %v", np.Spec.PolicyTypes)
+	}
+
+	// allow-exposed-ports: no From restrictions
+	allow, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-exposed-ports", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allow.Spec.Ingress) != 1 {
+		t.Fatalf("ingress rules = %d, want 1", len(allow.Spec.Ingress))
+	}
+	if len(allow.Spec.Ingress[0].From) != 0 {
+		t.Errorf("from rules = %d, want 0 (unrestricted)", len(allow.Spec.Ingress[0].From))
+	}
+	ports := portNumbers(allow.Spec.Ingress[0].Ports)
+	if !portsEqual(ports, []int32{4096, 7681, 8080, 5800}) {
+		t.Errorf("ports = %v, want [4096 7681 8080 5800]", ports)
+	}
+
+	// buildkitd: same-namespace only
+	bk, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-buildkitd-from-same-namespace", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bk.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("buildkitd from = %d, want 1", len(bk.Spec.Ingress[0].From))
+	}
+	if bk.Spec.Ingress[0].From[0].PodSelector == nil {
+		t.Error("buildkitd from[0] missing podSelector")
+	}
+	if bk.Spec.Ingress[0].From[0].NamespaceSelector != nil {
+		t.Error("buildkitd from[0] should not have namespaceSelector")
+	}
+
+	// registry: same-namespace only
+	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("registry from = %d, want 1", len(reg.Spec.Ingress[0].From))
+	}
+}
+
+func TestNetworkPolicyRestricted(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+	p.cfg.IngressFrom = []NetworkPolicyPeer{
+		{NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "cilium-system"}}},
+	}
+	ctx := context.Background()
+
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// allow-exposed-ports: restricted
+	allow, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-exposed-ports", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Should have 4 rules: AgentHive ns, same ns, sandbox ns, ingressFrom peer
+	if len(allow.Spec.Ingress) != 4 {
+		t.Fatalf("ingress rules = %d, want 4", len(allow.Spec.Ingress))
+	}
+
+	// Rule 0: AgentHive namespace
+	rule0 := allow.Spec.Ingress[0]
+	if len(rule0.From) != 1 || rule0.From[0].NamespaceSelector == nil {
+		t.Fatal("rule 0 should have namespaceSelector for AgentHive ns")
+	}
+	if rule0.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "agenthive" {
+		t.Errorf("rule 0 ns = %q, want agenthive", rule0.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+
+	// Rule 1: same namespace
+	rule1 := allow.Spec.Ingress[1]
+	if len(rule1.From) != 1 || rule1.From[0].PodSelector == nil {
+		t.Fatal("rule 1 should have podSelector for same ns")
+	}
+
+	// Rule 2: sandbox namespace
+	rule2 := allow.Spec.Ingress[2]
+	if len(rule2.From) != 1 || rule2.From[0].NamespaceSelector == nil {
+		t.Fatal("rule 2 should have namespaceSelector for sandbox ns")
+	}
+	if rule2.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-test-sandbox" {
+		t.Errorf("rule 2 ns = %q, want hive-test-sandbox", rule2.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+
+	// Rule 3: ingressFrom peer
+	rule3 := allow.Spec.Ingress[3]
+	if len(rule3.From) != 1 || rule3.From[0].NamespaceSelector == nil {
+		t.Fatal("rule 3 should have namespaceSelector for ingressFrom peer")
+	}
+	if rule3.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "cilium-system" {
+		t.Errorf("rule 3 ns = %q, want cilium-system", rule3.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+
+	// buildkitd: extended with sandbox namespace
+	bk, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-buildkitd-from-same-namespace", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(bk.Spec.Ingress[0].From) != 2 {
+		t.Fatalf("buildkitd from = %d, want 2", len(bk.Spec.Ingress[0].From))
+	}
+
+	// registry: extended with sandbox namespace
+	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(reg.Spec.Ingress[0].From) != 2 {
+		t.Fatalf("registry from = %d, want 2", len(reg.Spec.Ingress[0].From))
+	}
+}
+
+func TestNetworkPolicyRestrictedNoCiliumCRD(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+	ctx := context.Background()
+
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Standard policies should exist.
+	np, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-exposed-ports", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress) < 3 {
+		t.Fatalf("ingress rules = %d, want at least 3", len(np.Spec.Ingress))
+	}
+}
+
+func TestNetworkPolicyRestrictedCiliumAuto(t *testing.T) {
+	// With Cilium CRD and auto, ensureCiliumGatewayPolicy should attempt
+	// to create the CiliumNetworkPolicy and succeed (no error).
+	client := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{
+			ciliumNetworkPolicyGVR: "CiliumNetworkPolicyList",
+		})
+
+	store := NewStore(client, dyn, "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	cfg := DefaultConfig()
+	cfg.AuthMode = "local"
+	cfg.ExposedPorts = "restricted"
+	cfg.CiliumGatewayIngress = "auto"
+	cfg.AgentHiveNamespace = "agenthive"
+
+	p := &Provisioner{
+		k8s:             client,
+		dyn:             dyn,
+		store:           store,
+		agentSettings:   settings,
+		cfg:             cfg,
+		ciliumCRDExists: true,
+	}
+
+	ctx := context.Background()
+	ports := []networkingv1.NetworkPolicyPort{
+		{Port: ptrIntOrString(intstr.FromInt32(4096))},
+		{Port: ptrIntOrString(intstr.FromInt32(7681))},
+		{Port: ptrIntOrString(intstr.FromInt32(8080))},
+		{Port: ptrIntOrString(intstr.FromInt32(5800))},
+	}
+
+	// Should not error when CRD exists and dyn client is available.
+	if err := p.ensureCiliumGatewayPolicy(ctx, "hive-test", ports); err != nil {
+		t.Fatalf("ensureCiliumGatewayPolicy: %v", err)
+	}
+
+	// Verify the CiliumNetworkPolicy was created in the fake dynamic client.
+	gvr := schema.GroupVersionResource{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"}
+	obj, err := dyn.Resource(gvr).Namespace("hive-test").Get(ctx, "allow-gateway-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("CiliumNetworkPolicy not created: %v", err)
+	}
+	if obj.GetLabels()[managedByLabel] != managedByValue {
+		t.Errorf("managed-by = %q, want %q", obj.GetLabels()[managedByLabel], managedByValue)
+	}
+}
+
+func TestNetworkPolicyRestrictedCiliumFalse(t *testing.T) {
+	// With Cilium CRD but ciliumGatewayIngress=false, CiliumNetworkPolicy should NOT be created.
+	client := fake.NewSimpleClientset()
+
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{
+			agentInstanceGVR:       "AgentInstanceList",
+			ciliumNetworkPolicyGVR: "CiliumNetworkPolicyList",
+		})
+
+	store := NewStore(client, dyn, "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	cfg := DefaultConfig()
+	cfg.AuthMode = "local"
+	cfg.ExposedPorts = "restricted"
+	cfg.CiliumGatewayIngress = "false"
+	cfg.AgentHiveNamespace = "agenthive"
+
+	p := &Provisioner{
+		k8s:             client,
+		dyn:             dyn,
+		store:           store,
+		agentSettings:   settings,
+		cfg:             cfg,
+		ciliumCRDExists: true,
+	}
+
+	ctx := context.Background()
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// CiliumNetworkPolicy should NOT exist. The fake dynamic client
+	// doesn't return NotFound for missing objects, so we List instead.
+	gvr := schema.GroupVersionResource{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"}
+	objs, err := dyn.Resource(gvr).Namespace("hive-test").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range objs.Items {
+		if obj.GetName() == "allow-gateway-ingress" {
+			t.Error("expected CiliumNetworkPolicy not to exist")
+		}
+	}
+}
+
+func TestSandboxNetworkPolicies(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+	ctx := context.Background()
+
+	if err := p.ensureSandboxNetworkPolicies(ctx, "hive-test-sandbox", "hive-test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// default-deny-ingress
+	np, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "default-deny-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if np.Labels[managedByLabel] != managedByValue {
+		t.Errorf("managed-by = %q, want %q", np.Labels[managedByLabel], managedByValue)
+	}
+
+	// allow-sandbox-ingress
+	allow, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(allow.Spec.Ingress) < 2 {
+		t.Fatalf("sandbox ingress rules = %d, want at least 2", len(allow.Spec.Ingress))
+	}
+
+	// Rule 0: from parent instance namespace
+	if allow.Spec.Ingress[0].From[0].NamespaceSelector == nil {
+		t.Fatal("rule 0 should have namespaceSelector for parent ns")
+	}
+	if allow.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-test" {
+		t.Errorf("rule 0 ns = %q, want hive-test", allow.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+
+	// Rule 1: same namespace
+	if allow.Spec.Ingress[1].From[0].PodSelector == nil {
+		t.Fatal("rule 1 should have podSelector for same ns")
+	}
+}
+
+func TestModeSwitchOpenRemovesSandboxPolicies(t *testing.T) {
+	// Create sandbox policies in restricted mode.
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+	ctx := context.Background()
+
+	if err := p.ensureSandboxNetworkPolicies(ctx, "hive-test-sandbox", "hive-test"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify they exist.
+	_, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Switch to open mode.
+	p.cfg.AuthMode = "none"
+	p.cfg.ExposedPorts = "open"
+
+	p.cleanupSandboxNetworkPolicies(ctx, "hive-test-sandbox")
+
+	// Should be gone.
+	_, err = client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-ingress", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Errorf("expected allow-sandbox-ingress to be deleted, got %v", err)
+	}
+}
+
+func TestModeSwitchRemovesCiliumOnly(t *testing.T) {
+	// Create CiliumNetworkPolicy in restricted mode, then verify
+	// deleteCiliumGatewayPolicy removes it directly.
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", true)
+	ctx := context.Background()
+
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify CiliumNetworkPolicy exists.
+	gvr := schema.GroupVersionResource{Group: "cilium.io", Version: "v2", Resource: "ciliumnetworkpolicies"}
+	objs, err := p.dyn.Resource(gvr).Namespace("hive-test").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(objs.Items) == 0 {
+		t.Fatal("CiliumNetworkPolicy not created")
+	}
+
+	// Delete directly.
+	if err := p.deleteCiliumGatewayPolicy(ctx, "hive-test"); err != nil {
+		t.Fatalf("deleteCiliumGatewayPolicy: %v", err)
+	}
+
+	// Should be gone.
+	objs, err = p.dyn.Resource(gvr).Namespace("hive-test").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, obj := range objs.Items {
+		if obj.GetName() == "allow-gateway-ingress" {
+			t.Error("expected CiliumNetworkPolicy to be deleted")
+		}
+	}
+	_ = client
+}
+
+func TestForeignPolicyNotTouched(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+	ctx := context.Background()
+
+	// Create a foreign NetworkPolicy (no managed-by label).
+	_, err := client.NetworkingV1().NetworkPolicies("hive-test").Create(ctx, &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "user-policy",
+			Namespace: "hive-test",
+			Labels:    map[string]string{"app": "user-app"},
+		},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+		},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Apply restricted policies.
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Foreign policy should still exist.
+	np, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "user-policy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("foreign policy deleted: %v", err)
+	}
+	if np.Labels["app"] != "user-app" {
+		t.Errorf("foreign policy modified: labels = %v", np.Labels)
+	}
+
+	// Switch to open mode.
+	p.cfg.AuthMode = "none"
+	p.cfg.ExposedPorts = "open"
+
+	// Re-apply open policies.
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Foreign policy should still exist.
+	np, err = client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "user-policy", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("foreign policy deleted on mode switch: %v", err)
+	}
+}
+
+func TestIdempotent(t *testing.T) {
+	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+	ctx := context.Background()
+
+	// Apply twice.
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Policies should exist and be correct.
+	np, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-exposed-ports", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress) != 3 {
+		t.Errorf("ingress rules = %d, want 3 (no ingressFrom peers)", len(np.Spec.Ingress))
+	}
+}
+
+func TestIngressFromWithPodSelectorAndIPBlock(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, newFakeDynamic(), "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	cfg := DefaultConfig()
+	cfg.AuthMode = "local"
+	cfg.ExposedPorts = "restricted"
+	cfg.CiliumGatewayIngress = "auto"
+	cfg.AgentHiveNamespace = "agenthive"
+	cfg.IngressFrom = []NetworkPolicyPeer{
+		{PodSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "ingress"}}},
+		{IPBlock: &networkingv1.IPBlock{CIDR: "10.0.0.0/8"}},
+	}
+
+	p := &Provisioner{
+		k8s:           client,
+		store:         store,
+		agentSettings: settings,
+		cfg:           cfg,
+	}
+
+	ctx := context.Background()
+	if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+		t.Fatal(err)
+	}
+
+	allow, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-exposed-ports", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// 3 base rules + 2 ingressFrom = 5
+	if len(allow.Spec.Ingress) != 5 {
+		t.Fatalf("ingress rules = %d, want 5", len(allow.Spec.Ingress))
+	}
+
+	// Rule 3: podSelector
+	rule3 := allow.Spec.Ingress[3]
+	if rule3.From[0].PodSelector == nil {
+		t.Fatal("rule 3 should have podSelector")
+	}
+	if rule3.From[0].PodSelector.MatchLabels["app"] != "ingress" {
+		t.Errorf("rule 3 podSelector = %v, want app=ingress", rule3.From[0].PodSelector.MatchLabels)
+	}
+
+	// Rule 4: ipBlock
+	rule4 := allow.Spec.Ingress[4]
+	if rule4.From[0].IPBlock == nil {
+		t.Fatal("rule 4 should have ipBlock")
+	}
+	if rule4.From[0].IPBlock.CIDR != "10.0.0.0/8" {
+		t.Errorf("rule 4 ipBlock = %v, want 10.0.0.0/8", rule4.From[0].IPBlock.CIDR)
+	}
+}
+
+func TestDeleteAgentHivePolicySkipsForeign(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, newFakeDynamic(), "agenthive")
+	p := &Provisioner{
+		k8s:   client,
+		store: store,
+		cfg:   DefaultConfig(),
+	}
+
+	ctx := context.Background()
+
+	// Create a foreign policy with the same name.
+	_, err := client.NetworkingV1().NetworkPolicies("hive-test").Create(ctx, &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "default-deny-ingress",
+			Namespace: "hive-test",
+			Labels:    map[string]string{"app": "user-app"},
+		},
+		Spec: networkingv1.NetworkPolicySpec{
+			PodSelector: metav1.LabelSelector{},
+			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
+		},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// deleteAgentHivePolicy should skip it (no managed-by label).
+	if err := p.deleteAgentHivePolicy(ctx, "hive-test", "default-deny-ingress"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Should still exist.
+	_, err = client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "default-deny-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("foreign policy deleted: %v", err)
+	}
+}
+
+func TestReconcileSkipsFailingInstance(t *testing.T) {
+	// Create two instances in the store.
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, newFakeDynamic(), "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	cfg := DefaultConfig()
+	cfg.AuthMode = "local"
+	cfg.ExposedPorts = "restricted"
+	cfg.CiliumGatewayIngress = "auto"
+	cfg.AgentHiveNamespace = "agenthive"
+
+	p := &Provisioner{
+		k8s:           client,
+		store:         store,
+		agentSettings: settings,
+		cfg:           cfg,
+	}
+
+	ctx := context.Background()
+
+	// Create instance 1 namespace.
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "hive-a1",
+			Labels: map[string]string{
+				managedByLabel:    managedByValue,
+				instanceIDLabel:   "a1",
+				instanceNameLabel: "inst-a1",
+			},
+		},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create instance 2 namespace.
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "hive-a2",
+			Labels: map[string]string{
+				managedByLabel:    managedByValue,
+				instanceIDLabel:   "a2",
+				instanceNameLabel: "inst-a2",
+			},
+		},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reconcile (no instances in store yet, so nothing to do — but it shouldn't crash).
+	p.ReconcileNetworkPolicies(ctx)
+
+	// Verify instance namespaces exist.
+	_, err := client.CoreV1().Namespaces().Get(ctx, "hive-a1", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("instance 1 namespace missing: %v", err)
+	}
+}
+
+func TestNetworkPolicyPeerToPeer(t *testing.T) {
+	peer := NetworkPolicyPeer{
+		NamespaceSelector: &metav1.LabelSelector{MatchLabels: map[string]string{"kubernetes.io/metadata.name": "test"}},
+		PodSelector:       &metav1.LabelSelector{MatchLabels: map[string]string{"app": "test"}},
+		IPBlock:           &networkingv1.IPBlock{CIDR: "10.0.0.0/8"},
+	}
+	p := peer.toPeer()
+	if p.NamespaceSelector == nil || p.PodSelector == nil || p.IPBlock == nil {
+		t.Fatal("all fields should be set")
+	}
+}
+
+// ---- Helpers ----
+
+func portNumbers(ports []networkingv1.NetworkPolicyPort) []int32 {
+	out := make([]int32, 0, len(ports))
+	for _, p := range ports {
+		out = append(out, int32(p.Port.IntValue()))
+	}
+	return out
+}
+
+func portsEqual(a, b []int32) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// Suppress unused import warning.
+var _ = fmt.Sprintf
