@@ -156,7 +156,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
           {inst.spec.name}
         </button>
         {showOwners && (
-          <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>by {ownerDisplay}</div>
+          <div className="whitespace-nowrap text-xs text-muted-foreground" title={effectiveOwner(inst.spec.owner)}>{effectiveOwner(inst.spec.owner) === "none:" ? ownerDisplay : `by ${ownerDisplay}`}</div>
         )}
         {inst.spec.namespace && (
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
@@ -192,48 +192,51 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
       <Td>
         <UrlActions href={inst.codeServerUrl} />
       </Td>
-      <Td className="text-right whitespace-nowrap">
-        {copyError && <span className="mr-2 text-xs text-destructive">{copyError}</span>}
-        {inst.spec.mode === "task" ? (
-          <Button variant="secondary" size="sm" onClick={() => onViewTaskOutput(inst)}>
-            <FileText className="h-3.5 w-3.5" /> View output
+      <Td className="text-right">
+        {/* Wraps instead of overflowing when the admin-only "Change owner" button
+            makes the row too wide for the window (issue #230). */}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {copyError && <span className="text-xs text-destructive">{copyError}</span>}
+          {inst.spec.mode === "task" ? (
+            <Button variant="secondary" size="sm" onClick={() => onViewTaskOutput(inst)}>
+              <FileText className="h-3.5 w-3.5" /> View output
+            </Button>
+          ) : (
+            <Button
+              variant="secondary"
+              size="sm"
+              title="Copy this instance's web UI / terminal password to the clipboard. Username: admin"
+              onClick={handleCopyPassword}
+              disabled={copying}
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
+              {copied ? "Copied" : "Copy password"}
+            </Button>
+          )}
+          {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
+            <Button
+              variant="secondary"
+              size="sm"
+              title={inst.spec.agentType === "opencode"
+                ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
+                : "Save this instance's login + session history so a future instance can restore it"}
+              onClick={openSaveConfig}
+            >
+              <Archive className="h-3.5 w-3.5" /> Save config
+            </Button>
+          )}
+          {showOwners && (
+            <Button variant="secondary" size="sm" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
+              <UserPen className="h-3.5 w-3.5" /> Change owner
+            </Button>
+          )}
+          <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
+            <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>
-        ) : (
-          <Button
-            variant="secondary"
-            size="sm"
-            title="Copy this instance's web UI / terminal password to the clipboard. Username: admin"
-            onClick={handleCopyPassword}
-            disabled={copying}
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
-            {copied ? "Copied" : "Copy password"}
+          <Button variant="danger" size="sm" onClick={() => onDelete(inst.spec.id)}>
+            <Trash2 className="h-3.5 w-3.5" /> Delete
           </Button>
-        )}
-        {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="ml-2"
-            title={inst.spec.agentType === "opencode"
-              ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
-              : "Save this instance's login + session history so a future instance can restore it"}
-            onClick={openSaveConfig}
-          >
-            <Archive className="h-3.5 w-3.5" /> Save config
-          </Button>
-        )}
-        {showOwners && (
-          <Button variant="secondary" size="sm" className="ml-2" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
-            <UserPen className="h-3.5 w-3.5" /> Change owner
-          </Button>
-        )}
-        <Button variant="secondary" size="sm" className="ml-2" onClick={() => onEdit(inst)}>
-          <Pencil className="h-3.5 w-3.5" /> Edit
-        </Button>
-        <Button variant="danger" size="sm" className="ml-2" onClick={() => onDelete(inst.spec.id)}>
-          <Trash2 className="h-3.5 w-3.5" /> Delete
-        </Button>
+        </div>
       </Td>
 
       <Dialog open={saveConfigOpen} onOpenChange={setSaveConfigOpen}>
