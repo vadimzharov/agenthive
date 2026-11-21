@@ -348,3 +348,81 @@ func TestTransferOwnerRollbackOnCRFailure(t *testing.T) {
 
 // Suppress unused import
 var _ = corev1.ConfigMap{}
+
+// Deleting an instance must free exactly its own claims: with per-owner
+// names another owner can hold a claim for the same name, and an instance
+// from before #226 has both the old global claim and its per-owner one.
+// Before the fix, FinalizeRecord found "the" claim by name alone, so it
+// could pick another owner's claim (and skip it), and for migrated
+// instances it removed only the old claim -- leaking the per-owner claim
+// and keeping the name taken. Seen live on k8s-03 after a transfer.
+func TestFinalizeRecordReleasesOwnClaims(t *testing.T) {
+	store := newOwnershipTestStore()
+	ctx := context.Background()
+	cms := store.client.CoreV1().ConfigMaps("agenthive")
+	exists := func(name string) bool {
+		_, err := cms.Get(ctx, name, metav1.GetOptions{})
+		return err == nil
+	}
+	finalize := func(id string) {
+		t.Helper()
+		cr, err := store.GetCR(ctx, id)
+		if err != nil {
+			t.Fatalf("GetCR %s: %v", id, err)
+		}
+		if err := store.FinalizeRecord(ctx, cr); err != nil {
+			t.Fatalf("FinalizeRecord %s: %v", id, err)
+		}
+	}
+	reserve := func(name, id, owner string) {
+		t.Helper()
+		spec := StoredSpec{Name: name, ID: id, Namespace: "hive-" + id, Mode: "persistent", AgentType: AgentOpenCode, Owner: owner}
+		if err := store.Reserve(ctx, spec, "req1"); err != nil {
+			t.Fatalf("reserve %s/%s: %v", owner, name, err)
+		}
+	}
+
+	// Two owners, same name: deleting one keeps the other's claim.
+	reserve("dup", "bcdfghjklmnp", "local:alice")
+	reserve("dup", "qrstvwxz2456", "local:bob")
+	aliceClaim := ownerNameClaimName(ownerKey("local:alice"), "dup")
+	bobClaim := ownerNameClaimName(ownerKey("local:bob"), "dup")
+	finalize("qrstvwxz2456")
+	if exists(bobClaim) {
+		t.Errorf("bob's claim %s survived bob's delete", bobClaim)
+	}
+	if !exists(aliceClaim) {
+		t.Errorf("alice's claim %s was removed by bob's delete", aliceClaim)
+	}
+	finalize("bcdfghjklmnp")
+	if exists(aliceClaim) {
+		t.Errorf("alice's claim %s survived alice's delete", aliceClaim)
+	}
+
+	// A migrated instance: old global claim + per-owner claim, both freed.
+	reserve("legacy", "cdfghjklmnpq", "none:")
+	old := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: nameClaimName("legacy"), Namespace: "agenthive",
+			Labels: map[string]string{instanceNameLabel: "legacy", nameClaimLabel: "true"}},
+		Data: map[string]string{nameClaimIDKey: "cdfghjklmnpq"},
+	}
+	if _, err := cms.Create(ctx, old, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("create old claim: %v", err)
+	}
+	// An old claim naming a different ID is left alone.
+	other := old.DeepCopy()
+	other.Name, other.Labels[instanceNameLabel], other.Data[nameClaimIDKey] = nameClaimName("legacy2"), "legacy2", "zzzzzzzzzzzz"
+	if _, err := cms.Create(ctx, other, metav1.CreateOptions{}); err != nil {
+		t.Fatalf("create other claim: %v", err)
+	}
+	finalize("cdfghjklmnpq")
+	if exists(nameClaimName("legacy")) || exists(ownerNameClaimName(ownerKey("none:"), "legacy")) {
+		t.Errorf("migrated instance's claims not both released")
+	}
+	if !exists(nameClaimName("legacy2")) {
+		t.Errorf("an unrelated old claim was deleted")
+	}
+
+	// The name is free again for the same owner.
+	reserve("legacy", "dfghjklmnpqr", "none:")
+}

@@ -162,7 +162,7 @@ func (s *Store) Reserve(ctx context.Context, spec StoredSpec, requestID string) 
 	cr, err := s.createCR(ctx, spec, requestID)
 	if err != nil {
 		// Free the name again; this create never happened.
-		_ = s.releaseClaim(context.WithoutCancel(ctx), spec.Name, spec.ID)
+		_ = s.releaseClaim(context.WithoutCancel(ctx), spec.Name, spec.Owner, spec.ID)
 		return fmt.Errorf("reserving store record for %q: %w", spec.Name, err)
 	}
 	if err := s.ownClaim(ctx, spec.Name, cr); err != nil {
@@ -295,7 +295,7 @@ func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) 
 	if err := s.DeletePendingCredentials(ctx, cr.Name); err != nil {
 		return err
 	}
-	if err := s.releaseClaim(ctx, cr.Spec.Name, cr.Name); err != nil {
+	if err := s.releaseClaim(ctx, cr.Spec.Name, cr.Spec.Owner, cr.Name); err != nil {
 		return err
 	}
 	return s.removeFinalizer(ctx, cr)
@@ -492,60 +492,32 @@ func (s *Store) ownClaim(ctx context.Context, name string, cr *v1alpha1.AgentIns
 	return err
 }
 
-// releaseClaim deletes name's per-owner claim if it belongs to id (any claim
-// when id is empty and no AgentInstance exists for it). The ownerKey is used
-// to find the right per-owner claim.
-func (s *Store) releaseClaim(ctx context.Context, name, id string) error {
+// releaseClaim frees the name claims that belong to instance id, owned by
+// owner: its per-owner claim and, for an instance from before #226, the
+// old global claim the migration keeps for rollback. A claim naming another
+// ID is never touched -- with per-owner names, other owners can hold a
+// claim for the same name, so the claim to release must be found by owner,
+// not by name alone. Deletes are UID-preconditioned so a claim re-taken in
+// between survives.
+func (s *Store) releaseClaim(ctx context.Context, name, owner, id string) error {
 	claims := s.client.CoreV1().ConfigMaps(s.namespace)
-	// Try to find the claim — we don't know the owner here, so try the
-	// old format first, then the new format.
-	claim, claimName := s.findNameClaim(ctx, name)
-	if claim == nil {
-		return nil // no claim exists
-	}
-	claimID := claim.Data[nameClaimIDKey]
-	if id != "" && claimID != id {
-		return nil // the name now belongs to another instance
-	}
-	if id == "" && claimID != "" {
-		if _, err := s.crs().Get(ctx, claimID, metav1.GetOptions{}); err == nil {
-			return nil
-		} else if !apierrors.IsNotFound(err) {
+	for _, claimName := range []string{ownerNameClaimName(ownerKey(effectiveOwner(owner)), name), nameClaimName(name)} {
+		claim, err := claims.Get(ctx, claimName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if claim.Data[nameClaimIDKey] != id {
+			continue // the name belongs to another instance
+		}
+		uid := claim.UID
+		err = claims.Delete(ctx, claimName, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 			return err
 		}
 	}
-	uid := claim.UID
-	err := claims.Delete(ctx, claimName, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
-	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-		return nil
-	}
-	return err
-}
-
-// findNameClaim finds a name claim for the given name, trying both old and
-// new formats. Returns (claim, claimName) or (nil, "") if not found.
-func (s *Store) findNameClaim(ctx context.Context, name string) (*corev1.ConfigMap, string) {
-	claims := s.client.CoreV1().ConfigMaps(s.namespace)
-	// Try old format first (for backward compat during migration).
-	claim, err := claims.Get(ctx, nameClaimName(name), metav1.GetOptions{})
-	if err == nil {
-		return claim, claim.Name
-	}
-	if !apierrors.IsNotFound(err) {
-		return nil, ""
-	}
-	// Try listing all claims for this name (new format has owner key).
-	list, err := claims.List(ctx, metav1.ListOptions{LabelSelector: instanceNameLabel + "=" + name + "," + nameClaimLabel + "=true"})
-	if err != nil {
-		return nil, ""
-	}
-	for i := range list.Items {
-		cm := &list.Items[i]
-		if strings.HasPrefix(cm.Name, nameClaimPrefix) {
-			return cm, cm.Name
-		}
-	}
-	return nil, ""
+	return nil
 }
 
 func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance, output string) error {
