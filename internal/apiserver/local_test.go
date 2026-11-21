@@ -887,8 +887,8 @@ func TestProxyTokenRoleResolvedInLocalMode(t *testing.T) {
 		t.Fatalf("admin token: status %d role %q, want 200 admin", c, got.Role)
 	}
 	// Non-admin: owner routes pass through at middleware; handler checks ownership.
-	if c := do("local:bob"); c != http.StatusOK {
-		t.Fatalf("bob token: status %d, want 200", c)
+	if c := do("local:bob"); c != http.StatusOK || got.Role != "user" {
+		t.Fatalf("bob token: status %d role %q, want 200 user", c, got.Role)
 	}
 	// User removed from the Secret: outstanding tokens stop working.
 	if c := do("local:carol"); c != http.StatusUnauthorized {
