@@ -173,6 +173,24 @@ are missing or ambiguous.
 8. **Storage for saved configs.** StorageClass (default: the cluster
    default) and size (default `5Gi`).
 
+9. **Network isolation between users.** Only if `auth.mode` is `local` or
+   `proxy` and there will be multiple users: *"Should agents from different
+   users be isolated from each other at the network level? This requires a
+   CNI that enforces NetworkPolicy (Calico, Cilium, kube-router — not plain
+   flannel). Options: (a) yes, restrict cross-user access; (b) no, leave
+   open."* If yes, set `networkPolicy.exposedPorts: restricted` and
+   `networkPolicy.ingressFrom` to the peers your ingress controller or
+   Gateway connects from. On Cilium's Gateway API, also set
+   `ciliumGatewayIngress: auto` (the default) so the Cilium proxy on the
+   host network can reach agents.
+
+10. **Field gating for non-admin users.** Only if `auth.mode` is `local`
+    or `proxy` and there will be non-admin users: *"By default non-admin
+    users cannot set hostname overrides, buildkit, the k8s sandbox, or
+    choose a runtime class. They can only use defaults. Should any of these
+    be allowed for non-admin users?"* If the user wants to allow any, note
+    it — the admin can toggle them later in Settings → User field gating.
+
 ## Step 4: Generate `values.yaml`
 
 Write the answers to a file. Default: `agenthive-values.yaml` in the
@@ -257,6 +275,15 @@ httpRoute:
     - name: main-gateway
       namespace: gateway-system
       sectionName: https
+
+# Multi-user network isolation (only effective with auth.mode=local/proxy):
+networkPolicy:
+  exposedPorts: open              # "open" (default) or "restricted"
+  # ingressFrom:                  # only needed with "restricted"
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: ingress-nginx
+  # ciliumGatewayIngress: auto    # "auto" (default) or "false"
 ```
 
 Validate the file before showing it to the user:
