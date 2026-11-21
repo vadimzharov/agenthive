@@ -268,6 +268,36 @@ Read this before exposing AgentHive beyond your own workstation.
   allowlist for that is cluster/provider-specific. Add one yourself in
   `internal/instances/namespace.go` if your threat model needs it (e.g.
   these agents should never reach your internal network).
+- **Per-instance namespace NetworkPolicies (multi-user modes only).** When
+  `auth.mode` is `local` or `proxy`, AgentHive applies a baseline
+  NetworkPolicy to each instance namespace at provisioning time. In
+  `restricted` mode (`networkPolicy.exposedPorts: restricted`), the policy
+  default-denies all ingress, then explicitly allows:
+  - Traffic from AgentHive's own namespace (for health checks and the
+    terminal/browser proxies)
+  - Traffic from pods in the same namespace (same-instance pod-to-pod)
+  - Traffic from the instance's sandbox namespace (if enabled)
+  - Traffic from namespaces listed in `networkPolicy.ingressFrom`
+  - Buildkitd and registry traffic from the same namespace (and sandbox)
+  In `open` mode (`networkPolicy.exposedPorts: open`), the same default-deny
+  is applied, but the allow policy opens all ingress on the exposed ports
+  (4096, 7681, 8080, 5800) from any namespace. When `auth.mode=none`,
+  `open` mode is always used regardless of the configured value.
+  The `networkPolicy.exposedPorts` value can also be forced to `open` or
+  `restricted` regardless of `auth.mode`, though in multi-user modes
+  (`local`/`proxy`) the default is `restricted` as the safe default.
+  Policies are labelled `agenthive.io/managed-by: agenthive` so they can be
+  distinguished from user-created policies. On instance deletion, managed
+  policies are cleaned up alongside the namespace.
+- **Cilium Gateway add-on (best-effort).** When the cluster has the
+  `CiliumNetworkPolicy` CRD and `networkPolicy.ciliumGatewayIngress` is
+  `auto` (the default), AgentHive creates a `CiliumNetworkPolicy` with
+  `fromEntities: [ingress]` on each instance namespace in restricted mode.
+  This allows traffic from Cilium's Gateway API envoy (which runs with
+  `hostNetwork` and cannot be selected by a standard NetworkPolicy peer).
+  Set `networkPolicy.ciliumGatewayIngress: "false"` to disable. The add-on
+  is best-effort: if the CRD doesn't exist or the create fails, no error is
+  raised and the standard NetworkPolicy still applies.
 
 ## See also
 

@@ -183,6 +183,13 @@ upstream, or via your ingress's `auth_request`) with:
 `auth.networkPolicy.from` to restrict ingress to AgentHive's pod to only
 the proxy's namespace. See [security.md](security.md) for details.
 
+**Per-instance namespace NetworkPolicies:** In multi-user modes (`auth.mode=local`
+or `proxy`), AgentHive applies a baseline NetworkPolicy to each instance
+namespace. See [security.md](security.md#per-instance-namespace-networkpolicies-multi-user-modes-only)
+for the policy details. Configure with `networkPolicy.exposedPorts`
+(`restricted` default in multi-user, `open` in `auth.mode=none`) and
+`networkPolicy.ciliumGatewayIngress` (`auto` default).
+
 ## Without an Ingress or HTTPRoute
 
 Leave both disabled and reach the UI with a port-forward:
