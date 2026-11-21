@@ -6,6 +6,7 @@ import { Field } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
+import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
 
 // Each settings concern gets its own <SettingsTile> below, stacked in this
@@ -27,6 +28,7 @@ export function SettingsPage() {
         <RoutingTile />
         <StorageClassTile />
         <LLMEndpointsTile />
+        <UserFieldGatingTile />
       </div>
     </div>
   );
@@ -698,6 +700,146 @@ function LLMEndpointsTile() {
           <Button variant="secondary" onClick={addRow}>
             <Plus className="h-4 w-4" /> Add endpoint
           </Button>
+        </div>
+      )}
+    </SettingsTile>
+  );
+}
+
+// UserFieldGatingTile: controls which instance fields non-admin users
+// may set (issue #228). Three checkboxes, allowed runtime classes
+// (multi-select from GET /api/runtime-classes), and default runtime class
+// (select including "cluster default").
+const CLUSTER_DEFAULT_RC = "__cluster_default__";
+
+function UserFieldGatingTile() {
+  const [allowHostnameOverrides, setAllowHostnameOverrides] = useState(false);
+  const [allowBuildkit, setAllowBuildkit] = useState(false);
+  const [allowK8sSandbox, setAllowK8sSandbox] = useState(false);
+  const [allowedRuntimeClasses, setAllowedRuntimeClasses] = useState([]);
+  const [defaultRuntimeClass, setDefaultRuntimeClass] = useState(CLUSTER_DEFAULT_RC);
+  const [runtimeClasses, setRuntimeClasses] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      api.getUserFieldGatingSettings().catch(() => ({})),
+      api.listRuntimeClasses().catch(() => []),
+    ]).then(([settings, rcs]) => {
+      setAllowHostnameOverrides(!!settings.allowHostnameOverrides);
+      setAllowBuildkit(!!settings.allowBuildkit);
+      setAllowK8sSandbox(!!settings.allowK8sSandbox);
+      setAllowedRuntimeClasses(settings.allowedRuntimeClasses || []);
+      setDefaultRuntimeClass(settings.defaultRuntimeClass || CLUSTER_DEFAULT_RC);
+      setRuntimeClasses(rcs);
+    })
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      const saved = await api.setUserFieldGatingSettings({
+        allowHostnameOverrides,
+        allowBuildkit,
+        allowK8sSandbox,
+        allowedRuntimeClasses,
+        defaultRuntimeClass: defaultRuntimeClass === CLUSTER_DEFAULT_RC ? "" : defaultRuntimeClass,
+      });
+      setAllowHostnameOverrides(!!saved.allowHostnameOverrides);
+      setAllowBuildkit(!!saved.allowBuildkit);
+      setAllowK8sSandbox(!!saved.allowK8sSandbox);
+      setAllowedRuntimeClasses(saved.allowedRuntimeClasses || []);
+      setDefaultRuntimeClass(saved.defaultRuntimeClass || CLUSTER_DEFAULT_RC);
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function toggleRuntimeClass(name) {
+    setJustSaved(false);
+    setAllowedRuntimeClasses((rcs) =>
+      rcs.includes(name) ? rcs.filter((r) => r !== name) : [...rcs, name]
+    );
+  }
+
+  return (
+    <SettingsTile
+      title="User field gating"
+      description="Controls which instance fields non-admin users may set. By default all are gated: non-admins can only use cluster defaults and de-escalate (turn off buildkit or sandbox on an existing instance). In auth.mode=none everyone is admin, so gating has no effect."
+      footer={
+        <>
+          <Button onClick={handleSave} disabled={saving || loading}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+          {error && <span className="text-sm text-destructive">{error}</span>}
+        </>
+      }
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4">Loading…</p>
+      ) : (
+        <div className="space-y-5 max-w-lg">
+          <div className="space-y-2">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={allowHostnameOverrides} onCheckedChange={(v) => { setJustSaved(false); setAllowHostnameOverrides(v === true); }} />
+              Allow hostname overrides
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={allowBuildkit} onCheckedChange={(v) => { setJustSaved(false); setAllowBuildkit(v === true); }} />
+              Allow buildkit
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={allowK8sSandbox} onCheckedChange={(v) => { setJustSaved(false); setAllowK8sSandbox(v === true); }} />
+              Allow Kubernetes sandbox
+            </label>
+          </div>
+
+          <div>
+            <Field label="Allowed runtime classes" hint="Runtime classes non-admins may set. Empty means only the default below is allowed.">
+              <div className="space-y-1 mt-1">
+                {runtimeClasses.length === 0 && (
+                  <p className="text-xs text-muted-foreground">No runtime classes available on this cluster.</p>
+                )}
+                {runtimeClasses.map((rc) => (
+                  <label key={rc.name} className="flex items-center gap-2 text-sm">
+                    <Checkbox
+                      checked={allowedRuntimeClasses.includes(rc.name)}
+                      onCheckedChange={() => toggleRuntimeClass(rc.name)}
+                    />
+                    {rc.name} ({rc.handler})
+                  </label>
+                ))}
+              </div>
+            </Field>
+          </div>
+
+          <div className="max-w-sm">
+            <Field label="Default runtime class" hint="Applied to new instances when runtimeClassName is not set. Applies to all callers, including admins.">
+              <Select value={defaultRuntimeClass} onValueChange={(v) => { setJustSaved(false); setDefaultRuntimeClass(v); }}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={CLUSTER_DEFAULT_RC}>— cluster default —</SelectItem>
+                  {runtimeClasses.map((rc) => (
+                    <SelectItem key={rc.name} value={rc.name}>
+                      {rc.name} ({rc.handler})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
         </div>
       )}
     </SettingsTile>
