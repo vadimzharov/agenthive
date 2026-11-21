@@ -266,7 +266,7 @@ func (s *Server) repositoryFor(w http.ResponseWriter, r *http.Request, write boo
 		}
 	}
 	if repo == nil || (!isAdmin && !repo.Shared && instances.EffectiveOwner(repo.Owner) != instances.EffectiveOwner(id.Subject)) {
-		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		writeError(w, http.StatusNotFound, instances.ErrRepositoryNotFound)
 		return nil, false
 	}
 	if h := resourceTargetFromContext(r.Context()); h != nil {
@@ -321,7 +321,7 @@ func (s *Server) savedConfigFor(w http.ResponseWriter, r *http.Request, write bo
 	}
 
 	if cfg == nil || (!isAdmin && instances.EffectiveOwner(cfg.Owner) != instances.EffectiveOwner(id.Subject)) {
-		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		writeError(w, http.StatusNotFound, instances.ErrSavedConfigNotFound)
 		return nil, false
 	}
 

@@ -5,6 +5,7 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 function formatSize(bytes) {
   if (!bytes) return "0 B";
@@ -26,7 +27,11 @@ function formatSize(bytes) {
 // jsx) for editing one in a terminal -- see issue #3 for why there's no
 // "save from instance" action here: that always starts from a specific
 // running instance, not from this page.
-export function SavedConfigsPage({ onAccessFiles, user }) {
+export function SavedConfigsPage({ onAccessFiles, user, authMode }) {
+  // Owners exist only when users do (auth.mode local/proxy); same rule as
+  // the Agents and Credentials pages.
+  const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
+  const ownerCols = showOwners ? 1 : 0;
   const [configs, setConfigs] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -72,7 +77,7 @@ export function SavedConfigsPage({ onAccessFiles, user }) {
           <Thead>
             <Tr>
               <Th>Name</Th>
-              {user?.role === "admin" && <Th>Owner</Th>}
+              {showOwners && <Th>Owner</Th>}
               <Th>Agent</Th>
               <Th>Saved from</Th>
               <Th>Size</Th>
@@ -81,22 +86,21 @@ export function SavedConfigsPage({ onAccessFiles, user }) {
             </Tr>
           </Thead>
           <Tbody>
- const adminCols = user?.role === "admin" ? 1 : 0;
             {error ? (
               <Tr>
-                <Td colSpan={6 + adminCols} className="text-destructive">
+                <Td colSpan={6 + ownerCols} className="text-destructive">
                   {error}
                 </Td>
               </Tr>
             ) : loading ? (
               <Tr>
-                <Td colSpan={6 + adminCols} className="text-muted-foreground">
+                <Td colSpan={6 + ownerCols} className="text-muted-foreground">
                   Loading…
                 </Td>
               </Tr>
             ) : configs.length === 0 ? (
               <Tr>
-                <Td colSpan={6 + adminCols} className="text-muted-foreground">
+                <Td colSpan={6 + ownerCols} className="text-muted-foreground">
                   No saved configs yet.
                 </Td>
               </Tr>
@@ -109,8 +113,8 @@ export function SavedConfigsPage({ onAccessFiles, user }) {
                       {c.name}
                     </span>
                   </Td>
-                  {user?.role === "admin" && (
-                    <Td className="text-muted-foreground">{c.owner === "none:" ? "Unowned" : c.owner?.split(":")[1] || c.owner}</Td>
+                  {showOwners && (
+                    <Td className="text-muted-foreground text-xs" title={effectiveOwner(c.owner)}>{ownerLabel(c.owner)}</Td>
                   )}
                   <Td className="text-muted-foreground">{c.agentType}</Td>
                   <Td className="text-muted-foreground">{c.sourceInstance}</Td>

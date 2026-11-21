@@ -614,6 +614,12 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	// Same saved-config resolution as Create, so the dialog learns about an
+	// unknown or foreign restoreConfigFromId before it closes (AGENTS.md:
+	// fast, knowable failures belong in this precheck).
+	if _, _, err := p.resolveSavedConfigForCreate(ctx, req.RestoreConfigFrom, req.RestoreConfigFromID); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.validateCreateGating(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
