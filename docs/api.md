@@ -253,9 +253,11 @@ Top-level fields:
 
 | Field | Type | Description |
 |---|---|---|
-| `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `id`, `namespace`, `owner`, `provisioning`, `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
+| `spec` | object | The stored spec. Same fields as the [create request](#create-request-fields), minus passwords, plus `id`, `namespace`, `owner`, `updatedBy`, `provisioning`, `workloadName`, `storageClassName`, `restoredConfigFrom`, `appliedCustomSkills`, `createdAt`, `updatedAt` and the task fields. |
 | `spec.id` | string | Read-only. Random 12-character ID assigned at creation, never changes. |
 | `spec.owner` | string | Read-only. The subject that owns this instance (e.g. `local:alice`), set to the creator's subject on create; `none:` for unowned instances (see [IDs, names and owners](#ids-names-and-owners)). Admins change it with [`PUT .../owner`](#put-apiinstancesidowner). |
+| `spec.updatedBy` | string | Read-only. The subject that last modified this instance (e.g. `local:admin`, `none:`). Empty for background changes. |
+| `spec.updatedAt` | string | Read-only. RFC3339 UTC timestamp of the last modification. |
 | `spec.namespace` | string | Read-only. The Kubernetes namespace the instance lives in: `hive-<id>`. Also its Helm release name. Use this (or the namespace label `agenthive.io/instance-id`), never the instance name, to find the instance's objects in the cluster. |
 | `spec.provisioning` | bool | Read-only. `true` until the create has finished. AgentHive's controller finishes an interrupted create after a restart. While it's running, edits return `409`; once it has failed (`applyError` set, `phase: Failed`), edits are allowed, to fix it. |
 | `phase` | string | `Provisioning`, `Updating` (an accepted change is being applied), `Running`, `Degraded`, `Failed` (the create failed), `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
@@ -1036,7 +1038,7 @@ readable by users who can open their own instance terminal.
 ### The `Credential` object
 
 ```json
-{"id": "bcdfghjklmnp", "name": "demo-llm-keys", "kind": "env", "owner": "local:alice", "shared": false, "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z", "usedBy": ["demo-claude"]}
+{"id": "bcdfghjklmnp", "name": "demo-llm-keys", "kind": "env", "owner": "local:alice", "shared": false, "envKeys": ["ANTHROPIC_API_KEY", "LLM_API_KEY"], "createdAt": "2026-11-16T17:28:52Z", "updatedAt": "2026-11-16T17:28:52Z", "updatedBy": "local:alice", "usedBy": ["demo-claude"]}
 ```
 
 `id` is the stable credential identifier; routes and instance references use
@@ -1045,7 +1047,9 @@ whether non-owners can list and attach the credential. `envKeys` is set for
 `env` credentials and `registryServer` for `registry` credentials. SSH
 credentials only show the name. `usedBy` lists visible instances that have the
 credential attached, sorted (`[]` when none). It is returned by
-`GET /api/credentials` only, not by `POST`.
+`GET /api/credentials` only, not by `POST`. `updatedBy` is the subject that
+last modified the credential; `updatedAt` is the RFC3339 UTC timestamp. Both
+are set on every create and update.
 
 ### `GET /api/credentials`
 
@@ -1151,7 +1155,7 @@ who attach a shared repository must also be allowed to use the matching SSH
 credential.
 
 ```json
-{"id": "3f9edb294f13", "url": "git@github.com:example/demo-app.git", "name": "demo-app", "defaultRef": "main", "displayName": "demo-app", "owner": "local:alice", "shared": false, "usedBy": ["demo-claude"]}
+{"id": "3f9edb294f13", "url": "git@github.com:example/demo-app.git", "name": "demo-app", "defaultRef": "main", "displayName": "demo-app", "owner": "local:alice", "shared": false, "updatedAt": "2026-11-16T17:28:52Z", "updatedBy": "local:alice", "usedBy": ["demo-claude"]}
 ```
 
 `id` is generated. `owner` is the owning subject (`none:` means unowned), and
@@ -1159,7 +1163,9 @@ credential.
 `displayName` is computed (`name`, or the repository name from the URL) and
 never stored. `usedBy` (from `GET` only) lists visible instances that were
 created with this repository, matched by URL (a trailing `/` or `.git` doesn't
-matter).
+matter). `updatedBy` is the subject that last modified the repository;
+`updatedAt` is the RFC3339 UTC timestamp. Both are set on every create and
+update.
 
 Deleting a repository is never blocked: an instance keeps its own copy of the
 URL, and its cloned workspace is untouched. It only disappears from this list
