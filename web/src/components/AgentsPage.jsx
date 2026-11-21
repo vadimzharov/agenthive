@@ -9,6 +9,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { RestartDialog } from "./RestartDialog";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // instances/loading/error/onRefresh come from App.jsx now, not a local
 // fetch here -- the sidebar's per-instance nav list reads the same list,
@@ -38,6 +39,13 @@ export function AgentsPage({
   const [showFinishedTasks, setShowFinishedTasks] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState(null); // full instance object
   const [restartTarget, setRestartTarget] = useState(null);
+  // Owner filter for admins (issue #230)
+  const [ownerFilter, setOwnerFilter] = useState(() => {
+    if (typeof localStorage !== "undefined") {
+      try { return localStorage.getItem("ownerFilter") || "all"; } catch { /* noop */ }
+    }
+    return "all";
+  });
   // Name of an instance whose last save left it restart-pending -- shown
   // as a note above the table/Hive until dismissed or restarted.
   const [savedPendingName, setSavedPendingName] = useState("");
@@ -59,6 +67,32 @@ export function AgentsPage({
           ),
     [instances, showFinishedTasks]
   );
+
+  const uniqueOwners = useMemo(() => {
+    const set = new Set(instances.map((i) => effectiveOwner(i.spec.owner)));
+    return [...set].filter((o) => o !== "none:").sort();
+  }, [instances]);
+
+  const validOwnerFilters = new Set(["all", "mine", "unowned", ...uniqueOwners]);
+  const effectiveOwnerFilter = validOwnerFilters.has(ownerFilter) ? ownerFilter : "all";
+  const ownerFilteringEnabled = showOwners && user?.mode !== "none";
+
+  // Persist owner filter to localStorage (runs after effectiveOwnerFilter is defined).
+  useEffect(() => {
+    try { localStorage.setItem("ownerFilter", effectiveOwnerFilter); } catch { /* noop */ }
+  }, [effectiveOwnerFilter]);
+
+  const ownerFilteredInstances = useMemo(() => {
+    if (!ownerFilteringEnabled || effectiveOwnerFilter === "all") return filteredInstances;
+    if (effectiveOwnerFilter === "mine") {
+      return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwner(user?.subject));
+    }
+    if (effectiveOwnerFilter === "unowned") return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === "none:");
+    return filteredInstances.filter((i) => effectiveOwner(i.spec.owner) === effectiveOwnerFilter);
+  }, [filteredInstances, effectiveOwnerFilter, ownerFilteringEnabled, user]);
+  const displayedInstances = ownerFilteringEnabled ? ownerFilteredInstances : filteredInstances;
+  const noAgentsForOwner = ownerFilteringEnabled && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
+
   function openCreate() {
     setEditingInstance(null);
     setInstanceDialogOpen(true);
@@ -137,6 +171,21 @@ export function AgentsPage({
               {!showFinishedTasks && <span className="text-muted-foreground/70">({finishedTaskCount} hidden)</span>}
             </label>
           )}
+           {ownerFilteringEnabled && (
+            <select
+              value={effectiveOwnerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              className="text-xs rounded-md border border-border bg-background px-2 py-1.5 text-muted-foreground focus:outline-none focus:ring-1 focus:ring-accent"
+              aria-label="Filter by owner"
+            >
+              <option value="all">All owners</option>
+              <option value="mine">Mine</option>
+              <option value="unowned">Unowned</option>
+              {uniqueOwners.map((o) => (
+                <option key={o} value={o}>{ownerLabel(o)}</option>
+              ))}
+            </select>
+          )}
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" /> New instance
           </Button>
@@ -178,10 +227,14 @@ export function AgentsPage({
         </div>
       )}
 
-      {view === "table" ? (
+      {noAgentsForOwner ? (
         <Card className="overflow-hidden">
-          <InstanceTable
-            instances={filteredInstances}
+          <p className="text-sm text-muted-foreground px-4 py-6">No agents for this owner</p>
+        </Card>
+      ) : view === "table" ? (
+        <Card className="overflow-hidden">
+           <InstanceTable
+            instances={displayedInstances}
             loading={loading}
             error={error}
             onEdit={openEdit}
@@ -202,7 +255,7 @@ export function AgentsPage({
         // cluster's height the way a plain flex-wrap row would be.
         <Card className="min-h-[70vh]">
           <HiveMap
-            instances={filteredInstances}
+            instances={displayedInstances}
             loading={loading}
             error={error}
             onSelect={openEdit}

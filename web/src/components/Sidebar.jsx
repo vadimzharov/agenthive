@@ -42,11 +42,11 @@ function BeeMark({ className }) {
 }
 
 const NAV_ITEMS = [
-  { id: "harness", label: "Harness", icon: Wrench },
+  { id: "harness", label: "Harness", icon: Wrench, adminOnly: true },
   { id: "credentials", label: "Credentials", icon: KeyRound },
   { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
@@ -57,7 +57,7 @@ const NAV_ITEMS = [
 // { type: "agent", name, tab }), not just a bare id, since highlighting
 // an instance row needs to know *which* instance, not just that the
 // Agents section is active.
-export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin }) {
   return (
     <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
@@ -102,7 +102,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
         })}
 
         <div className="pt-2 space-y-1">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+          {NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
