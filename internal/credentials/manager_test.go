@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -282,6 +283,18 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 	adminIDs, err := manager.AccessibleCredentialIDs(admin, "local:admin")
 	if err != nil || !containsString(adminIDs, adminPersonal.ID) || !containsString(adminIDs, shared.ID) || !containsString(adminIDs, unowned.ID) || containsString(adminIDs, personal.ID) {
 		t.Fatalf("admin accessible=%v err=%v", adminIDs, err)
+	}
+	unownedDeploy, err := manager.Create(actor.WithRole(context.Background(), "admin"), CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "unowned"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminIDs, err = manager.AccessibleCredentialIDs(admin, "local:admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, found, err = manager.ResolveCredentialName(admin, "deploy", adminIDs)
+	if err != nil || !found || resolved.ID != unownedDeploy.ID {
+		t.Fatalf("admin name resolution = %#v found=%v err=%v, want unowned %q", resolved, found, err, unownedDeploy.ID)
 	}
 	if _, found, err := manager.ResolveCredentialName(alice, "deploy", nil); err != nil || found {
 		t.Fatalf("empty allowlist found=%v err=%v", found, err)
