@@ -3,6 +3,8 @@ package apiserver
 import (
 	"context"
 	"net/http"
+
+	rolepkg "github.com/vadimzharov/agenthive/internal/role"
 )
 
 // AuthMode is the authentication mode configured for this AgentHive instance.
@@ -93,7 +95,8 @@ const (
 
 func withIdentity(ctx context.Context, id Identity, role string) context.Context {
 	ctx = context.WithValue(ctx, contextKeyIdentity, id)
-	return context.WithValue(ctx, contextKeyRole, role)
+	ctx = context.WithValue(ctx, contextKeyRole, role)
+	return rolepkg.With(ctx, role)
 }
 
 func identityFromContext(ctx context.Context) Identity {

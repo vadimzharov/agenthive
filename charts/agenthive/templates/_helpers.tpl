@@ -4,6 +4,7 @@ Three modes: "none", "local", "proxy".
 Fails at render time with a clear message for each validation error.
 */}}
 {{- define "agenthive.authMode" -}}
+{{- include "agenthive.validateNetworkPolicy" . -}}
 {{- $mode := (.Values.auth | default dict).mode | default "" -}}
 {{- if not $mode -}}
 {{- fail "auth.mode is required: set it to \"none\" (no authentication, everyone is admin), \"local\" (built-in accounts), or \"proxy\" (an authenticating proxy, see docs/security.md)" -}}
@@ -49,5 +50,17 @@ Validate proxy mode configuration. Called from agenthive.authMode.
 {{- $adminUsers := ($proxy | default dict).adminUsers | default list -}}
 {{- if and (or (not $adminGroups) (eq (len $adminGroups) 0)) (or (not $adminUsers) (eq (len $adminUsers) 0)) -}}
 {{- fail "at least one of auth.proxy.adminGroups or auth.proxy.adminUsers must be set for auth.mode=proxy" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "agenthive.validateNetworkPolicy" -}}
+{{- $np := .Values.networkPolicy | default dict -}}
+{{- $exposed := $np.exposedPorts | default "open" -}}
+{{- if and (ne $exposed "open") (ne $exposed "restricted") -}}
+{{- fail "networkPolicy.exposedPorts must be \"open\" or \"restricted\"" -}}
+{{- end -}}
+{{- $cilium := $np.ciliumGatewayIngress | default "auto" | toString -}}
+{{- if and (ne $cilium "auto") (ne $cilium "false") -}}
+{{- fail "networkPolicy.ciliumGatewayIngress must be \"auto\" or false" -}}
 {{- end -}}
 {{- end -}}

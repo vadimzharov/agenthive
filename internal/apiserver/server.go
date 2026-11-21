@@ -229,6 +229,9 @@ func (s *Server) routes() {
 
 	s.route("GET /api/settings/llm-endpoints", user, s.handleGetLLMEndpoints)
 	s.route("PUT /api/settings/llm-endpoints", admin, s.handleSetLLMEndpoints)
+
+	s.route("GET /api/settings/user-field-gating", user, s.handleGetUserFieldGatingSettings)
+	s.route("PUT /api/settings/user-field-gating", admin, s.handleSetUserFieldGatingSettings)
 	// Pre-issue-#5 names for the same two routes, kept so existing API
 	// clients don't break.
 	s.route("GET /api/settings/litellm-endpoints", user, s.handleGetLLMEndpoints)

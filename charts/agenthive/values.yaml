@@ -66,6 +66,12 @@ auth:
     #           kubernetes.io/metadata.name: oauth2-proxy
     from: []
 
+# Per-instance namespace ingress isolation (issue #229).
+networkPolicy:
+  exposedPorts: open
+  ingressFrom: []
+  ciliumGatewayIngress: auto
+
 # AgentHive control-plane image, built from this repo's Dockerfile.
 # Defaults to the public release image on GHCR; tag defaults to this
 # chart's appVersion (the release it was published with). Point both at

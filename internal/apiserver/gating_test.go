@@ -1,0 +1,342 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+func newGatingTestServer(t *testing.T, gatingSettings instances.UserFieldGatingSettings) *gatingTestServer {
+	t.Helper()
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, "agenthive")
+
+	// Create settings ConfigMap.
+	client := k8s
+	agentSettings := instances.NewAgentSettingsStore(client, "agenthive")
+	ctx := context.Background()
+
+	// Set gating settings.
+	if err := agentSettings.SetUserFieldGatingSettings(ctx, gatingSettings); err != nil {
+		t.Fatalf("set gating settings: %v", err)
+	}
+	// Seed agent defaults — just ensure something is stored; actual
+	// default values come from agentProfiles inside the instances pkg.
+	// The test only needs Get() to not error.
+	for _, at := range instances.AllAgentTypes() {
+		if err := agentSettings.Set(ctx, at, "default-repo", "default-tag"); err != nil {
+			t.Fatalf("set agent defaults %s: %v", at, err)
+		}
+	}
+	// Seed tools image.
+	agentSettings.SetDefaultToolsImage("ghcr.io/vadimzharov/agent-tools", "v1.0.0")
+	// Seed runtime image (needed by Create, not by CheckCreateAvailable).
+	agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
+	s := &Server{
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	return &gatingTestServer{
+		Server: s,
+		k8s:    k8s,
+		store:  store,
+	}
+}
+
+type gatingTestServer struct {
+	*Server
+	k8s   *fake.Clientset
+	store *instances.Store
+}
+
+type gating403Response struct {
+	Error  string   `json:"error"`
+	Fields []string `json:"fields"`
+}
+
+// ---------- POST /api/instances gating ----------
+
+func TestCreateInstanceGatedFieldsReturn403(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	payload := map[string]any{
+		"name":            "test-gated",
+		"agentType":       "opencode",
+		"ingressHost":     "custom.example.com",
+		"buildkitEnabled": true,
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body: %s", rec.Code, rec.Body.String())
+	}
+	var resp gating403Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Error == "" {
+		t.Error("expected non-empty error message")
+	}
+	if len(resp.Fields) == 0 {
+		t.Error("expected non-empty fields")
+	}
+	for _, want := range []string{"ingressHost", "buildkitEnabled"} {
+		found := false
+		for _, f := range resp.Fields {
+			if f == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("missing field %q in %v", want, resp.Fields)
+		}
+	}
+}
+
+func TestCreateInstanceNoGatingInAuthModeNone(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	// AuthModeNone — everyone is admin, so no gating.
+	// But we also don't actually need the full K8S infrastructure
+	// — the request will fail for other reasons (no namespace, etc.),
+	// just not with a 403.
+	s.authMode = AuthModeNone
+	s.authenticator = &NoneAuthenticator{}
+
+	payload := map[string]any{
+		"name":            "test-none",
+		"agentType":       "opencode",
+		"ingressHost":     "custom.example.com",
+		"buildkitEnabled": true,
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	// Should NOT be 403 — will fail for other reasons (namespace creation, etc.)
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("should not be 403 in auth.mode=none; body: %s", rec.Body.String())
+	}
+}
+
+// ---------- POST /api/instances/check gating ----------
+
+func TestCheckCreateGatedFieldsReturn403(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	payload := map[string]any{
+		"name":            "test-check",
+		"agentType":       "opencode",
+		"ingressHost":     "custom.example.com",
+		"buildkitEnabled": true,
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/check", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body: %s", rec.Code, rec.Body.String())
+	}
+	var resp gating403Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Error == "" {
+		t.Error("expected non-empty error message")
+	}
+	if len(resp.Fields) == 0 {
+		t.Error("expected non-empty fields")
+	}
+}
+
+// ---------- PUT /api/instances/{id} gating ----------
+
+func TestUpdateInstanceGatedFieldsReturn403(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	// Create an instance first.
+	spec := instances.StoredSpec{
+		Name:      "test-update",
+		ID:        "bcdfghjklmnp",
+		Namespace: "hive-bcdfghjklmnp",
+		Mode:      "persistent",
+		AgentType: instances.AgentOpenCode,
+		Owner:     "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+
+	payload := map[string]any{
+		"ingressHost":     "new.example.com",
+		"buildkitEnabled": true,
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/bcdfghjklmnp", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body: %s", rec.Code, rec.Body.String())
+	}
+	var resp gating403Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Error == "" {
+		t.Error("expected non-empty error message")
+	}
+	if len(resp.Fields) == 0 {
+		t.Error("expected non-empty fields")
+	}
+}
+
+// ---------- POST /api/instances/{id}/check gating ----------
+
+func TestCheckUpdateGatedFieldsReturn403(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	spec := instances.StoredSpec{
+		Name:      "test-check-update",
+		ID:        "qrstvwxz2456",
+		Namespace: "hive-qrstvwxz2456",
+		Mode:      "persistent",
+		AgentType: instances.AgentOpenCode,
+		Owner:     "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+
+	payload := map[string]any{
+		"ingressHost":       "new.example.com",
+		"k8sSandboxEnabled": true,
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/qrstvwxz2456/check", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body: %s", rec.Code, rec.Body.String())
+	}
+	var resp gating403Response
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if resp.Error == "" {
+		t.Error("expected non-empty error message")
+	}
+	if len(resp.Fields) == 0 {
+		t.Error("expected non-empty fields")
+	}
+}
+
+// ---------- Admin can bypass gating ----------
+
+func TestAdminCanSetGatedFields(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	// Admin check — no hostname to avoid HTTPRoute list panic on fake client.
+	payload := map[string]any{
+		"name":              "test-admin",
+		"agentType":         "opencode",
+		"buildkitEnabled":   true,
+		"k8sSandboxEnabled": true,
+		"runtimeClassName":  "gvisor",
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/check", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	// Admin should NOT get 403 (may fail for other reasons, but not 403).
+	if rec.Code == http.StatusForbidden {
+		t.Fatalf("admin should not get 403; body: %s", rec.Body.String())
+	}
+}
+
+// ---------- Runtime class error includes allowed classes ----------
+
+func TestRuntimeClass403IncludesAllowedClasses(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{
+		AllowedRuntimeClasses: []string{"gvisor"},
+		DefaultRuntimeClass:   "gvisor",
+	})
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	payload := map[string]any{
+		"name":             "test-rc",
+		"agentType":        "opencode",
+		"runtimeClassName": "kata",
+	}
+	body := strings.NewReader(string(mustJSON(t, payload)))
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/check", body)
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403; body: %s", rec.Code, rec.Body.String())
+	}
+	bodyStr := rec.Body.String()
+	if !strings.Contains(bodyStr, "runtimeClassName") {
+		t.Errorf("error should mention runtimeClassName: %s", bodyStr)
+	}
+	if !strings.Contains(bodyStr, "allowed runtime classes") {
+		t.Errorf("error should mention allowed runtime classes: %s", bodyStr)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return data
+}
+
+//

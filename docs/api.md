@@ -1330,6 +1330,53 @@ otherwise).
 The old path from before the rename, `/api/settings/litellm-endpoints`, still serves the same
 data.
 
+### User field gating
+
+`GET /api/settings/user-field-gating` (any authenticated user): the
+user-field-gating settings that control which instance fields non-admin
+users may set. `PUT` is admin-only.
+
+```json
+{
+  "allowHostnameOverrides": false,
+  "allowBuildkit": false,
+  "allowK8sSandbox": false,
+  "allowedRuntimeClasses": [],
+  "defaultRuntimeClass": ""
+}
+```
+
+- **allowHostnameOverrides** (`bool`, default `false`): when `true`,
+  non-admin users may set `ingressHost`, `codeServerHost`, `browserHost`,
+  and `opencodeTerminalHost`.
+- **allowBuildkit** (`bool`, default `false`): when `true`, non-admin
+  users may enable `buildkitEnabled`. Turning it off is always allowed.
+- **allowK8sSandbox** (`bool`, default `false`): when `true`, non-admin
+  users may enable `k8sSandboxEnabled`. Turning it off is always allowed.
+- **allowedRuntimeClasses** (`[]string`, default `[]`): runtime classes
+  a non-admin may set. An empty list means only the `defaultRuntimeClass`
+  is allowed.
+- **defaultRuntimeClass** (`string`, default `""`): the default runtime
+  class applied to new instances when `runtimeClassName` is not set.
+  Applies to all callers, including admins. `""` means the cluster
+  default (usually runc).
+
+When a non-admin attempts to set a gated field, the API returns `403`
+with the refused field names. The `error` field always lists the field
+names; when a runtime class was refused, a detail clause is appended:
+
+```json
+{"error": "not allowed for your role: buildkitEnabled, ingressHost", "fields": ["buildkitEnabled", "ingressHost"]}
+```
+
+```json
+{"error": "not allowed for your role: runtimeClassName; allowed runtime classes: gvisor, kata-qemu", "fields": ["runtimeClassName"]}
+```
+
+The `POST /api/instances/check` and `POST /api/instances/{id}/check`
+precheck endpoints also return `403` with the same body, so the dialog
+can surface the error before closing.
+
 ## Route index
 
 | Method | Path | Section |
@@ -1377,3 +1424,5 @@ data.
 | GET, PUT | `/api/settings/k8s-sandbox` | [Settings](#k8s-sandbox) |
 | GET, PUT | `/api/settings/llm-endpoints` | [Settings](#llm-endpoints) |
 | GET, PUT | `/api/settings/litellm-endpoints` | Legacy alias of `llm-endpoints` |
+| GET | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |
+| PUT | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |

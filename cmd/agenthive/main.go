@@ -137,9 +137,28 @@ func run() error {
 			return fmt.Errorf("parsing AGENTHIVE_DEFAULT_GATEWAY_PARENT_REFS (expected a JSON array of {name, namespace, sectionName}): %w", err)
 		}
 	}
+	// Network policy config (issue #229).
+	cfg.AuthMode = string(authMode)
+	cfg.ExposedPorts = envOr("AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS", "open")
+	cfg.CiliumGatewayIngress = envOr("AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS", "auto")
+	cfg.AgentHiveNamespace = storeNamespace
+	if raw := os.Getenv("AGENTHIVE_NETWORK_POLICY_INGRESS_FROM"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cfg.IngressFrom); err != nil {
+			return fmt.Errorf("parsing AGENTHIVE_NETWORK_POLICY_INGRESS_FROM (expected a JSON array of NetworkPolicyPeer objects): %w", err)
+		}
+	}
+	if cfg.ExposedPorts != "open" && cfg.ExposedPorts != "restricted" {
+		return fmt.Errorf("AGENTHIVE_NETWORK_POLICY_EXPOSED_PORTS must be \"open\" or \"restricted\", got %q", cfg.ExposedPorts)
+	}
+	if cfg.CiliumGatewayIngress != "auto" && cfg.CiliumGatewayIngress != "false" {
+		return fmt.Errorf("AGENTHIVE_NETWORK_POLICY_CILIUM_GATEWAY_INGRESS must be \"auto\" or \"false\", got %q", cfg.CiliumGatewayIngress)
+	}
+	if authMode == apiserver.AuthModeNone && cfg.ExposedPorts == "restricted" {
+		log.Printf("networkPolicy.exposedPorts=restricted is ignored under auth.mode=none; instance namespaces keep the open policies")
+	}
 	savedConfigs := instances.NewSavedConfigStore(savedConfigsDir)
 	customSkills := instances.NewCustomSkillManager(clientset, storeNamespace)
-	provisioner := instances.NewProvisioner(clientset, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
+	provisioner := instances.NewProvisioner(clientset, dyn, restConfig, installer, store, credsManager, agentSettings, savedConfigs, cfg, customSkills)
 
 	// The AgentInstance controller (issue #140): applies what the API
 	// saves. Leader-elected, so a second replica (or a local `go run`
@@ -207,6 +226,12 @@ func run() error {
 
 	mgrErr := make(chan error, 1)
 	go func() { mgrErr <- mgr.Start(ctx) }()
+
+	// Check for Cilium CRD and reconcile network policies (issue #229).
+	go func() {
+		provisioner.CheckCiliumCRD(ctx)
+		provisioner.ReconcileNetworkPolicies(ctx)
+	}()
 
 	errCh := make(chan error, 1)
 	go func() {

@@ -1,0 +1,271 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/role"
+)
+
+// validateCreateGating checks a CreateRequest for gated fields that a
+// non-admin is not allowed to set. Returns nil if the caller is admin
+// or all fields pass. Returns *FieldGatedError with every refused field
+// named, so the UI can highlight each one.
+func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateRequest) error {
+	isAdmin := role.IsAdmin(ctx)
+	if isAdmin {
+		return nil
+	}
+	if p.agentSettings == nil {
+		return nil
+	}
+
+	settings, err := p.agentSettings.GetUserFieldGatingSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("reading user-field-gating settings: %w", err)
+	}
+
+	var fields []string
+	var details []string
+
+	// Hostname overrides
+	if !settings.AllowHostnameOverrides {
+		if req.IngressHost != nil && *req.IngressHost != "" {
+			fields = append(fields, "ingressHost")
+		}
+		if req.CodeServerHost != nil && *req.CodeServerHost != "" {
+			fields = append(fields, "codeServerHost")
+		}
+		if req.BrowserHost != nil && *req.BrowserHost != "" {
+			fields = append(fields, "browserHost")
+		}
+		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" {
+			fields = append(fields, "opencodeTerminalHost")
+		}
+	}
+
+	// Buildkit
+	if !settings.AllowBuildkit {
+		if req.BuildkitEnabled != nil && *req.BuildkitEnabled {
+			fields = append(fields, "buildkitEnabled")
+		}
+	}
+
+	// K8s sandbox
+	if !settings.AllowK8sSandbox {
+		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled {
+			fields = append(fields, "k8sSandboxEnabled")
+		}
+	}
+
+	// Runtime class
+	if req.RuntimeClassName != "" {
+		if !isValidRuntimeClass(req.RuntimeClassName, settings) {
+			fields = append(fields, "runtimeClassName")
+			details = append(details, "allowed runtime classes: "+strings.Join(allowedRuntimeClassNames(settings), ", "))
+		}
+	}
+
+	// Agent image: only allowed values are the agent-defaults for the
+	// selected agent type. Non-admins can't set arbitrary images.
+	if req.ImageRepository != "" || req.ImageTag != "" {
+		agentType, err := resolveAgentType(req.AgentType)
+		if err != nil {
+			// Unknown agentType — skip the image check; Create will
+			// reject it later with a proper error.
+		} else {
+			defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, agentType)
+			if err != nil {
+				return fmt.Errorf("resolving default image for agentType %q: %w", agentType, err)
+			}
+			effectiveRepo := firstNonEmpty(req.ImageRepository, defaultRepo)
+			effectiveTag := firstNonEmpty(req.ImageTag, defaultTag)
+			if effectiveRepo != defaultRepo || effectiveTag != defaultTag {
+				fields = append(fields, "imageRepository", "imageTag")
+			}
+		}
+	}
+
+	// Tools image: must be from the harness catalog or the fleet default.
+	if req.ToolsImageRepository != "" || req.ToolsImageTag != "" {
+		defaultToolsRepo, defaultToolsTag, err := p.agentSettings.GetToolsImage(ctx)
+		if err != nil {
+			return fmt.Errorf("resolving default tools image: %w", err)
+		}
+		effectiveToolsRepo := firstNonEmpty(req.ToolsImageRepository, defaultToolsRepo)
+		effectiveToolsTag := firstNonEmpty(req.ToolsImageTag, defaultToolsTag)
+		catalog, err := p.agentSettings.GetHarnessToolImages(ctx)
+		if err != nil {
+			return fmt.Errorf("listing tool images: %w", err)
+		}
+		if !isValidToolsImage(effectiveToolsRepo, effectiveToolsTag, defaultToolsRepo, defaultToolsTag, catalog) {
+			fields = append(fields, "toolsImageRepository", "toolsImageTag")
+		}
+	}
+
+	if len(fields) == 0 {
+		return nil
+	}
+
+	detail := ""
+	if len(details) > 0 {
+		detail = details[0]
+	}
+	return &FieldGatedError{Fields: fields, Detail: detail}
+}
+
+// validateUpdateGating checks an UpdateRequest for gated fields that a
+// non-admin is not allowed to change. The comparison is against the
+// existing stored spec. Only a change to a gated value is refused.
+// De-escalation (turning off buildkit/sandbox) is always allowed.
+func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateRequest, existing *StoredSpec) error {
+	isAdmin := role.IsAdmin(ctx)
+	if isAdmin {
+		return nil
+	}
+	if p.agentSettings == nil {
+		return nil
+	}
+
+	settings, err := p.agentSettings.GetUserFieldGatingSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("reading user-field-gating settings: %w", err)
+	}
+
+	var fields []string
+	var details []string
+
+	// Hostname overrides: only gate if the value would change AND it's not
+	// equal to the existing value. Note: UpdateRequest uses plain strings,
+	// so "" means "unchanged" in the handler, but here we compare against
+	// existing to catch the case where the dialog sends the stored value back.
+	if !settings.AllowHostnameOverrides {
+		if req.IngressHost != "" && req.IngressHost != existing.IngressHost {
+			fields = append(fields, "ingressHost")
+		}
+		if req.CodeServerHost != "" && req.CodeServerHost != existing.CodeServerHost {
+			fields = append(fields, "codeServerHost")
+		}
+		if req.BrowserHost != "" && req.BrowserHost != existing.BrowserHost {
+			fields = append(fields, "browserHost")
+		}
+		if req.OpencodeTerminalHost != "" && req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
+			fields = append(fields, "opencodeTerminalHost")
+		}
+	}
+
+	// Buildkit: only gate escalation (false → true). De-escalation is allowed.
+	if !settings.AllowBuildkit {
+		if req.BuildkitEnabled != nil && *req.BuildkitEnabled && !existing.BuildkitEnabled {
+			fields = append(fields, "buildkitEnabled")
+		}
+	}
+
+	// K8s sandbox: only gate escalation (false → true). De-escalation is allowed.
+	if !settings.AllowK8sSandbox {
+		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled && !existing.K8sSandboxEnabled {
+			fields = append(fields, "k8sSandboxEnabled")
+		}
+	}
+
+	// Runtime class: only gate if the value would change to something
+	// outside the allowed set.
+	if req.RuntimeClassName != "" && req.RuntimeClassName != existing.RuntimeClassName {
+		if !isValidRuntimeClass(req.RuntimeClassName, settings) {
+			fields = append(fields, "runtimeClassName")
+			details = append(details, "allowed runtime classes: "+strings.Join(allowedRuntimeClassNames(settings), ", "))
+		}
+	}
+
+	// Agent image: only gate if the value would change to something
+	// outside the agent-defaults.
+	if req.ImageRepository != "" || req.ImageTag != "" {
+		defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, existing.AgentType)
+		if err != nil {
+			return fmt.Errorf("resolving default image for agentType %q: %w", existing.AgentType, err)
+		}
+		effectiveRepo := firstNonEmpty(req.ImageRepository, existing.ImageRepository)
+		effectiveTag := firstNonEmpty(req.ImageTag, existing.ImageTag)
+		// Allowed: existing value OR agent-defaults value
+		if effectiveRepo != existing.ImageRepository || effectiveTag != existing.ImageTag {
+			if effectiveRepo != defaultRepo || effectiveTag != defaultTag {
+				fields = append(fields, "imageRepository", "imageTag")
+			}
+		}
+	}
+
+	// Tools image: must be from the harness catalog, the fleet default,
+	// or the existing value.
+	if req.ToolsImageRepository != "" || req.ToolsImageTag != "" {
+		defaultToolsRepo, defaultToolsTag, err := p.agentSettings.GetToolsImage(ctx)
+		if err != nil {
+			return fmt.Errorf("resolving default tools image: %w", err)
+		}
+		effectiveToolsRepo := firstNonEmpty(req.ToolsImageRepository, existing.ToolsImageRepository)
+		effectiveToolsTag := firstNonEmpty(req.ToolsImageTag, existing.ToolsImageTag)
+		// Allowed: existing value OR fleet default OR catalog entry
+		if effectiveToolsRepo != existing.ToolsImageRepository || effectiveToolsTag != existing.ToolsImageTag {
+			if effectiveToolsRepo != defaultToolsRepo || effectiveToolsTag != defaultToolsTag {
+				catalog, err := p.agentSettings.GetHarnessToolImages(ctx)
+				if err != nil {
+					return fmt.Errorf("listing tool images: %w", err)
+				}
+				if !isValidToolsImage(effectiveToolsRepo, effectiveToolsTag, defaultToolsRepo, defaultToolsTag, catalog) {
+					fields = append(fields, "toolsImageRepository", "toolsImageTag")
+				}
+			}
+		}
+	}
+
+	if len(fields) == 0 {
+		return nil
+	}
+
+	detail := ""
+	if len(details) > 0 {
+		detail = details[0]
+	}
+	return &FieldGatedError{Fields: fields, Detail: detail}
+}
+
+// isValidRuntimeClass checks whether the given runtime class name is
+// allowed for non-admin callers according to the current settings.
+// An empty default + empty allowlist means "only the default" (empty string).
+func isValidRuntimeClass(name string, settings UserFieldGatingSettings) bool {
+	if name == settings.DefaultRuntimeClass {
+		return true
+	}
+	return slices.Contains(settings.AllowedRuntimeClasses, name)
+}
+
+// allowedRuntimeClassNames returns a human-readable list of allowed
+// runtime class names for the error detail string.
+func allowedRuntimeClassNames(settings UserFieldGatingSettings) []string {
+	names := settings.AllowedRuntimeClasses
+	if settings.DefaultRuntimeClass != "" {
+		if !slices.Contains(names, settings.DefaultRuntimeClass) {
+			names = append([]string{settings.DefaultRuntimeClass}, names...)
+		}
+	}
+	if len(names) == 0 {
+		return []string{"(cluster default)"}
+	}
+	return names
+}
+
+// isValidToolsImage checks whether the given tools image (repo:tag) is
+// allowed for non-admin callers. Allowed values are the fleet default
+// or any entry in the harness catalog.
+func isValidToolsImage(repo, tag, defaultRepo, defaultTag string, catalog []HarnessToolImage) bool {
+	if repo == defaultRepo && tag == defaultTag {
+		return true
+	}
+	for _, img := range catalog {
+		if img.Repository == repo && img.Tag == tag {
+			return true
+		}
+	}
+	return false
+}

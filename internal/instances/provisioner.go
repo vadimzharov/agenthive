@@ -10,6 +10,7 @@ import (
 	"log"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -17,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/version"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
@@ -34,6 +36,7 @@ import (
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
 	k8s           kubernetes.Interface
+	dyn           dynamic.Interface
 	helm          *helmutil.Installer
 	store         *Store
 	creds         CredentialReader
@@ -52,10 +55,13 @@ type Provisioner struct {
 	// hostCache is a shared, lazily-refreshed index of all Ingress and
 	// HTTPRoute hostnames cluster-wide (issue #106).
 	hostCache *hostnameCache
+	// ciliumCRDExists is set once at startup by CheckCiliumCRD, which runs
+	// concurrently with the controller's applyCreate/applyUpdate, hence atomic.
+	ciliumCRDExists atomic.Bool
 }
 
-func NewProvisioner(k8s kubernetes.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
-	p := &Provisioner{k8s: k8s, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
+	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
 }
@@ -198,8 +204,22 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, fmt.Errorf("resolving default domain: %w", err)
 	}
 
+	// User-field-gating settings (issue #228) — needed for the runtime-class
+	// default on create, and for the gating validation below.
+	gatingSettings := UserFieldGatingSettings{}
+	if p.agentSettings != nil {
+		gs, err := p.agentSettings.GetUserFieldGatingSettings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("reading user-field-gating settings: %w", err)
+		}
+		gatingSettings = gs
+	}
+
 	// Validated before anything is created -- same checks
 	// CheckCreateAvailable runs for the dialog's pre-flight.
+	if err := p.validateCreateGating(ctx, req); err != nil {
+		return nil, err
+	}
 	repos := normalizeRepos(req.Repos, req.RepoURL, req.RepoRef)
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
 		return nil, err
@@ -226,7 +246,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		AgentType:                   agentType,
 		Owner:                       ActorFrom(ctx),
 		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
-		RuntimeClassName:            req.RuntimeClassName,
+		RuntimeClassName:            firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
 		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
@@ -586,6 +606,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateCreateGating(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)); err != nil {
 		return checkCreateWarnings{}, err
@@ -689,6 +712,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
 	}
+	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	// Build the proposed spec by merging req over existing.
 	proposed := *existing
@@ -755,6 +781,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if existing.Deleting {
 		return nil, ErrNotFound
+	}
+	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
+		return nil, err
 	}
 
 	// Resolved even though most Updates won't need it, specifically for

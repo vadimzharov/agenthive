@@ -183,6 +183,28 @@ upstream, or via your ingress's `auth_request`) with:
 `auth.networkPolicy.from` to restrict ingress to AgentHive's pod to only
 the proxy's namespace. See [security.md](security.md) for details.
 
+**Isolating users' agents from each other (`networkPolicy`):** with
+several users, set `networkPolicy.exposedPorts: restricted` so other
+users' agents can't reach an agent's UI ports, registry or buildkitd. It
+needs a CNI that enforces NetworkPolicy, and `networkPolicy.ingressFrom`
+set to the peers your ingress controller or Gateway connects from:
+
+```yaml
+networkPolicy:
+  exposedPorts: restricted     # open (default) | restricted; ignored under auth.mode=none
+  ingressFrom:                 # raw NetworkPolicyPeer objects
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+  ciliumGatewayIngress: auto   # auto (default) | false
+```
+
+On Cilium's Gateway API, `ingressFrom` can't match the Gateway's
+host-network proxy; `ciliumGatewayIngress: auto` adds a `CiliumNetworkPolicy`
+for it when the Cilium CRD exists. See
+[security.md](security.md) ("Isolation between instance namespaces") for
+exactly what each mode allows.
+
 ## Without an Ingress or HTTPRoute
 
 Leave both disabled and reach the UI with a port-forward:
@@ -395,8 +417,9 @@ kubectl -n agenthive patch agentinstance <id> --type merge -p '{"metadata":{"fin
 
 ## Gateway API and the default NetworkPolicy
 
-The default `allow-exposed-ports` NetworkPolicy (see
-`internal/instances/namespace.go`) was specifically verified against a
+With `networkPolicy.exposedPorts: open` (the default), the
+`allow-exposed-ports` NetworkPolicy (see
+`internal/instances/networkpolicy_multiuser.go`) was specifically verified against a
 Cilium Gateway: an earlier version scoped the allow-rule to a `NamespaceSelector`
 matching an `ingress-nginx` namespace (a reasonable default for a classic
 ingress-nginx setup, but Cilium's Gateway API traffic is terminated
@@ -411,3 +434,8 @@ timeout) before trusting it.
 Full create → provision → Running → shared-workspace write (confirmed
 bidirectionally between the opencode and code-server containers) → delete
 → namespace gone cycle was verified end to end against that cluster.
+
+In `restricted` mode the same problem returns, since the allow rule is then
+scoped to selectable peers: on Cilium's Gateway this is what
+`networkPolicy.ciliumGatewayIngress: auto` is for (see "Isolating users'
+agents from each other" above).

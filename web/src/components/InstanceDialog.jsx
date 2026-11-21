@@ -171,7 +171,7 @@ const EMPTY_FORM = {
   customSkills: [],
 };
 
-export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground }) {
+export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate, onApplyingInBackground, user }) {
   const editingId = instance ? instance.spec.id : null;
   const editingName = instance ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
@@ -208,6 +208,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // comment in agent_settings.go).
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
   const [error, setError] = useState("");
+  const [gatedFields, setGatedFields] = useState([]);
   const [hostWarnings, setHostWarnings] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   // An edit is accepted (202) and the controller is applying it (issue
@@ -247,6 +248,27 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // per-open UI toggle, not persisted -- same "fixed default, never
   // stale" reasoning as activeSection above.
   const [helpOpen, setHelpOpen] = useState(true);
+  // User-field-gating settings (issue #228) -- fetched on open so the
+  // dialog can hide/disable controls for non-admin users.
+  const [gatingSettings, setGatingSettings] = useState(null);
+  const isAdmin = user?.role === "admin";
+  // Gating: compute derived values for the UI controls. When
+  // gatingSettings hasn't loaded yet (null), defer to isAdmin so the
+  // dialog renders immediately without a flash.
+  const allowHostnames = isAdmin || (gatingSettings && gatingSettings.allowHostnameOverrides);
+  const allowBuildkit = isAdmin || (gatingSettings && gatingSettings.allowBuildkit);
+  const allowSandbox = isAdmin || (gatingSettings && gatingSettings.allowK8sSandbox);
+  // Runtime class: filter to allowed values for non-admins.
+  const allowedRuntimeClasses = useMemo(() => {
+    if (isAdmin || !gatingSettings) return runtimeClasses;
+    const allowed = new Set(gatingSettings.allowedRuntimeClasses || []);
+    if (gatingSettings.defaultRuntimeClass) {
+      allowed.add(gatingSettings.defaultRuntimeClass);
+    }
+    // Empty allowlist + empty default = only cluster default (NONE).
+    if (allowed.size === 0) return [];
+    return runtimeClasses.filter((rc) => allowed.has(rc.name));
+  }, [isAdmin, gatingSettings, runtimeClasses]);
 
   const sshCreds = useMemo(() => creds.filter((c) => c.kind === "ssh"), [creds]);
   const envCreds = useMemo(() => creds.filter((c) => c.kind === "env"), [creds]);
@@ -267,6 +289,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (!open) return;
     setError("");
     setHostWarnings([]);
+    setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
     setActiveSection("basics");
@@ -325,6 +348,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .getDomainSettings()
       .then((s) => setDomain(s.domain || ""))
       .catch(() => setDomain(""));
+    api
+      .getUserFieldGatingSettings()
+      .then(setGatingSettings)
+      .catch(() => setGatingSettings({}));
     api
       .getHarnessToolImages()
       .then((imgs) => {
@@ -561,6 +588,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     return payload;
   }
 
+  function handlePrecheckError(err) {
+    if (err.status === 403 && err.fields) {
+      setGatedFields(err.fields);
+      setError(err.message || "Not allowed for your role");
+    } else {
+      setGatedFields([]);
+      setError(err.message);
+    }
+  }
+
   async function handleSubmit(ev) {
     ev.preventDefault();
     setError("");
@@ -584,7 +621,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             // Still has warnings -- user confirmed, proceed.
           }
         } catch (err) {
-          setError(err.message);
+          handlePrecheckError(err);
           setSubmitting(false);
           return;
         }
@@ -626,7 +663,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           const result = await api.checkCreateInstance(buildPayload(true));
           // Warnings exist but user confirmed -- proceed with create.
         } catch (err) {
-          setError(err.message);
+          handlePrecheckError(err);
           setSubmitting(false);
           return;
         }
@@ -645,7 +682,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           return;
         }
       } catch (err) {
-        setError(err.message);
+        handlePrecheckError(err);
         return;
       }
       // Proceed with save.
@@ -689,7 +726,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           return;
         }
       } catch (err) {
-        setError(err.message);
+        handlePrecheckError(err);
         setSubmitting(false);
         return;
       }
@@ -713,6 +750,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         form.browserEnabled && "the browser",
       ].filter(Boolean)
     : [];
+  // Helper: check if a field was flagged by a 403 (issue #228).
+  const isGated = (field) => gatedFields.includes(field);
+
   // Read-only clone summary for the edit view -- the server's resolved
   // plan (Instance.cloneTargets), which also covers legacy single-repo
   // instances.
@@ -1119,6 +1159,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <Field
                       label="Runtime class"
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
+                      className={isGated("runtimeClassName") ? "rounded-md border-2 border-destructive/50 p-2 -m-2" : undefined}
                     >
                       <Select
                         value={form.runtimeClassName}
@@ -1128,8 +1169,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={NONE}>— cluster default (usually runc) —</SelectItem>
-                          {runtimeClasses.map((rc) => (
+                          <SelectItem value={NONE}>
+                            {gatingSettings?.defaultRuntimeClass
+                              ? `— default (${gatingSettings.defaultRuntimeClass}) —`
+                              : "— cluster default (usually runc) —"}
+                          </SelectItem>
+                          {allowedRuntimeClasses.map((rc) => (
                             <SelectItem key={rc.name} value={rc.name}>
                               {rc.name} ({rc.handler})
                             </SelectItem>
@@ -1169,18 +1214,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
                     <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
-                    <Field label="Repository">
+                    <Field label="Repository" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
                         placeholder="ghcr.io/vadimzharov/opencode-container"
                         value={form.imageRepository}
                         onChange={(e) => setForm((f) => ({ ...f, imageRepository: e.target.value }))}
+                        disabled={!isAdmin}
                       />
                     </Field>
-                    <Field label="Tag">
+                    <Field label="Tag" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
                         placeholder="latest"
                         value={form.imageTag}
                         onChange={(e) => setForm((f) => ({ ...f, imageTag: e.target.value }))}
+                        disabled={!isAdmin}
                       />
                     </Field>
 
@@ -1288,11 +1335,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {showPersistentOnly && (
                       <>
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>
-                        <HostField
-                          label="Ingress host"
-                          suffix={form.agentType === "opencode" ? "ui" : "tty"}
-                          {...hostFieldProps("ingressHost", "ingress")}
-                        />
+                        {allowHostnames ? (
+                          <HostField
+                            label="Ingress host"
+                            suffix={form.agentType === "opencode" ? "ui" : "tty"}
+                            {...hostFieldProps("ingressHost", "ingress")}
+                          />
+                        ) : (
+                          <Field label="Ingress host" hint="Set by an admin; the default hostname is used.">
+                            <Input disabled value={form.ingressHost || "(auto-assigned)"} />
+                          </Field>
+                        )}
                         <Field label="Server password" hint="(leave empty to auto-generate; basic-auth only, put a real authenticating proxy in front)">
                           <Input
                             type="password"
@@ -1349,7 +1402,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Enable code-server
                     </label>
-                    <HostField label="IDE host" suffix="code" {...hostFieldProps("codeServerHost", "codeServer")} />
+                    {allowHostnames ? (
+                      <HostField label="IDE host" suffix="code" {...hostFieldProps("codeServerHost", "codeServer")} />
+                    ) : (
+                      <Field label="IDE host" hint="Set by an admin; the default hostname is used.">
+                        <Input disabled value={form.codeServerHost || "(auto-assigned)"} />
+                      </Field>
+                    )}
                     <Field label="IDE password" hint="(leave empty to auto-generate)">
                       <Input
                         type="password"
@@ -1372,14 +1431,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       Enable in-pod browser
                     </label>
                     {toolboxOff && <NeedsToolbox what="The browser skill (node, for the agent's CDP access)" />}
-                    {showPersistentOnly && (
+                    {showPersistentOnly && (allowHostnames ? (
                       <HostField
                         label="Browser host"
                         suffix="browser"
                         note="(the human-facing web view; the agent's CDP access needs no host)"
                         {...hostFieldProps("browserHost", "browser")}
                       />
-                    )}
+                    ) : (
+                      <Field label="Browser host" hint="Set by an admin; the default hostname is used.">
+                        <Input disabled value={form.browserHost || "(auto-assigned)"} />
+                      </Field>
+                    ))}
                     {form.mode === "task" && (
                       <p className="text-xs text-muted-foreground mt-1">
                         In task mode the browser is CDP-only -- the agent has exclusive programmatic control,
@@ -1408,19 +1471,28 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Enable terminal
                     </label>
-                    <HostField label="Terminal host" suffix="tty" {...hostFieldProps("opencodeTerminalHost", "terminal")} />
+                    {allowHostnames ? (
+                      <HostField label="Terminal host" suffix="tty" {...hostFieldProps("opencodeTerminalHost", "terminal")} />
+                    ) : (
+                      <Field label="Terminal host" hint="Set by an admin; the default hostname is used.">
+                        <Input disabled value={form.opencodeTerminalHost || "(auto-assigned)"} />
+                      </Field>
+                    )}
                   </>
                 )}
 
                 {activeSection === "build" && (
                   <>
-                    <label className="flex items-center gap-2 text-sm my-2">
+                    <label className={cn("flex items-center gap-2 text-sm my-2", isGated("buildkitEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
                       <Checkbox
                         checked={form.buildkitEnabled}
-                        disabled={toolboxOff && !form.buildkitEnabled}
+                        disabled={(toolboxOff && !form.buildkitEnabled) || (!allowBuildkit && !form.buildkitEnabled)}
                         onCheckedChange={(v) => setForm((f) => ({ ...f, buildkitEnabled: v === true }))}
                       />
                       Enable Docker build (buildkitd)
+                      {!allowBuildkit && !form.buildkitEnabled && (
+                        <span className="text-xs text-muted-foreground ml-1">(admin-only)</span>
+                      )}
                     </label>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
@@ -1467,13 +1539,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                 {activeSection === "sandbox" && (
                   <>
-                    <label className="flex items-center gap-2 text-sm my-2">
+                    <label className={cn("flex items-center gap-2 text-sm my-2", isGated("k8sSandboxEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
                       <Checkbox
                         checked={form.k8sSandboxEnabled}
-                        disabled={toolboxOff && !form.k8sSandboxEnabled}
+                        disabled={(toolboxOff && !form.k8sSandboxEnabled) || (!allowSandbox && !form.k8sSandboxEnabled)}
                         onCheckedChange={(v) => setForm((f) => ({ ...f, k8sSandboxEnabled: v === true }))}
                       />
                       Enable Kubernetes sandbox
+                      {!allowSandbox && !form.k8sSandboxEnabled && (
+                        <span className="text-xs text-muted-foreground ml-1">(admin-only)</span>
+                      )}
                     </label>
                     {toolboxOff && <NeedsToolbox what="The Kubernetes sandbox (kubectl, helm)" />}
                     {form.k8sSandboxEnabled && (

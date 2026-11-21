@@ -211,6 +211,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           onRefresh?.();
         }}
         onApplyingInBackground={() => onRefresh?.()}
+        user={user}
       />
       <ConfirmDialog
         open={deleteOpen}

@@ -19,6 +19,9 @@ async function request(url, options) {
       const body = await res.json().catch(() => ({}));
       const err = new Error(body.error || `${res.status} ${res.statusText}`);
       err.status = 403;
+      if (body.fields) {
+        err.fields = body.fields;
+      }
       throw err;
     }
     const body = await res.json().catch(() => ({}));
@@ -281,6 +284,14 @@ export const api = {
   getHarnessSkills: () => request("/api/settings/harness-skills"),
   setHarnessSkills: (payload) =>
     request("/api/settings/harness-skills", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  getUserFieldGatingSettings: () => request("/api/settings/user-field-gating"),
+  setUserFieldGatingSettings: (payload) =>
+    request("/api/settings/user-field-gating", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
