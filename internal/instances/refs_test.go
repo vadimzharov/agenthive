@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vadimzharov/agenthive/internal/credentials"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -227,5 +228,82 @@ func TestSkillsOutdatedIgnoresMissingSkills(t *testing.T) {
 	library := map[string]string{"kept": "h1", "changed": "new"}
 	if got := computeSkillsOutdated(spec, library); !reflect.DeepEqual(got, []string{"changed"}) {
 		t.Fatalf("outdated = %v, want [changed]", got)
+	}
+}
+
+func TestProvisionerWithRealManager(t *testing.T) {
+	ctx := context.Background()
+	clientset := fake.NewSimpleClientset()
+	ns := "agenthive"
+	manager := credentials.NewManager(clientset, ns)
+
+	// Create an env credential via the real manager
+	cred, err := manager.Create(WithActor(ctx, "local:alice"), credentials.CreateRequest{
+		Name:      "test-env",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"TOKEN": "dummy"},
+	})
+	if err != nil {
+		t.Fatalf("create credential: %v", err)
+	}
+
+	// Verify the real manager implements the provisioner interfaces
+	var reader CredentialMetadataReader = manager
+	meta, found, err := reader.CredentialByID(ctx, cred.ID)
+	if err != nil {
+		t.Fatalf("CredentialByID: %v", err)
+	}
+	if !found || meta.ID != cred.ID {
+		t.Fatalf("CredentialByID: found=%v, meta=%+v", found, meta)
+	}
+
+	// Test resolveCredentialReferences with real manager
+	p := &Provisioner{creds: manager}
+	accessibleIDs, err := reader.AccessibleCredentialIDs(WithActor(ctx, "local:alice"), "local:alice")
+	if err != nil {
+		t.Fatalf("AccessibleCredentialIDs: %v", err)
+	}
+	if len(accessibleIDs) == 0 {
+		t.Fatal("expected accessible IDs for alice")
+	}
+
+	// Resolve env by ID
+	_, envIDs, _, err := p.resolveCredentialReferences(ctx, "local:alice", "", "", nil, []string{cred.ID}, nil, nil, nil)
+	if err != nil {
+		t.Fatalf("resolveCredentialReferences: %v", err)
+	}
+	if len(envIDs) != 1 || envIDs[0] != cred.ID {
+		t.Fatalf("resolved envIDs = %v, want [%s]", envIDs, cred.ID)
+	}
+
+	// Test authorizeCredentialAttachments with real manager
+	if err := p.authorizeCredentialAttachments(WithActor(ctx, "local:alice"), nil, "", envIDs, nil); err != nil {
+		t.Fatalf("authorizeCredentialAttachments: %v", err)
+	}
+}
+
+func TestMigrationWithRealManager(t *testing.T) {
+	ctx := context.Background()
+	clientset := fake.NewSimpleClientset()
+	ns := "agenthive"
+	manager := credentials.NewManager(clientset, ns)
+
+	// Create a none: credential
+	cred, err := manager.Create(WithActor(ctx, ""), credentials.CreateRequest{
+		Name:      "mig-env",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"TOKEN": "dummy"},
+	})
+	if err != nil {
+		t.Fatalf("create credential: %v", err)
+	}
+
+	// Verify CredentialByNameForOwner works (used by migration)
+	meta, found, err := manager.CredentialByNameForOwner(ctx, "mig-env", "none:")
+	if err != nil {
+		t.Fatalf("CredentialByNameForOwner: %v", err)
+	}
+	if !found || meta.ID != cred.ID {
+		t.Fatalf("CredentialByNameForOwner: found=%v, meta=%+v", found, meta)
 	}
 }

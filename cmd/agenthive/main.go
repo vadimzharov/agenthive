@@ -39,6 +39,14 @@ import (
 	"github.com/vadimzharov/agenthive/internal/version"
 )
 
+// Compile-time assertions: *credentials.Manager implements all the
+// interfaces that the provisioner and main.go use via type assertions.
+// If these fail to compile, the concrete type no longer matches the
+// expected interface — catch it at build time, not at runtime.
+var _ instances.CredentialMetadataReader = (*credentials.Manager)(nil)
+var _ instances.CredentialValidator = (*credentials.Manager)(nil)
+var _ instances.CredentialReferenceMigrator = (*credentials.Manager)(nil)
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)
@@ -113,12 +121,8 @@ func run() error {
 	if err := credsManager.Migrate(context.Background()); err != nil {
 		log.Printf("warning: credential migration errors: %v", err)
 	}
-	if reader, ok := any(credsManager).(interface {
-		CredentialByNameForOwner(ctx context.Context, name, owner string) (instances.CredentialMetadata, bool, error)
-	}); ok {
-		if err := store.MigrateCredentialReferences(context.Background(), reader); err != nil {
-			log.Printf("warning: credential reference migration errors: %v", err)
-		}
+	if err := store.MigrateCredentialReferences(context.Background(), credsManager); err != nil {
+		log.Printf("warning: credential reference migration errors: %v", err)
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {

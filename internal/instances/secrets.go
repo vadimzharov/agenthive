@@ -9,6 +9,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
 // CredentialReader provides credential material by stable ID for reconciliation.
@@ -22,13 +24,11 @@ type CredentialValidator interface {
 	CredentialKind(ctx context.Context, id string) (string, error)
 }
 
-type CredentialMetadata struct {
-	ID     string
-	Name   string
-	Kind   string
-	Owner  string
-	Shared bool
-}
+// CredentialMetadata is an alias for the credentials package type so the
+// interfaces defined here return the same type that *credentials.Manager
+// produces. This makes the type assertion work at compile time, not just
+// at runtime.
+type CredentialMetadata = credentials.CredentialMetadata
 
 type CredentialMetadataReader interface {
 	CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error)

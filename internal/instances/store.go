@@ -547,12 +547,11 @@ func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance,
 // an empty owner. Leaves old-format claims in place (they carry an
 // ownerReference to the CR, so Kubernetes garbage-collects them when the
 // instance is deleted). Idempotent: AlreadyExists counts as done.
-func (s *Store) MigrateCredentialReferences(ctx context.Context, reader interface {
+type CredentialReferenceMigrator interface {
 	CredentialByNameForOwner(ctx context.Context, name, owner string) (CredentialMetadata, bool, error)
-}) error {
-	if reader == nil {
-		return fmt.Errorf("credential metadata reader is not configured")
-	}
+}
+
+func (s *Store) MigrateCredentialReferences(ctx context.Context, reader CredentialReferenceMigrator) error {
 	specs, err := s.List(ctx)
 	if err != nil {
 		return fmt.Errorf("listing instances for credential-reference migration: %w", err)
