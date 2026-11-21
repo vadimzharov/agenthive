@@ -253,6 +253,7 @@ export default function App() {
         onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "terminal" })}
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
+        user={user}
       />
     );
   }

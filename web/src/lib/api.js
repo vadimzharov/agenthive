@@ -274,6 +274,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getUserFieldGatingSettings: () => request("/api/settings/user-field-gating"),
+  setUserFieldGatingSettings: (payload) =>
+    request("/api/settings/user-field-gating", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   // Auth endpoints (auth.mode=local, issue #224)
   login: (username, password) =>
     request("/api/auth/login", {
