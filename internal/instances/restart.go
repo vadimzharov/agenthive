@@ -476,8 +476,8 @@ var ErrRestartTaskMode = fmt.Errorf("task-mode instances can't be restarted")
 //
 // For Deployments (buildkitd, registry): patches the restartedAt
 // annotation as before, triggering a normal rolling replacement.
-func (p *Provisioner) Restart(ctx context.Context, name string) (*Instance, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound
 	} else if err != nil {

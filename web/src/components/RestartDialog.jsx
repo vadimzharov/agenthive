@@ -62,7 +62,7 @@ export function RestartDialog({ instance, onOpenChange, onRestarted }) {
     setPending(true);
     setError("");
     try {
-      await api.restartInstance(instance.spec.name);
+      await api.restartInstance(instance.spec.id);
       onOpenChange(false);
       await onRestarted();
     } catch (err) {

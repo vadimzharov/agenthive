@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/vadimzharov/agenthive/internal/credentials"
@@ -67,12 +68,55 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
+	// Filter by owner for non-admins.
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	list = s.filterInstances(list, id, role)
+
+	// ?owner= filter: admin only.
+	ownerFilter := r.URL.Query().Get("owner")
+	if ownerFilter != "" {
+		if role != "admin" {
+			writeError(w, http.StatusForbidden, errors.New("owner filter requires admin"))
+			return
+		}
+		var filtered []*instances.Instance
+		for _, inst := range list {
+			if instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(ownerFilter) {
+				filtered = append(filtered, inst)
+			}
+		}
+		list = filtered
+		if list == nil {
+			list = []*instances.Instance{}
+		}
+	}
+
+	// ?name= filter: find instance(s) with the given name among what the
+	// caller may already see (post owner-filter).
+	nameFilter := r.URL.Query().Get("name")
+	if nameFilter != "" {
+		var filtered []*instances.Instance
+		for _, inst := range list {
+			if inst.Spec.Name == nameFilter {
+				filtered = append(filtered, inst)
+			}
+		}
+		list = filtered
+		if list == nil {
+			list = []*instances.Instance{}
+		}
+	}
+
 	writeJSON(w, http.StatusOK, list)
 }
 
 func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	inst, err := s.provisioner.Get(r.Context(), name)
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	inst, err := s.provisioner.GetByID(r.Context(), spec.ID)
 	if errors.Is(err, instances.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -88,7 +132,11 @@ func (s *Server) handleGet(w http.ResponseWriter, r *http.Request) {
 // behind the agent page's Status tab (issue #42). Separate from handleGet
 // so the instance list stays cheap; never includes secret values.
 func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
-	d, err := s.provisioner.Details(r.Context(), r.PathValue("name"))
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	d, err := s.provisioner.Details(r.Context(), spec.ID)
 	if errors.Is(err, instances.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -107,8 +155,11 @@ func (s *Server) handleDetails(w http.ResponseWriter, r *http.Request) {
 // handleGet's response: fetched on request from its own button, not
 // loaded for every row just by viewing the list.
 func (s *Server) handleGetInstancePasswords(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
-	pw, err := s.provisioner.GetPasswords(r.Context(), name)
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	pw, err := s.provisioner.GetPasswords(r.Context(), spec.ID)
 	if errors.Is(err, instances.ErrNotFound) {
 		writeError(w, http.StatusNotFound, err)
 		return
@@ -176,14 +227,17 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 // Save before committing the change. Returns 200 with warnings (hostname
 // conflicts) that don't block the save but require a second click.
 func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
 	var req instances.UpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
-	warnings, err := s.provisioner.CheckUpdateAvailable(r.Context(), name, req)
+	warnings, err := s.provisioner.CheckUpdateAvailable(r.Context(), spec.ID, req)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -195,7 +249,10 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
 	var req instances.UpdateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
@@ -205,7 +262,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Update(ctx, name, req, waitRequested(r))
+	inst, err := s.provisioner.Update(ctx, spec.ID, req, waitRequested(r))
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -219,11 +276,14 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Restart(ctx, name)
+	inst, err := s.provisioner.Restart(ctx, spec.ID)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -237,7 +297,10 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
 	// Requires an explicit confirmation query param -- a bare DELETE from a
 	// stray client/script shouldn't be enough to drop an instance's PVCs
 	// (session history, workspace repos) with no recovery path. The UI's
@@ -251,13 +314,13 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
-	inst, err := s.provisioner.Delete(ctx, name, waitRequested(r))
+	inst, err := s.provisioner.Delete(ctx, *spec, waitRequested(r))
 	if err == nil {
-		// The browser proxy caches a login per instance name, pointing at
+		// The browser proxy caches a login per instance ID, pointing at
 		// that instance's namespace. A later instance re-using the name
 		// gets a different (random) namespace, so drop the stale entry.
 		s.browserAuthMu.Lock()
-		delete(s.browserAuth, name)
+		delete(s.browserAuth, spec.ID)
 		s.browserAuthMu.Unlock()
 	}
 	switch {
@@ -279,7 +342,10 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 // instance's name if omitted; it's independent of (and may outlive) the
 // instance it was saved from.
 func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("name")
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
 	var req struct {
 		Name string `json:"name"`
 	}
@@ -290,7 +356,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	cfg, err := s.provisioner.SaveConfig(r.Context(), name, req.Name)
+	cfg, err := s.provisioner.SaveConfig(r.Context(), spec.ID, req.Name)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -302,6 +368,40 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		writeJSON(w, http.StatusCreated, cfg)
+	}
+}
+
+func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	var req struct {
+		Owner string `json:"owner"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Owner == "" {
+		writeError(w, http.StatusBadRequest, errors.New("owner is required"))
+		return
+	}
+	if err := s.validateOwnerSubject(req.Owner); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	inst, err := s.provisioner.TransferOwner(r.Context(), spec.ID, req.Owner)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrAlreadyExists):
+		writeError(w, http.StatusConflict, errors.New("the target user already has an instance with this name"))
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusOK, inst)
 	}
 }
 
@@ -1047,4 +1147,33 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// validateOwnerSubject accepts only mode-prefixed subjects: "none:" (unowned),
+// "local:<user>", "jwt:<iss>#<sub>" or "header:<user>". In local mode the
+// user must exist in the users Secret; proxy mode has no user directory.
+func (s *Server) validateOwnerSubject(owner string) error {
+	if owner == "none:" {
+		return nil
+	}
+	prefix, rest, ok := strings.Cut(owner, ":")
+	if !ok || rest == "" {
+		return errors.New(`owner must be a subject: "none:", "local:<user>", "jwt:<issuer>#<sub>" or "header:<user>"`)
+	}
+	switch prefix {
+	case "local":
+		if s.localAuth != nil {
+			if _, known := s.localAuth.RoleForSubject(owner); !known {
+				return fmt.Errorf("no local user %q", rest)
+			}
+		}
+	case "jwt":
+		if !strings.Contains(rest, "#") {
+			return errors.New(`a jwt subject is "jwt:<issuer>#<sub>"`)
+		}
+	case "header":
+	default:
+		return fmt.Errorf("unknown subject prefix %q", prefix+":")
+	}
+	return nil
 }

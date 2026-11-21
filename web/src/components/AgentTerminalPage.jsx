@@ -20,6 +20,7 @@ import { TTY_HINT, writeClipboard } from "../lib/terminalClipboard";
 // ShellPage's content.
 export function AgentTerminalPage({ instance }) {
   const name = instance.spec.name;
+  const id = instance.spec.id;
   const iframeRef = useRef(null);
   const messageHandlerRef = useRef(null);
 
@@ -85,10 +86,10 @@ export function AgentTerminalPage({ instance }) {
         {TTY_HINT}
       </div>
       <iframe
-        key={name}
+        key={id}
         ref={iframeRef}
         sandbox="allow-scripts"
-        src={`/api/instances/${encodeURIComponent(name)}/terminal/`}
+        src={`/api/instances/${encodeURIComponent(id)}/terminal/`}
         title={`${name} terminal`}
         className="w-full flex-1 border-0"
       />

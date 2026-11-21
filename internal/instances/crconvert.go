@@ -35,6 +35,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			ID:                          spec.ID,
 			Namespace:                   spec.Namespace,
 			AgentType:                   string(spec.AgentType),
+			Owner:                       spec.Owner,
 			Mode:                        spec.Mode,
 			WorkloadName:                spec.WorkloadName,
 			RuntimeClassName:            spec.RuntimeClassName,
@@ -106,6 +107,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Namespace:                   s.Namespace,
 		Provisioning:                st.Provisioning,
 		AgentType:                   AgentType(s.AgentType),
+		Owner:                       s.Owner,
 		WorkloadName:                s.WorkloadName,
 		RuntimeClassName:            s.RuntimeClassName,
 		ImageRepository:             s.ImageRepository,
@@ -193,9 +195,14 @@ func metaTime(t time.Time) *metav1.Time {
 // recordLabels are the labels on an instance's CR and its satellite
 // objects (name claim, task output).
 func recordLabels(spec StoredSpec) map[string]string {
-	return map[string]string{
+	labels := map[string]string{
 		managedByLabel:    managedByValue,
 		instanceNameLabel: spec.Name,
 		instanceIDLabel:   spec.ID,
 	}
+	owner := effectiveOwner(spec.Owner)
+	if owner != "" {
+		labels[ownerLabel] = ownerKey(owner)
+	}
+	return labels
 }

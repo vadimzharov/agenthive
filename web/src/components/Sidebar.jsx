@@ -80,14 +80,15 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
         </button>
         {instances.map((inst) => {
           const name = inst.spec.name;
+          const id = inst.spec.id;
           const isTask = inst.spec.mode === "task";
-          const isActive = active.type === "agent" && active.name === name;
+          const isActive = active.type === "agent" && active.id === id;
           const Icon = isTask ? ListChecks : Terminal;
           return (
             <button
-              key={name}
+              key={id}
               type="button"
-              onClick={() => onNavigate({ type: "agent", name, tab: "terminal" })}
+              onClick={() => onNavigate({ type: "agent", id, tab: "terminal" })}
               title={isTask ? `${name} — one-shot task` : name}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-md py-1.5 pl-8 pr-3 text-sm transition-colors truncate min-w-0",
@@ -121,7 +122,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
 
         {/* User info / logout (auth.mode=local, issue #224) */}
         {/* In proxy mode there's no logout button — the proxy owns the session. */}
-        {user && (
+        {user && user.mode !== "none" && (
           <div className="px-2 pb-2 border-t border-border">
             {user.mode === "proxy" ? (
               <div className="px-3 py-2 text-sm text-muted-foreground">

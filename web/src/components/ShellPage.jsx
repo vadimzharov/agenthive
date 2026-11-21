@@ -21,7 +21,7 @@ export function ShellPage({ instance, as = "root" }) {
 
   const isRunning = instance.phase === "Running";
   const isAgent = as === "agent";
-  const wsPath = `/api/instances/${encodeURIComponent(instance.spec.name)}/shell?as=${as}`;
+  const wsPath = `/api/instances/${encodeURIComponent(instance.spec.id)}/shell?as=${as}`;
 
   return (
     <div className="flex h-full flex-col">
@@ -47,7 +47,7 @@ export function ShellPage({ instance, as = "root" }) {
           </div>
         ) : (
           <ExecTerminal
-            key={`${instance.spec.name}-${as}`}
+            key={`${instance.spec.id}-${as}`}
             wsPath={wsPath}
             onStatus={setStatus}
           />

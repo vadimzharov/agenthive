@@ -46,6 +46,11 @@ type StoredSpec struct {
 	ID        string `json:"id"`
 	Namespace string `json:"namespace"`
 
+	// Owner is the subject that owns this instance (e.g. "local:alice",
+	// "proxy:uuid", "none:"). Set at create time from the caller's
+	// identity. Empty means unowned (treated as "none:").
+	Owner string `json:"owner,omitempty"`
+
 	// Provisioning is true from the moment Create reserves the name (by
 	// writing this record, before touching the cluster) until the Helm
 	// install finishes. A record stuck at true means Create was

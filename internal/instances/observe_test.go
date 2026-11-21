@@ -82,7 +82,7 @@ func TestObservePersistentInstance(t *testing.T) {
 	}
 
 	// The API reads the phase from status: no cluster lookup needed.
-	inst, err := p.Get(ctx, "dev")
+	inst, err := p.Get(ctx, spec.ID)
 	if err != nil || inst.Phase != PhaseRunning || len(inst.Steps) != 2 || len(inst.Conditions) != 3 {
 		t.Fatalf("Get = %+v, %v", inst, err)
 	}

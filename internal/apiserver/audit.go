@@ -28,10 +28,13 @@ type AuditRecord struct {
 	Sensitive bool   `json:"sensitive,omitempty"`
 
 	Target struct {
-		Kind string `json:"kind,omitempty"`
-		Name string `json:"name,omitempty"`
-		ID   string `json:"id,omitempty"`
+		Kind  string `json:"kind,omitempty"`
+		Name  string `json:"name,omitempty"`
+		ID    string `json:"id,omitempty"`
+		Owner string `json:"owner,omitempty"`
 	} `json:"target,omitempty"`
+
+	CrossUser bool `json:"crossUser,omitempty"`
 }
 
 // AuditLogger writes JSON audit lines to an io.Writer.

@@ -103,6 +103,9 @@ func run() error {
 	if err := store.RemoveConfigMapRecords(context.Background()); err != nil {
 		return err
 	}
+	if err := store.MigrateNameClaims(context.Background()); err != nil {
+		return fmt.Errorf("migrating name claims: %w", err)
+	}
 	if err := store.SweepPendingCredentials(context.Background()); err != nil {
 		log.Printf("warning: sweeping leftover pending credentials: %v", err)
 	}

@@ -34,6 +34,7 @@ const (
 	managedByValue     = "agenthive"
 	instanceNameLabel  = "agenthive.io/instance"
 	instanceIDLabel    = "agenthive.io/instance-id"
+	ownerLabel         = "agenthive.io/owner"
 	storeConfigMapKind = "spec.json"
 
 	// nameClaimPrefix names the ConfigMap that reserves an instance name
@@ -113,6 +114,12 @@ func (s *Store) crs() dynamic.ResourceInterface {
 func nameClaimName(instanceName string) string { return nameClaimPrefix + instanceName }
 func taskOutputName(id string) string          { return taskOutputPrefix + id }
 
+// ownerNameClaimName returns the per-owner name claim ConfigMap name:
+// "agenthive-name-<owner-key>-<name>".
+func ownerNameClaimName(ownerKey, instanceName string) string {
+	return nameClaimPrefix + ownerKey + "-" + instanceName
+}
+
 // ---- AgentInstance encode/decode ----
 
 func toUnstructured(cr *v1alpha1.AgentInstance) (*unstructured.Unstructured, error) {
@@ -155,7 +162,7 @@ func (s *Store) Reserve(ctx context.Context, spec StoredSpec, requestID string) 
 	cr, err := s.createCR(ctx, spec, requestID)
 	if err != nil {
 		// Free the name again; this create never happened.
-		_ = s.releaseClaim(context.WithoutCancel(ctx), spec.Name, spec.ID)
+		_ = s.releaseClaim(context.WithoutCancel(ctx), spec.Name, spec.Owner, spec.ID)
 		return fmt.Errorf("reserving store record for %q: %w", spec.Name, err)
 	}
 	if err := s.ownClaim(ctx, spec.Name, cr); err != nil {
@@ -235,6 +242,30 @@ func (s *Store) Get(ctx context.Context, name string) (*StoredSpec, error) {
 	return &spec, nil
 }
 
+// GetByID returns the record with the given ID. Like Get, a missing
+// record is a Kubernetes NotFound error, so callers can swap one for the
+// other. Since #226 names are unique only per owner, so everything reached
+// through an {id} route must look records up by ID, never by name.
+func (s *Store) GetByID(ctx context.Context, id string) (*StoredSpec, error) {
+	cr, err := s.GetCR(ctx, id)
+	if errors.Is(err, ErrNotFound) {
+		return nil, apierrors.NewNotFound(agentInstanceGVR.GroupResource(), id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, taskOutputName(spec.ID), metav1.GetOptions{})
+		if err == nil {
+			spec.TaskOutput = out.Data[taskOutputKey]
+		} else if !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("reading task output for %q: %w", id, err)
+		}
+	}
+	return &spec, nil
+}
+
 // RequestDelete starts deleting the record: the CR gets its
 // deletionTimestamp, and the controller's finalizer tears the instance
 // down and then calls FinalizeRecord. requestID stamps the request, so the
@@ -264,7 +295,7 @@ func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) 
 	if err := s.DeletePendingCredentials(ctx, cr.Name); err != nil {
 		return err
 	}
-	if err := s.releaseClaim(ctx, cr.Spec.Name, cr.Name); err != nil {
+	if err := s.releaseClaim(ctx, cr.Spec.Name, cr.Spec.Owner, cr.Name); err != nil {
 		return err
 	}
 	return s.removeFinalizer(ctx, cr)
@@ -380,14 +411,17 @@ func (s *Store) updateStatus(ctx context.Context, cr *v1alpha1.AgentInstance) (*
 	return fromUnstructured(updated)
 }
 
-// claimName atomically reserves spec.Name for spec.ID. An existing claim
-// whose AgentInstance doesn't exist and that's older than staleClaimAge is
-// left over from an interrupted Create, and is replaced.
+// claimName atomically reserves spec.Name for spec.ID using a per-owner
+// claim (ownerNameClaimName). An existing claim whose AgentInstance doesn't
+// exist and that's older than staleClaimAge is left over from an interrupted
+// Create, and is replaced.
 func (s *Store) claimName(ctx context.Context, spec StoredSpec) error {
 	labels := recordLabels(spec)
 	labels[nameClaimLabel] = "true"
+	owner := effectiveOwner(spec.Owner)
+	claimName := ownerNameClaimName(ownerKey(owner), spec.Name)
 	claim := &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: nameClaimName(spec.Name), Namespace: s.namespace, Labels: labels},
+		ObjectMeta: metav1.ObjectMeta{Name: claimName, Namespace: s.namespace, Labels: labels},
 		Data:       map[string]string{nameClaimIDKey: spec.ID},
 	}
 	for attempt := 0; attempt < 2; attempt++ {
@@ -444,7 +478,7 @@ func (s *Store) claimIsStale(ctx context.Context, claim *corev1.ConfigMap) (bool
 	return true, nil
 }
 
-// ownClaim links name's claim to cr, so GC frees the name with the CR.
+// ownClaim links name's per-owner claim to cr, so GC frees the name with the CR.
 func (s *Store) ownClaim(ctx context.Context, name string, cr *v1alpha1.AgentInstance) error {
 	patch, err := json.Marshal(map[string]any{
 		"metadata": map[string]any{"ownerReferences": []metav1.OwnerReference{ownerRefTo(cr)}},
@@ -452,38 +486,38 @@ func (s *Store) ownClaim(ctx context.Context, name string, cr *v1alpha1.AgentIns
 	if err != nil {
 		return err
 	}
-	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Patch(ctx, nameClaimName(name), types.MergePatchType, patch, metav1.PatchOptions{})
+	owner := effectiveOwner(cr.Spec.Owner)
+	claimName := ownerNameClaimName(ownerKey(owner), name)
+	_, err = s.client.CoreV1().ConfigMaps(s.namespace).Patch(ctx, claimName, types.MergePatchType, patch, metav1.PatchOptions{})
 	return err
 }
 
-// releaseClaim deletes name's claim if it belongs to id (any claim when id
-// is empty and no AgentInstance exists for it).
-func (s *Store) releaseClaim(ctx context.Context, name, id string) error {
+// releaseClaim frees the name claims that belong to instance id, owned by
+// owner: its per-owner claim and, for an instance from before #226, the
+// old global claim the migration keeps for rollback. A claim naming another
+// ID is never touched -- with per-owner names, other owners can hold a
+// claim for the same name, so the claim to release must be found by owner,
+// not by name alone. Deletes are UID-preconditioned so a claim re-taken in
+// between survives.
+func (s *Store) releaseClaim(ctx context.Context, name, owner, id string) error {
 	claims := s.client.CoreV1().ConfigMaps(s.namespace)
-	claim, err := claims.Get(ctx, nameClaimName(name), metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	claimID := claim.Data[nameClaimIDKey]
-	if id != "" && claimID != id {
-		return nil // the name now belongs to another instance
-	}
-	if id == "" && claimID != "" {
-		if _, err := s.crs().Get(ctx, claimID, metav1.GetOptions{}); err == nil {
-			return nil
-		} else if !apierrors.IsNotFound(err) {
+	for _, claimName := range []string{ownerNameClaimName(ownerKey(effectiveOwner(owner)), name), nameClaimName(name)} {
+		claim, err := claims.Get(ctx, claimName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if claim.Data[nameClaimIDKey] != id {
+			continue // the name belongs to another instance
+		}
+		uid := claim.UID
+		err = claims.Delete(ctx, claimName, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
+		if err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 			return err
 		}
 	}
-	uid := claim.UID
-	err = claims.Delete(ctx, claim.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
-	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-		return nil
-	}
-	return err
+	return nil
 }
 
 func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance, output string) error {
@@ -508,6 +542,51 @@ func (s *Store) writeTaskOutput(ctx context.Context, cr *v1alpha1.AgentInstance,
 	})
 }
 
+// MigrateNameClaims creates a per-owner name claim for every instance that
+// doesn't have one, and backfills spec.owner to "none:" for instances with
+// an empty owner. Leaves old-format claims in place (they carry an
+// ownerReference to the CR, so Kubernetes garbage-collects them when the
+// instance is deleted). Idempotent: AlreadyExists counts as done.
+func (s *Store) MigrateNameClaims(ctx context.Context) error {
+	specs, err := s.List(ctx)
+	if err != nil {
+		return fmt.Errorf("listing instances for name-claim migration: %w", err)
+	}
+	var backfilled, createdClaims int
+	for _, spec := range specs {
+		// Backfill owner to "none:" if empty.
+		if spec.Owner == "" {
+			spec.Owner = "none:"
+			reqID, _ := newRequestID()
+			if err := s.SaveSpec(ctx, spec, reqID); err != nil {
+				log.Printf("store: migration: could not backfill owner for %q: %v", spec.Name, err)
+			} else {
+				backfilled++
+			}
+		}
+		// Create per-owner claim if it doesn't exist.
+		owner := effectiveOwner(spec.Owner)
+		claimName := ownerNameClaimName(ownerKey(owner), spec.Name)
+		labels := recordLabels(spec)
+		labels[nameClaimLabel] = "true"
+		claim := &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: claimName, Namespace: s.namespace, Labels: labels},
+			Data:       map[string]string{nameClaimIDKey: spec.ID},
+		}
+		_, err := s.client.CoreV1().ConfigMaps(s.namespace).Create(ctx, claim, metav1.CreateOptions{})
+		if apierrors.IsAlreadyExists(err) {
+			continue // already migrated
+		}
+		if err != nil {
+			return fmt.Errorf("creating per-owner name claim for %q: %w", spec.Name, err)
+		}
+		createdClaims++
+	}
+	log.Printf("store: migration complete: %d instances scanned, %d owners backfilled, %d per-owner claims created", len(specs), backfilled, createdClaims)
+	return nil
+}
+
+// GetCR returns the AgentInstance CR by ID.
 // decodeStoredSpec reads a pre-CR record ConfigMap (see
 // RemoveConfigMapRecords).
 func decodeStoredSpec(cm *corev1.ConfigMap) (*StoredSpec, error) {

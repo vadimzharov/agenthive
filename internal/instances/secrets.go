@@ -210,8 +210,8 @@ type InstancePasswords struct {
 // outright can already derive the same value with `kubectl get secret`;
 // this just saves that round trip, on request, not as part of the normal
 // list/get response.
-func (p *Provisioner) GetPasswords(ctx context.Context, name string) (InstancePasswords, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePasswords, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return InstancePasswords{}, ErrNotFound
 	}
@@ -260,18 +260,20 @@ var ErrNoBrowser = fmt.Errorf("this instance has no browser capability enabled")
 // rather than Basic auth, so the proxy needs the raw credentials to
 // perform that login itself (see apiserver/browser.go).
 type BrowserTarget struct {
-	ID        string
-	Namespace string
-	Username  string
-	Password  string
+	ID           string
+	InstanceName string
+	Namespace    string
+	Username     string
+	Password     string
+	Owner        string
 }
 
 // ResolveBrowserTarget looks up what's needed to proxy name's browser
 // sidecar web UI. Returns ErrNoBrowser when the capability isn't enabled
 // and ErrNotFound when no such instance exists -- both map to 4xx in
 // apiserver, same convention as ResolveTerminalTarget.
-func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (BrowserTarget, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, id string) (BrowserTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return BrowserTarget{}, ErrNotFound
 	}
@@ -283,10 +285,10 @@ func (p *Provisioner) ResolveBrowserTarget(ctx context.Context, name string) (Br
 	}
 	pw, ok := p.existingBrowserPassword(ctx, spec.Namespace)
 	if !ok {
-		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", name)
+		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", id)
 	}
 	// Username is fixed to "admin" by the chart -- see browser-secret.yaml.
-	return BrowserTarget{ID: spec.ID, Namespace: spec.Namespace, Username: "admin", Password: pw}, nil
+	return BrowserTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, Username: "admin", Password: pw, Owner: spec.Owner}, nil
 }
 
 // ErrNoTerminal means this instance has no embedded terminal to proxy --
@@ -306,10 +308,12 @@ var ErrNoTerminal = fmt.Errorf("this agent type has no embedded terminal")
 // anything else AgentHive already generated. Namespace is the
 // instance's StoredSpec.Namespace (hive-<id>), never its name.
 type TerminalTarget struct {
-	ID          string
-	Namespace   string
-	ServiceName string
-	AuthHeader  string
+	ID           string
+	InstanceName string
+	Namespace    string
+	ServiceName  string
+	AuthHeader   string
+	Owner        string
 }
 
 // ResolveTerminalTarget looks up what's needed to proxy name's embedded
@@ -318,8 +322,8 @@ type TerminalTarget struct {
 // ErrNotFound if no such instance exists at all -- apiserver maps both to
 // a 4xx, never a 500, since they're both about the request being
 // invalid, not the cluster side failing.
-func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (TerminalTarget, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, id string) (TerminalTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return TerminalTarget{}, ErrNotFound
 	}
@@ -347,11 +351,66 @@ func (p *Provisioner) ResolveTerminalTarget(ctx context.Context, name string) (T
 
 	pw, ok := p.existingServerPassword(ctx, *spec)
 	if !ok {
-		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", name)
+		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", id)
 	}
 	// "admin:" + the instance's own server password, same TTYD_CREDENTIAL
 	// convention either way (see templates/secret.yaml) -- ttyd's Basic
 	// auth doesn't care which agent type is running behind it.
 	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
-	return TerminalTarget{ID: spec.ID, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth}, nil
+	return TerminalTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+}
+
+// ResolveTerminalTargetByID resolves a terminal target from an instance ID.
+func (p *Provisioner) ResolveTerminalTargetByID(ctx context.Context, id string) (TerminalTarget, error) {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return TerminalTarget{}, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := p.store.GetByID(ctx, spec.ID)
+		if err == nil {
+			spec.TaskOutput = out.TaskOutput
+		}
+	}
+
+	var serviceName string
+	switch {
+	case spec.AgentType == AgentClaude, spec.AgentType == AgentCodex:
+		serviceName = spec.workloadName()
+	case spec.OpencodeTerminalEnabled:
+		serviceName = spec.terminalServiceName()
+	default:
+		return TerminalTarget{}, ErrNoTerminal
+	}
+
+	pw, ok := p.existingServerPassword(ctx, spec)
+	if !ok {
+		return TerminalTarget{}, fmt.Errorf("no server-auth secret found for %q -- the instance may still be provisioning", id)
+	}
+	auth := "Basic " + base64.StdEncoding.EncodeToString([]byte("admin:"+pw))
+	return TerminalTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, ServiceName: serviceName, AuthHeader: auth, Owner: spec.Owner}, nil
+}
+
+// ResolveBrowserTargetByID resolves a browser target from an instance ID.
+func (p *Provisioner) ResolveBrowserTargetByID(ctx context.Context, id string) (BrowserTarget, error) {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return BrowserTarget{}, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := p.store.GetByID(ctx, spec.ID)
+		if err == nil {
+			spec.TaskOutput = out.TaskOutput
+		}
+	}
+	if !spec.BrowserEnabled {
+		return BrowserTarget{}, ErrNoBrowser
+	}
+	pw, ok := p.existingBrowserPassword(ctx, spec.Namespace)
+	if !ok {
+		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", id)
+	}
+	return BrowserTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, Username: "admin", Password: pw, Owner: spec.Owner}, nil
 }

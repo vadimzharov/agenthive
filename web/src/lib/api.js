@@ -39,18 +39,21 @@ function sleep(ms, signal) {
 }
 
 export const api = {
-  listInstances: () => request("/api/instances"),
-  getInstance: (name) => request(`/api/instances/${encodeURIComponent(name)}`),
+  listInstances: (params) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/instances${qs ? "?" + qs : ""}`);
+  },
+  getInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}`),
   // Create/Update/Delete return 202 Accepted with the instance and a
   // requestId as soon as the change is saved (issue #147); the controller
   // applies it in the background. This polls until it's done: resolves to
   // the instance, or throws its applyError (err.instance is the instance;
   // AgentHive keeps retrying). Pass an AbortSignal to stop waiting -- the
   // change still gets applied.
-  waitForRequest: async (name, requestId, { signal, intervalMs = 1000, onProgress } = {}) => {
+  waitForRequest: async (id, requestId, { signal, intervalMs = 1000, onProgress } = {}) => {
     for (;;) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const inst = await request(`/api/instances/${encodeURIComponent(name)}`);
+      const inst = await request(`/api/instances/${encodeURIComponent(id)}`);
       onProgress?.(inst);
       if (inst.observedRequestId === requestId) {
         if (inst.applyError) {
@@ -80,35 +83,41 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  checkUpdateInstance: (name, payload) =>
-    request(`/api/instances/${encodeURIComponent(name)}/check`, {
+  checkUpdateInstance: (id, payload) =>
+    request(`/api/instances/${encodeURIComponent(id)}/check`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
-  updateInstance: (name, payload) =>
-    request(`/api/instances/${encodeURIComponent(name)}`, {
+  updateInstance: (id, payload) =>
+    request(`/api/instances/${encodeURIComponent(id)}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
   // 202: the instance shows as Deleting until the controller's teardown
   // finishes and it drops out of the list.
-  deleteInstance: (name) =>
-    request(`/api/instances/${encodeURIComponent(name)}?confirm=true`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
-  getInstancePasswords: (name) => request(`/api/instances/${encodeURIComponent(name)}/password`),
+  deleteInstance: (id) =>
+    request(`/api/instances/${encodeURIComponent(id)}?confirm=true`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+  getInstancePasswords: (id) => request(`/api/instances/${encodeURIComponent(id)}/password`),
   // Live pods, containers, volumes and events behind the Status tab (#42).
-  getInstanceDetails: (name) => request(`/api/instances/${encodeURIComponent(name)}/details`),
+  getInstanceDetails: (id) => request(`/api/instances/${encodeURIComponent(id)}/details`),
   // Rolls the instance's pods so they pick up edits that didn't restart
   // them on save -- the "Restart pending" badge (issue #48).
-  restartInstance: (name) => request(`/api/instances/${encodeURIComponent(name)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" } }),
+  restartInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" } }),
+  transferOwner: (id, owner) =>
+    request(`/api/instances/${encodeURIComponent(id)}/owner`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ owner }),
+    }),
 
   // Save a running Claude/Codex instance's config (login + session
   // history) onto AgentHive's own saved-configs PVC -- see issue #3.
   // savedConfigName defaults (server-side) to the instance's own name
   // when omitted.
-  saveInstanceConfig: (name, savedConfigName) =>
-    request(`/api/instances/${encodeURIComponent(name)}/save-config`, {
+  saveInstanceConfig: (id, savedConfigName) =>
+    request(`/api/instances/${encodeURIComponent(id)}/save-config`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: savedConfigName || "" }),

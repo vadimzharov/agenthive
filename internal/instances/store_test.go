@@ -55,6 +55,7 @@ func fullSpec() StoredSpec {
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskStatus: "Succeeded", TaskCompletedAt: &done,
+		Owner: "local:testuser",
 	}
 }
 
@@ -98,12 +99,13 @@ func TestCRConversionFoldsLegacyRepo(t *testing.T) {
 func TestStoreClaimLifecycle(t *testing.T) {
 	store, client := newCRTestStore()
 	ctx := context.Background()
-	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Provisioning: true}
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Provisioning: true, Owner: "local:testuser"}
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatal(err)
 	}
 
-	claim, err := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, nameClaimName("dev"), metav1.GetOptions{})
+	claimName := ownerNameClaimName(ownerKey(effectiveOwner(spec.Owner)), spec.Name)
+	claim, err := client.CoreV1().ConfigMaps(storeTestNS).Get(ctx, claimName, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,19 +156,27 @@ func deleteRecord(ctx context.Context, store *Store, name string) error {
 }
 
 func claimCM(name, id string, created time.Time) *corev1.ConfigMap {
+	// Use the legacy claim name for backward compat in tests.
 	return &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: nameClaimName(name), Namespace: storeTestNS, CreationTimestamp: metav1.NewTime(created)},
 		Data:       map[string]string{nameClaimIDKey: id},
 	}
 }
 
+func ownerClaimCM(owner, name, id string, created time.Time) *corev1.ConfigMap {
+	return &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: ownerNameClaimName(ownerKey(effectiveOwner(owner)), name), Namespace: storeTestNS, CreationTimestamp: metav1.NewTime(created)},
+		Data:       map[string]string{nameClaimIDKey: id},
+	}
+}
+
 func TestStoreStaleClaim(t *testing.T) {
 	ctx := context.Background()
-	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, Owner: "local:testuser"}
 
 	// A claim from a create that died before its CR existed, long enough
 	// ago: replaced.
-	store, _ := newCRTestStore(claimCM("dev", "zzzzzzzzzzzz", time.Now().Add(-time.Hour)))
+	store, _ := newCRTestStore(ownerClaimCM("local:testuser", "dev", "zzzzzzzzzzzz", time.Now().Add(-time.Hour)))
 	if err := store.Reserve(ctx, spec, "r1"); err != nil {
 		t.Fatalf("Reserve over a stale claim: %v", err)
 	}
@@ -175,7 +185,7 @@ func TestStoreStaleClaim(t *testing.T) {
 	}
 
 	// A fresh claim without a CR: that create may still be running.
-	store, _ = newCRTestStore(claimCM("dev", "zzzzzzzzzzzz", time.Now()))
+	store, _ = newCRTestStore(ownerClaimCM("local:testuser", "dev", "zzzzzzzzzzzz", time.Now()))
 	if err := store.Reserve(ctx, spec, "r1"); !errors.Is(err, ErrAlreadyExists) {
 		t.Fatalf("Reserve over a fresh claim: want ErrAlreadyExists, got %v", err)
 	}
@@ -187,7 +197,7 @@ func TestStoreStaleClaim(t *testing.T) {
 	if _, err := store.createCR(ctx, owner, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.client.CoreV1().ConfigMaps(storeTestNS).Create(ctx, claimCM("dev", owner.ID, time.Now().Add(-time.Hour)), metav1.CreateOptions{}); err != nil {
+	if _, err := store.client.CoreV1().ConfigMaps(storeTestNS).Create(ctx, ownerClaimCM("local:testuser", "dev", owner.ID, time.Now().Add(-time.Hour)), metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Reserve(ctx, spec, "r1"); !errors.Is(err, ErrAlreadyExists) {

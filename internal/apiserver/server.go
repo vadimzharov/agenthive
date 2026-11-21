@@ -132,37 +132,39 @@ func (s *Server) routes() {
 	// Pre-flight only: the create-instance dialog calls this before
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
-	s.route("GET /api/instances/{name}", owner, s.handleGet)
-	s.route("GET /api/instances/{name}/details", owner, s.handleDetails)
-	s.route("PUT /api/instances/{name}", owner, s.handleUpdate)
+	s.route("GET /api/instances/{id}", owner, s.handleGet)
+	s.route("GET /api/instances/{id}/details", owner, s.handleDetails)
+	s.route("PUT /api/instances/{id}", owner, s.handleUpdate)
 	// Pre-flight for Edit: the edit dialog calls this before saving, so
 	// hostname conflicts are shown before the dialog closes (issue #106).
-	s.route("POST /api/instances/{name}/check", owner, s.handleCheckUpdate)
-	s.route("DELETE /api/instances/{name}", owner, s.handleDelete)
+	s.route("POST /api/instances/{id}/check", owner, s.handleCheckUpdate)
+	s.route("DELETE /api/instances/{id}", owner, s.handleDelete)
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
 	// edit made (the "Restart pending" badge) -- issue #48.
-	s.route("POST /api/instances/{name}/restart", owner, s.handleRestart)
+	s.route("POST /api/instances/{id}/restart", owner, s.handleRestart)
 
 	// Subtree pattern (trailing slash): matches this path and everything
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc
 	// comment for why no path rewriting happens on ttyd's own side.
-	s.routeSensitive("GET /api/instances/{name}/terminal/", owner, s.handleInstanceTerminal)
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, s.handleInstanceTerminal)
 	// Same subtree convention as the terminal route above, for the
 	// browser sidecar's web UI (noVNC + assets + its websockify
 	// websocket, all path-relative) -- see browser.go for the webauth
 	// login the proxy performs on the admin's behalf.
-	s.routeSensitive("GET /api/instances/{name}/browser/", owner, s.handleInstanceBrowser)
-	s.routeSensitive("GET /api/instances/{name}/password", owner, s.handleGetInstancePasswords)
+	s.routeSensitive("GET /api/instances/{id}/browser/", owner, s.handleInstanceBrowser)
+	s.routeSensitive("GET /api/instances/{id}/password", owner, s.handleGetInstancePasswords)
 	// Exact path, not a subtree like the terminal route above: this is
 	// one logical WebSocket connection with no sub-resources of its own
 	// (see shell.go).
-	s.routeSensitive("GET /api/instances/{name}/shell", owner, s.handleInstanceShell)
-	s.routeSensitive("GET /api/instances/{name}/logs", owner, s.handleInstanceLogs)
+	s.routeSensitive("GET /api/instances/{id}/shell", owner, s.handleInstanceShell)
+	s.routeSensitive("GET /api/instances/{id}/logs", owner, s.handleInstanceLogs)
 	// Save that running instance's config (login + session history) onto
 	// AgentHive's own saved-configs PVC -- see instances.Provisioner.
 	// SaveConfig and issue #3. Independent of Delete: an admin saves
 	// explicitly, whenever, not as a delete-time checkbox.
-	s.route("POST /api/instances/{name}/save-config", owner, s.handleSaveConfig)
+	s.route("POST /api/instances/{id}/save-config", owner, s.handleSaveConfig)
+	// Admin-only: transfer ownership of an instance to another user.
+	s.route("PUT /api/instances/{id}/owner", admin, s.handleTransferOwner)
 
 	s.route("GET /api/saved-configs", userFiltered, s.handleListSavedConfigs)
 	s.route("DELETE /api/saved-configs/{name}", owner, s.handleDeleteSavedConfig)

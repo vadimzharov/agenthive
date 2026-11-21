@@ -1,0 +1,188 @@
+package apiserver
+
+import (
+	"context"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+// instanceIDPattern matches a valid instance ID (12-char base32).
+var instanceIDPattern = regexp.MustCompile(`^[bcdfghjklmnpqrstvwxz2456789]{12}$`)
+
+// deprecationUnixSeconds is the RFC 9745 structured date for the
+// {name} alias deprecation. Set to the date this PR was opened.
+const deprecationUnixSeconds = "1795132800" // 2026-11-20 in Unix seconds
+
+// instanceFor resolves the target instance for an {id} route. It:
+//  1. Tries the path parameter as an ID first.
+//  2. If not a valid ID or the caller doesn't own it, tries resolving
+//     as a name among the caller's own instances (alias).
+//  3. Applies the owner rule (owner or admin; foreign and unknown both
+//     404 with an identical body).
+//  4. Stamps audit target and crossUser.
+//  5. Writes the 404 itself and returns false.
+//
+// On success, returns the StoredSpec and whether the request was an alias
+// (for Deprecation header). The handler should NOT run its body if false.
+func (s *Server) instanceFor(w http.ResponseWriter, r *http.Request) (*instances.StoredSpec, bool, bool) {
+	param := r.PathValue("id")
+	if param == "" {
+		// Fallback for routes that haven't been updated yet.
+		param = r.PathValue("name")
+	}
+
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+	isAdmin := role == "admin"
+
+	var spec *instances.StoredSpec
+	isAlias := false
+
+	// Try as ID first.
+	if instanceIDPattern.MatchString(param) {
+		s, err := s.provisioner.GetStoredSpecByID(r.Context(), param)
+		if err == nil {
+			spec = s
+		}
+	}
+
+	// If not found as ID, or caller doesn't own it, try as name alias.
+	if spec == nil || (!isAdmin && instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(id.Subject)) {
+		aliasSpec, err := s.provisioner.GetByOwnerAndName(r.Context(), id.Subject, param)
+		if err == nil {
+			spec = aliasSpec
+			isAlias = true
+		}
+	}
+
+	if spec == nil {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false, false
+	}
+
+	// Owner check: admin or owner.
+	crossUser := isAdmin && instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(id.Subject)
+	if !isAdmin && instances.EffectiveOwner(spec.Owner) != instances.EffectiveOwner(id.Subject) {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false, false
+	}
+
+	// Write Deprecation header for alias hits.
+	if isAlias {
+		w.Header().Set("Deprecation", "@"+deprecationUnixSeconds)
+		w.Header().Set("Link", "</api/instances/"+spec.ID+">; rel=\"successor-version\"")
+	}
+
+	// Stamp audit target in the mutable holder so auditRecord can read it.
+	if h := instanceTargetFromContext(r.Context()); h != nil {
+		h.id = spec.ID
+		h.name = spec.Name
+		h.owner = spec.Owner
+		h.crossUser = crossUser
+	}
+
+	return spec, isAlias, crossUser
+}
+
+// instanceTargetKey is the context key for the resolved instance target.
+type instanceTargetKey struct{}
+
+// instanceTargetHolder is a mutable holder that instanceFor fills and
+// auditRecord reads. Using a pointer so the handler can mutate the
+// struct that the middleware's audit closure will later read.
+type instanceTargetHolder struct {
+	id        string
+	name      string
+	owner     string
+	crossUser bool
+}
+
+func withInstanceTargetHolder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, instanceTargetKey{}, &instanceTargetHolder{})
+}
+
+func instanceTargetFromContext(ctx context.Context) *instanceTargetHolder {
+	if h, ok := ctx.Value(instanceTargetKey{}).(*instanceTargetHolder); ok {
+		return h
+	}
+	return nil
+}
+
+// filterByOwner filters a list of specs to only those owned by the given
+// subject. Admins get all specs.
+func (s *Server) filterByOwner(specs []instances.StoredSpec, id Identity, role string) []instances.StoredSpec {
+	if role == "admin" {
+		return specs
+	}
+	var filtered []instances.StoredSpec
+	for _, s := range specs {
+		if instances.EffectiveOwner(s.Owner) == instances.EffectiveOwner(id.Subject) {
+			filtered = append(filtered, s)
+		}
+	}
+	if filtered == nil {
+		filtered = []instances.StoredSpec{}
+	}
+	return filtered
+}
+
+// filterInstances filters a list of Instance pointers by owner.
+func (s *Server) filterInstances(insts []*instances.Instance, id Identity, role string) []*instances.Instance {
+	if role == "admin" {
+		return insts
+	}
+	var filtered []*instances.Instance
+	for _, inst := range insts {
+		if instances.EffectiveOwner(inst.Spec.Owner) == instances.EffectiveOwner(id.Subject) {
+			filtered = append(filtered, inst)
+		}
+	}
+	if filtered == nil {
+		filtered = []*instances.Instance{}
+	}
+	return filtered
+}
+
+// ownerDisplayName returns a human-readable owner label for display.
+func ownerDisplayName(owner string) string {
+	e := instances.EffectiveOwner(owner)
+	if e == "none:" {
+		return "Unowned"
+	}
+	// Strip the prefix (local:, proxy:, etc.) for display.
+	if idx := strings.Index(e, ":"); idx > 0 {
+		return e[idx+1:]
+	}
+	return e
+}
+
+// tokenizedInstanceFor is instanceFor for the #242 tokenized subtree:
+// the instance must exist, the path token must be bound to it, and the
+// token's identity (role per request in local mode, the "r" claim in proxy
+// mode) must own it or be admin. It runs before any upstream is resolved,
+// so a foreign or unknown ID gets the same 404 without touching the pod.
+func (s *Server) tokenizedInstanceFor(w http.ResponseWriter, r *http.Request, idParam string, claims ProxyTokenClaims) (*instances.StoredSpec, bool) {
+	spec, err := s.provisioner.GetStoredSpecByID(r.Context(), idParam)
+	if err != nil {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false
+	}
+	if !TokenBoundToInstance(claims, spec.ID) {
+		http.Error(w, ProxyTokenWrongInstanceBody, http.StatusForbidden)
+		return nil, false
+	}
+	id := identityFromContext(r.Context())
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	mine := instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(id.Subject)
+	if !isAdmin && !mine {
+		writeError(w, http.StatusNotFound, instances.ErrNotFound)
+		return nil, false
+	}
+	if h := instanceTargetFromContext(r.Context()); h != nil {
+		h.id, h.name, h.owner, h.crossUser = spec.ID, spec.Name, spec.Owner, isAdmin && !mine
+	}
+	return spec, true
+}

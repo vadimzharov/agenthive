@@ -48,7 +48,7 @@ export default function App() {
       .catch(() => {})
       .then(() => api.getMe())
       .then((me) => {
-        setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
+        setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       })
       .catch((err) => {
         if (err.status === 401) {
@@ -77,8 +77,7 @@ export default function App() {
     };
     const handle403 = () => {
       // The server's 403 body is just "forbidden"; show what it means here.
-      // Non-admin users see no agents until per-owner access lands (#226).
-      setPermissionError("You don't have permission to view agents yet. Ask an AgentHive admin.");
+      setPermissionError("You don't have permission to view this resource.");
       setView({ type: "agents" });
     };
     window.addEventListener("auth-401", handle401);
@@ -94,7 +93,7 @@ export default function App() {
     try {
       await api.login(username, password);
       const me = await api.getMe();
-      setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode });
+      setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       setPermissionError("");
       setView({ type: "agents" });
     } catch (err) {
@@ -154,13 +153,25 @@ export default function App() {
         .createInstance(payload)
         .then((accepted) => {
           refreshInstances();
-          return api.waitForRequest(payload.name, accepted.requestId);
+          return api.waitForRequest(accepted.spec.id, accepted.requestId);
         })
         .catch((err) => setCreateError(`Failed to create "${payload.name}": ${err.message}`))
         .finally(refreshInstances);
     },
     [refreshInstances]
   );
+
+  const handleTransferOwner = useCallback(
+    async (id, owner) => {
+      await api.transferOwner(id, owner);
+      refreshInstances();
+    },
+    [refreshInstances]
+  );
+
+  // Owners exist only when users do: auth.mode none makes everyone admin and
+  // every instance unowned, so the Owner column and "Change owner" are noise there.
+  const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
 
   let page;
   if (sessionExpired) {
@@ -176,19 +187,21 @@ export default function App() {
   } else if (view.type === "login") {
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
   } else if (view.type === "agent") {
-    const instance = instances.find((i) => i.spec.name === view.name);
+    const instance = instances.find((i) => i.spec.id === view.id);
     page = (
       <AgentPage
         instance={instance}
         loading={instancesLoading && !instance}
         tab={view.tab}
-        onTabChange={(tab) => setView({ type: "agent", name: view.name, tab })}
+        onTabChange={(tab) => setView({ type: "agent", id: view.id, tab })}
         onBack={() => navigate({ type: "agents" })}
         onRefresh={refreshInstances}
+        user={user}
+        authMode={authMode}
       />
     );
   } else if (view.type === "task-output") {
-    const instance = instances.find((i) => i.spec.name === view.name);
+    const instance = instances.find((i) => i.spec.id === view.id);
     page = (
       <TaskOutputPage
         instance={instance}
@@ -235,9 +248,11 @@ export default function App() {
         onCreate={handleCreate}
         createError={createError}
         onDismissCreateError={() => setCreateError("")}
-        onViewTaskOutput={(inst) => navigate({ type: "task-output", name: inst.spec.name })}
-        onOpenStatus={(inst) => navigate({ type: "agent", name: inst.spec.name, tab: "status" })}
-        onOpenAgent={(inst) => navigate({ type: "agent", name: inst.spec.name, tab: "terminal" })}
+        onViewTaskOutput={(inst) => navigate({ type: "task-output", id: inst.spec.id })}
+        onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
+        onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "terminal" })}
+        showOwners={showOwners}
+        onTransferOwner={handleTransferOwner}
       />
     );
   }

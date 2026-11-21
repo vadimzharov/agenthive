@@ -40,8 +40,8 @@ type ShellTarget struct {
 // names its one container "task" regardless of agentType), "opencode"
 // for persistent-mode opencode, "agent" for persistent-mode Claude/Codex
 // (templates/statefulset.yaml's own container names).
-func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (ShellTarget, error) {
-	spec, err := p.store.Get(ctx, name)
+func (p *Provisioner) ResolveShellTarget(ctx context.Context, id string) (ShellTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return ShellTarget{}, ErrNotFound
 	}
@@ -84,15 +84,57 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, name string) (Shel
 	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName}, nil
 }
 
-// execInTarget resolves the shell target for name and runs command in
-// the pod's container, bridging stdin/stdout/resize.  Used by both Exec
-// (root shell) and ExecAgent (agent-uid shell).
-func (p *Provisioner) execInTarget(ctx context.Context, name string, command []string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-	target, err := p.ResolveShellTarget(ctx, name)
+// ResolveShellTargetByID resolves a shell target from an instance ID.
+func (p *Provisioner) ResolveShellTargetByID(ctx context.Context, id string) (ShellTarget, error) {
+	cr, err := p.store.GetCR(ctx, id)
 	if err != nil {
-		return err
+		return ShellTarget{}, err
+	}
+	spec := crToSpec(cr)
+	if spec.Mode == "task" {
+		out, err := p.store.GetByID(ctx, spec.ID)
+		if err == nil {
+			spec.TaskOutput = out.TaskOutput
+		}
 	}
 
+	var podName, containerName string
+	if spec.Mode == "task" {
+		pod, err := findTaskPod(ctx, p.k8s, spec)
+		if err != nil {
+			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
+		}
+		podName = pod.Name
+		containerName = "task"
+	} else {
+		podName = spec.podName()
+		containerName = "agent"
+		if spec.AgentType == AgentOpenCode {
+			containerName = "opencode"
+		}
+	}
+
+	pod, err := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, podName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return ShellTarget{}, ErrPodNotRunning
+	}
+	if err != nil {
+		return ShellTarget{}, fmt.Errorf("getting pod %q: %w", podName, err)
+	}
+	if pod.Status.Phase != corev1.PodRunning {
+		return ShellTarget{}, ErrPodNotRunning
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Name == containerName && !cs.Ready {
+			return ShellTarget{}, ErrPodNotRunning
+		}
+	}
+
+	return ShellTarget{Namespace: spec.Namespace, PodName: podName, ContainerName: containerName}, nil
+}
+
+// execInResolvedTarget runs command in a pre-resolved ShellTarget.
+func (p *Provisioner) execInResolvedTarget(ctx context.Context, target ShellTarget, command []string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
 	req := p.k8s.CoreV1().RESTClient().Post().
 		Resource("pods").
 		Namespace(target.Namespace).
@@ -120,6 +162,17 @@ func (p *Provisioner) execInTarget(ctx context.Context, name string, command []s
 	})
 }
 
+// execInTarget resolves the shell target for name and runs command in
+// the pod's container, bridging stdin/stdout/resize.  Used by both Exec
+// (root shell) and ExecAgent (agent-uid shell).
+func (p *Provisioner) execInTarget(ctx context.Context, id string, command []string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	target, err := p.ResolveShellTarget(ctx, id)
+	if err != nil {
+		return err
+	}
+	return p.execInResolvedTarget(ctx, target, command, stdin, stdout, sizeQueue)
+}
+
 // Exec opens an interactive shell inside name's main container, bridging
 // stdin/stdout/resize with the caller -- the apiserver layer (shell.go in
 // internal/apiserver) is what actually adapts a browser WebSocket
@@ -132,8 +185,13 @@ func (p *Provisioner) execInTarget(ctx context.Context, name string, command []s
 // instance with no cloneRepo) lands the admin somewhere immediately
 // useful -- matching the actual reason this feature exists: checking
 // files and running commands in context, not landing in an empty "/".
-func (p *Provisioner) Exec(ctx context.Context, name string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-	return p.execInTarget(ctx, name, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
+func (p *Provisioner) Exec(ctx context.Context, id string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	return p.execInTarget(ctx, id, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
+}
+
+// ExecByID opens an interactive shell using a pre-resolved ShellTarget.
+func (p *Provisioner) ExecByID(ctx context.Context, target ShellTarget, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	return p.execInResolvedTarget(ctx, target, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
 }
 
 // agentShellScript is the single-script that discovers the agent process,
@@ -220,7 +278,14 @@ fi
 // running as the agent's uid/gid (not root). It uses a single exec call
 // with agentShellScript that discovers the agent process, prints an
 // identity banner, and drops privileges via su-exec.
-func (p *Provisioner) ExecAgent(ctx context.Context, name string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+func (p *Provisioner) ExecAgent(ctx context.Context, id string, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
 	script := strings.TrimSpace(agentShellScript)
-	return p.execInTarget(ctx, name, []string{"/bin/sh", "-c", script}, stdin, stdout, sizeQueue)
+	return p.execInTarget(ctx, id, []string{"/bin/sh", "-c", script}, stdin, stdout, sizeQueue)
+}
+
+// ExecAgentByID opens an interactive shell using a pre-resolved ShellTarget,
+// running as the agent's uid/gid (not root).
+func (p *Provisioner) ExecAgentByID(ctx context.Context, target ShellTarget, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	script := strings.TrimSpace(agentShellScript)
+	return p.execInResolvedTarget(ctx, target, []string{"/bin/sh", "-c", script}, stdin, stdout, sizeQueue)
 }

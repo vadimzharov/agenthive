@@ -234,7 +234,7 @@ function SectionTitle({ children, right }) {
 // Full status view: the agent page's Status tab.
 export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
   const conditions = instance.conditions || [];
-  const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.name);
+  const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.id);
   const progress = stepProgress(instance);
   const running = progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase);
   useTicker(running);

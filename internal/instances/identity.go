@@ -2,6 +2,8 @@ package instances
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/big"
 )
@@ -81,4 +83,25 @@ func mainHostSuffix(agentType AgentType) string {
 		return hostSuffixUI
 	}
 	return hostSuffixTerminal
+}
+
+// ownerKey returns the first 12 hex chars of SHA-256(subject).
+// Used for per-owner name claims and the owner label.
+func ownerKey(subject string) string {
+	sum := sha256.Sum256([]byte(subject))
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// effectiveOwner returns the effective owner string for a spec.
+// Empty owner is treated as "none:".
+func effectiveOwner(owner string) string {
+	if owner == "" {
+		return "none:"
+	}
+	return owner
+}
+
+// EffectiveOwner is the exported version for use in apiserver.
+func EffectiveOwner(owner string) string {
+	return effectiveOwner(owner)
 }

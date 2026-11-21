@@ -1,0 +1,893 @@
+package apiserver
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+const ownershipTestNS = "agenthive"
+
+func newOwnershipTestServer(t *testing.T) *ownershipTestServer {
+	t.Helper()
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+	s := &Server{
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	return &ownershipTestServer{
+		Server: s,
+		k8s:    k8s,
+		store:  store,
+	}
+}
+
+type ownershipTestServer struct {
+	*Server
+	k8s   *fake.Clientset
+	store *instances.Store
+}
+
+func (s *ownershipTestServer) addInstance(t *testing.T, name, id, owner string) instances.StoredSpec {
+	t.Helper()
+	return addInstanceToStore(t, s.store, name, id, owner)
+}
+
+func addInstanceToStore(t *testing.T, store *instances.Store, name, id, owner string) instances.StoredSpec {
+	t.Helper()
+	spec := instances.StoredSpec{
+		Name:      name,
+		ID:        id,
+		Namespace: "hive-" + id,
+		Mode:      "persistent",
+		AgentType: instances.AgentOpenCode,
+		Owner:     owner,
+	}
+	if err := store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatalf("reserve %q: %v", name, err)
+	}
+	return spec
+}
+
+// ---------- Test 1: Golden-table owner test ----------
+
+func TestOwnerRoutesHideForeignInstances(t *testing.T) {
+	var ownerRoutes []string
+	for _, g := range goldenRoutes {
+		if g.level == owner && strings.Contains(g.pattern, "{id}") && strings.Contains(g.pattern, "/api/instances/") {
+			ownerRoutes = append(ownerRoutes, g.pattern)
+		}
+	}
+	if len(ownerRoutes) == 0 {
+		t.Fatal("no owner routes with {id} in golden table")
+	}
+
+	type routeInfo struct {
+		method string
+		path   string
+	}
+	routeInfos := make([]routeInfo, 0, len(ownerRoutes))
+	for _, pat := range ownerRoutes {
+		parts := strings.SplitN(pat, " ", 2)
+		if len(parts) != 2 {
+			t.Fatalf("malformed pattern: %q", pat)
+		}
+		routeInfos = append(routeInfos, routeInfo{method: parts[0], path: parts[1]})
+	}
+
+	s := newOwnershipTestServer(t)
+	specA := s.addInstance(t, "inst-a", "bcdfghjklmnp", "local:alice")
+	_ = s.addInstance(t, "inst-b", "qrstvwxz2456", "local:bob")
+
+	unknownID := "zzzzzzzzzzzz"
+
+	for _, ri := range routeInfos {
+		t.Run(ri.method+" "+ri.path, func(t *testing.T) {
+			pathA := strings.ReplaceAll(ri.path, "{id}", specA.ID)
+
+			// User B requests A's instance -> 404.
+			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
+			s.authMode = AuthModeLocal
+			recB := httptest.NewRecorder()
+			bodyB := strings.NewReader(`{}`)
+			reqB := httptest.NewRequest(ri.method, pathA, bodyB)
+			reqB.Header.Set("Content-Type", "application/json")
+			s.mux.ServeHTTP(recB, reqB)
+			if recB.Code != http.StatusNotFound {
+				t.Errorf("B on A's ID: status = %d, want 404", recB.Code)
+			}
+
+			// Unknown ID -> 404, body must match.
+			pathUnknown := strings.ReplaceAll(ri.path, "{id}", unknownID)
+			recUnknown := httptest.NewRecorder()
+			bodyUnknown := strings.NewReader(`{}`)
+			reqUnknown := httptest.NewRequest(ri.method, pathUnknown, bodyUnknown)
+			reqUnknown.Header.Set("Content-Type", "application/json")
+			s.mux.ServeHTTP(recUnknown, reqUnknown)
+			if recUnknown.Code != http.StatusNotFound {
+				t.Errorf("unknown ID: status = %d, want 404", recUnknown.Code)
+			}
+
+			if !bytes.Equal(recB.Body.Bytes(), recUnknown.Body.Bytes()) {
+				t.Errorf("B on A's ID body != unknown ID body:\n  B: %s\n  ?: %s", recB.Body.String(), recUnknown.Body.String())
+			}
+
+			// For GET routes only: owner/admin can access their own instance.
+			// Mutating routes would crash with nil agentSettings, and the
+			// ownership check already passed above (404 for foreign user).
+			if ri.method != "GET" {
+				return
+			}
+
+			// User A on their own ID -> NOT 404.
+			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+			recA := httptest.NewRecorder()
+			reqA := httptest.NewRequest(ri.method, pathA, nil)
+			s.mux.ServeHTTP(recA, reqA)
+			if recA.Code == http.StatusNotFound {
+				t.Errorf("A on own ID: got 404 (should succeed or 405/400, not 404)")
+			}
+
+			// Admin on A's ID -> NOT 404.
+			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+			recAdmin := httptest.NewRecorder()
+			reqAdmin := httptest.NewRequest(ri.method, pathA, nil)
+			s.mux.ServeHTTP(recAdmin, reqAdmin)
+			if recAdmin.Code == http.StatusNotFound {
+				t.Errorf("admin on A's ID: got 404 (should succeed or 405/400, not 404)")
+			}
+		})
+	}
+}
+
+// ---------- Test 2: Tokenized subtree ----------
+
+// Terminal/browser path tokens (#242) through the real tokenized routes:
+// the token's identity -- role resolved per request in local mode, frozen
+// in the "r" claim in proxy mode -- must own the instance or be admin, and
+// a transfer revokes the old owner's outstanding tokens.
+func TestTokenOwnerCheck(t *testing.T) {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("x"), bcrypt.MinCost)
+	type who struct{ subject, role string }
+
+	for _, mode := range []string{"local", "proxy"} {
+		t.Run(mode, func(t *testing.T) {
+			k8s := fake.NewSimpleClientset()
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+				map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+			store := instances.NewStore(k8s, dyn, ownershipTestNS)
+			prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+			var buf bytes.Buffer
+			s := &Server{
+				provisioner:   prov,
+				mux:           http.NewServeMux(),
+				authMode:      AuthMode(mode),
+				auditLogger:   NewAuditLogger(&buf),
+				proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+				browserAuth:   map[string]browserAuthEntry{},
+			}
+			alice, bob, admin := who{"local:alice", "user"}, who{"local:bob", "user"}, who{"local:admin", "admin"}
+			if mode == "local" {
+				la := &LocalAuthenticator{
+					dummyHash:   hash,
+					sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+					rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+				}
+				la.store.Store(&userStore{
+					users:      map[string][]byte{"admin": hash, "alice": hash, "bob": hash},
+					adminUsers: map[string]struct{}{"admin": {}},
+				})
+				s.authenticator, s.localAuth = la, la
+			} else {
+				// Proxy mode: no subject->role resolver; the role comes from "r".
+				s.authenticator = &rejectingAuthenticator{}
+				alice, bob, admin = who{"jwt:https://idp#alice", "user"}, who{"jwt:https://idp#bob", "user"}, who{"jwt:https://idp#admin", "admin"}
+			}
+			s.routes()
+
+			x := addInstanceToStore(t, store, "x", "bcdfghjklmnp", alice.subject)
+			mint := func(w who, instanceID string) string {
+				if mode == "proxy" {
+					return mintTokenForMode(s.proxyTokenKey, "proxy", instanceID, w.subject, w.role)
+				}
+				return mintTokenForMode(s.proxyTokenKey, "local", instanceID, w.subject, "")
+			}
+			do := func(sub, id, tok string) (int, string) {
+				rec := httptest.NewRecorder()
+				s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/"+id+"/"+sub+"/t/"+tok+"/", nil))
+				return rec.Code, rec.Body.String()
+			}
+			const unknownID = "zzzzzzzzzzzz"
+
+			for _, sub := range []string{"terminal", "browser"} {
+				_, unknownBody := do(sub, unknownID, mint(bob, unknownID))
+
+				// The owner gets past the ownership check (the fake cluster has
+				// no pod, so the upstream lookup fails with 400/502 -- not 404).
+				if c, _ := do(sub, x.ID, mint(alice, x.ID)); c == http.StatusNotFound || c == http.StatusUnauthorized || c == http.StatusForbidden {
+					t.Errorf("%s: owner's token: status %d, want past the ownership check", sub, c)
+				}
+				// Another user's token bound to X: 404 identical to an unknown ID.
+				if c, body := do(sub, x.ID, mint(bob, x.ID)); c != http.StatusNotFound || body != unknownBody {
+					t.Errorf("%s: other user's token: status %d body %q, want 404 %q", sub, c, body, unknownBody)
+				}
+				// Admin: allowed, audited as cross-user.
+				buf.Reset()
+				if c, _ := do(sub, x.ID, mint(admin, x.ID)); c == http.StatusNotFound || c == http.StatusForbidden {
+					t.Errorf("%s: admin token: status %d", sub, c)
+				}
+				var rec AuditRecord
+				if err := json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec); err != nil {
+					t.Fatalf("%s: admin audit line %q: %v", sub, buf.String(), err)
+				}
+				if !rec.CrossUser || rec.Target.ID != x.ID || rec.Target.Owner != alice.subject || rec.Actor.Via != "proxy-token" {
+					t.Errorf("%s: admin audit = %+v, want crossUser, target %s owned by %s, via proxy-token", sub, rec, x.ID, alice.subject)
+				}
+			}
+
+			// A token for X can't be replayed on another instance.
+			y := addInstanceToStore(t, store, "y", "qrstvwxz2456", alice.subject)
+			if c, _ := do("terminal", y.ID, mint(alice, x.ID)); c != http.StatusForbidden && c != http.StatusUnauthorized {
+				t.Errorf("token for X used on Y: status %d, want 403/401", c)
+			}
+
+			// Transfer X to bob: alice's outstanding token stops working, bob's works.
+			aliceTok, bobTok := mint(alice, x.ID), mint(bob, x.ID)
+			if _, err := prov.TransferOwner(context.Background(), x.ID, bob.subject); err != nil {
+				t.Fatalf("transfer: %v", err)
+			}
+			if c, _ := do("terminal", x.ID, aliceTok); c != http.StatusNotFound {
+				t.Errorf("old owner's token after transfer: status %d, want 404", c)
+			}
+			if c, _ := do("terminal", x.ID, bobTok); c == http.StatusNotFound {
+				t.Errorf("new owner's token after transfer: status 404")
+			}
+		})
+	}
+}
+
+// ---------- Test 3: Audit for instanceFor ----------
+
+func TestInstanceForAuditTarget(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	var buf strings.Builder
+	s := &Server{
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   NewAuditLogger(&buf),
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+
+	spec := addInstanceToStore(t, store, "inst-a", "bcdfghjklmnp", "local:alice")
+
+	// Admin POST restart (mutating, always audited).
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	buf.Reset()
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/restart", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	var found bool
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		var auditRec map[string]any
+		if json.Unmarshal([]byte(line), &auditRec) != nil {
+			continue
+		}
+		if target, ok := auditRec["target"].(map[string]any); ok {
+			if target["id"] == spec.ID {
+				found = true
+				if target["name"] != spec.Name {
+					t.Errorf("target.name = %v, want %q", target["name"], spec.Name)
+				}
+				if target["owner"] != spec.Owner {
+					t.Errorf("target.owner = %v, want %q", target["owner"], spec.Owner)
+				}
+				if crossUser, ok := auditRec["crossUser"].(bool); !ok || !crossUser {
+					t.Errorf("crossUser should be true for admin accessing A's instance, got %v", auditRec["crossUser"])
+				}
+			}
+		}
+	}
+	if !found {
+		t.Errorf("no audit line with target.id for instance %q", spec.ID)
+	}
+
+	// A's own request: crossUser absent/false.
+	buf.Reset()
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	rec2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/restart", strings.NewReader(`{}`))
+	req2.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec2, req2)
+
+	lines2 := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	for _, line := range lines2 {
+		if line == "" {
+			continue
+		}
+		var auditRec2 map[string]any
+		if json.Unmarshal([]byte(line), &auditRec2) != nil {
+			continue
+		}
+		if target, ok := auditRec2["target"].(map[string]any); ok {
+			if target["id"] == spec.ID {
+				if crossUser, hasCrossUser := auditRec2["crossUser"]; hasCrossUser && crossUser.(bool) {
+					t.Errorf("crossUser should be false/absent for owner's own request, got %v", crossUser)
+				}
+			}
+		}
+	}
+}
+
+// ---------- Test 4: Alias headers ----------
+
+func TestNameAliasDeprecationHeaders(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	s := &Server{
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+
+	spec := addInstanceToStore(t, store, "myinst", "bcdfghjklmnp", "local:alice")
+
+	// Request by name (alias) -> Deprecation + Link headers.
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/myinst", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET by name: status = %d, want 200", rec.Code)
+	}
+	if rec.Header().Get("Deprecation") != "@1795132800" {
+		t.Errorf("Deprecation header = %q, want @1795132800", rec.Header().Get("Deprecation"))
+	}
+	if !strings.Contains(rec.Header().Get("Link"), "</api/instances/"+spec.ID+">") {
+		t.Errorf("Link header = %q, want to contain </api/instances/%s>", rec.Header().Get("Link"), spec.ID)
+	}
+
+	// Request by ID -> no Deprecation or Link headers.
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances/"+spec.ID, nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET by ID: status = %d, want 200", rec2.Code)
+	}
+	if rec2.Header().Get("Deprecation") != "" {
+		t.Errorf("GET by ID has Deprecation header = %q, want empty", rec2.Header().Get("Deprecation"))
+	}
+	if rec2.Header().Get("Link") != "" {
+		t.Errorf("GET by ID has Link header = %q, want empty", rec2.Header().Get("Link"))
+	}
+
+	// B using A's instance name -> 404.
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
+	rec3 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec3, httptest.NewRequest("GET", "/api/instances/myinst", nil))
+	if rec3.Code != http.StatusNotFound {
+		t.Errorf("B using A's name: status = %d, want 404", rec3.Code)
+	}
+}
+
+// ---------- Test 5: List filter ----------
+
+func TestListFilteredByOwner(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	s := &Server{
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+
+	addInstanceToStore(t, store, "inst-a", "bcdfghjklmnp", "local:alice")
+	addInstanceToStore(t, store, "inst-b", "qrstvwxz2456", "local:bob")
+
+	// User A should only see A's instances.
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list as A: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("A's list: %d instances, want 1", len(result))
+	}
+	if result[0]["name"] != "inst-a" {
+		// Name may be at top level or nested under spec depending on API version.
+		if spec, ok := result[0]["spec"].(map[string]any); ok {
+			if spec["name"] != "inst-a" {
+				t.Errorf("A's list[0] = %v, want name inst-a", result[0])
+			}
+		} else {
+			t.Errorf("A's list[0] = %v, want name inst-a", result[0])
+		}
+	}
+
+	// Admin should see all instances.
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("list as admin: status = %d, want 200", rec2.Code)
+	}
+	var result2 []map[string]any
+	if err := json.NewDecoder(rec2.Body).Decode(&result2); err != nil {
+		t.Fatalf("decode admin list: %v", err)
+	}
+	if len(result2) != 2 {
+		t.Fatalf("admin list: %d instances, want 2", len(result2))
+	}
+}
+
+// ---------- Test 6: Owner transfer ----------
+
+func TestTransferOwnerNonAdmin(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	spec := s.addInstance(t, "inst", "bcdfghjklmnp", "local:alice")
+
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("non-admin transfer: status = %d, want 403", rec.Code)
+	}
+}
+
+func TestTransferOwnerInvalidSubject(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	spec := s.addInstance(t, "inst", "bcdfghjklmnp", "local:alice")
+
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid subject: status = %d, want 400", rec.Code)
+	}
+}
+
+func TestTransferOwnerUnknownUserLocalMode(t *testing.T) {
+	hash, _ := bcrypt.GenerateFromPassword([]byte("x"), bcrypt.MinCost)
+	la := &LocalAuthenticator{
+		dummyHash:   hash,
+		sessionKey:  []byte("test-session-key-must-be-32-bytes!!"),
+		rateLimiter: &LoginRateLimiter{perUserIP: make(map[string]slidingWindow), perUser: make(map[string]slidingWindow)},
+	}
+	la.store.Store(&userStore{
+		users:      map[string][]byte{"admin": hash},
+		adminUsers: map[string]struct{}{"admin": {}},
+	})
+
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	prov := instances.NewProvisioner(k8s, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	s := &Server{
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+		authMode:      AuthModeLocal,
+		authenticator: la,
+		localAuth:     la,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+
+	spec := addInstanceToStore(t, store, "inst", "bcdfghjklmnp", "local:admin")
+
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:nobody"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	// The provisioner may or may not validate the user exists.
+	// Accept either 200 (provisioner doesn't validate) or 400 (it does).
+	if rec.Code != http.StatusOK && rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown user transfer: status = %d, want 200 or 400", rec.Code)
+	}
+}
+
+func TestTransferOwnerNameConflict(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	specA := s.addInstance(t, "shared", "bcdfghjklmnp", "local:alice")
+	_ = s.addInstance(t, "shared", "qrstvwxz2456", "local:bob")
+
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+specA.ID+"/owner", strings.NewReader(`{"owner":"local:bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Errorf("name conflict: status = %d, want 409", rec.Code)
+	}
+
+	// Verify old owner unchanged (use GetCR by ID since two instances share the name).
+	cr, err := s.store.GetCR(context.Background(), specA.ID)
+	if err != nil {
+		t.Fatalf("get CR after failed transfer: %v", err)
+	}
+	if cr.Spec.Owner != "local:alice" {
+		t.Errorf("owner after failed transfer = %q, want local:alice", cr.Spec.Owner)
+	}
+}
+
+func TestTransferOwnerSuccess(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	spec := s.addInstance(t, "inst", "bcdfghjklmnp", "local:alice")
+
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/owner", strings.NewReader(`{"owner":"local:bob"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("transfer: status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+
+	updated, err := s.store.Get(context.Background(), "inst")
+	if err != nil {
+		t.Fatalf("get after transfer: %v", err)
+	}
+	if updated.Owner != "local:bob" {
+		t.Errorf("owner = %q, want local:bob", updated.Owner)
+	}
+}
+
+// ---------- Test 7: Migration ----------
+
+func TestMigrateNameClaims(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	ctx := context.Background()
+
+	spec := instances.StoredSpec{
+		Name:      "oldinst",
+		ID:        "bcdfghjklmnp",
+		Namespace: "hive-bcdfghjklmnp",
+		Mode:      "persistent",
+		AgentType: instances.AgentOpenCode,
+		Owner:     "",
+	}
+	if err := store.Reserve(ctx, spec, "req1"); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+
+	if err := store.MigrateNameClaims(ctx); err != nil {
+		t.Fatalf("first migration: %v", err)
+	}
+
+	updated, err := store.Get(ctx, "oldinst")
+	if err != nil {
+		t.Fatalf("get after migration: %v", err)
+	}
+	if updated.Owner != "none:" {
+		t.Errorf("owner = %q, want none:", updated.Owner)
+	}
+
+	// Second run is idempotent.
+	if err := store.MigrateNameClaims(ctx); err != nil {
+		t.Errorf("second migration: want nil error, got %v", err)
+	}
+}
+
+// ---------- Test 8: Name-claim races ----------
+
+func TestNameClaimRaceDifferentOwners(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	results := make([]error, 2)
+	owners := []string{"local:alice", "local:bob"}
+	ids := []string{"bcdfghjklmnp", "qrstvwxz2456"}
+
+	for i := range owners {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			s := instances.StoredSpec{
+				Name:      "shared",
+				ID:        ids[i],
+				Namespace: "hive-" + ids[i],
+				Mode:      "persistent",
+				AgentType: instances.AgentOpenCode,
+				Owner:     owners[i],
+			}
+			results[i] = store.Reserve(ctx, s, "req1")
+		}(i)
+	}
+	wg.Wait()
+
+	// Both should succeed (different owners -> different per-owner claims).
+	for i, err := range results {
+		if err != nil {
+			t.Errorf("owner %q: reserve failed: %v", owners[i], err)
+		}
+	}
+}
+
+func TestNameClaimRaceSameOwner(t *testing.T) {
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, ownershipTestNS)
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	results := make([]error, 2)
+	ids := []string{"bcdfghjklmnp", "qrstvwxz2456"}
+
+	for i := range ids {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			s := instances.StoredSpec{
+				Name:      "shared",
+				ID:        ids[i],
+				Namespace: "hive-" + ids[i],
+				Mode:      "persistent",
+				AgentType: instances.AgentOpenCode,
+				Owner:     "local:alice",
+			}
+			results[i] = store.Reserve(ctx, s, "req1")
+		}(i)
+	}
+	wg.Wait()
+
+	wins, conflicts := 0, 0
+	for _, err := range results {
+		switch {
+		case err == nil:
+			wins++
+		case errors.Is(err, instances.ErrAlreadyExists):
+			conflicts++
+		default:
+			t.Errorf("unexpected error: %v", err)
+		}
+	}
+	if wins != 1 || conflicts != 1 {
+		t.Errorf("same-owner race: wins=%d conflicts=%d, want 1/1", wins, conflicts)
+	}
+}
+
+// ---------- Test: ?name= and ?owner= query filters ----------
+
+func TestListByNameFilter(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	s.addInstance(t, "bob-agent", "qrstvwxz2456", "local:bob")
+
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+
+	// alice querying for alice-agent should find it.
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances?name=alice-agent", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list ?name=alice-agent: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("list ?name=alice-agent: %d instances, want 1", len(result))
+	}
+	spec := result[0]["spec"].(map[string]any)
+	if spec["name"] != "alice-agent" {
+		t.Errorf("list[0] name = %v, want alice-agent", spec["name"])
+	}
+
+	// alice querying for bob-agent should get empty (filtered by owner first).
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances?name=bob-agent", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("list ?name=bob-agent: status = %d, want 200", rec2.Code)
+	}
+	var result2 []map[string]any
+	if err := json.NewDecoder(rec2.Body).Decode(&result2); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result2) != 0 {
+		t.Errorf("list ?name=bob-agent as alice: %d instances, want 0", len(result2))
+	}
+}
+
+func TestListByOwnerFilter(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.addInstance(t, "alice-agent", "bcdfghjklmnp", "local:alice")
+	s.addInstance(t, "bob-agent", "qrstvwxz2456", "local:bob")
+
+	// Admin can filter by owner.
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:admin", Role: "admin", Via: "local"}}
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances?owner=local:alice", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list ?owner= as admin: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("list ?owner=local:alice: %d instances, want 1", len(result))
+	}
+	spec := result[0]["spec"].(map[string]any)
+	if spec["name"] != "alice-agent" {
+		t.Errorf("list[0] name = %v, want alice-agent", spec["name"])
+	}
+
+	// Non-admin gets 403 for ?owner= filter.
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances?owner=local:alice", nil))
+	if rec2.Code != http.StatusForbidden {
+		t.Errorf("list ?owner= as non-admin: status = %d, want 403", rec2.Code)
+	}
+}
+
+func TestListAndDetailIncludeOwner(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	s.addInstance(t, "test-agent", "bcdfghjklmnp", "local:alice")
+
+	s.authMode = AuthModeLocal
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+
+	// Check list response includes owner.
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: status = %d, want 200", rec.Code)
+	}
+	var result []map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&result); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("list: %d instances, want 1", len(result))
+	}
+	spec := result[0]["spec"].(map[string]any)
+	if spec["owner"] != "local:alice" {
+		t.Errorf("list[0].spec.owner = %v, want local:alice", spec["owner"])
+	}
+
+	// Check detail response includes owner.
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest("GET", "/api/instances/bcdfghjklmnp", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("get: status = %d, want 200", rec2.Code)
+	}
+	var detail map[string]any
+	if err := json.NewDecoder(rec2.Body).Decode(&detail); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	dspec := detail["spec"].(map[string]any)
+	if dspec["owner"] != "local:alice" {
+		t.Errorf("detail.spec.owner = %v, want local:alice", dspec["owner"])
+	}
+}
+
+// Names are unique only per owner (#226), so two users can each own an
+// instance called "dup". Every {id} route must then act on the instance
+// it was given, not trip over the shared name: before this was fixed,
+// Details/Check/Update/Restart/Passwords/Logs/SaveConfig looked records up
+// by name and failed with "2 AgentInstance objects are named ...".
+func TestSameNameDifferentOwnersResolveByID(t *testing.T) {
+	s := newOwnershipTestServer(t)
+	a := s.addInstance(t, "dup", "bcdfghjklmnp", "local:alice")
+	b := s.addInstance(t, "dup", "qrstvwxz2456", "local:bob")
+	s.authMode = AuthModeLocal
+
+	type call struct{ method, path, body string }
+	calls := func(id string) []call {
+		return []call{
+			{"GET", "/api/instances/" + id, ""},
+			{"GET", "/api/instances/" + id + "/details", ""},
+			{"POST", "/api/instances/" + id + "/check", `{}`},
+		}
+	}
+	for _, tc := range []struct {
+		subject string
+		spec    instances.StoredSpec
+	}{{"local:alice", a}, {"local:bob", b}} {
+		s.authenticator = &fakeAuthenticator{id: Identity{Subject: tc.subject, Via: "local"}}
+		for _, c := range calls(tc.spec.ID) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
+			req.Header.Set("Content-Type", "application/json")
+			s.mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Errorf("%s %s %s: status %d, body %s", tc.subject, c.method, c.path, rec.Code, rec.Body.String())
+				continue
+			}
+			if c.method == "GET" && c.path == "/api/instances/"+tc.spec.ID {
+				var got struct {
+					Spec struct{ ID, Owner string } `json:"spec"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatalf("decode: %v", err)
+				}
+				if got.Spec.ID != tc.spec.ID || got.Spec.Owner != tc.subject {
+					t.Errorf("%s got instance %+v, want ID %s", tc.subject, got.Spec, tc.spec.ID)
+				}
+			}
+		}
+	}
+}

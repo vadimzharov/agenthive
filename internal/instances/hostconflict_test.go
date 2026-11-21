@@ -580,7 +580,7 @@ func TestCheckUpdateAvailableDuplicateHostType(t *testing.T) {
 	}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 
-	warnings, err := p.CheckUpdateAvailable(ctx, "test", UpdateRequest{})
+	warnings, err := p.CheckUpdateAvailable(ctx, "bcdfghjklmnp", UpdateRequest{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -620,7 +620,7 @@ func TestCheckUpdateAvailableCleanEncodesEmptyArray(t *testing.T) {
 	}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 
-	warnings, err := p.CheckUpdateAvailable(ctx, "clean", UpdateRequest{})
+	warnings, err := p.CheckUpdateAvailable(ctx, "cdfghjklmnpq", UpdateRequest{})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

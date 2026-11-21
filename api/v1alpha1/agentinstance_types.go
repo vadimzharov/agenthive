@@ -88,6 +88,12 @@ type AgentInstanceSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="agentType is immutable"
 	AgentType string `json:"agentType"`
 
+	// Owner is the subject that owns this instance (e.g. "local:alice",
+	// "proxy:uuid", "none:"). Set at create time from the caller's
+	// identity. Empty means unowned (treated as "none:").
+	// +optional
+	Owner string `json:"owner,omitempty"`
+
 	// Mode is "persistent" (empty means the same) or "task" (a one-shot
 	// Job). Immutable.
 	// +optional

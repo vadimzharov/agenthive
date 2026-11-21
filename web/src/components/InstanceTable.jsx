@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, FileText, Archive, PencilRuler } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, FileText, Archive, PencilRuler, UserPen } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge, TaskBadge } from "./ui/badge";
@@ -10,12 +10,13 @@ import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
+import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -31,6 +32,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
       <Thead>
         <Tr>
           <Th>Name</Th>
+          {showOwners && <Th>Owner</Th>}
           <Th>Agent</Th>
           <Th>Phase</Th>
           <Th>Terminal</Th>
@@ -42,7 +44,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
       <Tbody>
         {instances.map((inst) => (
           <InstanceRow
-            key={inst.spec.name}
+            key={inst.spec.id}
             inst={inst}
             onEdit={onEdit}
             onDelete={onDelete}
@@ -50,6 +52,8 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             onRestart={onRestart}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
+            showOwners={showOwners}
+            onTransferOwner={onTransferOwner}
           />
         ))}
       </Tbody>
@@ -71,7 +75,7 @@ function rowUrls(inst) {
     : { terminal: inst.opencodeTerminalUrl, webUi: inst.url };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent }) {
+function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner }) {
   const urls = rowUrls(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
@@ -85,6 +89,10 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
   const [saveConfigName, setSaveConfigName] = useState("");
   const [savingConfig, setSavingConfig] = useState(false);
   const [saveConfigError, setSaveConfigError] = useState("");
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferOwner, setTransferOwner] = useState("");
+  const [transferError, setTransferError] = useState("");
+  const [transferring, setTransferring] = useState(false);
 
   function openSaveConfig() {
     setSaveConfigName(inst.spec.name);
@@ -97,7 +105,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
     setSavingConfig(true);
     setSaveConfigError("");
     try {
-      await api.saveInstanceConfig(inst.spec.name, saveConfigName);
+      await api.saveInstanceConfig(inst.spec.id, saveConfigName);
       setSaveConfigOpen(false);
     } catch (err) {
       setSaveConfigError(err.message);
@@ -110,7 +118,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
     setCopyError("");
     setCopying(true);
     try {
-      const pw = await api.getInstancePasswords(inst.spec.name);
+      const pw = await api.getInstancePasswords(inst.spec.id);
       await navigator.clipboard.writeText(pw.serverPassword || "");
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -118,6 +126,22 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
       setCopyError(err.message);
     } finally {
       setCopying(false);
+    }
+  }
+
+  const ownerDisplay = ownerLabel(inst.spec.owner);
+
+  async function handleTransfer(ev) {
+    ev.preventDefault();
+    setTransferError("");
+    setTransferring(true);
+    try {
+      await onTransferOwner(inst.spec.id, transferOwner);
+      setTransferOpen(false);
+    } catch (err) {
+      setTransferError(err.message);
+    } finally {
+      setTransferring(false);
     }
   }
 
@@ -136,6 +160,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
       </Td>
+      {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(inst.spec.owner)}>{ownerDisplay}</Td>}
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -197,10 +222,15 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
             <Archive className="h-3.5 w-3.5" /> Save config
           </Button>
         )}
+        {showOwners && (
+          <Button variant="secondary" size="sm" className="ml-2" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
+            <UserPen className="h-3.5 w-3.5" /> Change owner
+          </Button>
+        )}
         <Button variant="secondary" size="sm" className="ml-2" onClick={() => onEdit(inst)}>
           <Pencil className="h-3.5 w-3.5" /> Edit
         </Button>
-        <Button variant="danger" size="sm" className="ml-2" onClick={() => onDelete(inst.spec.name)}>
+        <Button variant="danger" size="sm" className="ml-2" onClick={() => onDelete(inst.spec.id)}>
           <Trash2 className="h-3.5 w-3.5" /> Delete
         </Button>
       </Td>
@@ -231,6 +261,36 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
               </Button>
               <Button type="submit" disabled={savingConfig}>
                 {savingConfig ? "Saving…" : "Save"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+        <DialogContent>
+          <DialogHeader title={`Change owner of ${inst.spec.name}`} />
+          <form onSubmit={handleTransfer}>
+            <DialogBody>
+              <p className="text-xs text-muted-foreground mb-2">
+                Transfer this instance to another user. Use the format <code>local:username</code>, <code>jwt:issuer#sub</code>, or <code>none:</code> for unowned.
+              </p>
+              <Field label="New owner">
+                <Input
+                  required
+                  value={transferOwner}
+                  onChange={(e) => { setTransferOwner(e.target.value); setTransferError(""); }}
+                  placeholder="local:bob"
+                />
+              </Field>
+              {transferError && <p className="text-sm text-destructive mb-2">{transferError}</p>}
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setTransferOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={transferring}>
+                {transferring ? "Transferring…" : "Transfer"}
               </Button>
             </DialogFooter>
           </form>
