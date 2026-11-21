@@ -72,17 +72,18 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 	if req.ImageRepository != "" || req.ImageTag != "" {
 		agentType, err := resolveAgentType(req.AgentType)
 		if err != nil {
-			// Will be caught later by Create
-			return nil
-		}
-		defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, agentType)
-		if err != nil {
-			return fmt.Errorf("resolving default image for agentType %q: %w", agentType, err)
-		}
-		effectiveRepo := firstNonEmpty(req.ImageRepository, defaultRepo)
-		effectiveTag := firstNonEmpty(req.ImageTag, defaultTag)
-		if effectiveRepo != defaultRepo || effectiveTag != defaultTag {
-			fields = append(fields, "imageRepository", "imageTag")
+			// Unknown agentType — skip the image check; Create will
+			// reject it later with a proper error.
+		} else {
+			defaultRepo, defaultTag, err := p.agentSettings.Get(ctx, agentType)
+			if err != nil {
+				return fmt.Errorf("resolving default image for agentType %q: %w", agentType, err)
+			}
+			effectiveRepo := firstNonEmpty(req.ImageRepository, defaultRepo)
+			effectiveTag := firstNonEmpty(req.ImageTag, defaultTag)
+			if effectiveRepo != defaultRepo || effectiveTag != defaultTag {
+				fields = append(fields, "imageRepository", "imageTag")
+			}
 		}
 	}
 
