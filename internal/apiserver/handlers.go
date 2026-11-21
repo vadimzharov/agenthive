@@ -185,9 +185,16 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
-	case err != nil:
-		writeError(w, http.StatusBadRequest, err)
 	default:
+		var fgErr *instances.FieldGatedError
+		if errors.As(err, &fgErr) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
 	}
 }
@@ -218,6 +225,11 @@ func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrAlreadyExists), errors.Is(err, instances.ErrNamespaceTaken), errors.Is(err, instances.ErrSandboxNamespaceExists):
 		writeError(w, http.StatusConflict, err)
 	default:
+		var fgErr *instances.FieldGatedError
+		if errors.As(err, &fgErr) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
+			return
+		}
 		writeError(w, http.StatusBadRequest, err)
 	}
 }
@@ -242,6 +254,11 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
 	case err != nil:
+		var fgErr *instances.FieldGatedError
+		if errors.As(err, &fgErr) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
+			return
+		}
 		writeError(w, http.StatusBadRequest, err)
 	default:
 		writeJSON(w, http.StatusOK, map[string]any{"warnings": warnings.Warnings})
@@ -268,9 +285,16 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrSandboxNamespaceExists), errors.Is(err, instances.ErrSandboxNamespaceTerminating), errors.Is(err, instances.ErrProvisioning):
 		writeError(w, http.StatusConflict, err)
-	case err != nil:
-		writeError(w, http.StatusBadRequest, err)
 	default:
+		var fgErr *instances.FieldGatedError
+		if errors.As(err, &fgErr) {
+			writeJSON(w, http.StatusForbidden, map[string]any{"error": err.Error(), "fields": fgErr.Fields})
+			return
+		}
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
 		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
 	}
 }
@@ -1076,6 +1100,28 @@ func (s *Server) handleSetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.handleGetLLMEndpoints(w, r)
+}
+
+func (s *Server) handleGetUserFieldGatingSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.agentSettings.GetUserFieldGatingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleSetUserFieldGatingSettings(w http.ResponseWriter, r *http.Request) {
+	var req instances.UserFieldGatingSettings
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetUserFieldGatingSettings(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetUserFieldGatingSettings(w, r)
 }
 
 // Saved repositories (Repositories page, issue #22). Fleet-wide, no

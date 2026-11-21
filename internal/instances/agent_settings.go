@@ -1083,6 +1083,76 @@ const (
 	k8sSandboxAutoDeleteNamespaceKey  = "k8sSandbox.autoDeleteNamespace"
 )
 
+// UserFieldGatingSettings controls which instance fields non-admin users
+// may set (issue #228). Defaults are all false/empty, meaning non-admins
+// can only use defaults and de-escalate existing gated fields. Admin
+// changes settings with PUT, but anyone may GET the values so dialogs can
+// adjust their UI.
+type UserFieldGatingSettings struct {
+	AllowHostnameOverrides bool     `json:"allowHostnameOverrides"`
+	AllowBuildkit          bool     `json:"allowBuildkit"`
+	AllowK8sSandbox        bool     `json:"allowK8sSandbox"`
+	AllowedRuntimeClasses  []string `json:"allowedRuntimeClasses"`
+	DefaultRuntimeClass    string   `json:"defaultRuntimeClass"`
+}
+
+var defaultUserFieldGatingSettings = UserFieldGatingSettings{}
+
+const (
+	userGatingAllowHostnameOverrides = "userGating.allowHostnameOverrides"
+	userGatingAllowBuildkit           = "userGating.allowBuildkit"
+	userGatingAllowK8sSandbox        = "userGating.allowK8sSandbox"
+	userGatingAllowedRuntimeClasses  = "userGating.allowedRuntimeClasses"
+	userGatingDefaultRuntimeClass   = "userGating.defaultRuntimeClass"
+)
+
+// GetUserFieldGatingSettings returns the effective user-field-gating
+// configuration, falling back to defaults (all false/empty) for anything
+// never saved.
+func (s *AgentSettingsStore) GetUserFieldGatingSettings(ctx context.Context) (UserFieldGatingSettings, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return UserFieldGatingSettings{}, err
+	}
+	out := defaultUserFieldGatingSettings
+	if v, ok := data[userGatingAllowHostnameOverrides]; ok && v != "" {
+		out.AllowHostnameOverrides = v == "true"
+	}
+	if v, ok := data[userGatingAllowBuildkit]; ok && v != "" {
+		out.AllowBuildkit = v == "true"
+	}
+	if v, ok := data[userGatingAllowK8sSandbox]; ok && v != "" {
+		out.AllowK8sSandbox = v == "true"
+	}
+	if raw, ok := data[userGatingAllowedRuntimeClasses]; ok && raw != "" {
+		var classes []string
+		if err := json.Unmarshal([]byte(raw), &classes); err != nil {
+			return UserFieldGatingSettings{}, fmt.Errorf("decoding allowed runtime classes: %w", err)
+		}
+		out.AllowedRuntimeClasses = classes
+	}
+	if v, ok := data[userGatingDefaultRuntimeClass]; ok {
+		out.DefaultRuntimeClass = v
+	}
+	return out, nil
+}
+
+// SetUserFieldGatingSettings saves the fleet-wide user-field-gating
+// configuration in one call.
+func (s *AgentSettingsStore) SetUserFieldGatingSettings(ctx context.Context, settings UserFieldGatingSettings) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[userGatingAllowHostnameOverrides] = strconv.FormatBool(settings.AllowHostnameOverrides)
+		data[userGatingAllowBuildkit] = strconv.FormatBool(settings.AllowBuildkit)
+		data[userGatingAllowK8sSandbox] = strconv.FormatBool(settings.AllowK8sSandbox)
+		raw, err := json.Marshal(settings.AllowedRuntimeClasses)
+		if err != nil {
+			raw = []byte("[]")
+		}
+		data[userGatingAllowedRuntimeClasses] = string(raw)
+		data[userGatingDefaultRuntimeClass] = settings.DefaultRuntimeClass
+	})
+}
+
 // GetK8sSandboxSettings returns the fleet-wide k8s-sandbox configuration,
 // falling back to defaultK8sSandboxSettings field by field for anything
 // never saved -- callers never need a separate "is there an override"

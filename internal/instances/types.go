@@ -15,6 +15,8 @@ package instances
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -916,6 +918,22 @@ type Instance struct {
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).
 	RestartState
+}
+
+// ---- Field gating (issue #228) ----
+
+// FieldGatedError is returned when a non-admin attempts to set a field
+// that is admin-only or not allowed by the current user-field-gating settings.
+type FieldGatedError struct {
+	Fields []string // JSON field names, e.g. ["ingressHost", "buildkitEnabled"]
+	Detail string   // human-readable detail (allowed values, etc.)
+}
+
+func (e *FieldGatedError) Error() string {
+	if e.Detail != "" {
+		return e.Detail
+	}
+	return fmt.Sprintf("not allowed for your role: %s", strings.Join(e.Fields, ", "))
 }
 
 // ---- Actor context key (issue #223) ----
