@@ -324,3 +324,59 @@ func TestSavedConfigRestoreNilStore(t *testing.T) {
 		t.Errorf("resolved ID = %q, want \"bcdfghjklmnp\"", id)
 	}
 }
+
+// A pre-#227 config keeps its <name>.* files after the startup migration
+// gives it an ID. Open (restore), Overwrite (edit-session save) and
+// DeleteByID must act on those files, not on <id>.* paths that don't exist.
+func TestMigratedLegacySavedConfigFileOperations(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	legacyJSON := `{"name":"old-cfg","agentType":"claude","sourceInstance":"src","sizeBytes":14}`
+	if err := os.WriteFile(filepath.Join(dir, "old-cfg.json"), []byte(legacyJSON), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "old-cfg.tar.gz"), []byte("legacy-tarball"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	store := NewSavedConfigStore(dir)
+	if err := store.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	list, err := store.List(ctx)
+	if err != nil || len(list) != 1 || list[0].ID == "" {
+		t.Fatalf("after migration List = %#v, %v; want one config with an ID", list, err)
+	}
+	id := list[0].ID
+
+	rc, err := store.Open(ctx, id)
+	if err != nil {
+		t.Fatalf("Open(%s) on migrated legacy config: %v", id, err)
+	}
+	got, _ := io.ReadAll(rc)
+	rc.Close()
+	if string(got) != "legacy-tarball" {
+		t.Fatalf("Open returned %q, want the legacy tarball", got)
+	}
+
+	if _, err := store.Overwrite(ctx, id, strings.NewReader("edited-tarball")); err != nil {
+		t.Fatalf("Overwrite: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "old-cfg.tar.gz")); string(b) != "edited-tarball" {
+		t.Fatalf("Overwrite didn't update old-cfg.tar.gz (got %q)", b)
+	}
+	if _, err := os.Stat(filepath.Join(dir, id+".tar.gz")); !os.IsNotExist(err) {
+		t.Fatalf("Overwrite wrote a stray %s.tar.gz (stat err %v)", id, err)
+	}
+
+	if err := store.DeleteByID(ctx, id); err != nil {
+		t.Fatalf("DeleteByID: %v", err)
+	}
+	for _, f := range []string{"old-cfg.json", "old-cfg.tar.gz"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); !os.IsNotExist(err) {
+			t.Fatalf("%s still exists after DeleteByID (stat err %v)", f, err)
+		}
+	}
+	if list, _ := store.List(ctx); len(list) != 0 {
+		t.Fatalf("List after delete = %#v, want empty", list)
+	}
+}

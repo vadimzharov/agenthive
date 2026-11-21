@@ -118,6 +118,20 @@ func (s *SavedConfigStore) metaPathByName(name string) string {
 	return filepath.Join(s.dir, name+".json")
 }
 
+// filePaths returns where cfg's tarball and metadata actually live. Configs
+// saved since #227 use <id>.*; pre-#227 configs keep their <name>.* files
+// even after the startup migration gives them an ID (legacy code still
+// reads <name>.json), so an ID alone doesn't say which naming applies --
+// only the presence of <id>.json does.
+func (s *SavedConfigStore) filePaths(cfg *SavedConfig) (tarPath, metaPath string) {
+	if cfg.ID != "" {
+		if _, err := os.Stat(s.metaPathByID(cfg.ID)); err == nil {
+			return s.tarPathByID(cfg.ID), s.metaPathByID(cfg.ID)
+		}
+	}
+	return s.tarPathByName(cfg.Name), s.metaPathByName(cfg.Name)
+}
+
 // List returns every saved config's metadata, sorted by name. Always a
 // non-nil slice, even when empty -- same convention as every other list
 // endpoint in this codebase (e.g. credentials.Manager.List,
@@ -360,12 +374,7 @@ func (s *SavedConfigStore) Overwrite(ctx context.Context, id string, tarball io.
 		return nil, fmt.Errorf("writing metadata: %w", closeErr)
 	}
 
-	tarDest := s.tarPathByID(storageKey)
-	metaDest := s.metaPathByID(storageKey)
-	if existing.ID == "" {
-		tarDest = s.tarPathByName(storageKey)
-		metaDest = s.metaPathByName(storageKey)
-	}
+	tarDest, metaDest := s.filePaths(existing)
 
 	if err := os.Rename(tmpPath, tarDest); err != nil {
 		return nil, fmt.Errorf("finalizing tarball: %w", err)
@@ -416,14 +425,7 @@ func (s *SavedConfigStore) Open(ctx context.Context, id string) (io.ReadCloser, 
 	if err != nil {
 		return nil, err
 	}
-	storageKey := cfg.ID
-	if storageKey == "" {
-		storageKey = cfg.Name
-	}
-	tarPath := s.tarPathByID(storageKey)
-	if cfg.ID == "" {
-		tarPath = s.tarPathByName(storageKey)
-	}
+	tarPath, _ := s.filePaths(cfg)
 	f, err := os.Open(tarPath)
 	if os.IsNotExist(err) {
 		return nil, ErrSavedConfigNotFound
@@ -440,16 +442,7 @@ func (s *SavedConfigStore) DeleteByID(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	storageKey := cfg.ID
-	if storageKey == "" {
-		storageKey = cfg.Name
-	}
-	tarPath := s.tarPathByID(storageKey)
-	metaPath := s.metaPathByID(storageKey)
-	if cfg.ID == "" {
-		tarPath = s.tarPathByName(storageKey)
-		metaPath = s.metaPathByName(storageKey)
-	}
+	tarPath, metaPath := s.filePaths(cfg)
 	if err := os.Remove(tarPath); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("deleting tarball: %w", err)
 	}
