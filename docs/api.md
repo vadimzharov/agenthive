@@ -458,7 +458,8 @@ afterwards; recreate the instance instead.
 | `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires an attached SSH credential (`sshCredentialId`; deprecated `sshCredentialName` is also accepted). |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
-| `restoreConfigFrom` | string | **Create-only.** Name of a [saved config](#saved-configs) to restore into the new `config` PVC. Persistent Claude/Codex only, and the agent type must match. |
+| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own (admins may also use `none:` unowned configs). Persistent Claude/Codex only, and the agent type must match. |
+| `restoreConfigFrom` | string | **Create-only, deprecated.** Name of a saved config to restore. Resolves among the caller's own configs; ambiguity returns `400` naming the matching IDs. Prefer `restoreConfigFromId`. |
 | `sshCredentialId` | string | Stable ID of an accessible SSH [credential](#credentials) to attach. Must be of kind `ssh`, or it's a `400`. |
 | `envCredentialIds` | string[] | Stable IDs of accessible env credentials to attach. Merged into one env Secret; later IDs win on a key collision. Each must be of kind `env`. |
 | `dockerConfigCredentialIds` | string[] | Stable IDs of accessible registry credentials to attach (for `buildctl` pushes). Each must be of kind `registry`. |
@@ -950,9 +951,17 @@ history) taken from a running Claude Code or Codex instance with
 AgentHive's own PVC, outlives the instance, and can be restored into new
 instances.
 
+**Saved configs are personal.** Each config has an `owner` (the subject who
+saved it) and a stable `id` (12-character base32). Users can only list, edit,
+delete, and restore their own saved configs. Admins can access any saved config
+(cross-user access is audited). When an admin saves a user's instance, the
+resulting config belongs to the admin.
+
 ```json
 {
+  "id": "bcdfghjklmnp",
   "name": "demo-claude-login",
+  "owner": "local:alice",
   "agentType": "claude",
   "sourceInstance": "demo-claude",
   "sizeBytes": 418736,
@@ -960,13 +969,21 @@ instances.
 }
 ```
 
+`id` is the stable identifier; delete and edit session routes use it.
+`owner` is the owning subject (`none:` means unowned, from pre-upgrade configs).
+`name` is unique per owner and follows the same naming rules as instance names.
+
 ### `GET /api/saved-configs`
 
-`200`: array of saved configs.
+`200`: array of saved configs. Users receive only their own; admins receive
+all (with `owner` set on each).
 
-### `DELETE /api/saved-configs/{name}`
+### `DELETE /api/saved-configs/{id}`
 
-`204` on success, `404` if missing, `409` while an edit session is open.
+`204` on success, `404` if the config doesn't exist or is not accessible,
+`409` while an edit session is open. The `{id}` path parameter is the config's
+stable ID. The `{name}` alias is deprecated and resolves only among the
+caller's own configs; it sends `Deprecation` and `Link` response headers.
 
 ### Edit sessions ("Access files")
 
@@ -979,15 +996,32 @@ automatically, and every session expires after an hour.
 The session object:
 
 ```json
-{"name": "demo-claude-login", "agentType": "claude", "startedAt": "2026-11-16T17:31:22Z", "expiresAt": "2026-11-16T18:31:22Z"}
+{"id": "bcdfghjklmnp", "name": "demo-claude-login", "owner": "local:alice", "agentType": "claude", "startedAt": "2026-11-16T17:31:22Z", "expiresAt": "2026-11-16T18:31:22Z"}
 ```
 
 | Route | Description |
 |---|---|
-| `POST /api/saved-configs/{name}/edit-session` | Start a session, or return the open one. Slow the first time: it waits for the pod and the extraction. `200` with the session, `404` if the saved config doesn't exist. |
-| `GET /api/saved-configs/{name}/edit-session/shell` | WebSocket terminal into the session. Same message protocol as the [instance shell](#get-apiinstancesidshell-websocket). `404` if there's no open session. |
-| `POST /api/saved-configs/{name}/edit-session/save` | Write the files back and end the session. Empty body: overwrite this saved config. `{"saveAs": "<new-name>"}`: save as a new saved config. `200` with the resulting `SavedConfig`; `409` if `saveAs` exists; `404` if there's no session. |
-| `DELETE /api/saved-configs/{name}/edit-session` | Discard the session without saving. `204`; `404` if there's no session. |
+| `POST /api/saved-configs/{id}/edit-session` | Start a session, or return the open one. Slow the first time: it waits for the pod and the extraction. `200` with the session, `404` if the saved config doesn't exist or is not accessible. |
+| `GET /api/saved-configs/{id}/edit-session/shell` | WebSocket terminal into the session. Same message protocol as the [instance shell](#get-apiinstancesidshell-websocket). `404` if there's no open session. |
+| `POST /api/saved-configs/{id}/edit-session/save` | Write the files back and end the session. Empty body: overwrite this saved config. `{"saveAs": "<new-name>"}`: save as a new saved config. `200` with the resulting `SavedConfig`; `409` if `saveAs` exists; `404` if there's no session. |
+| `DELETE /api/saved-configs/{id}/edit-session` | Discard the session without saving. `204`; `404` if there's no session. |
+
+### Restoring a saved config on create
+
+When creating an instance, you can restore a saved config:
+
+- **`restoreConfigFromId`** (string, create-only): The stable ID of a saved
+  config to restore. The config must be the caller's own. Admins may also
+  restore `none:` (unowned) configs. Foreign configs (belonging to another
+  user) are refused with `400`.
+- **`restoreConfigFrom`** (string, create-only, deprecated): Resolves among
+  the same set as `restoreConfigFromId`. If multiple configs share the same
+  name, returns `400` naming the matching IDs. Sends `Deprecation` and
+  `Link` headers.
+
+Unknown or foreign configs return the same error text regardless of whether
+the caller used an ID or a name, e.g. `saved config "bcdfghjklmnp" does not
+exist`.
 
 ## Credentials
 
@@ -1411,10 +1445,10 @@ can surface the error before closing.
 | GET (WS) | `/api/instances/{id}/shell` | [Shell](#get-apiinstancesidshell-websocket) |
 | GET | `/api/instances/{id}/logs` | [Logs](#get-apiinstancesid-logs-sse-stream--plain-text) |
 | GET | `/api/saved-configs` | [Saved configs](#saved-configs) |
-| DELETE | `/api/saved-configs/{name}` | [Saved configs](#saved-configs) |
-| POST, DELETE | `/api/saved-configs/{name}/edit-session` | [Edit sessions](#edit-sessions-access-files) |
-| POST | `/api/saved-configs/{name}/edit-session/save` | [Edit sessions](#edit-sessions-access-files) |
-| GET (WS) | `/api/saved-configs/{name}/edit-session/shell` | [Edit sessions](#edit-sessions-access-files) |
+| DELETE | `/api/saved-configs/{id}` | [Saved configs](#saved-configs) |
+| POST, DELETE | `/api/saved-configs/{id}/edit-session` | [Edit sessions](#edit-sessions-access-files) |
+| POST | `/api/saved-configs/{id}/edit-session/save` | [Edit sessions](#edit-sessions-access-files) |
+| GET (WS) | `/api/saved-configs/{id}/edit-session/shell` | [Edit sessions](#edit-sessions-access-files) |
 | GET, POST | `/api/credentials` | [Credentials](#credentials) |
 | DELETE | `/api/credentials/{id}` | [Credentials](#credentials) |
 | PUT | `/api/credentials/{id}/shared` | [Credentials](#credentials) |
