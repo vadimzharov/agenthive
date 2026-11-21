@@ -169,7 +169,9 @@ export default function App() {
     [refreshInstances]
   );
 
-  const isAdmin = user?.role === "admin";
+  // Owners exist only when users do: auth.mode none makes everyone admin and
+  // every instance unowned, so the Owner column and "Change owner" are noise there.
+  const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
 
   let page;
   if (sessionExpired) {
@@ -249,7 +251,7 @@ export default function App() {
         onViewTaskOutput={(inst) => navigate({ type: "task-output", id: inst.spec.id })}
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
         onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "terminal" })}
-        isAdmin={isAdmin}
+        showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
       />
     );

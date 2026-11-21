@@ -28,7 +28,7 @@ export function AgentsPage({
   onViewTaskOutput,
   onOpenStatus,
   onOpenAgent,
-  isAdmin,
+  showOwners,
   onTransferOwner,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
@@ -189,7 +189,7 @@ export function AgentsPage({
             onRestart={setRestartTarget}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
-            isAdmin={isAdmin}
+            showOwners={showOwners}
             onTransferOwner={onTransferOwner}
           />
         </Card>

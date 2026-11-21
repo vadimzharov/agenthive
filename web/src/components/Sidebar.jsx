@@ -122,7 +122,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout }) {
 
         {/* User info / logout (auth.mode=local, issue #224) */}
         {/* In proxy mode there's no logout button — the proxy owns the session. */}
-        {user && (
+        {user && user.mode !== "none" && (
           <div className="px-2 pb-2 border-t border-border">
             {user.mode === "proxy" ? (
               <div className="px-3 py-2 text-sm text-muted-foreground">

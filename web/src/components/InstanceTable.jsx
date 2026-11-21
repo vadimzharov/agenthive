@@ -16,7 +16,7 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, isAdmin, onTransferOwner }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -32,7 +32,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
       <Thead>
         <Tr>
           <Th>Name</Th>
-          {isAdmin && <Th>Owner</Th>}
+          {showOwners && <Th>Owner</Th>}
           <Th>Agent</Th>
           <Th>Phase</Th>
           <Th>Terminal</Th>
@@ -52,7 +52,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             onRestart={onRestart}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
-            isAdmin={isAdmin}
+            showOwners={showOwners}
             onTransferOwner={onTransferOwner}
           />
         ))}
@@ -75,7 +75,7 @@ function rowUrls(inst) {
     : { terminal: inst.opencodeTerminalUrl, webUi: inst.url };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, isAdmin, onTransferOwner }) {
+function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner }) {
   const urls = rowUrls(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
@@ -160,7 +160,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
           <div className="whitespace-nowrap font-mono text-xs font-normal text-muted-foreground">{inst.spec.namespace}</div>
         )}
       </Td>
-      {isAdmin && <Td className="text-muted-foreground text-xs" title={effectiveOwner(inst.spec.owner)}>{ownerDisplay}</Td>}
+      {showOwners && <Td className="text-muted-foreground text-xs" title={effectiveOwner(inst.spec.owner)}>{ownerDisplay}</Td>}
       <Td className="text-muted-foreground">{inst.spec.agentType || "opencode"}</Td>
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">
@@ -222,7 +222,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
             <Archive className="h-3.5 w-3.5" /> Save config
           </Button>
         )}
-        {isAdmin && (
+        {showOwners && (
           <Button variant="secondary" size="sm" className="ml-2" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
             <UserPen className="h-3.5 w-3.5" /> Change owner
           </Button>
