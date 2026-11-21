@@ -199,20 +199,6 @@ func (p *Provisioner) authorizeCredentialAttachments(ctx context.Context, existi
 		for _, id := range existing.DockerConfigCredentialIDs {
 			old[id] = true
 		}
-		legacyNames := append([]string(nil), existing.EnvCredentialNames...)
-		legacyNames = append(legacyNames, existing.DockerConfigCredentialNames...)
-		if existing.SSHCredentialName != "" {
-			legacyNames = append(legacyNames, existing.SSHCredentialName)
-		}
-		for _, name := range legacyNames {
-			meta, found, err := reader.ResolveCredentialName(ctx, name, nil)
-			if err != nil {
-				return err
-			}
-			if found {
-				old[meta.ID] = true
-			}
-		}
 	}
 	for _, id := range append(append([]string{sshID}, envIDs...), registryIDs...) {
 		if id == "" || old[id] || containsString(accessible, id) {
