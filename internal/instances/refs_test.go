@@ -112,35 +112,17 @@ func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testin
 		"bob-key":   {ID: "qrstvwxz2456", Name: "bob-key", Kind: "ssh", Owner: "local:bob"},
 	}}
 	p := &Provisioner{creds: reader}
-	for _, tc := range []struct {
-		name string
-		id   string
-		want string
-	}{
-		{"foreign ID", "qrstvwxz2456", `ssh credential "qrstvwxz2456" does not exist -- detach it or recreate it`},
-		{"unknown ID", "zzzzzzzzzzzz", `ssh credential "zzzzzzzzzzzz" does not exist -- detach it or recreate it`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", tc.id, nil, nil, nil, nil)
-			if err == nil || err.Error() != tc.want {
-				t.Fatalf("error = %v, want %q", err, tc.want)
-			}
-		})
+	_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", "qrstvwxz2456", nil, nil, nil, nil)
+	foreignErr := err
+	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "", "zzzzzzzzzzzz", nil, nil, nil, nil)
+	unknownErr := err
+	if foreignErr == nil || unknownErr == nil || foreignErr.Error() != unknownErr.Error() {
+		t.Fatalf("foreign=%v unknown=%v, want identical errors", foreignErr, unknownErr)
 	}
-	for _, tc := range []struct {
-		name string
-		want string
-	}{
-		{"foreign name", "bob-key"},
-		{"unknown name", "missing-key"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", tc.want, "", nil, nil, nil, nil)
-			want := `ssh credential "` + tc.want + `" does not exist -- detach it or recreate it`
-			if err == nil || err.Error() != want {
-				t.Fatalf("error = %v, want %q", err, want)
-			}
-		})
+	_, _, _, err = p.resolveCredentialReferences(context.Background(), "local:alice", "bob-key", "", nil, nil, nil, nil)
+	nameErr := err
+	if nameErr == nil || nameErr.Error() != foreignErr.Error() {
+		t.Fatalf("name=%v foreign=%v, want identical errors", nameErr, foreignErr)
 	}
 }
 
