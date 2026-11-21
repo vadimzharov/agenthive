@@ -54,12 +54,17 @@ function NeedsToolbox({ what }) {
 // the in-use delete checks existed (issue #101). Shown checked so the
 // admin can see it and uncheck it to detach; the backend rejects saving
 // while it's still attached.
-function MissingRefRow({ name, onDetach }) {
+// credential: a credential reference missing from the caller's list may
+// also exist but be invisible to them -- unshared by an admin, or another
+// user's credential on an instance an admin is editing -- and the server
+// keeps those attached (#227), so don't claim it's gone.
+function MissingRefRow({ name, onDetach, credential = false }) {
   return (
     <label className="flex items-center gap-2 text-sm text-destructive">
       <Checkbox checked onCheckedChange={(v) => v !== true && onDetach()} />
       <span>
-        <span className="font-medium">{name}</span> -- no longer exists; uncheck to detach
+        <span className="font-medium">{name}</span> --{" "}
+        {credential ? "not in your credentials (deleted, or no longer shared with you); uncheck to detach" : "no longer exists; uncheck to detach"}
       </span>
     </label>
   );
@@ -1517,7 +1522,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       ) : (
                         <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
                           {missingRegistry.map((id) => (
-                            <MissingRefRow key={id} name={form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
+                            <MissingRefRow credential key={id} name={form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
                               const index = f.dockerConfigCredentialIds.indexOf(id);
                               return { ...f, dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((x) => x !== id), dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index) };
                             })} />
@@ -1688,7 +1693,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <SelectContent>
                         <SelectItem value={NONE}>— none —</SelectItem>
                         {missingSsh && (
-                          <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} (no longer exists)</SelectItem>
+                          <SelectItem value={form.sshCredentialId}>{form.sshCredentialName} (not in your credentials)</SelectItem>
                         )}
                         {sshCreds.map((c) => (
                           <SelectItem key={c.id} value={c.id}>
@@ -1699,7 +1704,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Select>
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
-                        SSH credential "{form.sshCredentialName}" no longer exists -- pick another one or "none" to detach it.
+                        SSH credential "{form.sshCredentialName}" isn't in your credentials -- it was deleted, or is no longer shared with you. It stays attached if it still exists; pick another one or "none" to detach it.
                       </p>
                     )}
 
@@ -1710,7 +1715,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     ) : (
                       <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
                         {missingEnv.map((id) => (
-                          <MissingRefRow key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
+                          <MissingRefRow credential key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
                             const index = f.envCredentialIds.indexOf(id);
                             return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
                           })} />
@@ -1810,9 +1815,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               <p className="flex items-start gap-1.5 text-sm text-destructive px-6 py-3 border-t border-border">
                 <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
                 <span>
-                  This agent still refers to {missingRefs.length === 1 ? "an item that no longer exists" : "items that no longer exist"}:{" "}
-                  {missingRefs.join(", ")}. Detach {missingRefs.length === 1 ? "it" : "them"} in the section named, or recreate{" "}
-                  {missingRefs.length === 1 ? "it" : "them"}, before saving. The running agent isn't affected.
+                  This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists:{" "}
+                  {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the section named (or
+                  recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't
+                  affected.
                 </span>
               </p>
             )}
