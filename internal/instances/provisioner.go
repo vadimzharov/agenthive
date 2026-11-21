@@ -190,6 +190,17 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, fmt.Errorf("resolving default domain: %w", err)
 	}
 
+	// User-field-gating settings (issue #228) — needed for the runtime-class
+	// default on create, and for the gating validation below.
+	gatingSettings := UserFieldGatingSettings{}
+	if p.agentSettings != nil {
+		gs, err := p.agentSettings.GetUserFieldGatingSettings(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("reading user-field-gating settings: %w", err)
+		}
+		gatingSettings = gs
+	}
+
 	// Validated before anything is created -- same checks
 	// CheckCreateAvailable runs for the dialog's pre-flight.
 	if err := p.validateCreateGating(ctx, req); err != nil {
@@ -221,7 +232,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		AgentType:                   agentType,
 		Owner:                       ActorFrom(ctx),
 		WorkloadName:                agentWorkloadName(agentType, firstAgentIndex),
-		RuntimeClassName:            req.RuntimeClassName,
+		RuntimeClassName:            firstNonEmpty(req.RuntimeClassName, gatingSettings.DefaultRuntimeClass),
 		ImageRepository:             firstNonEmpty(req.ImageRepository, defaultRepository),
 		ImageTag:                    firstNonEmpty(req.ImageTag, defaultTag),
 		ToolsImageRepository:        firstNonEmpty(req.ToolsImageRepository, defaultToolsRepository),
