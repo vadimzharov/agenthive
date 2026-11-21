@@ -108,8 +108,8 @@ func (p *Provisioner) resolveCredentialReferences(ctx context.Context, owner str
 		if key == "" {
 			key = name
 		}
-		if !found || id == "" && !containsString(accessible, meta.ID) {
-			return "", fmt.Errorf("%s credential %q does not exist or is not accessible", kind, key)
+		if !found || !containsString(accessible, meta.ID) {
+			return "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", kind, key)
 		}
 		if meta.Kind != kind {
 			return "", fmt.Errorf("%s credential %q is of kind %s, not %s", kind, key, meta.Kind, kind)

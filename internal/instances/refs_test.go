@@ -106,6 +106,44 @@ func TestResolveCredentialReferencesAndAttachmentAuthorization(t *testing.T) {
 	}
 }
 
+func TestResolveCredentialReferenceErrorsDoNotRevealForeignCredentials(t *testing.T) {
+	reader := migrationCredentialReader{byName: map[string]CredentialMetadata{
+		"alice-key": {ID: "bcdfghjklmnp", Name: "alice-key", Kind: "ssh", Owner: "local:alice"},
+		"bob-key":   {ID: "qrstvwxz2456", Name: "bob-key", Kind: "ssh", Owner: "local:bob"},
+	}}
+	p := &Provisioner{creds: reader}
+	for _, tc := range []struct {
+		name string
+		id   string
+		want string
+	}{
+		{"foreign ID", "qrstvwxz2456", `ssh credential "qrstvwxz2456" does not exist -- detach it or recreate it`},
+		{"unknown ID", "zzzzzzzzzzzz", `ssh credential "zzzzzzzzzzzz" does not exist -- detach it or recreate it`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", "", tc.id, nil, nil, nil, nil)
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		name string
+		want string
+	}{
+		{"foreign name", "bob-key"},
+		{"unknown name", "missing-key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, err := p.resolveCredentialReferences(context.Background(), "local:alice", tc.want, "", nil, nil, nil, nil)
+			want := `ssh credential "` + tc.want + `" does not exist -- detach it or recreate it`
+			if err == nil || err.Error() != want {
+				t.Fatalf("error = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
 func TestReferenceUsage(t *testing.T) {
 	u := referenceUsage([]StoredSpec{
 		{Name: "b", SSHCredentialID: "ssh-id", EnvCredentialIDs: []string{"env-id"}, Repos: []RepoSpec{{URL: "git@github.com:o/r.git"}}},
