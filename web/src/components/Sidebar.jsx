@@ -41,15 +41,12 @@ function BeeMark({ className }) {
   );
 }
 
-const USER_NAV_ITEMS = [
+const NAV_ITEMS = [
+  { id: "harness", label: "Harness", icon: Wrench, adminOnly: true },
   { id: "credentials", label: "Credentials", icon: KeyRound },
   { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
-];
-
-const ADMIN_NAV_ITEMS = [
-  { id: "harness", label: "Harness", icon: Wrench },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "settings", label: "Settings", icon: Settings, adminOnly: true },
 ];
 
 // "Agents" isn't a flat nav item like Settings/Credentials -- it's a
@@ -105,23 +102,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         })}
 
         <div className="pt-2 space-y-1">
-          {USER_NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onNavigate({ type: id })}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                active.type === id
-                  ? "bg-accent/10 text-accent"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              )}
-            >
-              <Icon className="h-4 w-4" />
-              {label}
-            </button>
-          ))}
-          {isAdmin && ADMIN_NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+          {NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"
