@@ -95,7 +95,7 @@ function VersionLabel() {
 
 export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin }) {
   return (
-    <aside className="w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
+    <aside className="sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
         <BeeMark className="h-5 w-5 text-accent" />
         <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
