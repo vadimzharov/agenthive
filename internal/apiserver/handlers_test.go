@@ -3,8 +3,13 @@ package apiserver
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/credentials"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestDetachedContextSurvivesCancellation(t *testing.T) {
@@ -33,5 +38,171 @@ func TestDetachedContextSurvivesCancellation(t *testing.T) {
 	elapsed := time.Until(deadline)
 	if elapsed < timeout*9/10 || elapsed > timeout {
 		t.Fatalf("deadline should be ~%v from now, got %v", timeout, elapsed)
+	}
+}
+
+func TestResolveCredentialRequestNamesBlocksForeignCredentials(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	manager := credentials.NewManager(clientset, "agenthive")
+
+	// Create alice's personal credential
+	aliceCtx := actor.WithRole(actor.With(context.Background(), "local:alice"), "admin")
+	aliceCred, err := manager.Create(aliceCtx, credentials.CreateRequest{
+		Name:      "alice-env",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"K": "V"},
+	})
+	if err != nil {
+		t.Fatalf("create alice cred: %v", err)
+	}
+
+	// Create admin's credential
+	adminCreateCtx := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	_, err = manager.Create(adminCreateCtx, credentials.CreateRequest{
+		Name:      "admin-env",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"K": "V"},
+	})
+	if err != nil {
+		t.Fatalf("create admin cred: %v", err)
+	}
+
+	// Admin tries to attach alice's credential by ID
+	w := httptest.NewRecorder()
+	adminIdentity := Identity{Subject: "local:admin"}
+	adminCtx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), adminIdentity, "admin")
+	r := httptest.NewRequest("POST", "/api/instances", nil)
+	r = r.WithContext(adminCtx)
+	sshID := ""
+	sshName := ""
+	envIDs := []string{aliceCred.ID}
+	envNames := []string{}
+	regIDs := []string{}
+	regNames := []string{}
+	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	if err == nil {
+		t.Fatal("admin attaching alice's credential should fail")
+	}
+	if !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("error should use #214 template: %v", err)
+	}
+
+	// Admin name lookup should not list alice's credential
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest("POST", "/api/instances", nil)
+	r = r.WithContext(adminCtx)
+	sshID = ""
+	sshName = "alice-env"
+	envIDs = []string{}
+	envNames = []string{}
+	regIDs = []string{}
+	regNames = []string{}
+	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	if err == nil {
+		t.Fatal("admin resolving alice's credential by name should fail")
+	}
+	if !strings.Contains(err.Error(), "does not exist") {
+		t.Fatalf("error should use #214 template: %v", err)
+	}
+}
+
+func TestResolveCredentialRequestNamesAmbiguousForAdmin(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	manager := credentials.NewManager(clientset, "agenthive")
+
+	// Admin creates "env1"
+	adminCreateCtx := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	_, err := manager.Create(adminCreateCtx, credentials.CreateRequest{
+		Name:      "env1",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"K": "V"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// none: creates "env1"
+	noneCtx := actor.WithRole(context.Background(), "admin")
+	_, err = manager.Create(noneCtx, credentials.CreateRequest{
+		Name:      "env1",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"K": "V"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Admin resolves "env1" — should be ambiguous (both are accessible)
+	w := httptest.NewRecorder()
+	adminIdentity := Identity{Subject: "local:admin"}
+	adminCtx := withIdentity(actor.WithRole(actor.With(context.Background(), "local:admin"), "admin"), adminIdentity, "admin")
+	r := httptest.NewRequest("POST", "/api/instances", nil)
+	r = r.WithContext(adminCtx)
+	sshID := ""
+	sshName := "env1"
+	envIDs := []string{}
+	envNames := []string{}
+	regIDs := []string{}
+	regNames := []string{}
+	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	if err == nil {
+		t.Fatal("admin resolving ambiguous name should fail")
+	}
+	if !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("error should mention ambiguity: %v", err)
+	}
+}
+
+func TestResolveCredentialRequestNamesWithRealManager(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	manager := credentials.NewManager(clientset, "agenthive")
+
+	// Create alice's credential
+	aliceCreateCtx := actor.With(context.Background(), "local:alice")
+	cred, err := manager.Create(aliceCreateCtx, credentials.CreateRequest{
+		Name:      "alice-env",
+		Kind:      credentials.KindEnv,
+		EnvValues: map[string]string{"K": "V"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Alice resolves her own credential by ID — should succeed
+	w := httptest.NewRecorder()
+	aliceIdentity := Identity{Subject: "local:alice"}
+	aliceCtx := withIdentity(actor.With(context.Background(), "local:alice"), aliceIdentity, "")
+	r := httptest.NewRequest("POST", "/api/instances", nil)
+	r = r.WithContext(aliceCtx)
+	sshID := ""
+	sshName := ""
+	envIDs := []string{cred.ID}
+	envNames := []string{}
+	regIDs := []string{}
+	regNames := []string{}
+	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	if err != nil {
+		t.Fatalf("alice resolving own credential by ID: %v", err)
+	}
+
+	// Alice resolves by name — should succeed
+	w = httptest.NewRecorder()
+	r = httptest.NewRequest("POST", "/api/instances", nil)
+	r = r.WithContext(aliceCtx)
+	sshID = ""
+	sshName = ""
+	envIDs = []string{}
+	envNames = []string{"alice-env"}
+	regIDs = []string{}
+	regNames = []string{}
+	err = resolveCredentialRequestNames(w, r, manager, &sshID, &sshName, &envIDs, &envNames, &regIDs, &regNames)
+	if err != nil {
+		t.Fatalf("alice resolving own credential by name: %v", err)
+	}
+	if len(envIDs) != 1 || envIDs[0] != cred.ID {
+		t.Fatalf("resolved IDs = %v, want [%s]", envIDs, cred.ID)
+	}
+	if w.Header().Get("Deprecation") == "" {
+		t.Fatal("expected Deprecation header when resolving by name")
 	}
 }

@@ -183,61 +183,56 @@ func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manag
 		return nil
 	}
 	identity := identityFromContext(r.Context())
-	list, err := manager.List(r.Context(), instances.EffectiveOwner(identity.Subject))
+	owner := instances.EffectiveOwner(identity.Subject)
+	accessible, err := manager.AccessibleCredentialIDs(r.Context(), owner)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return err
 	}
-	findCredentialByID := func(id string) (credentials.Credential, bool) {
-		for _, cred := range list {
-			if cred.ID == id {
-				return cred, true
-			}
+	resolveByID := func(id, slot string) (string, error) {
+		meta, found, err := manager.CredentialByID(r.Context(), id)
+		if err != nil {
+			return "", err
 		}
-		return credentials.Credential{}, false
+		if !found || !containsString(accessible, meta.ID) {
+			return "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, id)
+		}
+		return meta.Name, nil
 	}
-	resolve := func(name, slot string) (string, string, error) {
-		var found *credentials.Credential
-		var matches []string
-		for i := range list {
-			if list[i].Name != name {
-				continue
-			}
-			matches = append(matches, list[i].ID)
-			if found == nil {
-				found = &list[i]
-			}
+	resolveName := func(name, slot string) (string, error) {
+		meta, found, err := manager.ResolveCredentialName(r.Context(), name, accessible)
+		if errors.Is(err, credentials.ErrNameAmbiguous) {
+			return "", err
 		}
-		if len(matches) == 0 {
-			return "", "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, name)
+		if err != nil {
+			return "", err
 		}
-		if len(matches) > 1 {
-			return "", "", fmt.Errorf("credential name %q is ambiguous; matching IDs: %s", name, strings.Join(matches, ", "))
+		if !found {
+			return "", fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, name)
 		}
-		return found.ID, found.Name, nil
+		return meta.ID, nil
 	}
 	if *sshID != "" {
-		if cred, found := findCredentialByID(*sshID); found {
-			*sshName = cred.Name
-		} else {
-			err := fmt.Errorf("SSH credential %q does not exist -- detach it or recreate it", *sshID)
-			writeError(w, http.StatusBadRequest, err)
-			return err
-		}
-	} else if *sshName != "" {
-		resolved, currentName, err := resolve(*sshName, "SSH")
+		name, err := resolveByID(*sshID, "SSH")
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return err
 		}
-		*sshID, *sshName = resolved, currentName
+		*sshName = name
+	} else if *sshName != "" {
+		resolved, err := resolveName(*sshName, "SSH")
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err)
+			return err
+		}
+		*sshID = resolved
 		w.Header().Set("Deprecation", "@"+deprecationUnixSeconds)
 	}
 	resolveList := func(names []string, ids *[]string, slot string) error {
 		if len(*ids) > 0 {
 			for _, id := range *ids {
-				if _, found := findCredentialByID(id); !found {
-					return fmt.Errorf("%s credential %q does not exist -- detach it or recreate it", slot, id)
+				if _, err := resolveByID(id, slot); err != nil {
+					return err
 				}
 			}
 			return nil
@@ -247,7 +242,7 @@ func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manag
 		}
 		resolved := make([]string, 0, len(names))
 		for _, name := range names {
-			id, _, err := resolve(name, slot)
+			id, err := resolveName(name, slot)
 			if err != nil {
 				return err
 			}
@@ -266,6 +261,15 @@ func resolveCredentialRequestNames(w http.ResponseWriter, r *http.Request, manag
 		return err
 	}
 	return nil
+}
+
+func containsString(values []string, value string) bool {
+	for _, v := range values {
+		if v == value {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
