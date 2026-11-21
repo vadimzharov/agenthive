@@ -1158,18 +1158,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
                     <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
-                    <Field label="Repository">
+                    <Field label="Repository" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
                         placeholder="ghcr.io/vadimzharov/opencode-container"
                         value={form.imageRepository}
                         onChange={(e) => setForm((f) => ({ ...f, imageRepository: e.target.value }))}
+                        disabled={!isAdmin}
                       />
                     </Field>
-                    <Field label="Tag">
+                    <Field label="Tag" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
                         placeholder="latest"
                         value={form.imageTag}
                         onChange={(e) => setForm((f) => ({ ...f, imageTag: e.target.value }))}
+                        disabled={!isAdmin}
                       />
                     </Field>
 
