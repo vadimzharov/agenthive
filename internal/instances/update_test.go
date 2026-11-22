@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -50,7 +51,9 @@ func TestUpdateInstanceLeavesStoredSpecUnchangedAndWritesRequest(t *testing.T) {
 
 	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
-	if _, err := p.UpdateInstance(ctx, spec.ID, false); err == nil {
+	updateCtx, cancel := context.WithTimeout(ctx, time.Millisecond)
+	defer cancel()
+	if _, err := p.UpdateInstance(updateCtx, spec.ID, false); err == nil {
 		t.Fatal("UpdateInstance unexpectedly succeeded without a running reconciler")
 	}
 	after, err := store.GetCR(ctx, spec.ID)
