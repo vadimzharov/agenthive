@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	rolepkg "github.com/vadimzharov/agenthive/internal/role"
@@ -20,18 +21,25 @@ const (
 // Identity is the authenticated caller, produced by an Authenticator.
 // Role is NOT part of Identity — it is computed per-request by roleFor().
 type Identity struct {
-	Subject string   // stable identity string, e.g. "none:", "local:admin", "proxy:uuid"
-	Email   string   // display email, may be empty
-	Name    string   // display name, may be empty
-	Groups  []string // group memberships (proxy mode)
-	Via     string   // how the caller authenticated: "none", "local", "proxy-jwt", "proxy-secret", "api-key"
-	Role    string   // pre-computed role from authenticator (used by roleFor in local/proxy mode)
+	Subject     string   // stable identity string, e.g. "none:", "local:admin", "proxy:uuid"
+	Email       string   // display email, may be empty
+	Name        string   // display name, may be empty
+	Groups      []string // group memberships (proxy mode)
+	Via         string   // how the caller authenticated: "none", "local", "proxy-jwt", "proxy-secret", "api-key"
+	Role        string   // pre-computed role from authenticator (used by roleFor in local/proxy mode)
+	APIKeyID    string   // key ID when Via == "api-key"
+	APIKeyScope string   // scope ("full" or "read-only") when Via == "api-key"
 }
 
 // Authenticator produces an Identity from an HTTP request.
 type Authenticator interface {
 	Auth(r *http.Request) (Identity, error)
 }
+
+// ErrNotApplicable is returned by an authenticator when the request does
+// not contain credentials for that authenticator (e.g. no cookie, no
+// matching header). The chain should try the next authenticator.
+var ErrNotApplicable = errors.New("authenticator not applicable")
 
 // NoneAuthenticator is the authenticator for auth.mode=none: every
 // caller is an admin with no identity.
@@ -42,6 +50,10 @@ func (a *NoneAuthenticator) Auth(r *http.Request) (Identity, error) {
 }
 
 // AuthenticatorChain runs authenticators in order until one succeeds.
+// If an authenticator returns an error that is NOT ErrNotApplicable, the
+// chain treats it as a terminal failure (invalid credentials for that
+// authenticator type) and returns the error immediately. This prevents
+// fallback from an invalid API key to a session cookie.
 type AuthenticatorChain struct {
 	authenticators []Authenticator
 }
@@ -52,6 +64,11 @@ func (c *AuthenticatorChain) Auth(r *http.Request) (Identity, error) {
 		if err == nil {
 			return id, nil
 		}
+		if !errors.Is(err, ErrNotApplicable) {
+			// Invalid credentials for this authenticator — terminal failure.
+			return Identity{}, err
+		}
+		// Not applicable — try next authenticator.
 	}
 	return Identity{}, nil
 }

@@ -32,8 +32,9 @@ export AH=http://localhost:8080
 **Authentication.** In `auth.mode=none` (the default), anyone who can reach
 the API has full admin access. In `auth.mode=local`, the caller must be
 authenticated via a session cookie (obtained through
-[`POST /api/auth/login`](#post-apiauthlogin)). See [security.md](security.md)
-for details.
+[`POST /api/auth/login`](#post-apiauthlogin)) or an API key
+(`Authorization: Bearer ahk_…`). See the [API keys](#api-keys-authmodelocalproxy)
+section and [security.md](security.md) for details.
 
 **JSON.** Request and response bodies are JSON (`Content-Type:
 application/json`). Unknown request fields are ignored.
@@ -42,7 +43,11 @@ application/json`). Unknown request fields are ignored.
 a body or a `Content-Type` header requires `Content-Type: application/json`.
 Requests with a different content type (e.g. `multipart/form-data`) receive
 `415 Unsupported Media Type`. Requests with no body and no `Content-Type`
-pass through. The shell WebSocket rejects cross-origin upgrades.
+pass through. The shell WebSocket rejects cross-origin upgrades. API key
+authentication (explicit `Authorization: Bearer ahk_…` header) is considered
+non-ambient and is exempt from CSRF protection by design, since keys are never
+attached by a browser. An invalid `ahk_` token does not fall back to a
+session-based identity.
 
 **Errors.** Every error response has the same shape:
 
@@ -163,6 +168,138 @@ Invalidate the current session by clearing the cookie. No body. Returns `204`.
 
 ```sh
 curl -s -X POST $AH/api/auth/logout -b /tmp/cookies.txt
+```
+
+### API keys (auth.mode=local/proxy)
+
+Personal API keys provide programmatic authentication via a `Bearer ahk_…`
+header. Keys are shown **once** at creation, hashed (SHA-256) at rest, and
+cannot be retrieved afterwards. They expire after a configurable period
+(default 30 days, max 90 days).
+
+**Authentication header:**
+
+```
+Authorization: Bearer ahk_<id>_<secret>
+```
+
+When authenticating with a key, the caller's identity is the key owner's
+subject and role. The key's scope constrains what routes the caller can
+access. In `auth.mode=none`, API keys are disabled and the key routes
+return `404`.
+
+**Scopes:**
+
+- **`full`** — same rights as the owner identity.
+- **`read-only`** — only explicitly allowlisted `GET` route patterns. The
+  allowlisted routes are:
+  `GET /api/auth/me`, `GET /api/auth/keys`,
+  `GET /api/instances`, `GET /api/instances/{id}`,
+  `GET /api/saved-configs`,
+  `GET /api/credentials`,
+  `GET /api/custom-skills`, `GET /api/custom-skills/{name}`,
+  `GET /api/repositories`,
+  `GET /api/agent-defaults`, `GET /api/agent-resource-defaults`,
+  `GET /api/runtime-classes`,
+  `GET /api/settings/harness-tool-images`,
+  `GET /api/settings/harness-capability-labels`,
+  `GET /api/settings/domain`,
+  `GET /api/settings/llm-endpoints`, `GET /api/settings/litellm-endpoints`,
+  `GET /api/settings/user-field-gating`.
+  Settings GETs such as `GET /api/settings/k8s-sandbox` are deliberately
+  excluded. All other routes, mutating methods, and WebSocket upgrades
+  are denied with `403`.
+
+**Limits:** 10 active keys per user. Expired keys are garbage-collected after
+7 days. Keys cannot create or revoke other keys — only session or proxy
+identities can manage keys.
+
+**Auth mode binding:** A key is bound to the identity namespace in which it
+was created (`local:`, `header:`, or `jwt:<issuer>#`). Switching `auth.mode`
+(local to proxy, proxy sharedSecret to jwt, or changing the JWT issuer)
+invalidates every existing key — requests with those keys return `401`.
+The list endpoint shows such keys with `status: "inactive"`. In proxy mode
+AgentHive has no user directory: a user removed from the IdP keeps working
+keys until they expire or are revoked.
+
+#### `GET /api/auth/keys`
+
+List API keys. Non-admin users see only their own keys; admins see all keys.
+
+```json
+[{"id": "abc123", "name": "CI key", "owner": "local:admin", "scope": "full", "createdAt": "2026-01-01T00:00:00Z", "expiresAt": "2026-01-31T00:00:00Z", "status": "active"}]
+```
+
+| Field | Description |
+|---|---|
+| `id` | Key ID (part of the bearer token) |
+| `name` | Display name |
+| `owner` | Owner subject |
+| `scope` | `full` or `read-only` |
+| `createdAt` | RFC3339 creation time |
+| `expiresAt` | RFC3339 expiry time |
+| `lastUsed` | RFC3339 last use time (updated at most once per hour; may be empty) |
+| `status` | `active`, `expired`, or `inactive` (key belongs to a different auth mode and will not authenticate) |
+
+#### `POST /api/auth/keys`
+
+Create a new API key. **Only non-key identities** (session or proxy) can
+create keys. The key value is returned **once** in the `201` response.
+
+Request body:
+
+```json
+{"name": "CI key", "scope": "full", "expiresAt": "2026-02-01T00:00:00Z"}
+```
+
+| Field | Description |
+|---|---|
+| `name` | Display name (required; 1–64 printable characters) |
+| `scope` | `full` or `read-only` (required) |
+| `expiresAt` | RFC3339 expiry (optional; defaults to configured default) |
+
+Response:
+
+```json
+{"id": "abc123", "name": "CI key", "key": "ahk_abc123_xyz...", "owner": "local:admin", "scope": "full", "createdAt": "...", "expiresAt": "...", "status": "active"}
+```
+
+| Status | Meaning |
+|---|---|
+| `201` | Key created; `key` field contains the bearer token. |
+| `400` | Invalid name, scope, expiry format, or expiry bounds. |
+| `403` | Quota exceeded (10 active keys) or authenticated via API key. |
+| `404` | API keys disabled (`auth.mode=none`). |
+
+#### `DELETE /api/auth/keys/{id}`
+
+Revoke (delete) an API key. **Only non-key identities** can revoke keys.
+Non-admin users can only revoke their own keys.
+
+```sh
+curl -s -X DELETE $AH/api/auth/keys/abc123 -b /tmp/cookies.txt
+```
+
+| Status | Meaning |
+|---|---|
+| `204` | Key revoked. |
+| `403` | Authenticated via API key, or not owner (non-admin). |
+| `404` | Key not found or API keys disabled. |
+
+#### `GET /api/settings/api-key-expiry` (admin)
+
+Returns the configured default and maximum key expiry in days.
+
+```json
+{"defaultExpiryDays": 30, "maxExpiryDays": 90}
+```
+
+#### `PUT /api/settings/api-key-expiry` (admin)
+
+Save the default and maximum key expiry in days.
+
+```json
+{"defaultExpiryDays": 14, "maxExpiryDays": 60}
 ```
 
 ## Instances
@@ -1528,6 +1665,13 @@ can surface the error before closing.
 | GET | `/healthz` | [Health](#health-and-version) |
 | GET | `/api/version` | [Health](#health-and-version) |
 | GET | `/api/auth/me` | [Auth](#auth) |
+| GET | `/api/auth/config` | [Auth](#auth) |
+| POST | `/api/auth/login` | [Auth](#post-apiauthlogin-authmodelocal) |
+| POST | `/api/auth/logout` | [Auth](#post-apiauthlogout-authmodelocal) |
+| GET | `/api/auth/keys` | [API keys](#api-keys-authmodelocalproxy) |
+| POST | `/api/auth/keys` | [API keys](#post-apiauthkeys) |
+| DELETE | `/api/auth/keys/{id}` | [API keys](#delete-apiauthkeysid) |
+| GET, PUT | `/api/settings/api-key-expiry` | [API keys](#api-expiry-settings) |
 | GET, POST | `/api/instances` | [Instances](#instances) |
 | POST | `/api/instances/check` | [Instances](#post-apiinstancescheck) |
 | GET, PUT, DELETE | `/api/instances/{id}` | [Instances](#instances) |

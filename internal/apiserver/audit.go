@@ -18,9 +18,10 @@ type AuditRecord struct {
 	Client    string `json:"client"`
 
 	Actor struct {
-		Subject string `json:"subject"`
-		Role    string `json:"role"`
-		Via     string `json:"via"`
+		Subject  string `json:"subject"`
+		Role     string `json:"role"`
+		Via      string `json:"via"`
+		APIKeyID string `json:"authKeyId,omitempty"`
 	} `json:"actor"`
 
 	Action    string `json:"action"`

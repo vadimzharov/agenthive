@@ -19,6 +19,12 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/vadimzharov/agenthive/internal/apikeys"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	"golang.org/x/crypto/bcrypt"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
 )
 
 func TestStatusResponseWriter(t *testing.T) {
@@ -233,6 +239,11 @@ var goldenRoutes = []struct {
 	{"GET /api/auth/config", public, false},
 	{"POST /api/auth/login", public, false},
 	{"POST /api/auth/logout", public, false},
+	{"GET /api/auth/keys", user, false},
+	{"POST /api/auth/keys", user, false},
+	{"DELETE /api/auth/keys/{id}", user, false},
+	{"GET /api/settings/api-key-expiry", admin, false},
+	{"PUT /api/settings/api-key-expiry", admin, false},
 	{"GET /api/instances", userFiltered, false},
 	{"POST /api/instances", user, false},
 	{"POST /api/instances/check", user, false},
@@ -305,6 +316,27 @@ var goldenRoutes = []struct {
 	{"GET /", public, false},
 }
 
+func TestReadOnlyScopeRouteAllowlist(t *testing.T) {
+	for pattern, allowed := range readOnlyAllowedPatterns {
+		if !allowed {
+			continue
+		}
+		if !strings.HasPrefix(pattern, "GET ") {
+			t.Errorf("read-only allowlisted route %q is not GET", pattern)
+		}
+	}
+}
+
+func TestRouteEntriesReadOnlyClassification(t *testing.T) {
+	s := &Server{mux: http.NewServeMux(), authenticator: &NoneAuthenticator{}, authMode: AuthModeNone, browserAuth: map[string]browserAuthEntry{}}
+	s.routes()
+	for _, entry := range s.routeEntries {
+		if _, ok := readOnlyAllowedPatterns[entry.pattern]; !ok {
+			t.Errorf("route %q has no read-only classification", entry.pattern)
+		}
+	}
+}
+
 func TestRouteEntriesGolden(t *testing.T) {
 	s := &Server{
 		mux:           http.NewServeMux(),
@@ -329,6 +361,9 @@ func TestRouteEntriesGolden(t *testing.T) {
 	}
 	got := map[string]key{}
 	for _, e := range s.routeEntries {
+		if _, classified := readOnlyAllowedPatterns[e.pattern]; !classified {
+			t.Errorf("%s: missing read-only scope classification", e.pattern)
+		}
 		if e.level == levelUnset {
 			t.Errorf("%s: level is unset", e.pattern)
 		}
@@ -879,6 +914,53 @@ func TestTokenizedPathInvalidToken(t *testing.T) {
 	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/foo/terminal/t/invalid-token/", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+func TestTokenizedProxyRoleClaimSurvivesAPIKeyWiring(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	s := newAuthTestServer()
+	s.SetProxyAuth(NewSharedSecretAuthenticator([]byte("proxy-secret"), "X-Auth", "X-User", "X-Email", "X-Groups", nil, nil))
+	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), nil)
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	token := MintProxyTokenWithRole(s.proxyTokenKey, "inst-test", "header:alice", "admin", ProxyTokenLifetimeProxyMode)
+	req := httptest.NewRequest(http.MethodGet, "/api/instances/x/terminal/t/"+token+"/", nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("proxy terminal token status = %d, want 200", rec.Code)
+	}
+}
+
+func TestTokenizedTerminalResolvesCurrentLocalUserAfterAPIKeyWiring(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	la := NewLocalAuthenticator(client, "test", "users", []string{"alice"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	hash, err := bcrypt.GenerateFromPassword([]byte("test-password"), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	usersSecret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("alice:" + string(hash))}}
+	la.parseAndStore(usersSecret)
+
+	s := newAuthTestServer()
+	s.provisioner = &instances.Provisioner{}
+	s.SetLocalAuth(la)
+	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), []string{"alice"})
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	token := MintProxyToken(s.proxyTokenKey, "inst-test", "local:alice")
+	request := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		s.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/api/instances/x/terminal/t/"+token+"/", nil))
+		return rec
+	}
+	if rec := request(); rec.Code != http.StatusOK {
+		t.Fatalf("active local user terminal token status = %d, want 200", rec.Code)
+	}
+	la.parseAndStore(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("bob:" + string(hash))}})
+	if rec := request(); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("deleted local user terminal token status = %d, want 401", rec.Code)
 	}
 }
 
