@@ -10,40 +10,46 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
 	"github.com/vadimzharov/agenthive/internal/version"
 )
 
-// ChartHash returns a deterministic hash of the embedded agenthive-instance
-// chart. Chart.yaml's version and appVersion are normalized to "0" so
-// that bumping only the version number (as happens on every release) does
-// NOT change the hash. The hash is SHA-256 of sorted path + NUL + content
-// for every file in the embedded FS.
+// ChartHash returns the deterministic hash of the embedded instance chart,
+// cached for the lifetime of the process. Chart.yaml's version and appVersion
+// are normalized so release-only version bumps do not count as chart drift.
 func ChartHash() string {
+	chartHashOnce.Do(func() {
+		chartHashValue = hashChartFS(charts.AgentHiveInstanceFS)
+	})
+	return chartHashValue
+}
+
+var (
+	chartHashOnce  sync.Once
+	chartHashValue string
+)
+
+func hashChartFS(chartFS fs.FS) string {
 	var entries []string
-	_ = fs.WalkDir(charts.AgentHiveInstanceFS, ".", func(p string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(chartFS, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
-			return nil
+		if !d.IsDir() {
+			entries = append(entries, p)
 		}
-		data, err := charts.AgentHiveInstanceFS.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		if p == "Chart.yaml" {
-			data = normalizeChartYAML(data)
-		}
-		entries = append(entries, p)
 		return nil
 	})
 	sort.Strings(entries)
 	h := sha256.New()
 	for _, p := range entries {
-		data, _ := charts.AgentHiveInstanceFS.ReadFile(p)
+		data, err := fs.ReadFile(chartFS, p)
+		if err != nil {
+			continue
+		}
 		if p == "Chart.yaml" {
 			data = normalizeChartYAML(data)
 		}
@@ -54,6 +60,7 @@ func ChartHash() string {
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
+
 
 // normalizeChartYAML drops version and appVersion fields (setting them
 // to "0"), so bumping Chart.yaml alone on release does not change the
