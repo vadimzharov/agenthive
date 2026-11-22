@@ -54,7 +54,7 @@ export function HarnessPage({ instances = [] }) {
         </p>
         {harnessOutdatedCount > 0 && (
           <p className="text-xs text-amber-300 mt-1">
-            {harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s" : ""} use older settings —{" "}
+            {harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s use" : " uses"} older settings —{" "}
             <a href="#agents" className="underline hover:text-amber-200">update on Agents page</a>
           </p>
         )}

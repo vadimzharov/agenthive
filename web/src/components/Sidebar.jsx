@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle } from "lucide-react";
-import { cn } from "../lib/utils";
+import { cn, describeUpdate } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
 // it (one cell lit -- the active agent -- two dormant), plus a pair of
@@ -135,7 +135,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
               <Icon className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate font-mono text-[13px]">{name}</span>
               {inst.updateAvailable && !isTask && (
-                <span className="ml-auto shrink-0" title={`Update available — rendered by ${inst.updateAvailable.renderedBy} → ${inst.updateAvailable.current}: ${inst.updateAvailable.reasons.join(", ")}`}>
+                <span className="ml-auto shrink-0" title={`Update available — ${describeUpdate(inst.updateAvailable) ? describeUpdate(inst.updateAvailable) + ": " : ""}${inst.updateAvailable.reasons.join(", ")}`}>
                   <ArrowDownCircle className="h-3 w-3 text-amber-400" />
                 </span>
               )}

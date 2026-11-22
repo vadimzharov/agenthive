@@ -12,7 +12,7 @@ import { StepList } from "./InstanceStatus";
 import { RepoPicker } from "./RepoPicker";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
-import { cn } from "../lib/utils";
+import { cn, describeUpdate } from "../lib/utils";
 
 const NONE = "__none__";
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
@@ -1916,10 +1916,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-300 border-t border-border">
                 <ArrowDownCircle className="h-4 w-4 mt-0.5 shrink-0" />
                 <div>
-                  <p className="font-medium">Update available — rendered by {instance.updateAvailable.renderedBy}, current {instance.updateAvailable.current}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Saving also applies pending updates: {instance.updateAvailable.reasons.join(", ")} (rendered by {instance.updateAvailable.renderedBy} → current {instance.updateAvailable.current}). The agent will show Restart pending afterwards.
-                  </p>
+                 <p className="font-medium">Update available — {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Saving also applies pending updates: {instance.updateAvailable.reasons.join(", ")}{describeUpdate(instance.updateAvailable) ? ` (${describeUpdate(instance.updateAvailable)})` : ""}. The agent will show Restart pending afterwards.
+                    </p>
                 </div>
               </div>
             )}

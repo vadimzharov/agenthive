@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
-import { cn } from "../lib/utils";
+import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
@@ -403,7 +403,8 @@ export function SkillsOutdatedBadge({ outdated }) {
 // Amber/orange to distinguish from both Restart pending and skills.
 export function UpdateBadge({ updateAvailable, onUpdate, onRestart, inst, compact = false }) {
   if (!updateAvailable) return null;
-  const tooltip = `Update available — rendered by ${updateAvailable.renderedBy} → ${updateAvailable.current}: ${updateAvailable.reasons.join(", ")}`;
+  const desc = describeUpdate(updateAvailable);
+  const tooltip = `Update available — ${desc ? desc + ": " : ""}${updateAvailable.reasons.join(", ")}`;
   const cls = compact
     ? "px-1.5 py-0.5 text-[9px]"
     : "px-2.5 py-0.5 text-xs";

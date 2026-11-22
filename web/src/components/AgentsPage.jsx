@@ -9,6 +9,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { RestartDialog } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Checkbox } from "./ui/checkbox";
+import { UpdateDialog } from "./UpdateDialog";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -146,29 +147,6 @@ export function AgentsPage({
 
   // Update handlers (issue #240)
   const [singleUpdateTarget, setSingleUpdateTarget] = useState(null);
-  const [singleUpdateRestart, setSingleUpdateRestart] = useState(false);
-  const [singleUpdatePending, setSingleUpdatePending] = useState(false);
-  const [singleUpdateError, setSingleUpdateError] = useState("");
-
-  function handleUpdate(inst) {
-    setSingleUpdateTarget(inst);
-    setSingleUpdateRestart(false);
-    setSingleUpdateError("");
-  }
-  async function handleSingleUpdateConfirm() {
-    if (!singleUpdateTarget) return;
-    setSingleUpdatePending(true);
-    setSingleUpdateError("");
-    try {
-      await api.triggerInstanceUpdate(singleUpdateTarget.spec.id, singleUpdateRestart);
-      setSingleUpdateTarget(null);
-      await onRefresh();
-    } catch (err) {
-      setSingleUpdateError(err.message || "Update failed");
-    } finally {
-      setSingleUpdatePending(false);
-    }
-  }
   async function handleUpdateAll() {
     setUpdateAllPending(true);
     setUpdateAllResults(null);
@@ -415,36 +393,12 @@ export function AgentsPage({
       </Dialog>
 
       {/* Single agent update confirmation dialog (issue #240) */}
-      <Dialog open={!!singleUpdateTarget} onOpenChange={(v) => !singleUpdatePending && !v && setSingleUpdateTarget(null)}>
-        <DialogContent>
-          <DialogHeader title={`Update "${singleUpdateTarget?.spec.name ?? ""}"?`} />
-          <DialogBody>
-            {singleUpdateTarget && (
-              <p className="text-sm mb-2">
-                This agent was rendered by <strong>{singleUpdateTarget.updateAvailable.renderedBy}</strong> but the current version is <strong>{singleUpdateTarget.updateAvailable.current}</strong>.
-              </p>
-            )}
-            <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground">
-              {singleUpdateTarget?.updateAvailable.reasons.map((r, i) => (
-                <li key={i}>{r}</li>
-              ))}
-            </ul>
-            <label className="flex items-center gap-2 text-sm mb-1">
-              <Checkbox checked={singleUpdateRestart} onCheckedChange={(v) => setSingleUpdateRestart(v === true)} />
-              Also restart (ends its live session)
-            </label>
-            {singleUpdateError && <p className="text-sm text-destructive mt-2">{singleUpdateError}</p>}
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setSingleUpdateTarget(null)} disabled={singleUpdatePending}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={handleSingleUpdateConfirm} disabled={singleUpdatePending}>
-              {singleUpdatePending ? "Updating…" : "Update"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <UpdateDialog
+        open={!!singleUpdateTarget}
+        onOpenChange={(v) => !v && setSingleUpdateTarget(null)}
+        instance={singleUpdateTarget}
+        onUpdated={() => { setSingleUpdateTarget(null); onRefresh(); }}
+      />
     </div>
   );
 }

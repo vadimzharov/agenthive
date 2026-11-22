@@ -1,7 +1,5 @@
 import React, { useState } from "react";
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
-import { Checkbox } from "./ui/checkbox";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, AlertTriangle } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -12,6 +10,7 @@ import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge } from "./InstanceTable";
+import { UpdateDialog } from "./UpdateDialog";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -34,10 +33,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
-  const [updatePending, setUpdatePending] = useState(false);
-  const [updateRestart, setUpdateRestart] = useState(false);
-  const [updateError, setUpdateError] = useState("");
-  const [updateSuccess, setUpdateSuccess] = useState(false);
 
   if (loading) {
     return (
@@ -103,24 +98,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   let headerRight = null;
   if (activeTab === "terminal" && instance.url) {
     headerRight = (
-      <div className="flex items-center gap-3">
-        {instance.updateAvailable && (
-          <UpdateBadge
-            updateAvailable={instance.updateAvailable}
-            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); setUpdateSuccess(false); }}
-            inst={instance}
-          />
-        )}
-        <a
-          href={instance.url}
-          target="_blank"
-          rel="noreferrer"
-          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-          title="Open in new tab"
-        >
-          <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
-        </a>
-      </div>
+      <a
+        href={instance.url}
+        target="_blank"
+        rel="noreferrer"
+        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+        title="Open in new tab"
+      >
+        <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
+      </a>
     );
   } else if (activeTab === "browser") {
     headerRight = (
@@ -154,13 +140,6 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           >
             <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
-        )}
-        {instance.updateAvailable && (
-          <UpdateBadge
-            updateAvailable={instance.updateAvailable}
-            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); setUpdateSuccess(false); }}
-            inst={instance}
-          />
         )}
       </div>
     );
@@ -214,7 +193,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           ))}
         </div>
 
-        <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">{headerRight}</div>
+        <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
+          <div className="flex items-center gap-3">
+            {instance.updateAvailable && (
+              <UpdateBadge
+                updateAvailable={instance.updateAvailable}
+                onUpdate={() => setUpdateOpen(true)}
+                inst={instance}
+              />
+            )}
+            {headerRight}
+          </div>
+        </div>
       </div>
       {showOwnerBanner && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
@@ -266,62 +256,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       />
 
       {/* Update confirmation dialog (issue #240) */}
-      <Dialog open={updateOpen} onOpenChange={(v) => !updatePending && !v && setUpdateOpen(v)}>
-        <DialogContent>
-          <DialogHeader title={`Update "${name}"?`} />
-          <DialogBody>
-            <p className="text-sm mb-2">
-              This agent was rendered by <strong>{instance.updateAvailable?.renderedBy}</strong> but the current version is <strong>{instance.updateAvailable?.current}</strong>.
-            </p>
-            <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground">
-              {instance.updateAvailable?.reasons.map((r, i) => (
-                <li key={i}>{r}</li>
-              ))}
-            </ul>
-            <p className="text-xs text-amber-300 mb-2">
-              <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
-              The agent's pod keeps running its current version until restarted (it will show Restart pending).
-            </p>
-            <p className="text-xs text-muted-foreground mb-2">
-              buildkitd/registry will restart immediately if their spec changed.
-            </p>
-            <label className="flex items-center gap-2 text-sm mb-1">
-              <Checkbox checked={updateRestart} onCheckedChange={(v) => setUpdateRestart(v === true)} />
-              Also restart (ends its live session)
-            </label>
-            {updateSuccess && <p className="text-sm text-emerald-400 mt-2">Updated — Restart pending</p>}
-            {updateError && <p className="text-sm text-destructive mt-2">{updateError}</p>}
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setUpdateOpen(false)} disabled={updatePending}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              onClick={async () => {
-                setUpdatePending(true);
-                setUpdateError("");
-                try {
-                  await api.triggerInstanceUpdate(instance.spec.id, updateRestart);
-                  if (updateRestart) {
-                    setUpdateOpen(false);
-                    onRefresh?.();
-                  } else {
-                    setUpdateSuccess(true);
-                  }
-                } catch (err) {
-                  setUpdateError(err.message || "Update failed");
-                } finally {
-                  setUpdatePending(false);
-                }
-              }}
-              disabled={updatePending}
-            >
-              {updatePending ? "Updating…" : "Update"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <UpdateDialog
+        open={updateOpen}
+        onOpenChange={setUpdateOpen}
+        instance={instance}
+        onUpdated={() => onRefresh?.()}
+      />
     </div>
   );
 }
