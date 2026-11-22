@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key } from "lucide-react";
 import { cn } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -45,6 +45,7 @@ function BeeMark({ className }) {
 const NAV_ITEMS = [
   { id: "harness", label: "Harness", icon: Wrench, adminOnly: true },
   { id: "credentials", label: "Credentials", icon: KeyRound },
+  { id: "api-keys", label: "API keys", icon: Key, authOnly: true },
   { id: "repositories", label: "Repositories", icon: GitBranch },
   { id: "saved-configs", label: "Saved configs", icon: Archive },
   { id: "settings", label: "Settings", icon: Settings, adminOnly: true },
@@ -93,7 +94,7 @@ function VersionLabel() {
   );
 }
 
-export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin }) {
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
   return (
     <aside className="sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
@@ -138,7 +139,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         })}
 
         <div className="pt-2 space-y-1">
-          {NAV_ITEMS.filter((item) => !item.adminOnly || isAdmin).map(({ id, label, icon: Icon }) => (
+          {NAV_ITEMS.filter((item) => (!item.adminOnly || isAdmin) && (!item.authOnly || (authMode === "local" || authMode === "proxy"))).map(({ id, label, icon: Icon }) => (
             <button
               key={id}
               type="button"

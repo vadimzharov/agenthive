@@ -215,9 +215,9 @@ func TestStoreGetNotFound(t *testing.T) {
 	}
 }
 
-func TestStoreListMigratesLegacyKeysAndIgnoresCredentialSecrets(t *testing.T) {
+func TestStoreListOnlyIncludesLabeledAPIKeys(t *testing.T) {
 	id := "MTIzNDU2Nzg5MDEy"
-	legacy := &corev1.Secret{
+	unlabeled := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      SecretName(id),
 			Namespace: "test-ns",
@@ -227,33 +227,28 @@ func TestStoreListMigratesLegacyKeysAndIgnoresCredentialSecrets(t *testing.T) {
 			},
 			Annotations: map[string]string{
 				AnnotationKeyID:        id,
-				AnnotationKeyName:      "legacy-key",
+				AnnotationKeyName:      "unlabeled-key",
 				AnnotationOwnerSubject: "local:alice",
 				AnnotationScope:        string(ScopeFull),
-				AnnotationExpiresAt:    time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339),
+				AnnotationExpiresAt:    time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339),
 			},
 		},
 		Data: map[string][]byte{"digest": make([]byte, 32)},
 	}
 	credential := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credential-test", Namespace: "test-ns", Labels: map[string]string{"app.kubernetes.io/managed-by": LabelManagedBy}, Annotations: map[string]string{AnnotationExpiresAt: time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)}}}
-	client := fake.NewSimpleClientset(legacy, credential)
+	client := fake.NewSimpleClientset(unlabeled, credential)
 	store := NewStore(client, "test-ns")
 	keys, err := store.List(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(keys) != 1 || keys[0].ID != id {
-		t.Fatalf("List returned %#v, want the one legacy API key", keys)
+	if len(keys) != 0 {
+		t.Fatalf("List returned %#v, want no labeled API keys", keys)
 	}
-	migrated, err := client.CoreV1().Secrets("test-ns").Get(context.Background(), SecretName(id), metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("legacy API key Secret was deleted: %v", err)
-	}
-	if migrated.Labels[LabelKeyKind] != LabelKeyKindValue {
-		t.Fatalf("legacy API key kind label = %q, want %q", migrated.Labels[LabelKeyKind], LabelKeyKindValue)
-	}
-	if _, err := client.CoreV1().Secrets("test-ns").Get(context.Background(), "credential-test", metav1.GetOptions{}); err != nil {
-		t.Fatalf("credential Secret was deleted: %v", err)
+	for _, name := range []string{SecretName(id), "credential-test"} {
+		if _, err := client.CoreV1().Secrets("test-ns").Get(context.Background(), name, metav1.GetOptions{}); err != nil {
+			t.Fatalf("non-key Secret %q was deleted: %v", name, err)
+		}
 	}
 }
 

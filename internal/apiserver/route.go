@@ -143,12 +143,8 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			// it per request, so the role tracks adminUsers and a removed
 			// user's outstanding tokens stop working. For proxy mode the
 			// role is frozen in the token's "r" claim (shorter lifetime).
-			rr, ok := s.authenticator.(subjectRoleResolver)
 			if s.localAuth != nil {
-				rr, ok = s.localAuth, true
-			}
-			if ok {
-				role, known := rr.RoleForSubject(claims.Subject)
+				role, known := s.localAuth.RoleForSubject(claims.Subject)
 				if !known {
 					writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
 					if s.auditLogger != nil {

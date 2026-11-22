@@ -31,9 +31,59 @@ export function SettingsPage() {
         <StorageClassTile />
         <LLMEndpointsTile />
         <UserFieldGatingTile />
+        <APIKeyExpiryTile />
         <OwnersTile />
       </div>
     </div>
+  );
+}
+
+function APIKeyExpiryTile() {
+  const [settings, setSettings] = useState({ defaultExpiryDays: 30, maxExpiryDays: 90 });
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    api.getAPIKeyExpirySettings().then(setSettings).catch((err) => setError(err.message)).finally(() => setLoading(false));
+  }, []);
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      setSettings(await api.setAPIKeyExpirySettings({
+        defaultExpiryDays: Number(settings.defaultExpiryDays),
+        maxExpiryDays: Number(settings.maxExpiryDays),
+      }));
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsTile
+      title="API key expiry"
+      description="Set the default lifetime for new API keys and the maximum lifetime users can request."
+      footer={
+        <>
+          <Button onClick={handleSave} disabled={saving || loading}>{saving ? "Saving…" : "Save"}</Button>
+          {justSaved && !error && <span className="text-sm text-muted-foreground">Saved.</span>}
+          {error && <span className="text-sm text-destructive">{error}</span>}
+        </>
+      }
+    >
+      {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : (
+        <div className="grid max-w-lg grid-cols-2 gap-4">
+          <Field label="Default expiry (days)"><Input type="number" min="1" value={settings.defaultExpiryDays} onChange={(event) => { setJustSaved(false); setSettings((current) => ({ ...current, defaultExpiryDays: event.target.value })); }} /></Field>
+          <Field label="Maximum expiry (days)"><Input type="number" min="1" value={settings.maxExpiryDays} onChange={(event) => { setJustSaved(false); setSettings((current) => ({ ...current, maxExpiryDays: event.target.value })); }} /></Field>
+        </div>
+      )}
+    </SettingsTile>
   );
 }
 

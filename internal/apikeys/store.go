@@ -227,25 +227,7 @@ func SecretName(id string) string {
 }
 
 func isAPIKeySecret(sec *corev1.Secret) bool {
-	if !strings.HasPrefix(sec.Name, "agenthive-key-") {
-		return false
-	}
-	if sec.Labels[LabelKeyKind] == LabelKeyKindValue {
-		return true
-	}
-	id := strings.TrimPrefix(sec.Name, "agenthive-key-")
-	_, err := base64.RawURLEncoding.DecodeString(id)
-	expiresAt, expiryErr := time.Parse(time.RFC3339, sec.Annotations[AnnotationExpiresAt])
-	scope := Scope(sec.Annotations[AnnotationScope])
-	return sec.Labels["app.kubernetes.io/managed-by"] == LabelManagedBy && len(id) == idEncodedLen && err == nil && len(sec.Data["digest"]) == sha256.Size && sec.Annotations[AnnotationKeyID] == id && sec.Annotations[AnnotationOwnerSubject] != "" && expiryErr == nil && !expiresAt.IsZero() && (scope == ScopeFull || scope == ScopeReadOnly) && sec.Annotations[AnnotationKeyName] != ""
-}
-
-func labelAPIKeySecret(ctx context.Context, client kubernetes.Interface, namespace string, sec *corev1.Secret) error {
-	if sec.Labels[LabelKeyKind] == LabelKeyKindValue {
-		return nil
-	}
-	_, err := client.CoreV1().Secrets(namespace).Patch(ctx, sec.Name, "application/merge-patch+json", []byte(`{"metadata":{"labels":{"`+LabelKeyKind+`":"`+LabelKeyKindValue+`"}}}`), metav1.PatchOptions{})
-	return err
+	return strings.HasPrefix(sec.Name, "agenthive-key-") && sec.Labels[LabelKeyKind] == LabelKeyKindValue
 }
 
 // Create creates a new API key Secret and returns the key metadata.
@@ -389,23 +371,6 @@ func (s *Store) secretToKey(sec *corev1.Secret) *Key {
 
 // List returns all keys for a given owner. Admins can pass "" to list all.
 func (s *Store) List(ctx context.Context, ownerSubject string) ([]*Key, error) {
-	legacyOpts := metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=" + LabelManagedBy}
-	if ownerSubject != "" {
-		legacyOpts.LabelSelector += "," + LabelKeyOwner + "=" + OwnerKeyLabel(ownerSubject)
-	}
-	legacy, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, legacyOpts)
-	if err != nil {
-		return nil, fmt.Errorf("listing API key Secrets: %w", err)
-	}
-	for i := range legacy.Items {
-		sec := &legacy.Items[i]
-		if isAPIKeySecret(sec) && sec.Labels[LabelKeyKind] != LabelKeyKindValue {
-			if err := labelAPIKeySecret(ctx, s.client, s.namespace, sec); err != nil {
-				return nil, fmt.Errorf("migrating API key Secret label: %w", err)
-			}
-		}
-	}
-
 	opts := metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue}
 	if ownerSubject != "" {
 		opts.LabelSelector += "," + LabelKeyOwner + "=" + OwnerKeyLabel(ownerSubject)

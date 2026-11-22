@@ -917,6 +917,22 @@ func TestTokenizedPathInvalidToken(t *testing.T) {
 	}
 }
 
+func TestTokenizedProxyRoleClaimSurvivesAPIKeyWiring(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	s := newAuthTestServer()
+	s.SetProxyAuth(NewSharedSecretAuthenticator([]byte("proxy-secret"), "X-Auth", "X-User", "X-Email", "X-Groups", nil, nil))
+	s.SetAPIKeyAuth(apikeys.NewStore(client, "test"), nil)
+	s.routeSensitive("GET /api/instances/{id}/terminal/", owner, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+	token := MintProxyTokenWithRole(s.proxyTokenKey, "inst-test", "header:alice", "admin", ProxyTokenLifetimeProxyMode)
+	req := httptest.NewRequest(http.MethodGet, "/api/instances/x/terminal/t/"+token+"/", nil)
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("proxy terminal token status = %d, want 200", rec.Code)
+	}
+}
+
 func TestTokenizedTerminalResolvesCurrentLocalUserAfterAPIKeyWiring(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	la := NewLocalAuthenticator(client, "test", "users", []string{"alice"}, []byte("test-session-key-must-be-32-bytes!!"), nil)

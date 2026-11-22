@@ -315,6 +315,22 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  listAPIKeys: () => request("/api/auth/keys"),
+  createAPIKey: (payload) =>
+    request("/api/auth/keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  revokeAPIKey: (id) => request(`/api/auth/keys/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  getAPIKeyExpirySettings: () => request("/api/settings/api-key-expiry"),
+  setAPIKeyExpirySettings: (payload) =>
+    request("/api/settings/api-key-expiry", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   // Auth endpoints (auth.mode=local, issue #224)
   login: (username, password) =>
     request("/api/auth/login", {

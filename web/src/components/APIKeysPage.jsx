@@ -1,0 +1,178 @@
+import React, { useEffect, useState } from "react";
+import { Copy, Plus, Trash2 } from "lucide-react";
+import { Card } from "./ui/card";
+import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
+import { Input } from "./ui/input";
+import { Field } from "./ui/label";
+import { Button } from "./ui/button";
+import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { ConfirmDialog } from "./ui/confirm-dialog";
+import { api } from "../lib/api";
+import { ownerLabel } from "../lib/owner";
+
+const DEFAULT_EXPIRY_DAYS = 30;
+const MAX_EXPIRY_DAYS = 90;
+
+function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+}
+
+export function APIKeysPage({ user, authMode }) {
+  const [keys, setKeys] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [form, setForm] = useState({ name: "", scope: "read-only", expiryDays: DEFAULT_EXPIRY_DAYS });
+  const [formError, setFormError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [expiry, setExpiry] = useState({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
+  const [expiryLoading, setExpiryLoading] = useState(true);
+  const [revealedKey, setRevealedKey] = useState("");
+  const [revealError, setRevealError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState(null);
+  const isAdmin = user?.role === "admin";
+
+  useEffect(() => {
+    refresh();
+  }, []);
+
+  useEffect(() => {
+    if (isAdmin) {
+      api.getAPIKeyExpirySettings().then(setExpiry).catch((err) => setError(`Failed to load expiry settings: ${err.message}`)).finally(() => setExpiryLoading(false));
+    } else {
+      setExpiry({ defaultExpiryDays: DEFAULT_EXPIRY_DAYS, maxExpiryDays: MAX_EXPIRY_DAYS });
+      setExpiryLoading(false);
+    }
+  }, [isAdmin]);
+
+  async function refresh() {
+    try {
+      setKeys(await api.listAPIKeys());
+      setError("");
+    } catch (err) {
+      setError(`Failed to load API keys: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function openCreate() {
+    setForm({ name: "", scope: "read-only", expiryDays: expiry.defaultExpiryDays || DEFAULT_EXPIRY_DAYS });
+    setFormError("");
+    setCreateOpen(true);
+  }
+
+  async function submitCreate(event) {
+    event.preventDefault();
+    setFormError("");
+    const days = Number(form.expiryDays);
+    const maxDays = Number(expiry.maxExpiryDays) || MAX_EXPIRY_DAYS;
+    if (!Number.isInteger(days) || days < 1 || days > maxDays) {
+      setFormError(`Expiry must be between 1 and ${maxDays} days.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+      const created = await api.createAPIKey({ name: form.name, scope: form.scope, expiresAt });
+      setCreateOpen(false);
+      setRevealedKey(created.key || "");
+      setRevealError("");
+      setCopied(false);
+      await refresh();
+    } catch (err) {
+      setFormError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function copyKey() {
+    try {
+      await navigator.clipboard.writeText(revealedKey);
+      setCopied(true);
+      setRevealError("");
+    } catch (err) {
+      setRevealError(err.message || "Could not copy the key.");
+    }
+  }
+
+  async function revokeKey() {
+    await api.revokeAPIKey(revokeTarget.id);
+    setRevokeTarget(null);
+    await refresh();
+  }
+
+  if (authMode !== "local" && authMode !== "proxy") return null;
+
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-4 mb-6">
+        <div>
+          <h2 className="text-lg font-semibold">API keys</h2>
+          <p className="text-sm text-muted-foreground mt-0.5">Create and revoke bearer keys for programmatic access. Key values are shown only once.</p>
+        </div>
+        <Button onClick={openCreate} className="shrink-0"><Plus className="h-4 w-4" /> Create key</Button>
+      </div>
+      {error && <p className="text-sm text-destructive mb-4">{error}</p>}
+      <Card className="overflow-hidden">
+        <Table>
+          <Thead><Tr><Th>Name</Th><Th>Scope</Th>{isAdmin && <Th>Owner</Th>}<Th>Created</Th><Th>Expires</Th><Th>Last used</Th><Th>Status</Th><Th></Th></Tr></Thead>
+          <Tbody>
+            {loading ? <Tr><Td colSpan={isAdmin ? 8 : 7} className="text-muted-foreground">Loading…</Td></Tr> : keys.length === 0 ? <Tr><Td colSpan={isAdmin ? 8 : 7} className="text-muted-foreground">No API keys created yet.</Td></Tr> : keys.map((key) => (
+              <Tr key={key.id}>
+                <Td className="font-medium">{key.name}</Td>
+                <Td>{key.scope}</Td>
+                {isAdmin && <Td className="text-muted-foreground" title={key.owner}>{ownerLabel(key.owner)}</Td>}
+                <Td className="text-muted-foreground whitespace-nowrap">{formatDate(key.createdAt)}</Td>
+                <Td className="text-muted-foreground whitespace-nowrap">{formatDate(key.expiresAt)}</Td>
+                <Td className="text-muted-foreground whitespace-nowrap">{formatDate(key.lastUsed)}</Td>
+                <Td>{key.status === "expired" ? <span className="rounded-full bg-amber-950 px-2.5 py-0.5 text-xs font-medium text-amber-300">Expired</span> : "Active"}</Td>
+                <Td className="text-right"><Button variant="danger" size="sm" onClick={() => setRevokeTarget(key)}><Trash2 className="h-3.5 w-3.5" /> Revoke</Button></Td>
+              </Tr>
+            ))}
+          </Tbody>
+        </Table>
+      </Card>
+
+      <Dialog open={createOpen} onOpenChange={(open) => !saving && setCreateOpen(open)}>
+        <DialogContent>
+          <DialogHeader title="Create API key" description="Choose a name, access scope, and lifetime for this key." />
+          <form onSubmit={submitCreate}>
+            <DialogBody className="space-y-4">
+              <Field label="Name"><Input required maxLength={64} value={form.name} onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))} /></Field>
+              <Field label="Scope"><Select value={form.scope} onValueChange={(scope) => setForm((value) => ({ ...value, scope }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="read-only">Read-only</SelectItem><SelectItem value="full">Full access</SelectItem></SelectContent></Select></Field>
+              <Field label={`Expiry (days, maximum ${expiry.maxExpiryDays || MAX_EXPIRY_DAYS})`}><Input type="number" min="1" max={expiry.maxExpiryDays || MAX_EXPIRY_DAYS} required disabled={expiryLoading} value={form.expiryDays} onChange={(event) => setForm((value) => ({ ...value, expiryDays: event.target.value }))} /></Field>
+              {formError && <p className="text-sm text-destructive">{formError}</p>}
+            </DialogBody>
+            <DialogFooter><Button type="button" variant="secondary" onClick={() => setCreateOpen(false)} disabled={saving}>Cancel</Button><Button type="submit" disabled={saving || expiryLoading}>{saving ? "Creating…" : "Create key"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!revealedKey} onOpenChange={(open) => { if (!open) { setRevealedKey(""); setCopied(false); setRevealError(""); } }}>
+        <DialogContent onEscapeKeyDown={(event) => { event.preventDefault(); }} onInteractOutside={(event) => { event.preventDefault(); }}>
+          <DialogHeader title="Your API key" description="This key is shown only once. Store it now; AgentHive keeps only a hash." />
+          <DialogBody className="space-y-3">
+            <div className="flex gap-2"><Input readOnly value={revealedKey} className="font-mono" /><Button type="button" variant="secondary" onClick={copyKey}><Copy className="h-4 w-4" />{copied ? "Copied" : "Copy"}</Button></div>
+            {revealError && <p className="text-sm text-destructive">{revealError}</p>}
+          </DialogBody>
+          <DialogFooter><Button onClick={() => { setRevealedKey(""); setCopied(false); setRevealError(""); }}>Done</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!revokeTarget}
+        onOpenChange={(open) => !open && setRevokeTarget(null)}
+        title="Revoke API key?"
+        description={revokeTarget ? `The key “${revokeTarget.name}” will stop working immediately.` : ""}
+        confirmLabel="Revoke key"
+        onConfirm={revokeKey}
+      />
+    </div>
+  );
+}

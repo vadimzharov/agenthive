@@ -44,8 +44,9 @@ For this to work, the proxy must answer unauthenticated API calls with `401`
 ### Non-admin users
 
 Non-admin users see a restricted set of pages in the sidebar: **Agents**,
-**Credentials**, **Repositories** and **Saved configs**. The **Settings**
-and **Harness** pages are hidden entirely — those are admin-only.
+**Credentials**, **API keys**, **Repositories** and **Saved configs**. The **Settings**
+and **Harness** pages are hidden entirely — those are admin-only. The API keys
+page is available only in local and proxy auth modes.
 
 If a request is refused anyway (for example, an admin demoted you while the
 page was open), the UI shows **Access denied** -- "You don't have permission

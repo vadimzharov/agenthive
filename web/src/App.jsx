@@ -5,6 +5,7 @@ import { AgentPage } from "./components/AgentPage";
 import { TaskOutputPage } from "./components/TaskOutputPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { CredentialsPage } from "./components/CredentialsPage";
+import { APIKeysPage } from "./components/APIKeysPage";
 import { SavedConfigsPage } from "./components/SavedConfigsPage";
 import { ConfigFilesPage } from "./components/ConfigFilesPage";
 import { RepositoriesPage } from "./components/RepositoriesPage";
@@ -212,8 +213,10 @@ export default function App() {
     );
   } else if (activeView.type === "settings") {
     page = <SettingsPage />;
- } else if (activeView.type === "credentials") {
+  } else if (activeView.type === "credentials") {
     page = <CredentialsPage user={user} authMode={authMode} />;
+  } else if (activeView.type === "api-keys") {
+    page = <APIKeysPage user={user} authMode={authMode} />;
   } else if (activeView.type === "repositories") {
     page = <RepositoriesPage user={user} authMode={authMode} />;
   } else if (activeView.type === "saved-configs") {
@@ -281,7 +284,8 @@ export default function App() {
         instances={instances}
         user={user}
         onLogout={handleLogout}
-         isAdmin={user === null || isAdmin}
+        isAdmin={user === null || isAdmin}
+        authMode={authMode}
       />
       <main className="flex-1 overflow-y-auto">
         {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}

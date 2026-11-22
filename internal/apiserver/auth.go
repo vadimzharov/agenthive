@@ -58,17 +58,6 @@ type AuthenticatorChain struct {
 	authenticators []Authenticator
 }
 
-func (c *AuthenticatorChain) RoleForSubject(subject string) (string, bool) {
-	for _, authenticator := range c.authenticators {
-		if resolver, ok := authenticator.(subjectRoleResolver); ok {
-			if role, known := resolver.RoleForSubject(subject); known {
-				return role, true
-			}
-		}
-	}
-	return "", false
-}
-
 func (c *AuthenticatorChain) Auth(r *http.Request) (Identity, error) {
 	for _, a := range c.authenticators {
 		id, err := a.Auth(r)
