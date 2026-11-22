@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Checkbox } from "./ui/checkbox";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, AlertTriangle } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -66,14 +66,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const ownerDisplay = ownerLabel(instance.spec.owner);
   const tabs = [
     { id: "terminal", label: "TTY" },
-    { id: "shell-root", label: "Bash (root)" },
-    { id: "shell-agent", label: "Bash (agent UID)" },
+    { id: "shell", label: "Bash" },
     ...(hasBrowser ? [{ id: "browser", label: "Browser" }] : []),
     { id: "status", label: "Status" },
   ];
-  // Map old "shell" tab id to "shell-root" for backward compatibility
-  let resolvedTab = tab === "shell" ? "shell-root" : tab;
-  const activeTab = tabs.some((t) => t.id === resolvedTab) ? resolvedTab : "terminal";
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : "terminal";
+  const podSecurityLevel = instance.podSecurityLevel || "restricted";
+  const podSecurityReasons = instance.podSecurityReasons || [];
+  const securityTone = podSecurityLevel === "privileged"
+    ? "border-red-500/40 bg-red-500/10 text-red-300"
+    : podSecurityLevel === "baseline"
+      ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
+      : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300";
 
   async function handleCopyBrowserPassword() {
     setCopyError("");
@@ -188,6 +192,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <span className="shrink-0">
             <PhaseBadge phase={instance.phase} title={[instance.message, stepSummary(instance)].filter(Boolean).join("\n")} />
           </span>
+          <span className={cn("shrink-0 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium", securityTone)} title={podSecurityReasons.length > 0 ? podSecurityReasons.join("; ") : `Pod Security Standard: ${podSecurityLevel}`}>
+            <Shield className="h-3 w-3" />
+            {podSecurityLevel}
+          </span>
         </div>
 
         <div className="flex items-center rounded-md bg-muted p-0.5">
@@ -223,8 +231,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
       <div className="flex-1 overflow-hidden">
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
-        {activeTab === "shell-root" && <ShellPage instance={instance} as="root" />}
-        {activeTab === "shell-agent" && <ShellPage instance={instance} as="agent" />}
+        {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} />

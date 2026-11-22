@@ -830,6 +830,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   );
   const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
   const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
+  const podSecurity = form.buildkitEnabled
+    ? { level: "privileged", reason: "buildkit runs privileged" }
+    : form.browserEnabled
+      ? { level: "baseline", reason: "browser runs as root with added capabilities" }
+      : { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.
@@ -1931,6 +1936,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <p className="mt-2 text-xs">This will not block {editingName ? "saving" : "creation"}, but traffic may be routed to the wrong instance.</p>
                 </div>
               </div>
+            )}
+            {podSecurity.level !== "restricted" && (
+              <p className={cn("flex items-start gap-1.5 px-6 py-3 border-t border-border text-sm", podSecurity.level === "privileged" ? "text-red-300 border-red-500/40 bg-red-500/10" : "text-amber-300 border-amber-500/40 bg-amber-500/10")}>
+                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
+                <span>
+                  This agent&apos;s namespace runs under Pod Security <strong className="font-semibold">{podSecurity.level}</strong> because: {podSecurity.reason}
+                </span>
+              </p>
             )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>

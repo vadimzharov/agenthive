@@ -1,19 +1,8 @@
 #!/bin/sh
-# Runs as the vendor ghcr.io/anomalyco/opencode image's own (root)
-# entrypoint, via the `command` override in templates/statefulset.yaml --
-# that image has no `opencode` user at all, unlike the old custom-built
-# wrapper image this replaces (see opencode-docker/entrypoint.sh, whose
-# chown-then-drop-privileges shape this still follows). Every container
-# start of the vendor image is a fresh filesystem layer, so the user never
-# pre-exists there -- but this same script also runs against the old
-# custom image if someone points image.repository/tag at it deliberately
-# (see values.yaml's image comment), which DOES already bake in an
-# opencode user at build time, persisting across restarts. Guard
-# creation on existence (not just `|| true` on addgroup, which already
-# tolerated the group but not `adduser` failing loudly) so this script
-# works against either -- confirmed the hard way against a real instance
-# still on the old image: `adduser` without this crashed with "user
-# 'opencode' in use" on every single boot.
+# Runs directly as UID 1000 (non-root). The /etc/passwd overlay (passwd-init
+# init container) ensures `whoami`, SSH, and other tools resolve the correct
+# user name and home directory. No root phase, no su-exec, no user
+# creation -- the container starts as the agent user.
 set -eu
 
 # No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8
@@ -29,30 +18,12 @@ set -eu
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
-if [ "$(id -u)" = "0" ]; then
-    PUID="${PUID:-1000}"
-    PGID="${PGID:-1000}"
-
-    getent group opencode >/dev/null 2>&1 || addgroup -g "$PGID" opencode
-    id opencode >/dev/null 2>&1 || adduser -D -u "$PUID" -G opencode -h /home/opencode -s /bin/sh opencode
-
-    # Config/data/state are container-exclusive, so it's both safe and
-    # necessary to claim them -- fresh k8s PVCs land root:root regardless.
-    # `|| true`: a read-only mount nested inside one of these trees (the
-    # skills ConfigMap, or opencode-config's single-file overlay) makes
-    # chown fail on just that subtree; the rest should still get chowned.
-    for d in "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"; do
-        mkdir -p "$d"
-        chown -R opencode:opencode "$d" 2>/dev/null || true
-    done
-
-    # SSH keys are staged by the ssh-stage init container into an emptyDir
-    # mounted at ~/.ssh with correct permissions (dir 0700, files 0600).
-    # No root-phase staging needed here.
-    chown opencode:opencode /home/opencode 2>/dev/null || true
-
-    exec su-exec opencode "$0" "$@"
-fi
+# Ensure XDG/config, XDG/data, and XDG/state directories exist. These are
+# on PVCs mounted under /home/opencode and are group-writable from fsGroup:1000.
+# The passwd-init init container pre-creates ~/.local/share, ~/.local/state
+# and ~/.local/bin as UID 1000, so these mkdir calls succeed without the
+# fallback.
+mkdir -p "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"
 
 # Mounted repos trip git's dubious-ownership check; opencode shells out to
 # git under the hood so this needs to be set before it runs.

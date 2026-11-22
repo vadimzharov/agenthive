@@ -1468,6 +1468,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
 		inst.UpdateAvailable = ua
 	}
+	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	return inst
 }
 

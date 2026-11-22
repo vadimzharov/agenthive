@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { TriangleAlert } from "lucide-react";
 import { ExecTerminal } from "./ExecTerminal";
 import { COPY_HINT } from "../lib/terminalClipboard";
 
@@ -12,26 +11,17 @@ import { COPY_HINT } from "../lib/terminalClipboard";
 // regardless of agentType or mode, for checking files/running commands --
 // not something routed through the agent at all.
 //
-// The `as` prop controls which shell mode: "root" (default, runs as root
-// with a warning banner) or "agent" (drops to the agent's uid/gid via
-// su-exec, shows identity banner). Pure content -- no header/back-button/
-// loading chrome of its own. Those live in AgentPage.jsx.
-export function ShellPage({ instance, as = "root" }) {
+// Runs as the agent user (UID 1000) — the container no longer starts as
+// root, so there is no root/agent distinction. Pure content -- no
+// header/back-button/loading chrome of its own. Those live in AgentPage.jsx.
+export function ShellPage({ instance }) {
   const [status, setStatus] = useState("connecting"); // connecting | open | closed
 
   const isRunning = instance.phase === "Running";
-  const isAgent = as === "agent";
-  const wsPath = `/api/instances/${encodeURIComponent(instance.spec.id)}/shell?as=${as}`;
+  const wsPath = `/api/instances/${encodeURIComponent(instance.spec.id)}/shell`;
 
   return (
     <div className="flex h-full flex-col">
-      {isRunning && !isAgent && (
-        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0">
-          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-          This shell runs as <strong className="font-semibold">root</strong> -- the agent itself always runs as a
-          non-root user. Anything you do here has a wider blast radius than the agent's own permissions.
-        </div>
-      )}
 
       {isRunning && (
         <div className="shrink-0 border-b border-border px-6 py-1 text-xs text-muted-foreground">{COPY_HINT}</div>
@@ -47,7 +37,7 @@ export function ShellPage({ instance, as = "root" }) {
           </div>
         ) : (
           <ExecTerminal
-            key={`${instance.spec.id}-${as}`}
+            key={instance.spec.id}
             wsPath={wsPath}
             onStatus={setStatus}
           />
