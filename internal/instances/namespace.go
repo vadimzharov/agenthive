@@ -488,7 +488,7 @@ func (p *Provisioner) ReconcileSandboxes(ctx context.Context) {
 	}
 
 	for _, spec := range instances {
-		if !spec.K8sSandboxEnabled && spec.K8sSandboxNamespace == "" {
+		if !spec.K8sSandboxEnabled {
 			continue
 		}
 		sandboxNS := spec.sandboxNamespace()
