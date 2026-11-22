@@ -327,3 +327,130 @@ func TestK8sSandboxSettingsValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestBuildkitIsolationSettingsValidation: PUT /api/settings/buildkit
+// validates isolation mode and kata RuntimeClass requirement.
+func TestBuildkitIsolationSettingsValidation(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	settings := instances.NewAgentSettingsStore(clientset, testNS)
+
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(clientset, dyn, testNS)
+	prov := instances.NewProvisioner(clientset, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	srv := &Server{
+		agentSettings: settings,
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+	}
+	srv.mux.HandleFunc("PUT /api/settings/buildkit", func(w http.ResponseWriter, r *http.Request) {
+		srv.handleSetBuildkitIsolationSettings(w, r)
+	})
+	srv.mux.HandleFunc("GET /api/settings/buildkit", func(w http.ResponseWriter, r *http.Request) {
+		srv.handleGetBuildkitIsolationSettings(w, r)
+	})
+
+	// Unknown isolation → 400
+	{
+		body := strings.NewReader(`{"isolation":"unknown"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("unknown isolation: status = %d, want 400", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "isolation must be") {
+			t.Fatalf("unknown isolation: body = %s", rec.Body.String())
+		}
+	}
+
+	// Empty isolation → defaults to rootless (200)
+	{
+		body := strings.NewReader(`{}`)
+		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("empty isolation: status = %d, want 200", rec.Code)
+		}
+		got, err := settings.GetBuildkitIsolationSettings(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Isolation != "rootless" {
+			t.Fatalf("saved isolation = %q, want rootless", got.Isolation)
+		}
+		if !got.UserNamespace {
+			t.Fatal("saved userNamespace = false, want true (default)")
+		}
+	}
+
+	// "rootless" → 200
+	{
+		body := strings.NewReader(`{"isolation":"rootless"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("rootless: status = %d, want 200", rec.Code)
+		}
+	}
+
+	// "privileged" → 200
+	{
+		body := strings.NewReader(`{"isolation":"privileged"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("privileged: status = %d, want 200", rec.Code)
+		}
+	}
+
+	// "kata" without runtimeClassName → 400
+	{
+		body := strings.NewReader(`{"isolation":"kata"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("kata no runtimeClass: status = %d, want 400", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "runtimeClassName") {
+			t.Fatalf("kata no runtimeClass: body = %s", rec.Body.String())
+		}
+	}
+
+	// "kata" with non-existent runtimeClassName → 400 (fake client has no RuntimeClasses)
+	{
+		body := strings.NewReader(`{"isolation":"kata","runtimeClassName":"kata-clh"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("kata nonexistent RC: status = %d, want 400", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "does not exist") {
+			t.Fatalf("kata nonexistent RC: body = %s", rec.Body.String())
+		}
+	}
+
+	// GET defaults
+	{
+		settings2 := instances.NewAgentSettingsStore(fake.NewSimpleClientset(), testNS)
+		got, err := settings2.GetBuildkitIsolationSettings(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Isolation != "rootless" {
+			t.Fatalf("default isolation = %q, want rootless", got.Isolation)
+		}
+		if !got.UserNamespace {
+			t.Fatal("default userNamespace = false, want true")
+		}
+		if got.RuntimeClassName != "" {
+			t.Fatalf("default runtimeClassName = %q, want empty", got.RuntimeClassName)
+		}
+	}
+}
