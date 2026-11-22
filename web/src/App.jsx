@@ -32,6 +32,11 @@ export default function App() {
   const [user, setUser] = useState(null); // { name, email, role, mode } or null
   const [loginError, setLoginError] = useState("");
   const [permissionError, setPermissionError] = useState("");
+  // Set by any 401 (on mount or from a poll). What to show for it is
+  // decided at render time from authMode: a 401 can arrive before
+  // GET /api/auth/config has answered, and deciding in the handler then
+  // showed "Session expired" instead of the local login form (and kept
+  // showing it after every reload).
   const [sessionExpired, setSessionExpired] = useState(false);
   // auth.mode from the public GET /api/auth/config, known before login, so
   // a 401 shows the local login form only in "local" mode (issue #225).
@@ -39,26 +44,16 @@ export default function App() {
 
   // Check auth on mount (issues #224, #225).
   useEffect(() => {
-    let mode = null;
     api.getAuthConfig()
-      .then((c) => {
-        mode = c.mode;
-        setAuthMode(c.mode);
-      })
-      .catch(() => {})
+      .then((c) => setAuthMode(c.mode))
+      // Unknown mode: fall back to the "Session expired" prompt, not a blank page.
+      .catch(() => setAuthMode(""))
       .then(() => api.getMe())
       .then((me) => {
         setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       })
       .catch((err) => {
-        if (err.status === 401) {
-          if (mode === "local") {
-            setView({ type: "login" });
-          } else {
-            // proxy mode: the proxy owns the session -- never a login form here.
-            setSessionExpired(true);
-          }
-        }
+        if (err.status === 401) setSessionExpired(true);
       });
   }, []);
 
@@ -67,13 +62,7 @@ export default function App() {
     const handle401 = () => {
       setUser(null);
       setPermissionError("");
-      // Only "local" mode has a login form; elsewhere (proxy) the proxy
-      // owns the session, so show a reload prompt.
-      if (authMode === "local") {
-        setView({ type: "login" });
-      } else {
-        setSessionExpired(true);
-      }
+      setSessionExpired(true);
     };
     const handle403 = () => {
       // The server's 403 body is just "forbidden"; show what it means here.
@@ -86,7 +75,7 @@ export default function App() {
       window.removeEventListener("auth-401", handle401);
       window.removeEventListener("auth-403", handle403);
     };
-  }, [authMode]);
+  }, []);
 
   const handleLogin = useCallback(async (username, password) => {
     setLoginError("");
@@ -95,6 +84,7 @@ export default function App() {
       const me = await api.getMe();
       setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       setPermissionError("");
+      setSessionExpired(false);
       setView({ type: "agents" });
     } catch (err) {
       setLoginError(err.message);
@@ -177,7 +167,14 @@ export default function App() {
   const activeView = !isAdmin && ["settings", "harness"].includes(view.type) ? { type: "agents" } : view;
 
   let page;
-  if (sessionExpired) {
+  if (sessionExpired && authMode === null) {
+    // 401 before GET /api/auth/config answered: wait for it.
+    page = null;
+  } else if (sessionExpired && authMode === "local") {
+    // Only "local" mode has a login form.
+    page = <LoginPage onLogin={handleLogin} error={loginError} />;
+  } else if (sessionExpired) {
+    // proxy mode: the proxy owns the session -- never a login form here.
     page = (
       <div className="flex items-center justify-center py-20">
         <div className="text-center max-w-md">
@@ -266,8 +263,9 @@ export default function App() {
   // fill the space it's given, same reasoning a code editor panel would.
   const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
 
-  // Login view: no sidebar, full-width centered form.
-  if (activeView.type === "login") {
+  // Login view (or an unauthenticated session): no sidebar, full-width
+  // centered form or prompt.
+  if (activeView.type === "login" || sessionExpired) {
     return (
       <div className="flex min-h-screen bg-background">
         <main className="flex-1 overflow-y-auto">{page}</main>
