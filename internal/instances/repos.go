@@ -440,7 +440,11 @@ func (s *AgentSettingsStore) ShareRepository(ctx context.Context, id string, sha
 			if repos[i].ID != id {
 				continue
 			}
-			if repos[i].Owner != subject && !(repos[i].Owner == "none:" && actor.RoleFrom(ctx) == "admin") {
+			// An admin may unshare any repository, even one whose owner
+			// subject no longer logs in (issue #275); sharing stays with
+			// the owner, or an admin for unowned ones.
+			adminUnshare := !shared && actor.RoleFrom(ctx) == "admin"
+			if !adminUnshare && repos[i].Owner != subject && !(repos[i].Owner == "none:" && actor.RoleFrom(ctx) == "admin") {
 				return nil, ErrRepositoryNotOwner
 			}
 			candidate := repos[i]
@@ -463,6 +467,63 @@ func (s *AgentSettingsStore) ShareRepository(ctx context.Context, id string, sha
 	}
 	out := withDisplayNames([]SavedRepository{updated})[0]
 	return &out, nil
+}
+
+// ErrOwnerConflict means a rekey would give the new owner two objects
+// with the same name (or repository URL) in one scope; nothing was moved.
+var ErrOwnerConflict = errors.New("the new owner already has objects with the same names")
+
+// RekeyRepositoryOwner moves every repository owned by from to to (issue
+// #275), in one ConfigMap update. It returns the repositories that move
+// (or would, with dryRun) and the URLs that clash with one to already
+// has in the same scope; on any clash nothing is written.
+func (s *AgentSettingsStore) RekeyRepositoryOwner(ctx context.Context, from, to string, dryRun bool) ([]SavedRepository, []string, error) {
+	from, to = effectiveOwner(from), effectiveOwner(to)
+	plan := func(repos []SavedRepository) ([]SavedRepository, []SavedRepository, []string) {
+		var moved []SavedRepository
+		var conflicts []string
+		out := make([]SavedRepository, len(repos))
+		copy(out, repos)
+		for i := range out {
+			if effectiveOwner(out[i].Owner) != from {
+				continue
+			}
+			candidate := out[i]
+			candidate.Owner = to
+			if err := checkDuplicateRepoURL(out, candidate, candidate.ID); err != nil {
+				conflicts = append(conflicts, candidate.URL)
+				continue
+			}
+			out[i] = candidate
+			moved = append(moved, candidate)
+		}
+		return out, moved, conflicts
+	}
+	if dryRun {
+		repos, err := s.ListRepositories(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		_, moved, conflicts := plan(repos)
+		return withDisplayNames(moved), conflicts, nil
+	}
+	var moved []SavedRepository
+	var conflicts []string
+	err := s.mutateRepositories(ctx, func(repos []SavedRepository) ([]SavedRepository, error) {
+		var out []SavedRepository
+		out, moved, conflicts = plan(repos)
+		if len(conflicts) > 0 {
+			return nil, ErrOwnerConflict
+		}
+		return out, nil
+	})
+	if errors.Is(err, ErrOwnerConflict) {
+		return withDisplayNames(moved), conflicts, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return withDisplayNames(moved), nil, nil
 }
 
 // DeleteRepository removes the saved repository with the given ID.

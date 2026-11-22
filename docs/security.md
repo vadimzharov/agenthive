@@ -140,6 +140,17 @@ Read this before exposing AgentHive beyond your own workstation.
   copied Secret on reconciliation. Keep Kubernetes access to AgentHive's and
   instance namespaces restricted accordingly, since namespace access can
   bypass the UI's per-user visibility rules and expose copied secret material.
+- **Admins can unshare anything, but share only their own or unowned
+  objects.** Sharing publishes a credential's value to every user, so an
+  admin can't share another user's personal credential or repository.
+  Unsharing only narrows access, so any admin can unshare any shared
+  credential or repository -- including one shared under a subject nobody
+  can sign in as any more (after an `auth.mode` switch, or a removed admin).
+- **Moving ownership is admin-only and audited.** `POST /api/owners/rekey`
+  moves every object one subject owns to another; the new owner gets full
+  control of them, including the instances' terminals and the personal
+  credentials' use (never their values through the API). It writes one
+  audit line with target `{"kind": "owner", "name": "<from> -> <to>"}`.
 - **Sharing a credential discloses its value.** Attaching a shared
   credential copies its value into the instance's own Secret in `hive-<id>`,
   and from there into the agent's environment. Any user who attaches a

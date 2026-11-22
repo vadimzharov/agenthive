@@ -107,6 +107,9 @@ func buildConfigSaveCommand(profile AgentProfile, excludes []string) []string {
 }
 
 func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, error) {
+	if p.savedConfigs == nil {
+		return []SavedConfig{}, nil
+	}
 	return p.savedConfigs.List(ctx)
 }
 

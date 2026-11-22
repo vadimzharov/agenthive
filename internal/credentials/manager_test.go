@@ -393,3 +393,82 @@ func containsRune(s string, r rune) bool {
 	}
 	return false
 }
+
+// Issue #275: moving a credential to a new owner subject moves its name
+// claim and owner labels; a shared one keeps its "*" claim.
+func TestRekeyOwnerMovesClaimsAndLabels(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	alice := actor.WithRole(actor.With(context.Background(), "local:alice"), "admin")
+	personal, err := manager.Create(alice, CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared, err := manager.Create(alice, CreateRequest{Name: "team", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := "jwt:https://idp.example.com#alice"
+	moved, conflicts, err := manager.RekeyOwner(context.Background(), "local:alice", to, false)
+	if err != nil || len(conflicts) != 0 || len(moved) != 2 {
+		t.Fatalf("moved=%v conflicts=%v err=%v", moved, conflicts, err)
+	}
+	claims := client.CoreV1().ConfigMaps("agenthive")
+	if _, err := claims.Get(context.Background(), claimName("local:alice", "deploy"), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Fatalf("old personal claim should be released: %v", err)
+	}
+	if c, err := claims.Get(context.Background(), claimName(to, "deploy"), metav1.GetOptions{}); err != nil || c.Data[claimIDKey] != personal.ID {
+		t.Fatalf("new personal claim: %v %v", c, err)
+	}
+	if _, err := claims.Get(context.Background(), claimName("*", "team"), metav1.GetOptions{}); err != nil {
+		t.Fatalf("shared claim missing: %v", err)
+	}
+	for _, id := range []string{personal.ID, shared.ID} {
+		cm, _ := client.CoreV1().ConfigMaps("agenthive").Get(context.Background(), objectName(id), metav1.GetOptions{})
+		secret, _ := client.CoreV1().Secrets("agenthive").Get(context.Background(), objectName(id), metav1.GetOptions{})
+		if cm.Labels[ownerLabel] != ownerKey(to) || secret.Labels[ownerLabel] != ownerKey(to) {
+			t.Fatalf("%s owner labels: cm=%q secret=%q", id, cm.Labels[ownerLabel], secret.Labels[ownerLabel])
+		}
+		if string(secret.Data["K"]) != "V" && secret.StringData["K"] != "V" {
+			t.Fatalf("%s secret values changed", id)
+		}
+	}
+
+	// A personal credential with the same name under the target blocks
+	// the whole move.
+	bob := actor.With(context.Background(), "local:bob")
+	if _, err := manager.Create(bob, CreateRequest{Name: "deploy", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}}); err != nil {
+		t.Fatal(err)
+	}
+	_, conflicts, err = manager.RekeyOwner(context.Background(), to, "local:bob", false)
+	if err != nil || len(conflicts) != 1 || conflicts[0] != "deploy" {
+		t.Fatalf("conflicts=%v err=%v", conflicts, err)
+	}
+	if c, _, _ := manager.CredentialByID(context.Background(), shared.ID); c.Owner != to {
+		t.Fatalf("a conflicting move still moved %q to %q", c.Name, c.Owner)
+	}
+}
+
+// Issue #275: any admin may unshare a shared credential, even one owned
+// by a subject nobody can sign in as any more; sharing someone else's
+// personal credential stays refused.
+func TestAdminCanUnshareAnyCredential(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	oldAdmin := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	cred, err := manager.Create(oldAdmin, CreateRequest{Name: "team", Kind: KindEnv, EnvValues: map[string]string{"K": "V"}, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newAdmin := actor.WithRole(actor.With(context.Background(), "jwt:https://idp.example.com#admin"), "admin")
+	updated, err := manager.SetShared(newAdmin, cred.ID, false)
+	if err != nil || updated.Shared {
+		t.Fatalf("unshare: %+v %v", updated, err)
+	}
+	if _, err := manager.SetShared(newAdmin, cred.ID, true); err == nil || !strings.Contains(err.Error(), "only unowned") {
+		t.Fatalf("re-sharing another subject's credential: err=%v, want refusal", err)
+	}
+	if _, err := manager.SetShared(actor.With(context.Background(), "local:admin"), cred.ID, false); err == nil {
+		t.Fatal("non-admin unshare succeeded")
+	}
+}

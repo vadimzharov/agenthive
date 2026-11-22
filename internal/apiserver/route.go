@@ -189,6 +189,11 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			return
 		}
 
+		// Remember who signed in, so an admin can find a user's current
+		// subject when moving ownership to it (issue #275). Async, best
+		// effort, at most one write per user per hour.
+		s.knownUsers.Seen(id)
+
 		// 7. Wrap ResponseWriter with onStart callback
 		var mu sync.Mutex
 		var emitted bool
@@ -364,6 +369,14 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 			rec.Target.Owner, rec.CrossUser = h.owner, h.crossUser
 		} else {
 			targetID = r.PathValue("id")
+		}
+	case strings.HasPrefix(path, "/api/owners"):
+		// Bulk owner re-key (issue #275): the target is the identity
+		// whose objects move, named "<from> -> <to>".
+		targetKind = "owner"
+		if h := resourceTargetFromContext(r.Context()); h != nil && h.kind == targetKind {
+			targetName = h.name
+			rec.Target.Owner, rec.CrossUser = h.owner, h.crossUser
 		}
 	case strings.HasPrefix(path, "/api/settings"):
 		targetKind = "setting"

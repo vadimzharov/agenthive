@@ -653,6 +653,12 @@ Fleet-wide settings:
   the k8s sandbox. A runtime-class allowlist with a default. All switches
   default to off — non-admins can only use defaults and de-escalate
   existing gated fields until an admin turns them on.
+- **Owners**: every identity that owns agents, credentials, repositories
+  or saved configs, with counts, and the name/email it last signed in
+  with. Identities nobody can sign in as under the current `auth.mode`
+  are marked. **Move to…** moves everything one identity owns to another
+  (preview first) -- the step after switching `auth.mode`, see
+  [installation.md](installation.md#switching-authmode-on-an-existing-install).
 
 Changes to defaults affect new instances. Routing, sandbox quota and
 capability images reach an existing instance on its next edit.

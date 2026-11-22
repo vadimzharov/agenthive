@@ -685,11 +685,17 @@ func (m *Manager) SetShared(ctx context.Context, id string, shared bool) (*Crede
 	if actor.RoleFrom(ctx) != "admin" {
 		return nil, fmt.Errorf("sharing credentials requires admin")
 	}
-	if cred.Owner != "none:" && cred.Owner != effectiveOwner(actor.From(ctx)) {
-		return nil, fmt.Errorf("only unowned credentials or the admin's own credentials can be shared")
-	}
 	if cred.Shared == shared {
 		return &cred, nil
+	}
+	// Sharing publishes the values to every user, so an admin may share
+	// only unowned credentials or their own -- never a user's personal
+	// one. Unsharing only narrows access, so any admin may unshare any
+	// credential: otherwise one shared under a subject that no longer
+	// logs in (an auth.mode switch, a new IdP, a removed admin) could
+	// never be unshared (issue #275).
+	if shared && cred.Owner != "none:" && cred.Owner != effectiveOwner(actor.From(ctx)) {
+		return nil, fmt.Errorf("only unowned credentials or the admin's own credentials can be shared")
 	}
 	updated := cred
 	updated.Shared = shared
@@ -730,6 +736,98 @@ func (m *Manager) SetShared(ctx context.Context, id string, shared bool) (*Crede
 	}
 	if err := m.deleteClaim(ctx, claimName(oldClaimOwner, cred.Name), cred.ID); err != nil {
 		return nil, err
+	}
+	return &updated, nil
+}
+
+// RekeyOwner moves every credential owned by from to the owner to (issue
+// #275): metadata, the owner labels on both objects, and the per-owner
+// name claim. Shared credentials keep their "*" claim. It returns the
+// credentials that move (or would, with dryRun) and the names that clash
+// with a personal credential to already owns; on any clash nothing is
+// moved. Values are never read or rewritten.
+func (m *Manager) RekeyOwner(ctx context.Context, from, to string, dryRun bool) ([]Credential, []string, error) {
+	from, to = effectiveOwner(from), effectiveOwner(to)
+	all, err := m.credentials(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := map[string]bool{}
+	for _, c := range all {
+		if effectiveOwner(c.Owner) == to && !c.Shared {
+			taken[c.Name] = true
+		}
+	}
+	var moving []Credential
+	var conflicts []string
+	for _, c := range all {
+		if effectiveOwner(c.Owner) != from {
+			continue
+		}
+		if !c.Shared && taken[c.Name] {
+			conflicts = append(conflicts, c.Name)
+			continue
+		}
+		moving = append(moving, c)
+	}
+	if dryRun || len(conflicts) > 0 {
+		return moving, conflicts, nil
+	}
+	moved := make([]Credential, 0, len(moving))
+	for _, c := range moving {
+		updated, err := m.setOwner(ctx, c.ID, to)
+		if err != nil {
+			return moved, nil, fmt.Errorf("moving credential %q: %w", c.Name, err)
+		}
+		moved = append(moved, *updated)
+	}
+	return moved, nil, nil
+}
+
+// setOwner re-keys one credential: claim the name for the new owner first
+// (fails with ErrAlreadyExists on a clash), then rewrite metadata and
+// labels, then release the old owner's claim.
+func (m *Manager) setOwner(ctx context.Context, id, to string) (*Credential, error) {
+	cm, cred, err := m.lookup(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	from := effectiveOwner(cred.Owner)
+	if from == to {
+		return &cred, nil
+	}
+	updated := cred
+	updated.Owner = to
+	if !cred.Shared {
+		if err := m.claim(ctx, updated); err != nil {
+			return nil, err
+		}
+	}
+	data, err := json.Marshal(updated)
+	if err != nil {
+		return nil, err
+	}
+	cm.Data[metaKey] = string(data)
+	cm.Labels = mergeLabels(cm.Labels, credentialLabels(updated))
+	if _, err := m.k8s.CoreV1().ConfigMaps(m.namespace).Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
+		if !cred.Shared {
+			_ = m.deleteClaim(context.WithoutCancel(ctx), claimName(to, updated.Name), updated.ID)
+		}
+		return nil, fmt.Errorf("updating credential metadata: %w", err)
+	}
+	secret, err := m.k8s.CoreV1().Secrets(m.namespace).Get(ctx, cm.Name, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("checking credential secret labels: %w", err)
+	}
+	if err == nil {
+		if err := m.patchLabels(ctx, "secrets", cm.Name, mergeLabels(secret.Labels, credentialLabels(updated))); err != nil {
+			return nil, fmt.Errorf("updating credential secret labels: %w", err)
+		}
+	}
+	if !cred.Shared {
+		if err := m.deleteClaim(ctx, claimName(from, cred.Name), cred.ID); err != nil {
+			return nil, err
+		}
 	}
 	return &updated, nil
 }

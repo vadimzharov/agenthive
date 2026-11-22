@@ -190,6 +190,7 @@ func run() error {
 	}
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
+	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server
 	// and the task watcher share the same shutdown signal.

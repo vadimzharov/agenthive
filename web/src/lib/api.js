@@ -108,6 +108,24 @@ export const api = {
   // Rolls the instance's pods so they pick up edits that didn't restart
   // them on save -- the "Restart pending" badge (issue #48).
   restartInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" } }),
+  // Admin owners overview and bulk move (issue #275). rekeyOwner resolves
+  // with { status, body } instead of throwing on 409, so the caller can
+  // show which names clash.
+  listOwners: () => request("/api/owners"),
+  rekeyOwner: async (from, to, dryRun) => {
+    const res = await fetch("/api/owners/rekey", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to, dryRun }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok && res.status !== 409) {
+      const err = new Error(body.error || `${res.status} ${res.statusText}`);
+      err.status = res.status;
+      throw err;
+    }
+    return { status: res.status, body };
+  },
   transferOwner: (id, owner) =>
     request(`/api/instances/${encodeURIComponent(id)}/owner`, {
       method: "PUT",

@@ -205,3 +205,64 @@ func TestCloneReposLegacy(t *testing.T) {
 		t.Fatalf("empty spec: %+v", v)
 	}
 }
+
+// Issue #275: repositories move to a new owner subject in one update; a
+// URL the target already has blocks the move; any admin may unshare.
+func TestRekeyRepositoryOwnerAndAdminUnshare(t *testing.T) {
+	store := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	alice := actor.WithRole(actor.With(context.Background(), "local:alice"), "admin")
+	to := "jwt:https://idp.example.com#alice"
+	a, err := store.CreateRepository(alice, SavedRepository{URL: "git@github.com:org/a.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := store.CreateRepository(alice, SavedRepository{URL: "git@github.com:org/b.git"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.ShareRepository(alice, b.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateRepository(actor.With(context.Background(), to), SavedRepository{URL: "git@github.com:org/a.git"}); err != nil {
+		t.Fatal(err)
+	}
+	_, conflicts, err := store.RekeyRepositoryOwner(context.Background(), "local:alice", to, false)
+	if err != nil || len(conflicts) != 1 {
+		t.Fatalf("clash: conflicts=%v err=%v", conflicts, err)
+	}
+	repos, _ := store.ListRepositories(context.Background())
+	for _, r := range repos {
+		if r.ID == b.ID && r.Owner != "local:alice" {
+			t.Fatalf("a clashing move still moved %s", r.URL)
+		}
+	}
+
+	// Without the clash both move, and the shared one stays shared.
+	if err := store.DeleteRepository(context.Background(), func() string {
+		for _, r := range repos {
+			if r.Owner == to {
+				return r.ID
+			}
+		}
+		return ""
+	}()); err != nil {
+		t.Fatal(err)
+	}
+	moved, conflicts, err := store.RekeyRepositoryOwner(context.Background(), "local:alice", to, false)
+	if err != nil || len(moved) != 2 || len(conflicts) != 0 {
+		t.Fatalf("moved=%v conflicts=%v err=%v", moved, conflicts, err)
+	}
+	mine, _ := store.ListRepositoriesForOwner(context.Background(), to)
+	if len(mine) != 2 {
+		t.Fatalf("new owner sees %d repositories, want 2", len(mine))
+	}
+
+	// Another admin can unshare b, but not share a (someone else's).
+	other := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	if r, err := store.ShareRepository(other, b.ID, false); err != nil || r.Shared {
+		t.Fatalf("admin unshare: %+v %v", r, err)
+	}
+	if _, err := store.ShareRepository(other, a.ID, true); err != ErrRepositoryNotOwner {
+		t.Fatalf("admin sharing another user's repository: err=%v", err)
+	}
+}

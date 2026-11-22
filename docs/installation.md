@@ -213,6 +213,36 @@ for it when the Cilium CRD exists. See
 [security.md](security.md) ("Isolation between instance namespaces") for
 exactly what each mode allows.
 
+## Switching auth.mode on an existing install
+
+Everything a user owns -- agents, credentials, repositories, saved configs --
+is stored under their *subject*, and the subject depends on the mode:
+`none:` in `none` mode, `local:<user>` in `local` mode, `jwt:<issuer>#<sub>`
+or `header:<user>` in `proxy` mode. Switching modes therefore gives every
+user a new identity:
+
+- **`none` → `local` or `proxy`:** everything stays owned by `none:`
+  ("Unowned", admin-only). Admins hand objects out with **Change owner**,
+  sharing, or the bulk move below (from `none:`).
+- **`local` ↔ `proxy` (either direction):** objects stay owned by the old
+  subjects, which nobody can sign in as any more. Users see nothing of
+  theirs until an admin moves it.
+
+To move a user's objects to their new identity:
+
+1. Have the user sign in once under the new mode.
+2. In **Settings → Owners**, find their old identity (marked *Can't sign in
+   with the current auth mode*), click **Move to…**, pick their new
+   identity, **Preview**, then **Move**. Or use the API:
+   `POST /api/owners/rekey` with `{"from": "local:alice", "to": "<new
+   subject>", "dryRun": true}`, then again without `dryRun` (see
+   [api.md](api.md#post-apiownersrekey)).
+3. If the new identity already owns something with the same name, nothing
+   moves and the clashing names are listed: rename or delete one side and
+   retry.
+
+Running agents keep running through all of this; nothing is restarted.
+
 ## Without an Ingress or HTTPRoute
 
 Leave both disabled and reach the UI with a port-forward:

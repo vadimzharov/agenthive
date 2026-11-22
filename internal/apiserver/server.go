@@ -36,6 +36,9 @@ type Server struct {
 	// Proxy auth (auth.mode=proxy)
 	proxyAuth Authenticator
 
+	// Subjects seen signing in (issue #275); nil records nothing.
+	knownUsers *KnownUsers
+
 	// Proxy token signing key (32 random bytes), persisted in the
 	// agenthive-proxy-token-key Secret so tokens survive restarts.
 	// Used to sign tokens for the sandboxed terminal and browser
@@ -64,6 +67,12 @@ func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *in
 	}
 	s.routes()
 	return s
+}
+
+// SetKnownUsers enables recording of signed-in subjects for the admin
+// owners overview (GET /api/owners).
+func (s *Server) SetKnownUsers(k *KnownUsers) {
+	s.knownUsers = k
 }
 
 func (s *Server) SetAuthMode(mode AuthMode) {
@@ -165,6 +174,11 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/{id}/save-config", owner, s.handleSaveConfig)
 	// Admin-only: transfer ownership of an instance to another user.
 	s.route("PUT /api/instances/{id}/owner", admin, s.handleTransferOwner)
+	// Admin-only: every owner subject with what it owns, and moving all
+	// of one subject's objects to another (issue #275), e.g. after an
+	// auth.mode switch changed every user's subject.
+	s.route("GET /api/owners", admin, s.handleListOwners)
+	s.route("POST /api/owners/rekey", admin, s.handleRekeyOwner)
 
 	s.route("GET /api/saved-configs", userFiltered, s.handleListSavedConfigs)
 	s.route("DELETE /api/saved-configs/{id}", owner, s.handleDeleteSavedConfig)

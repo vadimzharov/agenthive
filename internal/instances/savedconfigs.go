@@ -452,6 +452,93 @@ func (s *SavedConfigStore) DeleteByID(ctx context.Context, id string) error {
 	return nil
 }
 
+// RekeyOwner moves every saved config owned by from to to (issue #275).
+// Only the metadata JSON changes; the tarballs stay where they are. A
+// config migrated from before IDs can have two metadata files
+// (<name>.json and <id>.json), so every file carrying its ID is
+// rewritten. It returns the configs that move (or would, with dryRun)
+// and the names that clash with one to already owns; on any clash
+// nothing is written.
+func (s *SavedConfigStore) RekeyOwner(ctx context.Context, from, to string, dryRun bool) ([]SavedConfig, []string, error) {
+	from, to = effectiveOwner(from), effectiveOwner(to)
+	all, err := s.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := map[string]bool{}
+	for _, c := range all {
+		if effectiveOwner(c.Owner) == to {
+			taken[c.Name] = true
+		}
+	}
+	var moving []SavedConfig
+	var conflicts []string
+	for _, c := range all {
+		if effectiveOwner(c.Owner) != from {
+			continue
+		}
+		if taken[c.Name] {
+			conflicts = append(conflicts, c.Name)
+			continue
+		}
+		moving = append(moving, c)
+	}
+	if dryRun || len(conflicts) > 0 {
+		return moving, conflicts, nil
+	}
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading saved-configs directory: %w", err)
+	}
+	moved := make([]SavedConfig, 0, len(moving))
+	for _, c := range moving {
+		for _, e := range entries {
+			if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
+				continue
+			}
+			path := filepath.Join(s.dir, e.Name())
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				continue
+			}
+			var meta SavedConfig
+			if json.Unmarshal(raw, &meta) != nil || meta.ID != c.ID {
+				continue
+			}
+			meta.Owner = to
+			if err := writeFileAtomic(s.dir, path, meta); err != nil {
+				return moved, nil, fmt.Errorf("moving saved config %q: %w", c.Name, err)
+			}
+		}
+		c.Owner = to
+		moved = append(moved, c)
+	}
+	return moved, nil, nil
+}
+
+// writeFileAtomic writes v as JSON to path via a temp file in dir and a
+// rename, so a reader never sees a half-written metadata file.
+func writeFileAtomic(dir, path string, v interface{}) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath) // no-op once the rename succeeds
+	_, err = tmp.Write(data)
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	return os.Rename(tmpPath, path)
+}
+
 // Migrate iterates over all .json files in the store directory and adds
 // id and owner: "none:" to any that don't have them. Per-file errors are
 // logged and skipped, never fatal. Idempotent: running twice is safe.
