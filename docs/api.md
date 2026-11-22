@@ -765,8 +765,9 @@ present only when that sidecar is enabled. `404` if no such instance.
 
 ### `PUT /api/instances/{id}/owner`
 
-Admin only. Moves the instance to another owner: its `spec.owner`, its
-namespace's `agenthive.io/owner` label and its per-owner name claim change.
+Admin only. Moves the instance to another owner: its `spec.owner`, the
+`agenthive.io/owner` label on its record (and task output) and its per-owner
+name claim change.
 The pods are **not** restarted. The previous owner loses access at once,
 including terminal and browser links they already had open.
 
@@ -787,6 +788,71 @@ curl -s -X PUT "$AH/api/instances/k7x2mq9dbr4z/owner" \
 | `403` | Caller is not an admin. |
 | `404` | Instance not found. |
 | `409` | The target owner already has an instance with the same name (per-owner name uniqueness). |
+
+### `GET /api/owners`
+
+Admin only. Every subject that owns at least one instance, credential,
+repository or saved config, plus every subject that has signed in since
+this was recorded, sorted by subject. A subject that owns nothing and can't
+sign in under the current mode (an old identity after its objects were
+moved) is left out:
+
+```json
+[
+  {"subject": "jwt:https://idp.example.com#8f3c…", "name": "Alice", "email": "alice@example.com",
+   "lastSeen": "2026-11-22T09:14:03Z", "canSignIn": true,
+   "instances": 0, "credentials": 0, "repositories": 0, "savedConfigs": 0},
+  {"subject": "local:alice", "canSignIn": false,
+   "instances": 2, "credentials": 1, "repositories": 1, "savedConfigs": 1}
+]
+```
+
+| Field | Meaning |
+|---|---|
+| `name`, `email`, `lastSeen` | From the subject's last sign-in, if AgentHive recorded one (it records each signed-in subject at most once an hour in the `agenthive-known-users` ConfigMap). Absent for subjects that never signed in since. |
+| `canSignIn` | `false` when nobody can sign in as this subject under the current `auth.mode` -- e.g. every `local:` subject after a switch to `proxy`, or a local user removed from the users Secret. What such a subject owns is stranded until moved with [`POST /api/owners/rekey`](#post-apiownersrekey). `true` means "may": in proxy mode only the IdP knows whether a subject still exists. |
+| `instances`, `credentials`, `repositories`, `savedConfigs` | How many of each the subject owns. |
+
+### `POST /api/owners/rekey`
+
+Admin only. Moves **everything** one subject owns to another: instances (as
+[`PUT .../owner`](#put-apiinstancesidowner) does for one -- owner, owner
+label, name claim; pods aren't restarted), credentials (metadata, labels and
+name claim; values are never read or rewritten), repositories and saved
+configs. Shared credentials and repositories stay shared. Use it after
+switching `auth.mode`, which gives every user a new subject (`local:alice`
+becomes `jwt:<issuer>#<sub>`): have the user sign in once, find their new
+subject in [`GET /api/owners`](#get-apiowners), then move the old subject's
+objects to it.
+
+```sh
+curl -s -X POST "$AH/api/owners/rekey" -H 'Content-Type: application/json' \
+  -d '{"from": "local:alice", "to": "jwt:https://idp.example.com#8f3c…", "dryRun": true}'
+```
+
+```json
+{"from": "local:alice", "to": "jwt:https://idp.example.com#8f3c…", "dryRun": true,
+ "moved": {"instances": ["alice-dev"], "credentials": ["github"], "repositories": ["git@github.com:org/repo.git"], "savedConfigs": ["claude-login"]}}
+```
+
+`from` must have the shape of a subject (it usually can't sign in any more);
+`to` must be a valid subject, and in `auth.mode: local` an existing user.
+With `"dryRun": true` nothing changes and `moved` lists what would move.
+Names are checked across all four kinds before anything moves: if `to`
+already owns an instance, personal credential or saved config with the same
+name, or a repository with the same URL, the response is `409` with those
+names in `conflicts` (same shape as `moved`) and nothing moves -- rename or
+delete one side, then retry. Moving is idempotent: if a run stops part-way
+(`500`, with what moved so far in `moved`), run the same request again.
+The audit line's target is `{"kind": "owner", "name": "<from> -> <to>"}`.
+
+| Status | Meaning |
+|---|---|
+| `200` | Moved (or, with `dryRun`, would move) everything in `moved`. |
+| `400` | Invalid JSON, a missing or malformed `from`/`to`, `from` equal to `to`, or in local mode `to` names an unknown user. |
+| `403` | Caller is not an admin. |
+| `409` | Name clashes listed in `conflicts`; nothing moved. |
+| `500` | Stopped part-way; `moved` lists what moved. Re-run the request. |
 
 ### `POST /api/instances/{id}/save-config`
 
@@ -1085,13 +1151,16 @@ share or unshare an admin-owned (or unowned) credential:
 ### `PUT /api/credentials/{id}/shared`
 
 Body `{"shared": true}` (or `false`). Admin only; returns the updated
-`Credential`. Sharing does not revoke values already copied into instances.
+`Credential`. An admin may share only unowned credentials or their own, and
+may unshare any credential -- including one shared under a subject that can
+no longer sign in, e.g. after an `auth.mode` switch. Sharing does not revoke
+values already copied into instances, and neither does unsharing.
 
 | Status | When |
 |---|---|
 | `200` | Updated `Credential`. |
 | `400` | Target name collision: another credential already uses the name that would result. |
-| `403` | Only admin-owned or unowned credentials can be shared. |
+| `403` | Sharing (`true`) another user's personal credential: only the admin's own or unowned credentials can be shared. |
 | `404` | Credential not found or not accessible. |
 
 ### `DELETE /api/credentials/{id}`
@@ -1178,7 +1247,7 @@ repositories; shared repositories can only be changed by admins.
 | `POST /api/repositories` | Body `{url, name?, defaultRef?}`. Creates a personal repository. `201` or `400`. |
 | `PUT /api/repositories/{id}` | Same body. Owner only for personal; admin for shared. `200`, `400`, `403` or `404`. |
 | `DELETE /api/repositories/{id}` | Owner only for personal; admin for shared. `204`, `403` or `404`. |
-| `PUT /api/repositories/{id}/shared` | Body `{"shared": true}` (or `false`). Admin only and only for an admin-owned repository. `200`, `400` or `404`. |
+| `PUT /api/repositories/{id}/shared` | Body `{"shared": true}` (or `false`). Admin only. Sharing needs an admin-owned or unowned repository; any admin may unshare any repository. `200`, `400` or `404`. |
 
 ## Agent defaults
 

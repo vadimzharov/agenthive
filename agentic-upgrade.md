@@ -427,6 +427,17 @@ land:
   create.
 - **Non-admin users no longer see Settings and Harness.** These pages are
   admin-only in `local`/`proxy` mode.
+- **Switching between `local` and `proxy` (either way) changes every
+  user's identity.** Ownership is stored by subject: `local:alice` and
+  `jwt:<issuer>#<sub>` are different owners even for the same person, so
+  after the switch users don't see the agents, credentials, repositories
+  and saved configs they had, and admins can't share or reassign them one by
+  one. After switching: have each user sign in once, then move their old
+  subject's objects to the new one -- **Settings → Owners → Move to…**, or
+  `POST /api/owners/rekey` (`docs/api.md`) with `dryRun` first. Owners that
+  can't sign in under the new mode are marked there. Plan this with the
+  user before switching; on an existing install, list the owners first
+  (`GET /api/owners`) so you know which subjects need moving.
 - **Network isolation.** Nothing changes by default
   (`networkPolicy.exposedPorts: open`). To isolate users' agents, set it to
   `restricted` (see [agentic-install.md](agentic-install.md) question 9).

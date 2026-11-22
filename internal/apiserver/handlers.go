@@ -1478,6 +1478,21 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 // "local:<user>", "jwt:<iss>#<sub>" or "header:<user>". In local mode the
 // user must exist in the users Secret; proxy mode has no user directory.
 func (s *Server) validateOwnerSubject(owner string) error {
+	if err := validateSubjectFormat(owner); err != nil {
+		return err
+	}
+	if rest, ok := strings.CutPrefix(owner, "local:"); ok && s.localAuth != nil {
+		if _, known := s.localAuth.RoleForSubject(owner); !known {
+			return fmt.Errorf("no local user %q", rest)
+		}
+	}
+	return nil
+}
+
+// validateSubjectFormat checks only the shape of a subject, not that
+// anyone can sign in as it -- for the "from" side of a re-key, which is
+// usually a subject that no longer can.
+func validateSubjectFormat(owner string) error {
 	if owner == "none:" {
 		return nil
 	}
@@ -1487,11 +1502,6 @@ func (s *Server) validateOwnerSubject(owner string) error {
 	}
 	switch prefix {
 	case "local":
-		if s.localAuth != nil {
-			if _, known := s.localAuth.RoleForSubject(owner); !known {
-				return fmt.Errorf("no local user %q", rest)
-			}
-		}
 	case "jwt":
 		if !strings.Contains(rest, "#") {
 			return errors.New(`a jwt subject is "jwt:<issuer>#<sub>"`)

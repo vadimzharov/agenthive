@@ -7,7 +7,9 @@ import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
 import { Checkbox } from "./ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { api } from "../lib/api";
+import { ownerLabel } from "../lib/owner";
 
 // Each settings concern gets its own <SettingsTile> below, stacked in this
 // page -- AgentImagesTile is the first; a future one (e.g. quotas,
@@ -29,6 +31,7 @@ export function SettingsPage() {
         <StorageClassTile />
         <LLMEndpointsTile />
         <UserFieldGatingTile />
+        <OwnersTile />
       </div>
     </div>
   );
@@ -843,5 +846,225 @@ function UserFieldGatingTile() {
         </div>
       )}
     </SettingsTile>
+  );
+}
+
+// OwnersTile (issue #275): every subject that owns something, and a way to
+// move all of one subject's agents, credentials, repositories and saved
+// configs to another -- needed after an auth.mode switch, which gives
+// every user a new subject ("local:alice" -> "jwt:<issuer>#<sub>") and
+// strands what the old one owned.
+const KIND_LABELS = [
+  ["instances", "Agents"],
+  ["credentials", "Credentials"],
+  ["repositories", "Repositories"],
+  ["savedConfigs", "Saved configs"],
+];
+
+function OwnersTile() {
+  const [owners, setOwners] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [from, setFrom] = useState(null);
+
+  function load() {
+    setLoading(true);
+    api
+      .listOwners()
+      .then((list) => setOwners(list || []))
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }
+  useEffect(load, []);
+
+  const targets = owners.filter((o) => o.canSignIn && o.subject !== "none:");
+
+  return (
+    <SettingsTile
+      title="Owners"
+      description={
+        <>
+          Everyone who owns agents, credentials, repositories or saved configs. Switching <code>auth.mode</code>{" "}
+          gives every user a new identity, so what they owned before stays under an identity nobody can sign in
+          as (marked below). Have each user sign in once, then move their old identity's objects to the new one.
+        </>
+      }
+      footer={error ? <span className="text-sm text-destructive">{error}</span> : null}
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4">Loading…</p>
+      ) : owners.length === 0 ? (
+        <p className="text-sm text-muted-foreground py-4">Nothing is owned yet.</p>
+      ) : (
+        <Table>
+          <Thead>
+            <Tr>
+              <Th>Identity</Th>
+              {KIND_LABELS.map(([, label]) => (
+                <Th key={label} className="text-right">{label}</Th>
+              ))}
+              <Th />
+            </Tr>
+          </Thead>
+          <Tbody>
+            {owners.map((o) => (
+              <Tr key={o.subject}>
+                <Td>
+                  <div className="font-medium">{o.name || o.email || ownerLabel(o.subject)}</div>
+                  <div className="text-xs text-muted-foreground break-all">
+                    <code>{o.subject}</code>
+                    {o.email && o.name ? ` · ${o.email}` : ""}
+                  </div>
+                  {!o.canSignIn && o.subject !== "none:" && (
+                    <div className="text-xs text-amber-600 dark:text-amber-400 mt-0.5">Can't sign in with the current auth mode</div>
+                  )}
+                </Td>
+                {KIND_LABELS.map(([key]) => (
+                  <Td key={key} className="text-right tabular-nums">{o[key] || 0}</Td>
+                ))}
+                <Td className="text-right">
+                  <Button variant="secondary" size="sm" onClick={() => setFrom(o)}>
+                    Move to…
+                  </Button>
+                </Td>
+              </Tr>
+            ))}
+          </Tbody>
+        </Table>
+      )}
+      {from && (
+        <MoveOwnerDialog
+          from={from}
+          targets={targets.filter((t) => t.subject !== from.subject)}
+          onClose={(moved) => {
+            setFrom(null);
+            if (moved) load();
+          }}
+        />
+      )}
+    </SettingsTile>
+  );
+}
+
+function RekeyList({ result }) {
+  return (
+    <ul className="text-xs space-y-1">
+      {KIND_LABELS.filter(([key]) => (result[key] || []).length > 0).map(([key, label]) => (
+        <li key={key}>
+          <span className="font-medium">{label}:</span> {result[key].join(", ")}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function MoveOwnerDialog({ from, targets, onClose }) {
+  const [to, setTo] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [conflicts, setConflicts] = useState(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(null);
+
+  async function run(dryRun) {
+    setError("");
+    setConflicts(null);
+    setBusy(true);
+    try {
+      const { status, body } = await api.rekeyOwner(from.subject, to.trim(), dryRun);
+      if (status === 409) {
+        setPreview(null);
+        setConflicts(body);
+      } else if (dryRun) {
+        setPreview(body.moved);
+      } else {
+        setDone(body.moved);
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const nothing = (r) => KIND_LABELS.every(([key]) => (r[key] || []).length === 0);
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose(!!done)}>
+      <DialogContent>
+        <DialogHeader title={`Move everything owned by ${from.name || ownerLabel(from.subject)}`} />
+        <DialogBody>
+          <p className="text-xs text-muted-foreground mb-3">
+            Moves every agent, credential, repository and saved config owned by <code className="break-all">{from.subject}</code>{" "}
+            to another identity. Agents keep running; nothing is restarted. Shared credentials and repositories stay shared.
+          </p>
+          {done ? (
+            nothing(done) ? (
+              <p className="text-sm">Nothing was left to move.</p>
+            ) : (
+              <>
+                <p className="text-sm mb-2">Moved:</p>
+                <RekeyList result={done} />
+              </>
+            )
+          ) : (
+            <>
+              <Field label="New owner" hint="the identity's subject">
+                <Input
+                  list="owner-move-targets"
+                  value={to}
+                  placeholder="jwt:https://issuer#sub"
+                  onChange={(e) => {
+                    setTo(e.target.value);
+                    setPreview(null);
+                    setConflicts(null);
+                  }}
+                />
+                <datalist id="owner-move-targets">
+                  {targets.map((t) => (
+                    <option key={t.subject} value={t.subject}>
+                      {[t.name, t.email].filter(Boolean).join(" · ") || ownerLabel(t.subject)}
+                    </option>
+                  ))}
+                </datalist>
+              </Field>
+              {preview &&
+                (nothing(preview) ? (
+                  <p className="text-sm text-muted-foreground mt-2">Nothing to move.</p>
+                ) : (
+                  <div className="mt-2">
+                    <p className="text-sm mb-1">Will move:</p>
+                    <RekeyList result={preview} />
+                  </div>
+                ))}
+              {conflicts && (
+                <div className="mt-2 text-destructive">
+                  <p className="text-sm mb-1">{conflicts.error}</p>
+                  {conflicts.conflicts && <RekeyList result={conflicts.conflicts} />}
+                </div>
+              )}
+              {error && <p className="text-sm text-destructive mt-2">{error}</p>}
+            </>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          {done ? (
+            <Button onClick={() => onClose(true)}>Close</Button>
+          ) : (
+            <>
+              <Button type="button" variant="secondary" onClick={() => onClose(false)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="secondary" disabled={busy || !to.trim()} onClick={() => run(true)}>
+                Preview
+              </Button>
+              <Button type="button" disabled={busy || !preview || nothing(preview)} onClick={() => run(false)}>
+                {busy ? "Moving…" : "Move"}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

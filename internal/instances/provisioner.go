@@ -1094,7 +1094,7 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 
 // TransferOwner changes the owner of an instance to a new subject.
 // Admin-only. Creates a new per-owner claim first (409 if taken),
-// then updates spec.owner and the namespace label, then deletes the
+// then updates spec.owner and the record's owner label, then deletes the
 // previous owner's claim. Rolls back the new claim if the CR update fails.
 func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*Instance, error) {
 	spec, err := p.GetStoredSpecByID(ctx, id)
@@ -1110,7 +1110,9 @@ func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*
 	// Check new owner doesn't already have an instance with this name.
 	newOwnerKey := ownerKey(newOwnerEff)
 	newClaimName := ownerNameClaimName(newOwnerKey, spec.Name)
-	claimLabels := recordLabels(*spec)
+	moved := *spec
+	moved.Owner = newOwnerEff
+	claimLabels := recordLabels(moved) // the new owner's key, not the old one
 	claimLabels[nameClaimLabel] = "true"
 	newClaim := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: newClaimName, Namespace: p.store.namespace, Labels: claimLabels},
@@ -1133,6 +1135,11 @@ func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*
 		return nil, fmt.Errorf("updating instance owner: %w", err)
 	}
 
+	// SaveSpec patches only the spec: move the owner label on the record
+	// (and its task output, if any) too, so a label selector on
+	// agenthive.io/owner finds the instance under its new owner.
+	p.store.relabelOwner(ctx, spec.ID, newOwnerKey)
+
 	// Delete old owner's claim.
 	oldOwnerKey := ownerKey(oldOwner)
 	oldClaimName := ownerNameClaimName(oldOwnerKey, spec.Name)
@@ -1144,6 +1151,66 @@ func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*
 		return nil, err
 	}
 	return latest, nil
+}
+
+// RekeyOwner moves every instance owned by from to to (issue #275), one
+// TransferOwner each (spec.owner, the per-owner name claim and the
+// record's owner label; pods aren't restarted). It returns
+// the names of the instances that move (or would, with dryRun) and the
+// names to already uses; on any clash nothing is moved.
+func (p *Provisioner) RekeyOwner(ctx context.Context, from, to string, dryRun bool) ([]string, []string, error) {
+	from, to = effectiveOwner(from), effectiveOwner(to)
+	specs, err := p.store.List(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	taken := map[string]bool{}
+	for _, sp := range specs {
+		if effectiveOwner(sp.Owner) == to {
+			taken[sp.Name] = true
+		}
+	}
+	var moving []StoredSpec
+	var conflicts []string
+	for _, sp := range specs {
+		if effectiveOwner(sp.Owner) != from {
+			continue
+		}
+		if taken[sp.Name] {
+			conflicts = append(conflicts, sp.Name)
+			continue
+		}
+		moving = append(moving, sp)
+	}
+	names := make([]string, 0, len(moving))
+	for _, sp := range moving {
+		names = append(names, sp.Name)
+	}
+	if dryRun || len(conflicts) > 0 {
+		return names, conflicts, nil
+	}
+	moved := make([]string, 0, len(moving))
+	for _, sp := range moving {
+		if _, err := p.TransferOwner(ctx, sp.ID, to); err != nil {
+			return moved, nil, fmt.Errorf("moving instance %q: %w", sp.Name, err)
+		}
+		moved = append(moved, sp.Name)
+	}
+	return moved, nil, nil
+}
+
+// Specs returns every stored instance spec (no live status), for the
+// admin owners overview.
+func (p *Provisioner) Specs(ctx context.Context) ([]StoredSpec, error) {
+	return p.store.List(ctx)
+}
+
+// RekeySavedConfigOwner moves every saved config owned by from to to.
+func (p *Provisioner) RekeySavedConfigOwner(ctx context.Context, from, to string, dryRun bool) ([]SavedConfig, []string, error) {
+	if p.savedConfigs == nil {
+		return nil, nil, nil
+	}
+	return p.savedConfigs.RekeyOwner(ctx, from, to, dryRun)
 }
 
 func (p *Provisioner) Get(ctx context.Context, id string) (*Instance, error) {

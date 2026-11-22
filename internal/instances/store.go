@@ -112,7 +112,23 @@ func (s *Store) crs() dynamic.ResourceInterface {
 }
 
 func nameClaimName(instanceName string) string { return nameClaimPrefix + instanceName }
-func taskOutputName(id string) string          { return taskOutputPrefix + id }
+
+// relabelOwner sets the agenthive.io/owner label on an instance's CR and
+// task-output ConfigMap after an owner change. Best effort: the label is
+// informational (ownership checks read spec.owner), so a failure is
+// logged, not returned.
+func (s *Store) relabelOwner(ctx context.Context, id, key string) {
+	patch := []byte(fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, ownerLabel, key))
+	if _, err := s.crs().Patch(ctx, id, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		log.Printf("store: relabeling owner of %s: %v", id, err)
+	}
+	_, err := s.client.CoreV1().ConfigMaps(s.namespace).Patch(ctx, taskOutputName(id), types.MergePatchType, patch, metav1.PatchOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		log.Printf("store: relabeling owner of %s's task output: %v", id, err)
+	}
+}
+
+func taskOutputName(id string) string { return taskOutputPrefix + id }
 
 // ownerNameClaimName returns the per-owner name claim ConfigMap name:
 // "agenthive-name-<owner-key>-<name>".
