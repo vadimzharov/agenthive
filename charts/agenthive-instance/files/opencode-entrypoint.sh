@@ -46,19 +46,9 @@ if [ "$(id -u)" = "0" ]; then
         chown -R opencode:opencode "$d" 2>/dev/null || true
     done
 
-    # Optional SSH deploy key from a k8s Secret, staged read-only at
-    # /etc/opencode-secrets/ssh rather than mounted directly at ~/.ssh --
-    # the pod's fsGroup forces group-read bits onto Secret-volume files,
-    # and ssh refuses a group-readable identity file. Copy it into a
-    # real, writable ~/.ssh and fix permissions here instead, while still
-    # root.
-    if [ -d /etc/opencode-secrets/ssh ]; then
-        mkdir -p /home/opencode/.ssh
-        cp -rL /etc/opencode-secrets/ssh/. /home/opencode/.ssh/
-        chown -R opencode:opencode /home/opencode/.ssh
-        chmod 700 /home/opencode/.ssh
-        find /home/opencode/.ssh -type f -exec chmod 600 {} \;
-    fi
+    # SSH keys are staged by the ssh-stage init container into an emptyDir
+    # mounted at ~/.ssh with correct permissions (dir 0700, files 0600).
+    # No root-phase staging needed here.
     chown opencode:opencode /home/opencode 2>/dev/null || true
 
     exec su-exec opencode "$0" "$@"

@@ -41,13 +41,9 @@ if [ "$(id -u)" = "0" ]; then
     # codex user can't write user skills there without this (issue #179).
     chown -R codex:codex /home/codex/.codex/agents-skills 2>/dev/null || true
 
-    if [ -d /etc/codex-secrets/ssh ]; then
-        mkdir -p /home/codex/.ssh
-        cp -rL /etc/codex-secrets/ssh/. /home/codex/.ssh/
-        chown -R codex:codex /home/codex/.ssh
-        chmod 700 /home/codex/.ssh
-        find /home/codex/.ssh -type f -exec chmod 600 {} \;
-    fi
+    # SSH keys are staged by the ssh-stage init container into an emptyDir
+    # mounted at ~/.ssh with correct permissions (dir 0700, files 0600).
+    # No root-phase staging needed here.
     chown codex:codex /home/codex 2>/dev/null || true
 
     exec su-exec codex "$0" "$@"

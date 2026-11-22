@@ -84,9 +84,41 @@ spec:
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
       # Toolchain delivery (agent-runtime always, agent-tools when the
-      # toolbox is on) -- see _helpers.tpl's toolchain helpers.
-      {{- with include "agenthive-instance.toolchainInitContainers" . }}
-      {{- . | nindent 6 }}
+      # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
+      # staging init container is merged into the same list when
+      # sshSecretName is set.
+      {{- if or (ne .Values.toolsDeliveryMode "image-volume") .Values.sshSecretName }}
+      initContainers:
+        {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
+        {{- if .Values.sshSecretName }}
+        # SSH staging init container: copies the Secret (mounted read-only,
+        # group-readable via fsGroup) into an emptyDir at ~/.ssh with correct
+        # permissions (dir 0700, files 0600). Runs as UID 1000, no DAC_OVERRIDE
+        # needed -- the init container owns the destination and writes directly
+        # as the agent user. This replaces the root-phase entrypoint SSH block
+        # (see files/opencode-entrypoint.sh, claude-entrypoint.sh, codex-entrypoint.sh).
+        - name: ssh-stage
+          image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - sh
+            - -c
+            - |
+              cp -rL /etc/agent-ssh/. /tmp/ssh-staging/
+              chmod 700 /tmp/ssh-staging
+              find /tmp/ssh-staging -type f -exec chmod 600 {} \;
+          volumeMounts:
+            - name: ssh-secret
+              mountPath: /etc/agent-ssh
+              readOnly: true
+            - name: ssh-staging
+              mountPath: /tmp/ssh-staging
+        {{- end }}
       {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
@@ -207,9 +239,6 @@ spec:
                 - FOWNER
                 - SETUID
                 - SETGID
-                {{- if .Values.sshSecretName }}
-                - DAC_OVERRIDE
-                {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -222,9 +251,8 @@ spec:
             - name: workspace
               mountPath: /workspace
             {{- if .Values.sshSecretName }}
-            - name: ssh-secret
-              mountPath: /etc/claude-secrets/ssh
-              readOnly: true
+            - name: ssh-staging
+              mountPath: /home/claude/.ssh
             {{- end }}
             {{- if .Values.dockerConfigSecretName }}
             # See README's "Registry credentials for image pushes" --
@@ -341,9 +369,6 @@ spec:
                 - FOWNER
                 - SETUID
                 - SETGID
-                {{- if .Values.sshSecretName }}
-                - DAC_OVERRIDE
-                {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -357,9 +382,8 @@ spec:
             - name: workspace
               mountPath: /workspace
             {{- if .Values.sshSecretName }}
-            - name: ssh-secret
-              mountPath: /etc/codex-secrets/ssh
-              readOnly: true
+            - name: ssh-staging
+              mountPath: /home/codex/.ssh
             {{- end }}
             {{- if .Values.dockerConfigSecretName }}
             - name: docker-config
@@ -514,19 +538,6 @@ spec:
                 - FOWNER
                 - SETUID
                 - SETGID
-                {{- if .Values.sshSecretName }}
-                # Needed only for entrypoint.sh's SSH-secret staging step:
-                # /home/opencode isn't a volume (it's image-baked, owned by
-                # opencode:opencode, no write bit for anyone else), so
-                # root here can't `mkdir`/write a new ~/.ssh without this --
-                # CHOWN/FOWNER alone only cover changing ownership/mode of
-                # things that already exist, not creating new entries in a
-                # directory this root doesn't own. Confirmed the hard way
-                # against a real cluster: omitting this produces "mkdir:
-                # can't create directory '/home/opencode/.ssh': Permission
-                # denied" despite the process running as uid 0.
-                - DAC_OVERRIDE
-                {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -573,15 +584,12 @@ spec:
               readOnly: true
             {{- end }}
             {{- if .Values.sshSecretName }}
-            # Staging path only -- entrypoint.sh copies this into
-            # /home/opencode/.ssh and fixes ownership/permissions while
-            # still root, rather than mounting the Secret there directly.
-            # See values.yaml's sshSecretName comment for why (fsGroup
-            # forces group-read bits onto Secret volumes; ssh refuses a
-            # group-readable identity file).
-            - name: ssh-secret
-              mountPath: /etc/opencode-secrets/ssh
-              readOnly: true
+            # SSH keys staged by the ssh-stage init container into an
+            # emptyDir with correct permissions (dir 0700, files 0600),
+            # mounted directly at ~/.ssh -- no entrypoint staging needed.
+            # ssh can also write known_hosts here (emptyDir is writable).
+            - name: ssh-staging
+              mountPath: /home/opencode/.ssh
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
@@ -786,6 +794,8 @@ spec:
         - name: ssh-secret
           secret:
             secretName: {{ .Values.sshSecretName }}
+        - name: ssh-staging
+          emptyDir: {}
         {{- end }}
         {{- if .Values.opencodeConfig.enabled }}
         - name: opencode-config
