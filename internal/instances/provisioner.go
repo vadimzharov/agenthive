@@ -231,6 +231,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateCreateGating(ctx, req); err != nil {
 		return nil, err
 	}
+	if err := validateDefaultHosts(req.DefaultHosts); err != nil {
+		return nil, err
+	}
 	repos := normalizeRepos(req.Repos, req.RepoURL, req.RepoRef)
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
 		return nil, err

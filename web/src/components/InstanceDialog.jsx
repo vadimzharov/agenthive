@@ -70,14 +70,17 @@ function MissingRefRow({ name, onDetach, credential = false }) {
   );
 }
 
-// [request field, hostTouched key] for the four public hostnames. On
-// Create, a field the user never edited is omitted from the request so the
-// server assigns hive-<id>-<suffix>.<domain> (issue #110); see HostField.
+// [request field, hostTouched key, defaultHosts surface name] for the
+// four public hostnames. On Create, a field the user never edited is
+// omitted from the request so the server assigns hive-<id>-<suffix>.
+// <domain> (issue #110); see HostField. The third value is the surface
+// name sent to CreateRequest.defaultHosts when "Generate default" is
+// toggled on.
 const HOST_FIELDS = [
-  ["ingressHost", "ingress"],
-  ["codeServerHost", "codeServer"],
-  ["browserHost", "browser"],
-  ["opencodeTerminalHost", "terminal"],
+  ["ingressHost", "ingress", "ingress"],
+  ["codeServerHost", "codeServer", "codeServer"],
+  ["browserHost", "browser", "browser"],
+  ["opencodeTerminalHost", "terminal", "opencodeTerminal"],
 ];
 const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, terminal: false };
 
@@ -611,8 +614,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       // toggled "Generate default" for, and send them as defaultHosts.
       if (!exposeByDefault) {
         const defaults = [];
-        for (const [_, key] of HOST_FIELDS) {
-          if (hostExposed[key]) defaults.push(key);
+        for (const [_, key, surface] of HOST_FIELDS) {
+          if (hostExposed[key]) defaults.push(surface);
         }
         if (defaults.length > 0) payload.defaultHosts = defaults;
       }

@@ -1198,7 +1198,7 @@ func (s *Server) handleListRuntimeClasses(w http.ResponseWriter, r *http.Request
 // default domain and exposeByDefault flag -- possibly "", meaning no
 // suggestion is made.
 type domainSettings struct {
-	Domain         string `json:"domain"`
+	Domain          string `json:"domain"`
 	ExposeByDefault bool   `json:"exposeByDefault"`
 }
 
