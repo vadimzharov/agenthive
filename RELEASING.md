@@ -25,6 +25,10 @@ breaking (chart values renamed, API changes, migrations), **patch**
 `appVersion` always equal the app release (`0.1.0` / `"v0.1.0"`); the
 release workflow fails if they don't match the tag.
 
+The `agenthive-instance` chart's `version` and `appVersion` must also match
+the app version (without the leading `v`), e.g. `0.2.0` / `"0.2.0"`. The
+release workflow validates this and will fail if they don't match.
+
 Use GitHub milestones (`v0.2.0`, ...) to collect the issues meant for the
 next release.
 
@@ -99,8 +103,9 @@ set on the Harness page.
      `instanceDefaults.runtimeImage.tag`) in
      `charts/agenthive/values.yaml` if a newer agent-tools (agent-runtime)
      release should ship with it (it must already exist on GHCR);
-   - bumps `charts/agenthive-instance/Chart.yaml`'s `version` if that
-     chart changed since the last release;
+   - sets `charts/agenthive-instance/Chart.yaml`'s `version` and
+       `appVersion` to the app version without the leading `v`
+       (version always equals appVersion which always equals the app version);
    - optionally adds `release-notes/vX.Y.Z.md` with highlights or upgrade
      steps that no single PR's "Upgrade notes" covers. Check the milestone's
      PRs: anything breaking or that renames chart values should already have
@@ -178,7 +183,7 @@ vX.Y.Z[-rc.N]`. It contains only:
   ```
 - `instanceDefaults.toolsImage.tag` in `charts/agenthive/values.yaml`, if
   agent-tools was released;
-- `charts/agenthive-instance/Chart.yaml` `version`, if that chart changed;
+- `charts/agenthive-instance/Chart.yaml` `version` and `appVersion` (always set to the app version without `v`);
 - `release-notes/<exact tag>.md` (one file per tag; the rc's file isn't
   reused for the final): highlights, plus anything release-wide. The
   generator skips the release PR, so **its own "Upgrade notes" are never

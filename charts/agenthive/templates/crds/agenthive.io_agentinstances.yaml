@@ -323,6 +323,35 @@ spec:
                   AppliedCustomSkills maps each custom skill to the content hash the
                   pod last got, to flag outdated skills.
                 type: object
+              renderedWith:
+                description: |-
+                  RenderedWith is the fingerprint of the chart and global settings
+                  that were used to render this instance's last successful apply.
+                  Written by the controller after a successful Helm upgrade,
+                  alongside AppliedCustomSkills. Agents that predate this field are
+                  reported as outdated — rendered by an older AgentHive (#240).
+                properties:
+                  agentHiveVersion:
+                    description: AgentHiveVersion is the AgentHive version that rendered
+                      the instance.
+                    type: string
+                  chartHash:
+                    description: |-
+                      ChartHash is the normalized content hash of the embedded
+                      agenthive-instance chart (Chart.yaml version/appVersion stripped).
+                    type: string
+                  harnessHashes:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      HarnessHashes is per-category hashes of global settings that feed
+                      rendering: capability images/resources, runtime image, routing,
+                      built-in skills. Keyed by stable category name (e.g.
+                      "capability.browser.image", "runtimeImage", "routing",
+                      "skills.builtin"). Only categories that affect this agent's
+                      rendered objects are included.
+                    type: object
+                type: object
               conditions:
                 description: |-
                   Conditions are the detailed state: Applied (the spec is applied) and

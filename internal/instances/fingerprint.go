@@ -1,0 +1,387 @@
+// Package instances (fingerprints for the Update mechanism, issue #240).
+package instances
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io/fs"
+	"sort"
+	"strings"
+	"sync"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/version"
+)
+
+// ChartHash returns the deterministic hash of the embedded instance chart,
+// cached for the lifetime of the process. Chart.yaml's version and appVersion
+// are normalized so release-only version bumps do not count as chart drift.
+func ChartHash() string {
+	chartHashOnce.Do(func() {
+		chartHashValue = hashChartFS(charts.AgentHiveInstanceFS)
+	})
+	return chartHashValue
+}
+
+var (
+	chartHashOnce  sync.Once
+	chartHashValue string
+)
+
+func hashChartFS(chartFS fs.FS) string {
+	root := "."
+	if _, err := fs.Stat(chartFS, "agenthive-instance"); err == nil {
+		root = "agenthive-instance"
+	}
+	var entries []string
+	_ = fs.WalkDir(chartFS, root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			entries = append(entries, p)
+		}
+		return nil
+	})
+	sort.Strings(entries)
+	h := sha256.New()
+	for _, p := range entries {
+		data, err := fs.ReadFile(chartFS, p)
+		if err != nil {
+			continue
+		}
+		if strings.HasSuffix(p, "Chart.yaml") {
+			data = normalizeChartYAML(data)
+		}
+		relativePath := strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
+		h.Write([]byte(relativePath))
+		h.Write([]byte{0})
+		h.Write(data)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// normalizeChartYAML drops version and appVersion fields (setting them
+// to "0"), so bumping Chart.yaml alone on release does not change the
+// fingerprint hash.
+func normalizeChartYAML(data []byte) []byte {
+	lines := strings.Split(string(data), "\n")
+	var out []string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "version:") {
+			out = append(out, "version: \"0\"")
+			continue
+		}
+		if strings.HasPrefix(trimmed, "appVersion:") {
+			out = append(out, "appVersion: \"0\"")
+			continue
+		}
+		out = append(out, line)
+	}
+	return []byte(strings.Join(out, "\n"))
+}
+
+// HarnessHash captures one hash of the effective values used for a
+// specific render input category.
+type HarnessHash struct {
+	// Key is the stable category name, e.g. "capability.buildkit.image",
+	// "runtimeImage", "routing", "skills.builtin".
+	Key string `json:"-"`
+	// Value is the SHA-256 hex digest of the canonical JSON
+	// serialization. Empty when this input is not rendered.
+	Value string
+}
+
+// harnessHashOf hashes canonical JSON-marshalled bytes into a short SHA-256
+// hex string. Returns "" when data is nil.
+func harnessHashOf(data []byte) string {
+	if len(data) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// HarnessHashesFromSpec computes per-agent Harness hashes for the given
+// spec and global render inputs. Only inputs that affect this agent's
+// rendered objects are hashed. Returns map keyed by stable category name.
+func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, capResources HarnessCapabilityResources, runtime RuntimeImage, routing RoutingSettings, builtinSkills map[string]HarnessSkill) map[string]string {
+	hashes := make(map[string]string)
+
+	// Runtime image — always rendered.
+	hashes["runtimeImage"] = hashRuntimeImage(runtime)
+
+	// Capability images/resources — only for enabled capabilities.
+	if spec.BuildkitEnabled {
+		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag)
+		hashes["capability.buildkit.resources"] = hashCapabilityResources(capResources.BuildkitRequestsCPU, capResources.BuildkitRequestsMemory, capResources.BuildkitLimitsCPU, capResources.BuildkitLimitsMemory)
+	}
+	if spec.RegistryEnabled {
+		hashes["capability.registry.image"] = hashCapabilityImage(harness.RegistryRepository, harness.RegistryTag)
+		hashes["capability.registry.resources"] = hashCapabilityResources(capResources.RegistryRequestsCPU, capResources.RegistryRequestsMemory, "", capResources.RegistryLimitsMemory)
+	}
+	if spec.CodeServerEnabled {
+		hashes["capability.codeServer.image"] = hashCapabilityImage(harness.CodeServerRepository, harness.CodeServerTag)
+		hashes["capability.codeServer.resources"] = hashCapabilityResources(capResources.CodeServerRequestsCPU, capResources.CodeServerRequestsMemory, "", capResources.CodeServerLimitsMemory)
+	}
+	if spec.BrowserEnabled {
+		hashes["capability.browser.image"] = hashCapabilityImage(harness.BrowserRepository, harness.BrowserTag)
+		hashes["capability.browser.resources"] = hashCapabilityResources(capResources.BrowserRequestsCPU, capResources.BrowserRequestsMemory, "", capResources.BrowserLimitsMemory)
+	}
+
+	// Routing — only if the agent has any host.
+	if hasAnyHost(spec) {
+		hashes["routing"] = hashRouting(routing)
+	}
+
+	// Built-in skills — only for skills that render (SkillProvider caps
+	// that are enabled, plus managed-config skills).
+	skillHashes := hashBuiltinSkills(spec, builtinSkills)
+	if skillHashes != "" {
+		hashes["skills.builtin"] = skillHashes
+	}
+
+	return hashes
+}
+
+func hashRuntimeImage(r RuntimeImage) string {
+	data, _ := json.Marshal(map[string]string{
+		"repository": r.Repository,
+		"tag":        r.Tag,
+	})
+	return harnessHashOf(data)
+}
+
+func hashCapabilityImage(repo, tag string) string {
+	data, _ := json.Marshal(map[string]string{
+		"repository": repo,
+		"tag":        tag,
+	})
+	return harnessHashOf(data)
+}
+
+func hashCapabilityResources(reqCPU, reqMem, limCPU, limMem string) string {
+	data, _ := json.Marshal(map[string]string{
+		"requestsCPU":    reqCPU,
+		"requestsMemory": reqMem,
+		"limitsCPU":      limCPU,
+		"limitsMemory":   limMem,
+	})
+	return harnessHashOf(data)
+}
+
+func hashRouting(r RoutingSettings) string {
+	// Canonical: only the fields that matter for rendering.
+	data, _ := json.Marshal(map[string]interface{}{
+		"type":             r.Type,
+		"parentRefs":       r.ParentRefs,
+		"ingressClassName": r.IngressClassName,
+		"labels":           r.Labels,
+		"annotations":      r.Annotations,
+	})
+	return harnessHashOf(data)
+}
+
+func hashBuiltinSkills(spec StoredSpec, skills map[string]HarnessSkill) string {
+	// Collect skill contents for all rendered built-in skills.
+	// SkillProvider capabilities that are enabled, plus managed-config
+	// skills (opencode-config, codex-config) when enabled.
+	type skillEntry struct {
+		Name    string
+		Content string
+	}
+	var entries []skillEntry
+
+	for _, cap := range capabilityRegistry {
+		sp, ok := cap.(SkillProvider)
+		if !ok || !sp.Enabled(spec) {
+			continue
+		}
+		name := cap.Name()
+		if s, exists := skills[name]; exists && s.Content != "" {
+			entries = append(entries, skillEntry{Name: name, Content: s.Content})
+		}
+	}
+
+	// Managed-config skills.
+	agentProf := agentProfiles[spec.AgentType]
+	if agentProf.SupportsOpencodeConfig && skills[opencodeConfigSkill].Content != "" {
+		entries = append(entries, skillEntry{Name: opencodeConfigSkill, Content: skills[opencodeConfigSkill].Content})
+	}
+	if agentProf.SupportsCodexConfig && skills[codexConfigSkill].Content != "" {
+		entries = append(entries, skillEntry{Name: codexConfigSkill, Content: skills[codexConfigSkill].Content})
+	}
+
+	if len(entries) == 0 {
+		return ""
+	}
+
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].Name < entries[j].Name
+	})
+
+	data, _ := json.Marshal(entries)
+	return harnessHashOf(data)
+}
+
+func hasAnyHost(spec StoredSpec) bool {
+	return spec.IngressHost != "" ||
+		spec.CodeServerHost != "" ||
+		spec.BrowserHost != "" ||
+		spec.OpencodeTerminalHost != ""
+}
+
+// ComputeUpdateReasons compares the stored renderedWith fingerprint
+// against the current chart hash and Harness hashes. Returns a list of
+// human-readable reasons, or nil if up to date. Returns
+// "rendered by an older AgentHive" when renderedWith is nil (agent was
+// applied before this field existed).
+func ComputeUpdateReasons(renderedWith *RenderedWith, currentChartHash string, currentHarnessHashes map[string]string) []string {
+	if renderedWith == nil {
+		return []string{"rendered by an older AgentHive"}
+	}
+	var reasons []string
+	if renderedWith.ChartHash != "" && renderedWith.ChartHash != currentChartHash {
+		reasons = append(reasons, "instance chart changed")
+	}
+	// Compare per-key: a key present on one side and not the other is a
+	// change. A key with different values is a change.
+	allKeys := make(map[string]bool)
+	for k := range renderedWith.HarnessHashes {
+		allKeys[k] = true
+	}
+	for k := range currentHarnessHashes {
+		allKeys[k] = true
+	}
+	// Sort keys for deterministic output.
+	keys := make([]string, 0, len(allKeys))
+	for k := range allKeys {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		oldVal := renderedWith.HarnessHashes[k]
+		newVal := currentHarnessHashes[k]
+		if oldVal != newVal {
+			reasons = append(reasons, hashKeyToReason(k))
+		}
+	}
+	return reasons
+}
+
+// computeUpdateReasonsFromCR is the CR-type version of ComputeUpdateReasons.
+func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, currentChartHash string, currentHarnessHashes map[string]string) []string {
+	var reasons []string
+	if renderedWith.ChartHash != "" && renderedWith.ChartHash != currentChartHash {
+		reasons = append(reasons, "instance chart changed")
+	}
+	allKeys := make(map[string]bool)
+	for k := range renderedWith.HarnessHashes {
+		allKeys[k] = true
+	}
+	for k := range currentHarnessHashes {
+		allKeys[k] = true
+	}
+	keys := make([]string, 0, len(allKeys))
+	for k := range allKeys {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		oldVal := renderedWith.HarnessHashes[k]
+		newVal := currentHarnessHashes[k]
+		if oldVal != newVal {
+			reasons = append(reasons, hashKeyToReason(k))
+		}
+	}
+	return reasons
+}
+
+func hashKeyToReason(key string) string {
+	switch {
+	case key == "runtimeImage":
+		return "runtime image"
+	case key == "routing":
+		return "routing"
+	case key == "skills.builtin":
+		return "built-in skills"
+	case strings.HasPrefix(key, "capability."):
+		parts := strings.SplitN(key, ".", 3)
+		if len(parts) == 3 {
+			return parts[1] + " " + parts[2]
+		}
+		return key
+	default:
+		return key
+	}
+}
+
+// RenderedWith stores what an instance was last rendered with, written
+// by the controller after a successful apply.
+type RenderedWith struct {
+	AgentHiveVersion string            `json:"agentHiveVersion,omitempty"`
+	ChartHash        string            `json:"chartHash,omitempty"`
+	HarnessHashes    map[string]string `json:"harnessHashes,omitempty"`
+}
+
+func (rw *RenderedWith) toCR() *v1alpha1.RenderedWithStatus {
+	if rw == nil {
+		return nil
+	}
+	return &v1alpha1.RenderedWithStatus{
+		AgentHiveVersion: rw.AgentHiveVersion,
+		ChartHash:        rw.ChartHash,
+		HarnessHashes:    rw.HarnessHashes,
+	}
+}
+
+type renderInputs struct {
+	harness       HarnessCapabilityImages
+	capResources  HarnessCapabilityResources
+	runtimeImage  RuntimeImage
+	routing       RoutingSettings
+	builtinSkills map[string]HarnessSkill
+}
+
+func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
+	if p.agentSettings == nil {
+		return renderInputs{}, fmt.Errorf("agent settings are unavailable")
+	}
+	var inputs renderInputs
+	var err error
+	if inputs.harness, err = p.agentSettings.GetHarnessCapabilityImages(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving harness capability images: %w", err)
+	}
+	if inputs.capResources, err = p.agentSettings.GetHarnessCapabilityResources(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving harness capability resources: %w", err)
+	}
+	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
+	}
+	if inputs.routing, err = p.RoutingSettings(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving routing settings: %w", err)
+	}
+	if inputs.builtinSkills, err = p.agentSettings.GetHarnessSkills(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving harness skills: %w", err)
+	}
+	return inputs, nil
+}
+
+// computeRenderedWith records the exact global inputs used to build the
+// values passed to Helm. Callers load inputs once and share them with rendering.
+func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
+	if spec.Mode == "task" {
+		return nil
+	}
+	return &RenderedWith{
+		AgentHiveVersion: version.Version,
+		ChartHash:        ChartHash(),
+		HarnessHashes:    HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills),
+	}
+}

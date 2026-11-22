@@ -451,6 +451,9 @@ type StoredSpec struct {
 	StepsRequest    string                       `json:"-"`
 	Conditions      []metav1.Condition           `json:"-"`
 	HostConflicts   []v1alpha1.HostConflictEntry `json:"-"`
+	// RenderedWithCR is the fingerprint from the CR status, populated
+	// by crToSpec, used for update-available detection (#240).
+	RenderedWithCR *v1alpha1.RenderedWithStatus `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
@@ -944,6 +947,11 @@ type Instance struct {
 	// level of the JSON, next to phase -- see restart.go (issue #48).
 	RestartState
 
+	// UpdateAvailable is set when the current chart or Harness settings
+	// differ from what the instance was last rendered with (#240). Absent
+	// when the instance is up to date or in task mode.
+	UpdateAvailable *UpdateAvailable `json:"updateAvailable,omitempty"`
+
 	// PodSecurityLevel is the Pod Security Standard enforcement level for
 	// this instance's namespace: "restricted", "baseline", or "privileged".
 	// Computed from the spec by podSecurityFor (shared with the namespace
@@ -971,6 +979,19 @@ func (e *FieldGatedError) Error() string {
 		s += "; " + e.Detail
 	}
 	return s
+}
+
+// UpdateAvailable describes what update is available for an instance
+// that was rendered with outdated chart or global settings (#240).
+type UpdateAvailable struct {
+	// RenderedBy is the AgentHive version that last rendered this instance.
+	RenderedBy string `json:"renderedBy"`
+	// Current is the current AgentHive version.
+	Current string `json:"current"`
+	// Reasons lists human-readable reasons, e.g. "instance chart changed",
+	// "browser resources", "runtime image", "routing", "built-in skills",
+	// "rendered by an older AgentHive".
+	Reasons []string `json:"reasons"`
 }
 
 // ---- Actor context key (issue #223) ----

@@ -35,8 +35,15 @@ const MAX_HEX_LABEL_LEN = 6;
 // separate tab -- a capability and the skill it teaches the agent are one
 // thing from an admin's point of view, almost never edited independently
 // of each other.
-export function HarnessPage() {
+export function HarnessPage({ instances = [] }) {
   const [tab, setTab] = useState("tools");
+  // Count agents whose updateAvailable.reasons include a Harness category (#240)
+  const harnessOutdatedCount = instances.filter((inst) => {
+    if (!inst.updateAvailable || !inst.updateAvailable.reasons) return false;
+    return inst.updateAvailable.reasons.some((r) =>
+      ["runtime image", "browser resources", "routing", "built-in skills"].includes(r.toLowerCase())
+    );
+  }).length;
   return (
     <div>
       <div className="mb-5">
@@ -45,6 +52,12 @@ export function HarnessPage() {
           Every image AgentHive deploys alongside the agent itself, fleet-wide capability settings, and the skills
           that teach the agent to use them.
         </p>
+        {harnessOutdatedCount > 0 && (
+          <p className="text-xs text-amber-300 mt-1">
+            {harnessOutdatedCount} agent{harnessOutdatedCount !== 1 ? "s use" : " uses"} older settings —{" "}
+            <a href="#agents" className="underline hover:text-amber-200">update on Agents page</a>
+          </p>
+        )}
       </div>
 
       <div className="flex gap-6 border-b border-border mb-6">

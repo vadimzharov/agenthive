@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/vadimzharov/agenthive/internal/helmutil"
+	ahversion "github.com/vadimzharov/agenthive/internal/version"
 )
 
 // Provisioner is AgentHive's whole domain layer: given a request from
@@ -1104,6 +1105,46 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	return inst, err
 }
 
+// UpdateInstance re-renders the instance with current chart/settings
+// without changing the stored spec (#240). It creates a fresh request
+// annotation to trigger the controller's apply path, which will use the
+// stored spec with the current chart and global settings. If restart is
+// true, it also runs the normal Restart after a successful apply.
+func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart bool) (*Instance, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	if spec.Provisioning && spec.ReconcileError == "" {
+		return nil, ErrProvisioning
+	}
+	if spec.Mode == "task" {
+		return nil, fmt.Errorf("task-mode instances cannot be updated")
+	}
+
+	// Trigger a fresh apply with a new request annotation. The controller
+	// will re-render using the stored spec and current chart/settings.
+	reqID, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
+		return nil, fmt.Errorf("requesting update: %w", err)
+	}
+
+	inst, err := p.finishRequest(ctx, *spec, reqID, true)
+	if err != nil {
+		return nil, err
+	}
+
+	if restart {
+		return p.Restart(ctx, id)
+	}
+	return inst, nil
+}
+
 // finishRequest returns the instance once its change is accepted. With
 // wait, it first waits for the controller to handle requestID: a failed
 // attempt comes back as the error, while the spec stays saved and the
@@ -1354,9 +1395,14 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	if err != nil {
 		log.Printf("warning: could not load custom skill library for instance list: %v", err)
 	}
+	inputs, settingsErr := p.loadRenderInputs(ctx)
+	if settingsErr != nil {
+		log.Printf("warning: could not compare instance fingerprints for list: %v", settingsErr)
+	}
+	currentChartHash := ChartHash()
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibrary(ctx, spec, library))
+		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, settingsErr, currentChartHash))
 	}
 	return out, nil
 }
@@ -1370,6 +1416,14 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
+	inputs, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
+	}
+	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, err, ChartHash())
+}
+
+func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
 	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
 	if spec.IngressHost != "" {
@@ -1409,6 +1463,10 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	// Hostname conflicts from the CR status (set by the controller).
 	if len(spec.HostConflicts) > 0 {
 		inst.HostConflicts = spec.HostConflicts
+	}
+	// Update available (#240): compare stored fingerprint with current.
+	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
+		inst.UpdateAvailable = ua
 	}
 	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	return inst
@@ -1474,6 +1532,42 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 		}
 	}
 	return outdated
+}
+
+func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr error, chartHash string) *UpdateAvailable {
+	if spec.Mode == "task" {
+		return nil
+	}
+	renderedWith := spec.RenderedWithCR
+	// A create that hasn't finished yet has no fingerprint because nothing
+	// was applied yet, not because an older AgentHive rendered it.
+	if renderedWith == nil && spec.Provisioning {
+		return nil
+	}
+	if renderedWith == nil {
+		return &UpdateAvailable{
+			RenderedBy: "unknown",
+			Current:    ahversion.Version,
+			Reasons:    []string{"rendered by an older AgentHive"},
+		}
+	}
+	if settingsErr != nil {
+		return &UpdateAvailable{
+			RenderedBy: renderedWith.AgentHiveVersion,
+			Current:    ahversion.Version,
+			Reasons:    []string{"could not compare (settings unavailable)"},
+		}
+	}
+	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
+	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
+	if len(reasons) == 0 {
+		return nil
+	}
+	return &UpdateAvailable{
+		RenderedBy: renderedWith.AgentHiveVersion,
+		Current:    ahversion.Version,
+		Reasons:    reasons,
+	}
 }
 
 func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {
@@ -1614,23 +1708,15 @@ func (p *Provisioner) codeServerDataInTemplate(ctx context.Context, spec StoredS
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
-	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness capability images: %w", err)
-	}
-	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness capability resources: %w", err)
-	}
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
+	harness := inputs.harness
+	capResources := inputs.capResources
+	var err error
 	codeServerInTemplate, err := p.codeServerDataInTemplate(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
-	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving agent-runtime image: %w", err)
-	}
+	runtimeImage := inputs.runtimeImage
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
@@ -1779,11 +1865,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	// every exposed host, main UI and capabilities alike -- see
 	// routeValues.apply, which also always overrides the chart's own
 	// `ingress.enabled: true` default explicitly, in both directions.
-	routing, err := p.RoutingSettings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving routing settings: %w", err)
-	}
-	routes := newRouteValues(routing)
+	routes := newRouteValues(inputs.routing)
 	routes.apply(values, "ingress", "httpRoute", spec.IngressHost, true)
 
 	// Each registered capability contributes its own chart-values entries
@@ -1792,10 +1874,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	// service that isn't there) -- see capabilities.go. Adding a sixth
 	// capability means adding one entry to capabilityRegistry, not
 	// another hand-written block here.
-	skillContent, err := p.agentSettings.GetHarnessSkills(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness skills: %w", err)
-	}
+	skillContent := inputs.builtinSkills
 	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {

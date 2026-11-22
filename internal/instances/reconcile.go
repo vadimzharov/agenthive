@@ -171,6 +171,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			s.ReplacedStuckPods = append(s.ReplacedStuckPods, v1alpha1.ReplacedPod{Pod: rp.Pod, Reason: rp.Reason})
 		}
 		s.AppliedCustomSkills = res.appliedSkills
+		s.RenderedWith = res.renderedWith.toCR()
 		s.Steps = res.steps
 		if s.Provisioning {
 			s.Provisioning = false
@@ -235,6 +236,9 @@ type applyResult struct {
 	appliedSkills map[string]string
 	steps         []v1alpha1.Step
 	replaced      []StuckPodReplacement
+	// renderedWith is the fingerprint captured at apply time, written to
+	// status only on success (issue #240).
+	renderedWith *RenderedWith
 	// requeueAfter > 0 means "not done, come back then" (not a failure).
 	requeueAfter time.Duration
 }
@@ -350,6 +354,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 
 	var skills map[string]string
+	var renderedWith *RenderedWith
 	if err := steps.run(ctx, stepRelease, func() error {
 		pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
 		if err != nil {
@@ -370,10 +375,15 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
 			return err
 		}
-		values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+		inputs, err := p.loadRenderInputs(ctx)
 		if err != nil {
 			return err
 		}
+		values, err := p.buildValues(ctx, spec, inputs, serverPassword, codeServerPassword, browserPassword, skills)
+		if err != nil {
+			return err
+		}
+		renderedWith = computeRenderedWith(spec, inputs)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
@@ -388,7 +398,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// The last step (pod ready / task running) is the workload's: observe
 	// moves it on as the controller sees the StatefulSet or Job change.
 	steps.find(last).State = v1alpha1.StepRunning
-	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps}, nil
+	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith}, nil
 }
 
 // applyUpdate brings an existing instance in line with its spec -- what
@@ -454,6 +464,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 
 	var skills map[string]string
+	var renderedWith *RenderedWith
 	if err := steps.run(ctx, stepRelease, func() error {
 		pending, err := p.store.ReadPendingCredentials(ctx, cr.Name)
 		if err != nil {
@@ -476,10 +487,15 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
 			return err
 		}
-		values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+		inputs, err := p.loadRenderInputs(ctx)
 		if err != nil {
 			return err
 		}
+		values, err := p.buildValues(ctx, spec, inputs, serverPassword, codeServerPassword, browserPassword, skills)
+		if err != nil {
+			return err
+		}
+		renderedWith = computeRenderedWith(spec, inputs)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
 			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
 		}
@@ -514,7 +530,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		steps.skip(stepSandboxOff)
 	}
 	steps.find(last).State = v1alpha1.StepRunning
-	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps}, nil
+	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith}, nil
 }
 
 // recordSandbox writes the sandbox namespace (or "" once it's gone) to

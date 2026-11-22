@@ -331,14 +331,16 @@ func TestScopeEnforcementFullScope(t *testing.T) {
 func TestScopeEnforcementReadOnlyDeny(t *testing.T) {
 	id := Identity{Via: "api-key", APIKeyScope: "read-only"}
 
-	// Deny POST
-	req := httptest.NewRequest("POST", "/api/instances", nil)
-	if scopeEnforcement(req, id, false) {
-		t.Error("read-only should deny POST")
+	// Deny POST, including both update endpoints.
+	for _, path := range []string{"/api/instances", "/api/instances/x/update", "/api/instances/update-all"} {
+		req := httptest.NewRequest("POST", path, nil)
+		if scopeEnforcement(req, id, false) {
+			t.Errorf("read-only should deny POST %s", path)
+		}
 	}
 
 	// Deny DELETE
-	req = httptest.NewRequest("DELETE", "/api/instances/x", nil)
+	req := httptest.NewRequest("DELETE", "/api/instances/x", nil)
 	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny DELETE")
 	}

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, FileText, Archive, PencilRuler, UserPen } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, FileText, Archive, PencilRuler, UserPen, ArrowDownCircle } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge, TaskBadge } from "./ui/badge";
@@ -9,14 +9,14 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
 import { api } from "../lib/api";
-import { cn } from "../lib/utils";
+import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -53,6 +53,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             onOpenAgent={onOpenAgent}
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
+            onUpdate={onUpdate}
           />
         ))}
       </Tbody>
@@ -74,7 +75,7 @@ function rowUrls(inst) {
     : { terminal: inst.opencodeTerminalUrl, webUi: inst.url };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner }) {
+function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
   const urls = rowUrls(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
@@ -177,6 +178,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
             <PhaseBadge phase={inst.phase} />
           </button>
           <RestartBadge inst={inst} onRestart={onRestart} />
+          <UpdateBadge updateAvailable={inst.updateAvailable} onUpdate={() => onUpdate?.(inst)} onRestart={onRestart} inst={inst} />
           {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} />
           )}
@@ -392,6 +394,48 @@ export function SkillsOutdatedBadge({ outdated }) {
       title={`Outdated skills: ${outdated.join(", ")}`}
     >
       <PencilRuler className="h-3 w-3" /> Skills outdated
+    </span>
+  );
+}
+
+// UpdateAvailableBadge: shown when the agent was rendered with an older
+// chart or Harness settings and needs an explicit Update to apply them.
+// Amber/orange to distinguish from both Restart pending and skills.
+export function UpdateBadge({ updateAvailable, onUpdate, onRestart, inst, compact = false }) {
+  if (!updateAvailable) return null;
+  const desc = describeUpdate(updateAvailable);
+  const tooltip = `Update available — ${desc ? desc + ": " : ""}${updateAvailable.reasons.join(", ")}`;
+  const cls = compact
+    ? "px-1.5 py-0.5 text-[9px]"
+    : "px-2.5 py-0.5 text-xs";
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        className={cn(
+          "inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-950 text-amber-300 font-medium cursor-pointer hover:bg-amber-900",
+          cls
+        )}
+        title={tooltip}
+        onClick={(e) => { e.stopPropagation(); onUpdate?.(); }}
+        role="button"
+        tabIndex={0}
+      >
+        <ArrowDownCircle className={compact ? "h-2.5 w-2.5" : "h-3 w-3"} /> {compact ? "Update" : "Update available"}
+      </span>
+      {inst?.restartPending && (
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-950 text-amber-300 font-medium cursor-pointer hover:bg-amber-900",
+            cls
+          )}
+          title="Restart pending — click to restart"
+          onClick={(e) => { e.stopPropagation(); onRestart?.(inst); }}
+          role="button"
+          tabIndex={0}
+        >
+          Restart
+        </span>
+      )}
     </span>
   );
 }

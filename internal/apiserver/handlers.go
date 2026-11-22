@@ -464,6 +464,125 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleUpdateInstance re-renders the instance with current chart/settings
+// without changing the stored spec (#240). Optional ?restart=true runs
+// the normal Restart after a successful apply.
+func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	restart := r.URL.Query().Get("restart") == "true"
+
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.UpdateInstance(ctx, spec.ID, restart)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrProvisioning):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusOK, inst)
+	}
+}
+
+// UpdateAllResponse is the bulk result of POST /api/instances/update-all.
+type UpdateAllResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Updated bool   `json:"updated"`
+	Skipped bool   `json:"skipped,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+type UpdateAllResponse struct {
+	Results []UpdateAllResult `json:"results"`
+	Updated int               `json:"updated"`
+	Skipped int               `json:"skipped"`
+	Errors  int               `json:"errors"`
+}
+
+// handleUpdateAll re-renders all outdated instances sequentially,
+// continuing past failures (#240). Admins see all; users see their own.
+func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	specs, err := s.provisioner.List(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	// Filter to authorized + outdated only.
+	actor := instances.ActorFrom(ctx)
+	role := roleFromContext(ctx)
+	var outdated []*instances.StoredSpec
+	for _, inst := range specs {
+		if inst.UpdateAvailable == nil {
+			continue
+		}
+		stored, err := s.provisioner.GetStoredSpecByID(ctx, inst.Spec.ID)
+		if err != nil {
+			continue
+		}
+		outdated = append(outdated, stored)
+	}
+	outdated = filterUpdateAllSpecs(outdated, role, actor)
+	response := runUpdateAll(ctx, outdated, r.URL.Query().Get("restart") == "true", s.provisioner.UpdateInstance)
+	writeJSON(w, http.StatusOK, response)
+}
+
+func filterUpdateAllSpecs(specs []*instances.StoredSpec, role, actor string) []*instances.StoredSpec {
+	if role == "admin" {
+		return specs
+	}
+	filtered := make([]*instances.StoredSpec, 0, len(specs))
+	for _, spec := range specs {
+		if instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(actor) {
+			filtered = append(filtered, spec)
+		}
+	}
+	return filtered
+}
+
+func runUpdateAll(ctx context.Context, specs []*instances.StoredSpec, restart bool, update func(context.Context, string, bool) (*instances.Instance, error)) UpdateAllResponse {
+	response := UpdateAllResponse{Results: make([]UpdateAllResult, 0, len(specs))}
+	for _, spec := range specs {
+		if spec.Mode == "task" || spec.Deleting || spec.Provisioning {
+			response.Skipped++
+			reason := "task mode"
+			if spec.Deleting {
+				reason = "deleting"
+			} else if spec.Provisioning {
+				reason = "provisioning"
+			}
+			response.Results = append(response.Results, UpdateAllResult{
+				ID: spec.ID, Name: spec.Name, Skipped: true, Reason: reason,
+			})
+			continue
+		}
+		inst, err := update(ctx, spec.ID, restart)
+		if err != nil {
+			response.Errors++
+			response.Results = append(response.Results, UpdateAllResult{
+				ID: spec.ID, Name: spec.Name, Updated: false, Error: err.Error(),
+			})
+			continue
+		}
+		response.Updated++
+		response.Results = append(response.Results, UpdateAllResult{
+			ID: spec.ID, Name: inst.Spec.Name, Updated: true,
+		})
+	}
+	return response
+}
+
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {

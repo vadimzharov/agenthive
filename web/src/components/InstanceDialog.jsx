@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { HelpCircle, Info, TriangleAlert } from "lucide-react";
+import { HelpCircle, Info, TriangleAlert, ArrowDownCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -12,7 +12,7 @@ import { StepList } from "./InstanceStatus";
 import { RepoPicker } from "./RepoPicker";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
-import { cn } from "../lib/utils";
+import { cn, describeUpdate } from "../lib/utils";
 
 const NONE = "__none__";
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
@@ -1911,6 +1911,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   affected.
                 </span>
               </p>
+            )}
+            {instance?.updateAvailable && (
+              <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-300 border-t border-border">
+                <ArrowDownCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                <div>
+                 <p className="font-medium">Update available — {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Saving also applies pending updates: {instance.updateAvailable.reasons.join(", ")}{describeUpdate(instance.updateAvailable) ? ` (${describeUpdate(instance.updateAvailable)})` : ""}. The agent will show Restart pending afterwards.
+                    </p>
+                </div>
+              </div>
             )}
             {hostWarnings.length > 0 && (
               <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-700 dark:text-amber-300 border-t border-border">

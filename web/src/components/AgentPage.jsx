@@ -9,6 +9,8 @@ import { AgentBrowserPage } from "./AgentBrowserPage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
+import { UpdateBadge } from "./InstanceTable";
+import { UpdateDialog } from "./UpdateDialog";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -29,6 +31,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Update confirmation (issue #240)
+  const [updateOpen, setUpdateOpen] = useState(false);
 
   if (loading) {
     return (
@@ -189,7 +193,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           ))}
         </div>
 
-        <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">{headerRight}</div>
+        <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
+          <div className="flex items-center gap-3">
+            {instance.updateAvailable && (
+              <UpdateBadge
+                updateAvailable={instance.updateAvailable}
+                onUpdate={() => setUpdateOpen(true)}
+                inst={instance}
+              />
+            )}
+            {headerRight}
+          </div>
+        </div>
       </div>
       {showOwnerBanner && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
@@ -238,6 +253,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           onRefresh?.();
           onBack();
         }}
+      />
+
+      {/* Update confirmation dialog (issue #240) */}
+      <UpdateDialog
+        open={updateOpen}
+        onOpenChange={setUpdateOpen}
+        instance={instance}
+        onUpdated={() => onRefresh?.()}
       />
     </div>
   );

@@ -318,6 +318,14 @@ type AgentInstanceStatus struct {
 	// +optional
 	AppliedCustomSkills map[string]string `json:"appliedCustomSkills,omitempty"`
 
+	// RenderedWith is the fingerprint of the chart and global settings
+	// that were used to render this instance's last successful apply.
+	// Written by the controller after a successful Helm upgrade,
+	// alongside AppliedCustomSkills. Agents that predate this field are
+	// reported as outdated — rendered by an older AgentHive (#240).
+	// +optional
+	RenderedWith *RenderedWithStatus `json:"renderedWith,omitempty"`
+
 	// CreatedAt is when the instance was first created. Kept separately
 	// from metadata.creationTimestamp so records migrated from ConfigMaps
 	// keep their original time.
@@ -422,4 +430,24 @@ type StepItem struct {
 	// any credentials in URLs removed.
 	// +optional
 	Error string `json:"error,omitempty"`
+}
+
+// RenderedWithStatus is the fingerprint of the chart and global settings
+// that were used to render this instance's last successful apply (#240).
+type RenderedWithStatus struct {
+	// AgentHiveVersion is the AgentHive version that rendered the instance.
+	// +optional
+	AgentHiveVersion string `json:"agentHiveVersion,omitempty"`
+	// ChartHash is the normalized content hash of the embedded
+	// agenthive-instance chart (Chart.yaml version/appVersion stripped).
+	// +optional
+	ChartHash string `json:"chartHash,omitempty"`
+	// HarnessHashes is per-category hashes of global settings that feed
+	// rendering: capability images/resources, runtime image, routing,
+	// built-in skills. Keyed by stable category name (e.g.
+	// "capability.browser.image", "runtimeImage", "routing",
+	// "skills.builtin"). Only categories that affect this agent's
+	// rendered objects are included.
+	// +optional
+	HarnessHashes map[string]string `json:"harnessHashes,omitempty"`
 }

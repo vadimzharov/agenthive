@@ -865,6 +865,91 @@ template. No body.
 | `404` | No such instance. |
 | `409` | Task-mode instances can't be restarted, or the instance is still being created. |
 
+### Update an instance (apply pending changes)
+
+`POST /api/instances/{id}/update`
+
+Re-renders the instance's Helm release from the current AgentHive version's
+chart and Harness settings. This applies any pending changes from an updated
+instance chart, changed Harness images, capability settings, routing, or built-in
+skills. The pod is **not** restarted automatically — use
+[`POST /api/instances/{id}/restart`](#restart-an-instance) separately, or pass
+`?restart=true` to do both in one call.
+
+| Status | When |
+|---|---|
+| `200` | Update applied. Body is the [`Instance`](#the-instance-object) with `restartPending: true` (unless `?restart=true` was passed). |
+| `404` | No such instance. |
+| `409` | Task-mode instances, or the instance is still being created or is already provisioning/deleting. |
+
+**Query parameter:**
+
+| Param | Effect |
+|---|---|
+| `restart=true` | Restart the pod immediately after applying the update (ends the live session). |
+
+### Update all outdated instances
+
+`POST /api/instances/update-all`
+
+Re-renders all outdated instances sequentially, continuing past failures.
+Admins see all instances; non-admins only see their own. Task-mode,
+provisioning, and deleting instances are skipped.
+
+| Status | When |
+|---|---|
+| `200` | Update complete. Body is the [`UpdateAllResponse`](#updateallresponse). |
+
+**Query parameter:**
+
+| Param | Effect |
+|---|---|
+| `restart=true` | Restart each pod immediately after updating. |
+
+#### UpdateAllResponse
+
+```json
+{
+  "results": [
+    {"id": "k7x2m9pq4rtz", "name": "demo-claude", "updated": true},
+    {"id": "abc123", "name": "demo-codex", "updated": false, "error": "update failed"}
+  ],
+  "updated": 1,
+  "skipped": 0,
+  "errors": 1
+}
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `results` | `UpdateAllResult[]` | Per-instance result. |
+| `updated` | `int` | Number of successfully updated instances. |
+| `skipped` | `int` | Number of skipped instances (task-mode, provisioning, deleting). |
+| `errors` | `int` | Number of instances that failed to update. |
+
+Each `UpdateAllResult`:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | string | Instance ID. |
+| `name` | string | Instance name. |
+| `updated` | bool | `true` if the update succeeded. |
+| `error` | string | Error message (present only when `updated` is `false`). |
+
+#### Update available field
+
+The `updateAvailable` field on an [`Instance`](#the-instance-object) is present
+when the instance was rendered with an older version of the instance chart or
+Harness settings, and needs an explicit update to apply them:
+
+| Field | Type | Description |
+|---|---|---|
+| `renderedBy` | string | AgentHive version that last rendered this instance. |
+| `current` | string | Current AgentHive version. |
+| `reasons` | string[] | Human-readable reasons why an update is needed (e.g. "instance chart changed", "runtime image", "browser resources", "built-in skills"). |
+
+If `updateAvailable` is absent, the instance is up to date.
+
 ### `DELETE /api/instances/{id}?confirm=true`
 
 Delete an instance: uninstalls the Helm release and deletes the namespace,
@@ -1677,6 +1762,8 @@ can surface the error before closing.
 | GET, PUT, DELETE | `/api/instances/{id}` | [Instances](#instances) |
 | GET | `/api/instances/{id}/details` | [Details](#get-apiinstancesiddetails) |
 | POST | `/api/instances/{id}/restart` | [Restart](#restart-an-instance) |
+| POST | `/api/instances/{id}/update` | [Update](#update-an-instance-apply-pending-changes) |
+| POST | `/api/instances/update-all` | [Update all](#update-all-outdated-instances) |
 | GET | `/api/instances/{id}/password` | [Passwords](#get-apiinstancesidpassword) |
 | PUT | `/api/instances/{id}/owner` | [Change owner](#put-apiinstancesidowner) |
 | POST | `/api/instances/{id}/save-config` | [Save config](#post-apiinstancesidsave-config) |

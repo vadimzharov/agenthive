@@ -230,10 +230,10 @@ Only ask what step 3 actually raised. A typical message:
 6. **Agent runtime**, only if step 3 found this upgrade introduces it:
    *"After the upgrade every agent pod also mounts the agent-runtime image
    (`<image>:<tag>`). Your N existing agents keep running unchanged. Each
-   one moves to the new layout the next time it's edited and restarted.
-   Restarting ends that agent's live terminal session, so I won't do it
-   for you. Leave them to move over on their next edit (recommended), or
-   tell me which ones to edit and restart now?"* For a mirrored install,
+   one moves to the new layout the next time it's updated and restarted.
+    Restarting ends that agent's live terminal session, so I won't do it
+    for you. Leave them to move over on their next update (recommended), or
+    tell me which ones to update and restart now?"* For a mirrored install,
    also ask for the mirrored runtime image (step 3).
 7. **Only if the installed version is below 0.3.0 and the target is 0.3.0
    or newer:** *"After the upgrade your N existing agents (list them) stop
@@ -282,8 +282,11 @@ Show the user:
   `helm diff upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive --version <target> -n "$NS" -f agenthive-values.yaml`;
 - the exact commands you'll run (step 7);
 - the impact: AgentHive's UI and API restart (seconds to a minute). Agent
-  instances keep running. Existing instances pick
-  up chart changes only when next edited.
+  instances keep running. After the upgrade, existing agents show *Update
+  available*. Nothing changes on them until someone clicks **Update** (per
+  agent) or **Update all**. Update re-renders the agent's release; the agent
+  pod then shows *Restart pending* and picks up the change on Restart.
+  An edit+Save also applies pending updates.
 - the rollback command (step 9).
 
 Wait for an explicit yes.
@@ -361,6 +364,14 @@ the diff; it must be empty again once all are migrated. Saved configs are
 not affected and must match right away. Then check the external route as in
 [`agentic-install.md`](agentic-install.md) step 7 (Ingress ADDRESS, or
 HTTPRoute `Accepted=True`), if there is one.
+
+**Update available on existing agents.** After the upgrade, every existing
+agent shows *Update available — rendered by an older AgentHive* until it's
+updated once. Nothing changes automatically. The installing agent should ask
+the user: update all now? restart now? See
+[docs/agent-lifecycle.md](docs/agent-lifecycle.md) (#290) for the full
+lifecycle. Update re-renders and leaves the agent pod *Restart pending*;
+buildkitd/registry restart immediately if their spec changed.
 
 Post-upgrade actions agreed in step 4:
 
@@ -498,8 +509,9 @@ Tell the user:
 - old → new version (chart and `/api/version`), namespace and release;
 - where the values file is, what changed in it, and where the backup is;
 - what the release notes required and what you did about each item;
-- follow-ups left for them (Harness tools image, editing instances to pick up
-  chart changes, which instances still run the pre-agent-runtime layout
-  until their next edit and restart, anything else from the Upgrade notes);
+- follow-ups left for them (Harness tools image, updating instances to pick up
+  chart changes — existing agents show *Update available* until updated, which
+  leaves them *Restart pending* — which instances still run the pre-agent-runtime
+  layout until their next update and restart, anything else from the Upgrade notes);
 - that instances and saved configs are all still there;
 - the rollback command: `helm rollback <release> <previous-revision> -n <namespace>`.
