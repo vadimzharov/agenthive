@@ -199,19 +199,31 @@ initContainers:
 {{- if ne .Values.toolsDeliveryMode "image-volume" }}
   - name: agent-runtime-copy
     image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
-    command: ["sh", "-c", "cp -a /opt/agent-runtime/. /mnt/agent-runtime/"]
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    command: ["sh", "-c", "cp -R /opt/agent-runtime/. /mnt/agent-runtime/"]
     volumeMounts:
       - name: agent-runtime
         mountPath: /mnt/agent-runtime
   {{- if .Values.toolbox.enabled }}
   - name: agent-tools-copy
     image: {{ include "agenthive-instance.toolsImageRef" . | quote }}
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
     command:
       - sh
       - -c
       - |
-        cp -a /opt/agent-tools/. /mnt/agent-tools/
-        cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
+        cp -R /opt/agent-tools/. /mnt/agent-tools/
+        cp -R /opt/agent-tools-root/. /mnt/agent-tools/root/
     volumeMounts:
       - name: agent-tools
         mountPath: /mnt/agent-tools
