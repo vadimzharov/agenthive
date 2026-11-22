@@ -40,15 +40,23 @@ spec:
       labels:
         app: {{ .Release.Name }}-registry
     spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: registry
           image: "{{ .Values.registry.image.repository }}:{{ .Values.registry.image.tag }}"
-          # No securityContext needed -- unlike buildkitd, this image
-          # needs no privileged access; it's a plain HTTP server writing
-          # to one directory. Runs as its image default (root), which is
-          # fine under this namespace's "baseline" PSS enforcement either
-          # way (that level restricts privileged/hostPath/most
-          # capabilities, not UID 0 itself).
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - name: registry
               containerPort: 5000
@@ -57,6 +65,8 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/registry
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             tcpSocket:
               port: registry
@@ -71,4 +81,6 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-registry-data
+        - name: tmp
+          emptyDir: {}
 {{- end }}

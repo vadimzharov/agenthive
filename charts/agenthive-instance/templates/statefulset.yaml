@@ -54,24 +54,75 @@ spec:
       {{- if .Values.runtimeClassName }}
       runtimeClassName: {{ .Values.runtimeClassName | quote }}
       {{- end }}
+      # Seccomp RuntimeDefault: restricts the system call surface to the
+      # runtime's safe default set. All in-scope containers (agent,
+      # code-server, browser, init containers) have been tested to work
+      # under this profile. Buildkitd excluded per #281.
       securityContext:
+        seccompProfile:
+          type: RuntimeDefault
         # New/rescheduled PVCs land here group-owned by 1000, so the
         # unprivileged opencode process can always write even before the
         # container's own chown step runs.
         fsGroup: 1000
+        {{- with .Values.supplementalGroupsPolicy }}
+        # See values.yaml's supplementalGroupsPolicy comment (issue #35).
+        supplementalGroupsPolicy: {{ . }}
+        {{- end }}
         # NOT runAsNonRoot: true. The container intentionally starts as
         # root (see entrypoint.sh) to chown freshly-provisioned PVCs, then
         # su-exec's down to uid 1000 before opencode itself ever runs --
         # setting runAsNonRoot here would make the kubelet refuse to start
         # it at all, since the image has no USER and defaults to root.
-        {{- with .Values.supplementalGroupsPolicy }}
-        # See values.yaml's supplementalGroupsPolicy comment (issue #35).
-        supplementalGroupsPolicy: {{ . }}
-        {{- end }}
+      # Token automount: only k8s-sandbox needs the auto-mounted token;
+      # all other capabilities work without it. The SA object itself
+      # also has automountServiceAccountToken: false (see
+      # agent-serviceaccount.yaml) for defence-in-depth.
+      {{- if .Values.k8sSandbox.enabled }}
+      automountServiceAccountToken: true
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
       # Toolchain delivery (agent-runtime always, agent-tools when the
-      # toolbox is on) -- see _helpers.tpl's toolchain helpers.
-      {{- with include "agenthive-instance.toolchainInitContainers" . }}
-      {{- . | nindent 6 }}
+      # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
+      # staging init container is merged into the same list when
+      # sshSecretName is set.
+      {{- if or (ne .Values.toolsDeliveryMode "image-volume") .Values.sshSecretName }}
+      initContainers:
+        {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
+        {{- if .Values.sshSecretName }}
+        # SSH staging init container: copies the Secret (mounted read-only,
+        # group-readable via fsGroup) into an emptyDir at ~/.ssh with correct
+        # permissions (dir 0700, files 0600). Runs as UID 1000, no DAC_OVERRIDE
+        # needed -- the init container owns the destination and writes directly
+        # as the agent user. This replaces the root-phase entrypoint SSH block
+        # (see files/opencode-entrypoint.sh, claude-entrypoint.sh, codex-entrypoint.sh).
+        - name: ssh-stage
+          image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              mkdir -m 700 /tmp/ssh-staging/ssh
+              for f in /etc/agent-ssh/*; do
+                [ -f "$f" ] || [ -L "$f" ] || continue
+                cp -L "$f" /tmp/ssh-staging/ssh/
+              done
+              chmod 600 /tmp/ssh-staging/ssh/*
+          volumeMounts:
+            - name: ssh-secret
+              mountPath: /etc/agent-ssh
+              readOnly: true
+            - name: ssh-staging
+              mountPath: /tmp/ssh-staging
+        {{- end }}
       {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
@@ -192,9 +243,6 @@ spec:
                 - FOWNER
                 - SETUID
                 - SETGID
-                {{- if .Values.sshSecretName }}
-                - DAC_OVERRIDE
-                {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -207,9 +255,9 @@ spec:
             - name: workspace
               mountPath: /workspace
             {{- if .Values.sshSecretName }}
-            - name: ssh-secret
-              mountPath: /etc/claude-secrets/ssh
-              readOnly: true
+            - name: ssh-staging
+              mountPath: /home/claude/.ssh
+              subPath: ssh
             {{- end }}
             {{- if .Values.dockerConfigSecretName }}
             # See README's "Registry credentials for image pushes" --
@@ -326,9 +374,6 @@ spec:
                 - FOWNER
                 - SETUID
                 - SETGID
-                {{- if .Values.sshSecretName }}
-                - DAC_OVERRIDE
-                {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -342,9 +387,9 @@ spec:
             - name: workspace
               mountPath: /workspace
             {{- if .Values.sshSecretName }}
-            - name: ssh-secret
-              mountPath: /etc/codex-secrets/ssh
-              readOnly: true
+            - name: ssh-staging
+              mountPath: /home/codex/.ssh
+              subPath: ssh
             {{- end }}
             {{- if .Values.dockerConfigSecretName }}
             - name: docker-config
@@ -499,19 +544,6 @@ spec:
                 - FOWNER
                 - SETUID
                 - SETGID
-                {{- if .Values.sshSecretName }}
-                # Needed only for entrypoint.sh's SSH-secret staging step:
-                # /home/opencode isn't a volume (it's image-baked, owned by
-                # opencode:opencode, no write bit for anyone else), so
-                # root here can't `mkdir`/write a new ~/.ssh without this --
-                # CHOWN/FOWNER alone only cover changing ownership/mode of
-                # things that already exist, not creating new entries in a
-                # directory this root doesn't own. Confirmed the hard way
-                # against a real cluster: omitting this produces "mkdir:
-                # can't create directory '/home/opencode/.ssh': Permission
-                # denied" despite the process running as uid 0.
-                - DAC_OVERRIDE
-                {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
@@ -558,15 +590,14 @@ spec:
               readOnly: true
             {{- end }}
             {{- if .Values.sshSecretName }}
-            # Staging path only -- entrypoint.sh copies this into
-            # /home/opencode/.ssh and fixes ownership/permissions while
-            # still root, rather than mounting the Secret there directly.
-            # See values.yaml's sshSecretName comment for why (fsGroup
-            # forces group-read bits onto Secret volumes; ssh refuses a
-            # group-readable identity file).
-            - name: ssh-secret
-              mountPath: /etc/opencode-secrets/ssh
-              readOnly: true
+            # SSH keys staged by the ssh-stage init container into an
+            # emptyDir/subPath at ~/.ssh -- no entrypoint staging needed.
+            # subPath:ssh means the mount point is the pre-created ssh/
+            # directory (0700, owned by UID 1000), not the emptyDir root
+            # (owned by root). ssh can also write known_hosts here.
+            - name: ssh-staging
+              mountPath: /home/opencode/.ssh
+              subPath: ssh
             {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
@@ -654,6 +685,17 @@ spec:
           securityContext:
             runAsUser: 0
             runAsGroup: 0
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add:
+                - CHOWN
+                - FOWNER
+                - SETUID
+                - SETGID
+                - DAC_OVERRIDE
+                - KILL
+                - NET_BIND_SERVICE
           ports:
             - name: browser
               containerPort: 5800
@@ -771,6 +813,8 @@ spec:
         - name: ssh-secret
           secret:
             secretName: {{ .Values.sshSecretName }}
+        - name: ssh-staging
+          emptyDir: {}
         {{- end }}
         {{- if .Values.opencodeConfig.enabled }}
         - name: opencode-config

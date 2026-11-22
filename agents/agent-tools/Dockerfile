@@ -96,6 +96,9 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         ttyd \
         vim \
         less
+# Remove the root-only lib/apk/exec directory left by apk --initdb; it
+# has mode 0700 owned by root and causes cp -R / tar to fail as UID 1000.
+RUN rm -rf /opt/agent-tools-root/lib/apk/exec
 # apk writes *absolute* symlinks into the alternate root
 # (usr/bin/go -> /usr/lib/go/bin/go). Once the tree is copied/mounted
 # under /opt/agent-tools/root (or /mnt/agent-tools-image/...) those

@@ -171,13 +171,9 @@ if [ "$(id -u)" = "0" ]; then
         chown -R claude:claude "$d" 2>/dev/null || true
     done
 
-    if [ -d /etc/claude-secrets/ssh ]; then
-        mkdir -p /home/claude/.ssh
-        cp -rL /etc/claude-secrets/ssh/. /home/claude/.ssh/
-        chown -R claude:claude /home/claude/.ssh
-        chmod 700 /home/claude/.ssh
-        find /home/claude/.ssh -type f -exec chmod 600 {} \;
-    fi
+    # SSH keys are staged by the ssh-stage init container into an emptyDir
+    # mounted at ~/.ssh with correct permissions (dir 0700, files 0600).
+    # No root-phase staging needed here.
     chown claude:claude /home/claude 2>/dev/null || true
 
     exec su-exec claude "$0" "$@"

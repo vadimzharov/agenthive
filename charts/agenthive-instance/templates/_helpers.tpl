@@ -199,19 +199,38 @@ initContainers:
 {{- if ne .Values.toolsDeliveryMode "image-volume" }}
   - name: agent-runtime-copy
     image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
-    command: ["sh", "-c", "cp -a /opt/agent-runtime/. /mnt/agent-runtime/"]
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
+    command:
+      - sh
+      - -c
+      - |
+        set -euo pipefail
+        tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
     volumeMounts:
       - name: agent-runtime
         mountPath: /mnt/agent-runtime
   {{- if .Values.toolbox.enabled }}
   - name: agent-tools-copy
     image: {{ include "agenthive-instance.toolsImageRef" . | quote }}
+    securityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: ["ALL"]
     command:
       - sh
       - -c
       - |
-        cp -a /opt/agent-tools/. /mnt/agent-tools/
-        cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
+        set -euo pipefail
+        tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+        mkdir -p /mnt/agent-tools/root
+        tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
     volumeMounts:
       - name: agent-tools
         mountPath: /mnt/agent-tools

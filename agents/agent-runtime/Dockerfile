@@ -54,6 +54,9 @@ RUN mkdir -p /opt/agent-runtime/root/etc/apk \
         ncurses-terminfo \
         ca-certificates \
         procps-ng
+# Remove the root-only lib/apk/exec directory left by apk --initdb; it
+# has mode 0700 owned by root and causes cp -R / tar to fail as UID 1000.
+RUN rm -rf /opt/agent-runtime/root/lib/apk/exec
 # Same absolute-symlink rewrite as agent-tools (issue #55): apk writes
 # absolute links into the alternate root, which dangle once the tree is
 # mounted under a prefix.

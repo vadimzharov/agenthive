@@ -18,12 +18,12 @@ rules:
   # on instance teardown, update to patch Pod Security Standard labels
   # (ensureNamespace in internal/instances/namespace.go re-applies these
   # on every Update, e.g. raising enforcement to "privileged" when an
-  # instance turns buildkitEnabled on). No "list"/"watch": AgentHive
-  # never enumerates all cluster namespaces, only ones it already knows
-  # the name of from its own Store.
+  # instance turns buildkitEnabled on). "list" is needed for
+  # RelabelSandboxNamespaces (issue #282) which lists all managed sandbox
+  # namespaces when podSecurityLevel changes.
   - apiGroups: [""]
     resources: ["namespaces"]
-    verbs: ["get", "create", "update", "delete"]
+    verbs: ["get", "list", "create", "update", "delete"]
 
   # Secrets: the ssh/env Secrets AgentHive writes directly (see
   # internal/instances/secrets.go), the server-auth Secret the
@@ -169,11 +169,11 @@ rules:
   # create a RoleBinding to a ClusterRole it doesn't already hold
   # equivalent permissions for, UNLESS that principal also has `bind` on
   # that specific ClusterRole -- this grant exists purely to satisfy that
-  # check for `admin` specifically (not every ClusterRole, and not
-  # "escalate", the broader bypass some guides suggest instead). Without
+  # check for `agenthive-sandbox` specifically (the purpose-built
+  # ClusterRole in clusterrole-sandbox.yaml, not `admin`). Without
   # it, the RoleBinding create in ensureK8sSandbox 403s even though every
   # other permission above is in place.
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterroles"]
-    resourceNames: ["admin"]
+    resourceNames: ["agenthive-sandbox"]
     verbs: ["bind"]

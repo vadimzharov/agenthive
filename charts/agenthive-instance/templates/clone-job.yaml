@@ -16,7 +16,8 @@
 # a writable path and chmod'd, not mounted read-only at the final
 # location directly -- fsGroup forces group-read bits onto Secret volumes
 # regardless of defaultMode, and ssh refuses a group-readable identity
-# file).
+# file). The clone container runs as UID 1000 (pod-level securityContext),
+# not root -- fsGroup handles workspace ownership.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -38,7 +39,10 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       securityContext:
+        seccompProfile:
+          type: RuntimeDefault
         runAsUser: 1000
         runAsGroup: 1000
         # Same reasoning as statefulset.yaml's own pod-level fsGroup:
@@ -68,26 +72,20 @@ spec:
         # custom image, which still has git built in.
         - name: agent-tools-copy
           image: "{{ .Values.toolsImage.repository }}:{{ .Values.toolsImage.tag }}"
-          # Overrides this Job's own pod-level runAsUser/runAsGroup: 1000
-          # above -- statefulset.yaml's equivalent initContainer has no
-          # such override and just runs as the toolsImage's own default
-          # (root), so `cp -a` can freely preserve every copied file's
-          # original ownership (root:root for most of the apk alt-root
-          # install). Confirmed broken the hard way here specifically:
-          # inheriting uid 1000 from this Job's pod-level securityContext
-          # made `cp -a` fail outright ("can't preserve ownership...
-          # Operation not permitted") on every root-owned file, which
-          # busybox cp treats as a real error -- Init:Error, not just a
-          # warning.
           securityContext:
-            runAsUser: 0
-            runAsGroup: 0
+            runAsUser: 1000
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           command:
             - sh
             - -c
             - |
-              cp -a /opt/agent-tools/. /mnt/agent-tools/
-              cp -a /opt/agent-tools-root/. /mnt/agent-tools/root/
+              set -euo pipefail
+              tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+              mkdir -p /mnt/agent-tools/root
+              tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
           volumeMounts:
             - name: agent-tools
               mountPath: /mnt/agent-tools
@@ -187,13 +185,6 @@ spec:
                 report "$n ok"
                 n=$((n + 1))
               done
-              # This container runs as root (see its securityContext
-              # override below) so workspace ends up root-owned without
-              # this -- the main StatefulSet's opencode process always
-              # runs as uid/gid 1000 (su-exec'd down by entrypoint.sh), so
-              # it needs to actually own what got cloned in, not just rely
-              # on fsGroup's group-read bits.
-              chown -R 1000:1000 /workspace
           env:
             - name: REPO_COUNT
               value: {{ len .Values.cloneRepo.repos | quote }}
@@ -224,28 +215,6 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              # CAP_CHOWN specifically: dropping ALL strips it even from
-              # uid 0 -- confirmed the hard way, "Operation not
-              # permitted" on every single file during the chown step
-              # below despite running as root, because capabilities (not
-              # uid) are what actually gate chown(2) to another owner.
-              add: ["CHOWN"]
-            # Overrides this Job's own pod-level runAsUser/runAsGroup:
-            # 1000 above, same as the agent-tools-copy initContainer and
-            # for a closely related reason: an SSH clone (sshSecretName
-            # set) needs `ssh` to resolve the calling uid via getpwuid --
-            # the *vendor* image has no /etc/passwd entry for uid 1000
-            # outside of entrypoint.sh's own adduser step, which this
-            # container bypasses entirely (see the command/args comment
-            # above). Confirmed broken the hard way: ssh died immediately
-            # with "No user exists for uid 1000" and nothing else, before
-            # ever attempting the handshake -- not a warning, fatal.
-            # Running as uid 0 instead sidesteps that (root always exists
-            # in /etc/passwd); the chown step above re-aligns workspace's
-            # ownership with the unprivileged uid 1000 this clone's
-            # content actually needs to be usable by afterwards.
-            runAsUser: 0
-            runAsGroup: 0
           volumeMounts:
             - name: workspace
               mountPath: /workspace

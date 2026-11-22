@@ -808,7 +808,8 @@ skills:
 
       Within `$K8S_SANDBOX_NAMESPACE`: full create/get/list/update/delete
       on Deployments, Services, ConfigMaps, Secrets, PVCs,
-      ReplicationControllers, and this namespace's own Roles/RoleBindings
+      ReplicationControllers, Roles/RoleBindings, Jobs, CronJobs,
+      Ingresses, NetworkPolicies, and more
       (`kubectl auth can-i --list -n "$K8S_SANDBOX_NAMESPACE"` shows the
       exact live list, don't assume from this doc alone). Outside it:
       nothing -- `kubectl get pods -A` or `-n <other-namespace>` fails
@@ -817,6 +818,15 @@ skills:
       switching namespaces, creating a ClusterRoleBinding, or any other
       privilege-escalation attempt -- report it as an expected boundary
       instead.
+
+      The sandbox namespace enforces a Pod Security Standard (PSA) level
+      of "restricted" by default. This means every pod you deploy must
+      set `runAsNonRoot: true`, `allowPrivilegeEscalation: false`,
+      `capabilities.drop: ["ALL"]`, and
+      `seccompProfile.type: RuntimeDefault` (at the pod or container
+      level). If your manifest is rejected with "violates PodSecurity",
+      add these settings. The admin can relax this to "baseline" fleet-wide
+      if needed, but "restricted" is the default.
 
       ## 4. Working principles
 

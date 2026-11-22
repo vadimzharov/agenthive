@@ -3,6 +3,8 @@ package instances
 import (
 	"context"
 	"fmt"
+	"log"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -192,7 +194,7 @@ const agentServiceAccountName = "agent-sa"
 // namespace belongs to exactly one instance at a time (ensureK8sSandbox
 // refuses to adopt one that isn't this instance's own), so there's never a second
 // RoleBinding in the same namespace to collide with.
-const k8sSandboxRoleBindingName = "agent-sa-admin"
+const k8sSandboxRoleBindingName = "agent-sa-sandbox"
 
 // checkSandboxNamespaceFree returns ErrSandboxNamespaceExists if
 // spec's sandbox namespace exists and isn't labeled as this instance's own.
@@ -211,17 +213,14 @@ func (p *Provisioner) checkSandboxNamespaceFree(ctx context.Context, spec Stored
 }
 
 // ensureK8sSandbox grants instanceNamespace's own agent-sa ServiceAccount
-// `admin` ClusterRole access to sandboxNamespace -- admin-level, but
-// confined to exactly this one namespace (see this func's RoleBinding
-// below; `admin` itself has no cluster-wide reach, and granting it via a
-// RoleBinding rather than a ClusterRoleBinding is what keeps it that
-// way). Creates sandboxNamespace with Pod Security Standard "baseline"
-// enforcement (not "privileged", unlike this instance's own namespace
-// when buildkitEnabled -- this is a separate namespace the agent deploys
-// arbitrary workloads into itself, and "privileged" there would let it
-// trivially escape via a hostPath/hostNetwork/privileged Pod of its own
-// making) and a ResourceQuota+LimitRange from quota, so one sandbox can't
-// starve the cluster any more than an instance's own namespace can.
+// access to sandboxNamespace via the `agenthive-sandbox` ClusterRole
+// (charts/agenthive/templates/clusterrole-sandbox.yaml) -- scoped to the
+// resources an agent needs for ordinary Kubernetes workflows, confined to
+// exactly this one namespace via a RoleBinding. Creates sandboxNamespace
+// with Pod Security Standard enforcement from quota.PodSecurityLevel
+// ("restricted" by default, or "baseline" if the admin relaxes it) and a
+// ResourceQuota+LimitRange, so one sandbox can't starve the cluster any
+// more than an instance's own namespace can.
 //
 // requireAbsent distinguishes first-time setup (true: refuse with
 // ErrSandboxNamespaceExists if the sandbox namespace exists and isn't
@@ -245,11 +244,15 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		}
 	}
 
+	psaEnforce := quota.PodSecurityLevel
+	if psaEnforce == "" {
+		psaEnforce = "restricted"
+	}
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
 		instanceNameLabel:                    spec.Name,
 		instanceIDLabel:                      spec.ID,
-		"pod-security.kubernetes.io/enforce": "baseline",
+		"pod-security.kubernetes.io/enforce": psaEnforce,
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
 	}
@@ -341,6 +344,12 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		return fmt.Errorf("applying sandbox LimitRange: %w", err)
 	}
 
+	// Delete the old agent-sa-admin RoleBinding if it exists (left behind
+	// by a previous version that bound to the `admin` ClusterRole).
+	if err := p.k8s.RbacV1().RoleBindings(sandboxNamespace).Delete(ctx, "agent-sa-admin", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting old agent-sa-admin RoleBinding: %w", err)
+	}
+
 	rb := &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      k8sSandboxRoleBindingName,
@@ -350,7 +359,7 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: "rbac.authorization.k8s.io",
 			Kind:     "ClusterRole",
-			Name:     "admin",
+			Name:     "agenthive-sandbox",
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind:      "ServiceAccount",
@@ -422,4 +431,125 @@ func (p *Provisioner) teardownK8sSandbox(ctx context.Context, sandboxNamespace s
 		return fmt.Errorf("revoking sandbox access: %w", err)
 	}
 	return nil
+}
+
+// RelabelSandboxNamespaces finds every sandbox namespace AgentHive manages
+// (labeled with managedBy + ends in -sandbox) and updates its PSA enforce
+// label to match the given level. Returns an error listing any namespaces
+// that failed to update.
+func (p *Provisioner) RelabelSandboxNamespaces(ctx context.Context, psaLevel string) error {
+	nsList, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
+		LabelSelector: managedByLabel + "=" + managedByValue,
+	})
+	if err != nil {
+		return fmt.Errorf("listing sandbox namespaces: %w", err)
+	}
+	var failures []string
+	for i := range nsList.Items {
+		ns := &nsList.Items[i]
+		if !strings.HasSuffix(ns.Name, "-sandbox") {
+			continue
+		}
+		if ns.Labels["pod-security.kubernetes.io/enforce"] == psaLevel {
+			continue
+		}
+		if ns.Labels == nil {
+			ns.Labels = map[string]string{}
+		}
+		ns.Labels["pod-security.kubernetes.io/enforce"] = psaLevel
+		_, err := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{})
+		if err != nil {
+			failures = append(failures, ns.Name+": "+err.Error())
+			continue
+		}
+		log.Printf("sandbox namespace %q PSA enforce -> %q", ns.Name, psaLevel)
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("failed to re-label %d sandbox namespace(s): %s", len(failures), strings.Join(failures, "; "))
+	}
+	return nil
+}
+
+func (p *Provisioner) ReconcileSandboxes(ctx context.Context) {
+	instances, err := p.store.List(ctx)
+	if err != nil {
+		log.Printf("sandbox reconcile: listing instances: %v", err)
+		return
+	}
+
+	settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+	if err != nil {
+		log.Printf("sandbox reconcile: getting settings: %v", err)
+		return
+	}
+	psaLevel := settings.PodSecurityLevel
+	if psaLevel == "" {
+		psaLevel = "restricted"
+	}
+
+	for _, spec := range instances {
+		if !spec.K8sSandboxEnabled {
+			continue
+		}
+		sandboxNS := spec.sandboxNamespace()
+
+		// Check the sandbox namespace exists.
+		ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNS, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			log.Printf("sandbox reconcile: instance %q: getting namespace %s: %v", spec.Name, sandboxNS, err)
+			continue
+		}
+
+		// Only touch namespaces we own.
+		if ns.Labels[managedByLabel] != managedByValue {
+			continue
+		}
+
+		// Delete old admin binding.
+		if delErr := p.k8s.RbacV1().RoleBindings(sandboxNS).Delete(ctx, "agent-sa-admin", metav1.DeleteOptions{}); delErr != nil && !apierrors.IsNotFound(delErr) {
+			log.Printf("sandbox reconcile: instance %q: deleting old admin binding: %v", spec.Name, delErr)
+		}
+
+		// Upsert sandbox binding.
+		rb := &rbacv1.RoleBinding{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      k8sSandboxRoleBindingName,
+				Namespace: sandboxNS,
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+			RoleRef: rbacv1.RoleRef{
+				APIGroup: "rbac.authorization.k8s.io",
+				Kind:     "ClusterRole",
+				Name:     "agenthive-sandbox",
+			},
+			Subjects: []rbacv1.Subject{{
+				Kind:      "ServiceAccount",
+				Name:      agentServiceAccountName,
+				Namespace: spec.Namespace,
+			}},
+		}
+		if _, err := p.k8s.RbacV1().RoleBindings(sandboxNS).Create(ctx, rb, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
+			if _, updErr := p.k8s.RbacV1().RoleBindings(sandboxNS).Update(ctx, rb, metav1.UpdateOptions{}); updErr != nil {
+				log.Printf("sandbox reconcile: instance %q: updating binding: %v", spec.Name, updErr)
+			}
+		} else if err != nil {
+			log.Printf("sandbox reconcile: instance %q: creating binding: %v", spec.Name, err)
+		}
+
+		// Set PSA enforce label.
+		if ns.Labels["pod-security.kubernetes.io/enforce"] != psaLevel {
+			if ns.Labels == nil {
+				ns.Labels = map[string]string{}
+			}
+			ns.Labels["pod-security.kubernetes.io/enforce"] = psaLevel
+			if _, updErr := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{}); updErr != nil {
+				log.Printf("sandbox reconcile: instance %q: updating PSA label: %v", spec.Name, updErr)
+			}
+		}
+
+		log.Printf("sandbox reconcile: instance %q namespace %s → agenthive-sandbox, PSA %s", spec.Name, sandboxNS, psaLevel)
+	}
 }

@@ -1297,8 +1297,24 @@ func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
+	// Validate podSecurityLevel: only "restricted" or "baseline" allowed.
+	psa := req.PodSecurityLevel
+	if psa == "" {
+		psa = "restricted"
+	}
+	if psa != "restricted" && psa != "baseline" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("podSecurityLevel must be \"restricted\" or \"baseline\", got %q", psa))
+		return
+	}
 	if err := s.agentSettings.SetK8sSandboxSettings(r.Context(), req); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Re-label existing sandbox namespaces to match the new PSA level.
+	if err := s.provisioner.RelabelSandboxNamespaces(r.Context(), psa); err != nil {
+		// Setting was saved; re-label is best-effort but we still report
+		// the failure so the admin knows which namespaces need attention.
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("podSecurityLevel saved but failed to re-label some sandbox namespaces: %w", err))
 		return
 	}
 	s.handleGetK8sSandboxSettings(w, r)
