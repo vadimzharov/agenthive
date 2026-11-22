@@ -1424,3 +1424,73 @@ func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[st
 	}
 	return s.setJSONKey(ctx, harnessSkillsKey, string(raw))
 }
+
+// API key expiry settings (issue #268).
+const (
+	apiKeyDefaultExpiryKey = "auth.apiKey.defaultExpiryDays"
+	apiKeyMaxExpiryKey     = "auth.apiKey.maxExpiryDays"
+)
+
+// GetAPIKeyDefaultExpiryDays returns the configured default key lifetime
+// in days. Falls back to 30 if not set.
+func (s *AgentSettingsStore) GetAPIKeyDefaultExpiryDays(ctx context.Context) (int, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return 30, err
+	}
+	if raw, ok := data[apiKeyDefaultExpiryKey]; ok && raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 {
+			return 30, nil
+		}
+		return v, nil
+	}
+	return 30, nil
+}
+
+// GetAPIKeyMaxExpiryDays returns the configured maximum key lifetime
+// in days. Falls back to 90 if not set.
+func (s *AgentSettingsStore) GetAPIKeyMaxExpiryDays(ctx context.Context) (int, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return 90, err
+	}
+	if raw, ok := data[apiKeyMaxExpiryKey]; ok && raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v <= 0 {
+			return 90, nil
+		}
+		return v, nil
+	}
+	return 90, nil
+}
+
+// SetAPIKeyExpirySettings saves the default and max expiry settings.
+func (s *AgentSettingsStore) SetAPIKeyExpirySettings(ctx context.Context, defaultDays, maxDays int) error {
+	if defaultDays <= 0 || maxDays <= 0 {
+		return fmt.Errorf("expiry days must be positive")
+	}
+	if defaultDays > maxDays {
+		return fmt.Errorf("default expiry (%d days) cannot exceed maximum (%d days)", defaultDays, maxDays)
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		if data == nil {
+			data = map[string]string{}
+		}
+		data[apiKeyDefaultExpiryKey] = strconv.Itoa(defaultDays)
+		data[apiKeyMaxExpiryKey] = strconv.Itoa(maxDays)
+	})
+}
+
+// GetAPIKeyExpirySettings returns the current expiry settings.
+func (s *AgentSettingsStore) GetAPIKeyExpirySettings(ctx context.Context) (defaultDays, maxDays int, err error) {
+	defaultDays, err = s.GetAPIKeyDefaultExpiryDays(ctx)
+	if err != nil {
+		return
+	}
+	maxDays, err = s.GetAPIKeyMaxExpiryDays(ctx)
+	if err != nil {
+		return
+	}
+	return
+}

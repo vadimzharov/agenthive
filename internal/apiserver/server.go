@@ -7,7 +7,9 @@ package apiserver
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -15,7 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/version"
@@ -40,6 +44,9 @@ type Server struct {
 
 	// Proxy auth (auth.mode=proxy)
 	proxyAuth Authenticator
+
+	// API keys (local/proxy only, nil in none mode)
+	apiKeyStore *apikeys.Store
 
 	// Subjects seen signing in (issue #275); nil records nothing.
 	knownUsers *KnownUsers
@@ -110,6 +117,19 @@ func (s *Server) SetProxyAuth(pa Authenticator) {
 	s.authenticator = pa
 }
 
+// SetAPIKeyAuth wires the API key authenticator into the server.
+// It wraps the existing authenticator with an AuthenticatorChain that
+// tries the API key authenticator first, then falls back to the mode
+// authenticator (local/proxy). Only called for local/proxy modes.
+func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
+	s.apiKeyStore = store
+	// Build the chain: API key first, then the existing mode authenticator.
+	keyAuth := NewAPIKeyAuthenticator(store, s.localAuth, adminUsers)
+	s.authenticator = &AuthenticatorChain{
+		authenticators: []Authenticator{keyAuth, s.authenticator},
+	}
+}
+
 func (s *Server) Handler() http.Handler {
 	return withLogging(s.mux)
 }
@@ -140,6 +160,13 @@ func (s *Server) routes() {
 	// an unauthenticated user needs to reach them.
 	s.route("POST /api/auth/login", public, s.handleLogin)
 	s.route("POST /api/auth/logout", public, s.handleLogout)
+
+	// API keys (auth.mode=local/proxy only; 404 in none mode, issue #268)
+	s.route("GET /api/auth/keys", user, s.handleListAPIKeys)
+	s.route("POST /api/auth/keys", user, s.handleCreateAPIKey)
+	s.route("DELETE /api/auth/keys/{id}", user, s.handleRevokeAPIKey)
+	s.route("GET /api/settings/api-key-expiry", admin, s.handleGetAPIKeyExpirySettings)
+	s.route("PUT /api/settings/api-key-expiry", admin, s.handleSetAPIKeyExpirySettings)
 
 	s.route("GET /api/instances", userFiltered, s.handleList)
 	s.route("POST /api/instances", user, s.handleCreate)
@@ -349,6 +376,205 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.localAuth.HandleLogout(w, r)
+}
+
+// handleListAPIKeys lists API keys for the authenticated user.
+// In none mode, returns 404. Admins can see all keys; users see their own.
+func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
+	if s.apiKeyStore == nil {
+		writeError(w, http.StatusNotFound, errors.New("API keys not available in this auth mode"))
+		return
+	}
+	id := identityFromContext(r.Context())
+	role := roleFromContext(r.Context())
+
+	var ownerSubject string
+	if role != "admin" {
+		ownerSubject = id.Subject
+	}
+
+	keys, err := s.apiKeyStore.List(r.Context(), ownerSubject)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if keys == nil {
+		keys = []*apikeys.Key{}
+	}
+	writeJSON(w, http.StatusOK, keys)
+}
+
+// handleCreateAPIKey creates a new API key for the authenticated user.
+// Only non-key identities (session/proxy) can create keys.
+// In none mode, returns 404.
+func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
+	if s.apiKeyStore == nil {
+		writeError(w, http.StatusNotFound, errors.New("API keys not available in this auth mode"))
+		return
+	}
+
+	// Keys cannot manage keys — only session/proxy identities can create.
+	id := identityFromContext(r.Context())
+	if id.Via == "api-key" {
+		writeError(w, http.StatusForbidden, errors.New("cannot create API keys with an API key"))
+		return
+	}
+
+	var req apikeys.CreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	// Validate scope
+	if req.Scope != apikeys.ScopeFull && req.Scope != apikeys.ScopeReadOnly {
+		writeError(w, http.StatusBadRequest, errors.New("scope must be \"full\" or \"read-only\""))
+		return
+	}
+
+	// Check quota
+	count, err := s.apiKeyStore.CountActive(r.Context(), id.Subject)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	if count >= apikeys.MaxKeysPerUser {
+		writeError(w, http.StatusForbidden, errors.New("quota exceeded: 10 active keys per user"))
+		return
+	}
+
+	// Compute expiry
+	var expiresAt time.Time
+	if req.ExpiresAt != "" {
+		expiresAt, err = time.Parse(time.RFC3339, req.ExpiresAt)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, errors.New("expiresAt must be RFC3339"))
+			return
+		}
+		if expiresAt.Before(time.Now().UTC()) {
+			writeError(w, http.StatusBadRequest, errors.New("expiresAt must be in the future"))
+			return
+		}
+		// Check max expiry
+		maxDays, _ := s.agentSettings.GetAPIKeyMaxExpiryDays(r.Context())
+		if expiresAt.Sub(time.Now().UTC()) > time.Duration(maxDays)*24*time.Hour {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("expiresAt exceeds maximum of %d days", maxDays))
+			return
+		}
+	} else {
+		defaultDays, _ := s.agentSettings.GetAPIKeyDefaultExpiryDays(r.Context())
+		expiresAt = time.Now().UTC().Add(time.Duration(defaultDays) * 24 * time.Hour)
+	}
+
+	// Create key
+	key, err := s.apiKeyStore.Create(r.Context(), id.Subject, id.Email, id.Name, req.Scope, expiresAt, req.Name)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	// Audit
+	if s.auditLogger != nil {
+		rec := s.auditRecord(r, "POST /api/auth/keys", id, roleFromContext(r.Context()), http.StatusCreated, false)
+		rec.Target.Kind = "api-key"
+		rec.Target.ID = key.ID
+		s.auditLogger.Log(rec)
+	}
+
+	writeJSON(w, http.StatusCreated, key)
+}
+
+// handleRevokeAPIKey revokes (deletes) an API key.
+// Only non-key identities can revoke keys.
+// In none mode, returns 404.
+func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
+	if s.apiKeyStore == nil {
+		writeError(w, http.StatusNotFound, errors.New("API keys not available in this auth mode"))
+		return
+	}
+
+	// Keys cannot manage keys.
+	id := identityFromContext(r.Context())
+	if id.Via == "api-key" {
+		writeError(w, http.StatusForbidden, errors.New("cannot revoke API keys with an API key"))
+		return
+	}
+
+	keyID := r.PathValue("id")
+	if keyID == "" {
+		writeError(w, http.StatusBadRequest, errors.New("key ID is required"))
+		return
+	}
+
+	role := roleFromContext(r.Context())
+
+	// Check ownership for non-admin users
+	if role != "admin" {
+		keys, err := s.apiKeyStore.List(r.Context(), id.Subject)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		found := false
+		for _, k := range keys {
+			if k.ID == keyID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeError(w, http.StatusNotFound, errors.New("API key not found"))
+			return
+		}
+	}
+
+	err := s.apiKeyStore.Delete(r.Context(), keyID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	// Audit
+	if s.auditLogger != nil {
+		rec := s.auditRecord(r, "DELETE /api/auth/keys/{id}", id, roleFromContext(r.Context()), http.StatusNoContent, false)
+		rec.Target.Kind = "api-key"
+		rec.Target.ID = keyID
+		s.auditLogger.Log(rec)
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleGetAPIKeyExpirySettings returns the admin-configured default and
+// maximum API key expiry in days.
+func (s *Server) handleGetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Request) {
+	defaultDays, maxDays, err := s.agentSettings.GetAPIKeyExpirySettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{
+		"defaultExpiryDays": defaultDays,
+		"maxExpiryDays":     maxDays,
+	})
+}
+
+// handleSetAPIKeyExpirySettings saves the admin-configured default and
+// maximum API key expiry in days.
+func (s *Server) handleSetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		DefaultExpiryDays int `json:"defaultExpiryDays"`
+		MaxExpiryDays     int `json:"maxExpiryDays"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetAPIKeyExpirySettings(r.Context(), req.DefaultExpiryDays, req.MaxExpiryDays); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetAPIKeyExpirySettings(w, r)
 }
 
 func withLogging(next http.Handler) http.Handler {

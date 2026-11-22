@@ -146,7 +146,7 @@ func HashSecret(value string) []byte {
 func ParseKey(value string) (id, secret string, ok bool) {
 	if !strings.HasPrefix(value, KeyPrefix) {
 		return "", "", false
-		}
+	}
 	rest := strings.TrimPrefix(value, KeyPrefix)
 	// Format: <id>_<secret>
 	idx := strings.Index(rest, "_")

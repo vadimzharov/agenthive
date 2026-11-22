@@ -189,6 +189,15 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			return
 		}
 
+		// 6b. Scope enforcement for read-only API keys.
+		if !scopeEnforcement(r, id, pattern) {
+			writeError(w, http.StatusForbidden, scopeDeniedError())
+			if s.auditLogger != nil {
+				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, http.StatusForbidden, sensitiveRead))
+			}
+			return
+		}
+
 		// Remember who signed in, so an admin can find a user's current
 		// subject when moving ownership to it (issue #275). Async, best
 		// effort, at most one write per user per hour.
@@ -381,6 +390,9 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	case strings.HasPrefix(path, "/api/settings"):
 		targetKind = "setting"
 		targetName = strings.TrimPrefix(path, "/api/settings/")
+	case strings.HasPrefix(path, "/api/auth/keys"):
+		targetKind = "api-key"
+		targetID = r.PathValue("id")
 	}
 
 	if targetKind != "" {

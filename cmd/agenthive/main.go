@@ -31,6 +31,7 @@ import (
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 
+	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
@@ -221,10 +222,20 @@ func run() error {
 		la := apiserver.NewLocalAuthenticator(clientset, storeNamespace, usersSecret, adminUsers, sessionKey, srv.AuditLogger())
 		srv.SetLocalAuth(la)
 		la.Start(ctx)
+
+		// Wire API key auth (local/proxy only).
+		apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
+		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else if authMode == apiserver.AuthModeProxy {
 		if err := wireProxyAuth(ctx, clientset, storeNamespace, srv); err != nil {
 			return err
 		}
+
+		// Wire API key auth (local/proxy only).
+		adminUsersRaw := envOr("AGENTHIVE_PROXY_ADMIN_USERS", "")
+		adminUsers := splitComma(adminUsersRaw)
+		apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
+		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else {
 		srv.SetAuthMode(authMode)
 	}

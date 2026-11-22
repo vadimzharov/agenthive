@@ -67,10 +67,10 @@ func (a *APIKeyAuthenticator) Auth(r *http.Request) (Identity, error) {
 	}
 
 	return Identity{
-		Subject:  key.Owner,
-		Via:      "api-key",
-		Role:     role,
-		APIKeyID: id,
+		Subject:     key.Owner,
+		Via:         "api-key",
+		Role:        role,
+		APIKeyID:    id,
 		APIKeyScope: string(key.Scope),
 	}, nil
 }
