@@ -5,12 +5,15 @@ This file is written for an AI coding agent (Claude Code, Codex, opencode,
 cluster, follow agentic-upgrade.md"*. Follow the steps in order. Only the
 user can answer the questions in step 4, so ask them. Don't guess.
 
-What you are upgrading: an existing Helm release of the `agenthive` chart
-(published as `oci://ghcr.io/vadimzharov/charts/agenthive`). Upgrading it
+What you are upgrading: an existing Helm release of the `agenthive` chart (published as `oci://ghcr.io/vadimzharov/charts/agenthive`). Upgrading it
 replaces AgentHive's own pod: the admin UI and REST API. Agent instances are
 separate Helm releases in their own namespaces. The upgrade doesn't touch
-them, and they keep running. If there's no existing install, follow
-[`agentic-install.md`](agentic-install.md) instead.
+them, and they keep running. Existing agents show **Update available** where
+their render differs; use Update or Update all to apply the current chart and
+settings, then Restart when the agent pod has pending changes. See
+[Agent lifecycle](docs/agent-lifecycle.md) for the full flow. If there's no
+existing install, follow [`agentic-install.md`](agentic-install.md) instead.
+
 
 ## Ground rules
 
