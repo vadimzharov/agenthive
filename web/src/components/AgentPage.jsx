@@ -37,6 +37,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [updatePending, setUpdatePending] = useState(false);
   const [updateRestart, setUpdateRestart] = useState(false);
   const [updateError, setUpdateError] = useState("");
+  const [updateSuccess, setUpdateSuccess] = useState(false);
 
   if (loading) {
     return (
@@ -102,7 +103,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {instance.updateAvailable && (
           <UpdateBadge
             updateAvailable={instance.updateAvailable}
-            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); }}
+            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); setUpdateSuccess(false); }}
             inst={instance}
           />
         )}
@@ -153,7 +154,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {instance.updateAvailable && (
           <UpdateBadge
             updateAvailable={instance.updateAvailable}
-            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); }}
+            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); setUpdateSuccess(false); }}
             inst={instance}
           />
         )}
@@ -274,10 +275,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
               The agent's pod keeps running its current version until restarted (it will show Restart pending).
             </p>
+            <p className="text-xs text-muted-foreground mb-2">
+              buildkitd/registry will restart immediately if their spec changed.
+            </p>
             <label className="flex items-center gap-2 text-sm mb-1">
               <Checkbox checked={updateRestart} onCheckedChange={(v) => setUpdateRestart(v === true)} />
               Also restart (ends its live session)
             </label>
+            {updateSuccess && <p className="text-sm text-emerald-400 mt-2">Updated — Restart pending</p>}
             {updateError && <p className="text-sm text-destructive mt-2">{updateError}</p>}
           </DialogBody>
           <DialogFooter>
@@ -291,8 +296,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
                 setUpdateError("");
                 try {
                   await api.triggerInstanceUpdate(instance.spec.id, updateRestart);
-                  setUpdateOpen(false);
-                  onRefresh?.();
+                  if (updateRestart) {
+                    setUpdateOpen(false);
+                    onRefresh?.();
+                  } else {
+                    setUpdateSuccess(true);
+                  }
                 } catch (err) {
                   setUpdateError(err.message || "Update failed");
                 } finally {
