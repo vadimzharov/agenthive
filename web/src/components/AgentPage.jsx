@@ -96,28 +96,26 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // changes with the tab, which is why the header is a grid (below), not
   // a justify-between flex row.
   let headerRight = null;
-  if (instance.updateAvailable) {
+  if (activeTab === "terminal" && instance.url) {
     headerRight = (
       <div className="flex items-center gap-3">
-        <UpdateBadge
-          updateAvailable={instance.updateAvailable}
-          onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); }}
-          onRestart={() => {}}
-          inst={instance}
-        />
+        {instance.updateAvailable && (
+          <UpdateBadge
+            updateAvailable={instance.updateAvailable}
+            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); }}
+            inst={instance}
+          />
+        )}
+        <a
+          href={instance.url}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
+          title="Open in new tab"
+        >
+          <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
+        </a>
       </div>
-    );
-  } else if (activeTab === "terminal" && instance.url) {
-    headerRight = (
-      <a
-        href={instance.url}
-        target="_blank"
-        rel="noreferrer"
-        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-        title="Open in new tab"
-      >
-        <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
-      </a>
     );
   } else if (activeTab === "browser") {
     headerRight = (
@@ -151,6 +149,13 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           >
             <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
           </a>
+        )}
+        {instance.updateAvailable && (
+          <UpdateBadge
+            updateAvailable={instance.updateAvailable}
+            onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); }}
+            inst={instance}
+          />
         )}
       </div>
     );
@@ -267,7 +272,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             </ul>
             <p className="text-xs text-amber-300 mb-2">
               <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
-              The pod will not restart automatically. You can restart it separately if needed.
+              The agent's pod keeps running its current version until restarted (it will show Restart pending).
             </p>
             <label className="flex items-center gap-2 text-sm mb-1">
               <Checkbox checked={updateRestart} onCheckedChange={(v) => setUpdateRestart(v === true)} />

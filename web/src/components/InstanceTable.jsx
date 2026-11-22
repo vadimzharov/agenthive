@@ -411,7 +411,7 @@ export function UpdateBadge({ updateAvailable, onUpdate, onRestart, inst, compac
     <span className="inline-flex items-center gap-1.5">
       <span
         className={cn(
-          "inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-950 text-emerald-300 font-medium cursor-pointer hover:bg-emerald-900",
+          "inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-950 text-amber-300 font-medium cursor-pointer hover:bg-amber-900",
           cls
         )}
         title={tooltip}
