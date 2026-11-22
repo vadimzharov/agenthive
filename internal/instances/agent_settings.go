@@ -283,6 +283,13 @@ func (s *AgentSettingsStore) SetStorageClassName(ctx context.Context, name strin
 // by hand, same as before this setting existed.
 const domainKey = "global.domain"
 
+// domainExposeByDefaultKey controls whether new instances get a default
+// hostname automatically when a host field is omitted on create. When
+// true (the pre-v0.6 behavior), omitting a host generates the default
+// hostname. When false (default), omitting a host produces no hostname.
+// Only affects create; existing instances are unaffected.
+const domainExposeByDefaultKey = "global.domainExposeByDefault"
+
 // GetDomain returns the fleet-wide default domain, or "" if none is
 // saved. Unlike GetStorageClassName/GetToolsImage, this is never read by
 // Provisioner -- it has no effect on what actually gets deployed, only on
@@ -303,6 +310,20 @@ func (s *AgentSettingsStore) GetDomain(ctx context.Context) (string, error) {
 func (s *AgentSettingsStore) SetDomain(ctx context.Context, domain string) error {
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
 		data[domainKey] = domain
+	})
+}
+
+func (s *AgentSettingsStore) GetDomainExposeByDefault(ctx context.Context) (bool, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return false, err
+	}
+	return data[domainExposeByDefaultKey] == "true", nil
+}
+
+func (s *AgentSettingsStore) SetDomainExposeByDefault(ctx context.Context, enabled bool) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[domainExposeByDefaultKey] = strconv.FormatBool(enabled)
 	})
 }
 
