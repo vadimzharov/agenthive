@@ -191,15 +191,36 @@ return `404`.
 **Scopes:**
 
 - **`full`** — same rights as the owner identity.
-- **`read-only`** — only explicitly allowlisted `GET` route patterns (`/api/auth/me`,
-  `/api/auth/keys`, instance list/detail, saved-configs, credentials,
-  custom-skills, repositories, agent defaults, runtime classes, and selected
-  read-only settings). All other routes, mutating methods, and WebSocket
-  upgrades are denied with `403`.
+- **`read-only`** — only explicitly allowlisted `GET` route patterns. The
+  allowlisted routes are:
+  `GET /api/auth/me`, `GET /api/auth/keys`,
+  `GET /api/instances`, `GET /api/instances/{id}`,
+  `GET /api/saved-configs`,
+  `GET /api/credentials`,
+  `GET /api/custom-skills`, `GET /api/custom-skills/{name}`,
+  `GET /api/repositories`,
+  `GET /api/agent-defaults`, `GET /api/agent-resource-defaults`,
+  `GET /api/runtime-classes`,
+  `GET /api/settings/harness-tool-images`,
+  `GET /api/settings/harness-capability-labels`,
+  `GET /api/settings/domain`,
+  `GET /api/settings/llm-endpoints`, `GET /api/settings/litellm-endpoints`,
+  `GET /api/settings/user-field-gating`.
+  Settings GETs such as `GET /api/settings/k8s-sandbox` are deliberately
+  excluded. All other routes, mutating methods, and WebSocket upgrades
+  are denied with `403`.
 
 **Limits:** 10 active keys per user. Expired keys are garbage-collected after
 7 days. Keys cannot create or revoke other keys — only session or proxy
 identities can manage keys.
+
+**Auth mode binding:** A key is bound to the identity namespace in which it
+was created (`local:`, `header:`, or `jwt:<issuer>#`). Switching `auth.mode`
+(local to proxy, proxy sharedSecret to jwt, or changing the JWT issuer)
+invalidates every existing key — requests with those keys return `401`.
+The list endpoint shows such keys with `status: "inactive"`. In proxy mode
+AgentHive has no user directory: a user removed from the IdP keeps working
+keys until they expire or are revoked.
 
 #### `GET /api/auth/keys`
 
@@ -217,8 +238,8 @@ List API keys. Non-admin users see only their own keys; admins see all keys.
 | `scope` | `full` or `read-only` |
 | `createdAt` | RFC3339 creation time |
 | `expiresAt` | RFC3339 expiry time |
-| `lastUsed` | RFC3339 last use time (may be empty) |
-| `status` | `active` or `expired` |
+| `lastUsed` | RFC3339 last use time (updated at most once per hour; may be empty) |
+| `status` | `active`, `expired`, or `inactive` (key belongs to a different auth mode and will not authenticate) |
 
 #### `POST /api/auth/keys`
 

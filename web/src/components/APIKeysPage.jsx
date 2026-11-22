@@ -121,7 +121,7 @@ export function APIKeysPage({ user, authMode }) {
       {error && <p className="text-sm text-destructive mb-4">{error}</p>}
       <Card className="overflow-hidden">
         <Table>
-          <Thead><Tr><Th>Name</Th><Th>Scope</Th>{isAdmin && <Th>Owner</Th>}<Th>Created</Th><Th>Expires</Th><Th>Last used</Th><Th>Status</Th><Th></Th></Tr></Thead>
+          <Thead><Tr><Th>Name</Th><Th>Scope</Th>{isAdmin && <Th>Owner</Th>}<Th>Created</Th><Th>Expires</Th><Th title="Last used (updated at most once per hour)">Last used</Th><Th>Status</Th><Th></Th></Tr></Thead>
           <Tbody>
             {loading ? <Tr><Td colSpan={isAdmin ? 8 : 7} className="text-muted-foreground">Loading…</Td></Tr> : keys.length === 0 ? <Tr><Td colSpan={isAdmin ? 8 : 7} className="text-muted-foreground">No API keys created yet.</Td></Tr> : keys.map((key) => (
               <Tr key={key.id}>
@@ -131,7 +131,7 @@ export function APIKeysPage({ user, authMode }) {
                 <Td className="text-muted-foreground whitespace-nowrap">{formatDate(key.createdAt)}</Td>
                 <Td className="text-muted-foreground whitespace-nowrap">{formatDate(key.expiresAt)}</Td>
                 <Td className="text-muted-foreground whitespace-nowrap">{formatDate(key.lastUsed)}</Td>
-                <Td>{key.status === "expired" ? <span className="rounded-full bg-amber-950 px-2.5 py-0.5 text-xs font-medium text-amber-300">Expired</span> : "Active"}</Td>
+                <Td>{key.status === "expired" ? <span className="rounded-full bg-amber-950 px-2.5 py-0.5 text-xs font-medium text-amber-300">Expired</span> : key.status === "inactive" ? <span className="rounded-full bg-red-950 px-2.5 py-0.5 text-xs font-medium text-red-300">Inactive</span> : "Active"}</Td>
                 <Td className="text-right"><Button variant="danger" size="sm" onClick={() => setRevokeTarget(key)}><Trash2 className="h-3.5 w-3.5" /> Revoke</Button></Td>
               </Tr>
             ))}

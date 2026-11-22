@@ -46,7 +46,10 @@ type Server struct {
 	proxyAuth Authenticator
 
 	// API keys (local/proxy only, nil in none mode)
-	apiKeyStore *apikeys.Store
+	apiKeyStore       *apikeys.Store
+	apiKeyAuthMode    AuthMode // auth mode at time of SetAPIKeyAuth (for cross-mode detection)
+	apiKeyProxyTrust  string   // proxy trust type at time of SetAPIKeyAuth
+	apiKeyProxyIssuer string   // proxy issuer at time of SetAPIKeyAuth
 
 	// Subjects seen signing in (issue #275); nil records nothing.
 	knownUsers *KnownUsers
@@ -123,6 +126,15 @@ func (s *Server) SetProxyAuth(pa Authenticator) {
 // authenticator (local/proxy). Only called for local/proxy modes.
 func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	s.apiKeyStore = store
+	s.apiKeyAuthMode = s.authMode
+	if s.authMode == AuthModeProxy {
+		if jwt, ok := s.proxyAuth.(*JWTAuthenticator); ok {
+			s.apiKeyProxyTrust = "jwt"
+			s.apiKeyProxyIssuer = jwt.issuer
+		} else if _, ok := s.proxyAuth.(*SharedSecretAuthenticator); ok {
+			s.apiKeyProxyTrust = "sharedSecret"
+		}
+	}
 	// Build the chain: API key first, then the existing mode authenticator.
 	var roleResolver subjectRoleResolver
 	if s.localAuth != nil {
@@ -130,6 +142,14 @@ func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	}
 	keyAuth := NewAPIKeyAuthenticator(store, roleResolver, adminUsers)
 	keyAuth.SetAuthMode(s.authMode)
+	// Pass proxy trust type and issuer for cross-mode key validation.
+	if s.authMode == AuthModeProxy {
+		if jwt, ok := s.proxyAuth.(*JWTAuthenticator); ok {
+			keyAuth.SetProxyConfig("jwt", jwt.issuer)
+		} else if _, ok := s.proxyAuth.(*SharedSecretAuthenticator); ok {
+			keyAuth.SetProxyConfig("sharedSecret", "")
+		}
+	}
 	s.authenticator = &AuthenticatorChain{
 		authenticators: []Authenticator{keyAuth, s.authenticator},
 	}
@@ -406,6 +426,12 @@ func (s *Server) handleListAPIKeys(w http.ResponseWriter, r *http.Request) {
 	if keys == nil {
 		keys = []*apikeys.Key{}
 	}
+	// Mark keys from a different auth mode as inactive.
+	for _, k := range keys {
+		if k.Status == "active" && !ownerValidForMode(k.Owner, s.apiKeyAuthMode, s.apiKeyProxyTrust, s.apiKeyProxyIssuer) {
+			k.Status = "inactive"
+		}
+	}
 	writeJSON(w, http.StatusOK, keys)
 }
 
@@ -488,14 +514,6 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Audit
-	if s.auditLogger != nil {
-		rec := s.auditRecord(r, "POST /api/auth/keys", id, roleFromContext(r.Context()), http.StatusCreated, false)
-		rec.Target.Kind = "api-key"
-		rec.Target.ID = key.ID
-		s.auditLogger.Log(rec)
-	}
-
 	writeJSON(w, http.StatusCreated, key)
 }
 
@@ -551,14 +569,6 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusInternalServerError, err)
 		return
-	}
-
-	// Audit
-	if s.auditLogger != nil {
-		rec := s.auditRecord(r, "DELETE /api/auth/keys/{id}", id, roleFromContext(r.Context()), http.StatusNoContent, false)
-		rec.Target.Kind = "api-key"
-		rec.Target.ID = keyID
-		s.auditLogger.Log(rec)
 	}
 
 	w.WriteHeader(http.StatusNoContent)

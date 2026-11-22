@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/apikeys"
@@ -211,4 +213,161 @@ func TestAPIKeyEndToEndProxyServer(t *testing.T) {
 	apiKeyE2EAssertStatus(t, server, http.MethodPost, "/api/auth/keys", `{"name":"nested","scope":"full"}`, withAPIKeyE2EJSON(fullHeaders), http.StatusForbidden)
 
 	apiKeyE2EAssertSecretAbsent(t, output.String(), fullKey, readOnlyKey)
+}
+
+// createCrossModeTestKey is a convenience helper that creates a key directly through
+// the store (bypassing the HTTP handler) for cross-mode tests.
+func createCrossModeTestKey(t *testing.T, store *apikeys.Store, ownerSubject, email, name string, scope apikeys.Scope, expiryDays int) *apikeys.Key {
+	t.Helper()
+	ctx := context.Background()
+	expiresAt := time.Now().UTC().Add(time.Duration(expiryDays) * 24 * time.Hour)
+	key, err := store.Create(ctx, ownerSubject, email, name, scope, expiresAt, "test")
+	if err != nil {
+		t.Fatalf("create key: %v", err)
+	}
+	return key
+}
+
+// TestCrossModeLocalKeyFailsInProxy creates a key in local mode then verifies
+// it returns 401 in proxy mode.
+func TestCrossModeLocalKeyFailsInProxy(t *testing.T) {
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+
+	localKey := createCrossModeTestKey(t, keyStore, "local:alice", "alice@example.com", "Alice", apikeys.ScopeFull, 30)
+
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&bytes.Buffer{}))
+	proxyAuth := NewSharedSecretAuthenticator([]byte("secret"), "X-Auth", "X-User", "X-Email", "X-Groups", nil, nil)
+	server.SetProxyAuth(proxyAuth)
+	server.SetAPIKeyAuth(keyStore, nil)
+
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances", "", apiKeyE2EBearer(localKey.Key), http.StatusUnauthorized)
+}
+
+// TestCrossModeHeaderKeyFailsInLocal creates a header: key in proxy mode then
+// verifies it returns 401 in local mode.
+func TestCrossModeHeaderKeyFailsInLocal(t *testing.T) {
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+
+	headerKey := createCrossModeTestKey(t, keyStore, "header:bob", "bob@example.com", "Bob", apikeys.ScopeFull, 30)
+
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&bytes.Buffer{}))
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"bob"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "bob"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(keyStore, []string{"bob"})
+
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances", "", apiKeyE2EBearer(headerKey.Key), http.StatusUnauthorized)
+}
+
+// TestCrossModeJWTKeyFailsInDifferentIssuer creates a jwt: key with one issuer
+// then verifies it returns 401 when the issuer changes.
+func TestCrossModeJWTKeyFailsInDifferentIssuer(t *testing.T) {
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+
+	keyA := createCrossModeTestKey(t, keyStore, "jwt:https://idp-a.example.com#alice", "alice@example.com", "Alice", apikeys.ScopeFull, 30)
+
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, NewAuditLogger(&bytes.Buffer{}))
+	jwtAuth := &JWTAuthenticator{issuer: "https://idp-b.example.com"}
+	server.SetProxyAuth(jwtAuth)
+	server.SetAPIKeyAuth(keyStore, nil)
+
+	apiKeyE2EAssertStatus(t, server, http.MethodGet, "/api/instances", "", apiKeyE2EBearer(keyA.Key), http.StatusUnauthorized)
+}
+
+// TestInactiveKeysShownInList verifies that keys from a different auth mode
+// are listed with status "inactive".
+func TestInactiveKeysShownInList(t *testing.T) {
+	var output bytes.Buffer
+	audit := NewAuditLogger(&output)
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+
+	createCrossModeTestKey(t, keyStore, "local:alice", "alice@example.com", "Alice", apikeys.ScopeFull, 30)
+
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, audit)
+	proxyAuth := NewSharedSecretAuthenticator([]byte("secret"), "X-Auth", "X-User", "X-Email", "X-Groups", nil, []string{"admin"})
+	server.SetProxyAuth(proxyAuth)
+	server.SetAPIKeyAuth(keyStore, []string{"admin"})
+
+	proxyHeaders := make(http.Header)
+	proxyHeaders.Set("X-Auth", "secret")
+	proxyHeaders.Set("X-User", "admin")
+	proxyHeaders.Set("X-Email", "admin@example.com")
+
+	rec := apiKeyE2ERequest(t, server, http.MethodGet, "/api/auth/keys", "", proxyHeaders)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/auth/keys: status = %d", rec.Code)
+	}
+	var keys []*apikeys.Key
+	if err := json.Unmarshal(rec.Body.Bytes(), &keys); err != nil {
+		t.Fatalf("decode keys: %v", err)
+	}
+	if len(keys) != 1 {
+		t.Fatalf("expected 1 key, got %d", len(keys))
+	}
+	if keys[0].Status != "inactive" {
+		t.Errorf("expected status inactive, got %s", keys[0].Status)
+	}
+}
+
+// TestSingleAuditForCreateRevoke verifies that a successful key create and
+// revoke each produce exactly one audit record (not two).
+func TestSingleAuditForCreateRevoke(t *testing.T) {
+	var output bytes.Buffer
+	audit := NewAuditLogger(&output)
+	k8s, dyn, keyStore := newAPIKeyE2EClients(t)
+
+	server := newAPIKeyE2EServer(t, k8s, dyn, keyStore, audit)
+	localAuth := NewLocalAuthenticator(k8s, apiKeyE2ENamespace, "users", []string{"alice"}, []byte("test-session-key-must-be-32-bytes!!"), audit)
+	localAuth.parseAndStore(apiKeyE2EUsers(t, "alice"))
+	server.SetLocalAuth(localAuth)
+	server.SetAPIKeyAuth(keyStore, nil)
+
+	// Login.
+	loginBody := strings.NewReader(`{"username":"alice","password":"test-password"}`)
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", loginBody)
+	loginReq.Header.Set("Content-Type", "application/json")
+	loginRec := httptest.NewRecorder()
+	server.Handler().ServeHTTP(loginRec, loginReq)
+	cookie := loginRec.Result().Cookies()
+	sessionHeaders := make(http.Header)
+	sessionHeaders.Set("Cookie", cookie[0].Name+"="+cookie[0].Value)
+
+	// Create key.
+	body, _ := json.Marshal(apikeys.CreateRequest{Name: "audit-test", Scope: apikeys.ScopeFull})
+	createRec := apiKeyE2ERequest(t, server, http.MethodPost, "/api/auth/keys", string(body), withAPIKeyE2EJSON(sessionHeaders))
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("create: status = %d", createRec.Code)
+	}
+	var createdKey apikeys.Key
+	json.Unmarshal(createRec.Body.Bytes(), &createdKey)
+
+	// Count audit lines for the create (match on action; "api-key" is the target kind).
+	lines := strings.Split(output.String(), "\n")
+	createCount := 0
+	for _, l := range lines {
+		if strings.Contains(l, `"action":"POST /api/auth/keys"`) && strings.Contains(l, `"kind":"api-key"`) {
+			createCount++
+		}
+	}
+	if createCount != 1 {
+		t.Errorf("create produced %d audit records, want 1", createCount)
+	}
+
+	// Revoke key.
+	revokeRec := apiKeyE2ERequest(t, server, http.MethodDelete, "/api/auth/keys/"+createdKey.ID, "", sessionHeaders)
+	if revokeRec.Code != http.StatusNoContent {
+		t.Fatalf("revoke: status = %d", revokeRec.Code)
+	}
+
+	// Count audit lines for the revoke (match on action + target ID).
+	lines = strings.Split(output.String(), "\n")
+	revokeCount := 0
+	for _, l := range lines {
+		if strings.Contains(l, `"action":"DELETE /api/auth/keys/{id}"`) && strings.Contains(l, `"id":"`+createdKey.ID+`"`) {
+			revokeCount++
+		}
+	}
+	if revokeCount != 1 {
+		t.Errorf("revoke produced %d audit records, want 1", revokeCount)
+	}
 }
