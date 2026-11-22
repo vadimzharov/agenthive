@@ -337,37 +337,44 @@ func (rw *RenderedWith) toCR() *v1alpha1.RenderedWithStatus {
 	}
 }
 
-// ComputeRenderedWith computes the fingerprint for the given spec and
-// current global settings. Only meaningful for persistent agents; task
-// mode agents never report outdated.
-func (p *Provisioner) ComputeRenderedWith(ctx context.Context, spec StoredSpec) (*RenderedWith, error) {
-	if spec.Mode == "task" {
-		return nil, nil
-	}
-	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness capability images for fingerprint: %w", err)
-	}
-	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness capability resources for fingerprint: %w", err)
-	}
-	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving runtime image for fingerprint: %w", err)
-	}
-	routing, err := p.RoutingSettings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving routing settings for fingerprint: %w", err)
-	}
-	builtinSkills, err := p.agentSettings.GetHarnessSkills(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness skills for fingerprint: %w", err)
-	}
+type renderInputs struct {
+	harness       HarnessCapabilityImages
+	capResources  HarnessCapabilityResources
+	runtimeImage  RuntimeImage
+	routing       RoutingSettings
+	builtinSkills map[string]HarnessSkill
+}
 
+func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
+	var inputs renderInputs
+	var err error
+	if inputs.harness, err = p.agentSettings.GetHarnessCapabilityImages(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving harness capability images: %w", err)
+	}
+	if inputs.capResources, err = p.agentSettings.GetHarnessCapabilityResources(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving harness capability resources: %w", err)
+	}
+	if inputs.runtimeImage, err = p.agentSettings.GetRuntimeImage(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving runtime image: %w", err)
+	}
+	if inputs.routing, err = p.RoutingSettings(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving routing settings: %w", err)
+	}
+	if inputs.builtinSkills, err = p.agentSettings.GetHarnessSkills(ctx); err != nil {
+		return renderInputs{}, fmt.Errorf("resolving harness skills: %w", err)
+	}
+	return inputs, nil
+}
+
+// computeRenderedWith records the exact global inputs used to build the
+// values passed to Helm. Callers load inputs once and share them with rendering.
+func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
+	if spec.Mode == "task" {
+		return nil
+	}
 	return &RenderedWith{
 		AgentHiveVersion: version.Version,
 		ChartHash:        ChartHash(),
-		HarnessHashes:    HarnessHashesFromSpec(spec, harness, capResources, runtimeImage, routing, builtinSkills),
-	}, nil
+		HarnessHashes:    HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills),
+	}
 }
