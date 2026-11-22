@@ -69,11 +69,10 @@ spec:
         # See values.yaml's supplementalGroupsPolicy comment (issue #35).
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
-        # NOT runAsNonRoot: true. The container intentionally starts as
-        # root (see entrypoint.sh) to chown freshly-provisioned PVCs, then
-        # su-exec's down to uid 1000 before opencode itself ever runs --
-        # setting runAsNonRoot here would make the kubelet refuse to start
-        # it at all, since the image has no USER and defaults to root.
+        # NOT runAsNonRoot / runAsUser at pod level: the browser sidecar
+        # runs as root with added caps. Setting runAsNonRoot here would
+        # reject the browser container. Agent containers set runAsUser,
+        # runAsGroup, runAsNonRoot explicitly on their own securityContext.
       # Token automount: only k8s-sandbox needs the auto-mounted token;
       # all other capabilities work without it. The SA object itself
       # also has automountServiceAccountToken: false (see
@@ -83,13 +82,46 @@ spec:
       {{- else }}
       automountServiceAccountToken: false
       {{- end }}
-      # Toolchain delivery (agent-runtime always, agent-tools when the
-      # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
-      # staging init container is merged into the same list when
-      # sshSecretName is set.
-      {{- if or (ne .Values.toolsDeliveryMode "image-volume") .Values.sshSecretName }}
+      # passwd-init: generates /etc/passwd and /etc/group with the correct
+      # user entry for UID 1000, so `whoami`, SSH, and other tools resolve
+      # the agent's identity. Uses the agent image itself (to read its own
+      # /etc/passwd), runs as UID 1000, restricted-compliant. The agent
+      # container mounts the result via subPath at /etc/passwd and /etc/group.
       initContainers:
-        {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
+        - name: passwd-init
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              AGENT_USER={{ .Values.agentType }}
+              HOME_DIR=/home/{{ .Values.agentType }}
+              # Copy image's /etc/passwd, drop any UID 1000 line, then append
+              # the correct agent user entry.
+              awk -F: '$3 != 1000' /etc/passwd > /tmp/passwd-overlay/passwd
+              echo "${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh" >> /tmp/passwd-overlay/passwd
+              # Copy image's /etc/group, drop any GID 1000 line, then append
+              # the correct agent group entry.
+              awk -F: '$3 != 1000' /etc/group > /tmp/passwd-overlay/group
+              echo "${AGENT_USER}:x:1000:" >> /tmp/passwd-overlay/group
+          volumeMounts:
+            - name: passwd-overlay
+              mountPath: /tmp/passwd-overlay
+        # Toolchain delivery (agent-runtime always, agent-tools when the
+        # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
+        # staging init container is merged into the same list when
+        # sshSecretName is set.
+        {{- if ne .Values.toolsDeliveryMode "image-volume" }}
+        {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 8 }}
+        {{- end }}
         {{- if .Values.sshSecretName }}
         # SSH staging init container: copies the Secret (mounted read-only,
         # group-readable via fsGroup) into an emptyDir at ~/.ssh with correct
@@ -123,7 +155,6 @@ spec:
             - name: ssh-staging
               mountPath: /tmp/ssh-staging
         {{- end }}
-      {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
         # Claude Code has no bundled web server the way opencode does --
@@ -235,25 +266,33 @@ spec:
             {{- end }}
             {{- end }}
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: home
+              mountPath: /home/claude
             - name: config
               mountPath: /home/claude/.claude
             - name: data
               mountPath: /home/claude/.cache
             - name: workspace
               mountPath: /workspace
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
             {{- if .Values.sshSecretName }}
             - name: ssh-staging
               mountPath: /home/claude/.ssh
@@ -366,19 +405,19 @@ spec:
             # generated config.toml instead (see codexConfig below and
             # AgentProfile.SupportsCodexConfig's doc comment for why).
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: home
+              mountPath: /home/codex
             # $CODEX_HOME -- config.toml, auth.json, session state.
             - name: config
               mountPath: /home/codex/.codex
@@ -386,6 +425,14 @@ spec:
               mountPath: /home/codex/.cache
             - name: workspace
               mountPath: /workspace
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
             {{- if .Values.sshSecretName }}
             - name: ssh-staging
               mountPath: /home/codex/.ssh
@@ -534,27 +581,33 @@ spec:
               value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
           securityContext:
-            # Root only long enough to chown; never escalates beyond that,
-            # and the actual opencode process (post su-exec) is uid 1000.
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: home
+              mountPath: /home/opencode
             - name: config
               mountPath: /home/opencode/.config/opencode
             - name: data
               mountPath: /home/opencode/.local/share/opencode
             - name: workspace
               mountPath: /workspace
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
             {{- if .Values.dockerConfigSecretName }}
             # See README's "Registry credentials for image pushes" section.
             # A plain sibling path (buildctl/crane read the standard
@@ -755,6 +808,20 @@ spec:
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint
             defaultMode: 0755
+        # Writable home directory for the agent user (UID 1000). The
+        # passwd-init init container sets the home field in /etc/passwd
+        # to /home/<agent>. The home emptyDir provides a writable parent
+        # for config/data PVC mounts and ephemeral files (~/.bash_history,
+        # ~/.npm, Claude's ~/.claude.json when CLAUDE_CONFIG_DIR isn't set,
+        # opencode's ~/.local/state, etc.). fsGroup: 1000 makes it
+        # group-writable.
+        - name: home
+          emptyDir:
+            sizeLimit: 2Gi
+        # passwd-init writes passwd and group files here; the agent
+        # container mounts them via subPath at /etc/passwd and /etc/group.
+        - name: passwd-overlay
+          emptyDir: {}
         {{- if .Values.cloneRepo.enabled }}
         # See values.yaml's cloneRepo comment -- standalone PVC instead of
         # the usual volumeClaimTemplates entry below, so the pre-install
