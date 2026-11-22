@@ -61,7 +61,6 @@ func hashChartFS(chartFS fs.FS) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-
 // normalizeChartYAML drops version and appVersion fields (setting them
 // to "0"), so bumping Chart.yaml alone on release does not change the
 // fingerprint hash.
@@ -346,6 +345,9 @@ type renderInputs struct {
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
+	if p.agentSettings == nil {
+		return renderInputs{}, fmt.Errorf("agent settings are unavailable")
+	}
 	var inputs renderInputs
 	var err error
 	if inputs.harness, err = p.agentSettings.GetHarnessCapabilityImages(ctx); err != nil {

@@ -1,0 +1,66 @@
+package instances
+
+import (
+	"context"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestUpdateInstanceLeavesStoredSpecUnchangedAndWritesRequest(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	dyn := newFakeDynamic()
+	store := NewStore(k8s, dyn, storeTestNS)
+	settings := NewAgentSettingsStore(k8s, storeTestNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	spec := StoredSpec{
+		Name:            "agent",
+		ID:              "bcdfghjklmnp",
+		Namespace:       "hive-bcdfghjklmnp",
+		AgentType:       AgentOpenCode,
+		Mode:            "persistent",
+		Owner:           "local:alice",
+		ImageRepository: "example.com/agent",
+		ImageTag:        "v1",
+		RequestID:       "old-request",
+	}
+	if err := store.Reserve(ctx, spec, spec.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Provisioning = false
+		status.ObservedRequest = spec.RequestID
+		status.ObservedGeneration = 1
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k8s.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	if _, err := p.UpdateInstance(ctx, spec.ID, false); err == nil {
+		t.Fatal("UpdateInstance unexpectedly succeeded without a running reconciler")
+	}
+	after, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Annotations[requestAnnotation] == "" || after.Annotations[requestAnnotation] == cr.Annotations[requestAnnotation] {
+		t.Fatalf("request annotation = %q, expected a new request", after.Annotations[requestAnnotation])
+	}
+	if after.Spec.Name != cr.Spec.Name || after.Spec.ID != cr.Spec.ID || after.Spec.ImageTag != cr.Spec.ImageTag {
+		t.Fatalf("stored spec changed: before=%#v after=%#v", cr.Spec, after.Spec)
+	}
+}

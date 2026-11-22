@@ -9,7 +9,6 @@ import (
 
 	v1alpha1 "github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
-	appsv1 "k8s.io/api/apps/v1"
 	"sigs.k8s.io/yaml"
 )
 
@@ -71,6 +70,7 @@ func TestChartVersionDoesNotAppearInPodTemplateMetadata(t *testing.T) {
 	if err := yaml.Unmarshal(chart, &metadata); err != nil {
 		t.Fatal(err)
 	}
+	chartVersion := metadata.Version
 	rendered := renderInstanceChart(t, baseValues())
 	for name, manifest := range rendered {
 		if !strings.HasSuffix(name, ".yaml") || strings.TrimSpace(manifest) == "" {
@@ -89,8 +89,8 @@ func TestChartVersionDoesNotAppearInPodTemplateMetadata(t *testing.T) {
 				t.Errorf("%s pod template has helm.sh/chart %s", name, key)
 			}
 			for label, value := range values {
-				if strings.Contains(toString(value), metadata.Version) {
-					t.Errorf("%s pod template %s %q contains chart version %q", name, key, label, metadata.Version)
+				if valueText, ok := value.(string); ok && strings.Contains(valueText, chartVersion) {
+					t.Errorf("%s pod template %s %q contains chart version %q", name, key, label, metadata["version"])
 				}
 			}
 		}
@@ -99,10 +99,10 @@ func TestChartVersionDoesNotAppearInPodTemplateMetadata(t *testing.T) {
 
 func TestHarnessHashesAreRelevantPerAgent(t *testing.T) {
 	base := renderInputs{
-		harness: HarnessCapabilityImages{BrowserRepository: "browser", BrowserTag: "v1"},
-		capResources: HarnessCapabilityResources{BrowserRequestsCPU: "100m"},
-		runtimeImage: RuntimeImage{Repository: "runtime", Tag: "v1"},
-		routing: RoutingSettings{Type: RouteTypeIngress, IngressClassName: "nginx"},
+		harness:       HarnessCapabilityImages{BrowserRepository: "browser", BrowserTag: "v1"},
+		capResources:  HarnessCapabilityResources{BrowserRequestsCPU: "100m"},
+		runtimeImage:  RuntimeImage{Repository: "runtime", Tag: "v1"},
+		routing:       RoutingSettings{Type: RouteTypeIngress, IngressClassName: "nginx"},
 		builtinSkills: map[string]HarnessSkill{},
 	}
 	plain := StoredSpec{AgentType: AgentOpenCode}
@@ -165,36 +165,6 @@ func TestUpdateAvailableSettingsUnavailableDoesNotReportDriftCategories(t *testi
 	}
 }
 
-func TestRenderChartPodTemplateMetadataIsVersionFree(t *testing.T) {
-	chart, err := fs.ReadFile(charts.AgentHiveInstanceFS, "agenthive-instance/Chart.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var chartInfo struct { Version string `yaml:"version"` }
-	if err := yaml.Unmarshal(chart, &chartInfo); err != nil {
-		t.Fatal(err)
-	}
-	for name, manifest := range renderInstanceChart(t, baseValues()) {
-		var sts appsv1.StatefulSet
-		if !strings.HasSuffix(name, "/statefulset.yaml") || strings.TrimSpace(manifest) == "" {
-			continue
-		}
-		if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
-			t.Fatalf("decode StatefulSet: %v", err)
-		}
-		for key, value := range sts.Spec.Template.Labels {
-			if key == "helm.sh/chart" || strings.Contains(value, chartInfo.Version) {
-				t.Errorf("pod template label %q=%q contains chart version or helm chart key", key, value)
-			}
-		}
-		for key, value := range sts.Spec.Template.Annotations {
-			if key == "helm.sh/chart" || strings.Contains(value, chartInfo.Version) {
-				t.Errorf("pod template annotation %q=%q contains chart version or helm chart key", key, value)
-			}
-		}
-	}
-}
-
 func contains(values []string, value string) bool {
 	for _, candidate := range values {
 		if candidate == value {
@@ -202,9 +172,4 @@ func contains(values []string, value string) bool {
 		}
 	}
 	return false
-}
-
-func toString(value interface{}) string {
-	text, _ := value.(string)
-	return text
 }
