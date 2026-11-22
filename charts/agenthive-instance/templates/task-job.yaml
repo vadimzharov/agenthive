@@ -415,16 +415,8 @@ spec:
               mountPath: /etc/codex/config.toml
               subPath: config.toml
               readOnly: true
-            {{- end }}
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
+           {{- end }}
           resources:
-            {{- toYaml .Values.resources | nindent 12 }}
         {{- else }}
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"

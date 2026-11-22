@@ -420,18 +420,18 @@ spec:
             - name: K8S_SANDBOX_NAMESPACE
               value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
-            {{- if .Values.llm.enabled }}
-            - name: ANTHROPIC_BASE_URL
-              value: {{ .Values.llm.baseUrl | quote }}
-            {{- if .Values.llm.model }}
-            - name: ANTHROPIC_MODEL
-              value: {{ .Values.llm.model | quote }}
-            {{- end }}
-            {{- end }}
-            {{- if .Values.codexConfig.enabled }}
-            - name: CODEX_CONFIG_FILE
-              value: /etc/codex-config/config.toml
-            {{- end }}
+            # No ANTHROPIC_BASE_URL-style env block here, unlike the claude
+            # branch above: Codex has no plain-env-var way to point at a
+            # custom provider -- its LLM gateway wiring goes through the
+            # generated config.toml instead (see codexConfig below and
+            # AgentProfile.SupportsCodexConfig's doc comment for why).
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
@@ -488,13 +488,6 @@ spec:
               subPath: config.toml
               readOnly: true
             {{- end }}
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           readinessProbe:
