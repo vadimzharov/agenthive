@@ -282,8 +282,11 @@ Show the user:
   `helm diff upgrade "$REL" oci://ghcr.io/vadimzharov/charts/agenthive --version <target> -n "$NS" -f agenthive-values.yaml`;
 - the exact commands you'll run (step 7);
 - the impact: AgentHive's UI and API restart (seconds to a minute). Agent
-  instances keep running. Existing instances pick
-  up chart changes only when next edited.
+  instances keep running. After the upgrade, existing agents show *Update
+  available*. Nothing changes on them until someone clicks **Update** (per
+  agent) or **Update all**. Update re-renders the agent's release; the agent
+  pod then shows *Restart pending* and picks up the change on Restart.
+  An edit+Save also applies pending updates.
 - the rollback command (step 9).
 
 Wait for an explicit yes.
@@ -361,6 +364,14 @@ the diff; it must be empty again once all are migrated. Saved configs are
 not affected and must match right away. Then check the external route as in
 [`agentic-install.md`](agentic-install.md) step 7 (Ingress ADDRESS, or
 HTTPRoute `Accepted=True`), if there is one.
+
+**Update available on existing agents.** After the upgrade, every existing
+agent shows *Update available — rendered by an older AgentHive* until it's
+updated once. Nothing changes automatically. The installing agent should ask
+the user: update all now? restart now? See
+[docs/agent-lifecycle.md](docs/agent-lifecycle.md) (#290) for the full
+lifecycle. Update re-renders and leaves the agent pod *Restart pending*;
+buildkitd/registry restart immediately if their spec changed.
 
 Post-upgrade actions agreed in step 4:
 
@@ -498,8 +509,9 @@ Tell the user:
 - old → new version (chart and `/api/version`), namespace and release;
 - where the values file is, what changed in it, and where the backup is;
 - what the release notes required and what you did about each item;
-- follow-ups left for them (Harness tools image, editing instances to pick up
-  chart changes, which instances still run the pre-agent-runtime layout
-  until their next update and restart, anything else from the Upgrade notes);
+- follow-ups left for them (Harness tools image, updating instances to pick up
+  chart changes — existing agents show *Update available* until updated, which
+  leaves them *Restart pending* — which instances still run the pre-agent-runtime
+  layout until their next update and restart, anything else from the Upgrade notes);
 - that instances and saved configs are all still there;
 - the rollback command: `helm rollback <release> <previous-revision> -n <namespace>`.
