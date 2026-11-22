@@ -501,9 +501,20 @@ The four host fields (`ingressHost`, `codeServerHost`, `browserHost`,
 
 | In the request | Result |
 |---|---|
-| Omitted (or `null`) | The default, `hive-<id>-<suffix>.<domain>` on the [default domain](#domain): `-ui` for opencode's web UI, `-tty` for a terminal (Claude's and Codex's main UI, opencode's extra terminal), `-browser`, `-code`. Capability hosts only when that capability is enabled. No default domain set: no hostname. Task mode: never a default. |
+| Omitted (or `null`) | Depends on `exposeByDefault` in [Domain settings](#domain): when `true` (legacy), the default `hive-<id>-<suffix>.<domain>` is generated; when `false` (default), no hostname is assigned. Capability hosts only when that capability is enabled. No default domain set: no hostname. Task mode: never a default. |
 | `""` | No public hostname. |
 | Any other string | Used as-is. |
+
+On create, the optional `defaultHosts` field (string[]) lists surface names
+(`"ingress"`, `"opencodeTerminal"`, `"codeServer"`, `"browser"`) for which
+the server should generate the default hostname even though the host field is
+omitted. This is used by the create dialog when `exposeByDefault` is `false`
+and the user toggles "Generate default" for a surface. Unknown values are
+rejected with `400`. Listing a surface whose capability is disabled is
+silently ignored.
+
+On update, host fields use **pointer semantics**: `null` (field omitted)
+means "keep current", `""` removes the hostname, any other string replaces it.
 
 Changed in v0.3.0: an omitted host used to mean "no hostname". Send `""`
 explicitly for that now.
@@ -649,7 +660,8 @@ and the merge rules differ by field type:
 
 | Field kind | Omitted / empty | Set |
 |---|---|---|
-| Strings (`imageTag`, `ingressHost`, `runtimeClassName`, `llmBaseUrl`, …) | Keep the current value. There's no way to clear these back to empty. | Replace. |
+| Strings (`imageTag`, `runtimeClassName`, `llmBaseUrl`, …) | Keep the current value. There's no way to clear these back to empty. | Replace. |
+| Host fields (`ingressHost`, `codeServerHost`, `browserHost`, `opencodeTerminalHost`) | Keep the current hostname. | `""` removes the hostname; any other string replaces it. |
 | Booleans (`toolboxEnabled`, `codeServerEnabled`, `buildkitEnabled`, `k8sSandboxEnabled`, …) | Omitted: keep. | `true`/`false`: set. |
 | `opencodeConfigJson` | Omitted: keep. | `""` clears it; any other string replaces it. |
 | `sshCredentialId` | Omitted: keep. | `""` detaches; an accessible ID replaces. |
@@ -660,7 +672,8 @@ and the merge rules differ by field type:
 `k8sSandboxNamespace` can't be chosen: omit it, or send the current value
 (`hive-<id>-sandbox`). Turning a capability (`codeServerEnabled`,
 `browserEnabled`, `opencodeTerminalEnabled`) on without a host for it gives
-it the [default hostname](#hostnames).
+it the [default hostname](#hostnames) only when `exposeByDefault` is `true`
+in the [Domain settings](#domain).
 
 ```sh
 # Detach all env credentials and enable the browser sidecar
@@ -761,7 +774,10 @@ Secret with `kubectl`. The UI only calls it when you click **Copy password**.
 ```
 
 `serverPassword` protects the agent UI and ttyd terminal. The other two are
-present only when that sidecar is enabled. `404` if no such instance.
+present only when that sidecar is enabled. Passwords are only returned for
+surfaces that have a non-empty public hostname. Surfaces that are not externally
+exposed use dashboard-only embedded proxies with their own auth (issue #223), so
+a public password isn't meaningful for them. `404` if no such instance.
 
 ### `PUT /api/instances/{id}/owner`
 
@@ -1397,10 +1413,15 @@ created afterwards, because a StatefulSet's volume claims can't change.
 
 ### Domain
 
-`GET`/`PUT /api/settings/domain`, body `{"domain": "agents.example.com"}`.
+`GET`/`PUT /api/settings/domain`, body `{"domain": "agents.example.com", "exposeByDefault": false}`.
 New instances get their default hostnames on this domain,
 `hive-<id>-<suffix>.<domain>` (see [hostnames](#hostnames)). Changing it
 never changes an existing instance's hostnames.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `domain` | string | Default domain for generated hostnames. Empty: no suggestion. |
+| `exposeByDefault` | bool | When `true` (legacy), omitted host fields on create get the auto-generated hostname. When `false` (default), omitted host fields produce no hostname unless listed in `defaultHosts` on the create request. |
 
 ### Routing
 

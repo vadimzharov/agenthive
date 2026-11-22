@@ -247,15 +247,20 @@ func (p *Provisioner) GetPasswords(ctx context.Context, id string) (InstancePass
 	}
 
 	var out InstancePasswords
-	if pw, ok := p.existingServerPassword(ctx, *spec); ok {
-		out.ServerPassword = pw
+	// Only return passwords for externally exposed surfaces (non-empty host).
+	// The embedded terminal and browser proxies inject credentials server-side
+	// and never call this endpoint.
+	if spec.IngressHost != "" || spec.OpencodeTerminalHost != "" {
+		if pw, ok := p.existingServerPassword(ctx, *spec); ok {
+			out.ServerPassword = pw
+		}
 	}
-	if spec.CodeServerEnabled {
+	if spec.CodeServerEnabled && spec.CodeServerHost != "" {
 		if pw, ok := p.existingCodeServerPassword(ctx, spec.Namespace); ok {
 			out.CodeServerPassword = pw
 		}
 	}
-	if spec.BrowserEnabled {
+	if spec.BrowserEnabled && spec.BrowserHost != "" {
 		if pw, ok := p.existingBrowserPassword(ctx, spec.Namespace); ok {
 			out.BrowserPassword = pw
 		}

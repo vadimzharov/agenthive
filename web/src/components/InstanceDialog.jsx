@@ -70,14 +70,17 @@ function MissingRefRow({ name, onDetach, credential = false }) {
   );
 }
 
-// [request field, hostTouched key] for the four public hostnames. On
-// Create, a field the user never edited is omitted from the request so the
-// server assigns hive-<id>-<suffix>.<domain> (issue #110); see HostField.
+// [request field, hostTouched key, defaultHosts surface name] for the
+// four public hostnames. On Create, a field the user never edited is
+// omitted from the request so the server assigns hive-<id>-<suffix>.
+// <domain> (issue #110); see HostField. The third value is the surface
+// name sent to CreateRequest.defaultHosts when "Generate default" is
+// toggled on.
 const HOST_FIELDS = [
-  ["ingressHost", "ingress"],
-  ["codeServerHost", "codeServer"],
-  ["browserHost", "browser"],
-  ["opencodeTerminalHost", "terminal"],
+  ["ingressHost", "ingress", "ingress"],
+  ["codeServerHost", "codeServer", "codeServer"],
+  ["browserHost", "browser", "browser"],
+  ["opencodeTerminalHost", "terminal", "opencodeTerminal"],
 ];
 const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, terminal: false };
 
@@ -86,15 +89,26 @@ const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, te
 // default the server will assign (the instance ID doesn't exist yet, so
 // it's previewed as "<id>"); once edited, the typed value is used as-is --
 // empty meaning "no public hostname" -- until "Use default" resets it.
-function HostField({ label, value, onChange, touched, onReset, editing, domain, suffix, note }) {
+// When exposeByDefault is false (the default), the field also shows a
+// "Generate default" toggle that signals the server to auto-generate a
+// hostname even though the field is omitted.
+function HostField({ label, value, onChange, touched, onReset, editing, domain, suffix, note, exposeByDefault, exposed, onExpose }) {
   const preview = domain ? `hive-<id>-${suffix}.${domain}` : "";
   let hint;
   if (editing) {
-    hint = note;
+    hint = "Clear the field to remove the public URL.";
   } else if (!touched) {
-    hint = preview
-      ? `Default: ${preview} -- the ID is assigned on create. Type to override.`
-      : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+    if (exposeByDefault) {
+      hint = preview
+        ? `Default: ${preview} -- the ID is assigned on create. Type to override.`
+        : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+    } else {
+      hint = exposed
+        ? `Will be ${preview} (the ID is assigned on create).`
+        : preview
+          ? `No public hostname. Tick \"Generate default hostname\" for ${preview}, or type one.`
+          : "No public hostname. Set a domain in Settings to generate a default hostname, or type one.";
+    }
   } else {
     hint = value ? "Custom hostname." : "No public hostname.";
   }
@@ -109,6 +123,12 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
           </Button>
         )}
       </div>
+      {!editing && !exposeByDefault && !touched && domain && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
+          <input type="checkbox" checked={exposed} onChange={(e) => onExpose(e.target.checked)} />
+          Generate default hostname
+        </label>
+      )}
     </Field>
   );
 }
@@ -157,7 +177,7 @@ const EMPTY_FORM = {
   browserEnabled: false,
   browserHost: "",
   browserPassword: "",
-  opencodeTerminalEnabled: false,
+  opencodeTerminalEnabled: true,
   opencodeTerminalHost: "",
   buildkitEnabled: false,
   registryEnabled: false,
@@ -240,7 +260,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // tracks which ones they edited (an edited-to-empty field means "no
   // public hostname").
   const [domain, setDomain] = useState("");
+  const [exposeByDefault, setExposeByDefault] = useState(false);
   const [hostTouched, setHostTouched] = useState(NO_HOSTS_TOUCHED);
+  // Which surfaces the user wants a generated default hostname for
+  // (only used on create when exposeByDefault is false).
+  const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   // Which section of the left nav rail is showing in the content pane --
   // replaces the old single long scrolling form. Always starts on
   // "basics" when the dialog opens (see the reset effect below), same
@@ -297,6 +321,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
+    setHostExposed({ ingress: false, codeServer: false, browser: false, terminal: false });
     setActiveSection("basics");
     setHelpOpen(true);
     setCredsLoaded(false);
@@ -351,8 +376,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .catch((err) => setError(`Failed to load saved LLM gateway endpoints: ${err.message}`));
     api
       .getDomainSettings()
-      .then((s) => setDomain(s.domain || ""))
-      .catch(() => setDomain(""));
+      .then((s) => {
+        setDomain(s.domain || "");
+        setExposeByDefault(!!s.exposeByDefault);
+      })
+      .catch(() => {
+        setDomain("");
+        setExposeByDefault(false);
+      });
     api
       .getUserFieldGatingSettings()
       .then(setGatingSettings)
@@ -443,7 +474,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // picked under (the field itself is hidden otherwise) -- reset it
     // rather than silently submitting a stale selection the backend
     // would just reject.
-    setForm((f) => ({ ...f, agentType: value, restoreConfigFrom: NONE }));
+    setForm((f) => ({
+      ...f,
+      agentType: value,
+      restoreConfigFrom: NONE,
+      opencodeTerminalEnabled: value === "opencode" && f.mode !== "task",
+    }));
     if (!editingName) autoFillImage(value);
   }
 
@@ -508,6 +544,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       value: form[field],
       onChange: (v) => {
         setHostTouched((t) => ({ ...t, [key]: true }));
+        setHostExposed((h) => ({ ...h, [key]: false }));
         setHostWarnings([]);
         setForm((f) => ({ ...f, [field]: v }));
       },
@@ -518,6 +555,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       },
       editing: !!editingName,
       domain,
+      exposeByDefault,
+      exposed: hostExposed[key],
+      onExpose: (enabled) => setHostExposed((h) => ({ ...h, [key]: enabled })),
     };
   }
 
@@ -574,6 +614,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       for (const [field, key] of HOST_FIELDS) {
         if (!hostTouched[key]) delete payload[field];
       }
+      if (form.mode !== "task" && !exposeByDefault) {
+        const defaults = [];
+        for (const [_, key, surface] of HOST_FIELDS) {
+          if (hostExposed[key]) defaults.push(surface);
+        }
+        if (defaults.length > 0) payload.defaultHosts = defaults;
+      }
       payload.restoreConfigFromId = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
       payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
       payload.cloneIntoSubdir = form.repos.length === 1 && form.cloneIntoSubdir;
@@ -587,6 +634,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         payload.opencodeTerminalEnabled = false;
       }
     } else {
+      // Update: send host fields as pointers (nil=keep, ""=remove).
+      for (const [field, key] of HOST_FIELDS) {
+        if (!hostTouched[key]) delete payload[field];
+      }
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
     }
@@ -768,6 +819,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // combination at Create time -- this just keeps the form from
   // offering something that would fail.
   const showPersistentOnly = form.mode !== "task";
+  const willExposeHost = (field, key) => Boolean(form[field].trim()) || (
+    !editingName && (
+      hostExposed[key] ||
+      (exposeByDefault && !hostTouched[key])
+    )
+  );
+  const willExposeServer = willExposeHost("ingressHost", "ingress") || (
+    form.opencodeTerminalEnabled && willExposeHost("opencodeTerminalHost", "terminal")
+  );
+  const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
+  const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.
@@ -1120,7 +1182,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <TileSelect
                         options={MODE_OPTIONS}
                         value={form.mode}
-                        onValueChange={(v) => setForm((f) => ({ ...f, mode: v, restoreConfigFrom: NONE }))}
+                        onValueChange={(v) => setForm((f) => ({
+                          ...f,
+                          mode: v,
+                          restoreConfigFrom: NONE,
+                          opencodeTerminalEnabled: v !== "task" && f.agentType === "opencode",
+                        }))}
                         disabled={!!editingName}
                       />
                     </Field>
@@ -1351,14 +1418,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             <Input disabled value={form.ingressHost || "(auto-assigned)"} />
                           </Field>
                         )}
-                        <Field label="Server password" hint="(leave empty to auto-generate; basic-auth only, put a real authenticating proxy in front)">
-                          <Input
-                            type="password"
-                            autoComplete="new-password"
-                            value={form.serverPassword}
-                            onChange={(e) => setForm((f) => ({ ...f, serverPassword: e.target.value }))}
-                          />
-                        </Field>
+                        {form.agentType === "opencode" && !willExposeHost("ingressHost", "ingress") && (
+                          <p className="text-xs text-muted-foreground -mt-2 mb-2">
+                            The opencode web UI has no embedded tab. Without an external URL, use the Terminal tab.
+                          </p>
+                        )}
+                        {willExposeServer && (
+                          <Field label="Server password" hint="(leave empty to auto-generate; basic-auth only, put a real authenticating proxy in front)">
+                            <Input
+                              type="password"
+                              autoComplete="new-password"
+                              value={form.serverPassword}
+                              onChange={(e) => setForm((f) => ({ ...f, serverPassword: e.target.value }))}
+                            />
+                          </Field>
+                        )}
                       </>
                     )}
                   </>
@@ -1408,20 +1482,31 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       Enable code-server
                     </label>
                     {allowHostnames ? (
-                      <HostField label="IDE host" suffix="code" {...hostFieldProps("codeServerHost", "codeServer")} />
+                      <HostField
+                        label="IDE host"
+                        suffix="code"
+                        {...hostFieldProps("codeServerHost", "codeServer")}
+                      />
                     ) : (
                       <Field label="IDE host" hint="Set by an admin; the default hostname is used.">
                         <Input disabled value={form.codeServerHost || "(auto-assigned)"} />
                       </Field>
                     )}
-                    <Field label="IDE password" hint="(leave empty to auto-generate)">
-                      <Input
-                        type="password"
-                        autoComplete="new-password"
-                        value={form.codeServerPassword}
-                        onChange={(e) => setForm((f) => ({ ...f, codeServerPassword: e.target.value }))}
-                      />
-                    </Field>
+                    {!willExposeCodeServer && (
+                      <p className="text-xs text-muted-foreground -mt-2 mb-2">
+                        code-server has no embedded tab: without an external URL it can't be opened.
+                      </p>
+                    )}
+                    {willExposeCodeServer && (
+                      <Field label="IDE password" hint="(leave empty to auto-generate)">
+                        <Input
+                          type="password"
+                          autoComplete="new-password"
+                          value={form.codeServerPassword}
+                          onChange={(e) => setForm((f) => ({ ...f, codeServerPassword: e.target.value }))}
+                        />
+                      </Field>
+                    )}
                   </>
                 )}
 
@@ -1454,7 +1539,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         and the host field is not available.
                       </p>
                     )}
-                    {showPersistentOnly && (
+                    {showPersistentOnly && willExposeBrowser && (
                       <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
                         <Input
                           type="password"

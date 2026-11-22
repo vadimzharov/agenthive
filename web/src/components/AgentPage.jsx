@@ -108,16 +108,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {copyError}
           </span>
         )}
-        <button
-          type="button"
-          onClick={handleCopyBrowserPassword}
-          disabled={copying}
-          title="Copy the browser web UI's own login password (username: admin) -- only needed for the public URL; this embedded view is signed in automatically"
-          className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
-        >
-          {copied ? <Check className="h-3 w-3 shrink-0" /> : <KeyRound className="h-3 w-3 shrink-0" />}
-          <span className="truncate">{copied ? "Copied" : "Copy password"}</span>
-        </button>
+        {instance.browserUrl && (
+          <>
+            <button
+              type="button"
+              onClick={handleCopyBrowserPassword}
+              disabled={copying}
+              title="Copy the browser web UI's own login password (username: admin) -- only needed for the public URL; this embedded view is signed in automatically"
+              className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              {copied ? <Check className="h-3 w-3 shrink-0" /> : <KeyRound className="h-3 w-3 shrink-0" />}
+              <span className="truncate">{copied ? "Copied" : "Copy password"}</span>
+            </button>
+          </>
+        )}
         {instance.browserUrl && (
           <a
             href={instance.browserUrl}

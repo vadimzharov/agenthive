@@ -116,6 +116,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return nil, err
 	}
+	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
+		return nil, err
+	}
 
 	agentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
@@ -210,6 +213,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, fmt.Errorf("resolving default domain: %w", err)
 	}
+	exposeByDefault, err := p.agentSettings.GetDomainExposeByDefault(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving domain exposeByDefault: %w", err)
+	}
 
 	// User-field-gating settings (issue #228) — needed for the runtime-class
 	// default on create, and for the gating validation below.
@@ -271,7 +278,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
-		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled,
+		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, req.OpencodeTerminalEnabled),
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
 		K8sSandboxEnabled:           k8sSandboxEnabled,
@@ -294,7 +301,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		RestoredConfigFromID:        req.RestoreConfigFromID,
 		CreatedAt:                   time.Now(),
 	}
-	applyCreateHosts(&spec, req, domain)
+	applyCreateHosts(&spec, req, domain, exposeByDefault)
 	if mode == "task" {
 		spec.TaskInstructions = req.TaskInstructions
 		spec.TaskStatus = "Running"
@@ -372,31 +379,94 @@ func (p *Provisioner) allocateInstanceID(ctx context.Context) (string, error) {
 
 // applyCreateHosts resolves the four public hostnames on Create from the
 // request's tri-state fields (see CreateRequest.IngressHost): omitted
-// means hive-<id>-<suffix>.<domain> when a default domain is set, "" means
-// none, anything else is used as-is. A capability's default host is only
-// filled in when that capability is enabled. Task-mode instances get no
-// defaults -- they have no UI to expose.
-func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string) {
-	resolve := func(requested *string, enabled bool, suffix string) string {
+// means hive-<id>-<suffix>.<domain> when exposeByDefault is true and a
+// domain is set, "" means none, anything else is used as-is.
+// When exposeByDefault is false (the default), omitted host fields produce
+// no hostname unless the surface is listed in req.DefaultHosts.
+// A capability's default host is only filled in when that capability is
+// enabled. Task-mode instances get no defaults -- they have no UI to expose.
+func validateDefaultHosts(hosts []string) error {
+	valid := map[string]bool{"ingress": true, "opencodeTerminal": true, "codeServer": true, "browser": true}
+	seen := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		if !valid[host] {
+			return fmt.Errorf("defaultHosts contains unknown surface %q", host)
+		}
+		if seen[host] {
+			return fmt.Errorf("defaultHosts contains duplicate surface %q", host)
+		}
+		seen[host] = true
+	}
+	return nil
+}
+
+func (p *Provisioner) validateCreateDefaultHosts(ctx context.Context, hosts []string) error {
+	if err := validateDefaultHosts(hosts); err != nil {
+		return err
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	if p.agentSettings == nil {
+		return fmt.Errorf("defaultHosts requires a configured domain")
+	}
+	domain, err := p.agentSettings.GetDomain(ctx)
+	if err != nil {
+		return fmt.Errorf("resolving default domain: %w", err)
+	}
+	if domain == "" {
+		return fmt.Errorf("defaultHosts requires a configured domain")
+	}
+	return nil
+}
+
+func defaultOpencodeTerminalEnabled(agentType AgentType, mode string, requested *bool) bool {
+	if requested != nil {
+		return *requested
+	}
+	return agentType == AgentOpenCode && mode != "task"
+}
+
+func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string, exposeByDefault bool) {
+	// Resolve defaultHosts set (surfaces that want the generated hostname).
+	defaultHosts := make(map[string]bool, len(req.DefaultHosts))
+	for _, h := range req.DefaultHosts {
+		defaultHosts[h] = true
+	}
+	resolve := func(requested *string, enabled bool, suffix string, defaultHostKey string) string {
 		if requested != nil {
 			return *requested
 		}
 		if !enabled || spec.Mode == "task" {
 			return ""
 		}
-		return spec.defaultHost(suffix, domain)
+		if exposeByDefault {
+			// Legacy behavior: omitted → auto-default
+			return spec.defaultHost(suffix, domain)
+		}
+		if defaultHosts[defaultHostKey] {
+			return spec.defaultHost(suffix, domain)
+		}
+		return ""
 	}
-	spec.IngressHost = resolve(req.IngressHost, true, mainHostSuffix(spec.AgentType))
-	spec.CodeServerHost = resolve(req.CodeServerHost, spec.CodeServerEnabled, hostSuffixCodeServer)
-	spec.BrowserHost = resolve(req.BrowserHost, spec.BrowserEnabled, hostSuffixBrowser)
-	spec.OpencodeTerminalHost = resolve(req.OpencodeTerminalHost, spec.OpencodeTerminalEnabled, hostSuffixTerminal)
+	spec.IngressHost = resolve(req.IngressHost, true, mainHostSuffix(spec.AgentType), "ingress")
+	spec.CodeServerHost = resolve(req.CodeServerHost, spec.CodeServerEnabled, hostSuffixCodeServer, "codeServer")
+	spec.BrowserHost = resolve(req.BrowserHost, spec.BrowserEnabled, hostSuffixBrowser, "browser")
+	spec.OpencodeTerminalHost = resolve(req.OpencodeTerminalHost, spec.OpencodeTerminalEnabled, hostSuffixTerminal, "opencodeTerminal")
 }
 
 // applyUpdateDefaultHosts fills in the default hostname of a capability
-// that this Update turns on, when no host was given for it. UpdateRequest's
-// host fields can't express "explicitly none" (an empty string means
-// "leave as-is"), so this only ever fires on the off-to-on transition.
+// that this Update turns on, when no host was given for it and
+// exposeByDefault is true. When exposeByDefault is false, turning on a
+// capability does NOT get a default hostname.
 func (p *Provisioner) applyUpdateDefaultHosts(ctx context.Context, before *StoredSpec, spec *StoredSpec) error {
+	exposeByDefault, err := p.agentSettings.GetDomainExposeByDefault(ctx)
+	if err != nil {
+		return fmt.Errorf("resolving domain exposeByDefault: %w", err)
+	}
+	if !exposeByDefault {
+		return nil
+	}
 	type capHost struct {
 		wasOn, isOn bool
 		host        *string
@@ -623,6 +693,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateGating(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)); err != nil {
 		return checkCreateWarnings{}, err
@@ -636,7 +709,6 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return checkCreateWarnings{}, err
 	}
-
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default tools image: %w", err)
@@ -715,6 +787,21 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	return warnings, nil
 }
 
+func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
+	if req.IngressHost != nil {
+		spec.IngressHost = *req.IngressHost
+	}
+	if req.CodeServerHost != nil {
+		spec.CodeServerHost = *req.CodeServerHost
+	}
+	if req.BrowserHost != nil {
+		spec.BrowserHost = *req.BrowserHost
+	}
+	if req.OpencodeTerminalHost != nil {
+		spec.OpencodeTerminalHost = *req.OpencodeTerminalHost
+	}
+}
+
 // CheckUpdateAvailable runs Update's read-only pre-flight checks (only
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
@@ -732,26 +819,15 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 
 	// Build the proposed spec by merging req over existing.
 	proposed := *existing
-	if req.IngressHost != "" {
-		proposed.IngressHost = req.IngressHost
-	}
+	applyUpdateHosts(&proposed, req)
 	if req.CodeServerEnabled != nil {
 		proposed.CodeServerEnabled = *req.CodeServerEnabled
-	}
-	if req.CodeServerHost != "" {
-		proposed.CodeServerHost = req.CodeServerHost
 	}
 	if req.BrowserEnabled != nil {
 		proposed.BrowserEnabled = *req.BrowserEnabled
 	}
-	if req.BrowserHost != "" {
-		proposed.BrowserHost = req.BrowserHost
-	}
 	if req.OpencodeTerminalEnabled != nil {
 		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
-	}
-	if req.OpencodeTerminalHost != "" {
-		proposed.OpencodeTerminalHost = req.OpencodeTerminalHost
 	}
 
 	// Check for conflicts.
@@ -873,19 +949,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if req.LLMModels != nil {
 		spec.LLMModels = req.LLMModels
 	}
-	spec.IngressHost = firstNonEmpty(req.IngressHost, spec.IngressHost)
+	applyUpdateHosts(&spec, req)
 	if req.CodeServerEnabled != nil {
 		spec.CodeServerEnabled = *req.CodeServerEnabled
 	}
-	spec.CodeServerHost = firstNonEmpty(req.CodeServerHost, spec.CodeServerHost)
 	if req.BrowserEnabled != nil {
 		spec.BrowserEnabled = *req.BrowserEnabled
 	}
-	spec.BrowserHost = firstNonEmpty(req.BrowserHost, spec.BrowserHost)
 	if req.OpencodeTerminalEnabled != nil {
 		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
 	}
-	spec.OpencodeTerminalHost = firstNonEmpty(req.OpencodeTerminalHost, spec.OpencodeTerminalHost)
 	if req.BuildkitEnabled != nil {
 		spec.BuildkitEnabled = *req.BuildkitEnabled
 	}

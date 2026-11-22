@@ -1195,9 +1195,11 @@ func (s *Server) handleListRuntimeClasses(w http.ResponseWriter, r *http.Request
 }
 
 // domainSettings is the Settings panel's GET response for the fleet-wide
-// default domain -- possibly "", meaning no suggestion is made.
+// default domain and exposeByDefault flag -- possibly "", meaning no
+// suggestion is made.
 type domainSettings struct {
-	Domain string `json:"domain"`
+	Domain          string `json:"domain"`
+	ExposeByDefault bool   `json:"exposeByDefault"`
 }
 
 func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request) {
@@ -1206,15 +1208,23 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, domainSettings{Domain: domain})
+	exposeByDefault, err := s.agentSettings.GetDomainExposeByDefault(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, domainSettings{Domain: domain, ExposeByDefault: exposeByDefault})
 }
 
-// handleSetDomainSettings saves the fleet-wide default domain. Purely a
-// form-suggestion convenience (see AgentSettingsStore.GetDomain's doc
-// comment) -- changing this never touches any existing instance's actual
-// ingressHost/opencodeTerminalHost.
+// handleSetDomainSettings saves the fleet-wide default domain and
+// exposeByDefault. Purely a form-suggestion convenience (see
+// AgentSettingsStore.GetDomain's doc comment) -- changing this never
+// touches any existing instance's actual ingressHost/opencodeTerminalHost.
 func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request) {
-	var req domainSettings
+	var req struct {
+		Domain          string `json:"domain"`
+		ExposeByDefault *bool  `json:"exposeByDefault"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -1222,6 +1232,12 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 	if err := s.agentSettings.SetDomain(r.Context(), req.Domain); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if req.ExposeByDefault != nil {
+		if err := s.agentSettings.SetDomainExposeByDefault(r.Context(), *req.ExposeByDefault); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	s.handleGetDomainSettings(w, r)
 }

@@ -138,20 +138,20 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 	var details []string
 
 	// Hostname overrides: only gate if the value would change AND it's not
-	// equal to the existing value. Note: UpdateRequest uses plain strings,
-	// so "" means "unchanged" in the handler, but here we compare against
-	// existing to catch the case where the dialog sends the stored value back.
+	// equal to the existing value. UpdateRequest host fields are *string:
+	// nil means "keep current" (not a change), non-nil means the caller
+	// wants to set a specific value ("" removes it, non-empty replaces).
 	if !settings.AllowHostnameOverrides {
-		if req.IngressHost != "" && req.IngressHost != existing.IngressHost {
+		if req.IngressHost != nil && *req.IngressHost != "" && *req.IngressHost != existing.IngressHost {
 			fields = append(fields, "ingressHost")
 		}
-		if req.CodeServerHost != "" && req.CodeServerHost != existing.CodeServerHost {
+		if req.CodeServerHost != nil && *req.CodeServerHost != "" && *req.CodeServerHost != existing.CodeServerHost {
 			fields = append(fields, "codeServerHost")
 		}
-		if req.BrowserHost != "" && req.BrowserHost != existing.BrowserHost {
+		if req.BrowserHost != nil && *req.BrowserHost != "" && *req.BrowserHost != existing.BrowserHost {
 			fields = append(fields, "browserHost")
 		}
-		if req.OpencodeTerminalHost != "" && req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
+		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" && *req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
 			fields = append(fields, "opencodeTerminalHost")
 		}
 	}

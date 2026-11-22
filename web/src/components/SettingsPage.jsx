@@ -126,6 +126,7 @@ function StorageClassTile() {
 // suggests for ingressHost/opencodeTerminalHost on a brand-new one.
 function DomainTile() {
   const [value, setValue] = useState("");
+  const [exposeByDefault, setExposeByDefault] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -134,7 +135,10 @@ function DomainTile() {
   useEffect(() => {
     api
       .getDomainSettings()
-      .then((s) => setValue(s.domain || ""))
+      .then((s) => {
+        setValue(s.domain || "");
+        setExposeByDefault(!!s.exposeByDefault);
+      })
       .catch((err) => setError(`Failed to load: ${err.message}`))
       .finally(() => setLoading(false));
   }, []);
@@ -143,8 +147,9 @@ function DomainTile() {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setDomainSettings(value);
+      const saved = await api.setDomainSettings(value, exposeByDefault);
       setValue(saved.domain || "");
+      setExposeByDefault(!!saved.exposeByDefault);
       setJustSaved(true);
     } catch (err) {
       setError(err.message);
@@ -158,10 +163,11 @@ function DomainTile() {
       title="Domain"
       description={
         <>
-          Default domain the create-instance dialog suggests hostnames from: <code>&lt;name&gt;-ui.&lt;domain&gt;</code>{" "}
-          for a web UI (opencode), <code>&lt;name&gt;-tui.&lt;domain&gt;</code> for a terminal (Claude, or opencode
-          with its terminal toggle on). Only a suggestion -- editable per instance same as any other field, and
-          leaving this blank just leaves those fields blank by default, as before this setting existed.
+          Domain for generated public hostnames: <code>hive-&lt;id&gt;-ui.&lt;domain&gt;</code>{" "}
+          for the opencode web UI, <code>hive-&lt;id&gt;-tty.&lt;domain&gt;</code> for a terminal, and likewise for
+          code-server and the browser. New agents get no public hostname unless the create dialog asks for one
+          ("Generate default hostname" or a typed hostname), or the switch below is on. Leaving the domain blank
+          means hostnames can only be typed by hand.
         </>
       }
       footer={
@@ -177,7 +183,7 @@ function DomainTile() {
       {loading ? (
         <p className="text-sm text-muted-foreground py-4">Loading…</p>
       ) : (
-        <div className="max-w-sm">
+        <div className="max-w-sm space-y-3">
           <Field label="Domain">
             <Input
               placeholder="apps.example.com"
@@ -188,6 +194,20 @@ function DomainTile() {
               }}
             />
           </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={exposeByDefault}
+              onChange={(e) => setExposeByDefault(e.target.checked)}
+            />
+            <span>
+              Give new agents a public hostname by default
+            </span>
+          </label>
+          <p className="text-xs text-muted-foreground">
+            When enabled, new instances receive public hostnames automatically. When disabled, choose which
+            surfaces get a generated hostname in the create dialog.
+          </p>
         </div>
       )}
     </SettingsTile>
