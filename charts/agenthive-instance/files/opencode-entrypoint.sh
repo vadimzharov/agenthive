@@ -18,18 +18,12 @@ set -eu
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
-# Ensure XDG/config and XDG/data directories exist. These are on PVCs
-# mounted under /home/opencode and are group-writable from fsGroup:1000.
-mkdir -p "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode"
-
-# XDG/state: the data PVC mounts at /home/opencode/.local/share/opencode,
-# creating /home/opencode/.local as root-owned. We may not be able to
-# create /home/opencode/.local/state/ if .local is 0700 root:root.
-if ! mkdir -p "$XDG_STATE_HOME/opencode" 2>/dev/null; then
-    XDG_STATE_HOME="/home/opencode/.local-state"
-    export XDG_STATE_HOME
-    mkdir -p "$XDG_STATE_HOME/opencode"
-fi
+# Ensure XDG/config, XDG/data, and XDG/state directories exist. These are
+# on PVCs mounted under /home/opencode and are group-writable from fsGroup:1000.
+# The passwd-init init container pre-creates ~/.local/share, ~/.local/state
+# and ~/.local/bin as UID 1000, so these mkdir calls succeed without the
+# fallback.
+mkdir -p "$XDG_CONFIG_HOME/opencode" "$XDG_DATA_HOME/opencode" "$XDG_STATE_HOME/opencode"
 
 # Mounted repos trip git's dubious-ownership check; opencode shells out to
 # git under the hood so this needs to be set before it runs.
