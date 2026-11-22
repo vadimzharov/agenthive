@@ -87,14 +87,6 @@ type SkillProvider interface {
 	isSkillProvider()
 }
 
-// NamespacePrivilegeRequirer is implemented by capabilities that need the
-// instance's own namespace to run at Pod Security Standard "privileged"
-// instead of "baseline" -- just buildkit today (its sidecar runs containers
-// of its own).
-type NamespacePrivilegeRequirer interface {
-	RequiresPrivilegedNamespace(spec StoredSpec) bool
-}
-
 var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	registryCapability{},
