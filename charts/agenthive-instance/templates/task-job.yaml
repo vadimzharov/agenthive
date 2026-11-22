@@ -46,7 +46,14 @@ spec:
       runtimeClassName: {{ .Values.runtimeClassName | quote }}
       {{- end }}
       securityContext:
+        seccompProfile:
+          type: RuntimeDefault
         fsGroup: 1000
+        {{- if .Values.k8sSandbox.enabled }}
+        automountServiceAccountToken: true
+        {{- else }}
+        automountServiceAccountToken: false
+        {{- end }}
         {{- with .Values.supplementalGroupsPolicy }}
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
