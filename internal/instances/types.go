@@ -962,6 +962,11 @@ type Instance struct {
 	// (e.g. "browser: runs as root with added capabilities"). Empty for
 	// "restricted" instances.
 	PodSecurityReasons []string `json:"podSecurityReasons,omitempty"`
+
+	// BuildkitIsolation is the effective buildkit isolation mode
+	// ("rootless", "kata", or "privileged") when buildkit is enabled.
+	// Empty string when buildkit is disabled.
+	BuildkitIsolation string `json:"buildkitIsolation,omitempty"`
 }
 
 // ---- Field gating (issue #228) ----

@@ -15,14 +15,17 @@ import (
 )
 
 // podSecurityFor returns the Pod Security Standard enforcement level and
-// the reasons for it, based on the instance's capabilities. buildkit →
-// "privileged" (buildkitd runs privileged containers), browser →
+// the reasons for it, based on the instance's capabilities. When buildkit
+// is enabled, only "privileged" isolation raises the agent namespace to
+// "privileged" (the buildkitd pod lives in a separate build namespace
+// which always enforces "privileged"). For rootless/kata isolation the
+// agent namespace stays at the browser/restricted level. Browser →
 // "baseline" (Chromium runs as root with added capabilities), everything
 // else → "restricted". This single function is used by both applyNamespace
 // (for the namespace label) and the API response (podSecurityLevel field),
 // so the two can never drift.
-func podSecurityFor(spec StoredSpec) (level string, reasons []string) {
-	if spec.BuildkitEnabled {
+func podSecurityFor(spec StoredSpec, buildkitIsolation string) (level string, reasons []string) {
+	if spec.BuildkitEnabled && buildkitIsolation == "privileged" {
 		return "privileged", []string{"buildkit: buildkitd runs privileged"}
 	}
 	if spec.BrowserEnabled {
@@ -62,7 +65,12 @@ func (p *Provisioner) createNamespace(ctx context.Context, spec StoredSpec) erro
 var ErrNamespaceTaken = fmt.Errorf("the generated namespace for this instance already exists -- retry the create")
 
 func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustCreate bool) error {
-	enforceLevel, _ := podSecurityFor(spec)
+	isolation := ""
+	if spec.BuildkitEnabled && p.agentSettings != nil {
+		settings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
+		isolation = settings.Isolation
+	}
+	enforceLevel, _ := podSecurityFor(spec, isolation)
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
 		instanceNameLabel:                    spec.Name,

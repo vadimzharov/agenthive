@@ -1475,7 +1475,16 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
 		inst.UpdateAvailable = ua
 	}
-	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
+	// Buildkit isolation: effective mode when buildkit is enabled.
+	if spec.BuildkitEnabled {
+		if p.agentSettings != nil {
+			settings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
+			inst.BuildkitIsolation = settings.Isolation
+		} else {
+			inst.BuildkitIsolation = "rootless"
+		}
+	}
+	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec, inst.BuildkitIsolation)
 	return inst
 }
 
