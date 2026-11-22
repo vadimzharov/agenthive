@@ -1,0 +1,486 @@
+package instances
+
+import (
+	"regexp"
+	"strings"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	"sigs.k8s.io/yaml"
+)
+
+func buildkitValues(isolation string, userNamespace bool) map[string]interface{} {
+	v := baseValues()
+	v["buildkit"] = map[string]interface{}{
+		"enabled":          true,
+		"namespace":        "test-build",
+		"isolation":        isolation,
+		"userNamespace":    userNamespace,
+		"runtimeClassName": "kata-qemu",
+		"tls": map[string]interface{}{
+			"serverSecretName": "test-buildkit-tls",
+			"clientSecretName": "test-buildkit-client-tls",
+		},
+		"image": map[string]interface{}{
+			"repository": "moby/buildkit",
+			"tag":        "v0.35.1-rootless",
+		},
+		"resources": map[string]interface{}{},
+		"persistence": map[string]interface{}{
+			"size": "10Gi",
+		},
+	}
+	return v
+}
+
+// TestBuildkitDefaultNoPrivileged: default render (rootless) has no
+// privileged: true on buildkitd container.
+func TestBuildkitDefaultNoPrivileged(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		docs := strings.Split(manifest, "---")
+		for _, doc := range docs {
+			doc = strings.TrimSpace(doc)
+			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			c := dep.Spec.Template.Spec.Containers[0]
+			if c.SecurityContext != nil && c.SecurityContext.Privileged != nil && *c.SecurityContext.Privileged {
+				t.Error("rootless buildkitd should not have privileged: true")
+			}
+		}
+	}
+}
+
+// TestBuildkitNoHostPID: no hostPID: true on buildkitd pod spec.
+func TestBuildkitNoHostPID(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				if dep.Spec.Template.Spec.HostPID {
+					t.Errorf("isolation=%s: buildkitd should not set hostPID", isolation)
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitNoQemuInit: no qemu-binfmt initContainer on buildkitd pod.
+func TestBuildkitNoQemuInit(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			if strings.Contains(manifest, "qemu-binfmt") {
+				t.Errorf("isolation=%s: buildkitd manifest contains qemu-binfmt", isolation)
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				for _, ic := range dep.Spec.Template.Spec.InitContainers {
+					if ic.Name == "qemu-binfmt" {
+						t.Errorf("isolation=%s: buildkitd has qemu-binfmt initContainer", isolation)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitRootlessSecurityContext: rootless mode has the correct
+// securityContext (UID 1000, seccomp/AppArmor Unconfined, drop ALL + add
+// SETUID/SETGID).
+func TestBuildkitRootlessSecurityContext(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		docs := strings.Split(manifest, "---")
+		for _, doc := range docs {
+			doc = strings.TrimSpace(doc)
+			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			c := dep.Spec.Template.Spec.Containers[0]
+			sc := c.SecurityContext
+			if sc == nil {
+				t.Fatal("rootless buildkitd has no securityContext")
+			}
+			if sc.RunAsUser == nil || *sc.RunAsUser != 1000 {
+				t.Errorf("runAsUser = %v, want 1000", sc.RunAsUser)
+			}
+			if sc.SeccompProfile == nil || sc.SeccompProfile.Type != "Unconfined" {
+				t.Error("seccompProfile should be Unconfined")
+			}
+			if sc.AppArmorProfile == nil || sc.AppArmorProfile.Type != "Unconfined" {
+				t.Error("appArmorProfile should be Unconfined")
+			}
+			if !dropsAllCapabilities(c) {
+				t.Error("should drop ALL capabilities")
+			}
+			if !hasCapability(c, "SETUID") || !hasCapability(c, "SETGID") {
+				t.Error("should add SETUID and SETGID")
+			}
+		}
+	}
+}
+
+// TestBuildkitHostUsersToggles: hostUsers: false only when userNamespace is true.
+func TestBuildkitHostUsersToggles(t *testing.T) {
+	for _, userNS := range []bool{true, false} {
+		values := buildkitValues("rootless", userNS)
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			if userNS {
+				if !strings.Contains(manifest, "hostUsers") {
+					t.Error("userNamespace=true: manifest should contain hostUsers")
+				}
+			} else {
+				if strings.Contains(manifest, "hostUsers") {
+					t.Error("userNamespace=false: manifest should NOT contain hostUsers")
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitKataPrivileged: kata and privileged modes have privileged: true.
+func TestBuildkitKataPrivileged(t *testing.T) {
+	for _, isolation := range []string{"kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				c := dep.Spec.Template.Spec.Containers[0]
+				if c.SecurityContext == nil || c.SecurityContext.Privileged == nil || !*c.SecurityContext.Privileged {
+					t.Errorf("isolation=%s: should have privileged: true", isolation)
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitKataRuntimeClass: kata mode sets runtimeClassName.
+func TestBuildkitKataRuntimeClass(t *testing.T) {
+	values := buildkitValues("kata", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		docs := strings.Split(manifest, "---")
+		for _, doc := range docs {
+			doc = strings.TrimSpace(doc)
+			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			if dep.Spec.Template.Spec.RuntimeClassName == nil || *dep.Spec.Template.Spec.RuntimeClassName != "kata-qemu" {
+				t.Errorf("runtimeClassName = %v, want kata-qemu", dep.Spec.Template.Spec.RuntimeClassName)
+			}
+		}
+	}
+}
+
+// TestBuildkitNoPEM: no PEM key material in any rendered object or in the
+// values passed to the chart.
+func TestBuildkitNoPEM(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	pemRe := regexp.MustCompile(`BEGIN\s+(RSA |EC |DSA )?PRIVATE KEY|BEGIN CERTIFICATE`)
+	for name, manifest := range rendered {
+		if strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if pemRe.MatchString(manifest) {
+			t.Errorf("%s contains PEM key material", name)
+		}
+	}
+}
+
+// TestBuildkitNetworkPolicyPeers: NetworkPolicy allows ingress only from
+// agent pods in the release namespace.
+func TestBuildkitNetworkPolicyPeers(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	values["instanceId"] = "testid123"
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-networkpolicy.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var np networkingv1.NetworkPolicy
+		if err := yaml.Unmarshal([]byte(manifest), &np); err != nil {
+			t.Fatal(err)
+		}
+		if np.Namespace != "test-build" {
+			t.Errorf("NetworkPolicy namespace = %q, want test-build", np.Namespace)
+		}
+		if len(np.Spec.Ingress) != 1 {
+			t.Fatalf("expected 1 ingress rule, got %d", len(np.Spec.Ingress))
+		}
+		rule := np.Spec.Ingress[0]
+		if len(rule.From) != 1 {
+			t.Fatalf("expected 1 from peer, got %d", len(rule.From))
+		}
+		peer := rule.From[0]
+		if peer.NamespaceSelector == nil {
+			t.Error("missing namespaceSelector")
+		} else {
+			ns := peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"]
+			if ns != "default" {
+				t.Errorf("namespaceSelector = %q, want default (release namespace)", ns)
+			}
+		}
+		if peer.PodSelector == nil {
+			t.Error("missing podSelector")
+		} else {
+			id := peer.PodSelector.MatchLabels["agenthive.io/instance-id"]
+			if id != "testid123" {
+				t.Errorf("podSelector instance-id = %q, want testid123", id)
+			}
+		}
+		if len(rule.Ports) != 1 || rule.Ports[0].Port == nil {
+			t.Error("expected port 1234")
+		}
+	}
+}
+
+// TestBuildkitBuildctlWrapperOnPath: the buildctl wrapper ConfigMap exists
+// and /opt/agenthive/bin is on PATH.
+func TestBuildkitBuildctlWrapperOnPath(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	values["toolbox"] = map[string]interface{}{"enabled": true}
+	rendered := renderInstanceChart(t, values)
+
+	// Check ConfigMap exists
+	wrapperFound := false
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildctl-wrapper-configmap.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		wrapperFound = true
+		if !strings.Contains(manifest, "#!/bin/sh") {
+			t.Error("buildctl wrapper should be a shell script")
+		}
+		if !strings.Contains(manifest, "BUILDKIT_TLS_DIR") {
+			t.Error("buildctl wrapper should reference BUILDKIT_TLS_DIR")
+		}
+		if !strings.Contains(manifest, "--tlsdir") {
+			t.Error("buildctl wrapper should pass --tlsdir")
+		}
+	}
+	if !wrapperFound {
+		t.Error("buildctl-wrapper-configmap.yaml not rendered")
+	}
+
+	// Check PATH includes /opt/agenthive/bin
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if !strings.Contains(manifest, "/opt/agenthive/bin") {
+			t.Error("PATH should include /opt/agenthive/bin")
+		}
+	}
+}
+
+// TestBuildkitBuildkitdNamespace: buildkitd Deployment/Service/PVC render
+// in the build namespace, not the release namespace.
+func TestBuildkitBuildkitdNamespace(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		docs := strings.Split(manifest, "---")
+		for _, doc := range docs {
+			doc = strings.TrimSpace(doc)
+			if doc == "" {
+				continue
+			}
+			if strings.Contains(doc, "kind: Deployment") || strings.Contains(doc, "kind: PersistentVolumeClaim") {
+				if !strings.Contains(doc, "namespace: test-build") {
+					t.Errorf("%s: %s should have namespace test-build", name, strings.TrimSpace(doc[:min(50, len(doc))]))
+				}
+			}
+		}
+	}
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-service.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if !strings.Contains(manifest, "namespace: test-build") {
+			t.Error("buildkitd Service should have namespace test-build")
+		}
+	}
+}
+
+// TestBuildkitBuildkitdTLSArgs: buildkitd has --tlscacert/--tlscert/--tlskey args.
+func TestBuildkitBuildkitdTLSArgs(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		docs := strings.Split(manifest, "---")
+		for _, doc := range docs {
+			doc = strings.TrimSpace(doc)
+			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			c := dep.Spec.Template.Spec.Containers[0]
+			hasTLS := false
+			for _, arg := range c.Args {
+				if strings.HasPrefix(arg, "--tls") {
+					hasTLS = true
+				}
+			}
+			if !hasTLS {
+				t.Error("buildkitd should have TLS args")
+			}
+		}
+	}
+}
+
+// TestBuildkitAgentClientCertMount: agent container has client cert volume
+// mount and BUILDKIT_TLS_DIR env.
+func TestBuildkitAgentClientCertMount(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var sts appsv1.StatefulSet
+		if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+			t.Fatal(err)
+		}
+		// Check for BUILDKIT_TLS_DIR env
+		foundTLS := false
+		for _, c := range sts.Spec.Template.Spec.Containers {
+			for _, e := range c.Env {
+				if e.Name == "BUILDKIT_TLS_DIR" {
+					foundTLS = true
+					if e.Value != "/etc/buildkit-tls" {
+						t.Errorf("BUILDKIT_TLS_DIR = %q, want /etc/buildkit-tls", e.Value)
+					}
+				}
+			}
+			// Check for buildkit-client-tls mount
+			for _, vm := range c.VolumeMounts {
+				if vm.Name == "buildkit-client-tls" {
+					if vm.MountPath != "/etc/buildkit-tls" {
+						t.Errorf("buildkit-client-tls mountPath = %q, want /etc/buildkit-tls", vm.MountPath)
+					}
+				}
+				if vm.Name == "buildctl-wrapper" {
+					if vm.MountPath != "/opt/agenthive/bin/buildctl" {
+						t.Errorf("buildctl-wrapper mountPath = %q, want /opt/agenthive/bin/buildctl", vm.MountPath)
+					}
+				}
+			}
+		}
+		if !foundTLS {
+			t.Error("agent container missing BUILDKIT_TLS_DIR env")
+		}
+	}
+}
+
+// TestBuildkitCrossNamespaceBUILDKIT_HOST: BUILDKIT_HOST points to the
+// cross-namespace Service DNS.
+func TestBuildkitCrossNamespaceBUILDKIT_HOST(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if !strings.Contains(manifest, "test-buildkitd.test-build.svc:1234") {
+			t.Error("BUILDKIT_HOST should use cross-namespace Service DNS")
+		}
+	}
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}

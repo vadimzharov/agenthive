@@ -245,8 +245,8 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
+              {{ end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -395,13 +395,13 @@ spec:
             # identity) survive pod restarts -- issue #179.
             - name: GIT_CONFIG_GLOBAL
               value: /home/codex/.codex/.gitconfig
-           - name: BUILDKIT_HOST
+            - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
+              {{ end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -485,6 +485,13 @@ spec:
               subPath: config.toml
               readOnly: true
             {{- end }}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           readinessProbe:
@@ -579,8 +586,8 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-              {{- end }}
-            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
+              {{ end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             # Default buildctl push target when no other registry is
             # configured (see the skills/registry skill) -- same idea as
@@ -588,7 +595,7 @@ spec:
             # to guess.
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
-            {{- end }}
+            {{ end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is

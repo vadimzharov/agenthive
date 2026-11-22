@@ -242,7 +242,7 @@ initContainers:
 
 {{/* Buildkit agent-side volumes: client TLS secret + buildctl wrapper ConfigMap. */}}
 {{- define "agenthive-instance.buildkitVolumes" -}}
-{{- if .Values.buildkit.enabled }}
+{{- if and .Values.buildkit.enabled .Values.buildkit.tls }}
 - name: buildkit-client-tls
   secret:
     secretName: {{ .Values.buildkit.tls.clientSecretName }}
@@ -254,9 +254,10 @@ initContainers:
 {{- end -}}
 
 {{/* Buildkit agent-side env vars (BUILDKIT_TLS_DIR). Only rendered when
-   buildkit is enabled. */}}
+   buildkit is enabled. Output starts with a newline so it can be used
+   with nindent after the last env entry. */}}
 {{- define "agenthive-instance.buildkitEnv" -}}
-{{- if .Values.buildkit.enabled }}
+{{- if and .Values.buildkit.enabled .Values.buildkit.tls }}
 - name: BUILDKIT_TLS_DIR
   value: /etc/buildkit-tls
 {{- end }}
@@ -265,7 +266,7 @@ initContainers:
 {{/* Buildkit agent-side volume mounts: client TLS certs + buildctl wrapper.
    Only rendered when buildkit is enabled. */}}
 {{- define "agenthive-instance.buildkitMounts" -}}
-{{- if .Values.buildkit.enabled }}
+{{- if and .Values.buildkit.enabled .Values.buildkit.tls }}
 - name: buildkit-client-tls
   mountPath: /etc/buildkit-tls
   readOnly: true

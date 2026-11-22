@@ -113,20 +113,8 @@ func TestNetworkPolicyOpen(t *testing.T) {
 		t.Errorf("ports = %v, want [4096 7681 8080 5800]", ports)
 	}
 
-	// buildkitd: same-namespace only
-	bk, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-buildkitd-from-same-namespace", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bk.Spec.Ingress[0].From) != 1 {
-		t.Fatalf("buildkitd from = %d, want 1", len(bk.Spec.Ingress[0].From))
-	}
-	if bk.Spec.Ingress[0].From[0].PodSelector == nil {
-		t.Error("buildkitd from[0] missing podSelector")
-	}
-	if bk.Spec.Ingress[0].From[0].NamespaceSelector != nil {
-		t.Error("buildkitd from[0] should not have namespaceSelector")
-	}
+	// buildkitd NetworkPolicy is now a chart template (buildkitd-networkpolicy.yaml),
+	// not created by Go code -- verified in buildkit_chart_test.go
 
 	// registry: same-namespace only
 	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
@@ -193,14 +181,8 @@ func TestNetworkPolicyRestricted(t *testing.T) {
 		t.Errorf("rule 3 ns = %q, want cilium-system", rule3.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
 	}
 
-	// buildkitd: extended with sandbox namespace
-	bk, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-buildkitd-from-same-namespace", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(bk.Spec.Ingress[0].From) != 2 {
-		t.Fatalf("buildkitd from = %d, want 2", len(bk.Spec.Ingress[0].From))
-	}
+	// buildkitd NetworkPolicy is now a chart template (buildkitd-networkpolicy.yaml),
+	// not created by Go code -- verified in buildkit_chart_test.go
 
 	// registry: extended with sandbox namespace
 	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})

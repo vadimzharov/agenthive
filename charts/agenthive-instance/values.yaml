@@ -1169,6 +1169,20 @@ buildkit:
   # BUILDKIT_HOST at it automatically. Set false to use an existing
   # buildkitd elsewhere instead (see buildkit.externalHost below).
   enabled: true
+  # Namespace for buildkitd objects (hive-<id>-build). Set by AgentHive.
+  namespace: ""
+  # Isolation mode: "rootless" (default), "kata", or "privileged".
+  # Set by AgentHive from fleet-wide buildkit settings.
+  isolation: rootless
+  # When true (default), buildkitd runs with hostUsers: false
+  # (requires Kubernetes >= 1.33 + runtime support).
+  userNamespace: true
+  # RuntimeClass name for kata mode. Ignored for other modes.
+  runtimeClassName: ""
+  # TLS Secret names (set by AgentHive, never contains key material).
+  tls:
+    serverSecretName: ""
+    clientSecretName: ""
   image:
     repository: moby/buildkit
     tag: latest

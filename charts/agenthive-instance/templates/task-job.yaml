@@ -239,7 +239,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitEnv" . | indent 12 }}
               {{- end }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -347,7 +347,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitEnv" . | indent 12 }}
               {{- end }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -413,6 +413,13 @@ spec:
               subPath: config.toml
               readOnly: true
             {{- end }}
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- else }}
@@ -462,7 +469,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitEnv" . | indent 12 }}
               {{- end }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST

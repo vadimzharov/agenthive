@@ -145,10 +145,10 @@ func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string
 	}
 
 	values["buildkit"] = map[string]interface{}{
-		"enabled":         enabled,
-		"namespace":       ns,
-		"isolation":       ctx.buildkitIsolation.Isolation,
-		"userNamespace":   ctx.buildkitIsolation.UserNamespace,
+		"enabled":          enabled,
+		"namespace":        ns,
+		"isolation":        ctx.buildkitIsolation.Isolation,
+		"userNamespace":    ctx.buildkitIsolation.UserNamespace,
 		"runtimeClassName": ctx.buildkitIsolation.RuntimeClassName,
 		"tls": map[string]interface{}{
 			"serverSecretName": buildkitTLSSecretName(release),

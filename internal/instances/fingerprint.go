@@ -354,11 +354,11 @@ func (rw *RenderedWith) toCR() *v1alpha1.RenderedWithStatus {
 }
 
 type renderInputs struct {
-	harness       HarnessCapabilityImages
-	capResources  HarnessCapabilityResources
-	runtimeImage  RuntimeImage
-	routing       RoutingSettings
-	builtinSkills map[string]HarnessSkill
+	harness           HarnessCapabilityImages
+	capResources      HarnessCapabilityResources
+	runtimeImage      RuntimeImage
+	routing           RoutingSettings
+	builtinSkills     map[string]HarnessSkill
 	buildkitIsolation BuildkitIsolationSettings
 }
 
