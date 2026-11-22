@@ -33,8 +33,12 @@ var (
 )
 
 func hashChartFS(chartFS fs.FS) string {
+	root := "."
+	if _, err := fs.Stat(chartFS, "agenthive-instance"); err == nil {
+		root = "agenthive-instance"
+	}
 	var entries []string
-	_ = fs.WalkDir(chartFS, ".", func(p string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(chartFS, root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -53,7 +57,8 @@ func hashChartFS(chartFS fs.FS) string {
 		if strings.HasSuffix(p, "Chart.yaml") {
 			data = normalizeChartYAML(data)
 		}
-		h.Write([]byte(p))
+		relativePath := strings.TrimPrefix(strings.TrimPrefix(p, root), "/")
+		h.Write([]byte(relativePath))
 		h.Write([]byte{0})
 		h.Write(data)
 		h.Write([]byte{0})

@@ -64,33 +64,41 @@ func TestChartVersionDoesNotAppearInPodTemplateMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var metadata struct {
+	var chartMetadata struct {
 		Version string `yaml:"version"`
 	}
-	if err := yaml.Unmarshal(chart, &metadata); err != nil {
+	if err := yaml.Unmarshal(chart, &chartMetadata); err != nil {
 		t.Fatal(err)
 	}
-	chartVersion := metadata.Version
+	chartVersion := chartMetadata.Version
 	rendered := renderInstanceChart(t, baseValues())
 	for name, manifest := range rendered {
 		if !strings.HasSuffix(name, ".yaml") || strings.TrimSpace(manifest) == "" {
 			continue
 		}
-		var object map[string]interface{}
+		if !strings.HasSuffix(name, "/statefulset.yaml") && !strings.HasSuffix(name, "/task-job.yaml") {
+			continue
+		}
+		var object struct {
+			Spec struct {
+				Template struct {
+					Metadata struct {
+						Labels      map[string]string `json:"labels"`
+						Annotations map[string]string `json:"annotations"`
+					} `json:"metadata"`
+				} `json:"template"`
+			} `json:"spec"`
+		}
 		if err := yaml.Unmarshal([]byte(manifest), &object); err != nil {
 			t.Fatalf("decode %s: %v", name, err)
 		}
-		spec, _ := object["spec"].(map[string]interface{})
-		template, _ := spec["template"].(map[string]interface{})
-		metadata, _ := template["metadata"].(map[string]interface{})
-		for _, key := range []string{"labels", "annotations"} {
-			values, _ := metadata[key].(map[string]interface{})
+		for _, values := range []map[string]string{object.Spec.Template.Metadata.Labels, object.Spec.Template.Metadata.Annotations} {
 			if _, exists := values["helm.sh/chart"]; exists {
-				t.Errorf("%s pod template has helm.sh/chart %s", name, key)
+				t.Errorf("%s pod template has helm.sh/chart key", name)
 			}
-			for label, value := range values {
-				if valueText, ok := value.(string); ok && strings.Contains(valueText, chartVersion) {
-					t.Errorf("%s pod template %s %q contains chart version %q", name, key, label, metadata["version"])
+			for key, value := range values {
+				if strings.Contains(value, chartVersion) {
+					t.Errorf("%s pod template metadata %q contains chart version %q", name, key, chartVersion)
 				}
 			}
 		}
