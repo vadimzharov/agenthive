@@ -4,7 +4,7 @@ How AgentHive works inside, and why it is built the way it is. Most sections
 also record how a feature was verified and which bugs live testing caught,
 because those notes explain constraints that are easy to break again.
 
-For a short overview, see the [README](../README.md#how-it-works).
+For a short overview, see the [README](../README.md#how-it-works). For the operator/API-client flow to update and restart individual agents, see [Agent lifecycle](agent-lifecycle.md).
 
 ## Contents
 

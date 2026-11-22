@@ -277,6 +277,8 @@ kubectl -n agenthive get agentinstances           # the instances, with their ph
 
 ## Upgrading
 
+For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](agent-lifecycle.md).
+
 **Prefer a guided upgrade?** Point your AI coding agent at
 [`agentic-upgrade.md`](../agentic-upgrade.md). It finds your install, reads
 the release notes of every version you skip, proposes the values-file

@@ -128,6 +128,7 @@ Details: [Architecture](docs/architecture.md).
 | | |
 |---|---|
 | [Installation](docs/installation.md) | Helm install, Ingress or HTTPRoute, upgrade, uninstall |
+| [Agent lifecycle](docs/agent-lifecycle.md) | How per-agent releases are changed, updated and restarted |
 | [UI guide](docs/ui-guide.md) | Tour of the admin UI |
 | [API reference](docs/api.md) | Every REST endpoint, with examples |
 | [Security notes](docs/security.md) | Read before exposing AgentHive |
