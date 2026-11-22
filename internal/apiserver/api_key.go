@@ -13,15 +13,17 @@ import (
 // resolved before session cookies or proxy JWTs.
 type APIKeyAuthenticator struct {
 	store      *apikeys.Store
-	localAuth  *LocalAuthenticator
-	adminUsers []string // proxy mode: admin users list
+	roleRes    subjectRoleResolver // local mode: resolves role from subject
+	adminUsers []string            // proxy mode: admin users list
 }
 
 // NewAPIKeyAuthenticator creates a new API key authenticator.
-func NewAPIKeyAuthenticator(store *apikeys.Store, localAuth *LocalAuthenticator, adminUsers []string) *APIKeyAuthenticator {
+// Pass localAuth for local mode (role resolved per-request from htpasswd cache).
+// Pass nil for proxy mode (role resolved from adminUsers list).
+func NewAPIKeyAuthenticator(store *apikeys.Store, roleRes subjectRoleResolver, adminUsers []string) *APIKeyAuthenticator {
 	return &APIKeyAuthenticator{
 		store:      store,
-		localAuth:  localAuth,
+		roleRes:    roleRes,
 		adminUsers: adminUsers,
 	}
 }
@@ -76,8 +78,8 @@ func (a *APIKeyAuthenticator) Auth(r *http.Request) (Identity, error) {
 }
 
 func (a *APIKeyAuthenticator) resolveRole(ownerSubject string) (string, bool) {
-	if a.localAuth != nil {
-		return a.localAuth.RoleForSubject(ownerSubject)
+	if a.roleRes != nil {
+		return a.roleRes.RoleForSubject(ownerSubject)
 	}
 	// Proxy mode: role is admin only if owner is in adminUsers.
 	for _, u := range a.adminUsers {

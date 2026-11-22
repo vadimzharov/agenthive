@@ -141,6 +141,10 @@ func HashSecret(value string) []byte {
 	return h[:]
 }
 
+// idEncodedLen is the length of the base64-encoded ID portion.
+// IDLen (12 bytes) encodes to exactly 16 characters.
+const idEncodedLen = 16
+
 // ParseKey validates the key format and extracts the ID and secret.
 // Returns (id, secret, ok). ok is false if the format is invalid.
 func ParseKey(value string) (id, secret string, ok bool) {
@@ -148,13 +152,15 @@ func ParseKey(value string) (id, secret string, ok bool) {
 		return "", "", false
 	}
 	rest := strings.TrimPrefix(value, KeyPrefix)
-	// Format: <id>_<secret>
-	idx := strings.Index(rest, "_")
-	if idx < 0 {
+	// Format: <id>_<secret> where id is always idEncodedLen characters.
+	if len(rest) < idEncodedLen+1 {
 		return "", "", false
 	}
-	id = rest[:idx]
-	secret = rest[idx+1:]
+	id = rest[:idEncodedLen]
+	if rest[idEncodedLen] != '_' {
+		return "", "", false
+	}
+	secret = rest[idEncodedLen+1:]
 
 	// Validate lengths: ID must decode to IDLen bytes, secret to SecretLen bytes.
 	idDecoded, err := base64.RawURLEncoding.DecodeString(id)
