@@ -96,13 +96,21 @@ kubectl -n agenthive get secret agenthive-initial-admin -o jsonpath='{.data.pass
 The initial-admin Secret is created only once. If the users Secret already
 exists (e.g. from a previous install), no initial admin is created.
 
-To add or change users, write the htpasswd content to the Secret:
+To add or change users, write the htpasswd content to the Secret. The command
+below replaces the Secret's whole content, so **start from the current users**:
+a file holding only the new user would delete everyone else, the admin
+included.
 
 ```sh
-# Add a user (htpasswd -nbB produces bcrypt)
+# Current users (keeps the admin and everyone else)
+kubectl -n agenthive get secret agenthive-local-users \
+  -o jsonpath='{.data.htpasswd}' | base64 -d > /tmp/htpasswd
+# Add a user (htpasswd -nbB produces bcrypt). To change a password, delete
+# that user's line first, then add it again.
 htpasswd -nbB bob 'some-password' >> /tmp/htpasswd
 kubectl -n agenthive create secret generic agenthive-local-users \
   --from-file=htpasswd=/tmp/htpasswd --dry-run=client -o yaml | kubectl apply -f -
+rm /tmp/htpasswd
 ```
 
 AgentHive watches the Secret and picks up changes within seconds. Changing a
