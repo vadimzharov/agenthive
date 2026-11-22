@@ -116,6 +116,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.checkNameAvailable(ctx, req.Name); err != nil {
 		return nil, err
 	}
+	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
+		return nil, err
+	}
 
 	agentType, err := resolveAgentType(req.AgentType)
 	if err != nil {
@@ -231,9 +234,6 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := p.validateCreateGating(ctx, req); err != nil {
 		return nil, err
 	}
-	if err := validateDefaultHosts(req.DefaultHosts); err != nil {
-		return nil, err
-	}
 	repos := normalizeRepos(req.Repos, req.RepoURL, req.RepoRef)
 	if err := validateOpencodeConfigJSON(req.OpencodeConfigJSON); err != nil {
 		return nil, err
@@ -278,7 +278,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
-		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled || (req.OpencodeTerminalEnabled == nil && agentType == AgentOpenCode && mode != "task"),
+		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, req.OpencodeTerminalEnabled),
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
 		K8sSandboxEnabled:           k8sSandboxEnabled,
@@ -398,6 +398,33 @@ func validateDefaultHosts(hosts []string) error {
 		seen[host] = true
 	}
 	return nil
+}
+
+func (p *Provisioner) validateCreateDefaultHosts(ctx context.Context, hosts []string) error {
+	if err := validateDefaultHosts(hosts); err != nil {
+		return err
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	if p.agentSettings == nil {
+		return fmt.Errorf("defaultHosts requires a configured domain")
+	}
+	domain, err := p.agentSettings.GetDomain(ctx)
+	if err != nil {
+		return fmt.Errorf("resolving default domain: %w", err)
+	}
+	if domain == "" {
+		return fmt.Errorf("defaultHosts requires a configured domain")
+	}
+	return nil
+}
+
+func defaultOpencodeTerminalEnabled(agentType AgentType, mode string, requested *bool) bool {
+	if requested != nil {
+		return *requested
+	}
+	return agentType == AgentOpenCode && mode != "task"
 }
 
 func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string, exposeByDefault bool) {
@@ -666,6 +693,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateGating(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
+		return checkCreateWarnings{}, err
+	}
 
 	if err := validateClonePlan(normalizeRepos(req.Repos, req.RepoURL, req.RepoRef), req.CloneIntoSubdir, firstNonEmpty(req.SSHCredentialID, req.SSHCredentialName)); err != nil {
 		return checkCreateWarnings{}, err
@@ -679,10 +709,6 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return checkCreateWarnings{}, err
 	}
-	if err := validateDefaultHosts(req.DefaultHosts); err != nil {
-		return checkCreateWarnings{}, err
-	}
-
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default tools image: %w", err)
@@ -761,6 +787,21 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	return warnings, nil
 }
 
+func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
+	if req.IngressHost != nil {
+		spec.IngressHost = *req.IngressHost
+	}
+	if req.CodeServerHost != nil {
+		spec.CodeServerHost = *req.CodeServerHost
+	}
+	if req.BrowserHost != nil {
+		spec.BrowserHost = *req.BrowserHost
+	}
+	if req.OpencodeTerminalHost != nil {
+		spec.OpencodeTerminalHost = *req.OpencodeTerminalHost
+	}
+}
+
 // CheckUpdateAvailable runs Update's read-only pre-flight checks (only
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
@@ -778,26 +819,15 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 
 	// Build the proposed spec by merging req over existing.
 	proposed := *existing
-	if req.IngressHost != nil {
-		proposed.IngressHost = *req.IngressHost
-	}
+	applyUpdateHosts(&proposed, req)
 	if req.CodeServerEnabled != nil {
 		proposed.CodeServerEnabled = *req.CodeServerEnabled
-	}
-	if req.CodeServerHost != nil {
-		proposed.CodeServerHost = *req.CodeServerHost
 	}
 	if req.BrowserEnabled != nil {
 		proposed.BrowserEnabled = *req.BrowserEnabled
 	}
-	if req.BrowserHost != nil {
-		proposed.BrowserHost = *req.BrowserHost
-	}
 	if req.OpencodeTerminalEnabled != nil {
 		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
-	}
-	if req.OpencodeTerminalHost != nil {
-		proposed.OpencodeTerminalHost = *req.OpencodeTerminalHost
 	}
 
 	// Check for conflicts.
@@ -919,26 +949,15 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if req.LLMModels != nil {
 		spec.LLMModels = req.LLMModels
 	}
-	if req.IngressHost != nil {
-		spec.IngressHost = *req.IngressHost
-	}
+	applyUpdateHosts(&spec, req)
 	if req.CodeServerEnabled != nil {
 		spec.CodeServerEnabled = *req.CodeServerEnabled
-	}
-	if req.CodeServerHost != nil {
-		spec.CodeServerHost = *req.CodeServerHost
 	}
 	if req.BrowserEnabled != nil {
 		spec.BrowserEnabled = *req.BrowserEnabled
 	}
-	if req.BrowserHost != nil {
-		spec.BrowserHost = *req.BrowserHost
-	}
 	if req.OpencodeTerminalEnabled != nil {
 		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
-	}
-	if req.OpencodeTerminalHost != nil {
-		spec.OpencodeTerminalHost = *req.OpencodeTerminalHost
 	}
 	if req.BuildkitEnabled != nil {
 		spec.BuildkitEnabled = *req.BuildkitEnabled

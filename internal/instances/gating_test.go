@@ -462,6 +462,28 @@ func TestValidateUpdateGatingEscalationGated(t *testing.T) {
 	}
 }
 
+func TestValidateUpdateGatingHostnameRemovalAllowed(t *testing.T) {
+	prov := newGatingTestProvisioner(t, UserFieldGatingSettings{})
+	ctx := userCtx()
+	existing := &StoredSpec{
+		Name:                 "test",
+		AgentType:            AgentOpenCode,
+		IngressHost:          "ingress.example.com",
+		CodeServerHost:       "code.example.com",
+		BrowserHost:          "browser.example.com",
+		OpencodeTerminalHost: "terminal.example.com",
+	}
+	req := UpdateRequest{
+		IngressHost:          strp(""),
+		CodeServerHost:       strp(""),
+		BrowserHost:          strp(""),
+		OpencodeTerminalHost: strp(""),
+	}
+	if err := prov.validateUpdateGating(ctx, req, existing); err != nil {
+		t.Fatalf("removing hostnames should not be gated: %v", err)
+	}
+}
+
 func TestValidateUpdateGatingHostnameChangeGated(t *testing.T) {
 	prov := newGatingTestProvisioner(t, UserFieldGatingSettings{})
 	ctx := userCtx()

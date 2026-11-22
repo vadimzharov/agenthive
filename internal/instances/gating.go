@@ -142,16 +142,16 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 	// nil means "keep current" (not a change), non-nil means the caller
 	// wants to set a specific value ("" removes it, non-empty replaces).
 	if !settings.AllowHostnameOverrides {
-		if req.IngressHost != nil && *req.IngressHost != existing.IngressHost {
+		if req.IngressHost != nil && *req.IngressHost != "" && *req.IngressHost != existing.IngressHost {
 			fields = append(fields, "ingressHost")
 		}
-		if req.CodeServerHost != nil && *req.CodeServerHost != existing.CodeServerHost {
+		if req.CodeServerHost != nil && *req.CodeServerHost != "" && *req.CodeServerHost != existing.CodeServerHost {
 			fields = append(fields, "codeServerHost")
 		}
-		if req.BrowserHost != nil && *req.BrowserHost != existing.BrowserHost {
+		if req.BrowserHost != nil && *req.BrowserHost != "" && *req.BrowserHost != existing.BrowserHost {
 			fields = append(fields, "browserHost")
 		}
-		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
+		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" && *req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
 			fields = append(fields, "opencodeTerminalHost")
 		}
 	}

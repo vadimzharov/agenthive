@@ -220,8 +220,72 @@ func crJSON(t *testing.T, p *Provisioner, id string) string {
 	return string(b)
 }
 
-// Create and Update save the spec and wait for the controller; passwords
-// go to the pending Secret and never into the AgentInstance.
+func TestCreateOpencodeTerminalDefaults(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		agentType AgentType
+		mode      string
+		requested *bool
+		want      bool
+	}{
+		{name: "opencode persistent omitted", agentType: AgentOpenCode, mode: "persistent", want: true},
+		{name: "opencode persistent enabled", agentType: AgentOpenCode, mode: "persistent", requested: boolPtr(true), want: true},
+		{name: "opencode persistent disabled", agentType: AgentOpenCode, mode: "persistent", requested: boolPtr(false)},
+		{name: "opencode task omitted", agentType: AgentOpenCode, mode: "task"},
+		{name: "claude unaffected", agentType: AgentClaude, mode: "persistent"},
+		{name: "codex unaffected", agentType: AgentCodex, mode: "persistent"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			p, _ := newReconcileTestProvisioner(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			go fakeController(ctx, p.store)
+			req := CreateRequest{Name: "terminal-default", AgentType: string(tt.agentType), Mode: tt.mode, OpencodeTerminalEnabled: tt.requested}
+			if tt.mode == "task" {
+				req.TaskInstructions = "run task"
+			}
+			inst, err := p.Create(ctx, req, true)
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if inst.Spec.OpencodeTerminalEnabled != tt.want {
+				t.Fatalf("OpencodeTerminalEnabled = %v, want %v", inst.Spec.OpencodeTerminalEnabled, tt.want)
+			}
+		})
+	}
+}
+
+func TestUpdateHostPointerMerge(t *testing.T) {
+	p, _ := newReconcileTestProvisioner(t)
+	settings := UserFieldGatingSettings{AllowHostnameOverrides: true}
+	if err := p.agentSettings.SetUserFieldGatingSettings(context.Background(), settings); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go fakeController(ctx, p.store)
+
+	inst, err := p.Create(ctx, CreateRequest{Name: "host-merge", AgentType: "claude", IngressHost: strp("ui.example.com")}, true)
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	id := inst.Spec.ID
+	updated, err := p.Update(ctx, id, UpdateRequest{}, true)
+	if err != nil {
+		t.Fatalf("Update without host fields: %v", err)
+	}
+	if updated.Spec.IngressHost != "ui.example.com" {
+		t.Fatalf("omitted host = %q, want preserved host", updated.Spec.IngressHost)
+	}
+	updated, err = p.Update(ctx, id, UpdateRequest{IngressHost: strp("")}, true)
+	if err != nil {
+		t.Fatalf("Update clearing host: %v", err)
+	}
+	if updated.Spec.IngressHost != "" {
+		t.Fatalf("cleared host = %q, want empty", updated.Spec.IngressHost)
+	}
+}
+
 func TestCreateAndUpdateWaitForController(t *testing.T) {
 	p, client := newReconcileTestProvisioner(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -598,6 +598,30 @@ func TestCheckUpdateAvailableDuplicateHostType(t *testing.T) {
 	}
 }
 
+func TestCheckUpdateAvailableClearingHostRemovesConflict(t *testing.T) {
+	ctx := context.Background()
+	k8sClient := fake.NewSimpleClientset()
+	store := NewStore(k8sClient, newFakeDynamicWithHTTPRoutes(), storeTestNS)
+	store.Reserve(ctx, StoredSpec{
+		Name:        "clear-host",
+		ID:          "cdfghjklmnpq",
+		Namespace:   "hive-cdfghjklmnpq",
+		AgentType:   "opencode",
+		Mode:        "persistent",
+		IngressHost: "claimed.example.com",
+	}, "req-1")
+	p := &Provisioner{k8s: k8sClient, store: store, agentSettings: NewAgentSettingsStore(k8sClient, storeTestNS)}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	warnings, err := p.CheckUpdateAvailable(ctx, "cdfghjklmnpq", UpdateRequest{IngressHost: strp("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(warnings.Warnings) != 0 {
+		t.Fatalf("clearing host produced conflicts: %+v", warnings.Warnings)
+	}
+}
+
 func TestCheckUpdateAvailableCleanEncodesEmptyArray(t *testing.T) {
 	ctx := context.Background()
 

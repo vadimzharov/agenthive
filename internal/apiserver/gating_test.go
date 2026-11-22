@@ -48,6 +48,7 @@ func newGatingTestServer(t *testing.T, gatingSettings instances.UserFieldGatingS
 	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
 	s := &Server{
 		provisioner:   prov,
+		agentSettings: agentSettings,
 		mux:           http.NewServeMux(),
 		authenticator: &NoneAuthenticator{},
 		authMode:      AuthModeNone,
@@ -117,6 +118,49 @@ func TestCreateInstanceGatedFieldsReturn403(t *testing.T) {
 		if !found {
 			t.Errorf("missing field %q in %v", want, resp.Fields)
 		}
+	}
+}
+
+func TestDefaultHostsRequireDomainReturnsBadRequest(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	for _, endpoint := range []string{"/api/instances", "/api/instances/check"} {
+		t.Run(endpoint, func(t *testing.T) {
+			payload := map[string]any{"name": "default-host-domain", "defaultHosts": []string{"ingress"}}
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(string(mustJSON(t, payload))))
+			req.Header.Set("Content-Type", "application/json")
+			s.mux.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body: %s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
+func TestSetDomainSettingsKeepsOmittedExposeByDefault(t *testing.T) {
+	s := newGatingTestServer(t, instances.UserFieldGatingSettings{})
+	if err := s.agentSettings.SetDomain(context.Background(), "initial.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.agentSettings.SetDomainExposeByDefault(context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/domain", strings.NewReader(`{"domain":"example.com"}`))
+	req.Header.Set("Content-Type", "application/json")
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body: %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Domain          string `json:"domain"`
+		ExposeByDefault bool   `json:"exposeByDefault"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Domain != "example.com" || !got.ExposeByDefault {
+		t.Fatalf("settings = %+v, want domain and retained exposeByDefault", got)
 	}
 }
 

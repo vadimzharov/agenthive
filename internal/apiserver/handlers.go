@@ -1221,7 +1221,10 @@ func (s *Server) handleGetDomainSettings(w http.ResponseWriter, r *http.Request)
 // AgentSettingsStore.GetDomain's doc comment) -- changing this never
 // touches any existing instance's actual ingressHost/opencodeTerminalHost.
 func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request) {
-	var req domainSettings
+	var req struct {
+		Domain          string `json:"domain"`
+		ExposeByDefault *bool  `json:"exposeByDefault"`
+	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -1230,9 +1233,11 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := s.agentSettings.SetDomainExposeByDefault(r.Context(), req.ExposeByDefault); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
+	if req.ExposeByDefault != nil {
+		if err := s.agentSettings.SetDomainExposeByDefault(r.Context(), *req.ExposeByDefault); err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
 	}
 	s.handleGetDomainSettings(w, r)
 }

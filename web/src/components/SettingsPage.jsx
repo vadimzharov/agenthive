@@ -200,12 +200,12 @@ function DomainTile() {
               onChange={(e) => setExposeByDefault(e.target.checked)}
             />
             <span>
-              Expose by default (legacy behavior)
+              Give new agents a public hostname by default
             </span>
           </label>
           <p className="text-xs text-muted-foreground">
-            When enabled, new instances get a public hostname automatically (the pre-v0.6 behavior).
-            When disabled, the create dialog shows a "Generate default" toggle for each surface.
+            When enabled, new instances receive public hostnames automatically. When disabled, choose which
+            surfaces get a generated hostname in the create dialog.
           </p>
         </div>
       )}

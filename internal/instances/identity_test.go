@@ -65,6 +65,132 @@ func TestIdentityDerivedNames(t *testing.T) {
 
 func strp(s string) *string { return &s }
 
+func TestValidateDefaultHosts(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		hosts []string
+		want  string
+	}{
+		{name: "empty"},
+		{name: "known", hosts: []string{"ingress", "opencodeTerminal", "codeServer", "browser"}},
+		{name: "unknown", hosts: []string{"unknown"}, want: `defaultHosts contains unknown surface "unknown"`},
+		{name: "duplicate", hosts: []string{"browser", "browser"}, want: `defaultHosts contains duplicate surface "browser"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateDefaultHosts(tt.hosts)
+			if tt.want == "" && err != nil {
+				t.Fatalf("validateDefaultHosts: %v", err)
+			}
+			if tt.want != "" && (err == nil || err.Error() != tt.want) {
+				t.Fatalf("validateDefaultHosts error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestCreateAndCheckCreateRequireDomainForDefaultHosts(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	store := NewStore(client, newFakeDynamic(), "agenthive")
+	p := &Provisioner{k8s: client, store: store, agentSettings: settings, cfg: DefaultConfig()}
+	req := CreateRequest{Name: "default-host", DefaultHosts: []string{"ingress"}}
+
+	if _, err := p.Create(ctx, req, false); err == nil || err.Error() != "defaultHosts requires a configured domain" {
+		t.Fatalf("Create without domain error = %v", err)
+	}
+	if _, err := p.CheckCreateAvailable(ctx, req); err == nil || err.Error() != "defaultHosts requires a configured domain" {
+		t.Fatalf("CheckCreateAvailable without domain error = %v", err)
+	}
+	if err := settings.SetDomain(ctx, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
+		t.Fatalf("with domain: %v", err)
+	}
+	if err := p.validateCreateDefaultHosts(ctx, nil); err != nil {
+		t.Fatalf("without defaultHosts: %v", err)
+	}
+}
+
+func TestDefaultOpencodeTerminalEnabled(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		agentType AgentType
+		mode      string
+		requested *bool
+		want      bool
+	}{
+		{name: "opencode persistent omitted", agentType: AgentOpenCode, mode: "persistent", want: true},
+		{name: "opencode persistent enabled", agentType: AgentOpenCode, mode: "persistent", requested: boolPtr(true), want: true},
+		{name: "opencode persistent disabled", agentType: AgentOpenCode, mode: "persistent", requested: boolPtr(false)},
+		{name: "task omitted", agentType: AgentOpenCode, mode: "task"},
+		{name: "claude unaffected", agentType: AgentClaude, mode: "persistent"},
+		{name: "codex unaffected", agentType: AgentCodex, mode: "persistent"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := defaultOpencodeTerminalEnabled(tt.agentType, tt.mode, tt.requested); got != tt.want {
+				t.Fatalf("defaultOpencodeTerminalEnabled() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestApplyUpdateDefaultHosts(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name            string
+		exposeByDefault bool
+		wantHost        string
+	}{
+		{name: "disabled", exposeByDefault: false},
+		{name: "enabled", exposeByDefault: true, wantHost: "hive-k7x2mq9d-code.example.com"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			client := fake.NewSimpleClientset()
+			settings := NewAgentSettingsStore(client, "agenthive")
+			if err := settings.SetDomain(ctx, "example.com"); err != nil {
+				t.Fatal(err)
+			}
+			if err := settings.SetDomainExposeByDefault(ctx, tt.exposeByDefault); err != nil {
+				t.Fatal(err)
+			}
+			p := &Provisioner{agentSettings: settings}
+			before := StoredSpec{ID: "k7x2mq9d", Namespace: "hive-k7x2mq9d", AgentType: AgentOpenCode}
+			after := before
+			after.CodeServerEnabled = true
+			if err := p.applyUpdateDefaultHosts(ctx, &before, &after); err != nil {
+				t.Fatal(err)
+			}
+			if after.CodeServerHost != tt.wantHost {
+				t.Fatalf("CodeServerHost = %q, want %q", after.CodeServerHost, tt.wantHost)
+			}
+		})
+	}
+}
+
+func TestApplyUpdateHostsPointerSemantics(t *testing.T) {
+	original := StoredSpec{
+		IngressHost:          "ui.example.com",
+		CodeServerHost:       "code.example.com",
+		BrowserHost:          "browser.example.com",
+		OpencodeTerminalHost: "tty.example.com",
+	}
+	var omitted UpdateRequest
+	kept := original
+	applyUpdateHosts(&kept, omitted)
+	if kept.IngressHost != original.IngressHost || kept.CodeServerHost != original.CodeServerHost || kept.BrowserHost != original.BrowserHost || kept.OpencodeTerminalHost != original.OpencodeTerminalHost {
+		t.Fatalf("omitted hosts changed spec: got %+v, want %+v", kept, original)
+	}
+	cleared := original
+	applyUpdateHosts(&cleared, UpdateRequest{IngressHost: strp("")})
+	if cleared.IngressHost != "" || cleared.CodeServerHost != original.CodeServerHost || cleared.BrowserHost != original.BrowserHost || cleared.OpencodeTerminalHost != original.OpencodeTerminalHost {
+		t.Fatalf("empty host update merged incorrectly: %+v", cleared)
+	}
+}
+
 func TestApplyCreateHosts(t *testing.T) {
 	base := func(agent AgentType) StoredSpec {
 		return StoredSpec{ID: "k7x2mq9d", Namespace: "hive-k7x2mq9d", AgentType: agent, Mode: "persistent"}
