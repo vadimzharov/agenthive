@@ -126,6 +126,7 @@ function StorageClassTile() {
 // suggests for ingressHost/opencodeTerminalHost on a brand-new one.
 function DomainTile() {
   const [value, setValue] = useState("");
+  const [exposeByDefault, setExposeByDefault] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -134,7 +135,10 @@ function DomainTile() {
   useEffect(() => {
     api
       .getDomainSettings()
-      .then((s) => setValue(s.domain || ""))
+      .then((s) => {
+        setValue(s.domain || "");
+        setExposeByDefault(!!s.exposeByDefault);
+      })
       .catch((err) => setError(`Failed to load: ${err.message}`))
       .finally(() => setLoading(false));
   }, []);
@@ -143,8 +147,9 @@ function DomainTile() {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setDomainSettings(value);
+      const saved = await api.setDomainSettings(value, exposeByDefault);
       setValue(saved.domain || "");
+      setExposeByDefault(!!saved.exposeByDefault);
       setJustSaved(true);
     } catch (err) {
       setError(err.message);
@@ -177,7 +182,7 @@ function DomainTile() {
       {loading ? (
         <p className="text-sm text-muted-foreground py-4">Loading…</p>
       ) : (
-        <div className="max-w-sm">
+        <div className="max-w-sm space-y-3">
           <Field label="Domain">
             <Input
               placeholder="apps.example.com"
@@ -188,6 +193,20 @@ function DomainTile() {
               }}
             />
           </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={exposeByDefault}
+              onChange={(e) => setExposeByDefault(e.target.checked)}
+            />
+            <span>
+              Expose by default (legacy behavior)
+            </span>
+          </label>
+          <p className="text-xs text-muted-foreground">
+            When enabled, new instances get a public hostname automatically (the pre-v0.6 behavior).
+            When disabled, the create dialog shows a "Generate default" toggle for each surface.
+          </p>
         </div>
       )}
     </SettingsTile>

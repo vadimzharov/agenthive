@@ -86,15 +86,24 @@ const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, te
 // default the server will assign (the instance ID doesn't exist yet, so
 // it's previewed as "<id>"); once edited, the typed value is used as-is --
 // empty meaning "no public hostname" -- until "Use default" resets it.
-function HostField({ label, value, onChange, touched, onReset, editing, domain, suffix, note }) {
+// When exposeByDefault is false (the default), the field also shows a
+// "Generate default" toggle that signals the server to auto-generate a
+// hostname even though the field is omitted.
+function HostField({ label, value, onChange, touched, onReset, editing, domain, suffix, note, exposeByDefault, exposed, onExpose }) {
   const preview = domain ? `hive-<id>-${suffix}.${domain}` : "";
   let hint;
   if (editing) {
-    hint = note;
+    hint = note || (exposed ? "Public hostname." : "No public hostname -- access through the dashboard only.");
   } else if (!touched) {
-    hint = preview
-      ? `Default: ${preview} -- the ID is assigned on create. Type to override.`
-      : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+    if (exposeByDefault) {
+      hint = preview
+        ? `Default: ${preview} -- the ID is assigned on create. Type to override.`
+        : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+    } else {
+      hint = preview
+        ? `Default: ${preview} (toggle "Generate default" below) -- the ID is assigned on create. Type to override.`
+        : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+    }
   } else {
     hint = value ? "Custom hostname." : "No public hostname.";
   }
@@ -109,6 +118,12 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
           </Button>
         )}
       </div>
+      {!editing && !exposeByDefault && !touched && domain && (
+        <label className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
+          <input type="checkbox" checked={exposed} onChange={(e) => onExpose(e.target.checked)} />
+          Generate default hostname
+        </label>
+      )}
     </Field>
   );
 }
@@ -240,7 +255,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // tracks which ones they edited (an edited-to-empty field means "no
   // public hostname").
   const [domain, setDomain] = useState("");
+  const [exposeByDefault, setExposeByDefault] = useState(false);
   const [hostTouched, setHostTouched] = useState(NO_HOSTS_TOUCHED);
+  // Which surfaces the user wants a generated default hostname for
+  // (only used on create when exposeByDefault is false).
+  const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   // Which section of the left nav rail is showing in the content pane --
   // replaces the old single long scrolling form. Always starts on
   // "basics" when the dialog opens (see the reset effect below), same
@@ -297,6 +316,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
+    setHostExposed({ ingress: false, codeServer: false, browser: false, terminal: false });
     setActiveSection("basics");
     setHelpOpen(true);
     setCredsLoaded(false);
@@ -351,8 +371,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .catch((err) => setError(`Failed to load saved LLM gateway endpoints: ${err.message}`));
     api
       .getDomainSettings()
-      .then((s) => setDomain(s.domain || ""))
-      .catch(() => setDomain(""));
+      .then((s) => {
+        setDomain(s.domain || "");
+        setExposeByDefault(!!s.exposeByDefault);
+      })
+      .catch(() => {
+        setDomain("");
+        setExposeByDefault(false);
+      });
     api
       .getUserFieldGatingSettings()
       .then(setGatingSettings)
@@ -518,6 +544,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       },
       editing: !!editingName,
       domain,
+      exposeByDefault,
+      exposed: hostExposed[key],
+      onExpose: (enabled) => setHostExposed((h) => ({ ...h, [key]: enabled })),
     };
   }
 
@@ -572,7 +601,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       payload.name = form.name;
       payload.agentType = form.agentType;
       for (const [field, key] of HOST_FIELDS) {
-        if (!hostTouched[key]) delete payload[field];
+        if (!hostTouched[key]) {
+          delete payload[field];
+        } else if (payload[field] === "") {
+          // Explicit empty: send "" (no public hostname)
+        }
+      }
+      // When exposeByDefault is false, collect surfaces that the user
+      // toggled "Generate default" for, and send them as defaultHosts.
+      if (!exposeByDefault) {
+        const defaults = [];
+        for (const [_, key] of HOST_FIELDS) {
+          if (hostExposed[key]) defaults.push(key);
+        }
+        if (defaults.length > 0) payload.defaultHosts = defaults;
       }
       payload.restoreConfigFromId = form.restoreConfigFrom === NONE ? "" : form.restoreConfigFrom;
       payload.repos = form.repos.map((r) => ({ url: r.url.trim(), ref: (r.ref || "").trim() }));
@@ -587,6 +629,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         payload.opencodeTerminalEnabled = false;
       }
     } else {
+      // Update: send host fields as pointers (nil=keep, ""=remove).
+      for (const [field, key] of HOST_FIELDS) {
+        if (!hostTouched[key]) delete payload[field];
+      }
       payload.opencodeConfigJson =
         form.opencodeConfigJson !== originalOpencodeJson ? form.opencodeConfigJson : undefined;
     }

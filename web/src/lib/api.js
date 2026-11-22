@@ -236,11 +236,11 @@ export const api = {
       body: JSON.stringify(settings),
     }),
   getDomainSettings: () => request("/api/settings/domain"),
-  setDomainSettings: (domain) =>
+  setDomainSettings: (domain, exposeByDefault) =>
     request("/api/settings/domain", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ domain }),
+      body: JSON.stringify({ domain, exposeByDefault }),
     }),
 
   getK8sSandboxSettings: () => request("/api/settings/k8s-sandbox"),

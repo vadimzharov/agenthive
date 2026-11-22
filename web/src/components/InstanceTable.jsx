@@ -201,7 +201,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
             <Button variant="secondary" size="sm" onClick={() => onViewTaskOutput(inst)}>
               <FileText className="h-3.5 w-3.5" /> View output
             </Button>
-          ) : (
+          ) : inst.spec.ingressHost || inst.spec.opencodeTerminalHost ? (
             <Button
               variant="secondary"
               size="sm"
@@ -212,7 +212,7 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
               {copied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
               {copied ? "Copied" : "Copy password"}
             </Button>
-          )}
+          ) : null}
           {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
             <Button
               variant="secondary"
