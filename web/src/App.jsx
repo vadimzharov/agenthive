@@ -231,7 +231,7 @@ export default function App() {
       />
     );
   } else if (activeView.type === "harness") {
-    page = <HarnessPage />;
+    page = <HarnessPage instances={instances} />;
   } else if (permissionError) {
     page = (
       <div className="flex items-center justify-center py-20">
