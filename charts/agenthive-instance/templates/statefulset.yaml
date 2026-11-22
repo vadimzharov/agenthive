@@ -242,7 +242,7 @@ spec:
               value: /home/claude/.claude/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
@@ -395,7 +395,7 @@ spec:
               value: /home/codex/.codex/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
@@ -572,7 +572,7 @@ spec:
             # reached over the network.
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}

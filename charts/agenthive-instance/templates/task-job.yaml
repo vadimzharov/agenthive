@@ -236,7 +236,7 @@ spec:
               value: {{ .Values.task.instructions | quote }}
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
@@ -342,7 +342,7 @@ spec:
               value: {{ .Values.task.instructions | quote }}
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
@@ -455,7 +455,7 @@ spec:
               value: /home/opencode/.config/opencode/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}

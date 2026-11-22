@@ -1,14 +1,12 @@
 {{- if .Values.buildkit.enabled }}
-# Bundled BuildKit daemon -- see README's "Kubernetes deployment" and
-# "Registry credentials for image pushes" sections. Not a StatefulSet:
-# this is a single, disposable build cache, not stateful application data
-# -- losing it just means the next build is slower, nothing to guarantee
-# about identity/ordering the way opencode's own StatefulSet needs.
+# BuildKit daemon in its own namespace (hive-<id>-build). Namespace is
+# explicit on every object so Helm renders them into the build namespace
+# even though the release itself lives in hive-<id>.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ .Release.Name }}-buildkitd-cache
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ .Values.buildkit.namespace }}
 spec:
   {{- if .Values.storageClassName }}
   storageClassName: {{ .Values.storageClassName | quote }}
@@ -22,18 +20,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Release.Name }}-buildkitd
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ .Values.buildkit.namespace }}
 spec:
   replicas: 1
-  # The default RollingUpdate strategy starts the new pod before killing
-  # the old one -- fine for a stateless container, but this one holds an
-  # exclusive buildkitd.lock on its ReadWriteOnce cache PVC (above), so
-  # the new pod can never acquire it and crashloops forever while the old
-  # pod just sits there: a permanently stuck rollout, not a transient
-  # blip. Recreate kills the old pod first, so the new one always gets
-  # the lock. Reproduced live against a real instance by changing
-  # buildkitd's resource requests and watching the rollout get stuck
-  # exactly this way.
   strategy:
     type: Recreate
   selector:
@@ -44,94 +33,99 @@ spec:
       labels:
         app: {{ .Release.Name }}-buildkitd
     spec:
-      {{- if .Values.buildkit.multiarch }}
-      # binfmt_misc registration is host-kernel-global, not per-container --
-      # hostPID lets this initContainer affect the actual node, and running
-      # it here (not a separate DaemonSet/Job) means it re-registers
-      # automatically every time this pod (re)starts or reschedules, with
-      # no separate lifecycle to maintain. Confirmed working against a real
-      # buildkitd this way: buildctl debug workers went from amd64-only to
-      # also listing arm64 (and other emulated archs) after this ran, and a
-      # real --opt platform=linux/arm64 build produced a working image.
-      hostPID: true
-      initContainers:
-        - name: qemu-binfmt
-          image: tonistiigi/binfmt:latest
-          args: ["--install", "all"]
-          securityContext:
-            privileged: true
-          # Fixed, not a values.yaml knob -- a one-shot registration step
-          # that exits immediately, its footprint doesn't scale with
-          # anything a user would need to tune.
-          resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              cpu: 200m
-              memory: 128Mi
+      automountServiceAccountToken: false
+      {{- if eq .Values.buildkit.isolation "kata" }}
+      runtimeClassName: {{ .Values.buildkit.runtimeClassName }}
       {{- end }}
       containers:
         - name: buildkitd
           image: "{{ .Values.buildkit.image.repository }}:{{ .Values.buildkit.image.tag }}"
+          {{- if eq .Values.buildkit.isolation "rootless" }}
           securityContext:
-            # Needed to run its own OCI executor for builds.
-            privileged: true
-          # The image's own default only listens on its local unix socket
-          # -- without an explicit tcp --addr, other pods get "connection
-          # refused" even though this container itself is healthy. No TLS
-          # flags -- plain tcp://, matching how this repo's own
-          # external-buildkitd docs/testing already work.
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: Unconfined
+            appArmorProfile:
+              type: Unconfined
+            capabilities:
+              drop: ["ALL"]
+              add: ["SETUID", "SETGID"]
+            {{- if .Values.buildkit.userNamespace }}
+            hostUsers: false
+            {{- end }}
           args:
-            - --addr=unix:///run/buildkit/buildkitd.sock
             - --addr=tcp://0.0.0.0:1234
+            - --tlscacert=/etc/buildkit-tls/ca.crt
+            - --tlscert=/etc/buildkit-tls/tls.crt
+            - --tlskey=/etc/buildkit-tls/tls.key
+            {{- if .Values.buildkit.userNamespace }}
+            - --oci-worker-no-process-sandbox
+            {{- end }}
+          {{- else if eq .Values.buildkit.isolation "kata" }}
+          securityContext:
+            privileged: true
+          args:
+            - --addr=tcp://0.0.0.0:1234
+            - --tlscacert=/etc/buildkit-tls/ca.crt
+            - --tlscert=/etc/buildkit-tls/tls.crt
+            - --tlskey=/etc/buildkit-tls/tls.key
+          {{- else }}
+          securityContext:
+            privileged: true
+          args:
+            - --addr=tcp://0.0.0.0:1234
+            - --tlscacert=/etc/buildkit-tls/ca.crt
+            - --tlscert=/etc/buildkit-tls/tls.crt
+            - --tlskey=/etc/buildkit-tls/tls.key
+          {{- end }}
           ports:
             - name: buildkit
               containerPort: 1234
           resources:
             {{- toYaml .Values.buildkit.resources | nindent 12 }}
-          {{- if .Values.dockerConfigSecretName }}
-          # The actual registry push/pull for an authenticated registry
-          # (e.g. ghcr.io) happens HERE, inside buildkitd itself -- bare
-          # `buildctl` (unlike `docker buildx`) has no client-side
-          # credential forwarding of its own, so mounting this only on the
-          # agent container (see the opencode/claude/codex branches above)
-          # sets up the client with nothing to forward; the daemon doing
-          # the actual HTTP calls to the registry is what needs to resolve
-          # credentials from $DOCKER_CONFIG/config.json. Confirmed against
-          # a real push: buildkitd logs "failed to fetch anonymous token
-          # ... 403 Forbidden" without this, even with the agent
-          # container's own $DOCKER_CONFIG correctly set.
-          env:
-            - name: DOCKER_CONFIG
-              value: /root/.docker
-          {{- end }}
           volumeMounts:
             - name: cache
               mountPath: /var/lib/buildkit
+            - name: buildkit-tls
+              mountPath: /etc/buildkit-tls
+              readOnly: true
             {{- if .Values.dockerConfigSecretName }}
             - name: docker-config
               mountPath: /root/.docker
               readOnly: true
             {{- end }}
-          # Deliberately --addr tcp://localhost:1234, not the bare default
-          # (which only proves the local unix socket works) -- this is the
-          # same address other pods actually connect to via the Service,
-          # so a passing probe here means something.
           readinessProbe:
             exec:
-              command: ["buildctl", "--addr", "tcp://localhost:1234", "debug", "workers"]
+              command:
+                - buildctl
+                - --addr
+                - tcp://localhost:1234
+                - --tlscacert
+                - /etc/buildkit-tls/ca.crt
+                - debug
+                - workers
             initialDelaySeconds: 5
             periodSeconds: 10
           livenessProbe:
             exec:
-              command: ["buildctl", "--addr", "tcp://localhost:1234", "debug", "workers"]
+              command:
+                - buildctl
+                - --addr
+                - tcp://localhost:1234
+                - --tlscacert
+                - /etc/buildkit-tls/ca.crt
+                - debug
+                - workers
             initialDelaySeconds: 15
             periodSeconds: 20
       volumes:
         - name: cache
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-buildkitd-cache
+        - name: buildkit-tls
+          secret:
+            secretName: {{ .Values.buildkit.tls.serverSecretName }}
         {{- if .Values.dockerConfigSecretName }}
         - name: docker-config
           secret:
