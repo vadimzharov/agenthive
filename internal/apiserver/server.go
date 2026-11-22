@@ -5,10 +5,14 @@
 package apiserver
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"log"
 	"net/http"
 	"os"
+	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -255,8 +259,36 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "no-cache")
+		// Revalidate by content, not by mtime: the file's mtime in the
+		// image says nothing about which build it is (a cached build
+		// layer, or a rollback, serves an index.html *older* than the one
+		// the browser holds, and If-Modified-Since then answers 304 with
+		// the wrong page). A content ETag is checked first by
+		// http.ServeContent; drop If-Modified-Since so a cache entry from
+		// before this change (no ETag) gets the full page.
+		r.Header.Del("If-Modified-Since")
+		if etag := s.staticETag(r.URL.Path); etag != "" {
+			w.Header().Set("ETag", etag)
+		}
 	}
 	http.FileServer(http.Dir(s.webDir)).ServeHTTP(&noStoreErrors{ResponseWriter: w}, r)
+}
+
+// staticETag is a strong ETag from the content of the file urlPath maps to
+// (index.html for a directory), or "" if there's no such regular file.
+// Only small root files (index.html, favicon) take this path, so hashing
+// per request is cheap.
+func (s *Server) staticETag(urlPath string) string {
+	name := filepath.Join(s.webDir, filepath.FromSlash(path.Clean("/"+urlPath)))
+	if strings.HasSuffix(urlPath, "/") {
+		name = filepath.Join(name, "index.html")
+	}
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }
 
 // noStoreErrors drops the long-lived caching header from error responses,
