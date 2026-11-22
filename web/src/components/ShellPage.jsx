@@ -37,7 +37,7 @@ export function ShellPage({ instance }) {
           </div>
         ) : (
           <ExecTerminal
-            key={`${instance.spec.id}-${as}`}
+            key={instance.spec.id}
             wsPath={wsPath}
             onStatus={setStatus}
           />
