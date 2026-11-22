@@ -70,15 +70,15 @@ spec:
         # su-exec's down to uid 1000 before opencode itself ever runs --
         # setting runAsNonRoot here would make the kubelet refuse to start
         # it at all, since the image has no USER and defaults to root.
-        # Token automount: only k8s-sandbox needs the auto-mounted token;
-        # all other capabilities work without it. The SA object itself
-        # also has automountServiceAccountToken: false (see
-        # agent-serviceaccount.yaml) for defence-in-depth.
-        {{- if .Values.k8sSandbox.enabled }}
-        automountServiceAccountToken: true
-        {{- else }}
-        automountServiceAccountToken: false
-        {{- end }}
+      # Token automount: only k8s-sandbox needs the auto-mounted token;
+      # all other capabilities work without it. The SA object itself
+      # also has automountServiceAccountToken: false (see
+      # agent-serviceaccount.yaml) for defence-in-depth.
+      {{- if .Values.k8sSandbox.enabled }}
+      automountServiceAccountToken: true
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
         {{- with .Values.supplementalGroupsPolicy }}
         # See values.yaml's supplementalGroupsPolicy comment (issue #35).
         supplementalGroupsPolicy: {{ . }}

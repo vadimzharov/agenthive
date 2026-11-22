@@ -392,8 +392,8 @@ const k8sSandboxRoleName = "agent-sandbox"
 func sandboxRole() *rbacv1.Role {
 	return &rbacv1.Role{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      k8sSandboxRoleName,
-			Labels:    map[string]string{managedByLabel: managedByValue},
+			Name:   k8sSandboxRoleName,
+			Labels: map[string]string{managedByLabel: managedByValue},
 		},
 		Rules: []rbacv1.PolicyRule{
 			{
