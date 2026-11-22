@@ -525,55 +525,51 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 		if inst.UpdateAvailable == nil {
 			continue
 		}
-		// Ownership filter: admin sees all, user sees own.
-		if role != "admin" && instances.EffectiveOwner(inst.Spec.Owner) != instances.EffectiveOwner(actor) {
-			continue
-		}
-		// Get the full spec for processing.
 		stored, err := s.provisioner.GetStoredSpecByID(ctx, inst.Spec.ID)
 		if err != nil {
 			continue
 		}
 		outdated = append(outdated, stored)
 	}
+	outdated = filterUpdateAllSpecs(outdated, role, actor)
+	response := runUpdateAll(ctx, outdated, s.provisioner.UpdateInstance)
+	writeJSON(w, http.StatusOK, response)
+}
 
-	results := make([]UpdateAllResult, 0, len(outdated))
-	updatedCount, skippedCount, errCount := 0, 0, 0
+func filterUpdateAllSpecs(specs []*instances.StoredSpec, role, actor string) []*instances.StoredSpec {
+	if role == "admin" {
+		return specs
+	}
+	filtered := make([]*instances.StoredSpec, 0, len(specs))
+	for _, spec := range specs {
+		if instances.EffectiveOwner(spec.Owner) == instances.EffectiveOwner(actor) {
+			filtered = append(filtered, spec)
+		}
+	}
+	return filtered
+}
 
-	for _, sp := range outdated {
-		if sp.Mode == "task" || sp.Deleting || sp.Provisioning {
-			skippedCount++
+func runUpdateAll(ctx context.Context, specs []*instances.StoredSpec, update func(context.Context, string, bool) (*instances.Instance, error)) UpdateAllResponse {
+	response := UpdateAllResponse{Results: make([]UpdateAllResult, 0, len(specs))}
+	for _, spec := range specs {
+		if spec.Mode == "task" || spec.Deleting || spec.Provisioning {
+			response.Skipped++
 			continue
 		}
-		inst, err := s.provisioner.UpdateInstance(ctx, sp.ID, false)
+		inst, err := update(ctx, spec.ID, false)
 		if err != nil {
-			errCount++
-			results = append(results, UpdateAllResult{
-				ID:      sp.ID,
-				Name:    sp.Name,
-				Updated: false,
-				Error:   err.Error(),
+			response.Errors++
+			response.Results = append(response.Results, UpdateAllResult{
+				ID: spec.ID, Name: spec.Name, Updated: false, Error: err.Error(),
 			})
-		} else {
-			updatedCount++
-			results = append(results, UpdateAllResult{
-				ID:      sp.ID,
-				Name:    inst.Spec.Name,
-				Updated: true,
-			})
+			continue
 		}
+		response.Updated++
+		response.Results = append(response.Results, UpdateAllResult{
+			ID: spec.ID, Name: inst.Spec.Name, Updated: true,
+		})
 	}
-
-	if results == nil {
-		results = []UpdateAllResult{}
-	}
-
-	writeJSON(w, http.StatusOK, UpdateAllResponse{
-		Results: results,
-		Updated: updatedCount,
-		Skipped: skippedCount,
-		Errors:  errCount,
-	})
+	return response
 }
 
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
