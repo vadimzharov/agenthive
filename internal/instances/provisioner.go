@@ -1155,7 +1155,7 @@ func (p *Provisioner) TransferOwner(ctx context.Context, id, newOwner string) (*
 
 // RekeyOwner moves every instance owned by from to to (issue #275), one
 // TransferOwner each (spec.owner, the per-owner name claim and the
-// the record's owner label; pods aren't restarted). It returns
+// record's owner label; pods aren't restarted). It returns
 // the names of the instances that move (or would, with dryRun) and the
 // names to already uses; on any clash nothing is moved.
 func (p *Provisioner) RekeyOwner(ctx context.Context, from, to string, dryRun bool) ([]string, []string, error) {
