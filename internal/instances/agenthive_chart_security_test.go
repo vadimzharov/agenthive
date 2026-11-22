@@ -857,6 +857,16 @@ func TestSecurityPasswdInitContainer(t *testing.T) {
 				if !dropsAllCapabilities(*pwInit) {
 					t.Errorf("%s/%s: passwd-init should drop ALL capabilities", agentType, mode)
 				}
+				homeMounted := false
+				for _, vm := range pwInit.VolumeMounts {
+					if vm.Name == "home" {
+						homeMounted = true
+						break
+					}
+				}
+				if !homeMounted {
+					t.Errorf("%s/%s: passwd-init must mount the home volume to pre-create directories", agentType, mode)
+				}
 			}
 		}
 	}
