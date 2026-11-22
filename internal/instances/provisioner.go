@@ -1395,9 +1395,14 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	if err != nil {
 		log.Printf("warning: could not load custom skill library for instance list: %v", err)
 	}
+	inputs, settingsErr := p.loadRenderInputs(ctx)
+	if settingsErr != nil {
+		log.Printf("warning: could not compare instance fingerprints for list: %v", settingsErr)
+	}
+	currentChartHash := ChartHash()
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibrary(ctx, spec, library))
+		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, settingsErr, currentChartHash))
 	}
 	return out, nil
 }
@@ -1411,6 +1416,14 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
+	inputs, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
+	}
+	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, err, ChartHash())
+}
+
+func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
 	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
 	if spec.IngressHost != "" {
@@ -1452,7 +1465,7 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 		inst.HostConflicts = spec.HostConflicts
 	}
 	// Update available (#240): compare stored fingerprint with current.
-	if ua := p.computeUpdateAvailable(ctx, spec); ua != nil {
+	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
 		inst.UpdateAvailable = ua
 	}
 	return inst
@@ -1520,7 +1533,7 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 	return outdated
 }
 
-func (p *Provisioner) computeUpdateAvailable(ctx context.Context, spec StoredSpec) *UpdateAvailable {
+func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr error, chartHash string) *UpdateAvailable {
 	if spec.Mode == "task" {
 		return nil
 	}
@@ -1532,9 +1545,15 @@ func (p *Provisioner) computeUpdateAvailable(ctx context.Context, spec StoredSpe
 			Reasons:    []string{"rendered by an older AgentHive"},
 		}
 	}
-	currentHash := ChartHash()
-	currentHarnessHashes := p.currentHarnessHashes(ctx, spec)
-	reasons := computeUpdateReasonsFromCR(renderedWith, currentHash, currentHarnessHashes)
+	if settingsErr != nil {
+		return &UpdateAvailable{
+			RenderedBy: renderedWith.AgentHiveVersion,
+			Current:    ahversion.Version,
+			Reasons:    []string{"could not compare (settings unavailable)"},
+		}
+	}
+	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
+	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
 	if len(reasons) == 0 {
 		return nil
 	}
@@ -1543,30 +1562,6 @@ func (p *Provisioner) computeUpdateAvailable(ctx context.Context, spec StoredSpe
 		Current:    ahversion.Version,
 		Reasons:    reasons,
 	}
-}
-
-func (p *Provisioner) currentHarnessHashes(ctx context.Context, spec StoredSpec) map[string]string {
-	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
-	if err != nil {
-		return nil
-	}
-	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
-	if err != nil {
-		return nil
-	}
-	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
-	if err != nil {
-		return nil
-	}
-	routing, err := p.RoutingSettings(ctx)
-	if err != nil {
-		return nil
-	}
-	builtinSkills, err := p.agentSettings.GetHarnessSkills(ctx)
-	if err != nil {
-		return nil
-	}
-	return HarnessHashesFromSpec(spec, harness, capResources, runtimeImage, routing, builtinSkills)
 }
 
 func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {
