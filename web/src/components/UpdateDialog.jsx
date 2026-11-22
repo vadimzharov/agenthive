@@ -38,7 +38,9 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
         <DialogHeader title={`Update "${instance.spec.name}"?`} />
         <DialogBody>
           <p className="text-sm mb-2">
-            {describeUpdate(ua) || ua.reasons.join(", ")}
+            {describeUpdate(ua)
+              ? `This agent was ${describeUpdate(ua)}. Changes since its last apply:`
+              : "Changed since this agent was last applied:"}
           </p>
           <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground">
             {ua.reasons.map((r, i) => (

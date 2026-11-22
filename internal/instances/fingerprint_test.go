@@ -156,6 +156,9 @@ func TestComputeUpdateAvailableOlderAndTask(t *testing.T) {
 	if got := computeUpdateAvailable(StoredSpec{Mode: "task"}, renderInputs{}, nil, "chart"); got != nil {
 		t.Fatalf("task-mode update = %#v, want nil", got)
 	}
+	if got := computeUpdateAvailable(StoredSpec{Provisioning: true}, renderInputs{}, nil, "chart"); got != nil {
+		t.Fatalf("unfinished create update = %#v, want nil", got)
+	}
 	stored := &v1alpha1.RenderedWithStatus{ChartHash: "chart", HarnessHashes: map[string]string{"runtimeImage": "runtime"}}
 	if got := computeUpdateAvailable(StoredSpec{RenderedWithCR: stored}, renderInputs{}, context.Canceled, "chart"); got == nil || !contains(got.Reasons, "could not compare (settings unavailable)") || len(got.Reasons) != 1 {
 		t.Fatalf("settings error update = %#v, want single unavailable reason", got)

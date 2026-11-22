@@ -1539,6 +1539,11 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		return nil
 	}
 	renderedWith := spec.RenderedWithCR
+	// A create that hasn't finished yet has no fingerprint because nothing
+	// was applied yet, not because an older AgentHive rendered it.
+	if renderedWith == nil && spec.Provisioning {
+		return nil
+	}
 	if renderedWith == nil {
 		return &UpdateAvailable{
 			RenderedBy: "unknown",
