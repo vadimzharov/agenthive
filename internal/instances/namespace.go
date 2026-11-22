@@ -346,7 +346,9 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 
 	// Delete the old agent-sa-admin RoleBinding if it exists (left behind
 	// by a previous version that bound to the `admin` ClusterRole).
-	_ = p.k8s.RbacV1().RoleBindings(sandboxNamespace).Delete(ctx, "agent-sa-admin", metav1.DeleteOptions{})
+	if err := p.k8s.RbacV1().RoleBindings(sandboxNamespace).Delete(ctx, "agent-sa-admin", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting old agent-sa-admin RoleBinding: %w", err)
+	}
 
 	rb := &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{

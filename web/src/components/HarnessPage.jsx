@@ -818,7 +818,7 @@ function HarnessCapabilitiesSection() {
               </span>
             </span>
           }
-          description="Ceiling applied to every instance's optional Kubernetes sandbox namespace (admin access to a separate namespace, for deploying/testing manifests). No image of its own -- a namespace + RBAC + quota."
+          description="Ceiling applied to every instance's optional Kubernetes sandbox namespace (scoped access via the agenthive-sandbox ClusterRole to a separate namespace, for deploying/testing manifests). No image of its own -- a namespace + RBAC + quota."
           footer={view["k8s-sandbox"] === "settings" ? sandboxFooter() : skillFooter("k8s-sandbox")}
           headerRight={
             <ViewToggle value={view["k8s-sandbox"]} onChange={(v) => setCardView("k8s-sandbox", v)} />
@@ -864,7 +864,7 @@ function HarnessCapabilitiesSection() {
                 </select>
               </Field>
               {sandbox.podSecurityLevel === "baseline" && (
-                <div className="rounded-md border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                <div className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-200">
                   baseline lets agent pods run as root and add capabilities; use only if a workload you need can't meet
                   restricted.
                 </div>

@@ -1296,7 +1296,10 @@ func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Requ
 	}
 	// Re-label existing sandbox namespaces to match the new PSA level.
 	if err := s.provisioner.RelabelSandboxNamespaces(r.Context(), psa); err != nil {
-		log.Printf("WARNING: re-labeling sandbox namespaces after podSecurityLevel change: %v", err)
+		// Setting was saved; re-label is best-effort but we still report
+		// the failure so the admin knows which namespaces need attention.
+		writeError(w, http.StatusInternalServerError, fmt.Errorf("podSecurityLevel saved but failed to re-label some sandbox namespaces: %w", err))
+		return
 	}
 	s.handleGetK8sSandboxSettings(w, r)
 }

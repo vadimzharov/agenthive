@@ -3,9 +3,11 @@ package instances
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -239,5 +241,171 @@ func TestApplySandboxNeverTouchesForeignNamespace(t *testing.T) {
 	}
 	if cr.Status.SandboxNamespace != "" {
 		t.Fatalf("foreign namespace recorded as this instance's sandbox: %q", cr.Status.SandboxNamespace)
+	}
+}
+
+// TestEnsureK8sSandboxDeletesOldAdminBinding: ensureK8sSandbox deletes the
+// legacy agent-sa-admin RoleBinding (left by a previous version that bound
+// to the `admin` ClusterRole) and creates agent-sa-sandbox → ClusterRole/agenthive-sandbox.
+func TestEnsureK8sSandboxDeletesOldAdminBinding(t *testing.T) {
+	spec := baseSandboxSpec()
+	p, client := newSandboxUpdateProvisioner(t, spec)
+
+	// Pre-create the old admin binding in the sandbox namespace.
+	// First create the sandbox namespace.
+	ctx := context.Background()
+	_, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   testSandboxNS,
+			Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: testInstanceID},
+		},
+	}, metav1.CreateOptions{})
+	if err == nil {
+		// Namespace already exists from newSandboxUpdateProvisioner's sandbox creation path
+		// Ignore - it's fine either way
+	}
+
+	oldRB := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "agent-sa-admin",
+			Namespace: testSandboxNS,
+		},
+		RoleRef: rbacv1.RoleRef{
+			Kind:     "ClusterRole",
+			Name:     "admin",
+			APIGroup: "rbac.authorization.k8s.io",
+		},
+	}
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Create(ctx, oldRB, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run ensureK8sSandbox.
+	quota := defaultK8sSandboxSettings
+	err = p.ensureK8sSandbox(ctx, spec, quota, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Old admin binding should be gone.
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agent-sa-admin", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("agent-sa-admin RoleBinding still exists after ensureK8sSandbox")
+	}
+
+	// New sandbox binding should exist and reference agenthive-sandbox.
+	newRB, err := client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, k8sSandboxRoleBindingName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newRB.RoleRef.Name != "agenthive-sandbox" {
+		t.Fatalf("RoleBinding references %q, want agenthive-sandbox", newRB.RoleRef.Name)
+	}
+}
+
+// TestRelabelSandboxNamespaces: only touches labeled -sandbox namespaces.
+func TestRelabelSandboxNamespaces(t *testing.T) {
+	spec := baseSandboxSpec()
+	p, client := newSandboxUpdateProvisioner(t, spec)
+	ctx := context.Background()
+
+	// Create a sandbox namespace with restricted PSA.
+	sandboxNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   testSandboxNS,
+			Labels: map[string]string{
+				managedByLabel:                       managedByValue,
+				"pod-security.kubernetes.io/enforce": "restricted",
+			},
+		},
+	}
+	_, err := client.CoreV1().Namespaces().Create(ctx, sandboxNS, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create an unlabeled namespace (should NOT be touched).
+	unlabeledNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "some-other-ns",
+			Labels: map[string]string{},
+		},
+	}
+	_, err = client.CoreV1().Namespaces().Create(ctx, unlabeledNS, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-label to baseline.
+	err = p.RelabelSandboxNamespaces(ctx, "baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Sandbox namespace should be updated.
+	ns, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "baseline" {
+		t.Fatalf("sandbox namespace PSA = %q, want baseline", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+
+	// Unlabeled namespace should NOT be touched.
+	ns3, err := client.CoreV1().Namespaces().Get(ctx, "some-other-ns", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, hasLabel := ns3.Labels["pod-security.kubernetes.io/enforce"]; hasLabel {
+		t.Fatal("unlabeled namespace was incorrectly touched by RelabelSandboxNamespaces")
+	}
+
+	// testInstanceNS (does NOT end in -sandbox) should NOT be touched even though
+	// it has the managedBy label.
+	ns2, err := client.CoreV1().Namespaces().Get(ctx, testInstanceNS, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns2.Labels["pod-security.kubernetes.io/enforce"] == "baseline" {
+		// testInstanceNS was created by newSandboxUpdateProvisioner without a PSA label,
+		// so it shouldn't have one now.
+		t.Fatal("non-sandbox namespace was incorrectly touched by RelabelSandboxNamespaces")
+	}
+}
+
+// TestRelabelSandboxNamespacesReturnsError: when a namespace update fails,
+// the error lists the failed namespaces.
+func TestRelabelSandboxNamespacesReturnsError(t *testing.T) {
+	spec := baseSandboxSpec()
+	p, client := newSandboxUpdateProvisioner(t, spec)
+	ctx := context.Background()
+
+	// Create a sandbox namespace.
+	sandboxNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   testSandboxNS,
+			Labels: map[string]string{
+				managedByLabel:                       managedByValue,
+				"pod-security.kubernetes.io/enforce": "restricted",
+			},
+		},
+	}
+	_, err := client.CoreV1().Namespaces().Create(ctx, sandboxNS, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Inject a failure on namespace update.
+	client.PrependReactor("update", "namespaces", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(corev1.Resource("namespaces"), testSandboxNS, errors.New("forbidden"))
+	})
+
+	err = p.RelabelSandboxNamespaces(ctx, "baseline")
+	if err == nil {
+		t.Fatal("expected error from RelabelSandboxNamespaces")
+	}
+	if !strings.Contains(err.Error(), testSandboxNS) {
+		t.Fatalf("error does not mention failed namespace: %v", err)
 	}
 }

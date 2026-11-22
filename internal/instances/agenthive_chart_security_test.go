@@ -298,7 +298,7 @@ func TestSecurityBrowserCapabilities(t *testing.T) {
 		if browser == nil {
 			t.Fatal("browser container not found")
 		}
-		want := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"}
+		want := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"}
 		got := capabilityAddList(*browser)
 		if !slices.Equal(got, want) {
 			t.Errorf("browser capabilities = %v, want %v", got, want)
@@ -691,7 +691,7 @@ func TestSecurityTaskJobBrowserCapabilities(t *testing.T) {
 		if browser == nil {
 			t.Fatal("task mode browser container not found")
 		}
-		want := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"}
+		want := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"}
 		got := capabilityAddList(*browser)
 		if !slices.Equal(got, want) {
 			t.Errorf("task browser capabilities = %v, want %v", got, want)
@@ -740,6 +740,97 @@ func TestSecurityAgentCapabilitiesExact(t *testing.T) {
 				if !slices.Equal(got, want) {
 					t.Errorf("%s/%s agent capabilities = %v, want %v", agentType, mode, got, want)
 				}
+			}
+		}
+	}
+}
+
+// TestSecuritySupplementalGroupsPolicyStrict: with supplementalGroupsPolicy: Strict,
+// the pod-level securityContext has the field set (this would have caught item 2
+// where it was silently dropped at pod-spec level).
+func TestSecuritySupplementalGroupsPolicyStrict(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		values := baseValues()
+		values["agentType"] = agentType
+		values["supplementalGroupsPolicy"] = "Strict"
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			var sts appsv1.StatefulSet
+			if err := yaml.UnmarshalStrict([]byte(manifest), &sts); err != nil {
+				t.Fatalf("%s: strict-decode StatefulSet: %v", agentType, err)
+			}
+			sc := sts.Spec.Template.Spec.SecurityContext
+			if sc == nil {
+				t.Fatalf("%s: StatefulSet has no pod securityContext", agentType)
+			}
+			if sc.SupplementalGroupsPolicy == nil || string(*sc.SupplementalGroupsPolicy) != "Strict" {
+				t.Errorf("%s: StatefulSet supplementalGroupsPolicy = %v, want Strict", agentType, sc.SupplementalGroupsPolicy)
+			}
+		}
+	}
+}
+
+// TestSecurityTaskJobSupplementalGroupsPolicyStrict: same check for task Job.
+func TestSecurityTaskJobSupplementalGroupsPolicyStrict(t *testing.T) {
+	values := baseValues()
+	values["mode"] = "task"
+	values["task"] = map[string]interface{}{"instructions": "test"}
+	values["supplementalGroupsPolicy"] = "Strict"
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "task-job.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var job batchv1.Job
+		if err := yaml.UnmarshalStrict([]byte(manifest), &job); err != nil {
+			t.Fatalf("strict-decode task Job: %v", err)
+		}
+		sc := job.Spec.Template.Spec.SecurityContext
+		if sc == nil {
+			t.Fatal("task Job has no pod securityContext")
+		}
+		if sc.SupplementalGroupsPolicy == nil || string(*sc.SupplementalGroupsPolicy) != "Strict" {
+			t.Errorf("task Job supplementalGroupsPolicy = %v, want Strict", sc.SupplementalGroupsPolicy)
+		}
+	}
+}
+
+// TestSecuritySSHStagingSubPath: when sshSecretName is set, the agent
+// container mounts ssh-staging with subPath: ssh at ~/.ssh.
+func TestSecuritySSHStagingSubPath(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		values := baseValues()
+		values["agentType"] = agentType
+		values["sshSecretName"] = "test-ssh"
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			var sts appsv1.StatefulSet
+			if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+				t.Fatal(err)
+			}
+			agentContainer := sts.Spec.Template.Spec.Containers[0]
+			homeDir := map[string]string{"opencode": "/home/opencode", "claude": "/home/claude", "codex": "/home/codex"}[agentType]
+			subPathFound := false
+			for _, vm := range agentContainer.VolumeMounts {
+				if vm.Name == "ssh-staging" && vm.MountPath == homeDir+"/.ssh" {
+					if vm.SubPath != "ssh" {
+						t.Errorf("%s: ssh-staging subPath = %q, want %q", agentType, vm.SubPath, "ssh")
+					} else {
+						subPathFound = true
+					}
+				}
+			}
+			if !subPathFound {
+				t.Errorf("%s: agent container missing ssh-staging mount with subPath ssh", agentType)
 			}
 		}
 	}

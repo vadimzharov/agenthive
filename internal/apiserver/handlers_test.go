@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,6 +10,10 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -242,5 +247,83 @@ func TestResolveCredentialRequestNamesAcceptsAttachedOnUpdate(t *testing.T) {
 	want := `env credential "` + otherCred.ID + `" does not exist -- detach it or recreate it`
 	if err.Error() != want {
 		t.Fatalf("error = %q, want %q", err.Error(), want)
+	}
+}
+
+// TestK8sSandboxSettingsValidation: PUT /api/settings/k8s-sandbox validates
+// podSecurityLevel — "privileged" → 400, empty → defaults to "restricted".
+func TestK8sSandboxSettingsValidation(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	settings := instances.NewAgentSettingsStore(clientset, testNS)
+
+	// We need a provisioner with a k8s client for RelabelSandboxNamespaces.
+	// Use the same fake clientset — no sandbox namespaces exist, so the list returns empty.
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(clientset, dyn, testNS)
+	prov := instances.NewProvisioner(clientset, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	srv := &Server{
+		agentSettings: settings,
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+	}
+	srv.mux.HandleFunc("PUT /api/settings/k8s-sandbox", func(w http.ResponseWriter, r *http.Request) {
+		srv.handleSetK8sSandboxSettings(w, r)
+	})
+
+	// "privileged" → 400
+	{
+		body := strings.NewReader(`{"podSecurityLevel":"privileged"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/k8s-sandbox", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("privileged: status = %d, want 400", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "podSecurityLevel must be") {
+			t.Fatalf("privileged: body = %s", rec.Body.String())
+		}
+	}
+
+	// empty → defaults to restricted (200)
+	{
+		body := strings.NewReader(`{}`)
+		req := httptest.NewRequest("PUT", "/api/settings/k8s-sandbox", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("empty: status = %d, want 200", rec.Code)
+		}
+		// Verify the saved value
+		got, err := settings.GetK8sSandboxSettings(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.PodSecurityLevel != "restricted" {
+			t.Fatalf("saved podSecurityLevel = %q, want restricted", got.PodSecurityLevel)
+		}
+	}
+
+	// "baseline" → 200
+	{
+		body := strings.NewReader(`{"podSecurityLevel":"baseline"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/k8s-sandbox", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("baseline: status = %d, want 200", rec.Code)
+		}
+	}
+
+	// "restricted" → 200
+	{
+		body := strings.NewReader(`{"podSecurityLevel":"restricted"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/k8s-sandbox", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("restricted: status = %d, want 200", rec.Code)
+		}
 	}
 }

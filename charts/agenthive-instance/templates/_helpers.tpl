@@ -209,7 +209,7 @@ initContainers:
       - sh
       - -c
       - |
-        set -eu
+        set -euo pipefail
         tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
     volumeMounts:
       - name: agent-runtime
@@ -227,7 +227,7 @@ initContainers:
       - sh
       - -c
       - |
-        set -eu
+        set -euo pipefail
         tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
         mkdir -p /mnt/agent-tools/root
         tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
