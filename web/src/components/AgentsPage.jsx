@@ -300,7 +300,7 @@ export function AgentsPage({
             onOpenAgent={onOpenAgent}
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
-            onUpdate={handleUpdate}
+            onUpdate={setSingleUpdateTarget}
           />
         </Card>
       ) : (
