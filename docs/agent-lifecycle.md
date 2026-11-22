@@ -40,7 +40,7 @@ Changing a global Harness or routing setting does not continuously re-render exi
 - `built-in skills`, only when applicable skills render;
 - `rendered by an older AgentHive` when there is no prior fingerprint.
 
-When current settings cannot be read for comparison, the API reports `could not compare (settings unavailable)` rather than guessing specific drift. Custom skill content has a separate `skillsOutdated` indicator; it is not one of the built-in-skill fingerprint reasons (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`).
+When current settings cannot be read for comparison, the API reports `could not compare (settings unavailable)` rather than guessing specific drift. Custom skill content has a separate `skillsOutdated` indicator; it is not one of the built-in-skill fingerprint reasons (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`). `updateAvailable` is computed from stored `status.renderedWith` and current inputs; inspect that status field directly on the AgentInstance resource when you need the raw hashes.
 
 ## 4. Upgrading AgentHive
 
