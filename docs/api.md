@@ -191,10 +191,11 @@ return `404`.
 **Scopes:**
 
 - **`full`** — same rights as the owner identity.
-- **`read-only`** — only safe `GET` reads. All mutating methods
-  (POST/PUT/PATCH/DELETE), WebSocket upgrades, and sensitive `GET` routes
-  (terminal, browser, password, shell, logs, instance details, edit-session
-  shell) are denied with `403`.
+- **`read-only`** — only explicitly allowlisted `GET` route patterns (`/api/auth/me`,
+  `/api/auth/keys`, instance list/detail, saved-configs, credentials,
+  custom-skills, repositories, agent defaults, runtime classes, and selected
+  read-only settings). All other routes, mutating methods, and WebSocket
+  upgrades are denied with `403`.
 
 **Limits:** 10 active keys per user. Expired keys are garbage-collected after
 7 days. Keys cannot create or revoke other keys — only session or proxy
@@ -232,7 +233,7 @@ Request body:
 
 | Field | Description |
 |---|---|
-| `name` | Display name (required) |
+| `name` | Display name (required; 1–64 printable characters) |
 | `scope` | `full` or `read-only` (required) |
 | `expiresAt` | RFC3339 expiry (optional; defaults to configured default) |
 
@@ -245,7 +246,7 @@ Response:
 | Status | Meaning |
 |---|---|
 | `201` | Key created; `key` field contains the bearer token. |
-| `400` | Invalid scope or expiry format. |
+| `400` | Invalid name, scope, expiry format, or expiry bounds. |
 | `403` | Quota exceeded (10 active keys) or authenticated via API key. |
 | `404` | API keys disabled (`auth.mode=none`). |
 

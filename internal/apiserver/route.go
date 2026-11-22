@@ -15,10 +15,11 @@ import (
 // routeEntry is one registered route with its access level and optional
 // sensitive-read flag.
 type routeEntry struct {
-	pattern       string
-	level         AccessLevel
-	handler       http.HandlerFunc
-	sensitiveRead bool
+	pattern         string
+	level           AccessLevel
+	handler         http.HandlerFunc
+	sensitiveRead   bool
+	readOnlyAllowed bool
 }
 
 // route registers a route with the given access level.
@@ -27,8 +28,12 @@ func (s *Server) route(pattern string, level AccessLevel, handler http.HandlerFu
 	if level == levelUnset {
 		panic(fmt.Sprintf("route %q registered without an access level", pattern))
 	}
-	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, handler))
+	readOnlyAllowed, classified := readOnlyAllowedPatterns[pattern]
+	if !classified {
+		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
+	}
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, readOnlyAllowed: readOnlyAllowed})
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, false, readOnlyAllowed, handler))
 }
 
 // routeSensitive registers a route with the sensitive-read flag set,
@@ -37,8 +42,12 @@ func (s *Server) routeSensitive(pattern string, level AccessLevel, handler http.
 	if level == levelUnset {
 		panic(fmt.Sprintf("route %q registered without an access level", pattern))
 	}
-	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true})
-	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, handler))
+	readOnlyAllowed, classified := readOnlyAllowedPatterns[pattern]
+	if !classified {
+		panic(fmt.Sprintf("route %q has no read-only scope classification", pattern))
+	}
+	s.routeEntries = append(s.routeEntries, routeEntry{pattern: pattern, level: level, handler: handler, sensitiveRead: true, readOnlyAllowed: readOnlyAllowed})
+	s.mux.Handle(pattern, s.makeMiddleware(pattern, level, true, readOnlyAllowed, handler))
 }
 
 // shouldAudit reports whether this request should produce an audit line.
@@ -83,7 +92,7 @@ func shouldAudit(r *http.Request, sensitiveRead bool, status int) bool {
 }
 
 // makeMiddleware builds the middleware chain for a route.
-func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead bool, handler http.HandlerFunc) http.Handler {
+func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead, readOnlyAllowed bool, handler http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// 0. CSRF Content-Type check for mutating methods.
 		// Every POST/PUT/PATCH/DELETE that has a body OR any Content-Type
@@ -134,7 +143,11 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 			// it per request, so the role tracks adminUsers and a removed
 			// user's outstanding tokens stop working. For proxy mode the
 			// role is frozen in the token's "r" claim (shorter lifetime).
-			if rr, ok := s.authenticator.(subjectRoleResolver); ok {
+			rr, ok := s.authenticator.(subjectRoleResolver)
+			if s.localAuth != nil {
+				rr, ok = s.localAuth, true
+			}
+			if ok {
 				role, known := rr.RoleForSubject(claims.Subject)
 				if !known {
 					writeError(w, http.StatusUnauthorized, errors.New("invalid proxy token"))
@@ -190,7 +203,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		}
 
 		// 6b. Scope enforcement for read-only API keys.
-		if !scopeEnforcement(r, id, pattern) {
+		if !scopeEnforcement(r, id, readOnlyAllowed) {
 			writeError(w, http.StatusForbidden, scopeDeniedError())
 			if s.auditLogger != nil {
 				s.auditLogger.Log(s.auditRecord(r, pattern, id, role, http.StatusForbidden, sensitiveRead))
@@ -332,6 +345,7 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	rec.Actor.Subject = id.Subject
 	rec.Actor.Role = role
 	rec.Actor.Via = id.Via
+	rec.Actor.APIKeyID = id.APIKeyID
 
 	// Derive target from path.
 	targetKind := ""

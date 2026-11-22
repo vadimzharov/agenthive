@@ -1467,11 +1467,8 @@ func (s *AgentSettingsStore) GetAPIKeyMaxExpiryDays(ctx context.Context) (int, e
 
 // SetAPIKeyExpirySettings saves the default and max expiry settings.
 func (s *AgentSettingsStore) SetAPIKeyExpirySettings(ctx context.Context, defaultDays, maxDays int) error {
-	if defaultDays <= 0 || maxDays <= 0 {
-		return fmt.Errorf("expiry days must be positive")
-	}
-	if defaultDays > maxDays {
-		return fmt.Errorf("default expiry (%d days) cannot exceed maximum (%d days)", defaultDays, maxDays)
+	if defaultDays < 1 || maxDays < 1 || defaultDays > maxDays {
+		return fmt.Errorf("expiry days must satisfy 1 <= default <= max")
 	}
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
 		if data == nil {

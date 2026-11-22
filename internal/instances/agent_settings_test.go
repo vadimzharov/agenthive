@@ -12,6 +12,18 @@ import (
 // A terminal label customized before issue #34 (stored under the legacy
 // opencode-only key) must survive the rename, and the first save under
 // the new key must retire the legacy one.
+func TestAPIKeyExpirySettingsValidateBounds(t *testing.T) {
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	for _, tc := range []struct{ defaultDays, maxDays int }{{0, 1}, {1, 0}, {2, 1}} {
+		if err := s.SetAPIKeyExpirySettings(context.Background(), tc.defaultDays, tc.maxDays); err == nil {
+			t.Errorf("SetAPIKeyExpirySettings(%d, %d) unexpectedly succeeded", tc.defaultDays, tc.maxDays)
+		}
+	}
+	if err := s.SetAPIKeyExpirySettings(context.Background(), 1, 1); err != nil {
+		t.Fatalf("SetAPIKeyExpirySettings(1, 1): %v", err)
+	}
+}
+
 func TestTerminalLabelLegacyMigration(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset(&corev1.ConfigMap{

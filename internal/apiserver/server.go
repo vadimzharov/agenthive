@@ -124,7 +124,12 @@ func (s *Server) SetProxyAuth(pa Authenticator) {
 func (s *Server) SetAPIKeyAuth(store *apikeys.Store, adminUsers []string) {
 	s.apiKeyStore = store
 	// Build the chain: API key first, then the existing mode authenticator.
-	keyAuth := NewAPIKeyAuthenticator(store, s.localAuth, adminUsers)
+	var roleResolver subjectRoleResolver
+	if s.localAuth != nil {
+		roleResolver = s.localAuth
+	}
+	keyAuth := NewAPIKeyAuthenticator(store, roleResolver, adminUsers)
+	keyAuth.SetAuthMode(s.authMode)
 	s.authenticator = &AuthenticatorChain{
 		authenticators: []Authenticator{keyAuth, s.authenticator},
 	}
@@ -413,6 +418,12 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var req apikeys.CreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
 	// Keys cannot manage keys — only session/proxy identities can create.
 	id := identityFromContext(r.Context())
 	if id.Via == "api-key" {
@@ -420,13 +431,11 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req apikeys.CreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeError(w, http.StatusBadRequest, err)
+	// Validate scope
+	if !apikeys.ValidKeyName(req.Name) {
+		writeError(w, http.StatusBadRequest, errors.New("name must be 1-64 printable characters"))
 		return
 	}
-
-	// Validate scope
 	if req.Scope != apikeys.ScopeFull && req.Scope != apikeys.ScopeReadOnly {
 		writeError(w, http.StatusBadRequest, errors.New("scope must be \"full\" or \"read-only\""))
 		return
@@ -445,6 +454,15 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 
 	// Compute expiry
 	var expiresAt time.Time
+	defaultDays, maxDays := apikeys.DefaultExpiryDays, apikeys.MaxExpiryDays
+	if s.agentSettings != nil {
+		if days, err := s.agentSettings.GetAPIKeyDefaultExpiryDays(r.Context()); err == nil && days > 0 {
+			defaultDays = days
+		}
+		if days, err := s.agentSettings.GetAPIKeyMaxExpiryDays(r.Context()); err == nil && days > 0 {
+			maxDays = days
+		}
+	}
 	if req.ExpiresAt != "" {
 		expiresAt, err = time.Parse(time.RFC3339, req.ExpiresAt)
 		if err != nil {
@@ -455,14 +473,11 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, errors.New("expiresAt must be in the future"))
 			return
 		}
-		// Check max expiry
-		maxDays, _ := s.agentSettings.GetAPIKeyMaxExpiryDays(r.Context())
 		if expiresAt.Sub(time.Now().UTC()) > time.Duration(maxDays)*24*time.Hour {
 			writeError(w, http.StatusBadRequest, fmt.Errorf("expiresAt exceeds maximum of %d days", maxDays))
 			return
 		}
 	} else {
-		defaultDays, _ := s.agentSettings.GetAPIKeyDefaultExpiryDays(r.Context())
 		expiresAt = time.Now().UTC().Add(time.Duration(defaultDays) * 24 * time.Hour)
 	}
 
@@ -530,6 +545,10 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 
 	err := s.apiKeyStore.Delete(r.Context(), keyID)
 	if err != nil {
+		if errors.Is(err, apikeys.ErrNotFound) {
+			writeError(w, http.StatusNotFound, err)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -552,6 +571,12 @@ func (s *Server) handleGetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return
+	}
+	if defaultDays <= 0 {
+		defaultDays = apikeys.DefaultExpiryDays
+	}
+	if maxDays <= 0 {
+		maxDays = apikeys.MaxExpiryDays
 	}
 	writeJSON(w, http.StatusOK, map[string]int{
 		"defaultExpiryDays": defaultDays,

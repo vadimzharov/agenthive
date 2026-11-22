@@ -6,12 +6,14 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -47,11 +49,16 @@ const (
 	// LabelKeyOwner is the label for the owner-key hash (selector use).
 	LabelKeyOwner = "agenthive.io/owner-key"
 
+	LabelKeyKind      = "agenthive.io/kind"
+	LabelKeyKindValue = "api-key"
+
 	// AnnotationOwnerSubject is the owner subject annotation.
 	AnnotationOwnerSubject = "agenthive.io/owner-subject"
 
 	// AnnotationOwnerEmail is the owner email annotation.
 	AnnotationOwnerEmail = "agenthive.io/owner-email"
+
+	AnnotationProxySubject = "agenthive.io/proxy-subject"
 
 	// AnnotationDisplayName is the display name annotation.
 	AnnotationDisplayName = "agenthive.io/display-name"
@@ -85,15 +92,17 @@ const (
 
 // Key is the metadata returned in list responses.
 type Key struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Key       string `json:"key,omitempty"` // only in create response
-	Owner     string `json:"owner"`
-	Scope     Scope  `json:"scope"`
-	CreatedAt string `json:"createdAt"`
-	ExpiresAt string `json:"expiresAt"`
-	LastUsed  string `json:"lastUsed,omitempty"`
-	Status    string `json:"status"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Key          string `json:"key,omitempty"` // only in create response
+	Owner        string `json:"owner"`
+	OwnerEmail   string `json:"-"`
+	ProxySubject string `json:"-"`
+	Scope        Scope  `json:"scope"`
+	CreatedAt    string `json:"createdAt"`
+	ExpiresAt    string `json:"expiresAt"`
+	LastUsed     string `json:"lastUsed,omitempty"`
+	Status       string `json:"status"`
 }
 
 // CreateRequest is the request body for creating a new API key.
@@ -188,14 +197,63 @@ func OwnerKeyLabel(subject string) string {
 	return "ok" + hex.EncodeToString(h[:8])
 }
 
+func proxySubject(subject string) string {
+	if strings.HasPrefix(subject, "header:") {
+		return strings.TrimPrefix(subject, "header:")
+	}
+	if strings.HasPrefix(subject, "jwt:") {
+		if i := strings.LastIndex(subject, "#"); i >= 0 {
+			return subject[i+1:]
+		}
+	}
+	return ""
+}
+
+func ValidKeyName(name string) bool {
+	if name == "" || len([]rune(name)) > 64 {
+		return false
+	}
+	for _, r := range name {
+		if !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // SecretName returns the Kubernetes Secret name for a given key ID.
 func SecretName(id string) string {
 	return "agenthive-key-" + id
 }
 
+func isAPIKeySecret(sec *corev1.Secret) bool {
+	if !strings.HasPrefix(sec.Name, "agenthive-key-") {
+		return false
+	}
+	if sec.Labels[LabelKeyKind] == LabelKeyKindValue {
+		return true
+	}
+	id := strings.TrimPrefix(sec.Name, "agenthive-key-")
+	_, err := base64.RawURLEncoding.DecodeString(id)
+	expiresAt, expiryErr := time.Parse(time.RFC3339, sec.Annotations[AnnotationExpiresAt])
+	scope := Scope(sec.Annotations[AnnotationScope])
+	return sec.Labels["app.kubernetes.io/managed-by"] == LabelManagedBy && len(id) == idEncodedLen && err == nil && len(sec.Data["digest"]) == sha256.Size && sec.Annotations[AnnotationKeyID] == id && sec.Annotations[AnnotationOwnerSubject] != "" && expiryErr == nil && !expiresAt.IsZero() && (scope == ScopeFull || scope == ScopeReadOnly) && sec.Annotations[AnnotationKeyName] != ""
+}
+
+func labelAPIKeySecret(ctx context.Context, client kubernetes.Interface, namespace string, sec *corev1.Secret) error {
+	if sec.Labels[LabelKeyKind] == LabelKeyKindValue {
+		return nil
+	}
+	_, err := client.CoreV1().Secrets(namespace).Patch(ctx, sec.Name, "application/merge-patch+json", []byte(`{"metadata":{"labels":{"`+LabelKeyKind+`":"`+LabelKeyKindValue+`"}}}`), metav1.PatchOptions{})
+	return err
+}
+
 // Create creates a new API key Secret and returns the key metadata.
 // The caller must pass the full key value (only used once, never stored).
 func (s *Store) Create(ctx context.Context, ownerSubject, ownerEmail, displayName string, scope Scope, expiresAt time.Time, keyName string) (*Key, error) {
+	if !ValidKeyName(keyName) {
+		return nil, errors.New("key name must be 1-64 printable characters")
+	}
 	value, id := GenerateKey()
 	secretName := SecretName(id)
 
@@ -209,10 +267,13 @@ func (s *Store) Create(ctx context.Context, ownerSubject, ownerEmail, displayNam
 			Namespace: s.namespace,
 			Labels: map[string]string{
 				"app.kubernetes.io/managed-by": LabelManagedBy,
+				LabelKeyKind:                   LabelKeyKindValue,
 				LabelKeyOwner:                  ownerLabel,
 			},
 			Annotations: map[string]string{
 				AnnotationOwnerSubject: ownerSubject,
+				AnnotationOwnerEmail:   ownerEmail,
+				AnnotationProxySubject: proxySubject(ownerSubject),
 				AnnotationCreatedAt:    time.Now().UTC().Format(time.RFC3339),
 				AnnotationExpiresAt:    expiresAt.UTC().Format(time.RFC3339),
 				AnnotationScope:        string(scope),
@@ -238,14 +299,16 @@ func (s *Store) Create(ctx context.Context, ownerSubject, ownerEmail, displayNam
 	}
 
 	return &Key{
-		ID:        id,
-		Name:      keyName,
-		Key:       value,
-		Owner:     ownerSubject,
-		Scope:     scope,
-		CreatedAt: sec.Annotations[AnnotationCreatedAt],
-		ExpiresAt: sec.Annotations[AnnotationExpiresAt],
-		Status:    "active",
+		ID:           id,
+		Name:         keyName,
+		Key:          value,
+		Owner:        ownerSubject,
+		OwnerEmail:   ownerEmail,
+		ProxySubject: proxySubject(ownerSubject),
+		Scope:        scope,
+		CreatedAt:    sec.Annotations[AnnotationCreatedAt],
+		ExpiresAt:    sec.Annotations[AnnotationExpiresAt],
+		Status:       "active",
 	}, nil
 }
 
@@ -259,20 +322,14 @@ func (s *Store) Get(ctx context.Context, id, secret string) (*Key, error) {
 		}
 		return nil, fmt.Errorf("getting API key Secret: %w", err)
 	}
+	if !isAPIKeySecret(sec) {
+		return nil, ErrNotFound
+	}
 
 	// Verify digest
 	stored := sec.Data["digest"]
 	presented := sha256.Sum256([]byte(secret))
-	if len(stored) != len(presented) {
-		return nil, ErrInvalidKey
-	}
-	match := 0
-	for i := range stored {
-		if stored[i] == presented[i] {
-			match++
-		}
-	}
-	if match != len(stored) {
+	if subtle.ConstantTimeCompare(stored, presented[:]) != 1 {
 		return nil, ErrInvalidKey
 	}
 
@@ -288,13 +345,14 @@ func (s *Store) Get(ctx context.Context, id, secret string) (*Key, error) {
 	return s.secretToKey(sec), nil
 }
 
-func (s *Store) updateLastUsed(ctx context.Context, sec *corev1.Secret, id string) {
+func (s *Store) updateLastUsed(_ context.Context, sec *corev1.Secret, id string) {
 	lastUsed, _ := time.Parse(time.RFC3339, sec.Annotations[AnnotationLastUsedAt])
 	if time.Since(lastUsed) < time.Hour {
 		return
 	}
-	// Best-effort, don't block auth on annotation update.
 	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
 		_ = s.updateAnnotation(ctx, SecretName(id), AnnotationLastUsedAt, time.Now().UTC().Format(time.RFC3339))
 	}()
 }
@@ -316,26 +374,42 @@ func (s *Store) secretToKey(sec *corev1.Secret) *Key {
 	}
 
 	return &Key{
-		ID:        sec.Annotations[AnnotationKeyID],
-		Name:      sec.Annotations[AnnotationKeyName],
-		Owner:     sec.Annotations[AnnotationOwnerSubject],
-		Scope:     Scope(sec.Annotations[AnnotationScope]),
-		CreatedAt: sec.Annotations[AnnotationCreatedAt],
-		ExpiresAt: sec.Annotations[AnnotationExpiresAt],
-		LastUsed:  sec.Annotations[AnnotationLastUsedAt],
-		Status:    status,
+		ID:           sec.Annotations[AnnotationKeyID],
+		Name:         sec.Annotations[AnnotationKeyName],
+		Owner:        sec.Annotations[AnnotationOwnerSubject],
+		OwnerEmail:   sec.Annotations[AnnotationOwnerEmail],
+		ProxySubject: sec.Annotations[AnnotationProxySubject],
+		Scope:        Scope(sec.Annotations[AnnotationScope]),
+		CreatedAt:    sec.Annotations[AnnotationCreatedAt],
+		ExpiresAt:    sec.Annotations[AnnotationExpiresAt],
+		LastUsed:     sec.Annotations[AnnotationLastUsedAt],
+		Status:       status,
 	}
 }
 
 // List returns all keys for a given owner. Admins can pass "" to list all.
 func (s *Store) List(ctx context.Context, ownerSubject string) ([]*Key, error) {
-	opts := metav1.ListOptions{
-		LabelSelector: "app.kubernetes.io/managed-by=" + LabelManagedBy,
+	legacyOpts := metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=" + LabelManagedBy}
+	if ownerSubject != "" {
+		legacyOpts.LabelSelector += "," + LabelKeyOwner + "=" + OwnerKeyLabel(ownerSubject)
 	}
+	legacy, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, legacyOpts)
+	if err != nil {
+		return nil, fmt.Errorf("listing API key Secrets: %w", err)
+	}
+	for i := range legacy.Items {
+		sec := &legacy.Items[i]
+		if isAPIKeySecret(sec) && sec.Labels[LabelKeyKind] != LabelKeyKindValue {
+			if err := labelAPIKeySecret(ctx, s.client, s.namespace, sec); err != nil {
+				return nil, fmt.Errorf("migrating API key Secret label: %w", err)
+			}
+		}
+	}
+
+	opts := metav1.ListOptions{LabelSelector: LabelKeyKind + "=" + LabelKeyKindValue}
 	if ownerSubject != "" {
 		opts.LabelSelector += "," + LabelKeyOwner + "=" + OwnerKeyLabel(ownerSubject)
 	}
-
 	secs, err := s.client.CoreV1().Secrets(s.namespace).List(ctx, opts)
 	if err != nil {
 		return nil, fmt.Errorf("listing API key Secrets: %w", err)
@@ -343,6 +417,9 @@ func (s *Store) List(ctx context.Context, ownerSubject string) ([]*Key, error) {
 
 	keys := make([]*Key, 0, len(secs.Items))
 	for i := range secs.Items {
+		if !isAPIKeySecret(&secs.Items[i]) {
+			continue
+		}
 		keys = append(keys, s.secretToKey(&secs.Items[i]))
 	}
 
@@ -369,8 +446,21 @@ func (s *Store) CountActive(ctx context.Context, ownerSubject string) (int, erro
 
 // Delete removes a key Secret by ID.
 func (s *Store) Delete(ctx context.Context, id string) error {
-	err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, SecretName(id), metav1.DeleteOptions{})
-	if err != nil && !apierrors.IsNotFound(err) {
+	name := SecretName(id)
+	sec, err := s.client.CoreV1().Secrets(s.namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNotFound
+		}
+		return fmt.Errorf("getting API key Secret: %w", err)
+	}
+	if !isAPIKeySecret(sec) {
+		return ErrNotFound
+	}
+	if err := s.client.CoreV1().Secrets(s.namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ErrNotFound
+		}
 		return fmt.Errorf("deleting API key Secret: %w", err)
 	}
 	return nil
@@ -379,6 +469,9 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 func (s *Store) cleanupExpired(ctx context.Context, secs []corev1.Secret) {
 	now := time.Now().UTC()
 	for i := range secs {
+		if !isAPIKeySecret(&secs[i]) {
+			continue
+		}
 		expiresAt, err := time.Parse(time.RFC3339, secs[i].Annotations[AnnotationExpiresAt])
 		if err != nil {
 			continue

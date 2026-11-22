@@ -13,19 +13,24 @@ import (
 // resolved before session cookies or proxy JWTs.
 type APIKeyAuthenticator struct {
 	store      *apikeys.Store
-	roleRes    subjectRoleResolver // local mode: resolves role from subject
-	adminUsers []string            // proxy mode: admin users list
+	roleRes    subjectRoleResolver
+	adminUsers []string
+	authMode   AuthMode
 }
 
 // NewAPIKeyAuthenticator creates a new API key authenticator.
 // Pass localAuth for local mode (role resolved per-request from htpasswd cache).
-// Pass nil for proxy mode (role resolved from adminUsers list).
+// Proxy mode uses stored proxy subject/email metadata and the configured admin users.
 func NewAPIKeyAuthenticator(store *apikeys.Store, roleRes subjectRoleResolver, adminUsers []string) *APIKeyAuthenticator {
 	return &APIKeyAuthenticator{
 		store:      store,
 		roleRes:    roleRes,
 		adminUsers: adminUsers,
 	}
+}
+
+func (a *APIKeyAuthenticator) SetAuthMode(mode AuthMode) {
+	a.authMode = mode
 }
 
 // Auth extracts the API key from the Authorization header and validates it.
@@ -63,13 +68,14 @@ func (a *APIKeyAuthenticator) Auth(r *http.Request) (Identity, error) {
 	}
 
 	// Resolve role from owner
-	role, known := a.resolveRole(key.Owner)
+	role, known := a.resolveRole(key)
 	if !known {
 		return Identity{}, errors.New("invalid API key")
 	}
 
 	return Identity{
 		Subject:     key.Owner,
+		Email:       key.OwnerEmail,
 		Via:         "api-key",
 		Role:        role,
 		APIKeyID:    id,
@@ -77,15 +83,29 @@ func (a *APIKeyAuthenticator) Auth(r *http.Request) (Identity, error) {
 	}, nil
 }
 
-func (a *APIKeyAuthenticator) resolveRole(ownerSubject string) (string, bool) {
+func (a *APIKeyAuthenticator) RoleForSubject(subject string) (string, bool) {
 	if a.roleRes != nil {
-		return a.roleRes.RoleForSubject(ownerSubject)
+		return a.roleRes.RoleForSubject(subject)
 	}
-	// Proxy mode: role is admin only if owner is in adminUsers.
-	for _, u := range a.adminUsers {
-		if u == ownerSubject {
-			return "admin", true
+	return "", false
+}
+
+func (a *APIKeyAuthenticator) resolveRole(key *apikeys.Key) (string, bool) {
+	if a.authMode == AuthModeProxy {
+		subject := key.ProxySubject
+		if subject == "" {
+			if strings.HasPrefix(key.Owner, "header:") {
+				subject = strings.TrimPrefix(key.Owner, "header:")
+			} else if strings.HasPrefix(key.Owner, "jwt:") {
+				if i := strings.LastIndex(key.Owner, "#"); i >= 0 {
+					subject = key.Owner[i+1:]
+				}
+			}
 		}
+		return computeProxyRole(subject, key.OwnerEmail, nil, nil, a.adminUsers), true
+	}
+	if a.roleRes != nil {
+		return a.roleRes.RoleForSubject(key.Owner)
 	}
 	return "user", true
 }

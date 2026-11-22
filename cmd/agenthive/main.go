@@ -227,13 +227,11 @@ func run() error {
 		apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else if authMode == apiserver.AuthModeProxy {
-		if err := wireProxyAuth(ctx, clientset, storeNamespace, srv); err != nil {
+		adminUsers, err := wireProxyAuth(ctx, clientset, storeNamespace, srv)
+		if err != nil {
 			return err
 		}
 
-		// Wire API key auth (local/proxy only).
-		adminUsersRaw := envOr("AGENTHIVE_PROXY_ADMIN_USERS", "")
-		adminUsers := splitComma(adminUsersRaw)
 		apiKeyStore := apikeys.NewStore(clientset, storeNamespace)
 		srv.SetAPIKeyAuth(apiKeyStore, adminUsers)
 	} else {
@@ -468,7 +466,7 @@ func ensureUsersSecret(ctx context.Context, clientset kubernetes.Interface, name
 }
 
 // wireProxyAuth wires the proxy authenticator for auth.mode=proxy.
-func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespace string, srv *apiserver.Server) error {
+func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespace string, srv *apiserver.Server) ([]string, error) {
 	trust := envOr("AGENTHIVE_PROXY_TRUST", "")
 	if trust == "" {
 		log.Fatal("auth.proxy.trust is required for auth.mode=proxy (set to \"jwt\" or \"sharedSecret\")")
@@ -506,7 +504,7 @@ func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespac
 
 		jwtAuth, err := apiserver.NewJWTAuthenticator(ctx, issuerURL, jwksURL, audience, header, claims, adminGroups, adminUsers)
 		if err != nil {
-			return fmt.Errorf("creating JWT authenticator: %w", err)
+			return nil, fmt.Errorf("creating JWT authenticator: %w", err)
 		}
 		srv.SetProxyAuth(jwtAuth)
 		apiserver.SetStripExtraHeaders(jwtAuth.GetStrippedHeaders())
@@ -520,7 +518,7 @@ func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespac
 
 		secret, err := readSecretValue(context.Background(), clientset, namespace, secretName, "secret")
 		if err != nil {
-			return fmt.Errorf("reading shared secret: %w", err)
+			return nil, fmt.Errorf("reading shared secret: %w", err)
 		}
 
 		ssAuth := apiserver.NewSharedSecretAuthenticator(secret, authHeader, userHeader, emailHeader, groupsHeader, adminGroups, adminUsers)
@@ -528,10 +526,10 @@ func wireProxyAuth(ctx context.Context, clientset kubernetes.Interface, namespac
 		apiserver.SetStripExtraHeaders(ssAuth.GetStrippedHeaders())
 
 	default:
-		log.Fatalf("auth.proxy.trust=%q is not valid (must be \"jwt\" or \"sharedSecret\")", trust)
+		return nil, fmt.Errorf("auth.proxy.trust=%q is not valid (must be \"jwt\" or \"sharedSecret\")", trust)
 	}
 
-	return nil
+	return adminUsers, nil
 }
 
 func readSecretValue(ctx context.Context, clientset kubernetes.Interface, namespace, secretName, key string) ([]byte, error) {

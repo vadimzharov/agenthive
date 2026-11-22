@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -21,6 +22,9 @@ func newTestKeyStore(t *testing.T) (*apikeys.Store, *fake.Clientset) {
 
 func createTestKey(t *testing.T, store *apikeys.Store, owner, email, name string, scope apikeys.Scope, days int) *apikeys.Key {
 	t.Helper()
+	if name == "" {
+		name = "test-key"
+	}
 	key, err := store.Create(nil, owner, email, name, scope, time.Now().UTC().Add(time.Duration(days)*24*time.Hour), name)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -100,6 +104,35 @@ func TestAPIKeyAuthenticatorValidKey(t *testing.T) {
 	}
 }
 
+func TestAPIKeyAuthenticatorProxyAdminGroupOnlyDoesNotGrantAdmin(t *testing.T) {
+	store, _ := newTestKeyStore(t)
+	key := createTestKey(t, store, "jwt:issuer#subject-1", "user@example.com", "User", apikeys.ScopeFull, 30)
+	auth := NewAPIKeyAuthenticator(store, nil, []string{"admin@example.com"})
+	auth.SetAuthMode(AuthModeProxy)
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set("Authorization", "Bearer "+key.Key)
+	id, err := auth.Auth(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id.Role != "user" {
+		t.Fatalf("role = %q, want user when owner only has an admin group", id.Role)
+	}
+}
+
+func TestAPIKeyAuthenticatorProxyWithoutAdminUsers(t *testing.T) {
+	store, _ := newTestKeyStore(t)
+	key := createTestKey(t, store, "header:alice", "admin@example.com", "Alice", apikeys.ScopeFull, 30)
+	auth := NewAPIKeyAuthenticator(store, nil, nil)
+	auth.SetAuthMode(AuthModeProxy)
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set("Authorization", "Bearer "+key.Key)
+	id, err := auth.Auth(req)
+	if err != nil || id.Role != "user" {
+		t.Fatalf("Auth role = %q, err = %v, want user", id.Role, err)
+	}
+}
+
 func TestAPIKeyAuthenticatorRoleLocal(t *testing.T) {
 	store, _ := newTestKeyStore(t)
 
@@ -125,10 +158,11 @@ func TestAPIKeyAuthenticatorRoleLocal(t *testing.T) {
 
 func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 	store, _ := newTestKeyStore(t)
-	auth := NewAPIKeyAuthenticator(store, nil, []string{"local:admin"})
+	auth := NewAPIKeyAuthenticator(store, nil, []string{"admin@example.invalid", "alice"})
+	auth.SetAuthMode(AuthModeProxy)
 
 	// Non-admin user
-	key := createTestKey(t, store, "local:bob", "", "", apikeys.ScopeFull, 30)
+	key := createTestKey(t, store, "header:bob", "bob@example.invalid", "", apikeys.ScopeFull, 30)
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.Header.Set("Authorization", "Bearer "+key.Key)
 
@@ -141,7 +175,8 @@ func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 	}
 
 	// Admin user
-	key2 := createTestKey(t, store, "local:admin", "", "", apikeys.ScopeFull, 30)
+	key2 := createTestKey(t, store, "header:alice", "admin@example.invalid", "", apikeys.ScopeFull, 30)
+	auth.SetAuthMode(AuthModeProxy)
 	req.Header.Set("Authorization", "Bearer "+key2.Key)
 
 	id2, err := auth.Auth(req)
@@ -150,6 +185,19 @@ func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 	}
 	if id2.Role != "admin" {
 		t.Errorf("Admin Role = %q, want %q", id2.Role, "admin")
+	}
+
+	key3 := createTestKey(t, store, "jwt:issuer#sub-123", "jwt-admin@example.invalid", "", apikeys.ScopeFull, 30)
+	auth.adminUsers = []string{"sub-123"}
+	req.Header.Set("Authorization", "Bearer "+key3.Key)
+	id3, err := auth.Auth(req)
+	if err != nil || id3.Role != "admin" {
+		t.Errorf("JWT proxy bare subject role = %q, err=%v, want admin", id3.Role, err)
+	}
+	auth.adminUsers = []string{"jwt-admin@example.invalid"}
+	id3, err = auth.Auth(req)
+	if err != nil || id3.Role != "admin" {
+		t.Errorf("JWT proxy email role = %q, err=%v, want admin", id3.Role, err)
 	}
 }
 
@@ -224,12 +272,12 @@ func TestScopeEnforcementFullScope(t *testing.T) {
 	id := Identity{Via: "api-key", APIKeyScope: "full"}
 
 	req := httptest.NewRequest("POST", "/api/instances", nil)
-	if !scopeEnforcement(req, id, "POST /api/instances") {
+	if !scopeEnforcement(req, id, true) {
 		t.Error("full scope should allow POST")
 	}
 
 	req = httptest.NewRequest("GET", "/api/instances/x/terminal/", nil)
-	if !scopeEnforcement(req, id, "GET /api/instances/{id}/terminal/") {
+	if !scopeEnforcement(req, id, true) {
 		t.Error("full scope should allow terminal")
 	}
 }
@@ -239,55 +287,55 @@ func TestScopeEnforcementReadOnlyDeny(t *testing.T) {
 
 	// Deny POST
 	req := httptest.NewRequest("POST", "/api/instances", nil)
-	if scopeEnforcement(req, id, "POST /api/instances") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny POST")
 	}
 
 	// Deny DELETE
 	req = httptest.NewRequest("DELETE", "/api/instances/x", nil)
-	if scopeEnforcement(req, id, "DELETE /api/instances/{id}") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny DELETE")
 	}
 
 	// Deny terminal
 	req = httptest.NewRequest("GET", "/api/instances/x/terminal/", nil)
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/terminal/") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny terminal")
 	}
 
 	// Deny browser
 	req = httptest.NewRequest("GET", "/api/instances/x/browser/", nil)
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/browser/") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny browser")
 	}
 
 	// Deny password
 	req = httptest.NewRequest("GET", "/api/instances/x/password", nil)
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/password") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny password")
 	}
 
 	// Deny shell
 	req = httptest.NewRequest("GET", "/api/instances/x/shell", nil)
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/shell") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny shell")
 	}
 
 	// Deny logs
 	req = httptest.NewRequest("GET", "/api/instances/x/logs", nil)
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/logs") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny logs")
 	}
 
 	// Deny details
 	req = httptest.NewRequest("GET", "/api/instances/x/details", nil)
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/details") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny details")
 	}
 
 	// Deny edit-session shell
 	req = httptest.NewRequest("GET", "/api/saved-configs/x/edit-session/shell", nil)
-	if scopeEnforcement(req, id, "GET /api/saved-configs/{id}/edit-session/shell") {
+	if scopeEnforcement(req, id, false) {
 		t.Error("read-only should deny edit-session shell")
 	}
 
@@ -295,7 +343,7 @@ func TestScopeEnforcementReadOnlyDeny(t *testing.T) {
 	req = httptest.NewRequest("GET", "/api/instances/x/terminal/ws", nil)
 	req.Header.Set("Connection", "upgrade")
 	req.Header.Set("Upgrade", "websocket")
-	if scopeEnforcement(req, id, "GET /api/instances/{id}/terminal/") {
+	if scopeEnforcement(req, id, true) {
 		t.Error("read-only should deny WebSocket")
 	}
 }
@@ -306,6 +354,7 @@ func TestScopeEnforcementReadOnlyAllow(t *testing.T) {
 	// Allow safe GETs
 	safePaths := []string{
 		"/api/auth/me",
+		"/api/auth/keys",
 		"/api/instances",
 		"/api/instances/x",
 		"/api/saved-configs",
@@ -323,37 +372,28 @@ func TestScopeEnforcementReadOnlyAllow(t *testing.T) {
 
 	for _, path := range safePaths {
 		req := httptest.NewRequest("GET", path, nil)
-		if !scopeEnforcement(req, id, "GET "+path) {
+		pattern := "GET " + path
+		if path == "/api/instances/x" {
+			pattern = "GET /api/instances/{id}"
+		} else if path == "/api/custom-skills/myskill" {
+			pattern = "GET /api/custom-skills/{name}"
+		}
+		allowed, classified := readOnlyAllowedPatterns[pattern]
+		if !classified || !allowed {
+			t.Errorf("GET %s should be explicitly allowlisted", path)
+			continue
+		}
+		if !scopeEnforcement(req, id, allowed) {
 			t.Errorf("read-only should allow GET %s", path)
 		}
 	}
 }
 
-func TestIsReadOnlyDeniedPath(t *testing.T) {
-	tests := []struct {
-		path string
-		want bool
-	}{
-		{"/api/instances/x/terminal/", true},
-		{"/api/instances/x/terminal/ws", true},
-		{"/api/instances/x/browser/", true},
-		{"/api/instances/x/browser/app/ui.js", true},
-		{"/api/instances/x/password", true},
-		{"/api/instances/x/shell", true},
-		{"/api/instances/x/logs", true},
-		{"/api/instances/x/details", true},
-		{"/api/saved-configs/x/edit-session/shell", true},
-		{"/api/instances/x", false},
-		{"/api/auth/me", false},
-		{"/api/settings/domain", false},
-		{"/api/instances/my-password-instance", false}, // instance name containing "password"
-	}
-
-	for _, tt := range tests {
-		got := isReadOnlyDeniedPath(tt.path, "")
-		if got != tt.want {
-			t.Errorf("isReadOnlyDeniedPath(%q) = %v, want %v", tt.path, got, tt.want)
-		}
+func TestReadOnlyScopeDeniesUnclassifiedGET(t *testing.T) {
+	id := Identity{Via: "api-key", APIKeyScope: "read-only"}
+	req := httptest.NewRequest("GET", "/api/new-route", nil)
+	if scopeEnforcement(req, id, false) {
+		t.Fatal("unclassified GET route should be denied")
 	}
 }
 
@@ -365,6 +405,32 @@ type fakeLocalAuth struct {
 
 func (f *fakeLocalAuth) RoleForSubject(string) (string, bool) {
 	return f.role, f.known
+}
+
+func TestAPIKeyAuditIncludesKeyIDOnScopeDenial(t *testing.T) {
+	store, _ := newTestKeyStore(t)
+	key := createTestKey(t, store, "local:alice", "", "", apikeys.ScopeReadOnly, 30)
+	var output strings.Builder
+	s := newAuthTestServer()
+	s.authMode = AuthModeLocal
+	s.authenticator = &AuthenticatorChain{authenticators: []Authenticator{NewAPIKeyAuthenticator(store, &fakeLocalAuth{role: "user", known: true}, nil)}}
+	s.auditLogger = NewAuditLogger(&output)
+	s.route("POST /api/instances", user, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+	req := httptest.NewRequest("POST", "/api/instances", nil)
+	req.Header.Set("Authorization", "Bearer "+key.Key)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	var audit map[string]interface{}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(output.String())), &audit); err != nil {
+		t.Fatal(err)
+	}
+	actor, ok := audit["actor"].(map[string]interface{})
+	if !ok || actor["authKeyId"] != key.ID {
+		t.Fatalf("audit actor authKeyId = %v, want %q", actor, key.ID)
+	}
 }
 
 func TestKeyAbsenceInLogs(t *testing.T) {

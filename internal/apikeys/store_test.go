@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -134,6 +136,17 @@ func TestSecretName(t *testing.T) {
 	}
 }
 
+func TestValidKeyName(t *testing.T) {
+	for _, name := range []string{"", "line\nbreak", strings.Repeat("a", 65)} {
+		if ValidKeyName(name) {
+			t.Errorf("ValidKeyName(%q) = true, want false", name)
+		}
+	}
+	if !ValidKeyName("CI build key") {
+		t.Fatal("ValidKeyName rejected a printable name")
+	}
+}
+
 func TestStoreCreateAndGet(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	store := NewStore(client, "test-ns")
@@ -202,6 +215,48 @@ func TestStoreGetNotFound(t *testing.T) {
 	}
 }
 
+func TestStoreListMigratesLegacyKeysAndIgnoresCredentialSecrets(t *testing.T) {
+	id := "MTIzNDU2Nzg5MDEy"
+	legacy := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      SecretName(id),
+			Namespace: "test-ns",
+			Labels: map[string]string{
+				"app.kubernetes.io/managed-by": LabelManagedBy,
+				LabelKeyOwner:                  OwnerKeyLabel("local:alice"),
+			},
+			Annotations: map[string]string{
+				AnnotationKeyID:        id,
+				AnnotationKeyName:      "legacy-key",
+				AnnotationOwnerSubject: "local:alice",
+				AnnotationScope:        string(ScopeFull),
+				AnnotationExpiresAt:    time.Now().Add(24 * time.Hour).UTC().Format(time.RFC3339),
+			},
+		},
+		Data: map[string][]byte{"digest": make([]byte, 32)},
+	}
+	credential := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "credential-test", Namespace: "test-ns", Labels: map[string]string{"app.kubernetes.io/managed-by": LabelManagedBy}, Annotations: map[string]string{AnnotationExpiresAt: time.Now().Add(-30 * 24 * time.Hour).UTC().Format(time.RFC3339)}}}
+	client := fake.NewSimpleClientset(legacy, credential)
+	store := NewStore(client, "test-ns")
+	keys, err := store.List(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 1 || keys[0].ID != id {
+		t.Fatalf("List returned %#v, want the one legacy API key", keys)
+	}
+	migrated, err := client.CoreV1().Secrets("test-ns").Get(context.Background(), SecretName(id), metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("legacy API key Secret was deleted: %v", err)
+	}
+	if migrated.Labels[LabelKeyKind] != LabelKeyKindValue {
+		t.Fatalf("legacy API key kind label = %q, want %q", migrated.Labels[LabelKeyKind], LabelKeyKindValue)
+	}
+	if _, err := client.CoreV1().Secrets("test-ns").Get(context.Background(), "credential-test", metav1.GetOptions{}); err != nil {
+		t.Fatalf("credential Secret was deleted: %v", err)
+	}
+}
+
 func TestStoreList(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	store := NewStore(client, "test-ns")
@@ -248,6 +303,13 @@ func TestStoreList(t *testing.T) {
 	}
 	if len(keys) != 3 {
 		t.Errorf("admin should see 3 keys, got %d", len(keys))
+	}
+}
+
+func TestStoreDeleteMissing(t *testing.T) {
+	store := NewStore(fake.NewSimpleClientset(), "test-ns")
+	if err := store.Delete(context.Background(), "missing"); err != ErrNotFound {
+		t.Fatalf("Delete missing error = %v, want ErrNotFound", err)
 	}
 }
 
