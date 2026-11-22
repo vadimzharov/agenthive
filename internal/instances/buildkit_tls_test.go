@@ -25,7 +25,7 @@ func TestGenerateBuildkitCerts(t *testing.T) {
 	}
 
 	// Validity ~1 year.
-	if notAfter.Before(time.Now().Add(360 * 24 * time.Hour)) || notAfter.After(time.Now().Add(370 * 24 * time.Hour)) {
+	if notAfter.Before(time.Now().Add(360*24*time.Hour)) || notAfter.After(time.Now().Add(370*24*time.Hour)) {
 		t.Errorf("notAfter = %v, want ~1 year from now", notAfter)
 	}
 

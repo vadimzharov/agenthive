@@ -112,13 +112,13 @@ func signLeafCert(ca *x509.Certificate, caKey *ecdsa.PrivateKey, keyUsage x509.K
 		return nil, nil, err
 	}
 	template := &x509.Certificate{
-		SerialNumber:     serial,
-		NotBefore:        time.Now(),
-		NotAfter:         time.Now().Add(buildkitCertValidity),
-		KeyUsage:         keyUsage,
-		ExtKeyUsage:      []x509.ExtKeyUsage{extKeyUsage},
-		DNSNames:         dnsNames,
-		IPAddresses:      ips,
+		SerialNumber:          serial,
+		NotBefore:             time.Now(),
+		NotAfter:              time.Now().Add(buildkitCertValidity),
+		KeyUsage:              keyUsage,
+		ExtKeyUsage:           []x509.ExtKeyUsage{extKeyUsage},
+		DNSNames:              dnsNames,
+		IPAddresses:           ips,
 		BasicConstraintsValid: true,
 	}
 	certDER, err := x509.CreateCertificate(rand.Reader, template, ca, &key.PublicKey, caKey)
