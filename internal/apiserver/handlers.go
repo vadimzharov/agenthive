@@ -495,6 +495,8 @@ type UpdateAllResult struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Updated bool   `json:"updated"`
+	Skipped bool   `json:"skipped,omitempty"`
+	Reason  string `json:"reason,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
@@ -554,6 +556,15 @@ func runUpdateAll(ctx context.Context, specs []*instances.StoredSpec, restart bo
 	for _, spec := range specs {
 		if spec.Mode == "task" || spec.Deleting || spec.Provisioning {
 			response.Skipped++
+			reason := "task mode"
+			if spec.Deleting {
+				reason = "deleting"
+			} else if spec.Provisioning {
+				reason = "provisioning"
+			}
+			response.Results = append(response.Results, UpdateAllResult{
+				ID: spec.ID, Name: spec.Name, Skipped: true, Reason: reason,
+			})
 			continue
 		}
 		inst, err := update(ctx, spec.ID, restart)

@@ -37,6 +37,30 @@ func TestRunUpdateAllIsSequentialAndContinuesAfterFailure(t *testing.T) {
 	}
 }
 
+func TestRunUpdateAllSkippedAgentsInResults(t *testing.T) {
+	specs := []*instances.StoredSpec{
+		{ID: "ok", Name: "ok", Mode: "persistent"},
+		{ID: "task", Name: "task", Mode: "task"},
+		{ID: "del", Name: "del", Mode: "persistent", Deleting: true},
+		{ID: "prov", Name: "prov", Mode: "persistent", Provisioning: true},
+	}
+	response := runUpdateAll(context.Background(), specs, false, func(_ context.Context, id string, restart bool) (*instances.Instance, error) {
+		return &instances.Instance{Spec: instances.StoredSpec{Name: id}}, nil
+	})
+	if response.Updated != 1 || response.Skipped != 3 || len(response.Results) != 4 {
+		t.Fatalf("response = %#v", response)
+	}
+	if !response.Results[1].Skipped || response.Results[1].Reason != "task mode" {
+		t.Fatalf("task result = %#v", response.Results[1])
+	}
+	if !response.Results[2].Skipped || response.Results[2].Reason != "deleting" {
+		t.Fatalf("del result = %#v", response.Results[2])
+	}
+	if !response.Results[3].Skipped || response.Results[3].Reason != "provisioning" {
+		t.Fatalf("prov result = %#v", response.Results[3])
+	}
+}
+
 func TestFilterUpdateAllSpecsByOwner(t *testing.T) {
 	specs := []*instances.StoredSpec{
 		{ID: "alice", Owner: "local:alice"},

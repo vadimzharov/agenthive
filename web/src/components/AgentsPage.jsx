@@ -396,8 +396,8 @@ export function AgentsPage({
             {updateAllResults && updateAllResults.results && (
               <div className="mt-3 text-xs space-y-1 max-h-32 overflow-y-auto">
                 {updateAllResults.results.map((r, i) => (
-                  <div key={i} className={r.updated ? "text-emerald-300" : "text-destructive"}>
-                    {r.name}: {r.updated ? "updated" : r.error || "skipped"}
+                  <div key={i} className={r.updated ? "text-emerald-300" : r.skipped ? "text-muted-foreground" : "text-destructive"}>
+                    {r.name}: {r.updated ? "updated" : r.skipped ? `skipped (${r.reason})` : r.error || "skipped"}
                   </div>
                 ))}
               </div>
