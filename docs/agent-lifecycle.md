@@ -64,7 +64,7 @@ Restart's targets are determined from workload revisions and the Secret/ConfigMa
 
 ## 6. Task-mode agents
 
-Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not report `updateAvailable` or Restart pending, and the Update operation rejects task-mode instances. Create a new task run to execute with the current chart and settings; an existing completed or running Job is not retroactively updated (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`, `charts/agenthive-instance/templates/task-job.yaml`).
+Task mode is a one-shot Job, not a persistent agent StatefulSet. It does not report `updateAvailable` or Restart pending, and the Update operation rejects task-mode instances. Each new task create renders with the then-current chart and settings; an existing completed or running Job is not retroactively updated (`internal/instances/provisioner.go`, `internal/instances/fingerprint.go`, `charts/agenthive-instance/templates/task-job.yaml`).
 
 ## 7. Troubleshooting
 
