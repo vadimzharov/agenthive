@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Plus, RotateCw, X } from "lucide-react";
+import { Plus, RotateCw, X, ArrowDownCircle, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
 import { Card } from "./ui/card";
 import { InstanceTable } from "./InstanceTable";
@@ -7,6 +7,8 @@ import { HiveMap } from "./HiveMap";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { RestartDialog } from "./RestartDialog";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { Checkbox } from "./ui/checkbox";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -52,6 +54,12 @@ export function AgentsPage({
   // Set when a save replaced a pod that was stuck on the old template
   // (issue #37) -- { name, pods: [{pod, reason}] }, shown until dismissed.
   const [savedReplaced, setSavedReplaced] = useState(null);
+  // Update available filter and bulk update (issue #240)
+  const [showUpdateFilter, setShowUpdateFilter] = useState(false);
+  const [updateAllOpen, setUpdateAllOpen] = useState(false);
+  const [updateAllRestart, setUpdateAllRestart] = useState(false);
+  const [updateAllPending, setUpdateAllPending] = useState(false);
+  const [updateAllResults, setUpdateAllResults] = useState(null);
 
   // Filter finished tasks when toggle is off.
   const finishedTaskCount = useMemo(
@@ -93,6 +101,16 @@ export function AgentsPage({
   const displayedInstances = ownerFilteringEnabled ? ownerFilteredInstances : filteredInstances;
   const noAgentsForOwner = ownerFilteringEnabled && effectiveOwnerFilter !== "all" && displayedInstances.length === 0;
 
+  // Outdated agents count (issue #240)
+  const outdatedInstances = useMemo(
+    () => displayedInstances.filter((i) => i.updateAvailable && i.spec.mode !== "task"),
+    [displayedInstances]
+  );
+  const updateFilteredInstances = useMemo(
+    () => showUpdateFilter ? outdatedInstances : displayedInstances,
+    [showUpdateFilter, outdatedInstances, displayedInstances]
+  );
+
   function openCreate() {
     setEditingInstance(null);
     setInstanceDialogOpen(true);
@@ -124,6 +142,39 @@ export function AgentsPage({
   async function confirmDelete() {
     await api.deleteInstance(deleteTarget.spec.id);
     await onRefresh();
+  }
+
+  // Update handlers (issue #240)
+  function handleUpdate(inst) {
+    setUpdateAllOpen(true);
+    setUpdateAllRestart(false);
+    setUpdateAllResults(null);
+    // For single agent, we handle it differently — open the agent page's update flow
+    // Actually, we need a single-agent update dialog. Let's handle it inline.
+    setUpdateAllOpen(false);
+    // Call the API directly for single agent update
+    handleSingleUpdate(inst, false);
+  }
+  async function handleSingleUpdate(inst, restart) {
+    try {
+      await api.triggerInstanceUpdate(inst.spec.id, restart);
+      await onRefresh();
+    } catch (err) {
+      // Silently handled by the API error
+    }
+  }
+  async function handleUpdateAll() {
+    setUpdateAllPending(true);
+    setUpdateAllResults(null);
+    try {
+      const res = await api.triggerUpdateAll(updateAllRestart);
+      setUpdateAllResults(res);
+      await onRefresh();
+    } catch (err) {
+      setUpdateAllResults({ results: [{ error: err.message }], updated: 0, skipped: 0, errors: 1 });
+    } finally {
+      setUpdateAllPending(false);
+    }
   }
 
   return (
@@ -227,6 +278,26 @@ export function AgentsPage({
         </div>
       )}
 
+      {outdatedInstances.length > 0 && (
+        <div className="mb-3 flex items-center gap-3">
+          <span className="text-xs text-emerald-300">
+            {outdatedInstances.length} agent{outdatedInstances.length !== 1 ? "s" : ""} have updates available
+          </span>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={showUpdateFilter}
+              onChange={(e) => setShowUpdateFilter(e.target.checked)}
+              className="rounded border-border"
+            />
+            Show only outdated
+          </label>
+          <Button variant="secondary" size="sm" onClick={() => { setUpdateAllOpen(true); setUpdateAllRestart(false); setUpdateAllResults(null); }}>
+            <ArrowDownCircle className="h-3.5 w-3.5" /> Update all
+          </Button>
+        </div>
+      )}
+
       {noAgentsForOwner ? (
         <Card className="overflow-hidden">
           <p className="text-sm text-muted-foreground px-4 py-6">No agents for this owner</p>
@@ -234,7 +305,7 @@ export function AgentsPage({
       ) : view === "table" ? (
         <Card className="overflow-hidden">
            <InstanceTable
-            instances={displayedInstances}
+            instances={updateFilteredInstances}
             loading={loading}
             error={error}
             onEdit={openEdit}
@@ -245,6 +316,7 @@ export function AgentsPage({
             onOpenAgent={onOpenAgent}
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
+            onUpdate={handleUpdate}
           />
         </Card>
       ) : (
@@ -255,7 +327,7 @@ export function AgentsPage({
         // cluster's height the way a plain flex-wrap row would be.
         <Card className="min-h-[70vh]">
           <HiveMap
-            instances={displayedInstances}
+            instances={updateFilteredInstances}
             loading={loading}
             error={error}
             onSelect={openEdit}
@@ -291,6 +363,50 @@ export function AgentsPage({
         onOpenChange={(v) => !v && setRestartTarget(null)}
         onRestarted={handleRestarted}
       />
+
+      {/* Update all confirmation dialog (issue #240) */}
+      <Dialog open={updateAllOpen} onOpenChange={(v) => !updateAllPending && setUpdateAllOpen(v)}>
+        <DialogContent>
+          <DialogHeader title="Update all outdated agents?" />
+          <DialogBody>
+            <p className="text-sm mb-2">
+              The following {outdatedInstances.length} agents have updates available:
+            </p>
+            <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground max-h-40 overflow-y-auto">
+              {outdatedInstances.map((i) => (
+                <li key={i.spec.id} className="py-0.5">
+                  <span className="font-medium">{i.spec.name}</span>: {i.updateAvailable.reasons.join(", ")}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-amber-300 mb-2">
+              <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
+              Agent pods will not restart automatically. They will show "Restart pending" until you restart them.
+            </p>
+            <label className="flex items-center gap-2 text-sm mb-1">
+              <Checkbox checked={updateAllRestart} onCheckedChange={(v) => setUpdateAllRestart(v === true)} />
+              Also restart them (ends their live sessions)
+            </label>
+            {updateAllResults && updateAllResults.results && (
+              <div className="mt-3 text-xs space-y-1 max-h-32 overflow-y-auto">
+                {updateAllResults.results.map((r, i) => (
+                  <div key={i} className={r.updated ? "text-emerald-300" : "text-destructive"}>
+                    {r.name}: {r.updated ? "updated" : r.error || "skipped"}
+                  </div>
+                ))}
+              </div>
+            )}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setUpdateAllOpen(false)} disabled={updateAllPending}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={handleUpdateAll} disabled={updateAllPending}>
+              {updateAllPending ? "Updating…" : "Update all"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

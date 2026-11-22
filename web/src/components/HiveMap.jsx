@@ -3,6 +3,7 @@ import { ListChecks } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
+import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
@@ -476,6 +477,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
       )}
       <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
       <RestartBadge inst={instance} onRestart={onRestart} compact />
+      <UpdateBadge updateAvailable={instance.updateAvailable} onUpdate={() => onSelect?.(instance)} onRestart={onRestart} inst={instance} compact />
     </Hex>
   );
 }
