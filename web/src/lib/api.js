@@ -370,4 +370,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   deleteCustomSkill: (name) => request(`/api/custom-skills/${encodeURIComponent(name)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
+
+  // Agent update endpoints (issue #240) — re-render with current chart/settings
+  triggerInstanceUpdate: (id, restart) =>
+    request(`/api/instances/${encodeURIComponent(id)}/update${restart ? "?restart=true" : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }),
+  triggerUpdateAll: (restart) =>
+    request(`/api/instances/update-all${restart ? "?restart=true" : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }),
 };
