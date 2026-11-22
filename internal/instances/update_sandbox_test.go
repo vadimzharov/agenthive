@@ -313,7 +313,7 @@ func TestRelabelSandboxNamespaces(t *testing.T) {
 	// Create a sandbox namespace with restricted PSA.
 	sandboxNS := &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:   testSandboxNS,
+			Name: testSandboxNS,
 			Labels: map[string]string{
 				managedByLabel:                       managedByValue,
 				"pod-security.kubernetes.io/enforce": "restricted",
@@ -384,7 +384,7 @@ func TestRelabelSandboxNamespacesReturnsError(t *testing.T) {
 	// Create a sandbox namespace.
 	sandboxNS := &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:   testSandboxNS,
+			Name: testSandboxNS,
 			Labels: map[string]string{
 				managedByLabel:                       managedByValue,
 				"pod-security.kubernetes.io/enforce": "restricted",
@@ -407,5 +407,130 @@ func TestRelabelSandboxNamespacesReturnsError(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), testSandboxNS) {
 		t.Fatalf("error does not mention failed namespace: %v", err)
+	}
+}
+
+// TestReconcileSandboxes: ReconcileSandboxes migrates an existing sandbox
+// from the old agent-sa-admin binding to agent-sa-sandbox → ClusterRole/agenthive-sandbox,
+// and sets the PSA enforce label.
+func TestReconcileSandboxes(t *testing.T) {
+	spec := baseSandboxSpec()
+	spec.K8sSandboxEnabled = true
+	spec.K8sSandboxNamespace = testSandboxNS
+	p, client := newSandboxUpdateProvisioner(t, spec)
+	ctx := context.Background()
+
+	// Create the sandbox namespace with the old admin binding (as if from v0.5.3).
+	sandboxNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: testSandboxNS,
+			Labels: map[string]string{
+				managedByLabel:                       managedByValue,
+				"pod-security.kubernetes.io/enforce": "baseline",
+			},
+		},
+	}
+	_, err := client.CoreV1().Namespaces().Create(ctx, sandboxNS, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldRB := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "agent-sa-admin",
+			Namespace: testSandboxNS,
+		},
+		RoleRef: rbacv1.RoleRef{
+			Kind:     "ClusterRole",
+			Name:     "admin",
+			APIGroup: "rbac.authorization.k8s.io",
+		},
+	}
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Create(ctx, oldRB, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run ReconcileSandboxes.
+	p.ReconcileSandboxes(ctx)
+
+	// Old admin binding should be gone.
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agent-sa-admin", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("agent-sa-admin RoleBinding still exists after ReconcileSandboxes")
+	}
+
+	// New sandbox binding should exist and reference agenthive-sandbox.
+	newRB, err := client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, k8sSandboxRoleBindingName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newRB.RoleRef.Name != "agenthive-sandbox" {
+		t.Fatalf("RoleBinding references %q, want agenthive-sandbox", newRB.RoleRef.Name)
+	}
+
+	// PSA enforce label should be "restricted" (default).
+	ns, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatalf("PSA enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+}
+
+// TestReconcileSandboxesSkipsNonSandboxNamespace: a namespace without the
+// managedBy label or without -sandbox suffix is not touched.
+func TestReconcileSandboxesSkipsNonSandboxNamespace(t *testing.T) {
+	spec := baseSandboxSpec()
+	spec.K8sSandboxEnabled = true
+	spec.K8sSandboxNamespace = testSandboxNS
+	p, client := newSandboxUpdateProvisioner(t, spec)
+	ctx := context.Background()
+
+	// Create a namespace that looks like a sandbox but isn't labeled as ours.
+	foreignNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: testSandboxNS,
+			Labels: map[string]string{
+				"owner": "someone-else",
+			},
+		},
+	}
+	_, err := client.CoreV1().Namespaces().Create(ctx, foreignNS, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Create the old admin binding in it.
+	oldRB := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "agent-sa-admin",
+			Namespace: testSandboxNS,
+		},
+		RoleRef: rbacv1.RoleRef{
+			Kind:     "ClusterRole",
+			Name:     "admin",
+			APIGroup: "rbac.authorization.k8s.io",
+		},
+	}
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Create(ctx, oldRB, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Run ReconcileSandboxes.
+	p.ReconcileSandboxes(ctx)
+
+	// Foreign namespace should be untouched — old binding still exists.
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agent-sa-admin", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal("foreign namespace was touched: old binding was deleted")
+	}
+
+	// New binding should NOT exist.
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, k8sSandboxRoleBindingName, metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("new binding was created in a foreign namespace")
 	}
 }

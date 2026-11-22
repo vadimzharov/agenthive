@@ -242,6 +242,7 @@ func run() error {
 	go func() {
 		provisioner.CheckCiliumCRD(ctx)
 		provisioner.ReconcileNetworkPolicies(ctx)
+		provisioner.ReconcileSandboxes(ctx)
 	}()
 
 	errCh := make(chan error, 1)

@@ -469,3 +469,87 @@ func (p *Provisioner) RelabelSandboxNamespaces(ctx context.Context, psaLevel str
 	}
 	return nil
 }
+
+func (p *Provisioner) ReconcileSandboxes(ctx context.Context) {
+	instances, err := p.store.List(ctx)
+	if err != nil {
+		log.Printf("sandbox reconcile: listing instances: %v", err)
+		return
+	}
+
+	settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+	if err != nil {
+		log.Printf("sandbox reconcile: getting settings: %v", err)
+		return
+	}
+	psaLevel := settings.PodSecurityLevel
+	if psaLevel == "" {
+		psaLevel = "restricted"
+	}
+
+	for _, spec := range instances {
+		if !spec.K8sSandboxEnabled && spec.K8sSandboxNamespace == "" {
+			continue
+		}
+		sandboxNS := spec.sandboxNamespace()
+
+		// Check the sandbox namespace exists.
+		ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, sandboxNS, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			log.Printf("sandbox reconcile: instance %q: getting namespace %s: %v", spec.Name, sandboxNS, err)
+			continue
+		}
+
+		// Only touch namespaces we own.
+		if ns.Labels[managedByLabel] != managedByValue {
+			continue
+		}
+
+		// Delete old admin binding.
+		if delErr := p.k8s.RbacV1().RoleBindings(sandboxNS).Delete(ctx, "agent-sa-admin", metav1.DeleteOptions{}); delErr != nil && !apierrors.IsNotFound(delErr) {
+			log.Printf("sandbox reconcile: instance %q: deleting old admin binding: %v", spec.Name, delErr)
+		}
+
+		// Upsert sandbox binding.
+		rb := &rbacv1.RoleBinding{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      k8sSandboxRoleBindingName,
+				Namespace: sandboxNS,
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+			RoleRef: rbacv1.RoleRef{
+				APIGroup: "rbac.authorization.k8s.io",
+				Kind:     "ClusterRole",
+				Name:     "agenthive-sandbox",
+			},
+			Subjects: []rbacv1.Subject{{
+				Kind:      "ServiceAccount",
+				Name:      agentServiceAccountName,
+				Namespace: spec.Namespace,
+			}},
+		}
+		if _, err := p.k8s.RbacV1().RoleBindings(sandboxNS).Create(ctx, rb, metav1.CreateOptions{}); apierrors.IsAlreadyExists(err) {
+			if _, updErr := p.k8s.RbacV1().RoleBindings(sandboxNS).Update(ctx, rb, metav1.UpdateOptions{}); updErr != nil {
+				log.Printf("sandbox reconcile: instance %q: updating binding: %v", spec.Name, updErr)
+			}
+		} else if err != nil {
+			log.Printf("sandbox reconcile: instance %q: creating binding: %v", spec.Name, err)
+		}
+
+		// Set PSA enforce label.
+		if ns.Labels["pod-security.kubernetes.io/enforce"] != psaLevel {
+			if ns.Labels == nil {
+				ns.Labels = map[string]string{}
+			}
+			ns.Labels["pod-security.kubernetes.io/enforce"] = psaLevel
+			if _, updErr := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{}); updErr != nil {
+				log.Printf("sandbox reconcile: instance %q: updating PSA label: %v", spec.Name, updErr)
+			}
+		}
+
+		log.Printf("sandbox reconcile: instance %q namespace %s → agenthive-sandbox, PSA %s", spec.Name, sandboxNS, psaLevel)
+	}
+}
