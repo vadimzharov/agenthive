@@ -309,6 +309,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/routing", admin, false},
 	{"GET /api/settings/k8s-sandbox", admin, false},
 	{"PUT /api/settings/k8s-sandbox", admin, false},
+	{"GET /api/settings/buildkit", admin, false},
+	{"PUT /api/settings/buildkit", admin, false},
 	{"GET /api/settings/llm-endpoints", user, false},
 	{"PUT /api/settings/llm-endpoints", admin, false},
 	{"GET /api/settings/litellm-endpoints", user, false},

@@ -1439,6 +1439,59 @@ func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Requ
 	s.handleGetK8sSandboxSettings(w, r)
 }
 
+func (s *Server) handleGetBuildkitIsolationSettings(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.agentSettings.GetBuildkitIsolationSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleSetBuildkitIsolationSettings(w http.ResponseWriter, r *http.Request) {
+	var req instances.BuildkitIsolationSettings
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	isolation := req.Isolation
+	if isolation == "" {
+		isolation = "rootless"
+	}
+	if isolation != "rootless" && isolation != "kata" && isolation != "privileged" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("isolation must be \"rootless\", \"kata\", or \"privileged\", got %q", isolation))
+		return
+	}
+	if isolation == "kata" && req.RuntimeClassName == "" {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("kata isolation requires runtimeClassName"))
+		return
+	}
+	if isolation == "kata" && req.RuntimeClassName != "" {
+		classes, err := s.agentSettings.ListRuntimeClasses(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("listing RuntimeClasses: %w", err))
+			return
+		}
+		found := false
+		for _, c := range classes {
+			if c.Name == req.RuntimeClassName {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("RuntimeClass %q does not exist", req.RuntimeClassName))
+			return
+		}
+	}
+	req.Isolation = isolation
+	if err := s.agentSettings.SetBuildkitIsolationSettings(r.Context(), req); err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.handleGetBuildkitIsolationSettings(w, r)
+}
+
 func (s *Server) handleGetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
 	endpoints, err := s.agentSettings.GetLLMEndpoints(r.Context())
 	if err != nil {
