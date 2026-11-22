@@ -1110,6 +1110,32 @@ const (
 	k8sSandboxPodSecurityLevelKey     = "k8sSandbox.podSecurityLevel"
 )
 
+// BuildkitIsolationSettings is the fleet-wide configuration for buildkitd
+// isolation mode — see plan v2, correction 6.
+type BuildkitIsolationSettings struct {
+	// Isolation: "rootless" (default), "kata", or "privileged".
+	Isolation string `json:"isolation"`
+	// UserNamespace: when true (default), buildkitd runs with
+	// hostUsers: false (requires Kubernetes >= 1.33 + runtime support).
+	UserNamespace bool `json:"userNamespace"`
+	// RuntimeClassName: required when Isolation is "kata"; must be a
+	// RuntimeClass that exists on the cluster.
+	RuntimeClassName string `json:"runtimeClassName"`
+}
+
+// defaultBuildkitIsolationSettings — rootless, user namespace on, no
+// RuntimeClass (kata is opt-in).
+var defaultBuildkitIsolationSettings = BuildkitIsolationSettings{
+	Isolation:     "rootless",
+	UserNamespace: true,
+}
+
+const (
+	buildkitIsolationKey       = "buildkit.isolation"
+	buildkitUserNamespaceKey   = "buildkit.userNamespace"
+	buildkitRuntimeClassNameKey = "buildkit.runtimeClassName"
+)
+
 // UserFieldGatingSettings controls which instance fields non-admin users
 // may set (issue #228). Defaults are all false/empty, meaning non-admins
 // can only use defaults and de-escalate existing gated fields. Admin
@@ -1230,6 +1256,37 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 		data[k8sSandboxQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
 		data[k8sSandboxAutoDeleteNamespaceKey] = strconv.FormatBool(settings.AutoDeleteNamespace)
 		data[k8sSandboxPodSecurityLevelKey] = settings.PodSecurityLevel
+	})
+}
+
+// GetBuildkitIsolationSettings returns the fleet-wide buildkit isolation
+// configuration, falling back to defaultBuildkitIsolationSettings field by
+// field for anything never saved.
+func (s *AgentSettingsStore) GetBuildkitIsolationSettings(ctx context.Context) (BuildkitIsolationSettings, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return BuildkitIsolationSettings{}, err
+	}
+	out := defaultBuildkitIsolationSettings
+	if v, ok := data[buildkitIsolationKey]; ok && v != "" {
+		out.Isolation = v
+	}
+	if v, ok := data[buildkitUserNamespaceKey]; ok && v != "" {
+		out.UserNamespace = v == "true"
+	}
+	if v, ok := data[buildkitRuntimeClassNameKey]; ok {
+		out.RuntimeClassName = v
+	}
+	return out, nil
+}
+
+// SetBuildkitIsolationSettings saves the fleet-wide buildkit isolation
+// configuration. The caller must validate the settings first.
+func (s *AgentSettingsStore) SetBuildkitIsolationSettings(ctx context.Context, settings BuildkitIsolationSettings) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[buildkitIsolationKey] = settings.Isolation
+		data[buildkitUserNamespaceKey] = strconv.FormatBool(settings.UserNamespace)
+		data[buildkitRuntimeClassNameKey] = settings.RuntimeClassName
 	})
 }
 
