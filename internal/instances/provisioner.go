@@ -621,6 +621,13 @@ func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, for
 			return err
 		}
 	}
+	// Tear down build namespace when buildkit is enabled (always delete on
+	// instance delete).
+	if spec.BuildkitEnabled {
+		if err := p.teardownBuildNamespace(ctx, spec.buildNamespace()); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -2008,4 +2015,15 @@ func (p *Provisioner) nativeSidecarsSupported(ctx context.Context) (bool, error)
 	}
 	threshold, _ := version.ParseGeneric("v1.29.0")
 	return v.AtLeast(threshold), nil
+}
+
+func (p *Provisioner) getBuildkitIsolation(ctx context.Context) (string, error) {
+	if p.agentSettings == nil {
+		return "rootless", nil
+	}
+	settings, err := p.agentSettings.GetBuildkitIsolationSettings(ctx)
+	if err != nil {
+		return "rootless", err
+	}
+	return settings.Isolation, nil
 }

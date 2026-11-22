@@ -292,7 +292,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepBuildNS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -316,6 +316,16 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 	} else {
 		steps.skip(stepSandbox)
+	}
+	if spec.BuildkitEnabled {
+		isolation, _ := p.getBuildkitIsolation(ctx)
+		if err := steps.run(ctx, stepBuildNS, func() error {
+			return p.ensureBuildNamespace(ctx, spec, isolation)
+		}); err != nil {
+			return applyResult{}, err
+		}
+	} else {
+		steps.skip(stepBuildNS)
 	}
 	if err := steps.run(ctx, stepPolicies, func() error {
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
@@ -411,7 +421,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepBuildNS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
 
 	var sandboxSettings K8sSandboxSettings
 	if spec.K8sSandboxEnabled || recorded {
@@ -436,6 +446,20 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 	} else {
 		steps.skip(stepSandbox)
+	}
+
+	// Build namespace: create when buildkit is enabled, tear down when
+	// disabled. The namespace name is deterministic (hive-<id>-build),
+	// so we don't need a separate status field to track it.
+	if spec.BuildkitEnabled {
+		isolation, _ := p.getBuildkitIsolation(ctx)
+		if err := steps.run(ctx, stepBuildNS, func() error {
+			return p.ensureBuildNamespace(ctx, spec, isolation)
+		}); err != nil {
+			return applyResult{}, err
+		}
+	} else {
+		steps.skip(stepBuildNS)
 	}
 
 	// Always re-applied: also how a credential rotated in the library
@@ -528,6 +552,22 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 	} else {
 		steps.skip(stepSandboxOff)
+	}
+
+	// Tear down build namespace when buildkit is disabled.
+	if !spec.BuildkitEnabled {
+		// Check if the build namespace exists before trying to tear it down.
+		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, spec.buildNamespace(), metav1.GetOptions{}); err == nil {
+			if err := steps.run(ctx, stepBuildOff, func() error {
+				return p.teardownBuildNamespace(ctx, spec.buildNamespace())
+			}); err != nil {
+				return applyResult{}, err
+			}
+		} else {
+			steps.skip(stepBuildOff)
+		}
+	} else {
+		steps.skip(stepBuildOff)
 	}
 	steps.find(last).State = v1alpha1.StepRunning
 	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith}, nil
