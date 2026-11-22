@@ -239,6 +239,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
+            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
               {{- end }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -269,6 +270,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -345,6 +347,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
+            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
               {{- end }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -367,6 +370,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -458,6 +462,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
+            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
               {{- end }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -480,6 +485,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -527,6 +533,7 @@ spec:
         {{- end }}
       volumes:
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
+        {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

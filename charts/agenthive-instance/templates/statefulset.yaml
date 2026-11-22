@@ -246,6 +246,7 @@ spec:
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
+            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -289,6 +290,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -393,12 +395,13 @@ spec:
             # identity) survive pod restarts -- issue #179.
             - name: GIT_CONFIG_GLOBAL
               value: /home/codex/.codex/.gitconfig
-            - name: BUILDKIT_HOST
+           - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
+            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -414,20 +417,21 @@ spec:
             - name: K8S_SANDBOX_NAMESPACE
               value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
-            # No ANTHROPIC_BASE_URL-style env block here, unlike the claude
-            # branch above: Codex has no plain-env-var way to point at a
-            # custom provider -- its LLM gateway wiring goes through the
-            # generated config.toml instead (see codexConfig below and
-            # AgentProfile.SupportsCodexConfig's doc comment for why).
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
+            {{- if .Values.llm.enabled }}
+            - name: ANTHROPIC_BASE_URL
+              value: {{ .Values.llm.baseUrl | quote }}
+            {{- if .Values.llm.model }}
+            - name: ANTHROPIC_MODEL
+              value: {{ .Values.llm.model | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.codexConfig.enabled }}
+            - name: CODEX_CONFIG_FILE
+              value: /etc/codex-config/config.toml
+            {{- end }}
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -576,6 +580,7 @@ spec:
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
+            {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             # Default buildctl push target when no other registry is
             # configured (see the skills/registry skill) -- same idea as
@@ -604,6 +609,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -819,6 +825,7 @@ spec:
       # needed regardless of which optional features below are on.
       volumes:
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
+        {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

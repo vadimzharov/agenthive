@@ -125,7 +125,7 @@ shares. Called with (dict "ctx" $ "cli" "claude-cli"|"codex-cli"|"").
 {{- $tb := $.Values.toolbox.enabled -}}
 {{- $bin := include "agenthive-instance.toolsBin" $ -}}
 {{- $root := include "agenthive-instance.toolsRoot" $ -}}
-{{- $path := list (printf "%s/bin" $rt) -}}
+{{- $path := list "/opt/agenthive/bin" (printf "%s/bin" $rt) -}}
 {{- if .cli }}{{ $path = append $path (printf "%s/%s/bin" $rt .cli) }}{{ end -}}
 {{- if $tb -}}
 {{- $path = append $path (printf "%s/bin" $bin) -}}
@@ -237,6 +237,41 @@ initContainers:
       - name: agent-tools
         mountPath: /mnt/agent-tools
   {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* Buildkit agent-side volumes: client TLS secret + buildctl wrapper ConfigMap. */}}
+{{- define "agenthive-instance.buildkitVolumes" -}}
+{{- if .Values.buildkit.enabled }}
+- name: buildkit-client-tls
+  secret:
+    secretName: {{ .Values.buildkit.tls.clientSecretName }}
+- name: buildctl-wrapper
+  configMap:
+    name: {{ .Release.Name }}-buildctl-wrapper
+    defaultMode: 0755
+{{- end }}
+{{- end -}}
+
+{{/* Buildkit agent-side env vars (BUILDKIT_TLS_DIR). Only rendered when
+   buildkit is enabled. */}}
+{{- define "agenthive-instance.buildkitEnv" -}}
+{{- if .Values.buildkit.enabled }}
+- name: BUILDKIT_TLS_DIR
+  value: /etc/buildkit-tls
+{{- end }}
+{{- end -}}
+
+{{/* Buildkit agent-side volume mounts: client TLS certs + buildctl wrapper.
+   Only rendered when buildkit is enabled. */}}
+{{- define "agenthive-instance.buildkitMounts" -}}
+{{- if .Values.buildkit.enabled }}
+- name: buildkit-client-tls
+  mountPath: /etc/buildkit-tls
+  readOnly: true
+- name: buildctl-wrapper
+  mountPath: /opt/agenthive/bin/buildctl
+  subPath: buildctl
 {{- end }}
 {{- end -}}
 
