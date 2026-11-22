@@ -360,3 +360,20 @@ func (s *Server) tokenizedInstanceFor(w http.ResponseWriter, r *http.Request, id
 	}
 	return spec, true
 }
+
+type apiKeyTargetKey struct{}
+
+type apiKeyTargetHolder struct {
+	id string
+}
+
+func withAPIKeyTargetHolder(ctx context.Context) context.Context {
+	return context.WithValue(ctx, apiKeyTargetKey{}, &apiKeyTargetHolder{})
+}
+
+func apiKeyTargetFromContext(ctx context.Context) *apiKeyTargetHolder {
+	if h, ok := ctx.Value(apiKeyTargetKey{}).(*apiKeyTargetHolder); ok {
+		return h
+	}
+	return nil
+}

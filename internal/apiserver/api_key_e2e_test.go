@@ -353,6 +353,25 @@ func TestSingleAuditForCreateRevoke(t *testing.T) {
 		t.Errorf("create produced %d audit records, want 1", createCount)
 	}
 
+	// Assert the create record has the key's ID in target.id.
+	createAuditLine := ""
+	for _, l := range lines {
+		if strings.Contains(l, `"action":"POST /api/auth/keys"`) && strings.Contains(l, `"kind":"api-key"`) {
+			createAuditLine = l
+			break
+		}
+	}
+	if createAuditLine != "" {
+		var audit map[string]interface{}
+		if err := json.Unmarshal([]byte(createAuditLine), &audit); err != nil {
+			t.Fatalf("parse create audit: %v", err)
+		}
+		target, ok := audit["target"].(map[string]interface{})
+		if !ok || target["id"] != createdKey.ID {
+			t.Errorf("create audit target.id = %v, want %q", target, createdKey.ID)
+		}
+	}
+
 	// Revoke key.
 	revokeRec := apiKeyE2ERequest(t, server, http.MethodDelete, "/api/auth/keys/"+createdKey.ID, "", sessionHeaders)
 	if revokeRec.Code != http.StatusNoContent {

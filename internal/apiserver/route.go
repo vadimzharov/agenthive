@@ -178,6 +178,7 @@ func (s *Server) makeMiddleware(pattern string, level AccessLevel, sensitiveRead
 		ctx = actor.WithRole(ctx, role)
 		ctx = withInstanceTargetHolder(ctx)
 		ctx = withResourceTargetHolder(ctx)
+		ctx = withAPIKeyTargetHolder(ctx)
 		r = r.WithContext(ctx)
 
 		// 5. Check user level requires identity
@@ -403,6 +404,11 @@ func (s *Server) auditRecord(r *http.Request, pattern string, id Identity, role 
 	case strings.HasPrefix(path, "/api/auth/keys"):
 		targetKind = "api-key"
 		targetID = r.PathValue("id")
+		if targetID == "" {
+			if h := apiKeyTargetFromContext(r.Context()); h != nil && h.id != "" {
+				targetID = h.id
+			}
+		}
 	}
 
 	if targetKind != "" {

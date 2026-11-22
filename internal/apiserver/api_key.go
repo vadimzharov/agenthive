@@ -118,26 +118,24 @@ func (a *APIKeyAuthenticator) ownerValidForMode(owner string) bool {
 // ownerValidForMode checks whether the key's owner subject belongs to the
 // current identity namespace. A key created in one auth mode must not work
 // after switching to a different mode (or a different proxy trust/issuer).
-// When authMode is empty (unset, e.g. in unit tests), the check is skipped.
-// When proxyTrust is empty in proxy mode (unit tests that only call
-// SetAuthMode), any proxy-format owner (header: or jwt:) is accepted.
+// Returns false for an empty or unknown mode (fail closed), and for proxy
+// mode with an empty or unknown trust.
 func ownerValidForMode(owner string, authMode AuthMode, proxyTrust, proxyIssuer string) bool {
-	if authMode == "" {
-		return true
+	if authMode == "" || authMode == AuthModeNone {
+		return false
 	}
 	if authMode == AuthModeLocal {
 		return strings.HasPrefix(owner, "local:")
 	}
 	if authMode == AuthModeProxy {
-		if proxyTrust == "jwt" {
+		if proxyTrust == "jwt" && proxyIssuer != "" {
 			prefix := "jwt:" + proxyIssuer + "#"
 			return strings.HasPrefix(owner, prefix)
 		}
 		if proxyTrust == "sharedSecret" {
 			return strings.HasPrefix(owner, "header:")
 		}
-		// proxyTrust empty (unit tests): accept any proxy-format owner.
-		return strings.HasPrefix(owner, "header:") || strings.HasPrefix(owner, "jwt:")
+		return false
 	}
 	return false
 }

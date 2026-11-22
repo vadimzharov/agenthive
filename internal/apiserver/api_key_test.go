@@ -86,6 +86,7 @@ func TestAPIKeyAuthenticatorValidKey(t *testing.T) {
 	key := createTestKey(t, store, "local:alice", "alice@example.com", "Alice", apikeys.ScopeFull, 30)
 
 	auth := NewAPIKeyAuthenticator(store, nil, nil)
+	auth.SetAuthMode(AuthModeLocal)
 	req := httptest.NewRequest("GET", "/test", nil)
 	req.Header.Set("Authorization", "Bearer "+key.Key)
 
@@ -106,9 +107,10 @@ func TestAPIKeyAuthenticatorValidKey(t *testing.T) {
 
 func TestAPIKeyAuthenticatorProxyAdminGroupOnlyDoesNotGrantAdmin(t *testing.T) {
 	store, _ := newTestKeyStore(t)
-	key := createTestKey(t, store, "jwt:issuer#subject-1", "user@example.com", "User", apikeys.ScopeFull, 30)
+	key := createTestKey(t, store, "jwt:https://idp.example.com#subject-1", "user@example.com", "User", apikeys.ScopeFull, 30)
 	auth := NewAPIKeyAuthenticator(store, nil, []string{"admin@example.com"})
 	auth.SetAuthMode(AuthModeProxy)
+	auth.SetProxyConfig("jwt", "https://idp.example.com")
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	req.Header.Set("Authorization", "Bearer "+key.Key)
 	id, err := auth.Auth(req)
@@ -125,6 +127,7 @@ func TestAPIKeyAuthenticatorProxyWithoutAdminUsers(t *testing.T) {
 	key := createTestKey(t, store, "header:alice", "admin@example.com", "Alice", apikeys.ScopeFull, 30)
 	auth := NewAPIKeyAuthenticator(store, nil, nil)
 	auth.SetAuthMode(AuthModeProxy)
+	auth.SetProxyConfig("sharedSecret", "")
 	req := httptest.NewRequest(http.MethodGet, "/test", nil)
 	req.Header.Set("Authorization", "Bearer "+key.Key)
 	id, err := auth.Auth(req)
@@ -142,6 +145,7 @@ func TestAPIKeyAuthenticatorRoleLocal(t *testing.T) {
 		known: true,
 	}
 	auth := NewAPIKeyAuthenticator(store, fakeLocal, nil)
+	auth.SetAuthMode(AuthModeLocal)
 
 	key := createTestKey(t, store, "local:alice", "", "", apikeys.ScopeFull, 30)
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -160,6 +164,7 @@ func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 	store, _ := newTestKeyStore(t)
 	auth := NewAPIKeyAuthenticator(store, nil, []string{"admin@example.invalid", "alice"})
 	auth.SetAuthMode(AuthModeProxy)
+	auth.SetProxyConfig("sharedSecret", "")
 
 	// Non-admin user
 	key := createTestKey(t, store, "header:bob", "bob@example.invalid", "", apikeys.ScopeFull, 30)
@@ -187,7 +192,8 @@ func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 		t.Errorf("Admin Role = %q, want %q", id2.Role, "admin")
 	}
 
-	key3 := createTestKey(t, store, "jwt:issuer#sub-123", "jwt-admin@example.invalid", "", apikeys.ScopeFull, 30)
+	key3 := createTestKey(t, store, "jwt:https://idp.example.com#sub-123", "jwt-admin@example.invalid", "", apikeys.ScopeFull, 30)
+	auth.SetProxyConfig("jwt", "https://idp.example.com")
 	auth.adminUsers = []string{"sub-123"}
 	req.Header.Set("Authorization", "Bearer "+key3.Key)
 	id3, err := auth.Auth(req)
@@ -201,6 +207,44 @@ func TestAPIKeyAuthenticatorRoleProxy(t *testing.T) {
 	}
 }
 
+func TestOwnerValidForModeFailClosed(t *testing.T) {
+	// Empty mode: reject everything
+	if ownerValidForMode("local:alice", "", "", "") {
+		t.Error("empty mode should reject")
+	}
+
+	// Unknown mode: reject
+	if ownerValidForMode("local:alice", AuthMode("bogus"), "", "") {
+		t.Error("unknown mode should reject")
+	}
+
+	// Proxy with empty trust: reject
+	if ownerValidForMode("header:alice", AuthModeProxy, "", "") {
+		t.Error("proxy with empty trust should reject")
+	}
+
+	// Proxy with unknown trust: reject
+	if ownerValidForMode("header:alice", AuthModeProxy, "unknown", "") {
+		t.Error("proxy with unknown trust should reject")
+	}
+
+	// Proxy jwt with empty issuer: reject
+	if ownerValidForMode("jwt:https://idp.example.com#alice", AuthModeProxy, "jwt", "") {
+		t.Error("proxy jwt with empty issuer should reject")
+	}
+
+	// Valid cases should still work
+	if !ownerValidForMode("local:alice", AuthModeLocal, "", "") {
+		t.Error("local mode should accept local: owner")
+	}
+	if !ownerValidForMode("header:alice", AuthModeProxy, "sharedSecret", "") {
+		t.Error("proxy sharedSecret should accept header: owner")
+	}
+	if !ownerValidForMode("jwt:https://idp.example.com#alice", AuthModeProxy, "jwt", "https://idp.example.com") {
+		t.Error("proxy jwt should accept matching issuer")
+	}
+}
+
 func TestAPIKeyAuthenticatorUnknownOwner(t *testing.T) {
 	store, _ := newTestKeyStore(t)
 
@@ -210,6 +254,7 @@ func TestAPIKeyAuthenticatorUnknownOwner(t *testing.T) {
 		known: false,
 	}
 	auth := NewAPIKeyAuthenticator(store, fakeLocal, nil)
+	auth.SetAuthMode(AuthModeLocal)
 
 	key := createTestKey(t, store, "local:deleted", "", "", apikeys.ScopeFull, 30)
 	req := httptest.NewRequest("GET", "/test", nil)
@@ -226,6 +271,7 @@ func TestAuthenticatorChainWithAPIKey(t *testing.T) {
 	key := createTestKey(t, store, "local:alice", "", "", apikeys.ScopeFull, 30)
 
 	keyAuth := NewAPIKeyAuthenticator(store, nil, nil)
+	keyAuth.SetAuthMode(AuthModeLocal)
 	fakeAuth := &fakeAuthenticator{
 		id: Identity{Subject: "fallback:", Via: "fallback"},
 	}
@@ -413,7 +459,9 @@ func TestAPIKeyAuditIncludesKeyIDOnScopeDenial(t *testing.T) {
 	var output strings.Builder
 	s := newAuthTestServer()
 	s.authMode = AuthModeLocal
-	s.authenticator = &AuthenticatorChain{authenticators: []Authenticator{NewAPIKeyAuthenticator(store, &fakeLocalAuth{role: "user", known: true}, nil)}}
+	keyAuth := NewAPIKeyAuthenticator(store, &fakeLocalAuth{role: "user", known: true}, nil)
+	keyAuth.SetAuthMode(AuthModeLocal)
+	s.authenticator = &AuthenticatorChain{authenticators: []Authenticator{keyAuth}}
 	s.auditLogger = NewAuditLogger(&output)
 	s.route("POST /api/instances", user, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	req := httptest.NewRequest("POST", "/api/instances", nil)
@@ -445,9 +493,11 @@ func TestKeyAbsenceInLogs(t *testing.T) {
 	var auditBuf strings.Builder
 	s := newAuthTestServer()
 	s.authMode = AuthModeLocal
+	keyAuth := NewAPIKeyAuthenticator(store, fakeLocal, nil)
+	keyAuth.SetAuthMode(AuthModeLocal)
 	s.authenticator = &AuthenticatorChain{
 		authenticators: []Authenticator{
-			NewAPIKeyAuthenticator(store, fakeLocal, nil),
+			keyAuth,
 			&fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local", Role: "admin"}},
 		},
 	}
@@ -500,9 +550,11 @@ func TestKeyManagementRequiresNonKeyIdentity(t *testing.T) {
 	s := newAuthTestServer()
 	s.authMode = AuthModeLocal
 	s.apiKeyStore = store
+	keyAuth := NewAPIKeyAuthenticator(store, fakeLocal, nil)
+	keyAuth.SetAuthMode(AuthModeLocal)
 	s.authenticator = &AuthenticatorChain{
 		authenticators: []Authenticator{
-			NewAPIKeyAuthenticator(store, fakeLocal, nil),
+			keyAuth,
 			&fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local", Role: "admin"}},
 		},
 	}

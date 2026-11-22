@@ -514,6 +514,12 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Stamp the created key ID into the audit target holder so the
+	// middleware's onStart callback can include it in the audit record.
+	if h := apiKeyTargetFromContext(r.Context()); h != nil {
+		h.id = key.ID
+	}
+
 	writeJSON(w, http.StatusCreated, key)
 }
 
