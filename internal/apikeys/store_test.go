@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -18,20 +19,15 @@ func TestGenerateKeyFormat(t *testing.T) {
 		t.Errorf("key value does not start with %q: %q", KeyPrefix, value)
 	}
 
-	rest := strings.TrimPrefix(value, KeyPrefix)
-	parts := strings.SplitN(rest, "_", 2)
-	if len(parts) != 2 {
-		t.Fatalf("key rest does not have id_secret format: %q", rest)
-	}
-
-	if parts[0] != id {
-		t.Errorf("ID mismatch: %q vs %q", parts[0], id)
-	}
-
-	// Check that ID and secret have expected decoded lengths
-	_, _, ok := ParseKey(value)
+	parsedID, secret, ok := ParseKey(value)
 	if !ok {
-		t.Error("ParseKey should accept a generated key")
+		t.Fatal("ParseKey should accept a generated key")
+	}
+	if parsedID != id {
+		t.Errorf("ID mismatch: %q vs %q", parsedID, id)
+	}
+	if secret == "" {
+		t.Error("parsed secret should not be empty")
 	}
 }
 
@@ -216,7 +212,7 @@ func TestStoreGetNotFound(t *testing.T) {
 }
 
 func TestStoreListOnlyIncludesLabeledAPIKeys(t *testing.T) {
-	id := "MTIzNDU2Nzg5MDEy"
+	id := "1234567890abcdef1234567890ab"
 	unlabeled := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      SecretName(id),
@@ -383,5 +379,31 @@ func TestStoreGetExpired(t *testing.T) {
 	_, err = store.Get(ctx, id, secret)
 	if err == nil {
 		t.Error("Get should fail for expired key")
+	}
+}
+
+func TestSecretNameDNS1123(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		_, id := GenerateKey()
+		name := SecretName(id)
+		if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
+			t.Fatalf("SecretName(%q) = %q is not a valid DNS-1123 subdomain: %v", id, name, errs)
+		}
+	}
+}
+
+func TestParseKeyRoundTrip(t *testing.T) {
+	for i := 0; i < 1000; i++ {
+		value, id := GenerateKey()
+		parsedID, secret, ok := ParseKey(value)
+		if !ok {
+			t.Fatalf("ParseKey failed on generated key %q", value)
+		}
+		if parsedID != id {
+			t.Errorf("round-trip ID mismatch: generated %q, parsed %q", id, parsedID)
+		}
+		if secret == "" {
+			t.Error("round-trip secret is empty")
+		}
 	}
 }

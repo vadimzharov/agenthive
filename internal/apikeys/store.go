@@ -127,11 +127,12 @@ func NewStore(client kubernetes.Interface, namespace string) *Store {
 }
 
 // GenerateKey creates a new API key value: ahk_<id>_<secret>.
-// Returns the full key value and the separate ID for Secret naming.
+// The ID is lowercase hex (valid for K8s Secret names). The secret
+// remains base64url (never used in a name).
 func GenerateKey() (value, id string) {
 	idBytes := make([]byte, IDLen)
 	_, _ = rand.Read(idBytes)
-	id = base64.RawURLEncoding.EncodeToString(idBytes)
+	id = hex.EncodeToString(idBytes)
 
 	secretBytes := make([]byte, SecretLen)
 	_, _ = rand.Read(secretBytes)
@@ -150,9 +151,9 @@ func HashSecret(value string) []byte {
 	return h[:]
 }
 
-// idEncodedLen is the length of the base64-encoded ID portion.
-// IDLen (12 bytes) encodes to exactly 16 characters.
-const idEncodedLen = 16
+// idEncodedLen is the length of the lowercase hex-encoded ID portion.
+// IDLen (12 bytes) encodes to exactly 24 characters.
+const idEncodedLen = IDLen * 2
 
 // ParseKey validates the key format and extracts the ID and secret.
 // Returns (id, secret, ok). ok is false if the format is invalid.
@@ -171,8 +172,8 @@ func ParseKey(value string) (id, secret string, ok bool) {
 	}
 	secret = rest[idEncodedLen+1:]
 
-	// Validate lengths: ID must decode to IDLen bytes, secret to SecretLen bytes.
-	idDecoded, err := base64.RawURLEncoding.DecodeString(id)
+	// Validate lengths: ID must decode to IDLen bytes (hex), secret to SecretLen bytes (base64url).
+	idDecoded, err := hex.DecodeString(id)
 	if err != nil || len(idDecoded) != IDLen {
 		return "", "", false
 	}
