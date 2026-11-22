@@ -927,7 +927,7 @@ again. Each capability now owns its own `ApplyValues` (its slice of the
 Helm values map) and `Validate` (any agentType-compatibility rule,
 e.g. opencode's terminal toggle being rejected for every other agent
 type) behind one shared loop; two small optional interfaces
-(`SkillProvider`, `NamespacePrivilegeRequirer`) cover the two
+(`SkillProvider` and the shared Pod Security computation) cover the two
 capabilities that need more than that (a skill doc; buildkit's
 namespace-PSS escalation) without forcing every capability to implement
 methods it doesn't need. `k8sSandboxEnabled`'s genuinely bespoke
