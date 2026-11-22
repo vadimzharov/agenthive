@@ -230,10 +230,10 @@ Only ask what step 3 actually raised. A typical message:
 6. **Agent runtime**, only if step 3 found this upgrade introduces it:
    *"After the upgrade every agent pod also mounts the agent-runtime image
    (`<image>:<tag>`). Your N existing agents keep running unchanged. Each
-   one moves to the new layout the next time it's edited and restarted.
-   Restarting ends that agent's live terminal session, so I won't do it
-   for you. Leave them to move over on their next edit (recommended), or
-   tell me which ones to edit and restart now?"* For a mirrored install,
+   one moves to the new layout the next time it's updated and restarted.
+    Restarting ends that agent's live terminal session, so I won't do it
+    for you. Leave them to move over on their next update (recommended), or
+    tell me which ones to update and restart now?"* For a mirrored install,
    also ask for the mirrored runtime image (step 3).
 7. **Only if the installed version is below 0.3.0 and the target is 0.3.0
    or newer:** *"After the upgrade your N existing agents (list them) stop
@@ -500,6 +500,6 @@ Tell the user:
 - what the release notes required and what you did about each item;
 - follow-ups left for them (Harness tools image, editing instances to pick up
   chart changes, which instances still run the pre-agent-runtime layout
-  until their next edit and restart, anything else from the Upgrade notes);
+  until their next update and restart, anything else from the Upgrade notes);
 - that instances and saved configs are all still there;
 - the rollback command: `helm rollback <release> <previous-revision> -n <namespace>`.
