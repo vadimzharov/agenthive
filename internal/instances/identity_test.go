@@ -311,15 +311,15 @@ func TestNamespaceNeverAdopted(t *testing.T) {
 	p := &Provisioner{k8s: client}
 	spec := StoredSpec{Name: "dev", ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}
 
-	if err := p.createNamespace(ctx, spec, false); !errors.Is(err, ErrNamespaceTaken) {
+	if err := p.createNamespace(ctx, spec); !errors.Is(err, ErrNamespaceTaken) {
 		t.Fatalf("createNamespace on existing: want ErrNamespaceTaken, got %v", err)
 	}
-	if err := p.ensureNamespace(ctx, spec, false); err == nil {
+	if err := p.ensureNamespace(ctx, spec); err == nil {
 		t.Fatal("ensureNamespace relabeled a namespace without this instance's ID label")
 	}
 
 	fresh := StoredSpec{Name: "dev2", ID: "bbbbbbbb", Namespace: "hive-bbbbbbbb"}
-	if err := p.createNamespace(ctx, fresh, false); err != nil {
+	if err := p.createNamespace(ctx, fresh); err != nil {
 		t.Fatal(err)
 	}
 	ns, err := client.CoreV1().Namespaces().Get(ctx, fresh.Namespace, metav1.GetOptions{})
@@ -329,7 +329,7 @@ func TestNamespaceNeverAdopted(t *testing.T) {
 	if ns.Labels[instanceIDLabel] != "bbbbbbbb" || ns.Labels[instanceNameLabel] != "dev2" || ns.Labels[managedByLabel] != managedByValue {
 		t.Fatalf("labels = %v", ns.Labels)
 	}
-	if err := p.ensureNamespace(ctx, fresh, true); err != nil {
+	if err := p.ensureNamespace(ctx, fresh); err != nil {
 		t.Fatalf("ensureNamespace on own namespace: %v", err)
 	}
 }
