@@ -172,6 +172,10 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		}
 		s.AppliedCustomSkills = res.appliedSkills
 		s.RenderedWith = res.renderedWith.toCR()
+		if res.buildkitCertExpires != nil {
+			t := metav1.Time{Time: *res.buildkitCertExpires}
+			s.BuildkitCertExpires = &t
+		}
 		s.Steps = res.steps
 		if s.Provisioning {
 			s.Provisioning = false
@@ -239,6 +243,9 @@ type applyResult struct {
 	// renderedWith is the fingerprint captured at apply time, written to
 	// status only on success (issue #240).
 	renderedWith *RenderedWith
+	// buildkitCertExpires is the server cert NotAfter, written to status
+	// only on success when buildkit is enabled (#281).
+	buildkitCertExpires *time.Time
 	// requeueAfter > 0 means "not done, come back then" (not a failure).
 	requeueAfter time.Duration
 }
@@ -292,7 +299,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepBuildNS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -317,6 +324,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	} else {
 		steps.skip(stepSandbox)
 	}
+	var buildkitCertExpires time.Time
 	if spec.BuildkitEnabled {
 		isolation, _ := p.getBuildkitIsolation(ctx)
 		if err := steps.run(ctx, stepBuildNS, func() error {
@@ -324,8 +332,16 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}); err != nil {
 			return applyResult{}, err
 		}
+		if err := steps.run(ctx, stepBuildTLS, func() error {
+			var err error
+			buildkitCertExpires, err = p.ensureBuildkitTLS(ctx, spec)
+			return err
+		}); err != nil {
+			return applyResult{}, err
+		}
 	} else {
 		steps.skip(stepBuildNS)
+		steps.skip(stepBuildTLS)
 	}
 	if err := steps.run(ctx, stepPolicies, func() error {
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
@@ -408,7 +424,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// The last step (pod ready / task running) is the workload's: observe
 	// moves it on as the controller sees the StatefulSet or Job change.
 	steps.find(last).State = v1alpha1.StepRunning
-	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith}, nil
+	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires)}, nil
 }
 
 // applyUpdate brings an existing instance in line with its spec -- what
@@ -421,7 +437,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepBuildNS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
 
 	var sandboxSettings K8sSandboxSettings
 	if spec.K8sSandboxEnabled || recorded {
@@ -451,6 +467,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// Build namespace: create when buildkit is enabled, tear down when
 	// disabled. The namespace name is deterministic (hive-<id>-build),
 	// so we don't need a separate status field to track it.
+	var buildkitCertExpires time.Time
 	if spec.BuildkitEnabled {
 		isolation, _ := p.getBuildkitIsolation(ctx)
 		if err := steps.run(ctx, stepBuildNS, func() error {
@@ -458,8 +475,16 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}); err != nil {
 			return applyResult{}, err
 		}
+		if err := steps.run(ctx, stepBuildTLS, func() error {
+			var err error
+			buildkitCertExpires, err = p.ensureBuildkitTLS(ctx, spec)
+			return err
+		}); err != nil {
+			return applyResult{}, err
+		}
 	} else {
 		steps.skip(stepBuildNS)
+		steps.skip(stepBuildTLS)
 	}
 
 	// Always re-applied: also how a credential rotated in the library
@@ -570,7 +595,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		steps.skip(stepBuildOff)
 	}
 	steps.find(last).State = v1alpha1.StepRunning
-	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith}, nil
+	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires)}, nil
 }
 
 // recordSandbox writes the sandbox namespace (or "" once it's gone) to
@@ -589,3 +614,5 @@ func truncate(s string, n int) string {
 	}
 	return s[:n] + "…"
 }
+
+func ptrTime(t time.Time) *time.Time { return &t }

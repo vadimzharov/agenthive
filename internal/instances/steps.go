@@ -18,6 +18,7 @@ const (
 	stepNamespace   = "Namespace"
 	stepSandbox     = "Kubernetes sandbox"
 	stepBuildNS     = "Build namespace"
+	stepBuildTLS    = "Buildkit TLS"
 	stepPolicies    = "Quota and network policies"
 	stepCredentials = "Credentials"
 	stepRestore     = "Restore saved config"
