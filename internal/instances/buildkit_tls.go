@@ -87,7 +87,7 @@ func newEcdsaCACert() (*ecdsa.PrivateKey, *x509.Certificate, error) {
 		Subject:               pkix.Name{Organization: []string{"agenthive-buildkit-ca"}},
 		NotBefore:             time.Now(),
 		NotAfter:              time.Now().Add(buildkitCertValidity),
-		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign | x509.KeyUsageDigitalSignature,
 		BasicConstraintsValid: true,
 		IsCA:                  true,
 	}
