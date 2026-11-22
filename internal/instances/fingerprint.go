@@ -50,7 +50,7 @@ func hashChartFS(chartFS fs.FS) string {
 		if err != nil {
 			continue
 		}
-		if p == "Chart.yaml" {
+		if strings.HasSuffix(p, "Chart.yaml") {
 			data = normalizeChartYAML(data)
 		}
 		h.Write([]byte(p))
