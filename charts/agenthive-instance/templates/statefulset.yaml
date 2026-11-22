@@ -120,7 +120,7 @@ spec:
         # staging init container is merged into the same list when
         # sshSecretName is set.
         {{- if ne .Values.toolsDeliveryMode "image-volume" }}
-        {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 8 }}
+        {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
         {{- end }}
         {{- if .Values.sshSecretName }}
         # SSH staging init container: copies the Secret (mounted read-only,
