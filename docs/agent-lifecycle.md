@@ -50,7 +50,7 @@ Use **Update** for one persistent agent, or **Update all** for outdated agents i
 
 Update re-renders the stored spec with the current embedded chart and settings. If the agent pod template or its consumed objects changed, it reports **Restart pending**; choose Restart (or Update with `restart=true`) when it is safe to end the live agent session. A capability Deployment whose own spec changes, such as BuildKit or registry, restarts immediately during the apply. An unrelated edit + Save also re-renders using current chart and settings, so it can apply pending updates as well.
 
-The instance chart's `version` and `appVersion` are release metadata intended to track the AgentHive app version (without the leading `v`), and the release workflow checks this. The update decision is based on a normalized content hash of the chart: `Chart.yaml`'s `version` and `appVersion` are excluded, so a version-only bump does not count as chart drift (`internal/instances/fingerprint.go`, `.github/workflows/release.yml`).
+For releases, the instance chart's `version` and `appVersion` equal the AgentHive app version (without the leading `v`); the release workflow validates this. Those fields are display/release metadata, not the update decision: a normalized content hash of the chart excludes `Chart.yaml`'s `version` and `appVersion`, so a version-only bump does not count as chart drift (`internal/instances/fingerprint.go`, `.github/workflows/release.yml`).
 
 ## 5. Restart vs Update vs edit
 
