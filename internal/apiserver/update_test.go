@@ -16,7 +16,7 @@ func TestRunUpdateAllIsSequentialAndContinuesAfterFailure(t *testing.T) {
 		{ID: "last", Name: "last", Mode: "persistent"},
 	}
 	var called []string
-	response := runUpdateAll(context.Background(), specs, func(_ context.Context, id string, restart bool) (*instances.Instance, error) {
+	response := runUpdateAll(context.Background(), specs, false, func(_ context.Context, id string, restart bool) (*instances.Instance, error) {
 		if restart {
 			t.Fatal("bulk update unexpectedly requested restart")
 		}

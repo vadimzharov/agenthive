@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { HelpCircle, Info, TriangleAlert } from "lucide-react";
+import { HelpCircle, Info, TriangleAlert, ArrowDownCircle } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -1906,6 +1906,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   affected.
                 </span>
               </p>
+            )}
+            {instance?.updateAvailable && (
+              <div className="flex items-start gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-6 py-3 text-sm text-emerald-300 border-t border-border">
+                <ArrowDownCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-medium">Update available — rendered by {instance.updateAvailable.renderedBy}, current {instance.updateAvailable.current}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {instance.updateAvailable.reasons.join(", ")}. Save will not apply the update — use the "Update available" badge on the agent to update, or update before saving.
+                  </p>
+                </div>
+              </div>
             )}
             {hostWarnings.length > 0 && (
               <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-700 dark:text-amber-300 border-t border-border">

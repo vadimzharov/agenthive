@@ -1,5 +1,7 @@
 import React, { useState } from "react";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { Checkbox } from "./ui/checkbox";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, AlertTriangle } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -9,6 +11,7 @@ import { AgentBrowserPage } from "./AgentBrowserPage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
+import { UpdateBadge } from "./InstanceTable";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -29,6 +32,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // (issue #42), same dialogs as the Agents table's.
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  // Update confirmation (issue #240)
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updatePending, setUpdatePending] = useState(false);
+  const [updateRestart, setUpdateRestart] = useState(false);
+  const [updateError, setUpdateError] = useState("");
 
   if (loading) {
     return (
@@ -88,7 +96,18 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // changes with the tab, which is why the header is a grid (below), not
   // a justify-between flex row.
   let headerRight = null;
-  if (activeTab === "terminal" && instance.url) {
+  if (instance.updateAvailable) {
+    headerRight = (
+      <div className="flex items-center gap-3">
+        <UpdateBadge
+          updateAvailable={instance.updateAvailable}
+          onUpdate={() => { setUpdateOpen(true); setUpdateRestart(false); setUpdateError(""); }}
+          onRestart={() => {}}
+          inst={instance}
+        />
+      </div>
+    );
+  } else if (activeTab === "terminal" && instance.url) {
     headerRight = (
       <a
         href={instance.url}
@@ -232,6 +251,56 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           onBack();
         }}
       />
+
+      {/* Update confirmation dialog (issue #240) */}
+      <Dialog open={updateOpen} onOpenChange={(v) => !updatePending && !v && setUpdateOpen(v)}>
+        <DialogContent>
+          <DialogHeader title={`Update "${name}"?`} />
+          <DialogBody>
+            <p className="text-sm mb-2">
+              This agent was rendered by <strong>{instance.updateAvailable?.renderedBy}</strong> but the current version is <strong>{instance.updateAvailable?.current}</strong>.
+            </p>
+            <ul className="mb-3 list-disc pl-5 text-sm text-muted-foreground">
+              {instance.updateAvailable?.reasons.map((r, i) => (
+                <li key={i}>{r}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-amber-300 mb-2">
+              <AlertTriangle className="h-3.5 w-3.5 inline mr-1" />
+              The pod will not restart automatically. You can restart it separately if needed.
+            </p>
+            <label className="flex items-center gap-2 text-sm mb-1">
+              <Checkbox checked={updateRestart} onCheckedChange={(v) => setUpdateRestart(v === true)} />
+              Also restart (ends its live session)
+            </label>
+            {updateError && <p className="text-sm text-destructive mt-2">{updateError}</p>}
+          </DialogBody>
+          <DialogFooter>
+            <Button type="button" variant="secondary" onClick={() => setUpdateOpen(false)} disabled={updatePending}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={async () => {
+                setUpdatePending(true);
+                setUpdateError("");
+                try {
+                  await api.triggerInstanceUpdate(instance.spec.id, updateRestart);
+                  setUpdateOpen(false);
+                  onRefresh?.();
+                } catch (err) {
+                  setUpdateError(err.message || "Update failed");
+                } finally {
+                  setUpdatePending(false);
+                }
+              }}
+              disabled={updatePending}
+            >
+              {updatePending ? "Updating…" : "Update"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -532,7 +532,7 @@ func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
 		outdated = append(outdated, stored)
 	}
 	outdated = filterUpdateAllSpecs(outdated, role, actor)
-	response := runUpdateAll(ctx, outdated, s.provisioner.UpdateInstance)
+	response := runUpdateAll(ctx, outdated, r.URL.Query().Get("restart") == "true", s.provisioner.UpdateInstance)
 	writeJSON(w, http.StatusOK, response)
 }
 
@@ -549,14 +549,14 @@ func filterUpdateAllSpecs(specs []*instances.StoredSpec, role, actor string) []*
 	return filtered
 }
 
-func runUpdateAll(ctx context.Context, specs []*instances.StoredSpec, update func(context.Context, string, bool) (*instances.Instance, error)) UpdateAllResponse {
+func runUpdateAll(ctx context.Context, specs []*instances.StoredSpec, restart bool, update func(context.Context, string, bool) (*instances.Instance, error)) UpdateAllResponse {
 	response := UpdateAllResponse{Results: make([]UpdateAllResult, 0, len(specs))}
 	for _, spec := range specs {
 		if spec.Mode == "task" || spec.Deleting || spec.Provisioning {
 			response.Skipped++
 			continue
 		}
-		inst, err := update(ctx, spec.ID, false)
+		inst, err := update(ctx, spec.ID, restart)
 		if err != nil {
 			response.Errors++
 			response.Results = append(response.Results, UpdateAllResult{
