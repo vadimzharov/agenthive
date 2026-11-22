@@ -525,6 +525,15 @@ type CreateRequest struct {
 	// is used as-is.
 	IngressHost *string `json:"ingressHost,omitempty"`
 
+	// DefaultHosts lists surface names ("ingress", "opencodeTerminal",
+	// "codeServer", "browser") for which the server should generate the
+	// default hostname (hive-<id>-<suffix>.<domain>) when the host field
+	// is omitted. The create dialog uses this because it can't build the
+	// hostname itself (the instance ID doesn't exist yet). If no domain is
+	// configured the request is rejected with 400. An unknown value is 400.
+	// Listing a surface whose capability is disabled is silently ignored.
+	DefaultHosts []string `json:"defaultHosts,omitempty"`
+
 	// CodeServerEnabled: nil defaults to false (matching the chart's own
 	// codeServer.enabled default) -- it's an opt-in extra. A pointer here,
 	// unlike StoredSpec's plain bool, so an explicit `false` and an
@@ -729,29 +738,36 @@ type UpdateRequest struct {
 	LLMBaseURL string   `json:"llmBaseUrl,omitempty"`
 	LLMModels  []string `json:"llmModels"`
 
-	IngressHost string `json:"ingressHost"`
+	// IngressHost: nil (field omitted) means "leave as-is"; a non-nil
+	// pointer sets it ("" removes the hostname, non-empty replaces it).
+	// This pointer semantics allows clearing a host, which was impossible
+	// with the previous plain string (where "" meant "keep current").
+	IngressHost *string `json:"ingressHost,omitempty"`
 
 	// CodeServerEnabled: nil means "leave as-is"; a non-nil pointer sets it
 	// (true/false). NOTE: flipping this for an existing instance can fail
 	// the Helm upgrade -- see the comment on charts/agenthive-instance/
 	// values.yaml's codeServer.enabled about volumeClaimTemplates being
 	// immutable on an existing StatefulSet.
-	CodeServerEnabled *bool  `json:"codeServerEnabled,omitempty"`
-	CodeServerHost    string `json:"codeServerHost"`
+	CodeServerEnabled *bool `json:"codeServerEnabled,omitempty"`
+	// CodeServerHost: nil means "leave as-is"; non-nil sets it ("" removes).
+	CodeServerHost *string `json:"codeServerHost,omitempty"`
 
 	// BrowserEnabled: nil means "leave as-is"; a non-nil pointer sets it.
 	// Safe to flip either direction on an existing instance -- see the
 	// comment on StoredSpec.BrowserEnabled.
-	BrowserEnabled *bool  `json:"browserEnabled,omitempty"`
-	BrowserHost    string `json:"browserHost"`
+	BrowserEnabled *bool `json:"browserEnabled,omitempty"`
+	// BrowserHost: nil means "leave as-is"; non-nil sets it ("" removes).
+	BrowserHost *string `json:"browserHost,omitempty"`
 
 	// OpencodeTerminalEnabled: nil means "leave as-is"; a non-nil pointer
 	// sets it. Safe to flip either direction on an existing instance --
 	// unlike CodeServerEnabled, this doesn't touch volumeClaimTemplates,
 	// just a container port/process. Rejected if the instance's
 	// AgentType is AgentClaude.
-	OpencodeTerminalEnabled *bool  `json:"opencodeTerminalEnabled,omitempty"`
-	OpencodeTerminalHost    string `json:"opencodeTerminalHost"`
+	OpencodeTerminalEnabled *bool `json:"opencodeTerminalEnabled,omitempty"`
+	// OpencodeTerminalHost: nil means "leave as-is"; non-nil sets it ("" removes).
+	OpencodeTerminalHost *string `json:"opencodeTerminalHost,omitempty"`
 
 	// BuildkitEnabled: nil means "leave as-is"; a non-nil pointer sets it.
 	// Safe to flip either direction on an existing instance -- see the
