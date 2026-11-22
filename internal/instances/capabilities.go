@@ -97,21 +97,6 @@ var capabilityRegistry = []Capability{
 	opencodeTerminalCapability{},
 }
 
-// capabilitiesRequirePrivilegedNamespace reports whether any registered
-// capability currently enabled on spec needs the instance's namespace at
-// Pod Security Standard "privileged" -- the ensureNamespace call sites in
-// Create/Update used to just read spec.BuildkitEnabled directly; this is
-// the generalized equivalent, so a future capability with the same need
-// doesn't require touching those call sites again.
-func capabilitiesRequirePrivilegedNamespace(spec StoredSpec) bool {
-	for _, cap := range capabilityRegistry {
-		if npr, ok := cap.(NamespacePrivilegeRequirer); ok && npr.RequiresPrivilegedNamespace(spec) {
-			return true
-		}
-	}
-	return false
-}
-
 // validateCapabilities runs every registered capability's Validate against
 // spec/agentType -- the shared replacement for what used to be an inline,
 // duplicated-in-two-places check specific to opencodeTerminal -- plus the
@@ -138,9 +123,7 @@ func (buildkitCapability) RequiresToolbox() bool                { return true } 
 func (buildkitCapability) Name() string                         { return "buildkitd" }
 func (buildkitCapability) Enabled(spec StoredSpec) bool         { return spec.BuildkitEnabled }
 func (buildkitCapability) Validate(StoredSpec, AgentType) error { return nil }
-func (buildkitCapability) RequiresPrivilegedNamespace(spec StoredSpec) bool {
-	return spec.BuildkitEnabled
-}
+
 func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
 	values["buildkit"] = map[string]interface{}{
 		"enabled": c.Enabled(ctx.spec),
