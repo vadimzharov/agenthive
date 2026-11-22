@@ -1897,7 +1897,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// capability means adding one entry to capabilityRegistry, not
 	// another hand-written block here.
 	skillContent := inputs.builtinSkills
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate}
+	bkitSettings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate, buildkitIsolation: bkitSettings}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)

@@ -62,6 +62,9 @@ type capabilityContext struct {
 	// before #40), so the chart has to keep it there -- see
 	// codeServerDataInTemplate in provisioner.go.
 	codeServerDataInTemplate bool
+	// buildkitIsolation is the fleet-wide buildkit isolation settings
+	// (isolation mode, userNamespace, runtimeClassName).
+	buildkitIsolation BuildkitIsolationSettings
 }
 
 // SkillProvider marks a capability that ships a SKILL.md the agent should
@@ -125,11 +128,35 @@ func (buildkitCapability) Enabled(spec StoredSpec) bool         { return spec.Bu
 func (buildkitCapability) Validate(StoredSpec, AgentType) error { return nil }
 
 func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	enabled := c.Enabled(ctx.spec)
+	release := ctx.spec.releaseName()
+	ns := ctx.spec.buildNamespace()
+
+	// Image: mode-specific default, overridable by Harness image setting.
+	imgRepo := ctx.harness.BuildkitRepository
+	imgTag := ctx.harness.BuildkitTag
+	if imgRepo == "" || imgTag == "" {
+		imgRepo = "moby/buildkit"
+		if ctx.buildkitIsolation.Isolation == "rootless" {
+			imgTag = "v0.35.1-rootless"
+		} else {
+			imgTag = "v0.35.1"
+		}
+	}
+
 	values["buildkit"] = map[string]interface{}{
-		"enabled": c.Enabled(ctx.spec),
+		"enabled":         enabled,
+		"namespace":       ns,
+		"isolation":       ctx.buildkitIsolation.Isolation,
+		"userNamespace":   ctx.buildkitIsolation.UserNamespace,
+		"runtimeClassName": ctx.buildkitIsolation.RuntimeClassName,
+		"tls": map[string]interface{}{
+			"serverSecretName": buildkitTLSSecretName(release),
+			"clientSecretName": buildkitClientTLSSecretName(release),
+		},
 		"image": map[string]interface{}{
-			"repository": ctx.harness.BuildkitRepository,
-			"tag":        ctx.harness.BuildkitTag,
+			"repository": imgRepo,
+			"tag":        imgTag,
 		},
 		"resources": map[string]interface{}{
 			"requests": map[string]interface{}{
