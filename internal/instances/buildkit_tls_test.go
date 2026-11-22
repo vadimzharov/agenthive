@@ -204,7 +204,7 @@ func TestBuildkitCertExpiryReason(t *testing.T) {
 	// Build a spec with buildkit enabled, compute matching hashes.
 	spec := StoredSpec{BuildkitEnabled: true}
 	inputs := renderInputs{}
-	currentHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
+	currentHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
 	spec.BuildkitCertExpiresCR = &expiring
 	spec.RenderedWithCR = &v1alpha1.RenderedWithStatus{
 		ChartHash:     "abc",
@@ -236,7 +236,7 @@ func TestBuildkitCertExpiryReason(t *testing.T) {
 	// Buildkit disabled — should NOT trigger even with expiring cert.
 	// Recalculate hashes without buildkit.
 	spec2 := StoredSpec{BuildkitEnabled: false}
-	hashes2 := HarnessHashesFromSpec(spec2, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
+	hashes2 := HarnessHashesFromSpec(spec2, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
 	spec2.BuildkitCertExpiresCR = &expiring
 	spec2.RenderedWithCR = &v1alpha1.RenderedWithStatus{
 		ChartHash:     "abc",
