@@ -464,6 +464,118 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleUpdateInstance re-renders the instance with current chart/settings
+// without changing the stored spec (#240). Optional ?restart=true runs
+// the normal Restart after a successful apply.
+func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	restart := r.URL.Query().Get("restart") == "true"
+
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.UpdateInstance(ctx, spec.ID, restart)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrProvisioning):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusOK, inst)
+	}
+}
+
+// UpdateAllResponse is the bulk result of POST /api/instances/update-all.
+type UpdateAllResult struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Updated bool   `json:"updated"`
+	Error   string `json:"error,omitempty"`
+}
+
+type UpdateAllResponse struct {
+	Results []UpdateAllResult `json:"results"`
+	Updated int               `json:"updated"`
+	Skipped int               `json:"skipped"`
+	Errors  int               `json:"errors"`
+}
+
+// handleUpdateAll re-renders all outdated instances sequentially,
+// continuing past failures (#240). Admins see all; users see their own.
+func (s *Server) handleUpdateAll(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	specs, err := s.provisioner.List(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	// Filter to authorized + outdated only.
+	actor := instances.ActorFrom(ctx)
+	role := roleFromContext(ctx)
+	var outdated []*instances.StoredSpec
+	for _, inst := range specs {
+		if inst.UpdateAvailable == nil {
+			continue
+		}
+		// Ownership filter: admin sees all, user sees own.
+		if role != "admin" && instances.EffectiveOwner(inst.Spec.Owner) != instances.EffectiveOwner(actor) {
+			continue
+		}
+		// Get the full spec for processing.
+		stored, err := s.provisioner.GetStoredSpecByID(ctx, inst.Spec.ID)
+		if err != nil {
+			continue
+		}
+		outdated = append(outdated, stored)
+	}
+
+	results := make([]UpdateAllResult, 0, len(outdated))
+	updatedCount, skippedCount, errCount := 0, 0, 0
+
+	for _, sp := range outdated {
+		if sp.Mode == "task" || sp.Deleting || sp.Provisioning {
+			skippedCount++
+			continue
+		}
+		inst, err := s.provisioner.UpdateInstance(ctx, sp.ID, false)
+		if err != nil {
+			errCount++
+			results = append(results, UpdateAllResult{
+				ID:      sp.ID,
+				Name:    sp.Name,
+				Updated: false,
+				Error:   err.Error(),
+			})
+		} else {
+			updatedCount++
+			results = append(results, UpdateAllResult{
+				ID:      sp.ID,
+				Name:    inst.Spec.Name,
+				Updated: true,
+			})
+		}
+	}
+
+	if results == nil {
+		results = []UpdateAllResult{}
+	}
+
+	writeJSON(w, http.StatusOK, UpdateAllResponse{
+		Results: results,
+		Updated: updatedCount,
+		Skipped: skippedCount,
+		Errors:  errCount,
+	})
+}
+
 func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	spec, _, _ := s.instanceFor(w, r)
 	if spec == nil {

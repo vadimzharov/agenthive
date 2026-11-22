@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/vadimzharov/agenthive/internal/helmutil"
+	ahversion "github.com/vadimzharov/agenthive/internal/version"
 )
 
 // Provisioner is AgentHive's whole domain layer: given a request from
@@ -1104,6 +1105,46 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	return inst, err
 }
 
+// UpdateInstance re-renders the instance with current chart/settings
+// without changing the stored spec (#240). It creates a fresh request
+// annotation to trigger the controller's apply path, which will use the
+// stored spec with the current chart and global settings. If restart is
+// true, it also runs the normal Restart after a successful apply.
+func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart bool) (*Instance, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	} else if err != nil {
+		return nil, fmt.Errorf("loading instance: %w", err)
+	}
+	if spec.Provisioning && spec.ReconcileError == "" {
+		return nil, ErrProvisioning
+	}
+	if spec.Mode == "task" {
+		return nil, fmt.Errorf("task-mode instances cannot be updated")
+	}
+
+	// Trigger a fresh apply with a new request annotation. The controller
+	// will re-render using the stored spec and current chart/settings.
+	reqID, err := newRequestID()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.store.RequestUpdate(ctx, spec.ID, reqID); err != nil {
+		return nil, fmt.Errorf("requesting update: %w", err)
+	}
+
+	inst, err := p.finishRequest(ctx, *spec, reqID, true)
+	if err != nil {
+		return nil, err
+	}
+
+	if restart {
+		return p.Restart(ctx, id)
+	}
+	return inst, nil
+}
+
 // finishRequest returns the instance once its change is accepted. With
 // wait, it first waits for the controller to handle requestID: a failed
 // attempt comes back as the error, while the spec stays saved and the
@@ -1410,6 +1451,10 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if len(spec.HostConflicts) > 0 {
 		inst.HostConflicts = spec.HostConflicts
 	}
+	// Update available (#240): compare stored fingerprint with current.
+	if ua := p.computeUpdateAvailable(ctx, spec); ua != nil {
+		inst.UpdateAvailable = ua
+	}
 	return inst
 }
 
@@ -1473,6 +1518,55 @@ func computeSkillsOutdated(spec StoredSpec, library map[string]string) []string 
 		}
 	}
 	return outdated
+}
+
+func (p *Provisioner) computeUpdateAvailable(ctx context.Context, spec StoredSpec) *UpdateAvailable {
+	if spec.Mode == "task" {
+		return nil
+	}
+	renderedWith := spec.RenderedWithCR
+	if renderedWith == nil {
+		return &UpdateAvailable{
+			RenderedBy: "unknown",
+			Current:    ahversion.Version,
+			Reasons:    []string{"rendered by an older AgentHive"},
+		}
+	}
+	currentHash := ChartHash()
+	currentHarnessHashes := p.currentHarnessHashes(ctx, spec)
+	reasons := computeUpdateReasonsFromCR(renderedWith, currentHash, currentHarnessHashes)
+	if len(reasons) == 0 {
+		return nil
+	}
+	return &UpdateAvailable{
+		RenderedBy: renderedWith.AgentHiveVersion,
+		Current:    ahversion.Version,
+		Reasons:    reasons,
+	}
+}
+
+func (p *Provisioner) currentHarnessHashes(ctx context.Context, spec StoredSpec) map[string]string {
+	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
+	if err != nil {
+		return nil
+	}
+	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
+	if err != nil {
+		return nil
+	}
+	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
+	if err != nil {
+		return nil
+	}
+	routing, err := p.RoutingSettings(ctx)
+	if err != nil {
+		return nil
+	}
+	builtinSkills, err := p.agentSettings.GetHarnessSkills(ctx)
+	if err != nil {
+		return nil
+	}
+	return HarnessHashesFromSpec(spec, harness, capResources, runtimeImage, routing, builtinSkills)
 }
 
 func isSkillOutdated(spec StoredSpec, library map[string]string, skillName string) bool {

@@ -2,14 +2,18 @@
 package instances
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/version"
 )
 
 // ChartHash returns a deterministic hash of the embedded agenthive-instance
@@ -260,6 +264,34 @@ func ComputeUpdateReasons(renderedWith *RenderedWith, currentChartHash string, c
 	return reasons
 }
 
+// computeUpdateReasonsFromCR is the CR-type version of ComputeUpdateReasons.
+func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, currentChartHash string, currentHarnessHashes map[string]string) []string {
+	var reasons []string
+	if renderedWith.ChartHash != "" && renderedWith.ChartHash != currentChartHash {
+		reasons = append(reasons, "instance chart changed")
+	}
+	allKeys := make(map[string]bool)
+	for k := range renderedWith.HarnessHashes {
+		allKeys[k] = true
+	}
+	for k := range currentHarnessHashes {
+		allKeys[k] = true
+	}
+	keys := make([]string, 0, len(allKeys))
+	for k := range allKeys {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		oldVal := renderedWith.HarnessHashes[k]
+		newVal := currentHarnessHashes[k]
+		if oldVal != newVal {
+			reasons = append(reasons, hashKeyToReason(k))
+		}
+	}
+	return reasons
+}
+
 func hashKeyToReason(key string) string {
 	switch {
 	case key == "runtimeImage":
@@ -285,4 +317,50 @@ type RenderedWith struct {
 	AgentHiveVersion string            `json:"agentHiveVersion,omitempty"`
 	ChartHash        string            `json:"chartHash,omitempty"`
 	HarnessHashes    map[string]string `json:"harnessHashes,omitempty"`
+}
+
+func (rw *RenderedWith) toCR() *v1alpha1.RenderedWithStatus {
+	if rw == nil {
+		return nil
+	}
+	return &v1alpha1.RenderedWithStatus{
+		AgentHiveVersion: rw.AgentHiveVersion,
+		ChartHash:        rw.ChartHash,
+		HarnessHashes:    rw.HarnessHashes,
+	}
+}
+
+// ComputeRenderedWith computes the fingerprint for the given spec and
+// current global settings. Only meaningful for persistent agents; task
+// mode agents never report outdated.
+func (p *Provisioner) ComputeRenderedWith(ctx context.Context, spec StoredSpec) (*RenderedWith, error) {
+	if spec.Mode == "task" {
+		return nil, nil
+	}
+	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving harness capability images for fingerprint: %w", err)
+	}
+	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving harness capability resources for fingerprint: %w", err)
+	}
+	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving runtime image for fingerprint: %w", err)
+	}
+	routing, err := p.RoutingSettings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving routing settings for fingerprint: %w", err)
+	}
+	builtinSkills, err := p.agentSettings.GetHarnessSkills(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("resolving harness skills for fingerprint: %w", err)
+	}
+
+	return &RenderedWith{
+		AgentHiveVersion: version.Version,
+		ChartHash:        ChartHash(),
+		HarnessHashes:    HarnessHashesFromSpec(spec, harness, capResources, runtimeImage, routing, builtinSkills),
+	}, nil
 }

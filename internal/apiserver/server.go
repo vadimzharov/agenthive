@@ -208,6 +208,10 @@ func (s *Server) routes() {
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
 	// edit made (the "Restart pending" badge) -- issue #48.
 	s.route("POST /api/instances/{id}/restart", owner, s.handleRestart)
+	// Re-renders the instance with current chart/settings (#240).
+	s.route("POST /api/instances/{id}/update", owner, s.handleUpdateInstance)
+	// Bulk update all outdated instances (#240).
+	s.route("POST /api/instances/update-all", userFiltered, s.handleUpdateAll)
 
 	// Subtree pattern (trailing slash): matches this path and everything
 	// below it (ttyd's token/ws/etc. requests) -- see terminal.go's doc

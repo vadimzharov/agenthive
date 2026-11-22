@@ -282,6 +282,18 @@ func (s *Store) GetByID(ctx context.Context, id string) (*StoredSpec, error) {
 	return &spec, nil
 }
 
+// RequestUpdate sets a new request annotation on the CR, triggering the
+// controller to re-apply the stored spec with current chart/settings
+// (#240). Unlike SaveSpec it does NOT modify the spec — only the request
+// annotation changes, so the controller path in reconcile.go fires.
+func (s *Store) RequestUpdate(ctx context.Context, id string, requestID string) error {
+	cr, err := s.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	return s.patchMeta(ctx, cr, false, requestID)
+}
+
 // RequestDelete starts deleting the record: the CR gets its
 // deletionTimestamp, and the controller's finalizer tears the instance
 // down and then calls FinalizeRecord. requestID stamps the request, so the

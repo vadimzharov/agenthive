@@ -253,6 +253,8 @@ var goldenRoutes = []struct {
 	{"POST /api/instances/{id}/check", owner, false},
 	{"DELETE /api/instances/{id}", owner, false},
 	{"POST /api/instances/{id}/restart", owner, false},
+	{"POST /api/instances/{id}/update", owner, false},
+	{"POST /api/instances/update-all", userFiltered, false},
 	{"GET /api/instances/{id}/terminal/", owner, true},
 	{"GET /api/instances/{id}/browser/", owner, true},
 	{"GET /api/instances/{id}/password", owner, true},
