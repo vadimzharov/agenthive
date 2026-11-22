@@ -1,4 +1,7 @@
 {{- if .Values.buildkit.enabled }}
+{{- if not .Values.buildkit.namespace }}
+{{- fail "buildkit.namespace is required when buildkit.enabled=true" }}
+{{- end }}
 # BuildKit daemon in its own namespace (hive-<id>-build). Namespace is
 # explicit on every object so Helm renders them into the build namespace
 # even though the release itself lives in hive-<id>.
