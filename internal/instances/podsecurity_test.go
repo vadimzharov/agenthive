@@ -209,3 +209,96 @@ func TestNamespaceEnsureIDConflict(t *testing.T) {
 		t.Error("error message is empty")
 	}
 }
+
+// TestBuildNamespacePSA verifies buildNamespacePSA always returns
+// "privileged" (plan v2: rootless needs seccomp/AppArmor Unconfined).
+func TestBuildNamespacePSA(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		got := buildNamespacePSA(isolation)
+		if got != "privileged" {
+			t.Errorf("buildNamespacePSA(%q) = %q, want privileged", isolation, got)
+		}
+	}
+}
+
+// TestEnsureBuildNamespace verifies the build namespace is created with
+// the correct PSA labels and ResourceQuota.
+func TestEnsureBuildNamespace(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{
+		k8s: client,
+		cfg: ProvisionerConfig{
+			DefaultResourceRequestsCPU:    "100m",
+			DefaultResourceRequestsMemory: "128Mi",
+			DefaultResourceLimitsMemory:   "256Mi",
+		},
+	}
+	spec := StoredSpec{Name: "dev", ID: "bbbb", Namespace: "hive-bbbb"}
+
+	if err := p.ensureBuildNamespace(ctx, spec, "rootless"); err != nil {
+		t.Fatalf("ensureBuildNamespace: %v", err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-bbbb-build", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get build namespace: %v", err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "privileged" {
+		t.Errorf("build namespace enforce = %q, want privileged", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+	if ns.Labels[instanceIDLabel] != "bbbb" {
+		t.Errorf("build namespace instanceID = %q, want bbbb", ns.Labels[instanceIDLabel])
+	}
+
+	// Check ResourceQuota exists.
+	rq, err := client.CoreV1().ResourceQuotas("hive-bbbb-build").Get(ctx, "buildkit-quota", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get ResourceQuota: %v", err)
+	}
+	if rq.Spec.HardPods().String() != "10" {
+		t.Errorf("quota maxPods = %s, want 10", rq.Spec.HardPods())
+	}
+}
+
+// TestTeardownBuildNamespace verifies the build namespace is deleted.
+func TestTeardownBuildNamespace(t *testing.T) {
+	ctx := context.Background()
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-cccc-build"},
+	}
+	client := fake.NewSimpleClientset(ns)
+	p := &Provisioner{k8s: client}
+
+	if err := p.teardownBuildNamespace(ctx, "hive-cccc-build"); err != nil {
+		t.Fatalf("teardownBuildNamespace: %v", err)
+	}
+
+	_, err := client.CoreV1().Namespaces().Get(ctx, "hive-cccc-build", metav1.GetOptions{})
+	if err == nil {
+		t.Fatal("build namespace should be deleted")
+	}
+}
+
+// TestTeardownBuildNamespaceNotFound verifies that deleting a non-existent
+// build namespace is not an error (best-effort).
+func TestTeardownBuildNamespaceNotFound(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client}
+
+	err := p.teardownBuildNamespace(ctx, "hive-dddd-build")
+	if err != nil {
+		t.Fatalf("teardownBuildNamespace on non-existent namespace should not error: %v", err)
+	}
+}
+
+// TestBuildNamespaceIdentity verifies buildNamespace() returns the
+// correct name.
+func TestBuildNamespaceIdentity(t *testing.T) {
+	spec := StoredSpec{Name: "dev", ID: "xxxx", Namespace: "hive-xxxx"}
+	got := spec.buildNamespace()
+	if got != "hive-xxxx-build" {
+		t.Errorf("buildNamespace() = %q, want hive-xxxx-build", got)
+	}
+}
