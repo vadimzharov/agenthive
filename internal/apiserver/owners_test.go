@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -173,6 +175,17 @@ func TestRekeyOwnerMovesEverything(t *testing.T) {
 	if _, err := f.store.Get(ctx, "a1"); err != nil {
 		t.Fatalf("instance a1: %v", err)
 	}
+	// The record's and the name claim's owner labels move too.
+	newKey := instances.OwnerKey(rekeyTo)
+	if cr, err := f.store.GetCR(ctx, "bcdfghjklmnp"); err != nil || cr.Labels["agenthive.io/owner"] != newKey {
+		t.Fatalf("CR owner label = %v (err %v), want %s", cr.Labels, err, newKey)
+	}
+	claims, _ := f.k8s.CoreV1().ConfigMaps(ownershipTestNS).List(ctx, metav1.ListOptions{LabelSelector: "agenthive.io/instance-id=bcdfghjklmnp"})
+	for _, c := range claims.Items {
+		if c.Labels["agenthive.io/owner"] != newKey {
+			t.Fatalf("%s owner label = %q, want %s", c.Name, c.Labels["agenthive.io/owner"], newKey)
+		}
+	}
 
 	// A second run finds nothing left to move.
 	code, out = f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`"}`)
@@ -252,6 +265,16 @@ func TestListOwnersCountsAndSignIn(t *testing.T) {
 	}
 	if alice.Instances != 1 || alice.Credentials != 2 || alice.Repositories != 1 || alice.SavedConfigs != 2 || alice.CanSignIn {
 		t.Fatalf("local:alice = %+v, want 1/2/1/2 and canSignIn=false under proxy jwt", *alice)
+	}
+	// After moving everything away, local:alice (known only from what it
+	// owned) no longer appears.
+	if code, out := f.post(t, `{"from":"local:alice","to":"`+rekeyTo+`"}`); code != http.StatusOK {
+		t.Fatalf("rekey: %d %s", code, out["error"])
+	}
+	rec = httptest.NewRecorder()
+	f.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/owners", nil))
+	if strings.Contains(rec.Body.String(), `"local:alice"`) {
+		t.Fatalf("an identity that owns nothing and can't sign in is still listed: %s", rec.Body.String())
 	}
 	if !f.canSignIn(rekeyTo) {
 		t.Fatal("a jwt subject should be able to sign in under proxy jwt")

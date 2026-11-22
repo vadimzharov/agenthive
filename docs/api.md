@@ -765,8 +765,9 @@ present only when that sidecar is enabled. `404` if no such instance.
 
 ### `PUT /api/instances/{id}/owner`
 
-Admin only. Moves the instance to another owner: its `spec.owner`, its
-namespace's `agenthive.io/owner` label and its per-owner name claim change.
+Admin only. Moves the instance to another owner: its `spec.owner`, the
+`agenthive.io/owner` label on its record (and task output) and its per-owner
+name claim change.
 The pods are **not** restarted. The previous owner loses access at once,
 including terminal and browser links they already had open.
 
@@ -792,7 +793,9 @@ curl -s -X PUT "$AH/api/instances/k7x2mq9dbr4z/owner" \
 
 Admin only. Every subject that owns at least one instance, credential,
 repository or saved config, plus every subject that has signed in since
-this was recorded, sorted by subject:
+this was recorded, sorted by subject. A subject that owns nothing and can't
+sign in under the current mode (an old identity after its objects were
+moved) is left out:
 
 ```json
 [
@@ -813,7 +816,7 @@ this was recorded, sorted by subject:
 ### `POST /api/owners/rekey`
 
 Admin only. Moves **everything** one subject owns to another: instances (as
-[`PUT .../owner`](#put-apiinstancesidowner) does for one -- owner, namespace
+[`PUT .../owner`](#put-apiinstancesidowner) does for one -- owner, owner
 label, name claim; pods aren't restarted), credentials (metadata, labels and
 name claim; values are never read or rewritten), repositories and saved
 configs. Shared credentials and repositories stay shared. Use it after

@@ -105,3 +105,9 @@ func effectiveOwner(owner string) string {
 func EffectiveOwner(owner string) string {
 	return effectiveOwner(owner)
 }
+
+// OwnerKey is the label-safe hash of an owner subject used in
+// agenthive.io/owner labels and per-owner name-claim names.
+func OwnerKey(subject string) string {
+	return ownerKey(effectiveOwner(subject))
+}

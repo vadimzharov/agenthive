@@ -123,6 +123,9 @@ func (s *Server) handleListOwners(w http.ResponseWriter, r *http.Request) {
 	out := make([]OwnerSummary, 0, len(byOwner))
 	for _, o := range byOwner {
 		o.CanSignIn = s.canSignIn(o.Subject)
+		if !o.CanSignIn && o.Instances+o.Credentials+o.Repositories+o.SavedConfigs == 0 {
+			continue // an old identity with nothing left to move
+		}
 		out = append(out, *o)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Subject < out[j].Subject })
