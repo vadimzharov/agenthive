@@ -163,10 +163,11 @@ function DomainTile() {
       title="Domain"
       description={
         <>
-          Default domain the create-instance dialog suggests hostnames from: <code>&lt;name&gt;-ui.&lt;domain&gt;</code>{" "}
-          for a web UI (opencode), <code>&lt;name&gt;-tui.&lt;domain&gt;</code> for a terminal (Claude, or opencode
-          with its terminal toggle on). Only a suggestion -- editable per instance same as any other field, and
-          leaving this blank just leaves those fields blank by default, as before this setting existed.
+          Domain for generated public hostnames: <code>hive-&lt;id&gt;-ui.&lt;domain&gt;</code>{" "}
+          for the opencode web UI, <code>hive-&lt;id&gt;-tty.&lt;domain&gt;</code> for a terminal, and likewise for
+          code-server and the browser. New agents get no public hostname unless the create dialog asks for one
+          ("Generate default hostname" or a typed hostname), or the switch below is on. Leaving the domain blank
+          means hostnames can only be typed by hand.
         </>
       }
       footer={
