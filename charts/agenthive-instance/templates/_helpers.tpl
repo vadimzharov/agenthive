@@ -202,6 +202,7 @@ initContainers:
     securityContext:
       runAsUser: 1000
       runAsGroup: 1000
+      runAsNonRoot: true
       allowPrivilegeEscalation: false
       capabilities:
         drop: ["ALL"]
@@ -220,6 +221,7 @@ initContainers:
     securityContext:
       runAsUser: 1000
       runAsGroup: 1000
+      runAsNonRoot: true
       allowPrivilegeEscalation: false
       capabilities:
         drop: ["ALL"]
