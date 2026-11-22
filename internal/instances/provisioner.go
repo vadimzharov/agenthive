@@ -1707,23 +1707,15 @@ func (p *Provisioner) codeServerDataInTemplate(ctx context.Context, spec StoredS
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
-	harness, err := p.agentSettings.GetHarnessCapabilityImages(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness capability images: %w", err)
-	}
-	capResources, err := p.agentSettings.GetHarnessCapabilityResources(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness capability resources: %w", err)
-	}
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
+	harness := inputs.harness
+	capResources := inputs.capResources
+	var err error
 	codeServerInTemplate, err := p.codeServerDataInTemplate(ctx, spec)
 	if err != nil {
 		return nil, err
 	}
-	runtimeImage, err := p.agentSettings.GetRuntimeImage(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving agent-runtime image: %w", err)
-	}
+	runtimeImage := inputs.runtimeImage
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
 	// see agents.go's SupportsOpencodeConfig. Claude Code's only
@@ -1872,11 +1864,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	// every exposed host, main UI and capabilities alike -- see
 	// routeValues.apply, which also always overrides the chart's own
 	// `ingress.enabled: true` default explicitly, in both directions.
-	routing, err := p.RoutingSettings(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving routing settings: %w", err)
-	}
-	routes := newRouteValues(routing)
+	routes := newRouteValues(inputs.routing)
 	routes.apply(values, "ingress", "httpRoute", spec.IngressHost, true)
 
 	// Each registered capability contributes its own chart-values entries
@@ -1885,10 +1873,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, serverPa
 	// service that isn't there) -- see capabilities.go. Adding a sixth
 	// capability means adding one entry to capabilityRegistry, not
 	// another hand-written block here.
-	skillContent, err := p.agentSettings.GetHarnessSkills(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("resolving harness skills: %w", err)
-	}
+	skillContent := inputs.builtinSkills
 	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {

@@ -375,15 +375,15 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
 			return err
 		}
-		values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+		inputs, err := p.loadRenderInputs(ctx)
 		if err != nil {
 			return err
 		}
-		// Capture fingerprint alongside the values actually applied (#240).
-		renderedWith, err = p.ComputeRenderedWith(ctx, spec)
+		values, err := p.buildValues(ctx, spec, inputs, serverPassword, codeServerPassword, browserPassword, skills)
 		if err != nil {
 			return err
 		}
+		renderedWith = computeRenderedWith(spec, inputs)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
@@ -487,15 +487,15 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if skills, err = p.resolveCustomSkills(ctx, spec.CustomSkills); err != nil {
 			return err
 		}
-		values, err := p.buildValues(ctx, spec, serverPassword, codeServerPassword, browserPassword, skills)
+		inputs, err := p.loadRenderInputs(ctx)
 		if err != nil {
 			return err
 		}
-		// Capture fingerprint alongside the values actually applied (#240).
-		renderedWith, err = p.ComputeRenderedWith(ctx, spec)
+		values, err := p.buildValues(ctx, spec, inputs, serverPassword, codeServerPassword, browserPassword, skills)
 		if err != nil {
 			return err
 		}
+		renderedWith = computeRenderedWith(spec, inputs)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
 			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
 		}
