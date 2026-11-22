@@ -22,7 +22,7 @@ spec:
               kubernetes.io/metadata.name: {{ .Release.Namespace }}
           podSelector:
             matchLabels:
-              agenthive.io/instance-id: {{ .Values.instanceId }}
+              agenthive.io/buildkit-client: "true"
       ports:
         - port: 1234
           protocol: TCP

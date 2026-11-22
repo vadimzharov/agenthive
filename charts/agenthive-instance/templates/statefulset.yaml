@@ -44,6 +44,9 @@ spec:
     metadata:
       labels:
         app: {{ include "agenthive-instance.agentName" . }}
+        {{- if .Values.buildkit.enabled }}
+        agenthive.io/buildkit-client: "true"
+        {{- end }}
     spec:
       # Dedicated identity for just this pod (templates/agent-
       # serviceaccount.yaml) -- never "default", so granting it anything

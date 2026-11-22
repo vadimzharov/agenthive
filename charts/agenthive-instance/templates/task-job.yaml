@@ -39,6 +39,9 @@ spec:
     metadata:
       labels:
         app: {{ include "agenthive-instance.taskJobName" . }}
+        {{- if .Values.buildkit.enabled }}
+        agenthive.io/buildkit-client: "true"
+        {{- end }}
     spec:
       restartPolicy: Never
       serviceAccountName: agent-sa
