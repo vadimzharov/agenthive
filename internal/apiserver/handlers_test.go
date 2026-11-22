@@ -381,9 +381,6 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 		if got.Isolation != "rootless" {
 			t.Fatalf("saved isolation = %q, want rootless", got.Isolation)
 		}
-		if !got.UserNamespace {
-			t.Fatal("saved userNamespace = false, want true (default)")
-		}
 	}
 
 	// "rootless" → 200

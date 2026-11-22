@@ -1131,8 +1131,8 @@ var defaultBuildkitIsolationSettings = BuildkitIsolationSettings{
 }
 
 const (
-	buildkitIsolationKey       = "buildkit.isolation"
-	buildkitUserNamespaceKey   = "buildkit.userNamespace"
+	buildkitIsolationKey        = "buildkit.isolation"
+	buildkitUserNamespaceKey    = "buildkit.userNamespace"
 	buildkitRuntimeClassNameKey = "buildkit.runtimeClassName"
 )
 

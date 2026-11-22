@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -291,8 +292,9 @@ func TestEnsureBuildNamespace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("get ResourceQuota: %v", err)
 	}
-	if rq.Spec.HardPods().String() != "10" {
-		t.Errorf("quota maxPods = %s, want 10", rq.Spec.HardPods())
+	pods := rq.Spec.Hard[corev1.ResourcePods]
+	if pods.Cmp(*resource.NewQuantity(10, resource.DecimalSI)) != 0 {
+		t.Errorf("quota maxPods = %v, want 10", pods)
 	}
 }
 
