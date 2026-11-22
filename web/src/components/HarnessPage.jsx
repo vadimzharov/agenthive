@@ -853,6 +853,22 @@ function HarnessCapabilitiesSection() {
                 </Field>
                 {hexLabelField("k8sSandboxLabel")}
               </div>
+              <Field label="Pod security level">
+                <select
+                  className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  value={sandbox.podSecurityLevel || "restricted"}
+                  onChange={(e) => updateSandbox("podSecurityLevel", e.target.value)}
+                >
+                  <option value="restricted">restricted (default)</option>
+                  <option value="baseline">baseline</option>
+                </select>
+              </Field>
+              {sandbox.podSecurityLevel === "baseline" && (
+                <div className="rounded-md border border-yellow-300 bg-yellow-50 px-3 py-2 text-sm text-yellow-800">
+                  baseline lets agent pods run as root and add capabilities; use only if a workload you need can't meet
+                  restricted.
+                </div>
+              )}
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox
                   checked={sandbox.autoDeleteNamespace}

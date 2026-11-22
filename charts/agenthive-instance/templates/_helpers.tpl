@@ -205,7 +205,12 @@ initContainers:
       allowPrivilegeEscalation: false
       capabilities:
         drop: ["ALL"]
-    command: ["sh", "-c", "cp -R /opt/agent-runtime/. /mnt/agent-runtime/"]
+    command:
+      - sh
+      - -c
+      - |
+        set -eu
+        tar -C /opt/agent-runtime --exclude=./root/lib/apk/exec -cf - . | tar -C /mnt/agent-runtime -xf -
     volumeMounts:
       - name: agent-runtime
         mountPath: /mnt/agent-runtime
@@ -222,8 +227,9 @@ initContainers:
       - sh
       - -c
       - |
-        cp -R /opt/agent-tools/. /mnt/agent-tools/
-        cp -R /opt/agent-tools-root/. /mnt/agent-tools/root/
+        set -eu
+        tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+        tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
     volumeMounts:
       - name: agent-tools
         mountPath: /mnt/agent-tools

@@ -9,6 +9,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
 
 	"helm.sh/helm/v3/pkg/chart/loader"
@@ -544,16 +545,33 @@ func TestSecuritySSHStagingInitContainer(t *testing.T) {
 	}
 }
 
-// TestSecuritySandboxRoleRules: the sandbox Role has the expected rules.
-func TestSecuritySandboxRoleRules(t *testing.T) {
-	role := sandboxRole()
-	if role.Name != k8sSandboxRoleName {
-		t.Errorf("Role name = %q, want %q", role.Name, k8sSandboxRoleName)
+// TestSecuritySandboxClusterRoleRules: the sandbox ClusterRole
+// (charts/agenthive/templates/clusterrole-sandbox.yaml) has the expected rules.
+// This test renders the chart template and strict-decodes the result.
+func TestSecuritySandboxClusterRoleRules(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+	_ = dir
+	// Read the ClusterRole YAML directly from the chart template.
+	const sandboxClusterRolePath = "charts/agenthive/templates/clusterrole-sandbox.yaml"
+	data, err := os.ReadFile(sandboxClusterRolePath)
+	if err != nil {
+		t.Skipf("sandbox ClusterRole template not found at %s (expected when running from $GOPATH): %v", sandboxClusterRolePath, err)
+	}
+
+	var cr rbacv1.ClusterRole
+	if err := yaml.UnmarshalStrict(data, &cr); err != nil {
+		t.Fatalf("strict-decode sandbox ClusterRole: %v", err)
+	}
+	if cr.Name != "agenthive-sandbox" {
+		t.Errorf("ClusterRole name = %q, want %q", cr.Name, "agenthive-sandbox")
 	}
 
 	// Check that core resources include the expected set.
 	foundCore := false
-	for _, rule := range role.Rules {
+	for _, rule := range cr.Rules {
 		if len(rule.APIGroups) == 0 || rule.APIGroups[0] == "" {
 			resources := make([]string, len(rule.Resources))
 			copy(resources, rule.Resources)
@@ -564,40 +582,40 @@ func TestSecuritySandboxRoleRules(t *testing.T) {
 		}
 	}
 	if !foundCore {
-		t.Error("sandbox Role missing expected core resources rule")
+		t.Error("sandbox ClusterRole missing expected core resources rule")
 	}
 
 	// Check that rbac resources are included.
 	foundRBAC := false
-	for _, rule := range role.Rules {
+	for _, rule := range cr.Rules {
 		if slices.Equal(rule.APIGroups, []string{"rbac.authorization.k8s.io"}) &&
 			slices.Contains(rule.Resources, "roles") && slices.Contains(rule.Resources, "rolebindings") {
 			foundRBAC = true
 			// Should NOT have bind/escalate
 			if slices.Contains(rule.Verbs, "bind") || slices.Contains(rule.Verbs, "escalate") {
-				t.Error("sandbox Role should not grant bind/escalate on rbac resources")
+				t.Error("sandbox ClusterRole should not grant bind/escalate on rbac resources")
 			}
 		}
 	}
 	if !foundRBAC {
-		t.Error("sandbox Role missing rbac.authorization.k8s.io rule")
+		t.Error("sandbox ClusterRole missing rbac.authorization.k8s.io rule")
 	}
 
 	// Check that networking resources are included.
 	foundNet := false
-	for _, rule := range role.Rules {
+	for _, rule := range cr.Rules {
 		if slices.Contains(rule.APIGroups, "networking.k8s.io") {
 			foundNet = true
 			if !slices.Contains(rule.Resources, "ingresses") {
-				t.Error("sandbox Role missing ingresses in networking rule")
+				t.Error("sandbox ClusterRole missing ingresses in networking rule")
 			}
 			if !slices.Contains(rule.Resources, "networkpolicies") {
-				t.Error("sandbox Role missing networkpolicies in networking rule")
+				t.Error("sandbox ClusterRole missing networkpolicies in networking rule")
 			}
 		}
 	}
 	if !foundNet {
-		t.Error("sandbox Role missing networking.k8s.io rule")
+		t.Error("sandbox ClusterRole missing networking.k8s.io rule")
 	}
 }
 

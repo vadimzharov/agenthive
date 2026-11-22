@@ -169,11 +169,11 @@ rules:
   # create a RoleBinding to a ClusterRole it doesn't already hold
   # equivalent permissions for, UNLESS that principal also has `bind` on
   # that specific ClusterRole -- this grant exists purely to satisfy that
-  # check for `admin` specifically (not every ClusterRole, and not
-  # "escalate", the broader bypass some guides suggest instead). Without
+  # check for `agenthive-sandbox` specifically (the purpose-built
+  # ClusterRole in clusterrole-sandbox.yaml, not `admin`). Without
   # it, the RoleBinding create in ensureK8sSandbox 403s even though every
   # other permission above is in place.
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["clusterroles"]
-    resourceNames: ["admin"]
+    resourceNames: ["agenthive-sandbox"]
     verbs: ["bind"]

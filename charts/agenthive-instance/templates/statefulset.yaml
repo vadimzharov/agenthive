@@ -79,10 +79,10 @@ spec:
       {{- else }}
       automountServiceAccountToken: false
       {{- end }}
-        {{- with .Values.supplementalGroupsPolicy }}
-        # See values.yaml's supplementalGroupsPolicy comment (issue #35).
-        supplementalGroupsPolicy: {{ . }}
-        {{- end }}
+      {{- with .Values.supplementalGroupsPolicy }}
+      # See values.yaml's supplementalGroupsPolicy comment (issue #35).
+      supplementalGroupsPolicy: {{ . }}
+      {{- end }}
       # Toolchain delivery (agent-runtime always, agent-tools when the
       # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
       # staging init container is merged into the same list when

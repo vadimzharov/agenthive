@@ -49,6 +49,9 @@ spec:
         seccompProfile:
           type: RuntimeDefault
         fsGroup: 1000
+        {{- with .Values.supplementalGroupsPolicy }}
+        supplementalGroupsPolicy: {{ . }}
+        {{- end }}
       # Token automount: only k8s-sandbox needs the auto-mounted token;
       # all other capabilities work without it. The SA object itself
       # also has automountServiceAccountToken: false (see
@@ -57,9 +60,6 @@ spec:
       automountServiceAccountToken: true
       {{- else }}
       automountServiceAccountToken: false
-      {{- end }}
-      {{- with .Values.supplementalGroupsPolicy }}
-      supplementalGroupsPolicy: {{ . }}
       {{- end }}
       # Toolchain delivery (agent-runtime always, agent-tools when the
       # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH

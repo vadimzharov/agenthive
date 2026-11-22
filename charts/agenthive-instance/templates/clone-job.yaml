@@ -39,10 +39,10 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       securityContext:
         seccompProfile:
           type: RuntimeDefault
-        automountServiceAccountToken: false
         runAsUser: 1000
         runAsGroup: 1000
         # Same reasoning as statefulset.yaml's own pod-level fsGroup:
@@ -82,8 +82,9 @@ spec:
             - sh
             - -c
             - |
-              cp -R /opt/agent-tools/. /mnt/agent-tools/
-              cp -R /opt/agent-tools-root/. /mnt/agent-tools/root/
+              set -eu
+              tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -
+              tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -
           volumeMounts:
             - name: agent-tools
               mountPath: /mnt/agent-tools
