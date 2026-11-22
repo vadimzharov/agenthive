@@ -1055,6 +1055,10 @@ type K8sSandboxSettings struct {
 	// namespace is left for the admin to deal with -- only the
 	// RoleBinding granting access to it is removed.
 	AutoDeleteNamespace bool `json:"autoDeleteNamespace"`
+	// PodSecurityLevel: the PSA enforcement level for the sandbox namespace.
+	// "restricted" (default) or "baseline". When changed, all existing
+	// sandbox namespaces are re-labeled to match.
+	PodSecurityLevel string `json:"podSecurityLevel"`
 }
 
 // defaultK8sSandboxSettings -- generous enough for a handful of test
@@ -1071,6 +1075,7 @@ var defaultK8sSandboxSettings = K8sSandboxSettings{
 	QuotaStorageRequests: "50Gi",
 	QuotaMaxPVCs:         "10",
 	AutoDeleteNamespace:  true,
+	PodSecurityLevel:     "restricted",
 }
 
 const (
@@ -1081,6 +1086,7 @@ const (
 	k8sSandboxQuotaStorageRequestsKey = "k8sSandbox.quota.storageRequests"
 	k8sSandboxQuotaMaxPVCsKey         = "k8sSandbox.quota.maxPvcs"
 	k8sSandboxAutoDeleteNamespaceKey  = "k8sSandbox.autoDeleteNamespace"
+	k8sSandboxPodSecurityLevelKey     = "k8sSandbox.podSecurityLevel"
 )
 
 // UserFieldGatingSettings controls which instance fields non-admin users
@@ -1184,6 +1190,9 @@ func (s *AgentSettingsStore) GetK8sSandboxSettings(ctx context.Context) (K8sSand
 	if v, ok := data[k8sSandboxAutoDeleteNamespaceKey]; ok && v != "" {
 		out.AutoDeleteNamespace = v == "true"
 	}
+	if v, ok := data[k8sSandboxPodSecurityLevelKey]; ok && v != "" {
+		out.PodSecurityLevel = v
+	}
 	return out, nil
 }
 
@@ -1199,6 +1208,7 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 		data[k8sSandboxQuotaStorageRequestsKey] = settings.QuotaStorageRequests
 		data[k8sSandboxQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
 		data[k8sSandboxAutoDeleteNamespaceKey] = strconv.FormatBool(settings.AutoDeleteNamespace)
+		data[k8sSandboxPodSecurityLevelKey] = settings.PodSecurityLevel
 	})
 }
 

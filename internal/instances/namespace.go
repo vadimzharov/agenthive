@@ -192,7 +192,7 @@ const agentServiceAccountName = "agent-sa"
 // namespace belongs to exactly one instance at a time (ensureK8sSandbox
 // refuses to adopt one that isn't this instance's own), so there's never a second
 // RoleBinding in the same namespace to collide with.
-const k8sSandboxRoleBindingName = "agent-sa-admin"
+const k8sSandboxRoleBindingName = "agent-sa-sandbox"
 
 // checkSandboxNamespaceFree returns ErrSandboxNamespaceExists if
 // spec's sandbox namespace exists and isn't labeled as this instance's own.
@@ -211,16 +211,12 @@ func (p *Provisioner) checkSandboxNamespaceFree(ctx context.Context, spec Stored
 }
 
 // ensureK8sSandbox grants instanceNamespace's own agent-sa ServiceAccount
-// `admin` ClusterRole access to sandboxNamespace -- admin-level, but
-// confined to exactly this one namespace (see this func's RoleBinding
-// below; `admin` itself has no cluster-wide reach, and granting it via a
-// RoleBinding rather than a ClusterRoleBinding is what keeps it that
-// way). Creates sandboxNamespace with Pod Security Standard "baseline"
-// enforcement (not "privileged", unlike this instance's own namespace
-// when buildkitEnabled -- this is a separate namespace the agent deploys
-// arbitrary workloads into itself, and "privileged" there would let it
-// trivially escape via a hostPath/hostNetwork/privileged Pod of its own
-// making) and a ResourceQuota+LimitRange from quota, so one sandbox can't
+// access to sandboxNamespace via a purpose-built Role (not the `admin`
+// ClusterRole) -- scoped to the resources an agent needs for ordinary
+// Kubernetes workflows, confined to exactly this one namespace. Creates
+// sandboxNamespace with Pod Security Standard enforcement from
+// quota.PodSecurityLevel ("restricted" by default, or "baseline" if the
+// admin relaxes it) and a ResourceQuota+LimitRange, so one sandbox can't
 // starve the cluster any more than an instance's own namespace can.
 //
 // requireAbsent distinguishes first-time setup (true: refuse with
@@ -245,11 +241,15 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		}
 	}
 
+	psaEnforce := quota.PodSecurityLevel
+	if psaEnforce == "" {
+		psaEnforce = "restricted"
+	}
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
 		instanceNameLabel:                    spec.Name,
 		instanceIDLabel:                      spec.ID,
-		"pod-security.kubernetes.io/enforce": "baseline",
+		"pod-security.kubernetes.io/enforce": psaEnforce,
 		"pod-security.kubernetes.io/audit":   "restricted",
 		"pod-security.kubernetes.io/warn":    "restricted",
 	}
@@ -341,6 +341,19 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		return fmt.Errorf("applying sandbox LimitRange: %w", err)
 	}
 
+	// Create the purpose-built Role (not `admin` ClusterRole).
+	role := sandboxRole()
+	role.Namespace = sandboxNamespace
+	if err := upsert(ctx, func() error {
+		_, err := p.k8s.RbacV1().Roles(sandboxNamespace).Create(ctx, role, metav1.CreateOptions{})
+		return err
+	}, func() error {
+		_, err := p.k8s.RbacV1().Roles(sandboxNamespace).Update(ctx, role, metav1.UpdateOptions{})
+		return err
+	}); err != nil {
+		return fmt.Errorf("creating sandbox Role: %w", err)
+	}
+
 	rb := &rbacv1.RoleBinding{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      k8sSandboxRoleBindingName,
@@ -349,8 +362,8 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		},
 		RoleRef: rbacv1.RoleRef{
 			APIGroup: "rbac.authorization.k8s.io",
-			Kind:     "ClusterRole",
-			Name:     "admin",
+			Kind:     "Role",
+			Name:     k8sSandboxRoleName,
 		},
 		Subjects: []rbacv1.Subject{{
 			Kind:      "ServiceAccount",
@@ -368,6 +381,93 @@ func (p *Provisioner) ensureK8sSandbox(ctx context.Context, spec StoredSpec, quo
 		return fmt.Errorf("granting sandbox access: %w", err)
 	}
 	return nil
+}
+
+// k8sSandboxRoleName is the purpose-built Role (not the `admin` ClusterRole)
+// that grants the sandbox ServiceAccount access to ordinary Kubernetes
+// resources within the sandbox namespace.
+const k8sSandboxRoleName = "agent-sandbox"
+
+// sandboxRole returns the purpose-built Role for the k8s sandbox namespace.
+func sandboxRole() *rbacv1.Role {
+	return &rbacv1.Role{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      k8sSandboxRoleName,
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+		Rules: []rbacv1.PolicyRule{
+			{
+				APIGroups: []string{""},
+				Resources: []string{"pods", "services", "configmaps", "secrets", "persistentvolumeclaims", "serviceaccounts", "events", "endpoints"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{""},
+				Resources: []string{"pods/log"},
+				Verbs:     []string{"get", "list", "watch"},
+			},
+			{
+				APIGroups: []string{""},
+				Resources: []string{"pods/exec", "pods/portforward", "pods/attach"},
+				Verbs:     []string{"create", "get"},
+			},
+			{
+				APIGroups: []string{""},
+				Resources: []string{"pods/status"},
+				Verbs:     []string{"get"},
+			},
+			{
+				APIGroups: []string{"apps"},
+				Resources: []string{"deployments", "statefulsets", "daemonsets", "replicasets"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{"apps"},
+				Resources: []string{"deployments/scale", "statefulsets/scale", "replicasets/scale"},
+				Verbs:     []string{"get", "update", "patch"},
+			},
+			{
+				APIGroups: []string{"apps"},
+				Resources: []string{"deployments/status"},
+				Verbs:     []string{"get"},
+			},
+			{
+				APIGroups: []string{"batch"},
+				Resources: []string{"jobs", "cronjobs"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{"networking.k8s.io"},
+				Resources: []string{"ingresses", "networkpolicies"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{"autoscaling"},
+				Resources: []string{"horizontalpodautoscalers"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{"policy"},
+				Resources: []string{"poddisruptionbudgets"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{"rbac.authorization.k8s.io"},
+				Resources: []string{"roles", "rolebindings"},
+				Verbs:     []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"},
+			},
+			{
+				APIGroups: []string{"events.k8s.io"},
+				Resources: []string{"events"},
+				Verbs:     []string{"get", "list", "watch"},
+			},
+			{
+				APIGroups: []string{""},
+				Resources: []string{"resourcequotas", "limitranges"},
+				Verbs:     []string{"get", "list", "watch"},
+			},
+		},
+	}
 }
 
 // sandboxTerminatingWait bounds how long ensureK8sSandbox waits for a
@@ -417,6 +517,9 @@ func (p *Provisioner) teardownK8sSandbox(ctx context.Context, sandboxNamespace s
 			return fmt.Errorf("deleting sandbox namespace: %w", err)
 		}
 		return nil
+	}
+	if err := p.k8s.RbacV1().Roles(sandboxNamespace).Delete(ctx, k8sSandboxRoleName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting sandbox Role: %w", err)
 	}
 	if err := p.k8s.RbacV1().RoleBindings(sandboxNamespace).Delete(ctx, k8sSandboxRoleBindingName, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("revoking sandbox access: %w", err)
