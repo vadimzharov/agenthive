@@ -37,6 +37,9 @@ spec:
       {{- if eq .Values.buildkit.isolation "kata" }}
       runtimeClassName: {{ .Values.buildkit.runtimeClassName }}
       {{- end }}
+      {{- if and (eq .Values.buildkit.isolation "rootless") .Values.buildkit.userNamespace }}
+      hostUsers: false
+      {{- end }}
       containers:
         - name: buildkitd
           image: "{{ .Values.buildkit.image.repository }}:{{ .Values.buildkit.image.tag }}"
@@ -51,9 +54,6 @@ spec:
             capabilities:
               drop: ["ALL"]
               add: ["SETUID", "SETGID"]
-            {{- if .Values.buildkit.userNamespace }}
-            hostUsers: false
-            {{- end }}
           args:
             - --addr=tcp://0.0.0.0:1234
             - --tlscacert=/etc/buildkit-tls/ca.crt
