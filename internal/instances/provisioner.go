@@ -1576,6 +1576,12 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	}
 	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
+	// Buildkit cert expiry check (stored in status, no Secret reads).
+	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
+		if time.Until(spec.BuildkitCertExpiresCR.Time) < 30*24*time.Hour {
+			reasons = append(reasons, "buildkit certificate expires soon")
+		}
+	}
 	if len(reasons) == 0 {
 		return nil
 	}

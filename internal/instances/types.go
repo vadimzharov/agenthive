@@ -454,6 +454,9 @@ type StoredSpec struct {
 	// RenderedWithCR is the fingerprint from the CR status, populated
 	// by crToSpec, used for update-available detection (#240).
 	RenderedWithCR *v1alpha1.RenderedWithStatus `json:"-"`
+	// BuildkitCertExpiresCR is the server cert NotAfter from the CR
+	// status, populated by crToSpec, used for cert expiry detection (#281).
+	BuildkitCertExpiresCR *metav1.Time `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
