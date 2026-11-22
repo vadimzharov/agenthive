@@ -35,14 +35,17 @@ type wsMessage struct {
 }
 
 // shellAsRoot and shellAsAgent are the only valid values for the ?as=
-// query parameter on GET /api/instances/{name}/shell.
+// query parameter on GET /api/instances/{name}/shell. Both are accepted
+// for backward compatibility but ignored: the container already runs as
+// the agent user (UID 1000), so there is no root vs agent distinction.
 const shellAsRoot = "root"
 const shellAsAgent = "agent"
 
-// parseShellAs validates the ?as= query parameter. Returns "root" for
-// empty string or "root", "agent" for "agent", and an error for anything
-// else. The error is returned BEFORE the WebSocket upgrade so it can be
-// reported as a normal 400 JSON response.
+// parseShellAs validates the ?as= query parameter. Returns the value for
+// "root" or "agent", and an error for anything else. The value is NOT
+// used — both modes behave identically since the container runs as the
+// agent user. The error is returned BEFORE the WebSocket upgrade so it
+// can be reported as a normal 400 JSON response.
 func parseShellAs(q string) (string, error) {
 	switch q {
 	case "", shellAsRoot:
@@ -92,10 +95,11 @@ func (s *Server) handleInstanceShell(w http.ResponseWriter, r *http.Request) {
 	}
 
 	execFunc := func(stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
-		if as == shellAsAgent {
-			return s.provisioner.ExecAgentByID(r.Context(), target, stdin, stdout, sizeQueue)
-		}
-		return s.provisioner.ExecByID(r.Context(), target, stdin, stdout, sizeQueue)
+		// Both ?as=root and ?as=agent behave identically: the container
+		// already runs as the agent user (UID 1000). ExecAgent prints a
+		// banner; Exec goes straight to the shell. Either is fine.
+		_ = as
+		return s.provisioner.ExecAgentByID(r.Context(), target, stdin, stdout, sizeQueue)
 	}
 
 	serveExecWebSocket(w, r, "shell for "+spec.ID, execFunc)
