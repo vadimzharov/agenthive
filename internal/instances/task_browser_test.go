@@ -408,10 +408,14 @@ func TestTaskJobNoEmptyInitContainers(t *testing.T) {
 		if !strings.HasSuffix(name, "task-job.yaml") {
 			continue
 		}
-		// The rendered manifest must not contain "initContainers:" at all
-		// (no empty key that could confuse the API server).
-		if strings.Contains(manifest, "initContainers:") {
-			t.Fatalf("task-job.yaml should not contain initContainers key when toolsDeliveryMode=image-volume and browser is off:\n%s", manifest)
+		// With passwd-init always present, initContainers: should exist
+		// and contain passwd-init. It must NOT be empty or contain only
+		// comments (which would confuse the API server).
+		if !strings.Contains(manifest, "initContainers:") {
+			t.Fatal("task-job.yaml should contain initContainers key (passwd-init)")
+		}
+		if !strings.Contains(manifest, "name: passwd-init") {
+			t.Fatal("task-job.yaml initContainers should contain passwd-init")
 		}
 		return
 	}

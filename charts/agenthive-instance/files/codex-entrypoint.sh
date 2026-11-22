@@ -1,8 +1,8 @@
 #!/bin/sh
-# Same shape as claude-entrypoint.sh (see its own comment) -- Codex CLI has
-# no vendor image either, so this also runs on plain node:22-alpine, with
-# the CLI itself, tmux, and ttyd all coming from the agent-runtime image
-# (see agents/agent-runtime/Dockerfile), never from the optional toolbox.
+# Runs directly as UID 1000 (non-root). The /etc/passwd overlay (passwd-init
+# init container) ensures `whoami`, SSH, and other tools resolve the correct
+# user name and home directory. No root phase, no su-exec, no user
+# creation -- the container starts as the agent user.
 set -eu
 
 # No LANG/LC_ALL is set anywhere in this image, so tmux's own UTF-8
@@ -17,37 +17,8 @@ set -eu
 export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
-if [ "$(id -u)" = "0" ]; then
-    PUID="${PUID:-1000}"
-    PGID="${PGID:-1000}"
-
-    # Same node:22-alpine uid/gid-1000 collision claude-entrypoint.sh
-    # already works around -- see its own comment.
-    deluser node 2>/dev/null || true
-    delgroup node 2>/dev/null || true
-
-    getent group codex >/dev/null 2>&1 || addgroup -g "$PGID" codex
-    id codex >/dev/null 2>&1 || adduser -D -u "$PUID" -G codex -h /home/codex -s /bin/sh codex
-
-    # $CODEX_HOME (config.toml, auth.json, session state) -- see
-    # values.yaml's codexConfig comment for what lands here.
-    for d in /home/codex/.codex /home/codex/.cache; do
-        mkdir -p "$d"
-        chown -R codex:codex "$d" 2>/dev/null || true
-    done
-
-    # Fix ownership of the agents-skills subPath directory on the config PVC.
-    # kubelet creates the subPath target directory as root:root, so the
-    # codex user can't write user skills there without this (issue #179).
-    chown -R codex:codex /home/codex/.codex/agents-skills 2>/dev/null || true
-
-    # SSH keys are staged by the ssh-stage init container into an emptyDir
-    # mounted at ~/.ssh with correct permissions (dir 0700, files 0600).
-    # No root-phase staging needed here.
-    chown codex:codex /home/codex 2>/dev/null || true
-
-    exec su-exec codex "$0" "$@"
-fi
+# Ensure XDG/config directories exist under the home emptyDir.
+mkdir -p /home/codex/.codex /home/codex/.cache
 
 # Guarded: with the toolbox off (issue #102) the minimal agent-runtime
 # image has no git at all, and `set -e` would end the container here.

@@ -194,84 +194,21 @@ func (p *Provisioner) ExecByID(ctx context.Context, target ShellTarget, stdin io
 	return p.execInResolvedTarget(ctx, target, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
 }
 
-// agentShellScript is the single-script that discovers the agent process,
-// prints an identity banner, and drops to the agent's uid/gid via su-exec.
-// Decision 1 from the approved plan: one exec, not two. The script runs
-// as root (the exec default), reads /proc to find the agent process, then
-// execs su-exec to drop privileges. If su-exec is missing it exits
-// non-zero with a banner (no root fallback on the agent tab).
-//
-// When the uid resolves to a passwd name, uses su-exec "$AGENT_USER"
-// (name form) so initgroups sets the full supplementary groups — matching
-// what the agent entrypoint does.  Falls back to uid:gid only when there
-// is no passwd entry.
-//
-// AH_PROC and AH_PASSWD allow tests to inject fake filesystem paths;
-// the production exec never sets them.  AH_DRY_RUN=1 prints resolved
-// values and exits without calling su-exec.
+// agentShellScript prints a short identity banner and execs the shell.
+// The container already runs as UID 1000 (non-root), so there is no
+// /proc scanning or su-exec needed. This script replaces the previous
+// version that ran as root, discovered the agent uid via /proc, and
+// dropped privileges via su-exec.
 const agentShellScript = `
-PROC="${AH_PROC:-/proc}"
-PASSWD="${AH_PASSWD:-/etc/passwd}"
-# --- discovery ---
-AGENT_PID=""
-AGENT_UID=""
-AGENT_GID=""
-for f in "$PROC"/[0-9]*/status; do
-  pid="${f#$PROC/}"; pid="${pid%%/*}"
-  [ "$pid" = "$$" ] && continue
-  [ "$pid" = "1" ] && continue
-  ppid=$(awk '/^PPid:/{print $2}' "$f" 2>/dev/null)
-  [ "$ppid" != "1" ] && continue
-  if [ -z "$AGENT_PID" ] || [ "$pid" -lt "$AGENT_PID" ]; then
-    AGENT_PID="$pid"
-    AGENT_UID=$(awk '/^Uid:/{print $2}' "$f" 2>/dev/null)
-    AGENT_GID=$(awk '/^Gid:/{print $2}' "$f" 2>/dev/null)
-  fi
-done
-if [ -z "$AGENT_UID" ]; then
-  AGENT_UID=1000
-  AGENT_GID=1000
-fi
-# Resolve username and HOME from /etc/passwd
-USER_INFO=$(awk -F: -v u="$AGENT_UID" '$3==u{print $1":"$6; exit}' "$PASSWD" 2>/dev/null)
-AGENT_USER="${USER_INFO%%:*}"
-AGENT_HOME="${USER_INFO#*:}"
-HAS_PASSWD=0
-if [ -n "$AGENT_USER" ]; then
-  HAS_PASSWD=1
-else
-  AGENT_USER="uid $AGENT_UID"
-fi
-if [ -z "$AGENT_HOME" ]; then
-  AGENT_HOME="/workspace"
-fi
 # Determine shell
 SHELL="sh"
 if command -v bash >/dev/null 2>&1; then
   SHELL="bash"
 fi
-# --- banner ---
-if [ -z "$AGENT_PID" ]; then
-  printf '\r\n[agenthive] note: agent process not found, using uid %s\r\n' "$AGENT_UID"
-fi
-printf '\r\n[agenthive] shell running as uid %s (%s), HOME=%s, %s\r\n' "$AGENT_UID" "$AGENT_USER" "$AGENT_HOME" "$SHELL"
-# --- dry-run (tests only) ---
-if [ "${AH_DRY_RUN}" = "1" ]; then
-  printf '[dry-run] AGENT_PID=%s AGENT_UID=%s AGENT_GID=%s AGENT_USER=%s AGENT_HOME=%s SHELL=%s HAS_PASSWD=%s\n' \
-    "$AGENT_PID" "$AGENT_UID" "$AGENT_GID" "$AGENT_USER" "$AGENT_HOME" "$SHELL" "$HAS_PASSWD"
-  exit 0
-fi
-# --- drop and exec ---
-if ! command -v su-exec >/dev/null 2>&1; then
-  printf '\r\n[agenthive] su-exec not found; cannot drop to the agent user\r\n'
-  exit 1
-fi
+# Banner
+printf '\r\n[agenthive] shell running as the agent user (uid %s)\r\n' "$(id -u)"
 cd /workspace 2>/dev/null
-if [ "$HAS_PASSWD" = "1" ]; then
-  exec su-exec "$AGENT_USER" env HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER" "$SHELL" -c "cd /workspace 2>/dev/null; exec $SHELL"
-else
-  exec su-exec "${AGENT_UID}:${AGENT_GID}" env HOME="$AGENT_HOME" USER="$AGENT_USER" LOGNAME="$AGENT_USER" "$SHELL" -c "cd /workspace 2>/dev/null; exec $SHELL"
-fi
+exec "$SHELL"
 `
 
 // ExecAgent opens an interactive shell inside name's main container,

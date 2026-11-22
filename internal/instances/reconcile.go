@@ -290,7 +290,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
-		if err := p.createNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
 		}
 		return nil
@@ -436,7 +436,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// Cheap and idempotent: how a buildkit toggle (namespace PSS level) or
 	// new quota defaults reach an existing instance.
 	if err := steps.run(ctx, stepPolicies, func() error {
-		if err := p.ensureNamespace(ctx, spec, capabilitiesRequirePrivilegedNamespace(spec)); err != nil {
+		if err := p.ensureNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("updating namespace: %w", err)
 		}
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {

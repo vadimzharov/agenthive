@@ -61,19 +61,67 @@ spec:
       {{- else }}
       automountServiceAccountToken: false
       {{- end }}
-      # Toolchain delivery (agent-runtime always, agent-tools when the
-      # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
-      # staging init container is merged into the same list when
-      # sshSecretName is set.
-      {{- if or (ne .Values.toolsDeliveryMode "image-volume") .Values.browser.enabled .Values.sshSecretName }}
+      # passwd-init: generates /etc/passwd and /etc/group with the correct
+      # user entry for UID 1000, so `whoami`, SSH, and other tools resolve
+      # the agent's identity. Uses the agent image itself (to read its own
+      # /etc/passwd), runs as UID 1000, restricted-compliant. The agent
+      # container mounts the result via subPath at /etc/passwd and /etc/group.
+      # Also pre-creates parent directories of every nested mount under home
+      # so they are owned by UID 1000 (not root), allowing the agent user to
+      # write anywhere under ~/.local (pip, npm, uv, etc.) and other tool
+      # directories without permission errors.
       initContainers:
+        - name: passwd-init
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              AGENT_USER={{ .Values.agentType }}
+              HOME_DIR=/home/{{ .Values.agentType }}
+              # Copy image's /etc/passwd, drop any UID 1000 line, then append
+              # the correct agent user entry.
+              awk -F: '$3 != 1000' /etc/passwd > /tmp/passwd-overlay/passwd
+              echo "${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh" >> /tmp/passwd-overlay/passwd
+              # Copy image's /etc/group, drop any GID 1000 line, then append
+              # the correct agent group entry.
+              awk -F: '$3 != 1000' /etc/group > /tmp/passwd-overlay/group
+              echo "${AGENT_USER}:x:1000:" >> /tmp/passwd-overlay/group
+              # Pre-create parent directories of every nested mount under home
+              # so they stay owned by UID 1000 (this init container runs as 1000).
+              # Without this, the runtime creates them as root when the subPath
+              # mount is applied, making ~/.local/bin, ~/.local/state, etc.
+              # unwritable for the agent user.
+              mkdir -p "${HOME_DIR}/.local/share" "${HOME_DIR}/.local/state" "${HOME_DIR}/.local/bin"
+              mkdir -p "${HOME_DIR}/.config" "${HOME_DIR}/.claude" "${HOME_DIR}/.codex"
+              mkdir -p "${HOME_DIR}/.agents/skills" "${HOME_DIR}/.cache" "${HOME_DIR}/.ssh"
+          volumeMounts:
+            - name: passwd-overlay
+              mountPath: /tmp/passwd-overlay
+            - name: home
+              mountPath: /home/{{ .Values.agentType }}
+        # Toolchain delivery (agent-runtime always, agent-tools when the
+        # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
+        # staging init container is merged into the same list when
+        # sshSecretName is set.
+        {{- if ne .Values.toolsDeliveryMode "image-volume" }}
         {{- include "agenthive-instance.toolchainInitContainerItems" . | nindent 6 }}
+        {{- end }}
         {{- if .Values.sshSecretName }}
         - name: ssh-stage
           image: {{ include "agenthive-instance.runtimeImageRef" . | quote }}
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -146,7 +194,6 @@ spec:
           resources:
             {{- toYaml .Values.browser.resources | nindent 12 }}
         {{- end }}
-      {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
         - name: task
@@ -214,25 +261,33 @@ spec:
               value: "http://127.0.0.1:9222"
             {{- end }}
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: home
+              mountPath: /home/claude
             - name: config
               mountPath: /home/claude/.claude
             - name: data
               mountPath: /home/claude/.cache
             - name: workspace
               mountPath: /workspace
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
             {{- if .Values.sshSecretName }}
             - name: ssh-staging
               mountPath: /home/claude/.ssh
@@ -304,25 +359,33 @@ spec:
               value: "http://127.0.0.1:9222"
             {{- end }}
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: home
+              mountPath: /home/codex
             - name: config
               mountPath: /home/codex/.codex
             - name: data
               mountPath: /home/codex/.cache
             - name: workspace
               mountPath: /workspace
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
             {{- if .Values.sshSecretName }}
             - name: ssh-staging
               mountPath: /home/codex/.ssh
@@ -409,25 +472,33 @@ spec:
               value: "http://127.0.0.1:9222"
             {{- end }}
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: home
+              mountPath: /home/opencode
             - name: config
               mountPath: /home/opencode/.config/opencode
             - name: data
               mountPath: /home/opencode/.local/share/opencode
             - name: workspace
               mountPath: /workspace
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
+              readOnly: true
             {{- if .Values.dockerConfigSecretName }}
             - name: docker-config
               mountPath: /home/opencode/.docker
@@ -460,6 +531,13 @@ spec:
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint
             defaultMode: 0755
+        # Writable home directory for the agent user (UID 1000).
+        - name: home
+          emptyDir:
+            sizeLimit: 2Gi
+        # passwd-init writes passwd and group files here.
+        - name: passwd-overlay
+          emptyDir: {}
         # Not PVCs the way the StatefulSet's config/data are: this Job
         # runs once and exits, so there's no "next session" of this same
         # instance to persist a cache for -- an emptyDir, gone with the

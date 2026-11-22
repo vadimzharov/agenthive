@@ -14,56 +14,55 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
+// podSecurityFor returns the Pod Security Standard enforcement level and
+// the reasons for it, based on the instance's capabilities. buildkit →
+// "privileged" (buildkitd runs privileged containers), browser →
+// "baseline" (Chromium runs as root with added capabilities), everything
+// else → "restricted". This single function is used by both applyNamespace
+// (for the namespace label) and the API response (podSecurityLevel field),
+// so the two can never drift.
+func podSecurityFor(spec StoredSpec) (level string, reasons []string) {
+	if spec.BuildkitEnabled {
+		return "privileged", []string{"buildkit: buildkitd runs privileged"}
+	}
+	if spec.BrowserEnabled {
+		return "baseline", []string{"browser: runs as root with added capabilities"}
+	}
+	return "restricted", nil
+}
+
 // ensureNamespace creates the instance's namespace if it doesn't exist yet,
-// or patches its labels if it does (so flipping buildkitEnabled on Update
-// actually takes effect -- see enforceLevel below). Every managed namespace
-// gets:
+// or patches its labels if it does (so flipping a capability on Update
+// actually takes effect -- see podSecurityFor below). Every managed
+// namespace gets:
 //
 //   - managedByLabel/instanceNameLabel, so `kubectl get ns -l ...` gives an
 //     honest inventory of everything AgentHive owns, independent of its
 //     own ConfigMap-backed store.
-//   - Pod Security Standards labels. "baseline" enforcement is the normal
-//     case: this chart's main StatefulSet starts as root (to chown
-//     freshly-provisioned PVCs) and adds CHOWN/FOWNER/SETUID/SETGID/
-//     DAC_OVERRIDE -- all within baseline's allowed-capabilities list --
-//     but it can't run under "restricted" (which requires
-//     runAsNonRoot: true at the pod level). When buildkitEnabled is true,
-//     enforcement instead goes all the way to "privileged": buildkitd's
-//     bundled qemu-binfmt initContainer and the buildkitd container itself
-//     need hostPID + privileged containers to do what they do (register
-//     binfmt_misc handlers on the node, run containerd/runc builds) --
-//     exactly the same requirement as upstream BuildKit's own recommended
-//     k8s manifests, and the same thing opencode-docker's chart already
-//     requires of whatever namespace *it* runs in (which applies no PSS
-//     restriction of its own at all). There's no PSS level in between
-//     that allows privileged containers while still restricting
-//     everything else baseline does -- that granularity would need a
-//     policy engine (OPA/Gatekeeper, Kyverno), not the built-in Pod
-//     Security Standards admission controller. The blast radius is still
-//     contained to this one instance's own namespace, not cluster-wide.
-//     "audit"/"warn" stay at "restricted" regardless, purely so a
-//     `kubectl describe`/apply against this namespace surfaces a warning
-//     for anything beyond what's actually enforced, without blocking it.
-func (p *Provisioner) ensureNamespace(ctx context.Context, spec StoredSpec, buildkitEnabled bool) error {
-	return p.applyNamespace(ctx, spec, buildkitEnabled, false)
+//   - Pod Security Standards labels. "restricted" enforcement is the
+//     default: agent containers start as non-root (UID 1000), drop ALL
+//     capabilities, and require no privileged operations. When browser is
+//     enabled the level goes to "baseline" (Chromium runs as root with
+//     added capabilities). When buildkit is enabled it goes to "privileged"
+//     (buildkitd needs privileged containers). "audit"/"warn" stay at
+//     "restricted" regardless.
+func (p *Provisioner) ensureNamespace(ctx context.Context, spec StoredSpec) error {
+	return p.applyNamespace(ctx, spec, false)
 }
 
 // createNamespace is ensureNamespace for Create: it refuses to adopt a
 // namespace that already exists (ErrNamespaceTaken). Create picks a fresh
 // random hive-<id>, so an existing one is either an astronomically
 // unlikely ID collision or something AgentHive must not take over.
-func (p *Provisioner) createNamespace(ctx context.Context, spec StoredSpec, buildkitEnabled bool) error {
-	return p.applyNamespace(ctx, spec, buildkitEnabled, true)
+func (p *Provisioner) createNamespace(ctx context.Context, spec StoredSpec) error {
+	return p.applyNamespace(ctx, spec, true)
 }
 
 // ErrNamespaceTaken: see createNamespace.
 var ErrNamespaceTaken = fmt.Errorf("the generated namespace for this instance already exists -- retry the create")
 
-func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, buildkitEnabled, mustCreate bool) error {
-	enforceLevel := "baseline"
-	if buildkitEnabled {
-		enforceLevel = "privileged"
-	}
+func (p *Provisioner) applyNamespace(ctx context.Context, spec StoredSpec, mustCreate bool) error {
+	enforceLevel, _ := podSecurityFor(spec)
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
 		instanceNameLabel:                    spec.Name,

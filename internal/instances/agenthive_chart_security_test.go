@@ -699,9 +699,9 @@ func TestSecurityTaskJobBrowserCapabilities(t *testing.T) {
 	}
 }
 
-// TestSecurityAgentCapabilitiesExact: agent containers have exactly the
-// expected capability set (CHOWN, FOWNER, SETUID, SETGID), no more.
-func TestSecurityAgentCapabilitiesExact(t *testing.T) {
+// TestSecurityAgentNonRoot: agent containers run as UID/GID 1000 with
+// runAsNonRoot, drop ALL capabilities, and no added capabilities.
+func TestSecurityAgentNonRoot(t *testing.T) {
 	for _, agentType := range []string{"opencode", "claude", "codex"} {
 		for _, mode := range []string{"persistent", "task"} {
 			values := baseValues()
@@ -735,11 +735,276 @@ func TestSecurityAgentCapabilitiesExact(t *testing.T) {
 					spec = job.Spec.Template.Spec
 				}
 				agentContainer := spec.Containers[0]
-				want := []string{"CHOWN", "FOWNER", "SETGID", "SETUID"}
-				got := capabilityAddList(agentContainer)
-				if !slices.Equal(got, want) {
-					t.Errorf("%s/%s agent capabilities = %v, want %v", agentType, mode, got, want)
+				sc := agentContainer.SecurityContext
+				if sc == nil {
+					t.Fatalf("%s/%s: agent container has no securityContext", agentType, mode)
 				}
+				if sc.RunAsUser == nil || *sc.RunAsUser != 1000 {
+					t.Errorf("%s/%s: agent runAsUser = %v, want 1000", agentType, mode, sc.RunAsUser)
+				}
+				if sc.RunAsGroup == nil || *sc.RunAsGroup != 1000 {
+					t.Errorf("%s/%s: agent runAsGroup = %v, want 1000", agentType, mode, sc.RunAsGroup)
+				}
+				if sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot {
+					t.Errorf("%s/%s: agent should have runAsNonRoot: true", agentType, mode)
+				}
+				if !dropsAllCapabilities(agentContainer) {
+					t.Errorf("%s/%s: agent should drop ALL capabilities", agentType, mode)
+				}
+				added := capabilityAddList(agentContainer)
+				if len(added) != 0 {
+					t.Errorf("%s/%s: agent should have no added capabilities, got %v", agentType, mode, added)
+				}
+			}
+		}
+	}
+}
+
+// TestSecurityAgentNoAddedCaps: agent containers have no capabilities.add
+// entries (previously had CHOWN, FOWNER, SETUID, SETGID for root-phase chown).
+func TestSecurityAgentNoAddedCaps(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			values := baseValues()
+			values["agentType"] = agentType
+			if mode == "task" {
+				values["mode"] = "task"
+				values["task"] = map[string]interface{}{"instructions": "test"}
+			}
+			rendered := renderInstanceChart(t, values)
+
+			template := "statefulset.yaml"
+			if mode == "task" {
+				template = "task-job.yaml"
+			}
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, template) || strings.TrimSpace(manifest) == "" {
+					continue
+				}
+				var spec corev1.PodSpec
+				if mode == "persistent" {
+					var sts appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+					spec = sts.Spec.Template.Spec
+				} else {
+					var job batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+						t.Fatal(err)
+					}
+					spec = job.Spec.Template.Spec
+				}
+				agentContainer := spec.Containers[0]
+				added := capabilityAddList(agentContainer)
+				if len(added) != 0 {
+					t.Errorf("%s/%s: agent should have no added capabilities, got %v", agentType, mode, added)
+				}
+			}
+		}
+	}
+}
+
+// TestSecurityPasswdInitContainer: passwd-init init container exists with
+// correct securityContext (UID 1000, non-root, drop ALL).
+func TestSecurityPasswdInitContainer(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			values := baseValues()
+			values["agentType"] = agentType
+			if mode == "task" {
+				values["mode"] = "task"
+				values["task"] = map[string]interface{}{"instructions": "test"}
+			}
+			rendered := renderInstanceChart(t, values)
+
+			template := "statefulset.yaml"
+			if mode == "task" {
+				template = "task-job.yaml"
+			}
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, template) || strings.TrimSpace(manifest) == "" {
+					continue
+				}
+				var spec corev1.PodSpec
+				if mode == "persistent" {
+					var sts appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+					spec = sts.Spec.Template.Spec
+				} else {
+					var job batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+						t.Fatal(err)
+					}
+					spec = job.Spec.Template.Spec
+				}
+				pwInit := containerByName(spec, "passwd-init")
+				if pwInit == nil {
+					t.Fatalf("%s/%s: passwd-init init container not found", agentType, mode)
+				}
+				sc := pwInit.SecurityContext
+				if sc == nil {
+					t.Fatalf("%s/%s: passwd-init has no securityContext", agentType, mode)
+				}
+				if sc.RunAsUser == nil || *sc.RunAsUser != 1000 {
+					t.Errorf("%s/%s: passwd-init runAsUser = %v, want 1000", agentType, mode, sc.RunAsUser)
+				}
+				if sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot {
+					t.Errorf("%s/%s: passwd-init should have runAsNonRoot: true", agentType, mode)
+				}
+				if !dropsAllCapabilities(*pwInit) {
+					t.Errorf("%s/%s: passwd-init should drop ALL capabilities", agentType, mode)
+				}
+				homeMounted := false
+				for _, vm := range pwInit.VolumeMounts {
+					if vm.Name == "home" {
+						homeMounted = true
+						break
+					}
+				}
+				if !homeMounted {
+					t.Errorf("%s/%s: passwd-init must mount the home volume to pre-create directories", agentType, mode)
+				}
+			}
+		}
+	}
+}
+
+// TestSecurityPasswdSubPathMounts: agent container has subPath mounts for
+// /etc/passwd and /etc/group from the passwd-overlay volume.
+func TestSecurityPasswdSubPathMounts(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			values := baseValues()
+			values["agentType"] = agentType
+			if mode == "task" {
+				values["mode"] = "task"
+				values["task"] = map[string]interface{}{"instructions": "test"}
+			}
+			rendered := renderInstanceChart(t, values)
+
+			template := "statefulset.yaml"
+			if mode == "task" {
+				template = "task-job.yaml"
+			}
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, template) || strings.TrimSpace(manifest) == "" {
+					continue
+				}
+				var spec corev1.PodSpec
+				if mode == "persistent" {
+					var sts appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+					spec = sts.Spec.Template.Spec
+				} else {
+					var job batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+						t.Fatal(err)
+					}
+					spec = job.Spec.Template.Spec
+				}
+				agentContainer := spec.Containers[0]
+				passwdMount := false
+				groupMount := false
+				for _, vm := range agentContainer.VolumeMounts {
+					if vm.Name == "passwd-overlay" && vm.MountPath == "/etc/passwd" && vm.SubPath == "passwd" {
+						passwdMount = true
+					}
+					if vm.Name == "passwd-overlay" && vm.MountPath == "/etc/group" && vm.SubPath == "group" {
+						groupMount = true
+					}
+				}
+				if !passwdMount {
+					t.Errorf("%s/%s: agent missing passwd-overlay subPath mount at /etc/passwd", agentType, mode)
+				}
+				if !groupMount {
+					t.Errorf("%s/%s: agent missing passwd-overlay subPath mount at /etc/group", agentType, mode)
+				}
+			}
+		}
+	}
+}
+
+// TestSecurityHomeEmptyDir: agent container has a home emptyDir mounted
+// at /home/<agent>.
+func TestSecurityHomeEmptyDir(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			values := baseValues()
+			values["agentType"] = agentType
+			if mode == "task" {
+				values["mode"] = "task"
+				values["task"] = map[string]interface{}{"instructions": "test"}
+			}
+			rendered := renderInstanceChart(t, values)
+
+			template := "statefulset.yaml"
+			if mode == "task" {
+				template = "task-job.yaml"
+			}
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, template) || strings.TrimSpace(manifest) == "" {
+					continue
+				}
+				var spec corev1.PodSpec
+				if mode == "persistent" {
+					var sts appsv1.StatefulSet
+					if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+						t.Fatal(err)
+					}
+					spec = sts.Spec.Template.Spec
+				} else {
+					var job batchv1.Job
+					if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+						t.Fatal(err)
+					}
+					spec = job.Spec.Template.Spec
+				}
+				agentContainer := spec.Containers[0]
+				homeDir := map[string]string{"opencode": "/home/opencode", "claude": "/home/claude", "codex": "/home/codex"}[agentType]
+				homeMount := false
+				for _, vm := range agentContainer.VolumeMounts {
+					if vm.Name == "home" && vm.MountPath == homeDir {
+						homeMount = true
+					}
+				}
+				if !homeMount {
+					t.Errorf("%s/%s: agent missing home mount at %s", agentType, mode, homeDir)
+				}
+			}
+		}
+	}
+}
+
+// TestSecurityNoPodLevelRunAsNonRoot: pod-level securityContext does NOT
+// have runAsNonRoot or runAsUser (browser sidecar runs as root).
+func TestSecurityNoPodLevelRunAsNonRoot(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		values := baseValues()
+		values["agentType"] = agentType
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			var sts appsv1.StatefulSet
+			if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+				t.Fatal(err)
+			}
+			sc := sts.Spec.Template.Spec.SecurityContext
+			if sc == nil {
+				t.Fatalf("%s: StatefulSet has no pod securityContext", agentType)
+			}
+			if sc.RunAsNonRoot != nil && *sc.RunAsNonRoot {
+				t.Errorf("%s: pod-level should NOT have runAsNonRoot: true", agentType)
+			}
+			if sc.RunAsUser != nil {
+				t.Errorf("%s: pod-level should NOT have runAsUser set", agentType)
 			}
 		}
 	}

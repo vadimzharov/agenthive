@@ -943,6 +943,17 @@ type Instance struct {
 	// Embedded so restartPending/pendingReasons/restarting sit at the top
 	// level of the JSON, next to phase -- see restart.go (issue #48).
 	RestartState
+
+	// PodSecurityLevel is the Pod Security Standard enforcement level for
+	// this instance's namespace: "restricted", "baseline", or "privileged".
+	// Computed from the spec by podSecurityFor (shared with the namespace
+	// label logic so the two can never drift).
+	PodSecurityLevel string `json:"podSecurityLevel"`
+
+	// PodSecurityReasons explains why the level is not "restricted"
+	// (e.g. "browser: runs as root with added capabilities"). Empty for
+	// "restricted" instances.
+	PodSecurityReasons []string `json:"podSecurityReasons,omitempty"`
 }
 
 // ---- Field gating (issue #228) ----

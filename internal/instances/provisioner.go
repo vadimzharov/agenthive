@@ -1410,6 +1410,7 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if len(spec.HostConflicts) > 0 {
 		inst.HostConflicts = spec.HostConflicts
 	}
+	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	return inst
 }
 
