@@ -383,11 +383,12 @@ func TestValidateUpdateGatingAdminNeverGated(t *testing.T) {
 		ImageRepository: "ghcr.io/anomalyco/opencode",
 		ImageTag:        "latest",
 	}
+	h := "custom.example.com"
 	req := UpdateRequest{
 		RuntimeClassName:  "gvisor",
 		ImageRepository:   "custom-repo",
 		ImageTag:          "custom-tag",
-		IngressHost:       "custom.example.com",
+		IngressHost:       &h,
 		BuildkitEnabled:   boolPtr(true),
 		K8sSandboxEnabled: boolPtr(true),
 	}
@@ -408,8 +409,9 @@ func TestValidateUpdateGatingSameValueNotGated(t *testing.T) {
 		ImageTag:        "custom-tag",
 	}
 	// Sending the same values back should not be gated.
+	h := "custom.example.com"
 	req := UpdateRequest{
-		IngressHost:     "custom.example.com",
+		IngressHost:     &h,
 		BuildkitEnabled: boolPtr(true),
 	}
 	if err := prov.validateUpdateGating(ctx, req, existing); err != nil {
@@ -468,7 +470,8 @@ func TestValidateUpdateGatingHostnameChangeGated(t *testing.T) {
 		AgentType:   AgentOpenCode,
 		IngressHost: "old.example.com",
 	}
-	req := UpdateRequest{IngressHost: "new.example.com"}
+	newHost := "new.example.com"
+	req := UpdateRequest{IngressHost: &newHost}
 	err := prov.validateUpdateGating(ctx, req, existing)
 	var fgErr *FieldGatedError
 	if !errors.As(err, &fgErr) {

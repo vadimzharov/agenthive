@@ -70,40 +70,41 @@ func TestApplyCreateHosts(t *testing.T) {
 		return StoredSpec{ID: "k7x2mq9d", Namespace: "hive-k7x2mq9d", AgentType: agent, Mode: "persistent"}
 	}
 	tests := []struct {
-		name    string
-		spec    StoredSpec
-		req     CreateRequest
-		domain  string
-		ingress string
-		browser string
-		code    string
-		tty     string
+		name            string
+		spec            StoredSpec
+		req             CreateRequest
+		domain          string
+		exposeByDefault bool
+		ingress         string
+		browser         string
+		code            string
+		tty             string
 	}{
-		{name: "opencode defaults", spec: base(AgentOpenCode), domain: "example.com", ingress: "hive-k7x2mq9d-ui.example.com"},
-		{name: "claude main host is tty", spec: base(AgentClaude), domain: "example.com", ingress: "hive-k7x2mq9d-tty.example.com"},
-		{name: "no domain no defaults", spec: base(AgentClaude), domain: ""},
-		{name: "explicit empty means none", spec: base(AgentClaude), domain: "example.com", req: CreateRequest{IngressHost: strp("")}},
-		{name: "override wins", spec: base(AgentClaude), domain: "example.com", req: CreateRequest{IngressHost: strp("mine.example.org")}, ingress: "mine.example.org"},
-		{
-			name: "capabilities only when enabled",
-			spec: func() StoredSpec {
-				s := base(AgentOpenCode)
-				s.BrowserEnabled, s.CodeServerEnabled, s.OpencodeTerminalEnabled = true, true, true
-				return s
-			}(),
-			domain:  "example.com",
-			ingress: "hive-k7x2mq9d-ui.example.com",
-			browser: "hive-k7x2mq9d-browser.example.com",
-			code:    "hive-k7x2mq9d-code.example.com",
-			tty:     "hive-k7x2mq9d-tty.example.com",
-		},
-		{name: "disabled capability gets no default", spec: base(AgentOpenCode), domain: "example.com", ingress: "hive-k7x2mq9d-ui.example.com"},
-		{name: "task mode no defaults", spec: func() StoredSpec { s := base(AgentClaude); s.Mode = "task"; return s }(), domain: "example.com"},
+		// Legacy behavior (exposeByDefault=true): omitted → auto-default.
+		{name: "legacy opencode defaults", spec: base(AgentOpenCode), domain: "example.com", exposeByDefault: true, ingress: "hive-k7x2mq9d-ui.example.com"},
+		{name: "legacy claude main host is tty", spec: base(AgentClaude), domain: "example.com", exposeByDefault: true, ingress: "hive-k7x2mq9d-tty.example.com"},
+		{name: "legacy no domain no defaults", spec: base(AgentClaude), domain: "", exposeByDefault: true},
+		{name: "legacy explicit empty means none", spec: base(AgentClaude), domain: "example.com", exposeByDefault: true, req: CreateRequest{IngressHost: strp("")}},
+		{name: "legacy override wins", spec: base(AgentClaude), domain: "example.com", exposeByDefault: true, req: CreateRequest{IngressHost: strp("mine.example.org")}, ingress: "mine.example.org"},
+		{name: "legacy task mode no defaults", spec: func() StoredSpec { s := base(AgentClaude); s.Mode = "task"; return s }(), domain: "example.com", exposeByDefault: true},
+		// Off-by-default (exposeByDefault=false): omitted → no hostname.
+		{name: "off-by-default no hostname", spec: base(AgentOpenCode), domain: "example.com", exposeByDefault: false},
+		{name: "off-by-default explicit empty", spec: base(AgentClaude), domain: "example.com", exposeByDefault: false, req: CreateRequest{IngressHost: strp("")}},
+		{name: "off-by-default override still works", spec: base(AgentClaude), domain: "example.com", exposeByDefault: false, req: CreateRequest{IngressHost: strp("mine.example.org")}, ingress: "mine.example.org"},
+		// DefaultHosts: explicit request for generated hostname.
+		{name: "defaultHosts ingress", spec: base(AgentOpenCode), domain: "example.com", exposeByDefault: false, req: CreateRequest{DefaultHosts: []string{"ingress"}}, ingress: "hive-k7x2mq9d-ui.example.com"},
+		{name: "defaultHosts multiple", spec: func() StoredSpec {
+			s := base(AgentOpenCode)
+			s.BrowserEnabled, s.CodeServerEnabled, s.OpencodeTerminalEnabled = true, true, true
+			return s
+		}(), domain: "example.com", exposeByDefault: false, req: CreateRequest{DefaultHosts: []string{"ingress", "browser", "codeServer", "opencodeTerminal"}},
+			ingress: "hive-k7x2mq9d-ui.example.com", browser: "hive-k7x2mq9d-browser.example.com", code: "hive-k7x2mq9d-code.example.com", tty: "hive-k7x2mq9d-tty.example.com"},
+		{name: "defaultHosts disabled capability silently ignored", spec: base(AgentOpenCode), domain: "example.com", exposeByDefault: false, req: CreateRequest{DefaultHosts: []string{"codeServer"}}, ingress: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := tt.spec
-			applyCreateHosts(&spec, tt.req, tt.domain)
+			applyCreateHosts(&spec, tt.req, tt.domain, tt.exposeByDefault)
 			if spec.IngressHost != tt.ingress || spec.BrowserHost != tt.browser || spec.CodeServerHost != tt.code || spec.OpencodeTerminalHost != tt.tty {
 				t.Fatalf("got ingress=%q browser=%q code=%q tty=%q", spec.IngressHost, spec.BrowserHost, spec.CodeServerHost, spec.OpencodeTerminalHost)
 			}

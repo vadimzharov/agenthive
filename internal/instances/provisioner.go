@@ -275,7 +275,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
-		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled || (req.OpencodeTerminalEnabled == nil && agentType == AgentOpencode && mode != "task"),
+		OpencodeTerminalEnabled:     req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled || (req.OpencodeTerminalEnabled == nil && agentType == AgentOpenCode && mode != "task"),
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
 		K8sSandboxEnabled:           k8sSandboxEnabled,
@@ -382,6 +382,21 @@ func (p *Provisioner) allocateInstanceID(ctx context.Context) (string, error) {
 // no hostname unless the surface is listed in req.DefaultHosts.
 // A capability's default host is only filled in when that capability is
 // enabled. Task-mode instances get no defaults -- they have no UI to expose.
+func validateDefaultHosts(hosts []string) error {
+	valid := map[string]bool{"ingress": true, "opencodeTerminal": true, "codeServer": true, "browser": true}
+	seen := make(map[string]bool, len(hosts))
+	for _, host := range hosts {
+		if !valid[host] {
+			return fmt.Errorf("defaultHosts contains unknown surface %q", host)
+		}
+		if seen[host] {
+			return fmt.Errorf("defaultHosts contains duplicate surface %q", host)
+		}
+		seen[host] = true
+	}
+	return nil
+}
+
 func applyCreateHosts(spec *StoredSpec, req CreateRequest, domain string, exposeByDefault bool) {
 	// Resolve defaultHosts set (surfaces that want the generated hostname).
 	defaultHosts := make(map[string]bool, len(req.DefaultHosts))
@@ -659,6 +674,9 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 		return checkCreateWarnings{}, err
 	}
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if err := validateDefaultHosts(req.DefaultHosts); err != nil {
 		return checkCreateWarnings{}, err
 	}
 
