@@ -289,7 +289,7 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 			"repository": "example/agent",
 			"tag":        "test",
 		},
-		"toolbox": map[string]interface{}{"enabled": false},
+		"toolbox":  map[string]interface{}{"enabled": false},
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
@@ -449,7 +449,7 @@ func TestBrowserServiceNotRenderedForTaskMode(t *testing.T) {
 			"repository": "example/agent",
 			"tag":        "test",
 		},
-		"toolbox": map[string]interface{}{"enabled": false},
+		"toolbox":  map[string]interface{}{"enabled": false},
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
