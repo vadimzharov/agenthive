@@ -198,21 +198,41 @@ func TestBuildkitHostUsersToggles(t *testing.T) {
 				}
 				pod := dep.Spec.Template.Spec
 				if userNS {
-					if pod.HostUsers != nil && *pod.HostUsers {
-						t.Error("userNamespace=true: hostUsers should be false")
-					}
-					if pod.HostUsers == nil {
-						t.Error("userNamespace=true: hostUsers should be set to false")
+					if pod.HostUsers == nil || *pod.HostUsers {
+						t.Errorf("userNamespace=true: hostUsers should be false, got %v", pod.HostUsers)
 					}
 				} else {
 					if pod.HostUsers != nil {
 						t.Error("userNamespace=false: hostUsers should be nil")
 					}
 				}
-				// hostUsers must never appear in a container securityContext
-				for _, c := range pod.Containers {
-					if c.SecurityContext != nil && c.SecurityContext.HostUsers != nil {
-						t.Error("hostUsers must not be in container securityContext")
+			}
+
+			// Also verify hostUsers does not appear inside a container
+			// securityContext block in the raw YAML (it would be silently
+			// dropped there, since it's a pod-spec field).
+			if userNS {
+				inContainerSC := false
+				for _, line := range strings.Split(manifest, "\n") {
+					trimmed := strings.TrimSpace(line)
+					if strings.HasPrefix(trimmed, "securityContext:") {
+						// Check if this is at the container level (indented
+						// under "containers:") by looking at the indentation.
+						indent := len(line) - len(strings.TrimLeft(line, " "))
+						if indent >= 10 {
+							// Container-level securityContext
+							inContainerSC = true
+							continue
+						}
+					}
+					if inContainerSC && trimmed == "" {
+						inContainerSC = false
+					}
+					if inContainerSC && strings.Contains(trimmed, "hostUsers") {
+						t.Error("hostUsers found inside container securityContext")
+					}
+					if inContainerSC && !strings.HasPrefix(trimmed, "-") && !strings.Contains(trimmed, ":") && trimmed != "" {
+						inContainerSC = false
 					}
 				}
 			}
@@ -565,7 +585,7 @@ func renderInstanceChartErr(values map[string]interface{}) (map[string]string, e
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }(_)
+	defer func() { _ = os.RemoveAll(dir) }()
 	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
 		return nil, err
 	}
