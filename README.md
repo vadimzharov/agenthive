@@ -78,7 +78,7 @@ with you, upgrades, and checks the result.
 > [!WARNING]
 > **`auth.mode=none` gives everyone full admin access.** In the default
 > `auth.mode=none` mode, anyone who can reach the UI or API can create
-> agents, attach credentials and open root shells in agent pods. Keep it
+> agents, attach credentials and open shells in agent pods. Keep it
 > behind port-forward, a VPN or an authenticating proxy. For multi-user
 > setups use `auth.mode=local` (built-in password accounts) or
 > `auth.mode=proxy` (an authenticating proxy in front of AgentHive).

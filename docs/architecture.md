@@ -991,10 +991,12 @@ namespace carries PSA `privileged`.
 
 **Cross-namespace access.** The agent reaches buildkitd over the
 cross-namespace Service DNS name
-(`buildkitd.hive-<id>-build.svc.cluster.local:1234`). Communication is
+(`<release>-buildkitd.hive-<id>-build.svc:1234`). Communication is
 secured with mTLS: AgentHive generates a per-instance server
-certificate (mounted as `buildkit-tls` in the buildkitd pod) and a
-client certificate (mounted as `buildkit-client-tls` in the agent pod).
+certificate (Secret `<release>-buildkit-tls` in the build namespace,
+mounted as `buildkit-tls` in the buildkitd pod) and a client
+certificate (Secret `<release>-buildkit-client-tls` in the agent
+namespace, mounted as `buildkit-client-tls` in the agent pod).
 The agent's `BUILDKIT_HOST` points at the build-namespace Service, and
 `BUILDKIT_TLS_DIR` is set to the client certificate mount. A wrapper
 script around `buildctl` (delivered as a ConfigMap) ensures the correct
@@ -1010,17 +1012,18 @@ label there.
 
 **Isolation modes.** The admin configures the default isolation mode
 per-fleet (Harness page). Options:
-- **Rootless** (default): UID 1000, non-privileged, no `hostPID`. With
-  pod user namespaces (`hostUsers: false`, available on Kubernetes
-  >= 1.33), UID 0 inside a build container maps to a high UID range on
-  the node via subuid/subgid ConfigMaps — it is *not* root on the node.
-  `allowPrivilegeEscalation` is left unset (not `false`) because
-  `no_new_privs` breaks `newuidmap`, which pod user namespaces require.
-- **Pod user namespaces**: rootless + `hostUsers: false` with
-  subuid/subgid mapping. Needs Kubernetes >= 1.33 and runtime support.
+- **Rootless** (default): UID 1000, non-privileged, no `hostPID`. By
+  default the pod uses user namespaces (`hostUsers: false`, requires
+  Kubernetes >= 1.33 and runtime support): UID 0 inside a build
+  container maps to a high UID range on the node via subuid/subgid
+  ConfigMaps — it is *not* root on the node. `allowPrivilegeEscalation`
+  is left unset (not `false`) because `no_new_privs` breaks `newuidmap`,
+  which pod user namespaces require. The user namespace toggle can be
+  disabled on the Harness page if the cluster doesn't support it.
 - **Kata**: runs buildkitd inside a lightweight VM via a RuntimeClass.
   The container is `privileged: true` inside the VM, but the VM
   isolates it from the node. Requires a RuntimeClass on the cluster.
+  Opt-in only.
 - **Privileged** (escape hatch): full node access. Use only when
   rootless cannot handle a particular build.
 
