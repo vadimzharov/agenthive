@@ -890,3 +890,104 @@ func TestResolveBuildkitImage(t *testing.T) {
 		}
 	}
 }
+
+// TestBuildkitSubuidSubgid: rootless + userNamespace mounts /etc/subuid
+// and /etc/subgid from a ConfigMap; other modes do not.
+func TestBuildkitSubuidSubgid(t *testing.T) {
+	// Rootless + userNamespace: should have subuid/subgid mounts.
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	foundConfigMap := false
+	foundSubuidMount := false
+	foundSubgidMount := false
+	foundSubuidVolume := false
+	foundSubgidVolume := false
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		docs := strings.Split(manifest, "---")
+		for _, doc := range docs {
+			doc = strings.TrimSpace(doc)
+			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			c := dep.Spec.Template.Spec.Containers[0]
+			for _, vm := range c.VolumeMounts {
+				if vm.Name == "subuid" && vm.MountPath == "/etc/subuid" {
+					foundSubuidMount = true
+				}
+				if vm.Name == "subgid" && vm.MountPath == "/etc/subgid" {
+					foundSubgidMount = true
+				}
+			}
+			for _, v := range dep.Spec.Template.Spec.Volumes {
+				if v.Name == "subuid" {
+					foundSubuidVolume = true
+				}
+				if v.Name == "subgid" {
+					foundSubgidVolume = true
+				}
+			}
+		}
+	}
+	// Check ConfigMap exists.
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-subuid-configmap.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		foundConfigMap = true
+		if !strings.Contains(manifest, "user:1:999") {
+			t.Error("subuid ConfigMap missing user:1:999")
+		}
+		if !strings.Contains(manifest, "user:1001:64535") {
+			t.Error("subuid ConfigMap missing user:1001:64535")
+		}
+	}
+
+	if !foundConfigMap {
+		t.Error("missing buildkitd-subuid-configmap.yaml")
+	}
+	if !foundSubuidMount {
+		t.Error("missing subuid volume mount")
+	}
+	if !foundSubgidMount {
+		t.Error("missing subgid volume mount")
+	}
+	if !foundSubuidVolume {
+		t.Error("missing subuid volume")
+	}
+	if !foundSubgidVolume {
+		t.Error("missing subgid volume")
+	}
+
+	// Rootless + NO userNamespace: should NOT have subuid/subgid.
+	values = buildkitValues("rootless", false)
+	rendered = renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if strings.Contains(manifest, "subuid") || strings.Contains(manifest, "subgid") {
+			t.Error("rootless without userNamespace should not have subuid/subgid mounts")
+		}
+	}
+
+	// Privileged: should NOT have subuid/subgid.
+	values = buildkitValues("privileged", true)
+	rendered = renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		if strings.Contains(manifest, "subuid") || strings.Contains(manifest, "subgid") {
+			t.Error("privileged should not have subuid/subgid mounts")
+		}
+	}
+}

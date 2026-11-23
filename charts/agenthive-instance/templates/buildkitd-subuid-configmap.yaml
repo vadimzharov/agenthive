@@ -1,0 +1,14 @@
+{{- if and .Values.buildkit.enabled (eq .Values.buildkit.isolation "rootless") .Values.buildkit.userNamespace }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-buildkitd-subuid
+  namespace: {{ .Values.buildkit.namespace }}
+data:
+  subuid: |
+    user:1:999
+    user:1001:64535
+  subgid: |
+    user:1:999
+    user:1001:64535
+{{- end }}

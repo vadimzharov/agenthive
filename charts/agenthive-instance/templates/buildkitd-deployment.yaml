@@ -115,6 +115,14 @@ spec:
               mountPath: /etc/buildkit-docker
               readOnly: true
             {{- end }}
+            {{- if and (eq .Values.buildkit.isolation "rootless") .Values.buildkit.userNamespace }}
+            - name: subuid
+              mountPath: /etc/subuid
+              readOnly: true
+            - name: subgid
+              mountPath: /etc/subgid
+              readOnly: true
+            {{- end }}
           readinessProbe:
             exec:
               command:
@@ -151,5 +159,19 @@ spec:
             items:
               - key: .dockerconfigjson
                 path: config.json
+        {{- end }}
+        {{- if and (eq .Values.buildkit.isolation "rootless") .Values.buildkit.userNamespace }}
+        - name: subuid
+          configMap:
+            name: {{ .Release.Name }}-buildkitd-subuid
+            items:
+              - key: subuid
+                path: subuid
+        - name: subgid
+          configMap:
+            name: {{ .Release.Name }}-buildkitd-subuid
+            items:
+              - key: subgid
+                path: subgid
         {{- end }}
 {{- end }}
