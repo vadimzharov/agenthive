@@ -319,8 +319,6 @@ func podReady(pod *corev1.Pod) bool {
 	return false
 }
 
-
-
 // containerRefs maps each container (init containers included) to the
 // Secrets/ConfigMaps it consumes: envFrom, env valueFrom, and mounted
 // secret/configMap/projected volumes.
