@@ -121,7 +121,7 @@ func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 			sawStatefulSet := false
 			sawTaskJob := false
 			sawRegistryDeployment := false
-		skippedBuildkitdCount := 0
+			skippedBuildkitdCount := 0
 			skippedBuildkitdDeploymentCount := 0
 			buildkitNamespace := "test-build"
 
@@ -136,7 +136,7 @@ func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 					// Unmarshal into a partial struct to get Kind + Namespace
 					// before deciding whether to skip or process.
 					var partial struct {
-						Kind string `json:"kind"`
+						Kind              string `json:"kind"`
 						metav1.ObjectMeta `json:"metadata"`
 					}
 					if err := yaml.Unmarshal([]byte(doc), &partial); err != nil {
