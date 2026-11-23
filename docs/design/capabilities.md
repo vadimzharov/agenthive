@@ -1,0 +1,780 @@
+# Design note: the capability catalog
+
+Status: **proposal** (tracking issue #191; also sets the format that
+user-defined capabilities, #192, will use). Decisions below were taken
+with the maintainer in a design session on 2026-11-23 and are open for
+review on #191. Nothing here is implemented yet.
+
+**Conclusion:** capabilities become a catalog with two tiers behind one
+API. **Core** capabilities (toolbox, browser, buildkit, terminal) stay in
+Go and hand-written chart templates. **Extensions** (registry,
+code-server, k8s-awareness, k8s-sandbox, and every future or user-defined
+capability) are data: `AgentCapability` objects that admins add or change
+with `kubectl apply` or the Harness page, **without a code change or a
+release**. An extension can bring its own Helm chart, installed into a
+namespace of its own (`hive-<id>-<shortName>`), plus a skill, env vars,
+credentials and, optionally, sidecars in the agent pod. Instances name
+their capabilities in a `capabilities` map that replaces today's flat
+`browserEnabled`/`browserHost`/... fields.
+
+## Contents
+
+- [Goals](#goals)
+- [Where things stand today](#where-things-stand-today)
+- [Decisions](#decisions)
+- [Two tiers, one catalog](#two-tiers-one-catalog)
+- [The catalog API](#the-catalog-api)
+- [The extension format: `AgentCapability`](#the-extension-format-agentcapability)
+- [Today's extensions as definitions](#todays-extensions-as-definitions)
+- [Core capabilities](#core-capabilities)
+- [Instances: the `capabilities` map](#instances-the-capabilities-map)
+- [Settings schema](#settings-schema)
+- [Rendering and lifecycle](#rendering-and-lifecycle)
+- [Where definitions live](#where-definitions-live)
+- [Security model](#security-model)
+- [UI](#ui)
+- [Migration](#migration)
+- [Phasing](#phasing)
+- [Open questions](#open-questions)
+- [Alternatives considered](#alternatives-considered)
+
+## Goals
+
+1. **Add or change a capability without a code change.** A new
+   capability that only uses existing building blocks needs no Go, no
+   chart change and no release. Code changes only when a new *kind* of
+   building block is needed, which should be rare.
+2. **Users (admins) can add their own capabilities**, typically an
+   existing Helm chart plus a skill that teaches the agent to use it.
+3. **One catalog** for the Create/Edit dialog (#245), the Harness page and
+   API clients, whatever tier a capability is in.
+4. **Keep the agent's own release safe.** An extension can't break the
+   agent's Helm release, and a capability never changes running agents
+   silently (#292).
+
+Non-goals: changing how core capabilities work internally (buildkit is
+being rewritten in #296 independently); a marketplace or capability
+sharing between installs (export/import is a later step, see #192).
+
+## Where things stand today
+
+- **One chart, one release per instance.** `charts/agenthive-instance` is
+  embedded in the AgentHive binary and installed in-process with the Helm
+  SDK (`internal/helmutil`), one release per instance namespace
+  (`hive-<id>`). There are no subcharts and no per-capability charts.
+- **Every capability is hand-coded in three places:** a Go type in
+  `internal/instances/capabilities.go` (`Enabled`, `Validate`,
+  `ApplyValues`, `RequiresToolbox`, `SkillProvider`); a values block in
+  `values.yaml` (`browser:`, `codeServer:`, `buildkit:`, `registry:`,
+  `opencodeTerminal:`, `skills.<name>`); and templates, either in their own
+  files (`buildkitd-deployment.yaml`, `registry-deployment.yaml`, a
+  Service/Ingress/HTTPRoute/Secret per web surface) or inline in
+  `statefulset.yaml` (961 lines) and `task-job.yaml` (601 lines). Env vars
+  such as `BUILDKIT_HOST`, the registry address and the CDP URL are
+  repeated once per agent type's container.
+- **Some of it isn't Helm at all.** The k8s sandbox (namespace, RBAC,
+  quota, NetworkPolicies) and the namespace PSA level are created by Go
+  (`ensureK8sSandbox`, `namespace.go`).
+- **Fleet-wide settings** are fixed structs per concern:
+  `harness-capability-images`, `-resources`, `-labels`, `harness-skills`,
+  `settings/k8s-sandbox` (and `settings/buildkit` after #296).
+- **Instances carry flat per-capability fields** in four Go structs (stored
+  spec, create, update, response) and the `AgentInstance` CRD:
+  `codeServerEnabled`, `codeServerHost`, `codeServerPassword`,
+  `browserEnabled`, `browserHost`, `browserPassword`,
+  `opencodeTerminalEnabled`, `opencodeTerminalHost`, `buildkitEnabled`,
+  `registryEnabled`, `k8sSandboxEnabled`, `k8sSandboxNamespace`,
+  `k8sAwarenessEnabled`, `toolboxEnabled`, `toolsDeliveryMode`,
+  `dockerConfigCredentialIds`. Role gating (#228) works by these field
+  names (`gating.go`).
+
+So every new capability means new fields in five places, new template
+code, a new Harness card and a new dialog section, and users can't add
+one at all.
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| Tiers | **Core** (toolbox, browser, buildkit, terminal): Go + chart templates. **Extensions** (registry, code-server, k8s-awareness, k8s-sandbox, all future and user-defined): data. Both appear in one catalog. The agent runtime image is the base of every pod, not a capability. |
+| Extension definitions | `AgentCapability` objects (a CRD) in AgentHive's own namespace, the source of truth. Built-in extensions ship as YAML embedded in the binary that only **seeds** them. |
+| What an extension can contain | An optional Helm chart in its own namespace `hive-<id>-<shortName>`, a skill, agent env vars and credential references, optional sidecars in the agent pod, optional web surfaces, optional agent rights inside its own namespace. |
+| Installing extension charts | With AgentHive's own service account, after validating the rendered manifests. Saving a definition with a chart shows a warning that the admin is responsible for what the chart does. (Impersonation considered, not chosen, see [Alternatives](#alternatives-considered).) |
+| Who adds capabilities | Admins only. Owners pick from the catalog. |
+| AgentHive upgrade vs. an edited built-in extension | Unedited ones update automatically; edited ones keep the admin's version and Harness offers the newer built-in with a diff and **Reset to built-in**. |
+| Instance API | A `capabilities` map keyed by capability id is the source of truth. The flat fields become deprecated aliases for two minor releases, then a `feat!` release removes them. CRs are migrated at startup. |
+| Settings UI | Generated from a small settings schema; a capability may name a custom frontend component as an escape hatch. |
+| Toolbox | A core catalog entry, added by default, removable. |
+| Cluster-wide backends | A `backend` section is reserved in the format and built with the first capability that needs it (Telegram #189 or shared memory #249). |
+| buildkit | Stays core. Left alone until #296 merges. |
+
+## Two tiers, one catalog
+
+| | **Core** | **Extension** |
+|---|---|---|
+| Members | toolbox, browser, buildkit, terminal (ttyd) | registry, code-server, k8s-awareness, k8s-sandbox, every future or user-defined one |
+| Defined in | Go (`capabilities.go`) + hand-written chart templates | `AgentCapability` objects |
+| Changing one | Code change + release | `kubectl apply` or Harness, no release |
+| Can do | Anything the code does: extra namespaces, mTLS, privileged isolation, kubelet feature checks | A fixed set of building blocks (below), within the [security limits](#security-model) |
+| Admins can edit | Fleet-wide settings only (images, resources, isolation mode, Hive label) | The whole definition |
+
+**Shared by both tiers:** the catalog API, the settings schema, the
+instance's `capabilities` map, Hive hexes, role gating, the Create/Edit
+dialog and the Update detection (#292). The UI and API clients can't tell
+the tiers apart.
+
+## The catalog API
+
+`GET /api/capabilities` returns every capability, core and extension, in
+catalog order. Example entries (shortened):
+
+```json
+[
+  {
+    "id": "browser",
+    "tier": "core",
+    "source": "builtin",
+    "displayName": "Browser (Chromium)",
+    "category": "Dev tools",
+    "hiveLabel": "WEB",
+    "summary": "A Chromium the agent drives over CDP: open pages, read console errors, take screenshots.",
+    "description": "…markdown…",
+    "requires": { "toolbox": true, "adminOnly": false, "kubernetesVersion": null },
+    "compatibility": { "agentTypes": ["*"], "modes": ["persistent", "task"], "builtInFor": [] },
+    "adds": { "sidecars": ["browser"], "namespaces": [], "podSecurity": "baseline", "surfaces": ["web"] },
+    "skill": { "name": "browser" },
+    "settings": [
+      { "key": "web", "type": "surface", "label": "Web UI", "password": true }
+    ],
+    "fleetSettings": [
+      { "key": "image", "type": "image" },
+      { "key": "resources", "type": "resources" }
+    ],
+    "available": true,
+    "unavailableReason": null
+  },
+  {
+    "id": "postgres",
+    "tier": "extension",
+    "source": "custom",
+    "displayName": "PostgreSQL",
+    "category": "Data",
+    "hiveLabel": "PG",
+    "summary": "A Postgres database for this agent, in its own namespace.",
+    "requires": { "toolbox": false, "adminOnly": false },
+    "compatibility": { "agentTypes": ["*"], "modes": ["persistent"] },
+    "adds": { "sidecars": [], "namespaces": ["hive-<id>-pg"], "podSecurity": "restricted", "surfaces": [], "chart": "oci://registry.example.com/charts/postgresql:16.4.1" },
+    "skill": { "name": "postgres" },
+    "settings": [ { "key": "storage", "type": "quantity", "default": "5Gi" } ],
+    "available": true
+  }
+]
+```
+
+- `available`/`unavailableReason` are computed **for the caller** (role
+  gating, #228). Compatibility with the agent type and mode is evaluated
+  by the client from `compatibility`, and validated again by the server.
+- `GET /api/capabilities/{id}` adds the full description and the skill's
+  `SKILL.md` (what the dialog's **View** shows).
+- `GET/PUT /api/capabilities/{id}/fleet-settings` replaces the
+  per-concern `harness-capability-*` endpoints, which stay as aliases
+  during the deprecation window.
+- Admin-only: `POST/PUT/DELETE /api/capabilities/{id}` for extension
+  definitions (the same objects `kubectl` sees), and
+  `POST /api/capabilities/{id}/validate` for a dry run.
+
+## The extension format: `AgentCapability`
+
+A namespaced CRD in AgentHive's namespace, so two AgentHive installs on
+one cluster don't collide. Every block except the metadata is optional.
+
+```yaml
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: postgres                 # the capability id, used in instance specs
+  namespace: agenthive
+spec:
+  # --- catalog metadata
+  displayName: PostgreSQL
+  shortName: pg                  # namespace suffix: hive-<id>-pg (DNS label, ≤ 20 chars)
+  category: Data
+  hiveLabel: PG
+  summary: A Postgres database for this agent, in its own namespace.
+  description: |
+    …markdown shown by View…
+  compatibility:
+    agentTypes: ["*"]            # or [opencode, claude, codex]
+    modes: [persistent]          # persistent, task
+  requires:
+    toolbox: false
+    adminOnly: false             # true: only admins can attach it (#228)
+
+  # --- settings (see "Settings schema")
+  settings:                      # per instance, set in the Create/Edit dialog
+    - { key: storage, type: quantity, default: 5Gi, label: Storage }
+  fleetSettings:                 # fleet-wide, set on the Harness page
+    - { key: image, type: image, default: "docker.io/library/postgres:17" }
+
+  # --- secrets AgentHive generates per instance and hands to both sides
+  secrets:
+    - name: password             # random 32 chars, kept in the instance's Secret
+      length: 32
+
+  # --- the capability's own namespace and chart
+  namespace:
+    podSecurity: restricted      # restricted | baseline (never privileged)
+    quota: { cpu: "2", memory: 4Gi, storage: 20Gi, pods: "10" }
+    deletePolicy: delete         # delete | retain (with the agent's volume retention)
+  chart:
+    repo: oci://registry.example.com/charts/postgresql
+    version: 16.4.1              # pinned; changing it marks agents "behind"
+    digest: sha256:…             # optional
+    credentialRef: null          # optional: a registry credential to pull the chart
+    values: |
+      auth:
+        username: agent
+        password: "{{ .secrets.password }}"
+        database: app
+      primary:
+        persistence: { size: "{{ .settings.storage }}" }
+    readiness: { timeout: 5m }   # agent starts only after the release is ready
+
+  # --- what reaches the agent
+  agent:
+    env:
+      - name: DATABASE_URL
+        value: "postgres://agent:{{ .secrets.password }}@pg-postgresql.{{ .namespace }}.svc:5432/app"
+    envFromCredential: []        # e.g. [{ type: env, keys: [SENTRY_DSN] }]: the user picks one at attach time
+    access:                      # NetworkPolicy: agent pod -> this namespace, these ports only
+      - { port: 5432 }
+    role: null                   # rules for an agent Role inside this namespace only (see k8s-sandbox)
+    serviceAccountToken: false   # true: mount the agent SA token (needed with role)
+    sidecars: []                 # containers in the agent pod (see code-server)
+    volumes: []                  # volumes for those sidecars
+    podSecurity: restricted      # what the sidecars need: restricted | baseline
+    surfaces: []                 # web UIs exposed through AgentHive's routing (see code-server)
+
+  # --- the skill
+  skill:
+    name: postgres
+    content: |
+      ---
+      name: postgres
+      description: A Postgres database for this agent -- use it for tests and migrations.
+      ---
+      Connect with `$DATABASE_URL` (psql is in the toolbox). The data lives
+      until the agent is deleted. Don't store anything you can't lose.
+
+  # --- reserved, not implemented in #191
+  backend: null                  # one shared Deployment per cluster (Telegram #189, shared memory #249)
+```
+
+### Templating
+
+Strings in `chart.values`, `agent.env`, `agent.sidecars` and `skill`
+are Go templates with a fixed context and a small function set (`quote`,
+`default`, `b64enc`, `toYaml`, `trunc`, `lower`, `upper`; no `lookup`,
+no `env`, no file access):
+
+| Name | Value |
+|---|---|
+| `.instance.id`, `.instance.name`, `.instance.agentType`, `.instance.mode` | the agent |
+| `.release` | the agent's release name (`hive-<id>`) |
+| `.agentNamespace` | `hive-<id>` |
+| `.namespace` | this capability's namespace (`hive-<id>-<shortName>`) |
+| `.settings.<key>` | per-instance settings, defaults applied |
+| `.fleet.<key>` | fleet-wide settings |
+| `.secrets.<name>` | generated secrets |
+| `.surfaces.<key>.host`, `.surfaces.<key>.url` | resolved surface hosts |
+| `.surfaces.<key>.password` | the surface's password (only usable in sidecar `env`, rendered as a `secretKeyRef`) |
+
+Sidecar `env` entries that reference `.secrets` are rendered into a
+Secret and wired with `secretKeyRef`, never into the pod spec as plain
+values.
+
+### Building blocks and where they render
+
+| Block | Renders into | Generic code needed (once) |
+|---|---|---|
+| `namespace` + `chart` | A namespace `hive-<id>-<shortName>` and a Helm release of the same name in it | namespace setup (PSA, quota, LimitRange, default-deny NetworkPolicy), chart pull, manifest validation, install/upgrade/uninstall |
+| `secrets` | The instance Secret + chart values + agent Secret | generation and storage |
+| `agent.env`, `agent.envFromCredential` | A generic `extensions.agentEnv` slot in the agent container(s) | one chart helper used by every agent type's container (also removes today's triplicated env blocks) |
+| `agent.access` | NetworkPolicies in both namespaces | yes |
+| `agent.role`, `agent.serviceAccountToken` | A Role + RoleBinding in the capability's namespace; SA token mount | yes |
+| `agent.sidecars`, `agent.volumes` | `extensions.sidecars`/`extensions.volumes` slots in `statefulset.yaml` and `task-job.yaml` | yes |
+| `agent.surfaces` | A Service, Ingress/HTTPRoute and basic-auth Secret per surface in the agent namespace, host-conflict checks | yes, generalizes today's per-surface templates |
+| `skill` | The existing `skills` map (ConfigMap + mount) | already generic |
+
+## Today's extensions as definitions
+
+These four are the acceptance test: each must work with **no
+capability-specific code**.
+
+### registry
+
+Moves from the agent namespace into `hive-<id>-registry`.
+
+```yaml
+metadata: { name: registry }
+spec:
+  displayName: Container registry
+  shortName: registry
+  category: Build & ship
+  hiveLabel: REG
+  requires: { toolbox: true }
+  fleetSettings:
+    - { key: image, type: image, default: "docker.io/library/registry:2" }
+    - { key: resources, type: resources }
+  namespace: { podSecurity: restricted, quota: { storage: 20Gi } }
+  chart:
+    repo: builtin://registry          # a small chart embedded in the binary
+    version: 1.0.0
+    values: |
+      image: "{{ .fleet.image }}"
+      resources: {{ .fleet.resources | toYaml | nindent 2 }}
+  agent:
+    env:
+      - { name: REGISTRY, value: "registry.{{ .namespace }}.svc:5000" }
+    access: [{ port: 5000 }]
+  skill: { name: registry, content: "…today's skills.registry text…" }
+```
+
+`builtin://` refers to a chart embedded in the AgentHive binary, for
+built-in extensions that ship their own small chart.
+
+### code-server
+
+A sidecar sharing the agent's workspace, with a web surface and its own
+data volume.
+
+```yaml
+metadata: { name: code-server }
+spec:
+  displayName: code-server IDE
+  shortName: ide
+  category: Dev tools
+  hiveLabel: IDE
+  compatibility: { modes: [persistent] }
+  fleetSettings:
+    - { key: image, type: image }
+    - { key: resources, type: resources }
+  settings:
+    - { key: ide, type: surface, label: IDE web UI, password: true, hostSuffix: ide }
+  agent:
+    sidecars:
+      - name: code-server
+        image: "{{ .fleet.image }}"
+        args: ["--bind-addr", "0.0.0.0:8080", "/workspace"]
+        ports: [{ name: http, containerPort: 8080 }]
+        env:
+          - { name: PASSWORD, value: "{{ .surfaces.ide.password }}" }   # → secretKeyRef
+        volumeMounts:
+          - { name: workspace, mountPath: /workspace }        # well-known agent volume
+          - { name: data, mountPath: /home/coder/.local/share/code-server }
+        resources: "{{ .fleet.resources }}"
+    volumes:
+      - { name: data, persistent: { size: 1Gi } }             # → a volumeClaimTemplate
+    surfaces:
+      - { key: ide, port: 8080 }
+    podSecurity: restricted                                    # what the sidecar needs
+```
+
+The agent pod exposes a few **well-known volumes** to sidecars by name
+(`workspace`; more only if a capability needs them). A sidecar can't
+mount the agent's config, credentials or service account token.
+
+### k8s-awareness
+
+Only a skill.
+
+```yaml
+metadata: { name: k8s-awareness }
+spec:
+  displayName: Kubernetes awareness
+  category: Kubernetes
+  hiveLabel: K8S
+  skill: { name: k8s-awareness, content: "…today's text…" }
+```
+
+### k8s-sandbox
+
+A namespace with agent rights and no chart. The namespace name stays
+`hive-<id>-sandbox`, so existing sandboxes don't move.
+
+```yaml
+metadata: { name: k8s-sandbox }
+spec:
+  displayName: Kubernetes sandbox
+  shortName: sandbox
+  category: Kubernetes
+  hiveLabel: SBX
+  requires: { toolbox: true, adminOnly: true }
+  fleetSettings:
+    - { key: quota, type: quota, default: { pods: "20", cpu: "4", memory: 8Gi, storage: 20Gi, pvcs: "10" } }
+    - { key: deletePolicy, type: enum, values: [delete, retain], default: delete }
+  namespace:
+    podSecurity: baseline
+    quota: "{{ .fleet.quota }}"
+    deletePolicy: "{{ .fleet.deletePolicy }}"
+  agent:
+    role:
+      rules:
+        - { apiGroups: ["", apps, batch, networking.k8s.io], resources: ["*"], verbs: ["*"] }
+    serviceAccountToken: true
+    env:
+      - { name: SANDBOX_NAMESPACE, value: "{{ .namespace }}" }
+  skill: { name: k8s-sandbox, content: "…today's text…" }
+```
+
+(The exact rules are whatever `ensureK8sSandbox` grants today; this is the
+shape, not the final rule list.)
+
+## Core capabilities
+
+Toolbox, browser, buildkit (after #296) and terminal stay Go types that
+render through hand-written chart templates. To join the catalog, the
+`Capability` interface gains one method:
+
+```go
+// Describe returns the catalog entry: metadata, compatibility,
+// requirements, what it adds, its skill and its settings schema.
+Describe() CapabilityInfo
+```
+
+and `ApplyValues` reads its per-instance settings from
+`spec.Capabilities[id]` instead of flat fields. Their fleet-wide settings
+(images, resources, Hive label, buildkit's isolation mode from #296, the
+toolbox delivery mode) are declared as `fleetSettings` in the same
+schema, so the Harness page renders them generically.
+
+Core capabilities can still be **configured** without code: their fleet
+settings and their skill text are editable on the Harness page as
+today. What needs code is changing *what they do*.
+
+## Instances: the `capabilities` map
+
+```json
+POST /api/instances
+{
+  "name": "acme-api",
+  "agentType": "opencode",
+  "mode": "persistent",
+  "capabilities": {
+    "toolbox":     { "delivery": "copy" },
+    "terminal":    {},
+    "browser":     { "web": { "external": true, "host": "acme-api-web.hive.example.com", "password": "…" } },
+    "buildkit":    { "registryCredentialIds": ["c-123"] },
+    "registry":    {},
+    "postgres":    { "storage": "10Gi" }
+  }
+}
+```
+
+- **Presence means enabled.** `{}` uses the defaults. There's no
+  `enabled: true`.
+- **Update is a merge:**
+  `PUT /api/instances/acme-api {"capabilities": {"ide": {}, "browser": null}}`
+  adds code-server, removes the browser, and leaves the rest alone. A key
+  with an object merges into that capability's settings.
+- **Write-only settings** (`type: secret`, a surface's `password`) are
+  stored in the instance Secret as today and never returned. Responses
+  show `"passwordSet": true` instead.
+- **Validation:** unknown ids, incompatible agent type or mode, a missing
+  toolbox, admin-only capabilities for non-admins, and settings that don't
+  match the schema are rejected with `400` naming the capability and key.
+  Gating errors (#228) name the capability and setting instead of a JSON
+  field.
+- **Response** includes, per capability, its resolved settings (secrets
+  omitted), its status (`Ready`, `Installing`, `Failed` with a message,
+  for extensions with a chart) and whether its definition is newer than
+  what the agent runs (`updateAvailable` reason `capability <id> changed`).
+
+The `AgentInstance` CR stores the same map:
+
+```yaml
+spec:
+  capabilities:
+    toolbox:  { delivery: copy }
+    browser:  { web: { external: true, host: acme-api-web.hive.example.com } }
+    postgres: { storage: 10Gi }
+status:
+  capabilities:
+    postgres: { phase: Ready, namespace: hive-7k2xq9m4bd5t-pg, chartVersion: 16.4.1, definitionGeneration: 3 }
+```
+
+### Deprecated flat fields
+
+Accepted on input and returned on output for **two minor releases**,
+translated to and from the map. A request that sets both a flat field and
+the map entry with different values gets a `400`. Responses carry a
+`Deprecation` header while flat fields are used.
+
+| Flat field | Map |
+|---|---|
+| `toolboxEnabled: false` | no `toolbox` key |
+| `toolsDeliveryMode` | `toolbox.delivery` |
+| `browserEnabled`, `browserHost`, `browserPassword` | `browser.web.{external, host, password}` |
+| `codeServerEnabled`, `codeServerHost`, `codeServerPassword` | `code-server.ide.{external, host, password}` |
+| `opencodeTerminalEnabled`, `opencodeTerminalHost` | `terminal.tty.{external, host}` |
+| `buildkitEnabled`, `dockerConfigCredentialIds` | `buildkit.registryCredentialIds` |
+| `registryEnabled` | `registry` |
+| `k8sSandboxEnabled` (`k8sSandboxNamespace` read-only) | `k8s-sandbox` (namespace in `status.capabilities`) |
+| `k8sAwarenessEnabled` | `k8s-awareness` |
+
+Not capabilities, unchanged: image, resources, storage, retention,
+runtime class, LLM, `opencodeConfigJson`, repos, task fields, SSH and env
+credentials, custom skills, and the agent's own UI host (`ingressHost`,
+`serverPassword`).
+
+## Settings schema
+
+Deliberately small, not full JSON Schema:
+
+| Type | Value | UI |
+|---|---|---|
+| `string`, `bool`, `int` | plain values; `pattern`, `min`, `max` | input, switch |
+| `enum` | one of `values` | select or tiles |
+| `quantity` | a Kubernetes quantity | input with unit check |
+| `image` | repository + tag | two inputs |
+| `resources` | requests/limits | the existing resources form |
+| `quota` | a ResourceQuota subset | grouped inputs |
+| `surface` | `{external, host, password}` | the "External URL" block from the #245 mockups |
+| `credentialRefs` | ids of saved credentials, filtered by `credentialType` | picker |
+| `secret` | write-only string | password input, never filled back |
+
+Flags on any setting: `default`, `label`, `help`, `adminOnly`,
+`createOnly` (locked after creation), `required`.
+
+**Escape hatch:** `ui: { component: "<name>" }` names a frontend
+component that renders the whole settings block instead. Only core
+capabilities ship such components; an extension with an unknown
+component name falls back to the generated form.
+
+## Rendering and lifecycle
+
+All of this runs in the existing `AgentInstance` controller (#140). There
+is no separate capability controller.
+
+**Create or Edit**, for each extension being added or changed:
+
+1. Create the namespace `hive-<id>-<shortName>` with PSA labels, quota,
+   LimitRange and default-deny NetworkPolicies, plus the `access` rules
+   from the agent namespace.
+2. Generate missing `secrets` into the instance Secret.
+3. If there's a `chart`: pull it, render it with the values template,
+   **validate the rendered manifests** (see [Security model](#security-model)),
+   then `helm upgrade --install` it into that namespace and wait for
+   readiness (bounded by `readiness.timeout`).
+4. If there's a `role`: apply the Role and RoleBinding for the agent's
+   service account in that namespace.
+
+Then render the agent's own release once, with the `extensions.*` slots
+filled from every attached extension (env, sidecars, volumes, surfaces,
+skills) and the core capabilities' values. The agent starts only after
+its extensions are ready, which matters for task mode.
+
+The agent namespace's PSA level is the strictest level that fits every
+attached capability: `restricted` by default (#291), `baseline` if a core
+capability or an extension sidecar needs it.
+
+**Remove** an extension: uninstall its release, delete its namespace
+(`deletePolicy: retain` keeps it, like the sandbox's
+`autoDeleteNamespace` today), drop its slots and re-render the agent.
+
+**Delete** the agent: every capability namespace goes with it, following
+each capability's `deletePolicy` and the agent's volume retention.
+
+**Update (#292).** An agent records, per capability, the definition
+generation and chart version it was rendered with. A changed definition
+or fleet setting makes the agent show `Update available` with the reason
+`capability <id> changed`; **Update** re-runs the steps above. Nothing
+changes on running agents until then.
+
+**Health.** An extension's release status shows on its Hive hex (red when
+failing) and on the agent page, with the Helm error.
+
+## Where definitions live
+
+- **Extensions** are `AgentCapability` objects in AgentHive's namespace.
+  Admins manage them with `kubectl apply` or the Harness page (which uses
+  the same API).
+- **Built-in extensions** (registry, code-server, k8s-awareness,
+  k8s-sandbox) ship as YAML embedded in the binary. On startup AgentHive
+  creates any that are missing, annotated with the hash of the built-in
+  version it seeded.
+- **On upgrade**, a built-in whose object still matches its seeded hash is
+  updated to the new built-in. One an admin changed keeps the admin's
+  version; Harness shows "newer built-in available", a diff, and **Reset
+  to built-in**.
+- **Validation.** Saving through the API dry-runs the definition against a
+  sample instance (templating, chart pull and render, manifest checks) and
+  rejects it with the errors. An object applied with `kubectl` is
+  validated by the controller instead: an invalid one gets a
+  `Valid=False` condition, isn't offered in the catalog, and agents using
+  it keep their last good render and show why they can't be updated.
+- **Deleting** a definition that agents still use is blocked by a
+  finalizer (`agenthive.io/in-use`) until none do; the API refuses it
+  with the list of agents.
+- **Core capabilities** have no object. Their entries come from
+  `Describe()`. Their fleet settings stay in the AgentHive settings store
+  as today.
+
+## Security model
+
+**Who:** only admins create, edit or delete capability definitions.
+Owners can only attach capabilities from the catalog (and only those not
+marked `adminOnly`, #228).
+
+**What an extension can and can't do:**
+
+| Can | Can't |
+|---|---|
+| Install a chart into **its own** namespace `hive-<id>-<shortName>` | Create anything cluster-scoped or in any other namespace |
+| Run pods there at PSA `restricted` or `baseline` | Run privileged pods, anywhere |
+| Give the agent rights **inside its own namespace** (`agent.role`) | Grant RBAC on anything that already exists, or ClusterRoles |
+| Add env vars, credential references, a skill to the agent | Read the agent's config, credentials or SA token from a sidecar |
+| Add sidecars to the agent pod (admin-defined), within the agent namespace's PSA level, mounting only well-known volumes | Change the agent container itself (image, command, security context) |
+| Expose web UIs through AgentHive's surfaces (routing, basic auth, host-conflict checks) | Expose Services as LoadBalancer or NodePort, or create its own Ingress/HTTPRoute |
+| Receive secrets AgentHive generates | Have AgentHive read Secrets back from its namespace |
+
+Anything beyond this has to be a core capability, reviewed as code.
+
+**Chart validation.** Every rendered manifest, checked at save time (dry
+run) and again at install time:
+
+- namespaced kinds only, all in the target namespace (a manifest with a
+  different `metadata.namespace` is an error, not rewritten);
+- kinds on an allowlist: Deployment, StatefulSet, Job, CronJob, Pod,
+  Service (ClusterIP/headless only), ConfigMap, Secret,
+  PersistentVolumeClaim, ServiceAccount, Role and RoleBinding (subjects
+  only in that namespace), NetworkPolicy, PodDisruptionBudget,
+  HorizontalPodAutoscaler. Notably not DaemonSet, Ingress, HTTPRoute or
+  any cluster-scoped kind;
+- no Helm hooks that create disallowed kinds;
+- pods are left to PSA admission on the namespace, which rejects
+  privileged pods regardless of what the chart renders.
+
+**Install identity.** Charts are installed with AgentHive's own service
+account. The validation above is the only barrier, so saving a definition
+with a chart shows a clear warning: *this chart runs with AgentHive's
+rights in your cluster; you are responsible for what it does.* This is a
+deliberate trade-off for simplicity (see [Alternatives](#alternatives-considered)).
+
+**Secrets** flow one way, from AgentHive into the chart and the agent.
+
+**Network:** each capability namespace starts default-deny. The agent gets
+egress to the declared `access` ports only; the capability gets no
+ingress from anything else, and no egress unless the chart adds a
+NetworkPolicy for it.
+
+All of this goes into `docs/security.md` when implemented.
+
+## UI
+
+- **Create/Edit dialog:** the Capabilities step from the #245 mockups
+  (Added list, **+ Add capability** picker with search and categories,
+  **View** with full details and the skill). It renders from
+  `GET /api/capabilities` and the settings schema.
+- **Harness → Capabilities** becomes the catalog: the same searchable list
+  with categories, tier and source badges, and per entry a detail page
+  with its description, fleet settings, skill (view and edit) and, for
+  extensions, the definition (form and YAML), validation result, "newer
+  built-in available" and the agents using it. **New capability** opens an
+  empty definition with the responsibility warning when a chart is set.
+
+Mockups for the Harness catalog are a follow-up; the dialog's are in
+`docs/design/245/`.
+
+## Migration
+
+1. **CRDs.** Add `spec.capabilities` and `status.capabilities` to
+   `AgentInstance` (in `v1alpha1`, no conversion webhook) and the new
+   `AgentCapability` CRD.
+2. **Seed** built-in extension definitions on startup.
+3. **Instance CRs** are rewritten at startup from flat fields to the map
+   (same pattern as the v0.4.0 ConfigMap→CR migration). The fingerprint is
+   computed from the rendered values, which don't change, so migration
+   alone never marks agents as behind.
+4. **Registry moves** from the agent namespace to `hive-<id>-registry` on
+   each agent's next **Update** (images in it are not carried over), the
+   same way #296 moves buildkitd. Upgrade notes say so.
+5. **Sandbox** keeps its namespace name and objects; ownership moves from
+   `ensureK8sSandbox` to the generic code.
+6. **Fleet settings** move into per-capability fleet settings; the
+   `harness-capability-*`, `harness-skills`, `settings/k8s-sandbox` and
+   `settings/buildkit` endpoints stay as aliases for the deprecation window.
+7. **Docs:** `docs/api.md`, `agentic-install.md`, `agentic-upgrade.md`,
+   `docs/security.md`, `docs/ui-guide.md`, `docs/architecture.md`.
+
+The removal release (flat fields and aliases gone) is a `feat!` with
+upgrade notes for API clients.
+
+## Phasing
+
+Starts after #296 merges (it changes the same files). Each step is a
+sub-issue:
+
+1. **Chart slots:** `extensions.agentEnv`, `sidecars`, `volumes`,
+   `surfaces` in `statefulset.yaml`/`task-job.yaml` through one helper,
+   with today's code-server and browser surfaces rewritten on top of the
+   generic surface template. No behavior change.
+2. **Catalog API for core:** `Describe()`, `GET /api/capabilities`,
+   settings schema types, fleet-settings endpoints with aliases.
+3. **`capabilities` map** in the CR and API, flat fields as aliases,
+   startup migration, gating by capability.
+4. **`AgentCapability` CRD**, seeding, validation, finalizer, status;
+   extension rendering without charts (env, skill, sidecars, surfaces).
+   Port **k8s-awareness** and **code-server**.
+5. **Capability namespaces and charts:** namespace setup, `builtin://`
+   and OCI/HTTP charts, manifest validation, install/upgrade/uninstall,
+   readiness, health. Port **registry** and **k8s-sandbox**.
+6. **Harness catalog** UI (mockups first) and definition editing.
+7. **Create/Edit dialog** (#245).
+8. **First new extension:** Telegram (#189), and with it the `backend`
+   section if it needs one.
+9. **Removal** of the flat fields and alias endpoints (`feat!`), after two
+   minor releases.
+
+## Open questions
+
+- **Allowlist details:** is DaemonSet ever needed? Should Ingress be
+  allowed for charts that bring their own UI, or only surfaces?
+- **Chart sources:** do we need air-gapped support (upload a chart `.tgz`
+  into AgentHive) in the first version, or only OCI/HTTP repos?
+- **Task mode:** should extension namespaces of a finished task agent be
+  removed right after the task ends, or with the agent as today?
+- **Quota defaults** for a capability namespace when the definition sets
+  none.
+- **Sidecar limits:** which well-known volumes besides `workspace`, if any?
+- **Export/import** of definitions between installs (#192): plain
+  `kubectl get -o yaml` may be enough.
+
+## Alternatives considered
+
+- **Keep flat fields, describe them with metadata** (catalog as a layer
+  over today's fields). No migration, but user-defined capabilities would
+  need a second shape later, and the breaking change would come when
+  there are more API clients (#288 API keys, #105, #186).
+- **A subchart or separate release per capability inside the agent
+  namespace.** Works only for standalone services; a subchart can't add a
+  container to the agent's StatefulSet, and N releases per agent split
+  the atomic upgrade.
+- **A separate capability controller** (its own Deployment). Two control
+  loops would change the same pod and namespace. Only capabilities with
+  runtime behavior need a process of their own, and those get the
+  `backend` section.
+- **Raw manifests in the agent namespace** (an earlier draft of the
+  extension format). Replaced by charts in their own namespace: easier to
+  reuse existing charts, and PSA and quota on a separate namespace bound
+  what a capability can do.
+- **Installing charts with an impersonated, namespace-scoped service
+  account.** The API server would reject anything outside the namespace
+  even if validation missed it. Not chosen for now in favor of validation
+  plus an explicit responsibility warning; it can be added later without
+  changing the format.
+- **Built-in definitions embedded only** (changing one needs a release).
+  Rejected: it contradicts goal 1.
+- **Full JSON Schema** for settings. More than the UI needs, and harder to
+  render well; the small schema plus a component escape hatch covers
+  every current capability.
