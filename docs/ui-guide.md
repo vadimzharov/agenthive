@@ -225,6 +225,17 @@ An amber **Restart pending** badge means an edit changed something the
 running pod only reads at startup. Click it to restart the pod when it suits
 you; AgentHive never restarts an agent in the middle of your work on its own.
 
+**Update available.** When AgentHive's chart or fleet settings change,
+existing agents show an "Update available" indicator. Clicking it opens a
+dialog with the diff of what will change. Common update reasons:
+- **rendered by an older AgentHive** — the agent was last rendered by a
+  previous AgentHive version;
+- **buildkit isolation** — the fleet's buildkit isolation mode changed on
+  the Harness page;
+- **buildkit certificate expires soon** — the mTLS certificate for
+  buildkitd is approaching expiry and will be rotated;
+- Capability image, resource, or routing changes.
+
 The one exception is a pod that never started: a bad image tag, a broken
 setting, or resources no node can fit. If you save a fix for such an
 instance, AgentHive restarts its stuck pod right away, and the Agents page
@@ -279,7 +290,7 @@ help panel on the right.
 | Repository | SSH repositories to clone into `/workspace` once, at creation. |
 | code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames (same defaults as the main hostname). |
 | Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
-| Kubernetes sandbox | Give the agent admin rights on a separate namespace. Its name is assigned automatically, `hive-<id>-sandbox`, and shown read-only. |
+| Kubernetes sandbox | Give the agent scoped rights on a separate namespace (`agenthive-sandbox` ClusterRole, not `admin`). Its name is assigned automatically, `hive-<id>-sandbox`, and shown read-only. |
 | LLM provider | Pick an LLM gateway endpoint from Settings, or type a base URL and models. |
 | opencode.json | Raw opencode config (opencode only). See [Editing opencode.json](#editing-opencodejson). |
 | Secrets | Attach SSH, env and registry credentials, and custom skills. |
@@ -467,17 +478,36 @@ Click an instance under **Agents** in the sidebar to open it:
   when its terminal is enabled), embedded with no extra login. The session
   keeps running when you close the tab, and everyone who opens it shares
   the same session.
-- **Bash (root)** is a root shell in the agent container, started in
-  `/workspace`. It runs as root, not as the agent's user.
-- **Bash (agent UID)** is a shell that drops to the agent's uid/gid (the
-  same user the agent process runs as), started in `/workspace`. It shows
-  an identity banner (e.g. `[agenthive] shell running as uid 1000
-  (claude), HOME=/home/claude, bash`) at startup. Uses `bash` when the
-  toolbox is on, otherwise `sh`. If `su-exec` is missing, the session
-  exits with an error — it never falls back to root.
+- **Bash** is a shell in the agent container, started in `/workspace`. It
+  runs as the agent's user (UID 1000), the same user the agent process
+  runs as. It shows an identity banner (e.g. `[agenthive] shell running
+  as uid 1000 (claude), HOME=/home/claude, bash`) at startup. Uses
+  `bash` when the toolbox is on, otherwise `sh`.
 - **Browser** (when enabled) is the Chromium sidecar's desktop, the same
   browser the agent drives over CDP. In task mode, this tab is hidden
   (the browser is CDP-only with no web UI).
+
+  **Pod Security badge.** The agent page shows a shield badge next to the
+  instance name indicating the namespace's Pod Security Standard level:
+  green for `restricted`, amber for `baseline`, red for `privileged`. The
+  tooltip shows the reason (e.g. "browser: runs as root with added
+  capabilities"). Only the browser sidecar lowers the agent namespace from
+  `restricted` to `baseline`; buildkitd runs in a separate
+  `hive-<id>-build` namespace and does not affect the agent namespace's
+  PSA level.
+
+  ![Agent page PSA badge](images/agent-page-psa-badge.png)
+
+  **Privileged buildkit warning.** When the fleet's buildkit isolation mode
+  is set to `privileged`, a red banner at the top of the agent page warns
+  "buildkitd runs privileged: anyone controlling this agent's builds can
+  gain root on the node." The same warning appears in the New/Edit dialog's
+  Docker build section, with a note that saving will apply the privileged
+  isolation mode.
+
+  ![Agent page privileged buildkit warning](images/agent-page-privileged-warning.png)
+
+  ![Dialog PSA warning](images/dialog-psa-warning.png)
 - **Status** shows what's going on with the instance, refreshed every few
   seconds:
   - for a Degraded instance, a banner with the reason, a hint when it's a
@@ -523,7 +553,7 @@ hostname from the create dialog). That page asks for the instance password;
 On the instance's own public URL (**Open in new tab**), a plain drag doesn't
 reach your clipboard. Use **Shift**+drag (**Option**+drag on macOS) there.
 
-The **Bash (root)** and **Bash (agent UID)** tabs are plain terminals: select text to copy it, and scroll
+The **Bash** tab is a plain terminal: select text to copy it, and scroll
 with the wheel as usual. Switching tabs closes the inactive terminal
 session (same as the TTY tab).
 
@@ -543,6 +573,27 @@ Everything AgentHive deploys alongside the agent itself:
 - **Capabilities**: images, CPU/memory and Hive labels for the optional
   sidecars (buildkitd, registry, code-server, browser), and the Kubernetes
   sandbox quota and auto-delete setting.
+
+  ![Docker build (buildkitd) tile](images/harness-buildkit-tile.png)
+
+  The **Docker build (buildkitd)** tile configures the fleet-wide isolation
+  mode for buildkitd. Changing the isolation mode marks all buildkit-enabled
+  agents as "Update available" — run Update (or Update all) to apply the new
+  mode. Options:
+  - **rootless** (recommended): UID 1000, non-privileged, no `hostPID`. A
+    **Pod user namespace** toggle (on by default) enables `hostUsers: false`
+    with subuid/subgid mapping — requires Kubernetes >= 1.33 and runtime
+    support. Turn it off if buildkitd pods fail with a user-namespace error.
+  - **kata**: runs buildkitd inside a lightweight VM. Requires a
+    RuntimeClass on the cluster; a dropdown lists available RuntimeClasses.
+    The container is `privileged: true` inside the VM, but the VM isolates
+    it from the node.
+  - **privileged** (escape hatch): a red warning panel reads "buildkitd
+    runs privileged: anyone controlling an agent's builds can gain root on
+    the node."
+
+  See [installation.md](installation.md#instance-namespaces-and-buildkit-isolation)
+  for the isolation modes in detail.
 - **Skills**: the built-in `SKILL.md` files each capability mounts into
   agents (edit or revert to the default), and your own **custom skills**,
   which you can attach to any instance. Check **Show on the Hive view** on
@@ -593,6 +644,42 @@ In `auth.mode=none` there's no Owner column and no Share button.
 The **Used by** column lists the agents each credential is attached to. While
 it's attached to any, **Delete** is disabled (hover it to see which agents):
 detach it from each one with **Edit** first.
+
+## API keys
+
+![API keys page](images/api-keys-page.png)
+
+The **API keys** page is available in `auth.mode=local` and `auth.mode=proxy`
+(both for admins and non-admin users). In `auth.mode=none` the page is hidden
+and API key routes return 404.
+
+**Create** generates a new key. The bearer token (`ahk_<id>_<secret>`) is
+shown **once** in the create dialog and is never returned by the API again.
+The key has a mandatory expiry (default 30 days, maximum 90 days, admin
+configurable on the Settings page). A maximum of 10 active keys per user is
+enforced.
+
+**Scopes:** each key is either `full` (same rights as the owning user) or
+`read-only` (GET-only on an allowlisted set of routes; sensitive settings
+like `k8s-sandbox` are excluded).
+
+**Revoke** removes a key immediately. Revocation requires session or proxy
+auth — you cannot revoke a key using that key itself. Non-admins can only
+revoke their own keys.
+
+**Auth mode binding.** A key only authenticates when the owner's subject
+belongs to the current identity namespace (`local:` in local mode,
+`header:` in proxy sharedSecret, `jwt:<issuer>#…` in proxy jwt). Switching
+`auth.mode`, changing proxy `trust`, or changing the JWT issuer marks all
+keys as `inactive` (they return 401 on use). Inactive keys appear in the
+list with that status.
+
+**`lastUsed` cadence.** The `lastUsedAt` field is updated at most once per
+hour, so it is approximate and cannot serve as an exact audit trail. For
+precise audit logging, use the AgentHive audit log.
+
+See [security.md](security.md#api-key-threat-model) for the full threat
+model.
 
 ## Repositories
 
