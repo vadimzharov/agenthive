@@ -172,7 +172,7 @@ rules:
     verbs: ["get", "create", "update", "patch", "delete"]
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
-    verbs: ["get", "create", "update", "patch", "delete"]
+    verbs: ["get", "create", "update", "delete"]
   # Kubernetes' own RBAC "escalation" check refuses to let a principal
   # create a RoleBinding to a ClusterRole it doesn't already hold
   # equivalent permissions for, UNLESS that principal also has `bind` on
