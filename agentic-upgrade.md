@@ -394,6 +394,13 @@ Post-upgrade actions agreed in step 4:
   an `agent-runtime` image volume), e.g.
   `kubectl -n <spec.namespace> get pod <spec.workloadName>-0 -o jsonpath='{.spec.initContainers[*].name}'`.
   Don't restart anything the user didn't pick.
+- **Buildkit isolation (#296):** after upgrading to the release that
+  contains this change, run Update on every agent with buildkit enabled.
+  Until updated, the agent keeps the old privileged buildkitd in
+  `hive-<id>` (not the new `hive-<id>-build` namespace) and shows the
+  privileged buildkit warning. The build cache is *not* carried over to
+  the new buildkitd — builds will need to re-cache. See
+  [docs/agent-lifecycle.md](docs/agent-lifecycle.md) for the Update flow.
 - Anything else the **Upgrade notes** listed as a manual step.
 
 ### Multi-user upgrade
