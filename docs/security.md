@@ -227,11 +227,11 @@ Read this before exposing AgentHive beyond your own workstation.
   whatever namespace it's operating on -- including, as of [Raw container
   shell](architecture.md#raw-container-shell), `pods/exec` (`create`), meaning AgentHive's own
   backend can open a root shell in *any* pod matching that rule,
-  cluster-wide, not just the ones it provisions itself. See
-  `charts/agenthive/templates/clusterrole.yaml` for the exact,
-  wildcard-free list -- review it for your own cluster's risk tolerance
-  before installing. Its AgentInstance controller also **watches**
-  StatefulSets and Jobs cluster-wide, but caches only the ones labelled
+  cluster-wide, not just the ones it provisions itself. See the
+  [AgentHive RBAC and compromise impact](#agenthive-rbac-and-compromise-impact)
+  section for the full rule-by-rule breakdown and compromise analysis. Its
+  AgentInstance controller also **watches** StatefulSets and Jobs
+  cluster-wide, but caches only the ones labelled
   `agenthive.io/instance-id` (the agents' own).
 - **AgentHive's own namespace holds its records and some secret material.**
   A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the
@@ -277,8 +277,9 @@ Read this before exposing AgentHive beyond your own workstation.
   instance can't choose a namespace name, so they can't squat or probe
   existing namespaces through it. AgentHive also never adopts or relabels a
   namespace that doesn't carry that instance's own
-  `agenthive.io/instance-id` label: the sandbox `admin` RoleBinding can only
-  ever land in a namespace AgentHive created for that instance.
+  `agenthive.io/instance-id` label: the sandbox RoleBinding
+   (`agent-sa-sandbox` → `agenthive-sandbox` ClusterRole) can only ever
+   land in a namespace AgentHive created for that instance.
 - **Deleting an instance is not recoverable by default.** It deletes the
   whole namespace, which takes its PVCs (and, with most StorageClasses'
   `reclaimPolicy: Delete`, the underlying volumes) down with it. The UI
