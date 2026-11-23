@@ -248,7 +248,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-              {{ end }}
+              {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -403,7 +403,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-              {{ end }}
+              {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
@@ -582,7 +582,7 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-              {{ end }}
+              {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             # Default buildctl push target when no other registry is
@@ -591,7 +591,7 @@ spec:
             # to guess.
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
-            {{ end }}
+            {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is

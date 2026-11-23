@@ -242,8 +242,8 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-            {{- include "agenthive-instance.buildkitEnv" . | indent 12 }}
               {{- end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -350,8 +350,8 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-            {{- include "agenthive-instance.buildkitEnv" . | indent 12 }}
               {{- end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -415,8 +415,9 @@ spec:
               mountPath: /etc/codex/config.toml
               subPath: config.toml
               readOnly: true
-           {{- end }}
+            {{- end }}
           resources:
+            {{- toYaml .Values.resources | nindent 12 }}
         {{- else }}
         - name: task
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -464,8 +465,8 @@ spec:
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
-            {{- include "agenthive-instance.buildkitEnv" . | indent 12 }}
               {{- end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
