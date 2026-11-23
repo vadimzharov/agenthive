@@ -1605,19 +1605,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Deploy container registry
                     </label>
-                    {form.buildkitEnabled && form.buildkitIsolation === "privileged" && (
+                    {/* The fleet setting is what Create/Save applies; fall back to the
+                        agent's rendered mode only if the setting couldn't be read. */}
+                    {form.buildkitEnabled && (buildkitIsolationSetting || form.buildkitIsolation) === "privileged" && (
                       <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
                         <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
                         <span>
-                          buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
-                        </span>
-                      </p>
-                    )}
-                    {form.buildkitEnabled && !editingName && buildkitIsolationSetting === "privileged" && (
-                      <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
-                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
-                        <span>
-                          Fleet buildkit isolation is &quot;privileged&quot;: anyone controlling an agent&apos;s builds can gain root on the node
+                          buildkitd runs privileged (fleet buildkit isolation setting): anyone controlling this agent&apos;s builds can gain root on the node
                         </span>
                       </p>
                     )}
