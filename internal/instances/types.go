@@ -457,6 +457,9 @@ type StoredSpec struct {
 	// BuildkitCertExpiresCR is the server cert NotAfter from the CR
 	// status, populated by crToSpec, used for cert expiry detection (#281).
 	BuildkitCertExpiresCR *metav1.Time `json:"-"`
+	// BuildkitIsolationCR is the isolation mode buildkitd was last
+	// applied with (status.buildkitIsolation), populated by crToSpec.
+	BuildkitIsolationCR string `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,

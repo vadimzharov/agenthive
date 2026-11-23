@@ -176,6 +176,7 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			t := metav1.Time{Time: *res.buildkitCertExpires}
 			s.BuildkitCertExpires = &t
 		}
+		s.BuildkitIsolation = res.buildkitIsolation
 		s.Steps = res.steps
 		if s.Provisioning {
 			s.Provisioning = false
@@ -246,6 +247,9 @@ type applyResult struct {
 	// buildkitCertExpires is the server cert NotAfter, written to status
 	// only on success when buildkit is enabled (#281).
 	buildkitCertExpires *time.Time
+	// buildkitIsolation is the isolation mode buildkitd was applied with
+	// ("" when buildkit is off), written to status on success (#281).
+	buildkitIsolation string
 	// requeueAfter > 0 means "not done, come back then" (not a failure).
 	requeueAfter time.Duration
 }
@@ -325,8 +329,10 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		steps.skip(stepSandbox)
 	}
 	var buildkitCertExpires time.Time
+	var appliedIsolation string
 	if spec.BuildkitEnabled {
 		isolation, _ := p.getBuildkitIsolation(ctx)
+		appliedIsolation = isolation
 		if err := steps.run(ctx, stepBuildNS, func() error {
 			return p.ensureBuildNamespace(ctx, spec, isolation)
 		}); err != nil {
@@ -424,7 +430,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// The last step (pod ready / task running) is the workload's: observe
 	// moves it on as the controller sees the StatefulSet or Job change.
 	steps.find(last).State = v1alpha1.StepRunning
-	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires)}, nil
+	return applyResult{appliedSkills: customSkillContentHashes(skills), steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
 }
 
 // applyUpdate brings an existing instance in line with its spec -- what
@@ -468,8 +474,10 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	// disabled. The namespace name is deterministic (hive-<id>-build),
 	// so we don't need a separate status field to track it.
 	var buildkitCertExpires time.Time
+	var appliedIsolation string
 	if spec.BuildkitEnabled {
 		isolation, _ := p.getBuildkitIsolation(ctx)
+		appliedIsolation = isolation
 		if err := steps.run(ctx, stepBuildNS, func() error {
 			return p.ensureBuildNamespace(ctx, spec, isolation)
 		}); err != nil {
@@ -595,7 +603,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		steps.skip(stepBuildOff)
 	}
 	steps.find(last).State = v1alpha1.StepRunning
-	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires)}, nil
+	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
 }
 
 // recordSandbox writes the sandbox namespace (or "" once it's gone) to

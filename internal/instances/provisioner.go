@@ -1475,14 +1475,10 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
 		inst.UpdateAvailable = ua
 	}
-	// Buildkit isolation: effective mode when buildkit is enabled.
+	// Buildkit isolation: the mode buildkitd is actually running with, not
+	// the fleet setting (which only takes effect on Update/Save).
 	if spec.BuildkitEnabled {
-		if p.agentSettings != nil {
-			settings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
-			inst.BuildkitIsolation = settings.Isolation
-		} else {
-			inst.BuildkitIsolation = "rootless"
-		}
+		inst.BuildkitIsolation = p.runningBuildkitIsolation(ctx, spec)
 	}
 	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	return inst
@@ -2042,4 +2038,21 @@ func (p *Provisioner) getBuildkitIsolation(ctx context.Context) (string, error) 
 		return "rootless", err
 	}
 	return settings.Isolation, nil
+}
+
+// runningBuildkitIsolation reports the isolation mode an instance's buildkitd
+// is running with: the mode recorded at its last successful apply; for a
+// create that hasn't been applied yet, the current fleet setting (what the
+// apply will use); and for an instance last applied by an AgentHive from
+// before #281, "privileged" -- those still run the old privileged buildkitd
+// in the agent's own namespace until Update.
+func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredSpec) string {
+	if spec.BuildkitIsolationCR != "" {
+		return spec.BuildkitIsolationCR
+	}
+	if spec.Provisioning {
+		isolation, _ := p.getBuildkitIsolation(ctx)
+		return isolation
+	}
+	return "privileged"
 }

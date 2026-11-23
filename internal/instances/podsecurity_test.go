@@ -305,3 +305,24 @@ func TestBuildNamespaceIdentity(t *testing.T) {
 		t.Errorf("buildNamespace() = %q, want hive-xxxx-build", got)
 	}
 }
+
+// TestRunningBuildkitIsolation: the instance view reports the mode
+// buildkitd was applied with, not the fleet setting (#281).
+func TestRunningBuildkitIsolation(t *testing.T) {
+	p := &Provisioner{} // no agentSettings: the setting reads as "rootless"
+	cases := []struct {
+		name string
+		spec StoredSpec
+		want string
+	}{
+		{"recorded privileged", StoredSpec{BuildkitIsolationCR: "privileged"}, "privileged"},
+		{"recorded rootless", StoredSpec{BuildkitIsolationCR: "rootless"}, "rootless"},
+		{"not yet applied uses setting", StoredSpec{Provisioning: true}, "rootless"},
+		{"applied before #281", StoredSpec{}, "privileged"},
+	}
+	for _, c := range cases {
+		if got := p.runningBuildkitIsolation(context.Background(), c.spec); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+}

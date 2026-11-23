@@ -332,6 +332,13 @@ type AgentInstanceStatus struct {
 	// +optional
 	BuildkitCertExpires *metav1.Time `json:"buildkitCertExpires,omitempty"`
 
+	// BuildkitIsolation is the buildkit isolation mode (rootless, kata,
+	// privileged) the instance's buildkitd was last applied with; empty
+	// when buildkit is off or the instance was last applied by an
+	// AgentHive from before #281.
+	// +optional
+	BuildkitIsolation string `json:"buildkitIsolation,omitempty"`
+
 	// CreatedAt is when the instance was first created. Kept separately
 	// from metadata.creationTimestamp so records migrated from ConfigMaps
 	// keep their original time.

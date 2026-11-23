@@ -1775,9 +1775,14 @@ harness hash key changes), so the admin must run Update on each one.
 #### `buildkitIsolation` on instance response
 
 When `buildkitEnabled` is `true`, the instance GET response includes
-`"buildkitIsolation": "rootless"` (or `"kata"` / `"privileged"`),
-reflecting the effective isolation mode from the admin setting. This
-field is omitted when buildkit is disabled.
+`"buildkitIsolation": "rootless"` (or `"kata"` / `"privileged"`): the mode
+this agent's buildkitd is **running** with, recorded at its last successful
+apply. It changes only when the agent is updated or saved, not when the
+admin setting changes (that shows up as the "buildkit isolation" update
+reason instead). An agent created but not yet applied reports the current
+setting; an agent last applied by an AgentHive from before rootless buildkit
+reports `"privileged"`, because it still runs the old privileged buildkitd
+until Update. This field is omitted when buildkit is disabled.
 
 #### `updateAvailable` reasons
 
