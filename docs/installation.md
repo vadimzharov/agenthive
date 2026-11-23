@@ -275,6 +275,47 @@ kubectl -n agenthive get agentinstances           # the instances, with their ph
    bundle, an SSH deploy key for private repositories).
 4. Create an instance. See the [UI guide](ui-guide.md).
 
+## Instance namespaces and buildkit isolation
+
+Each agent instance runs in its own namespace (`hive-<id>`). When
+`buildkitEnabled` is set, a second namespace `hive-<id>-build` is created
+for the buildkitd Deployment, Service, and cache PVC. When
+`k8sSandboxEnabled` is set, a third namespace `hive-<id>-sandbox` is used
+for the agent's deployed workloads. See [security.md](security.md) for the
+full namespace layout and Pod Security Standard levels.
+
+**Buildkit isolation modes.** The default isolation mode is **rootless**:
+buildkitd runs as UID 1000, non-privileged, with no `hostPID`, in the
+separate `hive-<id>-build` namespace. The admin can change the default on
+the Harness page:
+
+- **Rootless** (default): non-privileged, UID 1000. By default uses pod
+  user namespaces (`hostUsers: false`), which requires Kubernetes >= 1.33
+  and runtime support. With user namespaces, UID 0 inside a build container
+  maps to a high UID on the node — it is *not* root. The toggle can be
+  disabled if the cluster doesn't support pod user namespaces.
+- **Kata**: runs buildkitd inside a lightweight VM. Requires a
+  RuntimeClass on the cluster. The container is `privileged: true` inside
+  the VM, but the VM isolates it from the node. Opt-in only.
+- **Privileged** (escape hatch): full node access. Use only when rootless
+  cannot handle a particular build.
+
+**AgentHive namespace Pod Security.** The `agenthive` namespace has no PSA
+labels set by the chart. Since AgentHive runs as a non-root user with a
+read-only root filesystem and `RuntimeDefault` seccomp/AppArmor, admins
+should label it `restricted`:
+
+```sh
+kubectl label ns agenthive \
+  pod-security.kubernetes.io/enforce=restricted \
+  pod-security.kubernetes.io/audit=restricted \
+  pod-security.kubernetes.io/warn=restricted \
+  --overwrite
+```
+
+See [security.md](security.md) for the full security model, including the
+AgentHive ClusterRole and API-key threat model.
+
 ## Upgrading
 
 For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](agent-lifecycle.md).
