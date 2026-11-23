@@ -246,7 +246,7 @@ spec:
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry:5000"
+              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
             {{- if .Values.k8sSandbox.enabled }}
             - name: K8S_SANDBOX_NAMESPACE
@@ -354,7 +354,7 @@ spec:
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry:5000"
+              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
             {{- if .Values.k8sSandbox.enabled }}
             - name: K8S_SANDBOX_NAMESPACE
@@ -469,7 +469,7 @@ spec:
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry:5000"
+              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
             {{- if .Values.k8sSandbox.enabled }}
             - name: K8S_SANDBOX_NAMESPACE

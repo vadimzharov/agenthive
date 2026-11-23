@@ -689,8 +689,8 @@ skills:
 
       This environment has a plain, unauthenticated container registry
       (the official `registry:2` image) running in its own namespace,
-      reachable only from inside that namespace -- no Ingress, no TLS, no
-      login. It exists specifically as a default push target for
+      reachable only from inside that namespace and from this environment's
+      own buildkitd -- no Ingress, no TLS, no login. It exists specifically as a default push target for
       `buildctl` builds (see the buildkitd skill) when nothing else is
       configured; it is NOT a general-purpose registry for anything
       outside this environment.
@@ -698,7 +698,8 @@ skills:
       ## Find the endpoint
 
       Read `REGISTRY_HOST` with `printenv REGISTRY_HOST` (e.g.
-      `myinstance-registry:5000`). If it's unset, this feature isn't
+      `myinstance-registry.myinstance.svc:5000`: the full name, because
+      buildkitd, which does the push, runs in another namespace). If it's unset, this feature isn't
       enabled here -- don't assume a host/port of your own, ask instead.
 
       ## Push
