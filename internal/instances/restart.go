@@ -123,6 +123,10 @@ func (p *Provisioner) computeRestartState(ctx context.Context, spec StoredSpec) 
 // to keep in sync.
 func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec) ([]workloadRestartState, error) {
 	ns := spec.Namespace
+	changed := map[objectRef]time.Time{}
+	var out []workloadRestartState
+
+	// Process the instance namespace.
 	stsList, err := p.k8s.AppsV1().StatefulSets(ns).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing StatefulSets: %w", err)
@@ -135,12 +139,37 @@ func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec
 	if err != nil {
 		return nil, fmt.Errorf("listing pods: %w", err)
 	}
+	lastChanged := p.lastChangedForNS(ctx, ns, changed)
+	out = appendWorkloads(out, stsList.Items, deployList.Items, pods.Items, spec, lastChanged)
 
-	// Last-change times of every consumed object, fetched once per
-	// object across all workloads. Individual Gets rather than a List:
-	// listing Secrets would also pull every Helm release-history blob.
-	changed := map[objectRef]time.Time{}
-	lastChanged := func(ref objectRef) (time.Time, bool) {
+	// Also process the build namespace when buildkit is enabled, so
+	// buildkitd's consumed Secrets (e.g. docker-config) are tracked.
+	if spec.BuildkitEnabled {
+		buildNS := spec.buildNamespace()
+		buildSTS, err := p.k8s.AppsV1().StatefulSets(buildNS).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("listing StatefulSets in build namespace: %w", err)
+		}
+		buildDeploys, err := p.k8s.AppsV1().Deployments(buildNS).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("listing Deployments in build namespace: %w", err)
+		}
+		buildPods, err := p.k8s.CoreV1().Pods(buildNS).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("listing pods in build namespace: %w", err)
+		}
+		buildLastChanged := p.lastChangedForNS(ctx, buildNS, changed)
+		out = appendWorkloads(out, buildSTS.Items, buildDeploys.Items, buildPods.Items, spec, buildLastChanged)
+	}
+
+	return out, nil
+}
+
+// lastChangedForNS returns a closure that looks up the last modification
+// time of a Secret or ConfigMap in the given namespace, caching results
+// in the shared `changed` map.
+func (p *Provisioner) lastChangedForNS(ctx context.Context, ns string, changed map[objectRef]time.Time) func(objectRef) (time.Time, bool) {
+	return func(ref objectRef) (time.Time, bool) {
 		if t, ok := changed[ref]; ok {
 			return t, !t.IsZero()
 		}
@@ -158,7 +187,6 @@ func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec
 			}
 		}
 		if err != nil {
-			// Missing (an optional ref) or unreadable: nothing to compare.
 			changed[ref] = time.Time{}
 			return time.Time{}, false
 		}
@@ -166,27 +194,61 @@ func (p *Provisioner) workloadRestartStates(ctx context.Context, spec StoredSpec
 		changed[ref] = t
 		return t, true
 	}
+}
 
-	var out []workloadRestartState
-	for i := range stsList.Items {
-		sts := &stsList.Items[i]
+// appendWorkloads processes StatefulSets and Deployments, appending their
+// restart state to `out`.
+func appendWorkloads(out []workloadRestartState, stsItems []appsv1.StatefulSet, deployItems []appsv1.Deployment, pods []corev1.Pod, spec StoredSpec, lastChanged func(objectRef) (time.Time, bool)) []workloadRestartState {
+	for i := range stsItems {
+		sts := &stsItems[i]
 		onDelete := sts.Spec.UpdateStrategy.Type == appsv1.OnDeleteStatefulSetStrategyType
 		w := workloadRestartState{kind: "StatefulSet", name: sts.Name, onDelete: onDelete, selector: sts.Spec.Selector}
 		if onDelete {
-			w.pending, w.reasons, w.restarting = statefulSetOnDeleteState(sts, pods.Items, spec)
+			w.pending, w.reasons, w.restarting = statefulSetOnDeleteState(sts, pods, spec)
 		} else {
 			w.restarting = statefulSetRollingOut(sts)
 		}
-		p.fillPending(&w, spec, sts.Spec.Selector, sts.Spec.Template.Spec, pods.Items, lastChanged)
+		pFillPending(&w, spec, sts.Spec.Selector, sts.Spec.Template.Spec, pods, lastChanged)
 		out = append(out, w)
 	}
-	for i := range deployList.Items {
-		d := &deployList.Items[i]
+	for i := range deployItems {
+		d := &deployItems[i]
 		w := workloadRestartState{kind: "Deployment", name: d.Name, restarting: deploymentRollingOut(d)}
-		p.fillPending(&w, spec, d.Spec.Selector, d.Spec.Template.Spec, pods.Items, lastChanged)
+		pFillPending(&w, spec, d.Spec.Selector, d.Spec.Template.Spec, pods, lastChanged)
 		out = append(out, w)
 	}
-	return out, nil
+	return out
+}
+
+// pFillPending is fillPending extracted to a package-level function so
+// appendWorkloads can call it without a *Provisioner receiver.
+func pFillPending(w *workloadRestartState, spec StoredSpec, selector *metav1.LabelSelector, podSpec corev1.PodSpec, pods []corev1.Pod, lastChanged func(objectRef) (time.Time, bool)) {
+	sel, err := metav1.LabelSelectorAsSelector(selector)
+	if err != nil || sel.Empty() {
+		return
+	}
+	refs := containerRefs(podSpec)
+	seen := map[string]bool{}
+	for i := range pods {
+		pod := &pods[i]
+		if pod.DeletionTimestamp != nil || ownedByJob(pod) || !sel.Matches(labels.Set(pod.Labels)) {
+			continue
+		}
+		for container, started := range containerStartTimes(pod) {
+			for _, ref := range refs[container] {
+				t, ok := lastChanged(ref)
+				if !ok || !t.After(started) {
+					continue
+				}
+				w.pending = true
+				reason := pendingReason(ref, spec, w.name)
+				if !seen[reason] {
+					seen[reason] = true
+					w.reasons = append(w.reasons, reason)
+				}
+			}
+		}
+	}
 }
 
 // statefulSetOnDeleteState computes pending and restarting for an
@@ -257,42 +319,7 @@ func podReady(pod *corev1.Pod) bool {
 	return false
 }
 
-// fillPending checks each live pod of one workload, container by
-// container: a container is stale when an object *it* consumes changed
-// after *it* started. Per container rather than per pod, so a sidecar
-// that restarted on its own doesn't hide a stale agent container (or
-// the other way around).
-func (p *Provisioner) fillPending(w *workloadRestartState, spec StoredSpec, selector *metav1.LabelSelector, podSpec corev1.PodSpec, pods []corev1.Pod, lastChanged func(objectRef) (time.Time, bool)) {
-	sel, err := metav1.LabelSelectorAsSelector(selector)
-	if err != nil || sel.Empty() {
-		return
-	}
-	refs := containerRefs(podSpec)
-	seen := map[string]bool{}
-	for i := range pods {
-		pod := &pods[i]
-		if pod.DeletionTimestamp != nil || ownedByJob(pod) || !sel.Matches(labels.Set(pod.Labels)) {
-			continue
-		}
-		for container, started := range containerStartTimes(pod) {
-			for _, ref := range refs[container] {
-				t, ok := lastChanged(ref)
-				// Strictly after: Create writes Secrets and starts pods
-				// within the same second, and timestamps are whole
-				// seconds.
-				if !ok || !t.After(started) {
-					continue
-				}
-				w.pending = true
-				reason := pendingReason(ref, spec, w.name)
-				if !seen[reason] {
-					seen[reason] = true
-					w.reasons = append(w.reasons, reason)
-				}
-			}
-		}
-	}
-}
+
 
 // containerRefs maps each container (init containers included) to the
 // Secrets/ConfigMaps it consumes: envFrom, env valueFrom, and mounted
