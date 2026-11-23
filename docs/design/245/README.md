@@ -11,3 +11,18 @@ would render it from the capability catalog (#191).
   width and owner/admin role. Query parameters jump to a specific state, see `boot()` at the
   end of the file.
 - `NN-*.png`: screenshots of each step and state, referenced from the design comment on #245.
+
+## Second round (maintainer feedback)
+
+- **Name in the header.** The agent's name sits next to the dialog title and stays
+  visible on every step; a name error shows right under it on whichever step you're
+  on (`16-name-error.png`). In edit mode it's shown locked.
+- **The LLM gateway is optional.** It defaults to *None: the agent's own provider*,
+  with a note on how the agent signs in without one (`01-agent.png`); picking a saved
+  endpoint shows its models (`15-llm-gateway.png`).
+- **Toolbox image picker.** The toolbox's settings show the chosen image as a card
+  (name, description, image) with **Change**, which opens a picker like the capability
+  one (`17-`, `18-`, `19-toolbox-image*.png`). Descriptions come from the Harness
+  toolbox image list (#191).
+- **Custom catalog entries** in the pickers (PostgreSQL, Slack notify, …) arrive with
+  user-defined capabilities, later in #192; #191 ships built-ins only.

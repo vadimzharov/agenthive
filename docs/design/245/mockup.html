@@ -38,6 +38,14 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;back
 .dlg-head{display:flex;align-items:center;gap:12px;padding:16px 20px 0}
 .dlg-head h2{margin:0;font-size:17px;font-weight:600}
 .dlg-head .x{margin-left:auto;color:hsl(var(--mfg));background:none;border:0;font-size:18px;cursor:pointer}
+.dlg-head{flex-wrap:wrap;row-gap:8px}
+.namebox{display:flex;align-items:center;gap:8px;flex:0 1 380px;min-width:0}
+.namebox label{font-size:12px;font-weight:600;color:hsl(var(--mfg))}
+.namebox .input{font-size:14px;font-weight:600;padding:6px 10px}
+.namebox .fixed-name{font-size:15px;font-weight:600}
+.head-pills{display:flex;gap:6px;align-items:center}
+.name-err{padding:4px 20px 0 0;margin-left:calc(20px + var(--h2w,0px));font-size:11.5px;color:hsl(0 84% 70%)}
+.opt-box{border:1px solid hsl(var(--border));border-radius:9px;padding:9px 11px;background:hsl(var(--bg));font-size:12px;color:hsl(var(--mfg));margin-top:6px}
 .pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;
   border:1px solid hsl(var(--border));border-radius:5px;padding:1px 6px;color:hsl(var(--mfg))}
 .pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
@@ -218,6 +226,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;back
 .narrow .dlg-foot .btn{padding:7px 11px}
 .narrow .dlg-foot .btn.primary{margin-left:auto}
 .narrow .dlg-head{padding:14px 16px 0}
+.narrow .namebox{order:3;flex:1 1 100%}
+.narrow .head-pills{display:none}
+.narrow .name-err{margin-left:16px}
 .narrow .cat-head{flex-wrap:wrap}
 .narrow .cat-head .input{max-width:none;margin-left:0}
 .narrow .stage-hide{display:none}
@@ -242,6 +253,12 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;back
 .pk-main .nm{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pk-tags{display:inline-flex;gap:4px;flex-wrap:wrap}
 .pk-desc{font-size:12px;color:hsl(var(--mfg));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-desc.wrap{white-space:normal}
+.pk-row.cur{background:hsl(var(--accent)/.06)}
+.imgcard{display:flex;gap:12px;align-items:center;border:1px solid hsl(var(--border));border-radius:9px;padding:9px 11px;background:hsl(var(--bg))}
+.imgcard .b{flex:1;min-width:0}
+.imgcard .b b{font-size:13px}
+.imgcard .d{font-size:12px;color:hsl(var(--mfg));margin:2px 0 4px}
 .pk-desc.mono{font-family:ui-monospace,monospace;font-size:11.5px}
 .pk-row .act{display:flex;gap:4px;flex:none}
 .keys code{font-size:11px;margin-right:2px}
@@ -329,6 +346,14 @@ const CAPS = [
   { id: "playwright", cat: "Dev tools", abbr: "PW", name: "Playwright grid", desc: "Three headless browsers for parallel end-to-end tests.", custom: true, needsToolbox: true, adds: "deployment" },
   { id: "docs", cat: "Dev tools", abbr: "DOC", name: "Docs preview", desc: "Serves the repo's docs site with live reload on an internal URL.", custom: true, persistentOnly: true, adds: "sidecar" },
 ];
+// Harness → Toolbox images: name + description (today's "comment") + image.
+const TOOL_IMAGES = [
+  { id: "standard", name: "Standard", desc: "Everything the built-in skills expect: git, ssh, node 22, kubectl, helm, buildctl, crane, jq, tmux.", image: "ghcr.io/vadimzharov/agent-tools:v0.3.1", def: true, tools: "git, openssh, node 22, npm, kubectl 1.34, helm 3.19, buildctl, crane, jq, yq, tmux, ttyd, ripgrep" },
+  { id: "gopy", name: "Go + Python", desc: "Standard plus Go 1.25 and Python 3.13 with uv and pytest, for backend repos.", image: "ghcr.io/vadimzharov/agent-tools-dev:v0.3.1", tools: "everything in Standard + go 1.25, gopls, python 3.13, uv, pytest" },
+  { id: "slim", name: "Slim", desc: "git, ssh, curl and jq only. Starts faster; no node, so the browser skill can't take screenshots.", image: "ghcr.io/vadimzharov/agent-tools-slim:v0.3.1", tools: "git, openssh, curl, jq", noNode: true },
+  { id: "prev", name: "Previous (0.2)", desc: "The last 0.2 release, kept for agents that haven't been updated yet.", image: "ghcr.io/vadimzharov/agent-tools:v0.2.4", tools: "as Standard, older versions", old: true },
+];
+const TOOL = Object.fromEntries(TOOL_IMAGES.map((t) => [t.id, t]));
 const CAP = Object.fromEntries(CAPS.map((c) => [c.id, c]));
 const CAP_CATS = [...new Set(CAPS.map((c) => c.cat))];
 
@@ -375,7 +400,7 @@ const ENV = [
 ];
 const REGCREDS = [{ name: "ghcr-push", server: "ghcr.io" }, { name: "registry-dev", server: "registry.example.com" }];
 const STEPS = [
-  { id: "agent", label: "Agent", sub: "type, name, LLM, repo" },
+  { id: "agent", label: "Agent", sub: "type, mode, repo, LLM" },
   { id: "caps", label: "Capabilities", sub: "from the catalog" },
   { id: "skills", label: "Skills", sub: "built-in + library" },
   { id: "creds", label: "Credentials", sub: "keys, env secrets" },
@@ -386,7 +411,7 @@ const STEPS = [
 function freshCreate() {
   return {
     edit: false, step: 0, agentType: "opencode", name: "", mode: "persistent", task: "",
-    restore: "none", llm: "litellm-prod", repos: [{ url: "git@github.com:acme/api.git", ref: "main" }], subdirs: false,
+    restore: "none", llm: "none", toolImage: "standard", repos: [{ url: "git@github.com:acme/api.git", ref: "main" }], subdirs: false,
     advOpen: false, ocjson: false, runtime: "default", uiExternal: false,
     caps: { toolbox: {}, terminal: {} }, open: null, picker: null, view: null, flash: null,
     skills: [], ssh: "none", env: [], touched: false, check: null,
@@ -395,7 +420,7 @@ function freshCreate() {
 function freshEdit() {
   const s = freshCreate();
   Object.assign(s, {
-    edit: true, step: 4, name: "acme-api",
+    edit: true, step: 4, name: "acme-api", llm: "litellm-prod",
     caps: { toolbox: {}, terminal: {}, browser: { external: true }, buildkit: { creds: ["ghcr-push"] }, registry: {} },
     skills: ["pr-review"], ssh: "deploy-key-acme", env: ["gh-token"],
   });
@@ -426,11 +451,15 @@ function effectiveCaps() {
   return CAPS.map((c) => c.id).filter((id) => ids.includes(id));
 }
 const nameOk = () => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(S.name);
+function nameErrors() {
+  const e = [];
+  if (!nameOk()) e.push(S.name ? "Name: lowercase letters, digits and '-'" : "Name is required");
+  if (S.check?.err) e.push(S.check.err);
+  return e;
+}
 function stepErrors() {
   const e = [[], [], [], [], []];
-  if (!nameOk()) e[0].push(S.name ? "Name: lowercase letters, digits and '-'" : "Name is required");
   if (S.mode === "task" && !S.task.trim()) e[0].push("Task instructions are required");
-  if (S.check?.err) e[0].push(S.check.err);
   for (const id of Object.keys(S.caps)) for (const p of capProblems(id)) if (p.startsWith("Needs")) e[1].push(`${CAP[id].name}: ${p}`);
   if (S.repos.some((r) => r.url.startsWith("git@")) && S.ssh === "none") e[3].push("An SSH repository needs a deploy key");
   return e;
@@ -471,8 +500,12 @@ function capSettings(c) {
   const st = S.caps[c.id] || {};
   switch (c.settings) {
     case "toolbox":
-      return `<div class="grid2"><div class="field"><label>Delivery</label><select class="select ${UI.admin ? "" : "disabled"}" ${UI.admin ? "" : "disabled"}><option>Init container copy (default)</option><option>Image volume</option></select></div>
-        <div class="field"><label>Toolbox image</label><input class="input" disabled value="agent-tools:v0.1.4 (from Harness)"></div></div>`;
+      { const t = TOOL[S.toolImage];
+      return `<div class="field"><label>Toolbox image <span class="hint">${TOOL_IMAGES.length} in the Harness list</span></label>
+        <div class="imgcard"><div class="minihex">TOOLS</div><div class="b"><b>${h(t.name)}</b> ${t.def ? '<span class="pill accent">default</span>' : ""}<div class="d">${h(t.desc)}</div><code>${h(t.image)}</code></div>
+          <div style="display:flex;gap:4px;flex:none"><button class="btn sm ghost" onclick="openView('tools','${t.id}')">View</button><button class="btn sm" onclick="openPicker('tools')">Change</button></div></div>
+        ${t.noNode && S.caps.browser ? `<div class="callout warn" style="margin-top:8px">${ic('warn')} <span>${h(t.name)} has no node: the Browser skill can't take screenshots with it.</span></div>` : ""}</div>
+        <div class="grid2"><div class="field"><label>Delivery ${UI.admin ? "" : '<span class="pill dashed">admin</span>'}</label><select class="select ${UI.admin ? "" : "disabled"}" ${UI.admin ? "" : "disabled"}><option>Init container copy (default)</option><option>Image volume</option></select></div></div>`; }
     case "host": case "hostpw": return hostField(c);
     case "registryCreds":
       return `<div class="field"><label>Registry credentials <span class="hint">optional: push to an authenticated registry; several are merged into one config.json</span></label>
@@ -488,34 +521,39 @@ function capSettings(c) {
 // ------------------------------------------------------------------ steps
 function stepAgent() {
   const lockedNote = S.edit ? `<span class="lock">${ic('lock',11)} set at creation</span>` : "";
-  const errs = stepErrors()[0];
-  const showNameErr = (S.touched || S.check?.err) && errs.length && (!nameOk() || S.check?.err);
-  return `<h3>Agent</h3><p class="lead">The essentials. With the defaults below, you can create the agent right after this step.</p>
+  return `<h3>Agent</h3><p class="lead">The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.</p>
   <div class="field"><label>Agent ${lockedNote}</label>${tiles(AGENTS, S.agentType, "pickAgent", S.edit)}</div>
   <div class="grid2">
-    <div class="field"><label>Name ${lockedNote}</label>
-      <input class="input ${showNameErr ? "bad" : ""}" id="nameInput" ${S.edit ? "disabled" : ""} placeholder="my-team-opencode" value="${h(S.name)}" oninput="onName(this.value)">
-      ${showNameErr ? `<div class="ferr">${h(S.check?.err || errs[0])}</div>` : ""}</div>
     <div class="field"><label>Mode ${lockedNote}</label>${tiles([{ id: "persistent", name: "Persistent", sub: "Runs until deleted" }, { id: "task", name: "Task", sub: "Runs once, then exits" }], S.mode, "pickMode", S.edit)}</div>
-  </div>
-  ${S.mode === "task" ? `<div class="field"><label>Task instructions ${lockedNote}</label><textarea rows="3" ${S.edit ? "disabled" : ""} placeholder="Add a health check endpoint to the Go server and open a PR." oninput="S.task=this.value">${h(S.task)}</textarea></div>` : ""}
-  <div class="grid2">
-    <div class="field"><label>LLM provider</label><select class="select" onchange="set({llm:this.value})">
-      ${["litellm-prod", "anthropic-direct", "Custom endpoint…"].map((o) => `<option ${o === S.llm ? "selected" : ""}>${o}</option>`).join("")}</select>
-      <div class="chips" style="margin-top:6px">${S.llm === "litellm-prod" ? ["claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.1"].map((m) => `<span class="chip">${m}</span>`).join("") : '<span class="hint">Base URL and models below once you pick "Custom".</span>'}</div></div>
     ${!S.edit && S.mode === "persistent" ? `<div class="field"><label>Start from a saved config <span class="hint">optional</span></label><select class="select"><option>— start empty —</option><option>acme-agents (from acme-api)</option></select></div>` : "<div></div>"}
   </div>
+  ${S.mode === "task" ? `<div class="field"><label>Task instructions ${lockedNote}</label><textarea rows="3" ${S.edit ? "disabled" : ""} placeholder="Add a health check endpoint to the Go server and open a PR." oninput="S.task=this.value">${h(S.task)}</textarea></div>` : ""}
+` + stepAgentRest();
+}
+function llmField() {
+  const opts = [["none", "None: the agent's own provider"], ["litellm-prod", "litellm-prod (saved endpoint)"], ["anthropic-direct", "anthropic-direct (saved endpoint)"], ["custom", "Custom endpoint…"]];
+  let detail;
+  if (S.llm === "none") detail = `<div class="opt-box">No gateway: the agent signs in to its provider itself: <b style="color:hsl(var(--fg))">/login</b> in its terminal, or a provider API key added as an env secret in Credentials. You can add a gateway later by editing the agent.</div>`;
+  else if (S.llm === "custom") detail = `<div class="grid2" style="margin-top:8px"><div class="field"><label>Base URL</label><input class="input" placeholder="https://llm.example.com/v1"></div><div class="field"><label>Models <span class="hint">one per line</span></label><input class="input" placeholder="claude-sonnet-5-5"></div></div><div class="hint">The key comes from an env secret named <code>LLM_API_KEY</code> (Credentials step).</div>`;
+  else detail = `<div class="chips" style="margin-top:6px">${["claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.1"].map((m) => `<span class="chip">${m}</span>`).join("")}</div><div class="hint" style="margin-top:4px">Key: env secret <code>LLM_API_KEY</code> (Credentials step).</div>`;
+  return `<div class="field"><label>LLM gateway <span class="hint">optional</span></label>
+    <select class="select" style="max-width:420px" onchange="set({llm:this.value})">${opts.map(([v, l]) => `<option value="${v}" ${v === S.llm ? "selected" : ""}>${l}</option>`).join("")}</select>
+    ${detail}</div>`;
+}
+function stepAgentRest() {
+  return `
   <div class="field"><label>Repository ${S.edit ? `<span class="lock">${ic('lock',11)} cloned at creation</span>` : '<span class="hint">optional · needs the toolbox</span>'}</label>
     ${S.repos.map((r, i) => `<div class="repo-row"><input class="input" ${S.edit ? "disabled" : ""} value="${h(r.url)}" oninput="S.repos[${i}].url=this.value"><input class="input" ${S.edit ? "disabled" : ""} value="${h(r.ref)}" placeholder="branch"><button class="iconbtn" ${S.edit ? "disabled" : ""} onclick="S.repos.splice(${i},1);render()">${ic('x',12)}</button></div>`).join("")}
     ${S.edit ? "" : `<button class="btn sm ghost" onclick="S.repos.push({url:'',ref:''});render()">+ Add repository</button>`}
     ${S.repos.some((r) => r.url.startsWith("git@")) && S.ssh === "none" ? `<div class="callout warn" style="margin-top:8px">${ic('warn')} <span>An SSH URL needs a deploy key. <button class="btn link" onclick="go(3)">Pick one in Credentials ${ic('right',11)}</button></span></div>` : ""}
   </div>
+  ${llmField()}
   ${advanced()}`;
 }
 function advanced() {
   const adminChip = UI.admin ? "" : ' <span class="pill dashed">admin</span>';
   const dis = UI.admin ? "" : "disabled";
-  return `<div class="adv"><button onclick="set({advOpen:!S.advOpen})"><span>${S.advOpen ? "▾" : "▸"}</span><b>Advanced</b>
+  return `<div class="adv"><button onclick="set({advOpen:!S.advOpen})"><span style="display:inline-block;transform:rotate(${S.advOpen ? 90 : 0}deg)">${ic('right',11)}</span><b>Advanced</b>
     <span class="hint">image · storage · runtime class · agent UI access${S.agentType === "opencode" ? " · opencode.json" : ""}</span></button>
     ${S.advOpen ? `<div class="advbody">
       <h5>Image${adminChip}</h5><div class="grid2"><div class="field"><label>Repository</label><input class="input" ${dis} value="ghcr.io/vadimzharov/${S.agentType}-container"></div><div class="field"><label>Tag</label><input class="input" ${dis} value="(agent default)"></div></div>
@@ -549,7 +587,7 @@ function emptyBox(text, btn, kind) {
 
 // ---- step 2: capabilities (added list + picker)
 function stepCaps() {
-  if (S.picker?.kind === "caps") return picker();
+  if (S.picker?.kind === "caps" || S.picker?.kind === "tools") return picker();
   const sel = Object.keys(S.caps);
   const builtinTerm = S.mode === "persistent" && CAP.terminal.builtinFor.includes(S.agentType);
   const shown = CAPS.filter((c) => sel.includes(c.id) || (c.id === "terminal" && builtinTerm));
@@ -573,7 +611,7 @@ function stepCaps() {
 }
 function capSummary(c) {
   const st = S.caps[c.id] || {};
-  if (c.id === "toolbox") return "Init container copy · agent-tools:v0.1.4";
+  if (c.id === "toolbox") { const t = TOOL[S.toolImage]; return `${t.name} · ${t.image.split("/").pop()} · init container copy`; }
   if (c.settings === "host" || c.settings === "hostpw") return st.external ? "External URL on" : "Embedded only (no external URL)";
   if (c.id === "buildkit") return (st.creds || []).length ? `Pushes with ${st.creds.join(", ")}` : "No registry credentials";
   if (c.id === "sandbox") return "Namespace hive-7f3a-sandbox";
@@ -640,6 +678,14 @@ const PICKERS = {
       tags: `<span class="pill">${e.shared ? "shared · " + e.owner : "yours"}</span>`, cat: [e.shared ? "Shared" : "Mine"], avail: { ok: true }, text: e.name + e.keys.join(" ") })),
     noView: true,
   },
+  tools: {
+    title: "Choose a toolbox image", back: "Capabilities", placeholder: "Search by name, description or image…", single: true,
+    filters: () => ["All", "Current", "Older"],
+    items: () => TOOL_IMAGES.map((t) => ({
+      id: t.id, name: t.name, desc: t.desc, wrap: true, sub: t.image, hex: '<div class="minihex off">TOOLS</div>', cur: S.toolImage === t.id,
+      tags: `${t.def ? '<span class="pill accent">default</span>' : ""}${t.noNode && S.caps.browser ? '<span class="pill red">no node: breaks Browser</span>' : ""}`,
+      cat: t.old ? "Older" : "Current", avail: { ok: true }, text: t.name + t.desc + t.image })),
+  },
 };
 function picker() {
   const P = S.picker, cfg = PICKERS[P.kind];
@@ -649,10 +695,10 @@ function picker() {
   const match = all.filter((it) => inCat(it) && (!q || it.text.toLowerCase().includes(q)));
   const ok = match.filter((it) => it.avail.ok), no = match.filter((it) => !it.avail.ok);
   const count = (f) => all.filter((it) => f === "All" || (Array.isArray(it.cat) ? it.cat.includes(f) : it.cat === f)).length;
-  const row = (it) => `<div class="pk-row ${it.avail.ok ? "" : "dis"}">${it.hex}
-      <div class="pk-main"><div class="nm">${h(it.name)} <span class="pk-tags">${it.tags}</span></div><div class="pk-desc ${it.mono ? "mono" : ""}">${h(it.desc)}</div>
+  const row = (it) => `<div class="pk-row ${it.avail.ok ? "" : "dis"} ${it.cur ? "cur" : ""}">${it.hex}
+      <div class="pk-main"><div class="nm">${h(it.name)} <span class="pk-tags">${it.tags}</span></div><div class="pk-desc ${it.mono ? "mono" : ""} ${it.wrap ? "wrap" : ""}">${h(it.desc)}</div>${it.sub ? `<div class="pk-desc mono">${h(it.sub)}</div>` : ""}
         ${it.avail.ok ? "" : `<div class="why">${h(it.avail.why)}</div>`}</div>
-      <div class="act">${cfg.noView ? "" : `<button class="btn sm ghost" onclick="openView('${P.kind}','${it.id}')">View</button>`}${it.avail.ok ? `<button class="btn sm" onclick="pickAdd('${P.kind}','${it.id}')">${ic("plus", 11)} Add</button>` : ""}</div></div>`;
+      <div class="act">${cfg.noView ? "" : `<button class="btn sm ghost" onclick="openView('${P.kind}','${it.id}')">View</button>`}${cfg.single ? (it.cur ? `<span class="pk-added">${ic("check", 12)} Selected</span>` : `<button class="btn sm" onclick="pickAdd('${P.kind}','${it.id}')">Use</button>`) : it.avail.ok ? `<button class="btn sm" onclick="pickAdd('${P.kind}','${it.id}')">${ic("plus", 11)} Add</button>` : ""}</div></div>`;
   return `<div class="pk-top"><button class="btn sm ghost" onclick="closePicker()">${ic("left", 12)} ${cfg.back}</button><h3 style="margin:0">${cfg.title}</h3>
       ${P.added.length ? `<span class="pk-added">${ic("check", 12)} Added: ${P.added.map(h).join(", ")}</span><button class="btn sm primary" onclick="closePicker()">Done</button>` : ""}</div>
     <input class="input" id="pkSearch" placeholder="${cfg.placeholder}" value="${h(P.q)}" oninput="pkSearch(this.value)" style="margin:12px 0 10px">
@@ -665,14 +711,18 @@ function picker() {
 function viewModal() {
   const V = S.view; if (!V) return "";
   let title = "", sub = "", body = "", foot = "";
-  const inAdded = (V.kind === "caps" && S.caps[V.id]) || (V.kind === "skills" && S.skills.includes(V.id));
-  const addBtn = inAdded ? `<span class="hint">${ic("check", 12)} Added</span>` : V.kind === "capskill" ? "" :
+  const inAdded = (V.kind === "caps" && S.caps[V.id]) || (V.kind === "skills" && S.skills.includes(V.id)) || (V.kind === "tools" && S.toolImage === V.id);
+  const addBtn = inAdded ? `<span class="hint">${ic("check", 12)} ${V.kind === "tools" ? "Selected" : "Added"}</span>` : V.kind === "capskill" ? "" : V.kind === "tools" ? `<button class="btn primary" onclick="pickAdd('tools','${V.id}')">Use this image</button>` :
     (V.kind === "caps" && !capAvail(CAP[V.id]).ok) ? `<span class="why">${h(capAvail(CAP[V.id]).why)}</span>` : `<button class="btn primary" onclick="S.view=null;pickAdd('${V.kind}','${V.id}')">${ic("plus", 12)} Add</button>`;
   if (V.kind === "skills" || V.kind === "capskill") {
     const s = V.kind === "skills" ? SKILL[V.id] : { name: V.id, desc: "Mounted automatically with its capability.", body: CAP_SKILL_BODY[V.id] || "# " + V.id };
     title = s.name;
     sub = V.kind === "skills" ? `${s.shared ? "Shared by " + s.owner : "Your skill"} · updated ${s.updated}${s.hive ? ` · Hive label <b>${s.hive}</b>` : ""}` : "Built in · comes with a capability · read-only";
     body = `<div class="md-file"><div class="md-path">${ic("lock", 11)} SKILL.md · mounted read-only at <code>~/.agents/skills/${h(s.name)}/SKILL.md</code></div><pre>${h(md(s.name, s.desc, s.body))}</pre></div>`;
+  } else if (V.kind === "tools") {
+    const t = TOOL[V.id];
+    title = t.name; sub = `Toolbox image · from the Harness Toolbox tab${t.def ? " · the default" : ""}`;
+    body = `<p style="margin:0 0 14px">${h(t.desc)}</p><div class="kv"><span>Image</span><span><code>${h(t.image)}</code></span><span>Includes</span><span>${h(t.tools)}</span><span>Delivered as</span><span>init container copy into <code>/opt/agent-tools</code></span></div>`;
   } else if (V.kind === "caps") {
     const c = CAP[V.id];
     title = c.name; sub = `${c.cat} · ${c.custom ? "custom capability (#192)" : "built in"}${c.ref ? " · planned " + c.ref : ""}`;
@@ -708,7 +758,7 @@ function stepReview() {
     <div class="rv">
       ${row("Agent" + lock, `<b>${h(S.name || "—")}</b> · ${AGENT_LABEL[S.agentType]} · ${S.mode}`, S.edit ? null : 0)}
       ${S.mode === "task" ? row("Task" + lock, h(S.task || "—"), S.edit ? null : 0) : ""}
-      ${row("LLM provider", `${S.llm} <div class="chips"><span class="chip">claude-sonnet-5-5</span><span class="chip">claude-haiku-5-5</span><span class="chip">gpt-5.1</span></div>`, 0)}
+      ${row("LLM gateway", S.llm === "none" ? '<span class="hint">None: the agent signs in to its own provider</span>' : S.llm === "custom" ? "Custom endpoint" : `${S.llm} <div class="chips"><span class="chip">claude-sonnet-5-5</span><span class="chip">claude-haiku-5-5</span><span class="chip">gpt-5.1</span></div>`, 0)}
       ${row("Repository" + (S.edit ? lock : ""), S.repos.length ? S.repos.map((r) => `<code>${h(r.url)}</code> ${ic('right',11)} ${h(r.ref || "default")}`).join("<br>") : "—", S.edit ? null : 0)}
       ${row("Advanced", '<span class="hint">defaults: 1Gi / 5Gi / 20Gi, delete on remove, cluster runtime</span>', 0)}
       ${row("Capabilities", `<div class="chips">${capChips || '<span class="hint">none</span>'}</div>`, 1)}
@@ -779,7 +829,9 @@ function previewPanel() {
 // ------------------------------------------------------------------ render
 function render(opts = {}) {
   const errs = stepErrors();
-  const canSubmit = errs[0].filter((e) => !S.check?.err || e !== S.check.err).length === 0 && errs[1].length === 0;
+  const canSubmit = nameErrors().filter((e) => e !== S.check?.err).length === 0 && errs[0].length === 0 && errs[1].length === 0;
+  const nameErrs = nameErrors();
+  const showNameErr = !S.edit && (S.touched || S.check?.err) && nameErrs.length;
   const dlg = document.getElementById("dlg");
   dlg.className = "dialog " + (UI.width === "narrow" ? "narrow" : "");
   const steps = STEPS.map((s, i) => {
@@ -794,10 +846,14 @@ function render(opts = {}) {
   if (S.check?.busy) msg = `<span class="msg">${ic('clock')} Checking name and namespace…</span>`;
   else if (S.check?.err) msg = `<span class="msg err">${ic('x')} ${h(S.check.err)}. The dialog stays open; nothing was created.</span>`;
   else if (S.check?.ok) msg = `<span class="msg" style="color:hsl(160 70% 60%)">${ic('check')} Precheck passed: the dialog would now close and the agent appear on the Hive as Provisioning.</span>`;
-  else if (!S.edit && !canSubmit) msg = `<span class="msg">${S.touched ? "Fix the marked steps to create." : "Give it a name to create; every other step is optional."}</span>`;
+  else if (!S.edit && !canSubmit) msg = `<span class="msg">${!S.touched ? "Give it a name (top) to create; every other step is optional." : nameErrs.length ? "Fix the name (top) to create." : "Fix the marked steps to create."}</span>`;
   else msg = `<span class="msg">${S.edit ? "" : "Ready: every remaining step is optional."}</span>`;
   dlg.innerHTML = `
-    <div class="dlg-head"><h2>${S.edit ? `Edit ${h(S.name)}` : "New instance"}</h2>${S.edit ? `<span class="pill">${AGENT_LABEL[S.agentType]} · ${S.mode}</span>` : ""}<button class="x" aria-label="Close">${ic('x',16)}</button></div>
+    <div class="dlg-head"><h2>${S.edit ? "Edit agent" : "New instance"}</h2>
+      <div class="namebox">${S.edit ? `<span class="fixed-name">${h(S.name)}</span><span class="lock">${ic('lock',11)} set at creation</span>` : `<label for="nameInput">Name</label><input class="input ${showNameErr ? "bad" : ""}" id="nameInput" placeholder="my-team-opencode" value="${h(S.name)}" oninput="onName(this.value)">`}</div>
+      <span class="head-pills"><span class="pill">${AGENT_LABEL[S.agentType]}</span><span class="pill">${S.mode}</span></span>
+      <button class="x" aria-label="Close">${ic('x',16)}</button></div>
+    ${showNameErr ? `<div class="name-err" style="margin-left:${UI.width === "narrow" ? 16 : 186}px">${ic('x',11)} ${h(nameErrs[0])}</div>` : ""}
     <div class="stepper">${steps}</div>
     <div class="step-compact"><b style="font-size:13px">Step ${S.step + 1}/5 · ${STEPS[S.step].label}</b>
       <select class="select" style="width:auto;padding:3px 26px 3px 8px;font-size:12px" onchange="go(+this.value)">${STEPS.map((s, i) => `<option value="${i}" ${i === S.step ? "selected" : ""}>${i + 1}. ${s.label}${errs[i].length && (i !== 0 || S.touched) ? " (!)" : ""}</option>`).join("")}</select>
@@ -814,11 +870,14 @@ function render(opts = {}) {
   renderNotes(); renderBar();
 }
 const NOTES = [
-  ["<strong>Only the essentials.</strong> Agent, name, mode, LLM and repository. A name is the only required input; Create is enabled from here (free stepper).",
+  ["<strong>The name lives in the dialog header</strong>, next to the title, so it stays visible (and editable, on create) on every step; name errors show right under it. In edit mode it's shown locked.",
+   "<strong>Only the essentials.</strong> Agent, mode, repository and LLM. A name is the only required input; Create is enabled from the first step (free stepper).",
+   "<strong>The LLM gateway is optional</strong> and defaults to <em>None</em>: the agent then signs in to its provider itself (<code>/login</code> in its terminal, or a provider key as an env secret). Picking a saved endpoint or a custom one shows its models and the <code>LLM_API_KEY</code> hint.",
    "<strong>Advanced</strong> is collapsed: image, storage, runtime class, the agent UI's external URL and opencode.json. Admin-only fields show an <code>admin</code> chip and are disabled for owners (#228).",
    "In edit mode, create-time fields (agent, name, mode, task, repository) are locked.",
    "Try: set <code>acme-api</code> as the name and press Create to see the precheck failing <em>without</em> closing the dialog."],
-  ["The step shows only what's <strong>Added</strong>. The catalog can be large (built-in + custom, #192), so it's never listed here: <strong>Add capability</strong> opens a picker.",
+  ["<strong>Toolbox image</strong> (Toolbox, Configure): the chosen image as a card with its name, description and image, plus <strong>Change</strong>, which opens a picker like the capability one: search, one row per image with name, description and image reference, <strong>View</strong> for what's inside, <strong>Use</strong> to switch. Descriptions come from the Harness Toolbox tab.",
+   "The step shows only what's <strong>Added</strong>. The catalog can be large (built-in + custom, #192), so it's never listed here: <strong>Add capability</strong> opens a picker.",
    "<strong>Picker:</strong> search, category filters with counts, one compact row per entry with at most two tags. Entries this agent can't use are hidden behind “show N unavailable”, each with the reason.",
    "<strong>Add</strong> moves the capability into Added, closes the picker and opens its settings in place. <strong>View</strong> shows the full description: what it adds to the pod, requirements, PSA level, settings and its skill.",
    "Remove the Toolbox to see dependent capabilities flagged (red border, ! hex, red dot on the step)."],
@@ -862,6 +921,7 @@ function openView(kind, id) { S.view = { kind, id }; render(); }
 // settings (configure in place, then add another); skills and env secrets stay in the
 // picker for adding several, with a running "Added: ..." line.
 function pickAdd(kind, id) {
+  if (kind === "tools") { S.toolImage = id; S.picker = null; S.view = null; S.open = "toolbox"; S.flash = "toolbox"; render(); return; }
   if (kind === "caps") { S.caps[id] = {}; S.picker = null; S.open = CAP[id].settings && CAP[id].settings !== "toolbox" ? id : null; S.flash = id; render(); return; }
   if (kind === "skills") S.skills = [...S.skills, id];
   if (kind === "env") S.env = [...S.env, id];
@@ -890,6 +950,8 @@ function setRole(r) { UI.admin = r === "admin"; render(); }
   if (q.get("w") === "narrow" || (window.innerWidth < 760 && !q.get("w"))) UI.width = "narrow";
   if (q.get("admin")) UI.admin = true;
   if (q.get("name")) { S.name = q.get("name"); S.touched = true; }
+  if (q.get("llm")) S.llm = q.get("llm");
+  if (q.get("tool")) S.toolImage = q.get("tool");
   if (q.get("task")) { S.mode = "task"; S.task = "Add a /healthz endpoint and open a PR."; }
   if (q.get("agent")) S.agentType = q.get("agent");
   if (q.has("caps")) { const keep = q.get("caps").split(",").filter(Boolean); S.caps = Object.fromEntries(keep.map((c) => [c, c === "buildkit" ? { creds: ["ghcr-push"] } : c === "browser" ? { external: true } : {}])); }
