@@ -116,13 +116,26 @@ func TestNetworkPolicyOpen(t *testing.T) {
 	// buildkitd NetworkPolicy is now a chart template (buildkitd-networkpolicy.yaml),
 	// not created by Go code -- verified in buildkit_chart_test.go
 
-	// registry: same-namespace only
+	// registry: same namespace + the instance's buildkitd in hive-<id>-build (#301)
 	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.Spec.Ingress[0].From) != 1 {
-		t.Fatalf("registry from = %d, want 1", len(reg.Spec.Ingress[0].From))
+	if len(reg.Spec.Ingress[0].From) != 2 {
+		t.Fatalf("registry from = %d, want 2", len(reg.Spec.Ingress[0].From))
+	}
+	assertBuildkitdPeer(t, reg.Spec.Ingress[0].From[1], "hive-test")
+}
+
+// assertBuildkitdPeer checks a peer admits exactly the instance's buildkitd
+// pod in its build namespace (#301).
+func assertBuildkitdPeer(t *testing.T, peer networkingv1.NetworkPolicyPeer, namespace string) {
+	t.Helper()
+	if peer.NamespaceSelector == nil || peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != namespace+"-build" {
+		t.Errorf("buildkitd peer namespaceSelector = %+v, want %s-build", peer.NamespaceSelector, namespace)
+	}
+	if peer.PodSelector == nil || peer.PodSelector.MatchLabels["app"] != namespace+"-buildkitd" {
+		t.Errorf("buildkitd peer podSelector = %+v, want app=%s-buildkitd", peer.PodSelector, namespace)
 	}
 }
 
@@ -189,9 +202,10 @@ func TestNetworkPolicyRestricted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.Spec.Ingress[0].From) != 2 {
-		t.Fatalf("registry from = %d, want 2", len(reg.Spec.Ingress[0].From))
+	if len(reg.Spec.Ingress[0].From) != 3 {
+		t.Fatalf("registry from = %d, want 3", len(reg.Spec.Ingress[0].From))
 	}
+	assertBuildkitdPeer(t, reg.Spec.Ingress[0].From[2], "hive-test")
 }
 
 func TestNetworkPolicyRestrictedNoCiliumCRD(t *testing.T) {

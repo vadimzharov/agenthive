@@ -350,7 +350,8 @@ Read this before exposing AgentHive beyond your own workstation.
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
     password is the only barrier. The registry (`:5000`) is reachable from
-    any pod in the same namespace.
+    any pod in the same namespace and from the instance's own buildkitd pod
+    in `hive-<id>-build`, which does the pushes.
   - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
     under `none` AgentHive logs that it's ignored and keeps `open`): the UI
     ports only from the instance's own namespace, its sandbox namespace,
@@ -414,7 +415,7 @@ summarizes the security posture of each container.
 | clone (Clone Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
 | browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | same pod | port 5800 via `allow-exposed-ports`; `:9222` (CDP) localhost-only |
 | code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | same pod | port 8080 via `allow-exposed-ports` |
-| registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | `allow-registry` on `:5000` from same-ns (+ sandbox in restricted) |
+| registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | `allow-registry` on `:5000` from same-ns and the instance's buildkitd in `hive-<id>-build` (+ sandbox in restricted) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
 | buildkitd (rootless, no userNS) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | same NP |
 | buildkitd (kata) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |

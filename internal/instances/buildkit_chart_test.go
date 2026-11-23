@@ -991,3 +991,45 @@ func TestBuildkitSubuidSubgid(t *testing.T) {
 		}
 	}
 }
+
+// TestRegistryHostFullyQualified: REGISTRY_HOST is the registry Service's
+// full DNS name, because buildkitd -- which does the push -- runs in
+// hive-<id>-build and can't resolve the short name (#301). Checked for the
+// persistent StatefulSet and the task Job, for every agent type.
+func TestRegistryHostFullyQualified(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		for _, agentType := range []string{"opencode", "claude", "codex"} {
+			values := buildkitValues("rootless", true)
+			values["agentType"] = agentType
+			values["registry"] = map[string]interface{}{
+				"enabled":     true,
+				"persistence": map[string]interface{}{"size": "1Gi"},
+				"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
+				"resources":   map[string]interface{}{},
+			}
+			file := "statefulset.yaml"
+			if mode == "task" {
+				values["mode"] = "task"
+				values["task"] = map[string]interface{}{"instructions": "test"}
+				file = "task-job.yaml"
+			}
+			rendered := renderInstanceChart(t, values)
+			found := false
+			for name, manifest := range rendered {
+				if !strings.HasSuffix(name, file) || strings.TrimSpace(manifest) == "" {
+					continue
+				}
+				found = true
+				if !strings.Contains(manifest, `value: "test-registry.default.svc:5000"`) {
+					t.Errorf("%s/%s: REGISTRY_HOST is not the registry's full Service name", mode, agentType)
+				}
+				if strings.Contains(manifest, `"test-registry:5000"`) {
+					t.Errorf("%s/%s: REGISTRY_HOST still uses the short name", mode, agentType)
+				}
+			}
+			if !found {
+				t.Errorf("%s/%s: %s not rendered", mode, agentType, file)
+			}
+		}
+	}
+}

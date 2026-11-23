@@ -1047,8 +1047,11 @@ into every agent container at `~/.docker`.
 start).** `registry.enabled` adds a plain `registry:2` (the official
 Docker Registry image) Deployment+Service+PVC to the instance's
 namespace -- no Ingress/HTTPRoute of its own, reachable only from
-inside that namespace over `REGISTRY_HOST` (a ClusterIP Service DNS
-name), exactly like buildkitd's own `BUILDKIT_HOST`. It's a default
+inside that namespace and from the instance's buildkitd over
+`REGISTRY_HOST` (the Service's full DNS name,
+`<release>-registry.<namespace>.svc:5000`, since #301: buildkitd, which
+does the push, runs in `hive-<id>-build` and can't resolve the short
+name). It's a default
 `buildctl` push target for when no other registry is configured (the
 alternative being `dockerConfigSecretName`, an existing authenticated
 registry) -- independent of `buildkitEnabled`, though only useful
@@ -1057,7 +1060,8 @@ were already granted for buildkitd) and no PSS escalation (unlike
 buildkitd, it's a plain unprivileged HTTP server, fine under this
 namespace's default `baseline` enforcement). A fourth NetworkPolicy
 (`allow-registry-from-same-namespace`, same shape as buildkitd's own)
-lets same-namespace pods reach its port 5000 despite the default-deny.
+lets same-namespace pods, and the instance's own buildkitd pod in
+`hive-<id>-build`, reach its port 5000 despite the default-deny.
 Wired into both agent-type branches of the StatefulSet from this
 commit, not opencode-first-then-backfilled the way buildkitd was: a
 `skills.registry` skill (Claude Code's `~/.claude/skills/registry`,

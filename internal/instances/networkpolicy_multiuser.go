@@ -49,6 +49,21 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, work
 	return p.ensureNetworkPoliciesOpen(ctx, namespace, workloadName)
 }
 
+// buildkitdPeer matches the instance's own buildkitd, which runs in
+// hive-<id>-build (#281) and pushes to the in-namespace registry. The
+// policy keeps its historical "allow-registry-from-same-namespace" name so
+// existing objects are updated in place (#301).
+func buildkitdPeer(namespace string) networkingv1.NetworkPolicyPeer {
+	return networkingv1.NetworkPolicyPeer{
+		NamespaceSelector: &metav1.LabelSelector{
+			MatchLabels: map[string]string{"kubernetes.io/metadata.name": namespace + buildNamespaceSuffix},
+		},
+		PodSelector: &metav1.LabelSelector{
+			MatchLabels: map[string]string{"app": namespace + "-buildkitd"},
+		},
+	}
+}
+
 // ensureNetworkPoliciesOpen is the current unrestricted behavior (auth.mode=none).
 func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, workloadName string) error {
 	denyAll := &networkingv1.NetworkPolicy{
@@ -93,7 +108,10 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-registry"}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
 			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
+				From: []networkingv1.NetworkPolicyPeer{
+					{PodSelector: &metav1.LabelSelector{}},
+					buildkitdPeer(namespace),
+				},
 				Ports: []networkingv1.NetworkPolicyPort{
 					{Port: ptrIntOrString(intstr.FromInt32(5000))},
 				},
@@ -195,7 +213,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		},
 	}
 
-	// Registry: extended with sandbox namespace.
+	// Registry: extended with sandbox namespace (and buildkitd, see buildkitdPeer).
 	allowRegistry := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "allow-registry-from-same-namespace",
@@ -211,6 +229,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 					{NamespaceSelector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
 					}},
+					buildkitdPeer(namespace),
 				},
 				Ports: []networkingv1.NetworkPolicyPort{
 					{Port: ptrIntOrString(intstr.FromInt32(5000))},

@@ -252,7 +252,7 @@ spec:
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry:5000"
+              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
@@ -407,7 +407,7 @@ spec:
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry:5000"
+              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
@@ -590,7 +590,7 @@ spec:
             # BUILDKIT_HOST above, a bundled service instead of something
             # to guess.
             - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry:5000"
+              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
