@@ -1115,22 +1115,19 @@ const (
 type BuildkitIsolationSettings struct {
 	// Isolation: "rootless" (default), "kata", or "privileged".
 	Isolation string `json:"isolation"`
-	// UserNamespace: when true, buildkitd runs with hostUsers: false
-	// (pod-level user namespace). Default is false because the rootless
-	// buildkit image requires rootlesskit to set up its user namespace,
-	// which is not available inside a Kubernetes pod.
+	// UserNamespace: when true (default), buildkitd runs with
+	// hostUsers: false (requires Kubernetes >= 1.33 + runtime support).
 	UserNamespace bool `json:"userNamespace"`
 	// RuntimeClassName: required when Isolation is "kata"; must be a
 	// RuntimeClass that exists on the cluster.
 	RuntimeClassName string `json:"runtimeClassName"`
 }
 
-// defaultBuildkitIsolationSettings — rootless, no pod user namespace
-// (hostUsers: false requires rootlesskit which isn't available in K8s pods),
-// no RuntimeClass (kata is opt-in).
+// defaultBuildkitIsolationSettings — rootless, user namespace on, no
+// RuntimeClass (kata is opt-in).
 var defaultBuildkitIsolationSettings = BuildkitIsolationSettings{
 	Isolation:     "rootless",
-	UserNamespace: false,
+	UserNamespace: true,
 }
 
 const (

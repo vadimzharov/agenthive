@@ -443,8 +443,8 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 		if got.Isolation != "rootless" {
 			t.Fatalf("default isolation = %q, want rootless", got.Isolation)
 		}
-		if got.UserNamespace {
-			t.Fatal("default userNamespace = true, want false")
+		if !got.UserNamespace {
+			t.Fatal("default userNamespace = false, want true")
 		}
 		if got.RuntimeClassName != "" {
 			t.Fatalf("default runtimeClassName = %q, want empty", got.RuntimeClassName)
