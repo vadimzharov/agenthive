@@ -498,14 +498,20 @@ Click an instance under **Agents** in the sidebar to open it:
 
   ![Agent page PSA badge](images/agent-page-psa-badge.png)
 
-  **Privileged buildkit warning.** When the fleet's buildkit isolation mode
-  is set to `privileged`, a red banner at the top of the agent page warns
+  **Privileged buildkit warning.** When this agent's buildkitd actually
+  runs privileged, a red banner at the top of the agent page warns
   "buildkitd runs privileged: anyone controlling this agent's builds can
-  gain root on the node." The same warning appears in the New/Edit dialog's
-  Docker build section, with a note that saving will apply the privileged
-  isolation mode.
+  gain root on the node." The banner follows the mode the agent is
+  running with, not the current fleet setting: after the setting changes,
+  it stays as it was until you run Update. Agents created before the
+  separate build namespace existed count as privileged until updated.
+  The New/Edit dialog shows the same red warning in its Docker build
+  section when saving would apply the privileged mode.
 
   ![Agent page privileged buildkit warning](images/agent-page-privileged-warning.png)
+
+  The New/Edit dialog's footer shows which Pod Security level the agent's
+  namespace will get, and why, before you save:
 
   ![Dialog PSA warning](images/dialog-psa-warning.png)
 - **Status** shows what's going on with the instance, refreshed every few
@@ -646,8 +652,6 @@ it's attached to any, **Delete** is disabled (hover it to see which agents):
 detach it from each one with **Edit** first.
 
 ## API keys
-
-![API keys page](images/api-keys-page.png)
 
 The **API keys** page is available in `auth.mode=local` and `auth.mode=proxy`
 (both for admins and non-admin users). In `auth.mode=none` the page is hidden
