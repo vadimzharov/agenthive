@@ -529,11 +529,11 @@ access to specific resource types. Key rules:
   get/list/patch — buildkitd cache, clone workspace, and retain-policy
   volume lifecycle.
 - **ServiceAccounts:** get/create/update/patch/delete — creates `agent-sa`
-   per instance; `patch` required for Helm upgrades when the SA's live
-   state diverges from the rendered manifest (#305).
+  per instance; `patch` required for Helm upgrades when the SA's live
+  state diverges from the rendered manifest (#305).
 - **RoleBindings:** get/create/update/delete — creates sandbox
-   RoleBindings; no `patch` needed (Go code uses `Update`, not `Patch`,
-   and the instance chart renders no RoleBinding).
+  RoleBindings; no `patch` needed (Go code uses `Update`, not `Patch`,
+  and the instance chart renders no RoleBinding).
 - **ClusterRoles:** `bind` scoped to
   `resourceNames: ["agenthive-sandbox"]` — satisfies the Kubernetes RBAC
   escalation check required to bind the `agenthive-sandbox` ClusterRole

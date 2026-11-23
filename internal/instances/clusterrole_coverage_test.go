@@ -12,6 +12,7 @@ import (
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
+	"helm.sh/helm/v3/pkg/releaseutil"
 
 	"github.com/vadimzharov/agenthive/charts"
 )
@@ -43,9 +44,9 @@ var kindToResource = map[string]struct {
 var requiredVerbs = []string{"get", "create", "patch", "delete"}
 
 // renderAgentHiveChartClusterRole renders charts/agenthive and returns the
-// rendered clusterrole.yaml manifest. The ciliumGatewayIngress value
-// ("auto", "false") controls whether the CiliumNetworkPolicy rule is
-// included; both variants are tested.
+// rendered ClusterRole. The ciliumGatewayIngress value ("auto", "false")
+// controls whether the CiliumNetworkPolicy rule is included; both variants
+// are tested.
 func renderAgentHiveChartClusterRole(t *testing.T, ciliumGatewayIngress string) rbacv1.ClusterRole {
 	t.Helper()
 	chart, err := loader.LoadDir("../../charts/agenthive")
@@ -71,13 +72,24 @@ func renderAgentHiveChartClusterRole(t *testing.T, ciliumGatewayIngress string) 
 		t.Fatal(err)
 	}
 	var cr rbacv1.ClusterRole
+	found := false
 	for name, manifest := range rendered {
 		if !strings.Contains(name, "clusterrole.yaml") || manifest == "" {
 			continue
 		}
+		found = true
 		if err := yaml.Unmarshal([]byte(manifest), &cr); err != nil {
 			t.Fatalf("unmarshal ClusterRole: %v", err)
 		}
+	}
+	if !found {
+		t.Fatal("no clusterrole.yaml manifest rendered by charts/agenthive")
+	}
+	if cr.Kind != "ClusterRole" {
+		t.Fatalf("expected kind ClusterRole, got %q", cr.Kind)
+	}
+	if len(cr.Rules) == 0 {
+		t.Fatal("ClusterRole has no rules")
 	}
 	return cr
 }
@@ -104,7 +116,8 @@ func renderInstanceChartKinds(t *testing.T, values map[string]interface{}) map[s
 	}
 	kinds := make(map[string]struct{})
 	for _, manifest := range rendered {
-		for _, doc := range strings.Split(manifest, "---") {
+		docs := releaseutil.SplitManifests(manifest)
+		for _, doc := range docs {
 			doc = strings.TrimSpace(doc)
 			if doc == "" {
 				continue
@@ -114,7 +127,7 @@ func renderInstanceChartKinds(t *testing.T, values map[string]interface{}) map[s
 				Kind string `yaml:"kind"`
 			}
 			if err := yaml.Unmarshal([]byte(doc), &meta); err != nil {
-				continue
+				t.Fatalf("unmarshal instance chart document: %v", err)
 			}
 			if meta.Kind != "" {
 				kinds[meta.Kind] = struct{}{}
@@ -124,144 +137,98 @@ func renderInstanceChartKinds(t *testing.T, values map[string]interface{}) map[s
 	return kinds
 }
 
+// allFeatures returns the base set of instance chart values with every
+// capability enabled, used as the starting point for each variant.
+func allFeatures() map[string]interface{} {
+	return map[string]interface{}{
+		"agentType":    "opencode",
+		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
+		"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
+		"toolbox":      map[string]interface{}{"enabled": true},
+		"buildkit": map[string]interface{}{
+			"enabled":   true,
+			"namespace": "test-build",
+		},
+		"browser": map[string]interface{}{
+			"enabled":   true,
+			"image":     map[string]interface{}{"repository": "jlesage/chromium", "tag": "v26.10.1"},
+			"resources": map[string]interface{}{},
+			"shmSize":   "512Mi",
+		},
+		"codeServer": map[string]interface{}{
+			"enabled":   true,
+			"image":     map[string]interface{}{"repository": "codercom/code-server", "tag": "4.140.0"},
+			"resources": map[string]interface{}{},
+		},
+		"cloneRepo": map[string]interface{}{
+			"enabled": true,
+			"repos":   []interface{}{map[string]interface{}{"url": "https://github.com/test/repo"}},
+		},
+		"k8sSandbox": map[string]interface{}{"enabled": true, "namespace": "test-sandbox"},
+		"registry": map[string]interface{}{
+			"enabled":     true,
+			"persistence": map[string]interface{}{"size": "1Gi"},
+			"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
+			"resources":   map[string]interface{}{},
+		},
+	}
+}
+
 // allInstanceChartKinds returns the union of rendered kinds across multiple
 // render variants (ingress, HTTPRoute, persistent, task mode, each with all
 // capabilities on).
 func allInstanceChartKinds(t *testing.T) map[string]struct{} {
 	t.Helper()
+
 	variants := []struct {
 		name   string
 		values map[string]interface{}
 	}{
-		// Persistent mode, all features on, ingress routing.
+		// Persistent mode, ingress routing.
 		{
 			name: "persistent+ingress+all",
-			values: map[string]interface{}{
-				"agentType":    "opencode",
-				"mode":         "persistent",
-				"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
-				"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
-				"toolbox":      map[string]interface{}{"enabled": true},
-				"buildkit": map[string]interface{}{
-					"enabled":   true,
-					"namespace": "test-build",
-				},
-				"browser": map[string]interface{}{
-					"enabled":   true,
-					"image":     map[string]interface{}{"repository": "jlesage/chromium", "tag": "v26.10.1"},
-					"resources": map[string]interface{}{},
-					"shmSize":   "512Mi",
-				},
-				"codeServer": map[string]interface{}{
-					"enabled":   true,
-					"image":     map[string]interface{}{"repository": "codercom/code-server", "tag": "4.140.0"},
-					"resources": map[string]interface{}{},
-				},
-				"ingress": map[string]interface{}{
+			values: func() map[string]interface{} {
+				v := allFeatures()
+				v["mode"] = "persistent"
+				v["ingress"] = map[string]interface{}{
 					"enabled":   true,
 					"host":      "test.example.com",
 					"className": "nginx",
 					"tls":       map[string]interface{}{"secretName": "test-tls"},
-				},
-				"cloneRepo": map[string]interface{}{
-					"enabled": true,
-					"repos":   []interface{}{map[string]interface{}{"url": "https://github.com/test/repo"}},
-				},
-				"k8sSandbox": map[string]interface{}{"enabled": true, "namespace": "test-sandbox"},
-				"registry": map[string]interface{}{
-					"enabled":     true,
-					"persistence": map[string]interface{}{"size": "1Gi"},
-					"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-					"resources":   map[string]interface{}{},
-				},
-			},
+				}
+				return v
+			}(),
 		},
-		// Persistent mode, HTTPRoute routing, all features on.
+		// Persistent mode, HTTPRoute routing.
 		{
 			name: "persistent+httproute+all",
-			values: map[string]interface{}{
-				"agentType":    "opencode",
-				"mode":         "persistent",
-				"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
-				"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
-				"toolbox":      map[string]interface{}{"enabled": true},
-				"buildkit": map[string]interface{}{
-					"enabled":   true,
-					"namespace": "test-build",
-				},
-				"browser": map[string]interface{}{
-					"enabled":   true,
-					"image":     map[string]interface{}{"repository": "jlesage/chromium", "tag": "v26.10.1"},
-					"resources": map[string]interface{}{},
-					"shmSize":   "512Mi",
-				},
-				"codeServer": map[string]interface{}{
-					"enabled":   true,
-					"image":     map[string]interface{}{"repository": "codercom/code-server", "tag": "4.140.0"},
-					"resources": map[string]interface{}{},
-				},
-				"ingress": map[string]interface{}{"enabled": false},
-				"httpRoute": map[string]interface{}{
+			values: func() map[string]interface{} {
+				v := allFeatures()
+				v["mode"] = "persistent"
+				v["ingress"] = map[string]interface{}{"enabled": false}
+				v["httpRoute"] = map[string]interface{}{
 					"enabled":    true,
 					"host":       "test.example.com",
 					"parentRefs": []interface{}{map[string]interface{}{"name": "gw", "kind": "Gateway"}},
-				},
-				"cloneRepo": map[string]interface{}{
-					"enabled": true,
-					"repos":   []interface{}{map[string]interface{}{"url": "https://github.com/test/repo"}},
-				},
-				"k8sSandbox": map[string]interface{}{"enabled": true, "namespace": "test-sandbox"},
-				"registry": map[string]interface{}{
-					"enabled":     true,
-					"persistence": map[string]interface{}{"size": "1Gi"},
-					"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-					"resources":   map[string]interface{}{},
-				},
-			},
+				}
+				return v
+			}(),
 		},
-		// Task mode, all features on, HTTPRoute routing.
+		// Task mode, HTTPRoute routing.
 		{
 			name: "task+httproute+all",
-			values: map[string]interface{}{
-				"agentType":    "opencode",
-				"mode":         "task",
-				"task":         map[string]interface{}{"instructions": "test"},
-				"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
-				"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
-				"toolbox":      map[string]interface{}{"enabled": true},
-				"buildkit": map[string]interface{}{
-					"enabled":   true,
-					"namespace": "test-build",
-				},
-				"browser": map[string]interface{}{
-					"enabled":   true,
-					"image":     map[string]interface{}{"repository": "jlesage/chromium", "tag": "v26.10.1"},
-					"resources": map[string]interface{}{},
-					"shmSize":   "512Mi",
-				},
-				"codeServer": map[string]interface{}{
-					"enabled":   true,
-					"image":     map[string]interface{}{"repository": "codercom/code-server", "tag": "4.140.0"},
-					"resources": map[string]interface{}{},
-				},
-				"ingress": map[string]interface{}{"enabled": false},
-				"httpRoute": map[string]interface{}{
+			values: func() map[string]interface{} {
+				v := allFeatures()
+				v["mode"] = "task"
+				v["task"] = map[string]interface{}{"instructions": "test"}
+				v["ingress"] = map[string]interface{}{"enabled": false}
+				v["httpRoute"] = map[string]interface{}{
 					"enabled":    true,
 					"host":       "test.example.com",
 					"parentRefs": []interface{}{map[string]interface{}{"name": "gw", "kind": "Gateway"}},
-				},
-				"cloneRepo": map[string]interface{}{
-					"enabled": true,
-					"repos":   []interface{}{map[string]interface{}{"url": "https://github.com/test/repo"}},
-				},
-				"k8sSandbox": map[string]interface{}{"enabled": true, "namespace": "test-sandbox"},
-				"registry": map[string]interface{}{
-					"enabled":     true,
-					"persistence": map[string]interface{}{"size": "1Gi"},
-					"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-					"resources":   map[string]interface{}{},
-				},
-			},
+				}
+				return v
+			}(),
 		},
 	}
 
