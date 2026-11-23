@@ -412,7 +412,7 @@ summarizes the security posture of each container.
 | agent-tools-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | ssh-stage (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | clone (Clone Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
-| browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | same pod | ports 5800/9222 via `allow-exposed-ports` |
+| browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | same pod | port 5800 via `allow-exposed-ports`; `:9222` (CDP) localhost-only |
 | code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | same pod | port 8080 via `allow-exposed-ports` |
 | registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | `allow-registry` on `:5000` from same-ns (+ sandbox in restricted) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
@@ -434,12 +434,15 @@ summarizes the security posture of each container.
   to completion before the main containers start.
 - **Clone Job** runs as UID 1000 with no SA token — it only needs to clone
   a git repository into an emptyDir volume at install time.
-- **Browser (Chromium)** requires root and additional capabilities because
-  Chromium's sandbox model needs `setuid`/`setgid` to create sandboxed
-  child processes, `dac_override`/`fowner` for file operations, and
-  `net_bind_service` for privileged ports. The browser sidecar is the
-  only component that forces the agent namespace down from `restricted`
-  to `baseline` PSA.
+- **Browser (Chromium)** runs as root with additional capabilities
+  because the image's init system (s6/cont-init) starts as root to chown
+  its configuration directories and then drops to UID 1000. Chromium's
+  own sandbox is *disabled* (the image uses its documented unprivileged
+  fallback). The capabilities (`setuid`/`setgid`, `dac_override`/`fowner`,
+  `net_bind_service`) are for the init process, not for Chromium's
+  sandbox. The browser stays within `baseline` PSA (no privileged
+  container, no hostPath). It is the only component that forces the agent
+  namespace down from `restricted` to `baseline`.
 - **code-server** runs non-root with all capabilities dropped. It only
   serves the VS Code web UI.
 - **Registry** runs non-root with a read-only root filesystem. It has no
@@ -456,10 +459,12 @@ summarizes the security posture of each container.
   `no_new_privs` breaks the `newuidmap` binary that pod user namespaces
   require. The `docker-config` Secret with registry credentials is
   written into the build namespace by AgentHive at provision time.
-- **buildkitd (kata / privileged)** are escape hatches. Kata requires a
-  privileged container with a RuntimeClass. Privileged mode gives the
-  build full node access and should only be used when rootless cannot
-  handle a particular build.
+- **buildkitd (kata)** runs a privileged container inside a lightweight
+  VM via a RuntimeClass (opt-in). The `privileged: true` applies inside
+  the VM, not on the host node. Kata requires a RuntimeClass to be
+  configured on the cluster.
+- **buildkitd (privileged)** is an escape hatch giving the build full
+  node access. Use only when rootless cannot handle a particular build.
 - **k8s sandbox** uses the scoped `agenthive-sandbox` ClusterRole which
   allows creating workloads, ConfigMaps, Secrets, Services (ClusterIP
   only), and related resources — but explicitly excludes `bind` and
@@ -555,10 +560,10 @@ cookies, useful for CI/CD pipelines, scripted automation, and any client
 that cannot maintain a browser session.
 
 **Format and storage.** Keys use the format
-`ahk_<96-bit-hex-id>_<256-bit-secret>` in URL-safe base64. Only the
-SHA-256 digest is stored, in a per-key Secret named
-`agenthive-key-<id>` in AgentHive's namespace. The raw key value is
-never stored.
+`ahk_<id>_<secret>` where the id is a 96-bit lowercase hex value and the
+secret is a 256-bit base64url-encoded value. Only the SHA-256 digest is
+stored, in a per-key Secret named `agenthive-key-<id>` in AgentHive's
+namespace. The raw key value is never stored.
 
 **Shown once.** The bearer token appears only in the `201` Create
 response. List, Get, and Revoke endpoints never return the key value.
@@ -570,6 +575,11 @@ Keys that have been expired for more than 7 days are automatically
 cleaned up.
 
 **Quota.** Each user is limited to 10 active keys.
+
+**`lastUsed` cadence.** The `lastUsedAt` timestamp is written at most
+once per hour to avoid excessive writes, so it is approximate and cannot
+serve as an exact audit trail. For precise usage tracking, use the audit
+log.
 
 **Revocation.** `DELETE /api/auth/keys/{id}` revokes a key. Only
 non-key identities (session or proxy auth) can revoke keys, preventing a
