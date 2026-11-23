@@ -185,12 +185,24 @@ are missing or ambiguous.
    host network can reach agents.
 
 10. **Field gating for non-admin users.** Only if `auth.mode` is `local`
-    or `proxy` and there will be non-admin users: *"By default non-admin
-    users cannot set hostname overrides, buildkit, the k8s sandbox, or
-    choose a runtime class, and can only use the default agent image and
-    tools images from the Harness catalog. Should any of these
-    be allowed for non-admin users?"* If the user wants to allow any, note
-    it — the admin can toggle them later in Settings → User field gating.
+     or `proxy` and there will be non-admin users: *"By default non-admin
+     users cannot set hostname overrides, buildkit, the k8s sandbox, or
+     choose a runtime class, and can only use the default agent image and
+     tools images from the Harness catalog. Should any of these
+     be allowed for non-admin users?"* If the user wants to allow any, note
+     it — the admin can toggle them later in Settings → User field gating.
+
+11. **Buildkit isolation.** If the user enables buildkit on any instance,
+     explain: *"Buildkitd runs in a separate namespace (`hive-<id>-build`)
+     with Pod Security `privileged`. The default isolation mode is
+     **rootless** (UID 1000, non-privileged, no `hostPID`). Pod user
+     namespaces (`hostUsers: false`) are on by default and require
+     Kubernetes >= 1.33 with runtime support — they map UID 0 inside
+     build containers to a high UID on the node. Your cluster is
+     Kubernetes \<version\>; this \<is/is not\> supported. Other options:
+     **Kata** (lightweight VM, needs a RuntimeClass) and **Privileged**
+     (escape hatch, full node access)."* The admin can change the default
+     later on the Harness page.
 
 ## Step 4: Generate `values.yaml`
 
@@ -372,8 +384,11 @@ Tell the user:
 - The access-control decision from question 6.
 - How to uninstall: `helm uninstall <release> -n <namespace>`. Delete the
   agent instances from the UI first, because each one lives in its own
-  namespace and Helm release that the uninstall doesn't remove. The
-  `agenthive-saved-configs` PVC is deleted with the release. The CRD
-  `agentinstances.agenthive.io` is kept on uninstall; delete it with
+  namespace and Helm release that the uninstall doesn't remove. Each
+  instance with buildkit enabled also has a `hive-<id>-build` namespace
+  (buildkitd), and each with k8s sandbox has a `hive-<id>-sandbox`
+  namespace. The `agenthive-saved-configs` PVC is deleted with the
+  release. The CRD `agentinstances.agenthive.io` is kept on uninstall;
+  delete it with
   `kubectl delete crd agentinstances.agenthive.io` once no `AgentInstance`
   is left (see `docs/installation.md`, "Uninstalling").
