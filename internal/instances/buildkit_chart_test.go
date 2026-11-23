@@ -664,3 +664,188 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+// TestBuildkitUnixSocketProbes: probes use the unix socket, not TCP.
+func TestBuildkitUnixSocketProbes(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		values["dockerConfigSecretName"] = "test-docker-config"
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				// Probes must use unix socket, not tcp://localhost.
+				if strings.Contains(doc, "tcp://localhost") {
+					t.Errorf("isolation=%s: probe references tcp://localhost", isolation)
+				}
+				if !strings.Contains(doc, "unix:///run/buildkit-probe/buildkitd.sock") {
+					t.Errorf("isolation=%s: probe does not use unix socket", isolation)
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				c := dep.Spec.Template.Spec.Containers[0]
+				// Check readiness probe
+				if c.ReadinessProbe == nil || len(c.ReadinessProbe.Exec.Command) == 0 {
+					t.Fatalf("isolation=%s: no readiness probe", isolation)
+				}
+				cmd := strings.Join(c.ReadinessProbe.Exec.Command, " ")
+				if !strings.Contains(cmd, "unix:///run/buildkit-probe/buildkitd.sock") {
+					t.Errorf("isolation=%s: readiness probe does not use unix socket: %s", isolation, cmd)
+				}
+				// Check liveness probe
+				if c.LivenessProbe == nil || len(c.LivenessProbe.Exec.Command) == 0 {
+					t.Fatalf("isolation=%s: no liveness probe", isolation)
+				}
+				cmd = strings.Join(c.LivenessProbe.Exec.Command, " ")
+				if !strings.Contains(cmd, "unix:///run/buildkit-probe/buildkitd.sock") {
+					t.Errorf("isolation=%s: liveness probe does not use unix socket: %s", isolation, cmd)
+				}
+				// Check args include unix socket listener
+				args := strings.Join(c.Args, " ")
+				if !strings.Contains(args, "--addr=unix:///run/buildkit-probe/buildkitd.sock") {
+					t.Errorf("isolation=%s: buildkitd args missing unix socket listener", isolation)
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitRootFlag: --root=/var/lib/buildkit is in every mode's args.
+func TestBuildkitRootFlag(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				c := dep.Spec.Template.Spec.Containers[0]
+				found := false
+				for _, arg := range c.Args {
+					if arg == "--root=/var/lib/buildkit" {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Errorf("isolation=%s: missing --root=/var/lib/buildkit in args", isolation)
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitRootlessFsGroup: fsGroup: 1000 is set in rootless mode only.
+func TestBuildkitRootlessFsGroup(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				podSC := dep.Spec.Template.Spec.SecurityContext
+				if isolation == "rootless" {
+					if podSC == nil || podSC.FSGroup == nil || *podSC.FSGroup != 1000 {
+						t.Errorf("rootless: pod-level fsGroup should be 1000, got %v", podSC)
+					}
+				} else {
+					if podSC != nil && podSC.FSGroup != nil {
+						t.Errorf("isolation=%s: pod-level fsGroup should not be set", isolation)
+					}
+				}
+			}
+		}
+	}
+}
+
+// TestBuildkitDockerConfigMount: with dockerConfigSecretName set,
+// buildkitd has DOCKER_CONFIG=/etc/buildkit-docker, the matching mount,
+// and no /root/.docker.
+func TestBuildkitDockerConfigMount(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		values := buildkitValues(isolation, true)
+		values["dockerConfigSecretName"] = "test-docker-config"
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			// No /root/.docker in the manifest
+			if strings.Contains(manifest, "/root/.docker") {
+				t.Errorf("isolation=%s: manifest contains /root/.docker", isolation)
+			}
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
+				}
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				c := dep.Spec.Template.Spec.Containers[0]
+				// Check DOCKER_CONFIG env
+				dcFound := false
+				for _, e := range c.Env {
+					if e.Name == "DOCKER_CONFIG" {
+						dcFound = true
+						if e.Value != "/etc/buildkit-docker" {
+							t.Errorf("isolation=%s: DOCKER_CONFIG = %q, want /etc/buildkit-docker", isolation, e.Value)
+						}
+					}
+				}
+				if !dcFound {
+					t.Errorf("isolation=%s: missing DOCKER_CONFIG env", isolation)
+				}
+				// Check mount at /etc/buildkit-docker
+				mountFound := false
+				for _, vm := range c.VolumeMounts {
+					if vm.Name == "docker-config" {
+						mountFound = true
+						if vm.MountPath != "/etc/buildkit-docker" {
+							t.Errorf("isolation=%s: docker-config mountPath = %q, want /etc/buildkit-docker", isolation, vm.MountPath)
+						}
+					}
+				}
+				if !mountFound {
+					t.Errorf("isolation=%s: missing docker-config volume mount", isolation)
+				}
+			}
+		}
+	}
+}
