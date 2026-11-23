@@ -804,7 +804,7 @@ function HarnessCapabilitiesSection() {
                 <Field label="Repository">
                   <Input value={images.buildkitRepository} onChange={(e) => updateImage("buildkitRepository", e.target.value)} />
                 </Field>
-                <Field label="Tag">
+                <Field label="Tag" hint="In rootless mode the -rootless variant of this tag is used.">
                   <Input value={images.buildkitTag} onChange={(e) => updateImage("buildkitTag", e.target.value)} />
                 </Field>
                 {hexLabelField("buildkitLabel")}

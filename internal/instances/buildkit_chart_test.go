@@ -849,3 +849,44 @@ func TestBuildkitDockerConfigMount(t *testing.T) {
 		}
 	}
 }
+
+func TestRootlessBuildkitTag(t *testing.T) {
+	tests := []struct {
+		input, want string
+	}{
+		{"", "rootless"},
+		{"latest", "rootless"},
+		{"v0.35.1", "v0.35.1-rootless"},
+		{"v0.35.1-rootless", "v0.35.1-rootless"},
+		{"rootless", "rootless"},
+		{"mytag", "mytag-rootless"},
+	}
+	for _, tt := range tests {
+		got := rootlessBuildkitTag(tt.input)
+		if got != tt.want {
+			t.Errorf("rootlessBuildkitTag(%q) = %q, want %q", tt.input, got, tt.want)
+		}
+	}
+}
+
+func TestResolveBuildkitImage(t *testing.T) {
+	tests := []struct {
+		repo, tag, isolation string
+		wantRepo, wantTag    string
+	}{
+		{"", "", "rootless", "moby/buildkit", "rootless"},
+		{"", "latest", "rootless", "moby/buildkit", "rootless"},
+		{"", "v0.35.1", "rootless", "moby/buildkit", "v0.35.1-rootless"},
+		{"", "v0.35.1", "privileged", "moby/buildkit", "v0.35.1"},
+		{"", "v0.35.1", "kata", "moby/buildkit", "v0.35.1"},
+		{"myrepo", "latest", "rootless", "myrepo", "rootless"},
+		{"myrepo", "v0.10.0", "privileged", "myrepo", "v0.10.0"},
+	}
+	for _, tt := range tests {
+		gotRepo, gotTag := resolveBuildkitImage(tt.repo, tt.tag, tt.isolation)
+		if gotRepo != tt.wantRepo || gotTag != tt.wantTag {
+			t.Errorf("resolveBuildkitImage(%q, %q, %q) = %q:%q, want %q:%q",
+				tt.repo, tt.tag, tt.isolation, gotRepo, gotTag, tt.wantRepo, tt.wantTag)
+		}
+	}
+}
