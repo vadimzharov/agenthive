@@ -244,6 +244,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [applying, setApplying] = useState(false);
   // The apply's steps as the controller reports them (issue #141).
   const [progress, setProgress] = useState(null);
+  // Fleet-wide buildkit isolation setting — used to show the privileged
+  // warning in the dialog even when the instance hasn't been saved yet.
+  const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
@@ -389,6 +392,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .getUserFieldGatingSettings()
       .then(setGatingSettings)
       .catch(() => setGatingSettings({}));
+    api
+      .getBuildkitSettings()
+      .then((s) => setBuildkitIsolationSetting(s.isolation || ""))
+      .catch(() => setBuildkitIsolationSetting(""));
     api
       .getHarnessToolImages()
       .then((imgs) => {
@@ -832,11 +839,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   );
   const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
   const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
-  const podSecurity = form.buildkitEnabled && form.buildkitIsolation === "privileged"
-    ? { level: "privileged", reason: "buildkit runs privileged" }
-    : form.browserEnabled
-      ? { level: "baseline", reason: "browser runs as root with added capabilities" }
-      : { level: "restricted", reason: "" };
+  const podSecurity = form.browserEnabled
+    ? { level: "baseline", reason: "browser runs as root with added capabilities" }
+    : { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.
@@ -1605,6 +1610,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <span>
                           buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
                         </span>
+                      </p>
+                    )}
+                    {form.buildkitEnabled && !editingName && buildkitIsolationSetting === "privileged" && (
+                      <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
+                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
+                        <span>
+                          Fleet buildkit isolation is &quot;privileged&quot;: anyone controlling an agent&apos;s builds can gain root on the node
+                        </span>
+                      </p>
+                    )}
+                    {form.buildkitEnabled && editingName && form.buildkitIsolation !== buildkitIsolationSetting && buildkitIsolationSetting && (
+                      <p className="text-xs text-muted-foreground my-2">
+                        Saving applies buildkit isolation: {buildkitIsolationSetting}
                       </p>
                     )}
                     {toolboxOff && <NeedsToolbox what="Building and pushing images (buildctl, crane)" />}
