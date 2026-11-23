@@ -118,9 +118,11 @@ spec:
             {{- if and (eq .Values.buildkit.isolation "rootless") .Values.buildkit.userNamespace }}
             - name: subuid
               mountPath: /etc/subuid
+              subPath: subuid
               readOnly: true
             - name: subgid
               mountPath: /etc/subgid
+              subPath: subgid
               readOnly: true
             {{- end }}
           readinessProbe:

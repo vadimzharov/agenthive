@@ -920,10 +920,10 @@ func TestBuildkitSubuidSubgid(t *testing.T) {
 			}
 			c := dep.Spec.Template.Spec.Containers[0]
 			for _, vm := range c.VolumeMounts {
-				if vm.Name == "subuid" && vm.MountPath == "/etc/subuid" {
+				if vm.Name == "subuid" && vm.MountPath == "/etc/subuid" && vm.SubPath == "subuid" {
 					foundSubuidMount = true
 				}
-				if vm.Name == "subgid" && vm.MountPath == "/etc/subgid" {
+				if vm.Name == "subgid" && vm.MountPath == "/etc/subgid" && vm.SubPath == "subgid" {
 					foundSubgidMount = true
 				}
 			}
