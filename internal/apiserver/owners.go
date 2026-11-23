@@ -1,7 +1,6 @@
 package apiserver
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -176,7 +175,7 @@ func (s *Server) handleRekeyOwner(w http.ResponseWriter, r *http.Request) {
 		To     string `json:"to"`
 		DryRun bool   `json:"dryRun"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
