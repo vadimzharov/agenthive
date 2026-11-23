@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"sigs.k8s.io/yaml"
 )
@@ -267,7 +268,6 @@ func TestBuildkitNoPEM(t *testing.T) {
 // agent pods in the release namespace.
 func TestBuildkitNetworkPolicyPeers(t *testing.T) {
 	values := buildkitValues("rootless", true)
-	values["instanceId"] = "testid123"
 	rendered := renderInstanceChart(t, values)
 
 	for name, manifest := range rendered {
@@ -300,9 +300,9 @@ func TestBuildkitNetworkPolicyPeers(t *testing.T) {
 		if peer.PodSelector == nil {
 			t.Error("missing podSelector")
 		} else {
-			id := peer.PodSelector.MatchLabels["agenthive.io/instance-id"]
-			if id != "testid123" {
-				t.Errorf("podSelector instance-id = %q, want testid123", id)
+			client := peer.PodSelector.MatchLabels["agenthive.io/buildkit-client"]
+			if client != "true" {
+				t.Errorf("podSelector buildkit-client = %q, want true", client)
 			}
 		}
 		if len(rule.Ports) != 1 || rule.Ports[0].Port == nil {
@@ -474,6 +474,46 @@ func TestBuildkitCrossNamespaceBUILDKIT_HOST(t *testing.T) {
 		}
 		if !strings.Contains(manifest, "test-buildkitd.test-build.svc:1234") {
 			t.Error("BUILDKIT_HOST should use cross-namespace Service DNS")
+		}
+	}
+}
+
+// TestBuildkitClientLabelOnAgentPods: the buildkit-client label is present
+// on both StatefulSet and task Job pod templates when buildkit is enabled.
+func TestBuildkitClientLabelOnAgentPods(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	rendered := renderInstanceChart(t, values)
+
+	// Check StatefulSet
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var sts appsv1.StatefulSet
+		if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+			t.Fatal(err)
+		}
+		label := sts.Spec.Template.Labels["agenthive.io/buildkit-client"]
+		if label != "true" {
+			t.Errorf("StatefulSet pod label agenthive.io/buildkit-client = %q, want true", label)
+		}
+	}
+
+	// Check task Job
+	values["mode"] = "task"
+	values["task"] = map[string]interface{}{"instructions": "test"}
+	rendered = renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "task-job.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var job batchv1.Job
+		if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+			t.Fatal(err)
+		}
+		label := job.Spec.Template.Labels["agenthive.io/buildkit-client"]
+		if label != "true" {
+			t.Errorf("task Job pod label agenthive.io/buildkit-client = %q, want true", label)
 		}
 	}
 }

@@ -38,6 +38,7 @@ func renderAgentPodSpec(t *testing.T, agentType, mode string) corev1.PodSpec {
 		"skills": map[string]interface{}{
 			"k8s-awareness": map[string]interface{}{"enabled": true},
 		},
+		"buildkit":     map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 	values, err := chartutil.ToRenderValues(chart, raw, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
