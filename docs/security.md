@@ -319,42 +319,56 @@ Read this before exposing AgentHive beyond your own workstation.
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and
   whatever LLM API `opencode.json` points at, and a safe default egress
-  allowlist for that is cluster/provider-specific. Add one yourself in
-  `internal/instances/networkpolicy_multiuser.go` if your threat model needs it (e.g.
-  these agents should never reach your internal network).
+  allowlist for that is cluster/provider-specific. This is a known
+  limitation. Consider adding a cluster-level egress NetworkPolicy to
+  restrict access to sensitive destinations such as the cloud metadata
+  service IP (e.g. `169.254.169.254`) or the Kubernetes API server, so
+  a compromised agent cannot easily pivot to cluster resources or cloud
+  APIs.
 - **User field gating (issue #228).** In `auth.mode=local` or `proxy`,
   non-admin users cannot set certain instance fields by default: hostname
   overrides (`ingressHost`, `codeServerHost`, `browserHost`,
-  `opencodeTerminalHost`), buildkit (`buildkitEnabled` — privileged
-  container with `hostPID`), the k8s sandbox (`k8sSandboxEnabled` —
-  separate namespace with `admin` ClusterRole), and runtime class
-  (controlled by an admin-set allowlist with a default). These controls
-  live at `PUT /api/settings/user-field-gating` (admin-only). An admin
-  can toggle each one to allow non-admin users to set the corresponding
-  field. De-escalation (turning off buildkit or sandbox) is always
-  allowed for any user. Existing instances keep their values; gating
-  only applies to Create and Update operations. In `auth.mode=none`
-  everyone is admin, so gating has no effect.
+  `opencodeTerminalHost`), buildkit (`buildkitEnabled` — runs buildkitd
+  in a separate `hive-<id>-build` namespace; default isolation is
+  rootless, non-privileged, no `hostPID`), the k8s sandbox
+  (`k8sSandboxEnabled` — separate namespace with the scoped
+  `agenthive-sandbox` ClusterRole, which excludes `bind`/escalate), and
+  runtime class (controlled by an admin-set allowlist with a default).
+  These controls live at `PUT /api/settings/user-field-gating`
+  (admin-only). An admin can toggle each one to allow non-admin users to
+  set the corresponding field. De-escalation (turning off buildkit or
+  sandbox) is always allowed for any user. Existing instances keep their
+  values; gating only applies to Create and Update operations. In
+  `auth.mode=none` everyone is admin, so gating has no effect.
 - **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
-  rules: buildkitd (`:1234`) and the registry (`:5000`) only from the same
-  namespace, and the agent's UI ports (4096, 7681, 8080, 5800) through
-  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on
-  `networkPolicy.exposedPorts`:
+  rules for the agent's UI ports (4096, 7681, 8080, 5800) through
+  `allow-exposed-ports`, and for the registry (`:5000`) through
+  `allow-registry-from-same-namespace`. What `allow-exposed-ports` admits
+  depends on `networkPolicy.exposedPorts`:
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
-    password is the only barrier.
+    password is the only barrier. The registry (`:5000`) is reachable from
+    any pod in the same namespace.
   - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
     under `none` AgentHive logs that it's ignored and keeps `open`): the UI
     ports only from the instance's own namespace, its sandbox namespace,
     AgentHive's namespace (terminal, browser and edit-session proxies) and
     each peer in `networkPolicy.ingressFrom` (raw `NetworkPolicyPeer`
     objects: set it to your ingress controller's or Gateway's namespace or
-    pods, or public hostnames stop answering). buildkitd and the registry
-    also accept the sandbox namespace. The sandbox namespace gets its own
-    `default-deny-ingress` plus `allow-sandbox-ingress` (from the parent
-    instance namespace, itself, and `ingressFrom`). Another user's agent is
-    denied everywhere.
+    pods, or public hostnames stop answering). The registry (`:5000`) also
+    accepts traffic from the sandbox namespace. The sandbox namespace gets
+    its own `default-deny-ingress` plus `allow-sandbox-ingress` (from the
+    parent instance namespace, itself, and `ingressFrom`). Another user's
+    agent is denied everywhere.
+
+  buildkitd runs in the separate `hive-<id>-build` namespace, not in the
+  agent's namespace. Its NetworkPolicy (`buildkitd-networkpolicy.yaml`)
+  allows ingress on `:1234` only from pods in `hive-<id>` with the label
+  `agenthive.io/buildkit-client: "true"`. Sandbox workloads cannot reach
+  buildkitd: the build-namespace NP's `namespaceSelector` targets
+  `hive-<id>` only, and the agent SA has no RBAC in `hive-<id>` to create
+  pods with that label there.
 
   These are standard `NetworkPolicy` objects, so they need a CNI that
   enforces them (Calico, Cilium, kube-router, ...). On a non-enforcing CNI
