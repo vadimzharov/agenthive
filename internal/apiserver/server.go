@@ -302,6 +302,9 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/k8s-sandbox", admin, s.handleGetK8sSandboxSettings)
 	s.route("PUT /api/settings/k8s-sandbox", admin, s.handleSetK8sSandboxSettings)
 
+	s.route("GET /api/settings/buildkit", user, s.handleGetBuildkitIsolationSettings)
+	s.route("PUT /api/settings/buildkit", admin, s.handleSetBuildkitIsolationSettings)
+
 	s.route("GET /api/settings/llm-endpoints", user, s.handleGetLLMEndpoints)
 	s.route("PUT /api/settings/llm-endpoints", admin, s.handleSetLLMEndpoints)
 

@@ -3,7 +3,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: {{ .Release.Name }}-buildkitd
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ .Values.buildkit.namespace }}
 spec:
   selector:
     app: {{ .Release.Name }}-buildkitd

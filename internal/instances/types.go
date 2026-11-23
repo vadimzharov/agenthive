@@ -454,6 +454,12 @@ type StoredSpec struct {
 	// RenderedWithCR is the fingerprint from the CR status, populated
 	// by crToSpec, used for update-available detection (#240).
 	RenderedWithCR *v1alpha1.RenderedWithStatus `json:"-"`
+	// BuildkitCertExpiresCR is the server cert NotAfter from the CR
+	// status, populated by crToSpec, used for cert expiry detection (#281).
+	BuildkitCertExpiresCR *metav1.Time `json:"-"`
+	// BuildkitIsolationCR is the isolation mode buildkitd was last
+	// applied with (status.buildkitIsolation), populated by crToSpec.
+	BuildkitIsolationCR string `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
@@ -962,6 +968,11 @@ type Instance struct {
 	// (e.g. "browser: runs as root with added capabilities"). Empty for
 	// "restricted" instances.
 	PodSecurityReasons []string `json:"podSecurityReasons,omitempty"`
+
+	// BuildkitIsolation is the effective buildkit isolation mode
+	// ("rootless", "kata", or "privileged") when buildkit is enabled.
+	// Empty string when buildkit is disabled.
+	BuildkitIsolation string `json:"buildkitIsolation,omitempty"`
 }
 
 // ---- Field gating (issue #228) ----

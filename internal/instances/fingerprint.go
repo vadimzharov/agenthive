@@ -111,7 +111,7 @@ func harnessHashOf(data []byte) string {
 // HarnessHashesFromSpec computes per-agent Harness hashes for the given
 // spec and global render inputs. Only inputs that affect this agent's
 // rendered objects are hashed. Returns map keyed by stable category name.
-func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, capResources HarnessCapabilityResources, runtime RuntimeImage, routing RoutingSettings, builtinSkills map[string]HarnessSkill) map[string]string {
+func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, capResources HarnessCapabilityResources, runtime RuntimeImage, routing RoutingSettings, builtinSkills map[string]HarnessSkill, buildkitIsolation BuildkitIsolationSettings) map[string]string {
 	hashes := make(map[string]string)
 
 	// Runtime image — always rendered.
@@ -121,6 +121,7 @@ func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, cap
 	if spec.BuildkitEnabled {
 		hashes["capability.buildkit.image"] = hashCapabilityImage(harness.BuildkitRepository, harness.BuildkitTag)
 		hashes["capability.buildkit.resources"] = hashCapabilityResources(capResources.BuildkitRequestsCPU, capResources.BuildkitRequestsMemory, capResources.BuildkitLimitsCPU, capResources.BuildkitLimitsMemory)
+		hashes["buildkit.isolation"] = hashBuildkitIsolation(buildkitIsolation)
 	}
 	if spec.RegistryEnabled {
 		hashes["capability.registry.image"] = hashCapabilityImage(harness.RegistryRepository, harness.RegistryTag)
@@ -172,6 +173,15 @@ func hashCapabilityResources(reqCPU, reqMem, limCPU, limMem string) string {
 		"requestsMemory": reqMem,
 		"limitsCPU":      limCPU,
 		"limitsMemory":   limMem,
+	})
+	return harnessHashOf(data)
+}
+
+func hashBuildkitIsolation(s BuildkitIsolationSettings) string {
+	data, _ := json.Marshal(map[string]interface{}{
+		"isolation":        s.Isolation,
+		"userNamespace":    s.UserNamespace,
+		"runtimeClassName": s.RuntimeClassName,
 	})
 	return harnessHashOf(data)
 }
@@ -311,6 +321,8 @@ func hashKeyToReason(key string) string {
 		return "routing"
 	case key == "skills.builtin":
 		return "built-in skills"
+	case key == "buildkit.isolation":
+		return "buildkit isolation"
 	case strings.HasPrefix(key, "capability."):
 		parts := strings.SplitN(key, ".", 3)
 		if len(parts) == 3 {
@@ -342,11 +354,12 @@ func (rw *RenderedWith) toCR() *v1alpha1.RenderedWithStatus {
 }
 
 type renderInputs struct {
-	harness       HarnessCapabilityImages
-	capResources  HarnessCapabilityResources
-	runtimeImage  RuntimeImage
-	routing       RoutingSettings
-	builtinSkills map[string]HarnessSkill
+	harness           HarnessCapabilityImages
+	capResources      HarnessCapabilityResources
+	runtimeImage      RuntimeImage
+	routing           RoutingSettings
+	builtinSkills     map[string]HarnessSkill
+	buildkitIsolation BuildkitIsolationSettings
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -370,6 +383,9 @@ func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error
 	if inputs.builtinSkills, err = p.agentSettings.GetHarnessSkills(ctx); err != nil {
 		return renderInputs{}, fmt.Errorf("resolving harness skills: %w", err)
 	}
+	if p.agentSettings != nil {
+		inputs.buildkitIsolation, _ = p.agentSettings.GetBuildkitIsolationSettings(ctx)
+	}
 	return inputs, nil
 }
 
@@ -382,6 +398,6 @@ func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
 	return &RenderedWith{
 		AgentHiveVersion: version.Version,
 		ChartHash:        ChartHash(),
-		HarnessHashes:    HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills),
+		HarnessHashes:    HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation),
 	}
 }

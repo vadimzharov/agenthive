@@ -289,7 +289,8 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 			"repository": "example/agent",
 			"tag":        "test",
 		},
-		"toolbox": map[string]interface{}{"enabled": false},
+		"toolbox":  map[string]interface{}{"enabled": false},
+		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
 	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
@@ -393,6 +394,7 @@ func TestTaskJobNoEmptyInitContainers(t *testing.T) {
 		},
 		"toolbox":           map[string]interface{}{"enabled": false},
 		"toolsDeliveryMode": "image-volume",
+		"buildkit":          map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
 	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
@@ -447,7 +449,8 @@ func TestBrowserServiceNotRenderedForTaskMode(t *testing.T) {
 			"repository": "example/agent",
 			"tag":        "test",
 		},
-		"toolbox": map[string]interface{}{"enabled": false},
+		"toolbox":  map[string]interface{}{"enabled": false},
+		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
 	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
@@ -496,6 +499,7 @@ func TestBrowserSkillContainsTaskModeNote(t *testing.T) {
 		"skills": map[string]interface{}{
 			"browser": map[string]interface{}{"enabled": true},
 		},
+		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 
 	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)

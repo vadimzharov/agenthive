@@ -104,8 +104,24 @@ func (p *Provisioner) applyCredentials(ctx context.Context, spec StoredSpec) err
 		if err := p.replaceSecret(ctx, namespace, dockerConfigSecretName(release), corev1.SecretTypeDockerConfigJson, data); err != nil {
 			return fmt.Errorf("writing docker-config secret: %w", err)
 		}
-	} else if err := p.deleteSecret(ctx, namespace, dockerConfigSecretName(release)); err != nil {
-		return fmt.Errorf("deleting docker-config secret: %w", err)
+		// Also write to the build namespace so buildkitd (which runs
+		// there) can mount the Secret cross-namespace is not possible
+		// for k8s Secrets.
+		if spec.BuildkitEnabled {
+			if err := p.replaceSecret(ctx, spec.buildNamespace(), dockerConfigSecretName(release), corev1.SecretTypeDockerConfigJson, data); err != nil {
+				return fmt.Errorf("writing docker-config secret to build namespace: %w", err)
+			}
+		}
+	} else {
+		if err := p.deleteSecret(ctx, namespace, dockerConfigSecretName(release)); err != nil {
+			return fmt.Errorf("deleting docker-config secret: %w", err)
+		}
+		// Also clean up the build namespace copy.
+		if spec.BuildkitEnabled {
+			if err := p.deleteSecret(ctx, spec.buildNamespace(), dockerConfigSecretName(release)); err != nil {
+				return fmt.Errorf("deleting docker-config secret from build namespace: %w", err)
+			}
+		}
 	}
 
 	return nil

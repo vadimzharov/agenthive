@@ -352,6 +352,20 @@ spec:
                       rendered objects are included.
                     type: object
                 type: object
+              buildkitCertExpires:
+                description: |-
+                  BuildkitCertExpires is the NotAfter time of the buildkitd server
+                  TLS certificate, set at apply time when buildkit is enabled. Used
+                  to flag instances whose buildkit cert is about to expire (#281).
+                format: date-time
+                type: string
+              buildkitIsolation:
+                description: |-
+                  BuildkitIsolation is the buildkit isolation mode (rootless, kata,
+                  privileged) the instance's buildkitd was last applied with; empty
+                  when buildkit is off or the instance was last applied by an
+                  AgentHive from before #281.
+                type: string
               conditions:
                 description: |-
                   Conditions are the detailed state: Applied (the spec is applied) and

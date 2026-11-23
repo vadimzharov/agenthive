@@ -83,24 +83,6 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 		},
 	}
 
-	allowBuildkitd := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-buildkitd-from-same-namespace",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-buildkitd"}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(1234))},
-				},
-			}},
-		},
-	}
-
 	allowRegistry := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "allow-registry-from-same-namespace",
@@ -119,7 +101,7 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 		},
 	}
 
-	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowBuildkitd, allowRegistry} {
+	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowRegistry} {
 		np := np
 		if err := upsert(ctx, func() error {
 			_, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Create(ctx, np, metav1.CreateOptions{})
@@ -213,30 +195,6 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		},
 	}
 
-	// Buildkitd: extended with sandbox namespace.
-	allowBuildkitd := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-buildkitd-from-same-namespace",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-buildkitd"}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{
-					{PodSelector: &metav1.LabelSelector{}},
-					{NamespaceSelector: &metav1.LabelSelector{
-						MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
-					}},
-				},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(1234))},
-				},
-			}},
-		},
-	}
-
 	// Registry: extended with sandbox namespace.
 	allowRegistry := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
@@ -261,7 +219,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		},
 	}
 
-	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowBuildkitd, allowRegistry} {
+	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowRegistry} {
 		np := np
 		if err := upsert(ctx, func() error {
 			_, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Create(ctx, np, metav1.CreateOptions{})

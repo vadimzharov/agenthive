@@ -37,6 +37,7 @@ func TestNonCodexAgentsDoNotRenderCodexConfig(t *testing.T) {
 			},
 			"toolbox":          map[string]interface{}{"enabled": false},
 			"opencodeTerminal": map[string]interface{}{"enabled": false},
+			"buildkit":         map[string]interface{}{"enabled": true, "namespace": "test-build"},
 		}
 		values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 		if err != nil {
@@ -83,6 +84,7 @@ func TestCodexConfigUsesSystemLayer(t *testing.T) {
 			},
 			"toolbox":          map[string]interface{}{"enabled": false},
 			"opencodeTerminal": map[string]interface{}{"enabled": false},
+			"buildkit":         map[string]interface{}{"enabled": true, "namespace": "test-build"},
 			"codexConfig": map[string]interface{}{
 				"enabled": true,
 				"content": "model = \"gateway-default\"\n",

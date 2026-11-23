@@ -1743,6 +1743,56 @@ The `POST /api/instances/check` and `POST /api/instances/{id}/check`
 precheck endpoints also return `403` with the same body, so the dialog
 can surface the error before closing.
 
+### Buildkit isolation settings
+
+`GET`/`PUT /api/settings/buildkit` (admin): the fleet-wide buildkitd
+isolation configuration. Changing these marks every buildkit-enabled
+instance as _Update available_ with reason "buildkit isolation" (the
+harness hash key changes), so the admin must run Update on each one.
+
+```json
+{
+  "isolation": "rootless",
+  "userNamespace": true,
+  "runtimeClassName": ""
+}
+```
+
+- **isolation** (`string`, default `"rootless"`): one of `"rootless"`,
+  `"kata"`, or `"privileged"`. Rootless is the default: buildkitd runs
+  as UID 1000 with `hostUsers: false` in a separate `hive-<id>-build`
+  namespace, using mTLS for the buildctl connection. Kata requires a
+  RuntimeClass. Privileged is an escape hatch — buildkitd runs with
+  `privileged: true`.
+- **userNamespace** (`bool`, default `true`): when `true` and isolation
+  is rootless, `hostUsers: false` is set on the buildkitd pod, requiring
+  Kubernetes ≥ 1.33 and runtime support. Turn off if buildkitd pods fail
+  with a user-namespace error.
+- **runtimeClassName** (`string`, default `""`): required when isolation
+  is `"kata"`. PUT validates that the named RuntimeClass exists on the
+  cluster. Ignored for other isolation modes.
+
+#### `buildkitIsolation` on instance response
+
+When `buildkitEnabled` is `true`, the instance GET response includes
+`"buildkitIsolation": "rootless"` (or `"kata"` / `"privileged"`): the mode
+this agent's buildkitd is **running** with, recorded at its last successful
+apply. It changes only when the agent is updated or saved, not when the
+admin setting changes (that shows up as the "buildkit isolation" update
+reason instead). An agent created but not yet applied reports the current
+setting; an agent last applied by an AgentHive from before rootless buildkit
+reports `"privileged"`, because it still runs the old privileged buildkitd
+until Update. This field is omitted when buildkit is disabled.
+
+#### `updateAvailable` reasons
+
+Two buildkit-related reasons can appear in the `updateAvailable` array:
+
+- **"buildkit isolation"**: the admin changed `isolation`, `userNamespace`,
+  or `runtimeClassName` since this instance was last applied.
+- **"buildkit certificate expires soon"**: the mTLS certificate for this
+  instance's buildkitd will expire within 30 days.
+
 ## Route index
 
 | Method | Path | Section |
@@ -1801,3 +1851,4 @@ can surface the error before closing.
 | GET, PUT | `/api/settings/litellm-endpoints` | Legacy alias of `llm-endpoints` |
 | GET | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |
 | PUT | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |
+| GET, PUT | `/api/settings/buildkit` | [Settings](#buildkit-isolation-settings) |

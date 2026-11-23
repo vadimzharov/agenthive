@@ -180,6 +180,7 @@ const EMPTY_FORM = {
   opencodeTerminalEnabled: true,
   opencodeTerminalHost: "",
   buildkitEnabled: false,
+  buildkitIsolation: "",
   registryEnabled: false,
   k8sSandboxEnabled: false,
   k8sAwarenessEnabled: false,
@@ -243,6 +244,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [applying, setApplying] = useState(false);
   // The apply's steps as the controller reports them (issue #141).
   const [progress, setProgress] = useState(null);
+  // Fleet-wide buildkit isolation setting — used to show the privileged
+  // warning in the dialog even when the instance hasn't been saved yet.
+  const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
@@ -389,6 +393,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .then(setGatingSettings)
       .catch(() => setGatingSettings({}));
     api
+      .getBuildkitSettings()
+      .then((s) => setBuildkitIsolationSetting(s.isolation || ""))
+      .catch(() => setBuildkitIsolationSetting(""));
+    api
       .getHarnessToolImages()
       .then((imgs) => {
         setHarnessToolImages(imgs);
@@ -437,6 +445,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         opencodeTerminalEnabled: s.opencodeTerminalEnabled === true,
         opencodeTerminalHost: s.opencodeTerminalHost || "",
         buildkitEnabled: s.buildkitEnabled === true,
+        buildkitIsolation: instance.buildkitIsolation || "",
         registryEnabled: s.registryEnabled === true,
         k8sSandboxEnabled: s.k8sSandboxEnabled === true,
         k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
@@ -830,11 +839,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   );
   const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
   const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
-  const podSecurity = form.buildkitEnabled
-    ? { level: "privileged", reason: "buildkit runs privileged" }
-    : form.browserEnabled
-      ? { level: "baseline", reason: "browser runs as root with added capabilities" }
-      : { level: "restricted", reason: "" };
+  const podSecurity = form.browserEnabled
+    ? { level: "baseline", reason: "browser runs as root with added capabilities" }
+    : { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.
@@ -1006,8 +1013,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <p>
             None of these images come with Docker, Podman, or any other way to build containers -- enabling
-            this bundles a <strong>buildkitd</strong> daemon in the same namespace instead, which the agent
-            talks to over the network via <code>buildctl</code> to build and push images.{" "}
+            this bundles a <strong>buildkitd</strong> daemon in its own namespace (hive-&lt;id&gt;-build),
+            reachable only from this agent over mTLS. The agent talks to it via <code>buildctl</code> to
+            build and push images.{" "}
             <strong>Deploy container registry</strong> adds a second, unauthenticated registry in this same
             namespace purely as a default push target when nothing else is configured -- it has no public
             endpoint, reachable only from inside the cluster. <strong>Registry credential</strong> is what
@@ -1597,6 +1605,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Deploy container registry
                     </label>
+                    {/* The fleet setting is what Create/Save applies; fall back to the
+                        agent's rendered mode only if the setting couldn't be read. */}
+                    {form.buildkitEnabled && (buildkitIsolationSetting || form.buildkitIsolation) === "privileged" && (
+                      <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
+                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
+                        <span>
+                          buildkitd runs privileged (fleet buildkit isolation setting): anyone controlling this agent&apos;s builds can gain root on the node
+                        </span>
+                      </p>
+                    )}
+                    {form.buildkitEnabled && editingName && form.buildkitIsolation !== buildkitIsolationSetting && buildkitIsolationSetting && (
+                      <p className="text-xs text-muted-foreground my-2">
+                        Saving applies buildkit isolation: {buildkitIsolationSetting}
+                      </p>
+                    )}
                     {toolboxOff && <NeedsToolbox what="Building and pushing images (buildctl, crane)" />}
                     <p className="text-xs text-muted-foreground mt-1">
                       A plain, unauthenticated registry in this instance's own namespace (no public endpoint) --

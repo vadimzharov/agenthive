@@ -15,9 +15,10 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
 
-  if (!instance) return null;
-
-  const ua = instance.updateAvailable;
+  // AgentPage renders this for every agent; an up-to-date agent has no
+  // updateAvailable, and there's nothing to confirm.
+  const ua = instance?.updateAvailable;
+  if (!instance || !ua) return null;
 
   const reset = () => {
     setPending(false);

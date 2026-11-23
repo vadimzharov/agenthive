@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
@@ -33,23 +34,23 @@ func TestPodSecurityFor(t *testing.T) {
 			wantReasons: []string{"browser: runs as root with added capabilities"},
 		},
 		{
-			name: "buildkit enabled is privileged",
-			spec: StoredSpec{
-				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
-				BuildkitEnabled: true,
-			},
-			wantLevel:   "privileged",
-			wantReasons: []string{"buildkit: buildkitd runs privileged"},
-		},
-		{
-			name: "buildkit takes precedence over browser",
+			name: "buildkit + browser is baseline (buildkit has no effect on agent ns)",
 			spec: StoredSpec{
 				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
 				BuildkitEnabled: true,
 				BrowserEnabled:  true,
 			},
-			wantLevel:   "privileged",
-			wantReasons: []string{"buildkit: buildkitd runs privileged"},
+			wantLevel:   "baseline",
+			wantReasons: []string{"browser: runs as root with added capabilities"},
+		},
+		{
+			name: "buildkit only is restricted",
+			spec: StoredSpec{
+				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
+				BuildkitEnabled: true,
+			},
+			wantLevel:   "restricted",
+			wantReasons: nil,
 		},
 		{
 			name: "code-server only is restricted",
@@ -127,7 +128,7 @@ func TestNamespaceLabelPSA(t *testing.T) {
 		t.Errorf("plain namespace enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 
-	// --- Create with buildkit → privileged ---
+	// --- Create with buildkit (rootless default) → restricted ---
 	specBuildkit := StoredSpec{
 		Name: "bk", ID: "dddd", Namespace: "hive-dddd",
 		BuildkitEnabled: true,
@@ -139,8 +140,9 @@ func TestNamespaceLabelPSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ns.Labels["pod-security.kubernetes.io/enforce"] != "privileged" {
-		t.Errorf("buildkit namespace enforce = %q, want privileged", ns.Labels["pod-security.kubernetes.io/enforce"])
+	// With default rootless isolation, agent namespace stays restricted.
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Errorf("buildkit (rootless) namespace enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 
 	// --- Update: toggle browser off → re-labels to restricted ---
@@ -207,5 +209,120 @@ func TestNamespaceEnsureIDConflict(t *testing.T) {
 	}
 	if got := err.Error(); got == "" {
 		t.Error("error message is empty")
+	}
+}
+
+// TestBuildNamespacePSA verifies buildNamespacePSA always returns
+// "privileged" (plan v2: rootless needs seccomp/AppArmor Unconfined).
+func TestBuildNamespacePSA(t *testing.T) {
+	for _, isolation := range []string{"rootless", "kata", "privileged"} {
+		got := buildNamespacePSA(isolation)
+		if got != "privileged" {
+			t.Errorf("buildNamespacePSA(%q) = %q, want privileged", isolation, got)
+		}
+	}
+}
+
+// TestEnsureBuildNamespace verifies the build namespace is created with
+// the correct PSA labels and ResourceQuota.
+func TestEnsureBuildNamespace(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{
+		k8s: client,
+		cfg: ProvisionerConfig{
+			DefaultResourceRequestsCPU:    "100m",
+			DefaultResourceRequestsMemory: "128Mi",
+			DefaultResourceLimitsMemory:   "256Mi",
+		},
+	}
+	spec := StoredSpec{Name: "dev", ID: "bbbb", Namespace: "hive-bbbb"}
+
+	if err := p.ensureBuildNamespace(ctx, spec, "rootless"); err != nil {
+		t.Fatalf("ensureBuildNamespace: %v", err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-bbbb-build", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get build namespace: %v", err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "privileged" {
+		t.Errorf("build namespace enforce = %q, want privileged", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+	if ns.Labels[instanceIDLabel] != "bbbb" {
+		t.Errorf("build namespace instanceID = %q, want bbbb", ns.Labels[instanceIDLabel])
+	}
+
+	// Check ResourceQuota exists.
+	rq, err := client.CoreV1().ResourceQuotas("hive-bbbb-build").Get(ctx, "buildkit-quota", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("get ResourceQuota: %v", err)
+	}
+	pods := rq.Spec.Hard[corev1.ResourcePods]
+	if pods.Cmp(*resource.NewQuantity(10, resource.DecimalSI)) != 0 {
+		t.Errorf("quota maxPods = %v, want 10", pods)
+	}
+}
+
+// TestTeardownBuildNamespace verifies the build namespace is deleted.
+func TestTeardownBuildNamespace(t *testing.T) {
+	ctx := context.Background()
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-cccc-build"},
+	}
+	client := fake.NewSimpleClientset(ns)
+	p := &Provisioner{k8s: client}
+
+	if err := p.teardownBuildNamespace(ctx, "hive-cccc-build"); err != nil {
+		t.Fatalf("teardownBuildNamespace: %v", err)
+	}
+
+	_, err := client.CoreV1().Namespaces().Get(ctx, "hive-cccc-build", metav1.GetOptions{})
+	if err == nil {
+		t.Fatal("build namespace should be deleted")
+	}
+}
+
+// TestTeardownBuildNamespaceNotFound verifies that deleting a non-existent
+// build namespace is not an error (best-effort).
+func TestTeardownBuildNamespaceNotFound(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client}
+
+	err := p.teardownBuildNamespace(ctx, "hive-dddd-build")
+	if err != nil {
+		t.Fatalf("teardownBuildNamespace on non-existent namespace should not error: %v", err)
+	}
+}
+
+// TestBuildNamespaceIdentity verifies buildNamespace() returns the
+// correct name.
+func TestBuildNamespaceIdentity(t *testing.T) {
+	spec := StoredSpec{Name: "dev", ID: "xxxx", Namespace: "hive-xxxx"}
+	got := spec.buildNamespace()
+	if got != "hive-xxxx-build" {
+		t.Errorf("buildNamespace() = %q, want hive-xxxx-build", got)
+	}
+}
+
+// TestRunningBuildkitIsolation: the instance view reports the mode
+// buildkitd was applied with, not the fleet setting (#281).
+func TestRunningBuildkitIsolation(t *testing.T) {
+	p := &Provisioner{} // no agentSettings: the setting reads as "rootless"
+	cases := []struct {
+		name string
+		spec StoredSpec
+		want string
+	}{
+		{"recorded privileged", StoredSpec{BuildkitIsolationCR: "privileged"}, "privileged"},
+		{"recorded rootless", StoredSpec{BuildkitIsolationCR: "rootless"}, "rootless"},
+		{"not yet applied uses setting", StoredSpec{Provisioning: true}, "rootless"},
+		{"applied before #281", StoredSpec{}, "privileged"},
+	}
+	for _, c := range cases {
+		if got := p.runningBuildkitIsolation(context.Background(), c.spec); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
 	}
 }

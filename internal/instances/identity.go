@@ -20,6 +20,9 @@ const (
 	// sandboxNamespaceSuffix is appended to an instance's namespace to
 	// form its k8s-sandbox namespace (hive-<id>-sandbox).
 	sandboxNamespaceSuffix = "-sandbox"
+	// buildNamespaceSuffix is appended to an instance's namespace to
+	// form its buildkit namespace (hive-<id>-build).
+	buildNamespaceSuffix = "-build"
 
 	// instanceIDAlphabet is the same alphabet Kubernetes uses for
 	// generateName suffixes: lowercase, DNS-safe, no vowels (so an ID can't
@@ -57,6 +60,10 @@ func (s StoredSpec) releaseName() string { return s.Namespace }
 // sandboxNamespace is the namespace this instance's k8s sandbox uses when
 // enabled. Derived, never user-chosen (see issue #110 / #111).
 func (s StoredSpec) sandboxNamespace() string { return s.Namespace + sandboxNamespaceSuffix }
+
+// buildNamespace is the namespace this instance's buildkitd uses when
+// buildkit is enabled. Derived, never user-chosen.
+func (s StoredSpec) buildNamespace() string { return s.Namespace + buildNamespaceSuffix }
 
 // defaultHost returns the suggested public hostname for one of this
 // instance's exposed endpoints, hive-<id>-<suffix>.<domain>, or "" when no

@@ -291,6 +291,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getBuildkitSettings: () => request("/api/settings/buildkit"),
+  setBuildkitSettings: (payload) =>
+    request("/api/settings/buildkit", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   getHarnessCapabilityLabels: () => request("/api/settings/harness-capability-labels"),
   setHarnessCapabilityLabels: (payload) =>
     request("/api/settings/harness-capability-labels", {

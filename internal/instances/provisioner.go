@@ -621,6 +621,13 @@ func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, for
 			return err
 		}
 	}
+	// Tear down build namespace when buildkit is enabled (always delete on
+	// instance delete).
+	if spec.BuildkitEnabled {
+		if err := p.teardownBuildNamespace(ctx, spec.buildNamespace()); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1468,6 +1475,11 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	if ua := computeUpdateAvailable(spec, inputs, settingsErr, chartHash); ua != nil {
 		inst.UpdateAvailable = ua
 	}
+	// Buildkit isolation: the mode buildkitd is actually running with, not
+	// the fleet setting (which only takes effect on Update/Save).
+	if spec.BuildkitEnabled {
+		inst.BuildkitIsolation = p.runningBuildkitIsolation(ctx, spec)
+	}
 	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	return inst
 }
@@ -1558,8 +1570,14 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 			Reasons:    []string{"could not compare (settings unavailable)"},
 		}
 	}
-	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
+	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
+	// Buildkit cert expiry check (stored in status, no Secret reads).
+	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
+		if time.Until(spec.BuildkitCertExpiresCR.Time) < 30*24*time.Hour {
+			reasons = append(reasons, "buildkit certificate expires soon")
+		}
+	}
 	if len(reasons) == 0 {
 		return nil
 	}
@@ -1875,7 +1893,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// capability means adding one entry to capabilityRegistry, not
 	// another hand-written block here.
 	skillContent := inputs.builtinSkills
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate}
+	bkitSettings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
+	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate, buildkitIsolation: bkitSettings}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
@@ -2008,4 +2027,32 @@ func (p *Provisioner) nativeSidecarsSupported(ctx context.Context) (bool, error)
 	}
 	threshold, _ := version.ParseGeneric("v1.29.0")
 	return v.AtLeast(threshold), nil
+}
+
+func (p *Provisioner) getBuildkitIsolation(ctx context.Context) (string, error) {
+	if p.agentSettings == nil {
+		return "rootless", nil
+	}
+	settings, err := p.agentSettings.GetBuildkitIsolationSettings(ctx)
+	if err != nil {
+		return "rootless", err
+	}
+	return settings.Isolation, nil
+}
+
+// runningBuildkitIsolation reports the isolation mode an instance's buildkitd
+// is running with: the mode recorded at its last successful apply; for a
+// create that hasn't been applied yet, the current fleet setting (what the
+// apply will use); and for an instance last applied by an AgentHive from
+// before #281, "privileged" -- those still run the old privileged buildkitd
+// in the agent's own namespace until Update.
+func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredSpec) string {
+	if spec.BuildkitIsolationCR != "" {
+		return spec.BuildkitIsolationCR
+	}
+	if spec.Provisioning {
+		isolation, _ := p.getBuildkitIsolation(ctx)
+		return isolation
+	}
+	return "privileged"
 }

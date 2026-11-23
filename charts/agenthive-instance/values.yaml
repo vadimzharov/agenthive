@@ -584,28 +584,22 @@ skills:
       "load" a result into. The only way a build produces anything usable is
       pushing it straight to a registry.
 
-      ## 1. Find the buildkitd endpoint — never guess it
+      The `buildctl` on PATH is a wrapper that handles TLS automatically:
+      when `BUILDKIT_TLS_DIR` is set and you pass no `--tls*` flag, it
+      injects `--tlsdir` for you. You can use `buildctl` with no flags at
+      all — it reads `BUILDKIT_HOST` and the TLS directory automatically.
 
-      Read `BUILDKIT_HOST` with `printenv BUILDKIT_HOST`. **Never hardcode an IP
-      or hostname of your own** — Compose defaults this to the bundled
-      `buildkitd` service (`tcp://buildkitd:1234`); the Helm chart defaults to a
-      bundled `buildkitd` Deployment+Service the same way, unless
-      `buildkit.enabled=false` points it at an external daemon instead (e.g. a
-      k8s Service DNS name in another namespace, or an external `tcp://<ip>:<port>`).
-      If it's unset or empty, stop and ask rather than assuming a value — there
-      is no sane default to fall back to.
-
-      ## 2. Check connectivity before attempting a real build
+      ## 1. Check connectivity before attempting a real build
 
       ```
-      buildctl --addr "$BUILDKIT_HOST" debug workers
+      buildctl debug workers
       ```
 
       Confirm at least one worker is listed. If this fails, that's a
       connectivity/configuration problem — report it, don't retry with
       different flags or try to work around it.
 
-      ## 3. Determine context, Dockerfile, and image ref — don't invent these
+      ## 2. Determine context, Dockerfile, and image ref — don't invent these
 
       - Find the `Dockerfile` (usually the repo root, but check — don't assume)
         and the build context directory (usually the same directory, but a
@@ -621,10 +615,10 @@ skills:
         like a floating/production tag (`latest`, `stable`, `prod`, ...) unless
         explicitly asked for that exact tag.
 
-      ## 4. Build
+      ## 3. Build
 
       ```
-      buildctl --addr "$BUILDKIT_HOST" build \
+      buildctl build \
         --frontend dockerfile.v0 \
         --local context=<context-dir> \
         --local dockerfile=<dockerfile-dir> \
@@ -642,7 +636,7 @@ skills:
       native architecture). Emulated platforms are noticeably slower than
       native, which is normal, not a sign something's wrong.
 
-      ## 5. Auth is not something to invent
+      ## 4. Auth is not something to invent
 
       There's no `docker login` in this environment. `buildctl` forwards
       whatever's in `$DOCKER_CONFIG/config.json` (a mounted file — a Compose
@@ -659,7 +653,7 @@ skills:
       way to tell which situation applies until a push actually succeeds or
       fails on auth.
 
-      ## 6. Verify, then report
+      ## 5. Verify, then report
 
       After a push believed to have succeeded, confirm it actually landed:
 
@@ -1169,6 +1163,20 @@ buildkit:
   # BUILDKIT_HOST at it automatically. Set false to use an existing
   # buildkitd elsewhere instead (see buildkit.externalHost below).
   enabled: true
+  # Namespace for buildkitd objects (hive-<id>-build). Set by AgentHive.
+  namespace: ""
+  # Isolation mode: "rootless" (default), "kata", or "privileged".
+  # Set by AgentHive from fleet-wide buildkit settings.
+  isolation: rootless
+  # When true (default), buildkitd runs with hostUsers: false
+  # (requires Kubernetes >= 1.33 + runtime support).
+  userNamespace: true
+  # RuntimeClass name for kata mode. Ignored for other modes.
+  runtimeClassName: ""
+  # TLS Secret names (set by AgentHive, never contains key material).
+  tls:
+    serverSecretName: ""
+    clientSecretName: ""
   image:
     repository: moby/buildkit
     tag: latest

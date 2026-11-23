@@ -88,6 +88,120 @@ func TestApplyCredentialsDeletesDetachedSecrets(t *testing.T) {
 	}
 }
 
+// TestApplyCredentialsDockerConfigBuildNamespace verifies the docker-config
+// Secret is written to both the instance namespace and the build namespace
+// when buildkit is enabled, and only to the instance namespace when it's off.
+func TestApplyCredentialsDockerConfigBuildNamespace(t *testing.T) {
+	ctx := context.Background()
+	namespace := "hive-bcdfghjklmnp"
+	buildNS := namespace + "-build"
+	release := namespace
+	name := dockerConfigSecretName(release)
+
+	t.Run("buildkit off only writes to instance namespace", func(t *testing.T) {
+		client := fake.NewSimpleClientset()
+		p := &Provisioner{k8s: client, creds: &testCredentialReader{dockerConfig: `{"auths":{}}`}}
+		spec := StoredSpec{
+			Name:                        "agent",
+			Namespace:                   namespace,
+			WorkloadName:                release,
+			BuildkitEnabled:             false,
+			DockerConfigCredentialIDs:   []string{"reg-1"},
+			DockerConfigCredentialNames: []string{},
+		}
+		if err := p.applyCredentials(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		// Should exist in instance namespace
+		sec, err := client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatalf("docker-config not found in instance namespace: %v", err)
+		}
+		if sec.Type != corev1.SecretTypeDockerConfigJson {
+			t.Errorf("secret type = %v, want %v", sec.Type, corev1.SecretTypeDockerConfigJson)
+		}
+		// Should NOT exist in build namespace
+		if _, err := client.CoreV1().Secrets(buildNS).Get(ctx, name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Error("docker-config should not exist in build namespace when buildkit is off")
+		}
+	})
+
+	t.Run("buildkit on writes to both namespaces", func(t *testing.T) {
+		client := fake.NewSimpleClientset()
+		p := &Provisioner{k8s: client, creds: &testCredentialReader{dockerConfig: `{"auths":{}}`}}
+		spec := StoredSpec{
+			Name:                        "agent",
+			Namespace:                   namespace,
+			WorkloadName:                release,
+			BuildkitEnabled:             true,
+			DockerConfigCredentialIDs:   []string{"reg-1"},
+			DockerConfigCredentialNames: []string{},
+		}
+		if err := p.applyCredentials(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		// Should exist in instance namespace
+		sec, err := client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatalf("docker-config not found in instance namespace: %v", err)
+		}
+		if sec.Type != corev1.SecretTypeDockerConfigJson {
+			t.Errorf("secret type = %v, want %v", sec.Type, corev1.SecretTypeDockerConfigJson)
+		}
+		// Should also exist in build namespace
+		sec2, err := client.CoreV1().Secrets(buildNS).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			t.Fatalf("docker-config not found in build namespace: %v", err)
+		}
+		if sec2.Type != corev1.SecretTypeDockerConfigJson {
+			t.Errorf("build namespace secret type = %v, want %v", sec2.Type, corev1.SecretTypeDockerConfigJson)
+		}
+	})
+
+	t.Run("buildkit on deletes from both on detach", func(t *testing.T) {
+		// Pre-create secrets in both namespaces
+		secrets := []*corev1.Secret{
+			{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}},
+			{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: buildNS}},
+		}
+		client := fake.NewSimpleClientset(secrets[0], secrets[1])
+		p := &Provisioner{k8s: client}
+		spec := StoredSpec{
+			Name:            "agent",
+			Namespace:       namespace,
+			WorkloadName:    release,
+			BuildkitEnabled: true,
+		}
+		if err := p.applyCredentials(ctx, spec); err != nil {
+			t.Fatal(err)
+		}
+		// Should be deleted from instance namespace
+		if _, err := client.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Error("docker-config should be deleted from instance namespace")
+		}
+		// Should be deleted from build namespace
+		if _, err := client.CoreV1().Secrets(buildNS).Get(ctx, name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Error("docker-config should be deleted from build namespace")
+		}
+	})
+}
+
+type testCredentialReader struct {
+	dockerConfig string
+}
+
+func (r *testCredentialReader) SSHMaterial(context.Context, string) (map[string]string, error) {
+	return nil, nil
+}
+
+func (r *testCredentialReader) EnvMaterial(context.Context, []string) (map[string]string, error) {
+	return nil, nil
+}
+
+func (r *testCredentialReader) MergedDockerConfigJSON(context.Context, []string) (string, error) {
+	return r.dockerConfig, nil
+}
+
 func createTestCR(t *testing.T, p *Provisioner, spec StoredSpec, gen int64, requestID string) {
 	t.Helper()
 	cr := specToCR(spec, storeTestNS)

@@ -1,6 +1,9 @@
 package instances
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Capability is one optional, independently toggleable thing an instance can
 // have beyond its base agent (a sidecar, an RBAC grant, an alternate UI).
@@ -62,6 +65,9 @@ type capabilityContext struct {
 	// before #40), so the chart has to keep it there -- see
 	// codeServerDataInTemplate in provisioner.go.
 	codeServerDataInTemplate bool
+	// buildkitIsolation is the fleet-wide buildkit isolation settings
+	// (isolation mode, userNamespace, runtimeClassName).
+	buildkitIsolation BuildkitIsolationSettings
 }
 
 // SkillProvider marks a capability that ships a SKILL.md the agent should
@@ -124,12 +130,60 @@ func (buildkitCapability) Name() string                         { return "buildk
 func (buildkitCapability) Enabled(spec StoredSpec) bool         { return spec.BuildkitEnabled }
 func (buildkitCapability) Validate(StoredSpec, AgentType) error { return nil }
 
+// resolveBuildkitImage returns the correct image repo:tag for the given
+// isolation mode. In rootless mode the -rootless variant of the tag is used
+// (latest → rootless, v0.35.1 → v0.35.1-rootless). Kata/privileged use the
+// tag as-is.
+func resolveBuildkitImage(repo, tag, isolation string) (string, string) {
+	if repo == "" {
+		repo = "moby/buildkit"
+	}
+	if tag == "" {
+		tag = "latest"
+	}
+	if isolation == "rootless" {
+		tag = rootlessBuildkitTag(tag)
+	}
+	return repo, tag
+}
+
+// rootlessBuildkitTag returns the -rootless variant of a buildkit tag.
+// "latest" or "" → "rootless"; already contains "rootless" → unchanged;
+// anything else → "<tag>-rootless".
+func rootlessBuildkitTag(tag string) string {
+	if tag == "" || tag == "latest" {
+		return "rootless"
+	}
+	if strings.Contains(tag, "rootless") {
+		return tag
+	}
+	return tag + "-rootless"
+}
+
 func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	enabled := c.Enabled(ctx.spec)
+	release := ctx.spec.releaseName()
+	ns := ctx.spec.buildNamespace()
+
+	imgRepo, imgTag := resolveBuildkitImage(
+		ctx.harness.BuildkitRepository,
+		ctx.harness.BuildkitTag,
+		ctx.buildkitIsolation.Isolation,
+	)
+
 	values["buildkit"] = map[string]interface{}{
-		"enabled": c.Enabled(ctx.spec),
+		"enabled":          enabled,
+		"namespace":        ns,
+		"isolation":        ctx.buildkitIsolation.Isolation,
+		"userNamespace":    ctx.buildkitIsolation.UserNamespace,
+		"runtimeClassName": ctx.buildkitIsolation.RuntimeClassName,
+		"tls": map[string]interface{}{
+			"serverSecretName": buildkitTLSSecretName(release),
+			"clientSecretName": buildkitClientTLSSecretName(release),
+		},
 		"image": map[string]interface{}{
-			"repository": ctx.harness.BuildkitRepository,
-			"tag":        ctx.harness.BuildkitTag,
+			"repository": imgRepo,
+			"tag":        imgTag,
 		},
 		"resources": map[string]interface{}{
 			"requests": map[string]interface{}{

@@ -44,6 +44,9 @@ spec:
     metadata:
       labels:
         app: {{ include "agenthive-instance.agentName" . }}
+        {{- if .Values.buildkit.enabled }}
+        agenthive.io/buildkit-client: "true"
+        {{- end }}
     spec:
       # Dedicated identity for just this pod (templates/agent-
       # serviceaccount.yaml) -- never "default", so granting it anything
@@ -242,10 +245,11 @@ spec:
               value: /home/claude/.claude/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -289,6 +293,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -395,10 +400,11 @@ spec:
               value: /home/codex/.codex/.gitconfig
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry:5000"
@@ -428,6 +434,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -572,10 +579,11 @@ spec:
             # reached over the network.
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
-                "tcp://{{ .Release.Name }}-buildkitd:1234"
+                "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
               {{- else -}}
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
+{{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
             {{- if .Values.registry.enabled }}
             # Default buildctl push target when no other registry is
             # configured (see the skills/registry skill) -- same idea as
@@ -604,6 +612,7 @@ spec:
               drop: ["ALL"]
           volumeMounts:
             {{- include "agenthive-instance.toolchainMounts" . | nindent 12 }}
+            {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
@@ -819,6 +828,7 @@ spec:
       # needed regardless of which optional features below are on.
       volumes:
         {{- include "agenthive-instance.toolchainVolumes" . | nindent 8 }}
+        {{- include "agenthive-instance.buildkitVolumes" . | nindent 8 }}
         - name: agent-entrypoint
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint

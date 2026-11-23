@@ -85,6 +85,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/routing":                      false,
 	"GET /api/settings/k8s-sandbox":                  false,
 	"PUT /api/settings/k8s-sandbox":                  false,
+	"GET /api/settings/buildkit":                     true,
+	"PUT /api/settings/buildkit":                     false,
 	"GET /api/settings/llm-endpoints":                true,
 	"PUT /api/settings/llm-endpoints":                false,
 	"GET /api/settings/litellm-endpoints":            true,

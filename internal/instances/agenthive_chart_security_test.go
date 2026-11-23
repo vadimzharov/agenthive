@@ -50,6 +50,10 @@ func baseValues() map[string]interface{} {
 		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
 		"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
 		"toolbox":      map[string]interface{}{"enabled": false},
+		"buildkit": map[string]interface{}{
+			"enabled":   true,
+			"namespace": "test-build",
+		},
 	}
 }
 

@@ -1,0 +1,31 @@
+{{- if .Values.buildkit.enabled }}
+# NetworkPolicy in the build namespace (hive-<id>-build):
+# - Default deny all ingress
+# - Allow ingress to :1234 only from agent pods in hive-<id>
+# - Allow egress for buildkitd (registries, etc.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-buildkitd-network-policy
+  namespace: {{ .Values.buildkit.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: {{ .Release.Name }}-buildkitd
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Release.Namespace }}
+          podSelector:
+            matchLabels:
+              agenthive.io/buildkit-client: "true"
+      ports:
+        - port: 1234
+          protocol: TCP
+  egress:
+    - {}
+{{- end }}

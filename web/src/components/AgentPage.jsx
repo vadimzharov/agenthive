@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -215,6 +215,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             ) : (
               <>You're viewing <strong className="font-semibold">{ownerDisplay}</strong>'s agent</>
             )}
+          </span>
+        </div>
+      )}
+      {instance.spec.buildkitEnabled && instance.buildkitIsolation === "privileged" && (
+        <div className="flex items-center gap-2 bg-red-500/10 px-6 py-1.5 text-xs text-red-300 shrink-0 border-b border-border">
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
           </span>
         </div>
       )}

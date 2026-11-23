@@ -15,16 +15,14 @@ import (
 )
 
 // podSecurityFor returns the Pod Security Standard enforcement level and
-// the reasons for it, based on the instance's capabilities. buildkit →
-// "privileged" (buildkitd runs privileged containers), browser →
-// "baseline" (Chromium runs as root with added capabilities), everything
-// else → "restricted". This single function is used by both applyNamespace
-// (for the namespace label) and the API response (podSecurityLevel field),
-// so the two can never drift.
+// the reasons for it, based on the instance's capabilities. Buildkitd runs
+// in a separate build namespace (hive-<id>-build) which always enforces
+// "privileged" regardless of isolation mode. The agent namespace is never
+// raised to "privileged" for buildkit. Browser → "baseline" (Chromium runs
+// as root with added capabilities), everything else → "restricted". This
+// single function is used by both applyNamespace (for the namespace label)
+// and the API response (podSecurityLevel field), so the two can never drift.
 func podSecurityFor(spec StoredSpec) (level string, reasons []string) {
-	if spec.BuildkitEnabled {
-		return "privileged", []string{"buildkit: buildkitd runs privileged"}
-	}
 	if spec.BrowserEnabled {
 		return "baseline", []string{"browser: runs as root with added capabilities"}
 	}
@@ -43,8 +41,9 @@ func podSecurityFor(spec StoredSpec) (level string, reasons []string) {
 //     default: agent containers start as non-root (UID 1000), drop ALL
 //     capabilities, and require no privileged operations. When browser is
 //     enabled the level goes to "baseline" (Chromium runs as root with
-//     added capabilities). When buildkit is enabled it goes to "privileged"
-//     (buildkitd needs privileged containers). "audit"/"warn" stay at
+//     added capabilities). Buildkitd runs in a separate build namespace
+//     (hive-<id>-build) which always enforces "privileged"; the agent
+//     namespace is never raised for buildkit. "audit"/"warn" stay at
 //     "restricted" regardless.
 func (p *Provisioner) ensureNamespace(ctx context.Context, spec StoredSpec) error {
 	return p.applyNamespace(ctx, spec, false)
@@ -551,4 +550,125 @@ func (p *Provisioner) ReconcileSandboxes(ctx context.Context) {
 
 		log.Printf("sandbox reconcile: instance %q namespace %s → agenthive-sandbox, PSA %s", spec.Name, sandboxNS, psaLevel)
 	}
+}
+
+// buildNamespacePSA returns the PSA enforcement level for the build
+// namespace given the current isolation setting. Plan v2: always
+// "privileged" (rootless needs seccomp/AppArmor Unconfined which
+// baseline forbids).
+func buildNamespacePSA(isolation string) string {
+	return "privileged"
+}
+
+// ensureBuildNamespace creates the hive-<id>-build namespace with PSA
+// labels, a ResourceQuota, and a LimitRange. The namespace holds only
+// buildkitd, isolated from the agent namespace.
+func (p *Provisioner) ensureBuildNamespace(ctx context.Context, spec StoredSpec, isolation string) error {
+	buildNS := spec.buildNamespace()
+	if err := p.waitForNamespaceNotTerminating(ctx, buildNS, sandboxTerminatingWait); err != nil {
+		return err
+	}
+
+	psaEnforce := buildNamespacePSA(isolation)
+	labels := map[string]string{
+		managedByLabel:                       managedByValue,
+		instanceNameLabel:                    spec.Name,
+		instanceIDLabel:                      spec.ID,
+		"pod-security.kubernetes.io/enforce": psaEnforce,
+		"pod-security.kubernetes.io/audit":   "restricted",
+		"pod-security.kubernetes.io/warn":    "restricted",
+	}
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: buildNS, Labels: labels}}
+	if err := upsert(ctx, func() error {
+		_, err := p.k8s.CoreV1().Namespaces().Create(ctx, ns, metav1.CreateOptions{})
+		return err
+	}, func() error {
+		existing, err := p.k8s.CoreV1().Namespaces().Get(ctx, buildNS, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if existing.Labels[instanceIDLabel] != spec.ID {
+			return fmt.Errorf("build namespace %q exists but isn't labeled as instance %q's", buildNS, spec.ID)
+		}
+		if existing.Labels == nil {
+			existing.Labels = map[string]string{}
+		}
+		for k, v := range labels {
+			existing.Labels[k] = v
+		}
+		_, err = p.k8s.CoreV1().Namespaces().Update(ctx, existing, metav1.UpdateOptions{})
+		return err
+	}); err != nil {
+		return fmt.Errorf("creating build namespace: %w", err)
+	}
+
+	// ResourceQuota for the build namespace — same generous defaults as
+	// the sandbox namespace.
+	rq := &corev1.ResourceQuota{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "buildkit-quota",
+			Namespace: buildNS,
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+		Spec: corev1.ResourceQuotaSpec{
+			Hard: corev1.ResourceList{
+				corev1.ResourcePods:                   quantity("10"),
+				corev1.ResourceRequestsCPU:            quantity("4"),
+				corev1.ResourceRequestsMemory:         quantity("8Gi"),
+				corev1.ResourceLimitsMemory:           quantity("16Gi"),
+				corev1.ResourceRequestsStorage:        quantity("50Gi"),
+				corev1.ResourcePersistentVolumeClaims: quantity("10"),
+			},
+		},
+	}
+	if err := upsert(ctx, func() error {
+		_, err := p.k8s.CoreV1().ResourceQuotas(buildNS).Create(ctx, rq, metav1.CreateOptions{})
+		return err
+	}, func() error {
+		_, err := p.k8s.CoreV1().ResourceQuotas(buildNS).Update(ctx, rq, metav1.UpdateOptions{})
+		return err
+	}); err != nil {
+		return fmt.Errorf("applying build ResourceQuota: %w", err)
+	}
+
+	// LimitRange with defaults so buildkitd pod can omit resources.
+	limitRange := &corev1.LimitRange{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "buildkit-limits",
+			Namespace: buildNS,
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+		Spec: corev1.LimitRangeSpec{
+			Limits: []corev1.LimitRangeItem{{
+				Type: corev1.LimitTypeContainer,
+				DefaultRequest: corev1.ResourceList{
+					corev1.ResourceCPU:    quantity(p.cfg.DefaultResourceRequestsCPU),
+					corev1.ResourceMemory: quantity(p.cfg.DefaultResourceRequestsMemory),
+				},
+				Default: corev1.ResourceList{
+					corev1.ResourceMemory: quantity(p.cfg.DefaultResourceLimitsMemory),
+				},
+			}},
+		},
+	}
+	if err := upsert(ctx, func() error {
+		_, err := p.k8s.CoreV1().LimitRanges(buildNS).Create(ctx, limitRange, metav1.CreateOptions{})
+		return err
+	}, func() error {
+		_, err := p.k8s.CoreV1().LimitRanges(buildNS).Update(ctx, limitRange, metav1.UpdateOptions{})
+		return err
+	}); err != nil {
+		return fmt.Errorf("applying build LimitRange: %w", err)
+	}
+
+	return nil
+}
+
+// teardownBuildNamespace deletes the hive-<id>-build namespace and
+// everything in it. Best-effort: NotFound is not an error.
+func (p *Provisioner) teardownBuildNamespace(ctx context.Context, buildNamespace string) error {
+	if err := p.k8s.CoreV1().Namespaces().Delete(ctx, buildNamespace, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("deleting build namespace: %w", err)
+	}
+	return nil
 }

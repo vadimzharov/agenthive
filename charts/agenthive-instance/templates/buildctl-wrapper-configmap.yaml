@@ -1,0 +1,30 @@
+{{- if .Values.buildkit.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-buildctl-wrapper
+data:
+  buildctl: |
+    #!/bin/sh
+    # buildctl wrapper: adds --tlsdir when BUILDKIT_TLS_DIR is set and
+    # the caller didn't pass --tls* flags. The real buildctl is found on
+    # PATH excluding this wrapper's own directory (/opt/agenthive/bin).
+    REAL_PATH=$(echo "$PATH" | tr ':' '\n' | grep -v '^/opt/agenthive/bin$' | tr '\n' ':')
+    REAL_PATH=${REAL_PATH%:}
+    REAL_BUILDCTL=$(PATH="$REAL_PATH" command -v buildctl 2>/dev/null)
+    if [ -z "$REAL_BUILDCTL" ]; then
+      echo "buildctl-wrapper: real buildctl not found on PATH" >&2
+      exit 127
+    fi
+    if [ -n "$BUILDKIT_TLS_DIR" ]; then
+      case "$*" in
+        *--tls*)
+          exec "$REAL_BUILDCTL" "$@"
+          ;;
+        *)
+          exec "$REAL_BUILDCTL" --tlsdir "$BUILDKIT_TLS_DIR" "$@"
+          ;;
+      esac
+    fi
+    exec "$REAL_BUILDCTL" "$@"
+{{- end }}

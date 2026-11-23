@@ -146,7 +146,7 @@ func TestHarnessHashesAreRelevantPerAgent(t *testing.T) {
 }
 
 func hashesFor(spec StoredSpec, inputs renderInputs) map[string]string {
-	return HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills)
+	return HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
 }
 
 func TestComputeUpdateAvailableOlderAndTask(t *testing.T) {
