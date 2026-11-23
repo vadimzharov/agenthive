@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -21,7 +22,18 @@ import (
 	"github.com/vadimzharov/agenthive/charts"
 )
 
-func psaTest(t *testing.T) {
+// TestInstancePodsMeetNamespacePSA renders the chart for every agentType x
+// mode x browser x toolsDeliveryMode combination, extracts every pod-bearing
+// object, and evaluates each PodSpec against the appropriate PSA level
+// (restricted when browser is off, baseline when it's on -- matching
+// podSecurityFor in namespace.go:25-30). Buildkitd objects rendered into
+// the build namespace are skipped (namespace.go:559-561 always enforces
+// "privileged" there). The clone Job's passwd-overlay subPath mounts are
+// also verified structurally. The test asserts that the expected objects
+// (clone Job, StatefulSet/task Job, registry Deployment, exactly one
+// skipped buildkitd Deployment) were actually seen, so a values change
+// that stops rendering any of them would cause the test to fail.
+func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 	t.Helper()
 	evaluator, err := policy.NewEvaluator(policy.DefaultChecks(), nil)
 	if err != nil {
@@ -29,31 +41,31 @@ func psaTest(t *testing.T) {
 	}
 
 	testCases := []struct {
-		agentType string
-		mode      string
-		browser   bool
+		agentType         string
+		mode              string
+		browser           bool
+		toolsDeliveryMode string
 	}{
-		{"opencode", "persistent", false},
-		{"opencode", "persistent", true},
-		{"claude", "persistent", false},
-		{"claude", "persistent", true},
-		{"codex", "persistent", false},
-		{"codex", "persistent", true},
-		{"opencode", "task", false},
-		{"opencode", "task", true},
-		{"claude", "task", false},
-		{"claude", "task", true},
-		{"codex", "task", false},
-		{"codex", "task", true},
+		{"opencode", "persistent", false, "copy"},
+		{"opencode", "persistent", true, "copy"},
+		{"claude", "persistent", false, "copy"},
+		{"claude", "persistent", true, "copy"},
+		{"codex", "persistent", false, "copy"},
+		{"codex", "persistent", true, "copy"},
+		{"opencode", "task", false, "copy"},
+		{"opencode", "task", true, "copy"},
+		{"claude", "task", false, "copy"},
+		{"claude", "task", true, "copy"},
+		{"codex", "task", false, "copy"},
+		{"codex", "task", true, "copy"},
+		{"opencode", "persistent", false, "image-volume"},
+		{"opencode", "persistent", true, "image-volume"},
+		{"opencode", "task", false, "image-volume"},
+		{"opencode", "task", true, "image-volume"},
 	}
 
 	for _, tc := range testCases {
-		t.Run(tc.agentType+"-"+tc.mode+"-browser="+strings.ToLower(strings.Map(func(r rune) rune {
-			if r == 'f' || r == 't' {
-				return r
-			}
-			return -1
-		}, strconvBool(tc.browser))), func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s-%s-browser=%t-tools=%s", tc.agentType, tc.mode, tc.browser, tc.toolsDeliveryMode), func(t *testing.T) {
 			values := map[string]interface{}{
 				"agentType":    tc.agentType,
 				"mode":         tc.mode,
@@ -81,7 +93,7 @@ func psaTest(t *testing.T) {
 					"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
 					"resources":   map[string]interface{}{},
 				},
-				"toolsDeliveryMode": "init-container",
+				"toolsDeliveryMode": tc.toolsDeliveryMode,
 			}
 
 			if tc.browser {
@@ -104,6 +116,15 @@ func psaTest(t *testing.T) {
 			}
 			levelVersion := api.LevelVersion{Level: psaLevel, Version: api.LatestVersion()}
 
+			// Track that expected objects were actually seen.
+			sawCloneJob := false
+			sawStatefulSet := false
+			sawTaskJob := false
+			sawRegistryDeployment := false
+		skippedBuildkitdCount := 0
+			skippedBuildkitdDeploymentCount := 0
+			buildkitNamespace := "test-build"
+
 			for _, manifest := range rendered {
 				docs := releaseutil.SplitManifests(manifest)
 				for _, doc := range docs {
@@ -112,33 +133,30 @@ func psaTest(t *testing.T) {
 						continue
 					}
 
-					var meta metav1.TypeMeta
-					if err := yaml.Unmarshal([]byte(doc), &meta); err != nil {
-						continue
+					// Unmarshal into a partial struct to get Kind + Namespace
+					// before deciding whether to skip or process.
+					var partial struct {
+						Kind string `json:"kind"`
+						metav1.ObjectMeta `json:"metadata"`
+					}
+					if err := yaml.Unmarshal([]byte(doc), &partial); err != nil {
+						t.Fatalf("unmarshal partial (Kind+metadata): %v", err)
 					}
 
-					// Skip buildkitd — rendered into build namespace which
-					// enforces "privileged" (namespace.go:559-561).
-					if meta.Kind == "Deployment" || meta.Kind == "NetworkPolicy" {
-						// Check if this is the buildkitd deployment.
-						var obj struct {
-							Metadata struct {
-								Name      string `yaml:"name"`
-								Namespace string `yaml:"namespace"`
-							} `yaml:"metadata"`
+					// Skip buildkitd objects by their typed namespace, for any kind.
+					if partial.ObjectMeta.Namespace == buildkitNamespace {
+						skippedBuildkitdCount++
+						if partial.Kind == "Deployment" {
+							skippedBuildkitdDeploymentCount++
 						}
-						if err := yaml.Unmarshal([]byte(doc), &obj); err == nil {
-							if obj.Metadata.Namespace == "test-build" {
-								continue
-							}
-						}
+						continue
 					}
 
 					var podSpec *corev1.PodSpec
 					var objMeta *metav1.ObjectMeta
 					var objName string
 
-					switch meta.Kind {
+					switch partial.Kind {
 					case "StatefulSet":
 						var sts appsv1.StatefulSet
 						if err := yaml.Unmarshal([]byte(doc), &sts); err != nil {
@@ -147,6 +165,7 @@ func psaTest(t *testing.T) {
 						podSpec = &sts.Spec.Template.Spec
 						objMeta = &sts.Spec.Template.ObjectMeta
 						objName = sts.Name
+						sawStatefulSet = true
 					case "Deployment":
 						var dep appsv1.Deployment
 						if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
@@ -155,6 +174,9 @@ func psaTest(t *testing.T) {
 						podSpec = &dep.Spec.Template.Spec
 						objMeta = &dep.Spec.Template.ObjectMeta
 						objName = dep.Name
+						if strings.HasSuffix(objName, "-registry") {
+							sawRegistryDeployment = true
+						}
 					case "Job":
 						var job batchv1.Job
 						if err := yaml.Unmarshal([]byte(doc), &job); err != nil {
@@ -164,8 +186,10 @@ func psaTest(t *testing.T) {
 						objMeta = &job.Spec.Template.ObjectMeta
 						objName = job.Name
 
-						// Structural check: clone Job must have passwd-overlay subPath mounts.
 						if strings.Contains(objName, "clone-repo") {
+							sawCloneJob = true
+
+							// Structural check: clone Job must have passwd-overlay subPath mounts.
 							cloneContainer := findContainer(*podSpec, "clone")
 							if cloneContainer == nil {
 								t.Errorf("clone Job %s: clone container not found", objName)
@@ -187,6 +211,9 @@ func psaTest(t *testing.T) {
 									t.Errorf("clone Job %s: clone container missing passwd-overlay subPath mount at /etc/group", objName)
 								}
 							}
+						} else {
+							// This is the task Job.
+							sawTaskJob = true
 						}
 					default:
 						continue
@@ -203,6 +230,26 @@ func psaTest(t *testing.T) {
 						}
 					}
 				}
+			}
+
+			// Assert that expected objects were actually seen.
+			if !sawCloneJob {
+				t.Error("clone Job was not rendered -- the test did not exercise clone Job PSA compliance")
+			}
+			if tc.mode == "persistent" && !sawStatefulSet {
+				t.Error("StatefulSet was not rendered -- the test did not exercise StatefulSet PSA compliance")
+			}
+			if tc.mode == "task" && !sawTaskJob {
+				t.Error("task Job was not rendered -- the test did not exercise task Job PSA compliance")
+			}
+			if !sawRegistryDeployment {
+				t.Error("registry Deployment was not rendered -- the test did not exercise registry Deployment PSA compliance")
+			}
+			if skippedBuildkitdCount == 0 {
+				t.Error("no buildkitd objects were skipped -- the skip path was not exercised")
+			}
+			if skippedBuildkitdDeploymentCount != 1 {
+				t.Errorf("expected exactly 1 skipped buildkitd Deployment, got %d (total skipped objects: %d)", skippedBuildkitdDeploymentCount, skippedBuildkitdCount)
 			}
 		})
 	}
@@ -241,11 +288,4 @@ func findContainer(spec corev1.PodSpec, name string) *corev1.Container {
 		}
 	}
 	return nil
-}
-
-func strconvBool(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
 }

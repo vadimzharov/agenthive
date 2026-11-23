@@ -72,17 +72,6 @@ func containerByName(spec corev1.PodSpec, name string) *corev1.Container {
 	return nil
 }
 
-// TestInstancePodsMeetNamespacePSA renders the chart for every agentType ×
-// mode × browser combination, extracts every pod-bearing object, and
-// evaluates each PodSpec against the appropriate PSA level (restricted when
-// browser is off, baseline when it's on — matching podSecurityFor in
-// namespace.go:25-30). Buildkitd objects rendered into the build namespace
-// are skipped (namespace.go:559-561 always enforces "privileged" there).
-// The clone Job's passwd-overlay subPath mounts are also verified structurally.
-func TestInstancePodsMeetNamespacePSA(t *testing.T) {
-	psaTest(t)
-}
-
 // allContainers returns all containers and init containers from the pod spec.
 func allContainers(spec corev1.PodSpec) []corev1.Container {
 	cs := make([]corev1.Container, 0, len(spec.Containers)+len(spec.InitContainers))
