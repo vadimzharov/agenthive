@@ -101,6 +101,8 @@ one at all.
 | What an extension can contain | An optional Helm chart in its own namespace `hive-<id>-<shortName>`, a skill, agent env vars and credential references, optional sidecars in the agent pod, optional web surfaces, optional agent rights inside its own namespace. |
 | Installing extension charts | With AgentHive's own service account, after validating the rendered manifests. Saving a definition with a chart shows a warning that the admin is responsible for what the chart does. (Impersonation considered, not chosen, see [Alternatives](#alternatives-considered).) |
 | Who adds capabilities | Admins only. Owners pick from the catalog. |
+| Where charts come from | Always an **OCI URL** (`oci://…`), pinned to a version. No HTTP chart repos and no uploads. Air-gapped installs mirror the chart into an OCI registry they can reach. Built-in extensions use charts embedded in the binary (`builtin://`). |
+| What charts may create | Namespaced workloads and services in their own namespace only. **No DaemonSets and no Ingress/HTTPRoute**: web UIs go through AgentHive's surfaces. |
 | AgentHive upgrade vs. an edited built-in extension | Unedited ones update automatically; edited ones keep the admin's version and Harness offers the newer built-in with a diff and **Reset to built-in**. |
 | Instance API | A `capabilities` map keyed by capability id is the source of truth. The flat fields become deprecated aliases for two minor releases, then a `feat!` release removes them. CRs are migrated at startup. |
 | Settings UI | Generated from a small settings schema; a capability may name a custom frontend component as an escape hatch. |
@@ -227,10 +229,10 @@ spec:
     quota: { cpu: "2", memory: 4Gi, storage: 20Gi, pods: "10" }
     deletePolicy: delete         # delete | retain (with the agent's volume retention)
   chart:
-    repo: oci://registry.example.com/charts/postgresql
+    oci: oci://registry.example.com/charts/postgresql   # the only source for user charts
     version: 16.4.1              # pinned; changing it marks agents "behind"
-    digest: sha256:…             # optional
-    credentialRef: null          # optional: a registry credential to pull the chart
+    digest: sha256:…             # optional, verified on pull
+    credentialRef: null          # optional: a saved registry credential for a private OCI registry
     values: |
       auth:
         username: agent
@@ -328,7 +330,7 @@ spec:
     - { key: resources, type: resources }
   namespace: { podSecurity: restricted, quota: { storage: 20Gi } }
   chart:
-    repo: builtin://registry          # a small chart embedded in the binary
+    oci: builtin://registry           # a small chart embedded in the binary
     version: 1.0.0
     values: |
       image: "{{ .fleet.image }}"
@@ -652,8 +654,17 @@ run) and again at install time:
   HorizontalPodAutoscaler. Notably not DaemonSet, Ingress, HTTPRoute or
   any cluster-scoped kind;
 - no Helm hooks that create disallowed kinds;
+- DaemonSets and Ingress/HTTPRoute are refused outright, not just left
+  off the allowlist: a chart that needs a web UI declares a surface
+  instead, and AgentHive creates the route;
 - pods are left to PSA admission on the namespace, which rejects
   privileged pods regardless of what the chart renders.
+
+**Chart source.** A user chart is always pulled from an OCI URL at a
+pinned version (and digest, if given), with an optional saved registry
+credential. There's no HTTP-repo or upload path. In an air-gapped
+cluster, the admin mirrors the chart into a reachable OCI registry
+(`helm push` or `crane copy`) and points the definition at the mirror.
 
 **Install identity.** Charts are installed with AgentHive's own service
 account. The validation above is the only barrier, so saving a definition
@@ -727,7 +738,7 @@ sub-issue:
    extension rendering without charts (env, skill, sidecars, surfaces).
    Port **k8s-awareness** and **code-server**.
 5. **Capability namespaces and charts:** namespace setup, `builtin://`
-   and OCI/HTTP charts, manifest validation, install/upgrade/uninstall,
+   and OCI charts (with registry credentials), manifest validation, install/upgrade/uninstall,
    readiness, health. Port **registry** and **k8s-sandbox**.
 6. **Harness catalog** UI (mockups first) and definition editing.
 7. **Create/Edit dialog** (#245).
@@ -738,10 +749,6 @@ sub-issue:
 
 ## Open questions
 
-- **Allowlist details:** is DaemonSet ever needed? Should Ingress be
-  allowed for charts that bring their own UI, or only surfaces?
-- **Chart sources:** do we need air-gapped support (upload a chart `.tgz`
-  into AgentHive) in the first version, or only OCI/HTTP repos?
 - **Task mode:** should extension namespaces of a finished task agent be
   removed right after the task ends, or with the agent as today?
 - **Quota defaults** for a capability namespace when the definition sets
@@ -775,6 +782,10 @@ sub-issue:
   changing the format.
 - **Built-in definitions embedded only** (changing one needs a release).
   Rejected: it contradicts goal 1.
+- **HTTP chart repositories or uploading a chart `.tgz`** into AgentHive.
+  Rejected: one source (OCI) keeps pulling, credentials, pinning and
+  digests uniform, and air-gapped installs already run an OCI registry
+  for their images.
 - **Full JSON Schema** for settings. More than the UI needs, and harder to
   render well; the small schema plus a component escape hatch covers
   every current capability.
