@@ -159,9 +159,17 @@ rules:
   # AgentHive itself creates a RoleBinding granting it `admin` over a
   # SEPARATE, admin-chosen namespace -- outside any Helm release, so this
   # is its own direct RBAC grant, not inherited from anything above.
+  # "patch" is required for Helm upgrades: when the instance chart
+  # changes between versions (e.g. #287 added
+  # automountServiceAccountToken: false to agent-sa), Helm's
+  # 3-way-merge upgrade path patches the object back. Without "patch"
+  # the upgrade fails with "cannot patch 'agent-sa' with kind
+  # ServiceAccount … forbidden" (#305). See also
+  # internal/instances/clusterrole_coverage_test.go for the guard
+  # that catches missing verbs when a new template kind is added.
   - apiGroups: [""]
     resources: ["serviceaccounts"]
-    verbs: ["get", "create", "update", "delete"]
+    verbs: ["get", "create", "update", "patch", "delete"]
   - apiGroups: ["rbac.authorization.k8s.io"]
     resources: ["rolebindings"]
     verbs: ["get", "create", "update", "delete"]
