@@ -167,6 +167,76 @@ shares. Called with (dict "ctx" $ "cli" "claude-cli"|"codex-cli"|"").
 {{- end }}
 {{- end -}}
 
+{{/*
+agenthive-instance.passwdInitContainer: the passwd-init init container that
+generates /etc/passwd and /etc/group with the correct user entry for UID 1000.
+Called with (dict "ctx" . "withHome" true|false).
+
+When withHome is true (StatefulSet, task Job): also pre-creates parent
+directories under the home volume so the agent user can write anywhere
+under ~/.local, ~/.config, etc. The home volume is mounted for this.
+
+When withHome is false (clone Job): only generates passwd/group files.
+No home volume is available in the clone Job.
+
+The output is a single init container YAML block (no leading `initContainers:`
+key), ready to be merged into a list with nindent.
+*/}}
+{{- define "agenthive-instance.passwdInitContainer" -}}
+{{- $ := .ctx -}}
+- name: passwd-init
+  image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+  securityContext:
+    runAsUser: 1000
+    runAsGroup: 1000
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: ["ALL"]
+  command:
+    - sh
+    - -c
+    - |
+      set -eu
+      AGENT_USER={{ $.Values.agentType }}
+      HOME_DIR=/home/{{ $.Values.agentType }}
+      # Copy image's /etc/passwd, drop any UID 1000 line, then append
+      # the correct agent user entry.
+      awk -F: '$3 != 1000' /etc/passwd > /tmp/passwd-overlay/passwd
+      echo "${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh" >> /tmp/passwd-overlay/passwd
+      # Copy image's /etc/group, drop any GID 1000 line, then append
+      # the correct agent group entry.
+      awk -F: '$3 != 1000' /etc/group > /tmp/passwd-overlay/group
+      echo "${AGENT_USER}:x:1000:" >> /tmp/passwd-overlay/group
+{{- if .withHome }}
+      # Pre-create parent directories of every nested mount under home
+      # so they stay owned by UID 1000 (this init container runs as 1000).
+      # Without this, the runtime creates them as root when the subPath
+      # mount is applied, making ~/.local/bin, ~/.local/state, etc.
+      # unwritable for the agent user.
+      mkdir -p "${HOME_DIR}/.local/share" "${HOME_DIR}/.local/state" "${HOME_DIR}/.local/bin"
+      mkdir -p "${HOME_DIR}/.config" "${HOME_DIR}/.claude" "${HOME_DIR}/.codex"
+      mkdir -p "${HOME_DIR}/.agents/skills" "${HOME_DIR}/.cache" "${HOME_DIR}/.ssh"
+{{- end }}
+  volumeMounts:
+    - name: passwd-overlay
+      mountPath: /tmp/passwd-overlay
+{{- if .withHome }}
+    - name: home
+      mountPath: /home/{{ $.Values.agentType }}
+{{- end }}
+{{- end -}}
+
+{{/*
+agenthive-instance.passwdOverlayVolume: the emptyDir volume for the
+passwd-init overlay. Renders a single volume entry (no leading `volumes:`
+key), ready to be merged with nindent.
+*/}}
+{{- define "agenthive-instance.passwdOverlayVolume" -}}
+- name: passwd-overlay
+  emptyDir: {}
+{{- end -}}
+
 {{/* volumeMounts entries for the runtime (always) and toolbox (optional). */}}
 {{- define "agenthive-instance.toolchainMounts" -}}
 - name: agent-runtime
