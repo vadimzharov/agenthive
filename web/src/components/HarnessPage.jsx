@@ -483,7 +483,7 @@ function BuildkitIsolationTile() {
           )}
           {isolation === "privileged" && (
             <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
-              buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
+              buildkitd runs privileged: anyone controlling an agent&apos;s builds can gain root on the node
             </div>
           )}
         </div>

@@ -1013,8 +1013,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <p>
             None of these images come with Docker, Podman, or any other way to build containers -- enabling
-            this bundles a <strong>buildkitd</strong> daemon in the same namespace instead, which the agent
-            talks to over the network via <code>buildctl</code> to build and push images.{" "}
+            this bundles a <strong>buildkitd</strong> daemon in its own namespace (hive-&lt;id&gt;-build),
+            reachable only from this agent over mTLS. The agent talks to it via <code>buildctl</code> to
+            build and push images.{" "}
             <strong>Deploy container registry</strong> adds a second, unauthenticated registry in this same
             namespace purely as a default push target when nothing else is configured -- it has no public
             endpoint, reachable only from inside the cluster. <strong>Registry credential</strong> is what
