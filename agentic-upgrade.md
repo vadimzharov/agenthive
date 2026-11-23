@@ -512,6 +512,7 @@ Common problems:
 | Scripts get `202` instead of a result from `POST`/`PUT`/`DELETE /api/instances...` | Expected since the asynchronous API: add `?wait=true` for the old synchronous behaviour, or follow `requestId` (`docs/api.md`, "Following a change"). |
 | Instances missing from `/api/instances` | Crossing v0.3.0: instances created before it are expected to disappear until migrated (`agentic-migrate-v0.3.md`); AgentHive's log says "skipping legacy instance record". Otherwise: AgentHive is running in a different namespace than before (its store lives there). Check `-n`. |
 | Update / Update all fails with `cannot patch "agent-sa" with kind ServiceAccount … forbidden`, agent `Degraded` | ClusterRole up to v0.5.4 missing `patch` verb on `serviceaccounts` (#305). Upgrade to the fixed release; agents recover on the controller's next retry (5s–10m backoff). If the hotfix ClusterRole/Binding was applied, delete both afterwards. |
+| Creating an agent with a repository never finishes, clone Job `BackoffLimitExceeded` or clone pod `runAsNonRoot != true` / `No user exists for uid 1000` | v0.5.4 clone Job violates restricted PSA and has no passwd entry for uid 1000 (#306). Upgrade to the fixed release; stuck agents finish by themselves on the controller's next retry, or delete and recreate them. |
 
 ## Step 10: Report back
 

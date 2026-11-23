@@ -58,7 +58,14 @@ spec:
         # NFS-backed storage's own (apparently more permissive) defaults
         # had been silently masking.
         fsGroup: 1000
+        runAsNonRoot: true
       initContainers:
+        # passwd-init: generates /etc/passwd and /etc/group with the correct
+        # user entry for UID 1000, so SSH (used by git clone) can resolve
+        # the agent's identity. Without this, OpenSSH refuses to run with
+        # "No user exists for uid 1000" on images without a built-in passwd
+        # entry for uid 1000 (e.g. the opencode vendor image). See #306.
+        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" false) | nindent 8 }}
         # Same mechanism statefulset.yaml's own agent-tools-copy
         # initContainer uses, and for the same reason: the *unmodified*
         # vendor image (the actual default now -- see values.yaml's
@@ -213,6 +220,7 @@ spec:
             - name: GIT_EXEC_PATH
               value: /opt/agent-tools/root/usr/libexec/git-core
           securityContext:
+            runAsNonRoot: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -221,6 +229,14 @@ spec:
               mountPath: /workspace
             - name: agent-tools
               mountPath: /opt/agent-tools
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/passwd
+              subPath: passwd
+              readOnly: true
+            - name: passwd-overlay
+              mountPath: /etc/group
+              subPath: group
               readOnly: true
             {{- if .Values.sshSecretName }}
             - name: ssh-secret
@@ -233,6 +249,7 @@ spec:
             claimName: {{ .Release.Name }}-workspace
         - name: agent-tools
           emptyDir: {}
+        {{- include "agenthive-instance.passwdOverlayVolume" . | nindent 8 }}
         {{- if .Values.sshSecretName }}
         - name: ssh-secret
           secret:
