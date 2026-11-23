@@ -43,6 +43,10 @@ spec:
       {{- if and (eq .Values.buildkit.isolation "rootless") .Values.buildkit.userNamespace }}
       hostUsers: false
       {{- end }}
+      {{- if eq .Values.buildkit.isolation "rootless" }}
+      securityContext:
+        fsGroup: 1000
+      {{- end }}
       containers:
         - name: buildkitd
           image: "{{ .Values.buildkit.image.repository }}:{{ .Values.buildkit.image.tag }}"
@@ -59,9 +63,11 @@ spec:
               add: ["SETUID", "SETGID"]
           args:
             - --addr=tcp://0.0.0.0:1234
+            - --addr=unix:///run/buildkit-probe/buildkitd.sock
             - --tlscacert=/etc/buildkit-tls/ca.crt
             - --tlscert=/etc/buildkit-tls/tls.crt
             - --tlskey=/etc/buildkit-tls/tls.key
+            - --root=/var/lib/buildkit
             {{- if .Values.buildkit.userNamespace }}
             - --oci-worker-no-process-sandbox
             {{- end }}
@@ -70,32 +76,43 @@ spec:
             privileged: true
           args:
             - --addr=tcp://0.0.0.0:1234
+            - --addr=unix:///run/buildkit-probe/buildkitd.sock
             - --tlscacert=/etc/buildkit-tls/ca.crt
             - --tlscert=/etc/buildkit-tls/tls.crt
             - --tlskey=/etc/buildkit-tls/tls.key
+            - --root=/var/lib/buildkit
           {{- else }}
           securityContext:
             privileged: true
           args:
             - --addr=tcp://0.0.0.0:1234
+            - --addr=unix:///run/buildkit-probe/buildkitd.sock
             - --tlscacert=/etc/buildkit-tls/ca.crt
             - --tlscert=/etc/buildkit-tls/tls.crt
             - --tlskey=/etc/buildkit-tls/tls.key
+            - --root=/var/lib/buildkit
           {{- end }}
           ports:
             - name: buildkit
               containerPort: 1234
           resources:
             {{- toYaml .Values.buildkit.resources | nindent 12 }}
+          env:
+            {{- if .Values.dockerConfigSecretName }}
+            - name: DOCKER_CONFIG
+              value: /etc/buildkit-docker
+            {{- end }}
           volumeMounts:
             - name: cache
               mountPath: /var/lib/buildkit
             - name: buildkit-tls
               mountPath: /etc/buildkit-tls
               readOnly: true
+            - name: buildkit-probe
+              mountPath: /run/buildkit-probe
             {{- if .Values.dockerConfigSecretName }}
             - name: docker-config
-              mountPath: /root/.docker
+              mountPath: /etc/buildkit-docker
               readOnly: true
             {{- end }}
           readinessProbe:
@@ -103,9 +120,7 @@ spec:
               command:
                 - buildctl
                 - --addr
-                - tcp://localhost:1234
-                - --tlscacert
-                - /etc/buildkit-tls/ca.crt
+                - unix:///run/buildkit-probe/buildkitd.sock
                 - debug
                 - workers
             initialDelaySeconds: 5
@@ -115,9 +130,7 @@ spec:
               command:
                 - buildctl
                 - --addr
-                - tcp://localhost:1234
-                - --tlscacert
-                - /etc/buildkit-tls/ca.crt
+                - unix:///run/buildkit-probe/buildkitd.sock
                 - debug
                 - workers
             initialDelaySeconds: 15
@@ -129,6 +142,8 @@ spec:
         - name: buildkit-tls
           secret:
             secretName: {{ .Values.buildkit.tls.serverSecretName }}
+        - name: buildkit-probe
+          emptyDir: {}
         {{- if .Values.dockerConfigSecretName }}
         - name: docker-config
           secret:
