@@ -21,7 +21,7 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
 - **Persistent agents or one-shot tasks.** Keep an agent running with its own
   URL, or hand it an instruction, let it run to completion, and read the
   output.
-- **Everything in the browser.** The agent's terminal, a root shell, a
+- **Everything in the browser.** The agent's terminal, a shell, a
   code-server IDE and a Chromium desktop the agent can drive, all embedded in
   the dashboard.
 - **Capabilities you switch on per instance.** buildkitd and a private

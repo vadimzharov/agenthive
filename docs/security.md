@@ -226,8 +226,8 @@ Read this before exposing AgentHive beyond your own workstation.
   create/update/delete on Secrets, ConfigMaps, StatefulSets, etc. *within*
   whatever namespace it's operating on -- including, as of [Raw container
   shell](architecture.md#raw-container-shell), `pods/exec` (`create`), meaning AgentHive's own
-  backend can open a root shell in *any* pod matching that rule,
-  cluster-wide, not just the ones it provisions itself. See the
+  backend can open a shell in *any* pod matching that rule (as that
+  container's user, which is root in many pods), cluster-wide, not just the ones it provisions itself. See the
   [AgentHive RBAC and compromise impact](#agenthive-rbac-and-compromise-impact)
   section for the full rule-by-rule breakdown and compromise analysis. Its
   AgentInstance controller also **watches** StatefulSets and Jobs
