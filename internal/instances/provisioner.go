@@ -1484,7 +1484,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 			inst.BuildkitIsolation = "rootless"
 		}
 	}
-	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec, inst.BuildkitIsolation)
+	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
 	return inst
 }
 

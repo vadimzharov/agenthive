@@ -13,11 +13,10 @@ import (
 // TestPodSecurityFor is a table test for the podSecurityFor function.
 func TestPodSecurityFor(t *testing.T) {
 	tests := []struct {
-		name              string
-		spec              StoredSpec
-		buildkitIsolation string
-		wantLevel         string
-		wantReasons       []string
+		name        string
+		spec        StoredSpec
+		wantLevel   string
+		wantReasons []string
 	}{
 		{
 			name:        "plain instance is restricted",
@@ -35,56 +34,23 @@ func TestPodSecurityFor(t *testing.T) {
 			wantReasons: []string{"browser: runs as root with added capabilities"},
 		},
 		{
-			name: "buildkit privileged isolation is privileged",
-			spec: StoredSpec{
-				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
-				BuildkitEnabled: true,
-			},
-			buildkitIsolation: "privileged",
-			wantLevel:         "privileged",
-			wantReasons:       []string{"buildkit: buildkitd runs privileged"},
-		},
-		{
-			name: "buildkit rootless isolation is not privileged",
-			spec: StoredSpec{
-				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
-				BuildkitEnabled: true,
-			},
-			buildkitIsolation: "rootless",
-			wantLevel:         "restricted",
-			wantReasons:       nil,
-		},
-		{
-			name: "buildkit kata isolation is not privileged",
-			spec: StoredSpec{
-				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
-				BuildkitEnabled: true,
-			},
-			buildkitIsolation: "kata",
-			wantLevel:         "restricted",
-			wantReasons:       nil,
-		},
-		{
-			name: "buildkit privileged takes precedence over browser",
+			name: "buildkit + browser is baseline (buildkit has no effect on agent ns)",
 			spec: StoredSpec{
 				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
 				BuildkitEnabled: true,
 				BrowserEnabled:  true,
 			},
-			buildkitIsolation: "privileged",
-			wantLevel:         "privileged",
-			wantReasons:       []string{"buildkit: buildkitd runs privileged"},
+			wantLevel:   "baseline",
+			wantReasons: []string{"browser: runs as root with added capabilities"},
 		},
 		{
-			name: "buildkit rootless + browser → baseline",
+			name: "buildkit only is restricted",
 			spec: StoredSpec{
 				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
 				BuildkitEnabled: true,
-				BrowserEnabled:  true,
 			},
-			buildkitIsolation: "rootless",
-			wantLevel:         "baseline",
-			wantReasons:       []string{"browser: runs as root with added capabilities"},
+			wantLevel:   "restricted",
+			wantReasons: nil,
 		},
 		{
 			name: "code-server only is restricted",
@@ -108,7 +74,7 @@ func TestPodSecurityFor(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotLevel, gotReasons := podSecurityFor(tt.spec, tt.buildkitIsolation)
+			gotLevel, gotReasons := podSecurityFor(tt.spec)
 			if gotLevel != tt.wantLevel {
 				t.Errorf("level = %q, want %q", gotLevel, tt.wantLevel)
 			}
