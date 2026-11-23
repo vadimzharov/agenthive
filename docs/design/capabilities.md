@@ -584,6 +584,14 @@ capability or an extension sidecar needs it.
 (`deletePolicy: retain` keeps it, like the sandbox's
 `autoDeleteNamespace` today), drop its slots and re-render the agent.
 
+**Task mode.** A task agent's extensions are installed before its Job
+starts and **keep running after the task ends**, until the agent itself
+is deleted, so their state can still be inspected next to the task's
+output and workspace. (Sidecars still stop with the Job, as the browser
+does today.) A finished task agent that keeps extensions therefore keeps
+using their resources; the agent page shows which extensions are still
+running.
+
 **Delete** the agent: every capability namespace goes with it, following
 each capability's `deletePolicy` and the agent's volume retention.
 
@@ -749,8 +757,6 @@ sub-issue:
 
 ## Open questions
 
-- **Task mode:** should extension namespaces of a finished task agent be
-  removed right after the task ends, or with the agent as today?
 - **Quota defaults** for a capability namespace when the definition sets
   none.
 - **Sidecar limits:** which well-known volumes besides `workspace`, if any?
