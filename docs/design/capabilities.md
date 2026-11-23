@@ -101,12 +101,13 @@ one at all.
 | What an extension can contain | An optional Helm chart in its own namespace `hive-<id>-<shortName>`, a skill, agent env vars and credential references, optional sidecars in the agent pod, optional web surfaces, optional agent rights inside its own namespace. |
 | Installing extension charts | With AgentHive's own service account, after validating the rendered manifests. Saving a definition with a chart shows a warning that the admin is responsible for what the chart does. (Impersonation considered, not chosen, see [Alternatives](#alternatives-considered).) |
 | Who adds capabilities | Admins only. Owners pick from the catalog. |
+| When user-defined capabilities arrive | **Later, in #192.** #191 ships the format, the CRD and the four built-in extensions; it doesn't let anyone add a new definition. **New capability**, admin-supplied OCI charts and the responsibility warning come with #192. The format is designed for them now so #192 needs no format change. |
 | Where charts come from | Always an **OCI URL** (`oci://…`), pinned to a version. No HTTP chart repos and no uploads. Air-gapped installs mirror the chart into an OCI registry they can reach. Built-in extensions use charts embedded in the binary (`builtin://`). |
 | What charts may create | Namespaced workloads and services in their own namespace only. **No DaemonSets and no Ingress/HTTPRoute**: web UIs go through AgentHive's surfaces. |
 | AgentHive upgrade vs. an edited built-in extension | Unedited ones update automatically; edited ones keep the admin's version and Harness offers the newer built-in with a diff and **Reset to built-in**. |
 | Instance API | A `capabilities` map keyed by capability id is the source of truth. The flat fields become deprecated aliases for two minor releases, then a `feat!` release removes them. CRs are migrated at startup. |
 | Settings UI | Generated from a small settings schema; a capability may name a custom frontend component as an escape hatch. |
-| Toolbox | A core catalog entry, added by default, removable. |
+| Toolbox | A core catalog entry, added by default, removable. Owners choose its **image** from a list that shows each image's name, description and image reference, like the capability picker. The Harness toolbox image list gets a **description** (today's `comment` field, renamed and shown to owners). |
 | Cluster-wide backends | A `backend` section is reserved in the format and built with the first capability that needs it (Telegram #189 or shared memory #249). |
 | buildkit | Stays core. Left alone until #296 merges. |
 
@@ -457,6 +458,14 @@ Core capabilities can still be **configured** without code: their fleet
 settings and their skill text are editable on the Harness page as
 today. What needs code is changing *what they do*.
 
+The toolbox's per-agent **image** setting uses the escape hatch
+(`ui: { component: "toolbox-image" }`): the dialog shows the chosen image
+as a card (name, description, image reference) with **Change**, which
+opens a picker over the Harness toolbox images, with the same layout as
+the capability picker. Each image needs a description for this:
+`HarnessToolImage.comment` becomes `description` (the old JSON key stays
+as an alias for two minor releases).
+
 ## Instances: the `capabilities` map
 
 ```json
@@ -716,8 +725,10 @@ All of this goes into `docs/security.md` when implemented.
   capability namespace whose definition doesn't set its own quota. **New capability** opens an
   empty definition with the responsibility warning when a chart is set.
 
-Mockups for the Harness catalog are a follow-up; the dialog's are in
-`docs/design/245/`.
+Mockups: the Harness catalog's are in [`docs/design/191/`](191/README.md)
+and the dialog's in `docs/design/245/`. The custom-capability screens
+(New capability, the PostgreSQL and Corporate VPN examples) show how
+#192 will work; #191 itself ships the catalog with built-ins only.
 
 ## Migration
 
@@ -760,14 +771,24 @@ sub-issue:
    extension rendering without charts (env, skill, sidecars, surfaces).
    Port **k8s-awareness** and **code-server**.
 5. **Capability namespaces and charts:** namespace setup, `builtin://`
-   and OCI charts (with registry credentials), manifest validation, install/upgrade/uninstall,
-   readiness, health. Port **registry** and **k8s-sandbox**.
-6. **Harness catalog** UI (mockups first) and definition editing.
+   charts, manifest validation, install/upgrade/uninstall, readiness,
+   health. Port **registry** and **k8s-sandbox**.
+6. **Harness catalog** UI ([mockups](191/README.md)): the list, detail
+   pages, fleet settings, skill editing, and definition editing for the
+   built-in extensions (diff and **Reset to built-in**). Toolbox images
+   get a description.
 7. **Create/Edit dialog** (#245).
 8. **First new extension:** Telegram (#189), and with it the `backend`
    section if it needs one.
 9. **Removal** of the flat fields and alias endpoints (`feat!`), after two
    minor releases.
+
+**Later, #192: user-defined capabilities.** **New capability** in the UI
+and `POST /api/capabilities`, OCI charts with pull credentials, the
+responsibility warning, and copying an existing definition. Until #192,
+AgentHive accepts only the built-in definitions it seeds: any other
+`AgentCapability` object gets `Valid=False` (reason
+`CustomCapabilitiesNotEnabled`) and isn't offered in the catalog.
 
 ## Open questions
 
