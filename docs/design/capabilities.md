@@ -627,6 +627,14 @@ failing) and on the agent page, with the Helm error.
   validated by the controller instead: an invalid one gets a
   `Valid=False` condition, isn't offered in the catalog, and agents using
   it keep their last good render and show why they can't be updated.
+- **Export and import** between installs is plain `kubectl`: definitions
+  are ordinary Kubernetes objects, so
+  `kubectl get agentcapability <id> -o yaml` exports one and
+  `kubectl apply -f` imports it (validated like any other change). There's
+  no dedicated export/import feature. A definition's chart is referenced by
+  OCI URL, so the target install only needs to reach that registry (or a
+  mirror), and any `credentialRef` must point to a credential that exists
+  there.
 - **Deleting** a definition that agents still use is blocked by a
   finalizer (`agenthive.io/in-use`) until none do; the API refuses it
   with the list of agents.
@@ -763,8 +771,11 @@ sub-issue:
 
 ## Open questions
 
-- **Export/import** of definitions between installs (#192): plain
-  `kubectl get -o yaml` may be enough.
+None at the moment. Decided since the first draft: charts only from OCI
+and never DaemonSets or their own Ingress; task agents keep their
+extensions until deleted; a Harness default quota for capability
+namespaces; sidecars mount only `workspace`; export/import is plain
+`kubectl` (below).
 
 ## Alternatives considered
 
