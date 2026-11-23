@@ -74,43 +74,7 @@ spec:
       # write anywhere under ~/.local (pip, npm, uv, etc.) and other tool
       # directories without permission errors.
       initContainers:
-        - name: passwd-init
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: ["ALL"]
-          command:
-            - sh
-            - -c
-            - |
-              set -eu
-              AGENT_USER={{ .Values.agentType }}
-              HOME_DIR=/home/{{ .Values.agentType }}
-              # Copy image's /etc/passwd, drop any UID 1000 line, then append
-              # the correct agent user entry.
-              awk -F: '$3 != 1000' /etc/passwd > /tmp/passwd-overlay/passwd
-              echo "${AGENT_USER}:x:1000:1000::${HOME_DIR}:/bin/sh" >> /tmp/passwd-overlay/passwd
-              # Copy image's /etc/group, drop any GID 1000 line, then append
-              # the correct agent group entry.
-              awk -F: '$3 != 1000' /etc/group > /tmp/passwd-overlay/group
-              echo "${AGENT_USER}:x:1000:" >> /tmp/passwd-overlay/group
-              # Pre-create parent directories of every nested mount under home
-              # so they stay owned by UID 1000 (this init container runs as 1000).
-              # Without this, the runtime creates them as root when the subPath
-              # mount is applied, making ~/.local/bin, ~/.local/state, etc.
-              # unwritable for the agent user.
-              mkdir -p "${HOME_DIR}/.local/share" "${HOME_DIR}/.local/state" "${HOME_DIR}/.local/bin"
-              mkdir -p "${HOME_DIR}/.config" "${HOME_DIR}/.claude" "${HOME_DIR}/.codex"
-              mkdir -p "${HOME_DIR}/.agents/skills" "${HOME_DIR}/.cache" "${HOME_DIR}/.ssh"
-          volumeMounts:
-            - name: passwd-overlay
-              mountPath: /tmp/passwd-overlay
-            - name: home
-              mountPath: /home/{{ .Values.agentType }}
+        {{- include "agenthive-instance.passwdInitContainer" (dict "ctx" . "withHome" true) | nindent 8 }}
         # Toolchain delivery (agent-runtime always, agent-tools when the
         # toolbox is on) -- see _helpers.tpl's toolchain helpers. SSH
         # staging init container is merged into the same list when
