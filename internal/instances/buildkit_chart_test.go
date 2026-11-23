@@ -1,14 +1,20 @@
 package instances
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"testing"
 
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"sigs.k8s.io/yaml"
+
+	"github.com/vadimzharov/agenthive/charts"
 )
 
 func buildkitValues(isolation string, userNamespace bool) map[string]interface{} {
@@ -169,7 +175,8 @@ func TestBuildkitRootlessSecurityContext(t *testing.T) {
 	}
 }
 
-// TestBuildkitHostUsersToggles: hostUsers: false only when userNamespace is true.
+// TestBuildkitHostUsersToggles: hostUsers: false at pod-spec level only when
+// userNamespace is true; never inside a container securityContext.
 func TestBuildkitHostUsersToggles(t *testing.T) {
 	for _, userNS := range []bool{true, false} {
 		values := buildkitValues("rootless", userNS)
@@ -179,13 +186,34 @@ func TestBuildkitHostUsersToggles(t *testing.T) {
 			if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
 				continue
 			}
-			if userNS {
-				if !strings.Contains(manifest, "hostUsers") {
-					t.Error("userNamespace=true: manifest should contain hostUsers")
+			docs := strings.Split(manifest, "---")
+			for _, doc := range docs {
+				doc = strings.TrimSpace(doc)
+				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+					continue
 				}
-			} else {
-				if strings.Contains(manifest, "hostUsers") {
-					t.Error("userNamespace=false: manifest should NOT contain hostUsers")
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+					t.Fatal(err)
+				}
+				pod := dep.Spec.Template.Spec
+				if userNS {
+					if pod.HostUsers != nil && *pod.HostUsers {
+						t.Error("userNamespace=true: hostUsers should be false")
+					}
+					if pod.HostUsers == nil {
+						t.Error("userNamespace=true: hostUsers should be set to false")
+					}
+				} else {
+					if pod.HostUsers != nil {
+						t.Error("userNamespace=false: hostUsers should be nil")
+					}
+				}
+				// hostUsers must never appear in a container securityContext
+				for _, c := range pod.Containers {
+					if c.SecurityContext != nil && c.SecurityContext.HostUsers != nil {
+						t.Error("hostUsers must not be in container securityContext")
+					}
 				}
 			}
 		}
@@ -514,6 +542,98 @@ func TestBuildkitClientLabelOnAgentPods(t *testing.T) {
 		label := job.Spec.Template.Labels["agenthive.io/buildkit-client"]
 		if label != "true" {
 			t.Errorf("task Job pod label agenthive.io/buildkit-client = %q, want true", label)
+		}
+	}
+}
+
+// TestBuildkitEmptyNamespaceFails: rendering with buildkit enabled and an
+// empty buildkit.namespace must fail loudly.
+func TestBuildkitEmptyNamespaceFails(t *testing.T) {
+	v := baseValues()
+	v["buildkit"] = map[string]interface{}{
+		"enabled":   true,
+		"namespace": "",
+	}
+	_, err := renderInstanceChartErr(v)
+	if err == nil {
+		t.Error("rendering with empty buildkit.namespace should fail")
+	}
+}
+
+func renderInstanceChartErr(values map[string]interface{}) (map[string]string, error) {
+	dir, err := os.MkdirTemp("", "helmtest")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }(_)
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		return nil, err
+	}
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		return nil, err
+	}
+	rv, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	return engine.Render(chart, rv)
+}
+
+// TestBuildkitCodexNoAnthropicEnv: the codex agent container has no
+// ANTHROPIC_* and no CODEX_CONFIG_FILE env vars.
+func TestBuildkitCodexNoAnthropicEnv(t *testing.T) {
+	values := buildkitValues("rootless", true)
+	values["agentType"] = "codex"
+	rendered := renderInstanceChart(t, values)
+
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var sts appsv1.StatefulSet
+		if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range sts.Spec.Template.Spec.Containers {
+			if c.Name != "agent" {
+				continue
+			}
+			for _, e := range c.Env {
+				if strings.HasPrefix(e.Name, "ANTHROPIC_") {
+					t.Errorf("codex container should not have ANTHROPIC_* env: %s", e.Name)
+				}
+				if e.Name == "CODEX_CONFIG_FILE" {
+					t.Error("codex container should not have CODEX_CONFIG_FILE env")
+				}
+			}
+		}
+	}
+
+	// Also check task-job
+	values["mode"] = "task"
+	values["task"] = map[string]interface{}{"instructions": "test"}
+	rendered = renderInstanceChart(t, values)
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "task-job.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		var job batchv1.Job
+		if err := yaml.Unmarshal([]byte(manifest), &job); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range job.Spec.Template.Spec.Containers {
+			if c.Name != "task" {
+				continue
+			}
+			for _, e := range c.Env {
+				if strings.HasPrefix(e.Name, "ANTHROPIC_") {
+					t.Errorf("codex task container should not have ANTHROPIC_* env: %s", e.Name)
+				}
+				if e.Name == "CODEX_CONFIG_FILE" {
+					t.Error("codex task container should not have CODEX_CONFIG_FILE env")
+				}
+			}
 		}
 	}
 }
