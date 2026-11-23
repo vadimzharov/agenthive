@@ -1,5 +1,11 @@
 # Design: multi-user support (admin and user roles)
 
+> **Historical design record.** Current behavior is documented in
+> [`docs/security.md`](../security.md) and
+> [`docs/architecture.md`](../architecture.md). Some statements in this
+> file reflect the original design and may no longer match the
+> implementation.
+
 > **Status: design complete, for review** (#111). Every open question
 > from the issue has a decision recorded below. Nothing here is
 > implemented; the follow-up issues at the end carry the work.

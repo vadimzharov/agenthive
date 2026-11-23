@@ -137,7 +137,7 @@ helm lint charts/agenthive --set auth.mode=none charts/agenthive-instance
 The `auth.mode` chart value must also be set (to `none`) for `helm lint`
 and `helm upgrade` — see [Installation](installation.md) for details.
 Local auth (`auth.mode=local`) and proxy auth (`auth.mode=proxy`) are
-planned for future releases.
+implemented and documented in [security.md](security.md).
 
 These only prove the code builds. [`AGENTS.md`](../AGENTS.md) explains how to
 verify a change against a real cluster.

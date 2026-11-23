@@ -979,76 +979,67 @@ own hostname (`codeServerHost`), not a path under the main UI's host.
 
 ### buildkitd
 
-**buildkitd support (optional, opt-in).** `charts/agenthive-instance`'s
-own `buildkit`/`skills.buildkitd` blocks -- carried over unchanged from
-opencode-docker's chart -- bundle a buildkitd Deployment+Service+PVC in
-the instance's namespace and point opencode's `BUILDKIT_HOST` at it, so
-it can `buildctl build --push` despite having no docker/podman itself.
-Off by default (`buildkitEnabled` checkbox in the UI); unlike
-codeServer, safe to flip either direction on an existing instance --
-buildkitd's cache PVC is a plain standalone PVC, not a StatefulSet
-`volumeClaimTemplate`. Enabling it raises that one instance's namespace
-from Pod Security Standard `baseline` to `privileged` enforcement (see
-`ensureNamespace`'s doc comment in `internal/instances/namespace.go`):
-buildkitd's bundled qemu-binfmt initContainer and the buildkitd
-container itself both need `hostPID` + privileged containers to do their
-job, the same requirement upstream BuildKit's own k8s manifests have,
-and the same thing opencode-docker's own chart already needed of
-whatever namespace *it* ran in (which applies no Pod Security
-restriction of its own at all). There's no PSS level that permits
-privileged containers while still restricting everything else baseline
-does; that granularity needs a policy engine (OPA/Gatekeeper, Kyverno),
-not the built-in admission controller. The ceiling only rises for that
-one instance's own namespace, not cluster-wide.
+**buildkitd support (optional, opt-in).** When `buildkitEnabled` is set,
+AgentHive creates a separate namespace `hive-<id>-build` (PSA
+`privileged`) with a buildkitd Deployment, Service, and cache PVC. The
+agent namespace is *not* affected — buildkitd no longer runs alongside
+the agent pod. The default isolation mode is **rootless**: buildkitd
+runs as UID 1000, non-privileged, with no `hostPID` and no qemu-binfmt
+init container. Seccomp and AppArmor are set to `Unconfined` (required
+for rootless buildkitd syscalls), which is why the dedicated build
+namespace carries PSA `privileged`.
 
-Getting this working against the real cluster surfaced two bugs in the
-isolation model added for this repo (neither existed in the original,
-no-NetworkPolicy opencode-docker chart): the `baseline` PSS enforcement
-above blocked buildkitd's privileged pod outright (fixed by the
-conditional enforcement level), and even after that, the default-deny
-`NetworkPolicy` blocked opencode's own same-namespace calls to
-buildkitd's port 1234 (fixed by a third NetworkPolicy,
-`allow-buildkitd-from-same-namespace`, scoped to same-namespace traffic
-only -- buildkitd's build socket has no auth of its own). Both were
-caught by actually creating a test instance with `buildkitEnabled: true`
-and running `buildctl debug workers` from inside the opencode container
-before trusting it -- it came back listing emulated multi-arch
-platforms, confirming the whole chain really works, not just that the
-pod reached `Running`. A third bug (ClusterRole missing `update` on
-`namespaces` -- `ensureNamespace` now patches PSS labels on an existing
-namespace, not just creates new ones) surfaced the same way: toggling
-`buildkitEnabled` off on that same running instance 400'd until the
-ClusterRole was fixed. The skill ConfigMap teaching opencode how to use
-`buildctl` (`skills.buildkitd.enabled`, tracks the same toggle in
-`buildValues`) was separately verified by `cat`-ing `SKILL.md` out of a
-live pod in both the on and off states, not just rendered chart YAML.
+**Cross-namespace access.** The agent reaches buildkitd over the
+cross-namespace Service DNS name
+(`<release>-buildkitd.hive-<id>-build.svc:1234`). Communication is
+secured with mTLS: AgentHive generates a per-instance server
+certificate (Secret `<release>-buildkit-tls` in the build namespace,
+mounted as `buildkit-tls` in the buildkitd pod) and a client
+certificate (Secret `<release>-buildkit-client-tls` in the agent
+namespace, mounted as `buildkit-client-tls` in the agent pod).
+The agent's `BUILDKIT_HOST` points at the build-namespace Service, and
+`BUILDKIT_TLS_DIR` is set to the client certificate mount. A wrapper
+script around `buildctl` (delivered as a ConfigMap) ensures the correct
+TLS flags are always passed.
 
-### buildkitd for Claude Code
+**NetworkPolicy.** The build namespace has its own NetworkPolicy
+(`buildkitd-networkpolicy.yaml`) allowing ingress on `:1234` only from
+pods in `hive-<id>` with the label
+`agenthive.io/buildkit-client: "true"`. Sandbox workloads cannot reach
+buildkitd: the NP's `namespaceSelector` targets `hive-<id>` only, and
+the agent SA has no RBAC in `hive-<id>` to create pods with the required
+label there.
 
-**buildkitd support extended to Claude Code (parity, not a new
-toggle).** Enabling `buildkitEnabled` already set `BUILDKIT_HOST` on
-both agent-type branches of the StatefulSet, but only the opencode
-branch actually got `buildctl` (a client CLI, bundled in
-opencode-container) and the skill ConfigMap teaching it how to use the
-daemon -- for Claude, the env var pointed at a real buildkitd with
-nothing able to reach it. Fixed on both sides: `agents/claude/Dockerfile`
-now installs Alpine's `buildctl` package (the client only, no daemon --
-same binary opencode-container bundles), and the chart's claude
-container branch in `templates/statefulset.yaml` now also mounts the
-same `skills.buildkitd` ConfigMap, at `~/.claude/skills/buildkitd`
-instead of opencode's `~/.config/opencode/skills/buildkitd` -- Claude
-Code's own skill-discovery convention, not a new mechanism. The
-`SKILL.md` content itself needed no agent-specific fork: it was already
-written in Claude Code's own frontmatter format and contains nothing
-opencode-specific. Also mounted the `dockerConfigSecretName` registry-
-credentials Secret into the Claude container the same way, at
-`~/.docker` (buildctl's default config lookup follows `$HOME`, and
-Claude's image sets `HOME=/home/claude`) -- without it, a push from
-Claude to anything requiring auth would silently have no credentials to
-use. The underlying principle going forward: a "service" added to this
-chart (buildkitd today, a bundled container registry next) should
-reach every supported agent type through the same env var + skill/doc
-pattern, not get wired into one branch and forgotten for the others.
+**Isolation modes.** The admin configures the default isolation mode
+per-fleet (Harness page). Options:
+- **Rootless** (default): UID 1000, non-privileged, no `hostPID`. By
+  default the pod uses user namespaces (`hostUsers: false`, requires
+  Kubernetes >= 1.33 and runtime support): UID 0 inside a build
+  container maps to a high UID range on the node via subuid/subgid
+  ConfigMaps — it is *not* root on the node. `allowPrivilegeEscalation`
+  is left unset (not `false`) because `no_new_privs` breaks `newuidmap`,
+  which pod user namespaces require. The user namespace toggle can be
+  disabled on the Harness page if the cluster doesn't support it.
+- **Kata**: runs buildkitd inside a lightweight VM via a RuntimeClass.
+  The container is `privileged: true` inside the VM, but the VM
+  isolates it from the node. Requires a RuntimeClass on the cluster.
+  Opt-in only.
+- **Privileged** (escape hatch): full node access. Use only when
+  rootless cannot handle a particular build.
+
+**Registry credentials.** The `docker-config` Secret with registry
+credentials is written into the build namespace by AgentHive at
+provision time (`secrets.go:111`), so buildkitd can push to authenticated
+registries.
+
+**Skill and agent parity.** The `buildctl` client and the buildkitd skill
+ConfigMap are delivered to every agent type through the same env var +
+skill/doc pattern. `BUILDKIT_HOST` and `BUILDKIT_TLS_DIR` are set on all
+agent branches of the StatefulSet. The skill
+(`~/.config/opencode/skills/buildkitd` for opencode,
+`~/.claude/skills/buildkitd` for Claude) teaches the agent how to use
+`buildctl`. The `docker-config` registry-credentials Secret is mounted
+into every agent container at `~/.docker`.
 
 ### Bundled container registry
 
@@ -1083,29 +1074,34 @@ verification step already assumed `crane` was available.
 
 ### Kubernetes sandbox namespace
 
-**Kubernetes sandbox: admin access to a separate namespace (optional,
-opt-in, agent-agnostic from the start).** `k8sSandboxEnabled` +
-`k8sSandboxNamespace` grant this instance's agent `admin` ClusterRole
-access to one separate namespace, `hive-<id>-sandbox` (derived from the
-instance ID since v0.3.0; it used to be admin-chosen), reached over the standard
-in-cluster API (no kubeconfig -- the token's already auto-mounted,
+**Kubernetes sandbox: scoped access to a separate namespace (optional,
+opt-in, agent-agnostic from the start).** `k8sSandboxEnabled` grants
+this instance's agent access to one separate namespace,
+`hive-<id>-sandbox` (derived from the instance ID), reached over the
+standard in-cluster API (no kubeconfig — the token is auto-mounted,
 confirmed against a real cluster with both `kubectl` and a raw `curl`
-fallback) -- for deploying/testing manifests against a real cluster,
+fallback) — for deploying/testing manifests against a real cluster,
 not a local kind/minikube. Several deliberate design choices here,
 each raised and agreed on before building any of it:
 - **A dedicated `agent-sa` ServiceAccount** (`templates/
   agent-serviceaccount.yaml`), wired onto just the agent container via
-  `serviceAccountName` -- not this namespace's generic `default` SA,
-  which buildkitd's and the registry's own pods (same namespace) also
-  run as. Granting `default` anything would've silently handed them
-  the same access too, for no reason.
-- **PSS `baseline` on the sandbox namespace, always** -- not
-  `privileged` the way this instance's own namespace gets when
-  `buildkitEnabled`. `admin` lets the agent create arbitrary Pods in
-  it; without a PSS ceiling, that's a straightforward path to a
-  privileged/hostPath/hostNetwork Pod and a node breakout, a much
-  bigger blast radius than anything else this project allows an agent
-  to do today.
+  `serviceAccountName` -- not this namespace's generic `default` SA.
+  The SA's `automountServiceAccountToken` is `false` on the object;
+  pod-level automount is `true` only when k8s-sandbox is enabled, so
+  the agent can deploy workloads to its sandbox namespace.
+- **Scoped `agenthive-sandbox` ClusterRole** — the agent gets the
+  `agenthive-sandbox` ClusterRole (NOT `admin`), bound via
+  `agent-sa-sandbox` RoleBinding in `hive-<id>-sandbox`. This scoped
+  role allows creating workloads, ConfigMaps, Secrets, Services
+  (ClusterIP only), PVCs, and related resources — but explicitly
+  excludes `bind` and `escalate` on ClusterRoles, and restricts
+  Services to ClusterIP only. The old `agent-sa-admin` binding is
+  deleted on reconcile.
+- **PSA `restricted` by default, configurable to `baseline`.** The
+  sandbox namespace defaults to Pod Security Standard `restricted`
+  enforcement. Admins can configure it to `baseline` through Settings
+  when workloads need to run as root (for example, container images
+  that require root privileges at startup).
 - **A fleet-wide, Settings-configurable ResourceQuota**
   (`AgentSettingsStore.GetK8sSandboxSettings`/`SetK8sSandboxSettings`,
   same `agent-settings` ConfigMap) on every sandbox namespace -- without
@@ -1120,19 +1116,18 @@ each raised and agreed on before building any of it:
   `k8sSandboxNamespace` to anything else is rejected. `ensureK8sSandbox`
   409s (`ErrSandboxNamespaceExists`) if that namespace exists without
   this instance's `agenthive.io/instance-id` label, rather than granting
-  `admin` over something AgentHive doesn't own. One left behind by this
+  access over something AgentHive doesn't own. One left behind by this
   same instance (disabled with auto-delete off, then re-enabled) carries
   the label and is reused. Re-enabling right after a disable with
   auto-delete on finds the old one still Terminating; `ensureK8sSandbox`
   waits for it to go (up to two minutes, then 409
   `ErrSandboxNamespaceTerminating`).
-- **The Kubernetes RBAC "escalation" check needed a specific grant,**
-  not just "add rolebindings permission": AgentHive's own
-  ClusterRole has nothing like `admin`'s own permissions, so the API
-  server refuses to let it create a RoleBinding *to* `admin` unless it
-  also holds `bind` on that specific ClusterRole
-  (`resourceNames: ["admin"]`) -- added deliberately narrow, not the
-  broader `escalate` verb some guides reach for instead.
+- **The Kubernetes RBAC "escalation" check** requires AgentHive's
+  ClusterRole to hold `bind` on `clusterroles` scoped to
+  `resourceNames: ["agenthive-sandbox"]` — this satisfies the API
+  server's check when creating a RoleBinding to the `agenthive-sandbox`
+  ClusterRole. The `bind` is deliberately narrow, not the broader
+  `escalate` verb some guides reach for instead.
 
 Verified live end to end, not just rendered chart/RBAC YAML: created a
 real Claude instance with this enabled, confirmed the RoleBinding/
@@ -1152,6 +1147,21 @@ test instance caught a second real gap: the ClusterRole's new
 tearing down the release, and 403'd on exactly that. Added `delete`
 and re-verified the instance (and its sandbox namespace) deleted
 cleanly.
+
+### Namespace layout
+
+Each instance can span up to three namespaces:
+
+| Namespace | PSA | Contents |
+|---|---|---|
+| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | Agent pod (StatefulSet or Job), sidecars (browser, code-server), registry Deployment, init containers |
+| `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `buildkitEnabled`) |
+| `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `k8sSandboxEnabled`) |
+
+The browser sidecar is the only component that lowers `hive-<id>` from
+`restricted` to `baseline`. Buildkitd no longer affects the agent
+namespace — it always runs in `hive-<id>-build` with PSA `privileged`,
+regardless of isolation mode.
 
 ### ttyd terminal for opencode
 

@@ -226,12 +226,12 @@ Read this before exposing AgentHive beyond your own workstation.
   create/update/delete on Secrets, ConfigMaps, StatefulSets, etc. *within*
   whatever namespace it's operating on -- including, as of [Raw container
   shell](architecture.md#raw-container-shell), `pods/exec` (`create`), meaning AgentHive's own
-  backend can open a root shell in *any* pod matching that rule,
-  cluster-wide, not just the ones it provisions itself. See
-  `charts/agenthive/templates/clusterrole.yaml` for the exact,
-  wildcard-free list -- review it for your own cluster's risk tolerance
-  before installing. Its AgentInstance controller also **watches**
-  StatefulSets and Jobs cluster-wide, but caches only the ones labelled
+  backend can open a shell in *any* pod matching that rule (as that
+  container's user, which is root in many pods), cluster-wide, not just the ones it provisions itself. See the
+  [AgentHive RBAC and compromise impact](#agenthive-rbac-and-compromise-impact)
+  section for the full rule-by-rule breakdown and compromise analysis. Its
+  AgentInstance controller also **watches** StatefulSets and Jobs
+  cluster-wide, but caches only the ones labelled
   `agenthive.io/instance-id` (the agents' own).
 - **AgentHive's own namespace holds its records and some secret material.**
   A namespaced Role (`charts/agenthive/templates/role.yaml`) grants it the
@@ -277,8 +277,9 @@ Read this before exposing AgentHive beyond your own workstation.
   instance can't choose a namespace name, so they can't squat or probe
   existing namespaces through it. AgentHive also never adopts or relabels a
   namespace that doesn't carry that instance's own
-  `agenthive.io/instance-id` label: the sandbox `admin` RoleBinding can only
-  ever land in a namespace AgentHive created for that instance.
+  `agenthive.io/instance-id` label: the sandbox RoleBinding
+   (`agent-sa-sandbox` → `agenthive-sandbox` ClusterRole) can only ever
+   land in a namespace AgentHive created for that instance.
 - **Deleting an instance is not recoverable by default.** It deletes the
   whole namespace, which takes its PVCs (and, with most StorageClasses'
   `reclaimPolicy: Delete`, the underlying volumes) down with it. The UI
@@ -319,42 +320,56 @@ Read this before exposing AgentHive beyond your own workstation.
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and
   whatever LLM API `opencode.json` points at, and a safe default egress
-  allowlist for that is cluster/provider-specific. Add one yourself in
-  `internal/instances/networkpolicy_multiuser.go` if your threat model needs it (e.g.
-  these agents should never reach your internal network).
+  allowlist for that is cluster/provider-specific. This is a known
+  limitation. Consider adding a cluster-level egress NetworkPolicy to
+  restrict access to sensitive destinations such as the cloud metadata
+  service IP (e.g. `169.254.169.254`) or the Kubernetes API server, so
+  a compromised agent cannot easily pivot to cluster resources or cloud
+  APIs.
 - **User field gating (issue #228).** In `auth.mode=local` or `proxy`,
   non-admin users cannot set certain instance fields by default: hostname
   overrides (`ingressHost`, `codeServerHost`, `browserHost`,
-  `opencodeTerminalHost`), buildkit (`buildkitEnabled` — privileged
-  container with `hostPID`), the k8s sandbox (`k8sSandboxEnabled` —
-  separate namespace with `admin` ClusterRole), and runtime class
-  (controlled by an admin-set allowlist with a default). These controls
-  live at `PUT /api/settings/user-field-gating` (admin-only). An admin
-  can toggle each one to allow non-admin users to set the corresponding
-  field. De-escalation (turning off buildkit or sandbox) is always
-  allowed for any user. Existing instances keep their values; gating
-  only applies to Create and Update operations. In `auth.mode=none`
-  everyone is admin, so gating has no effect.
+  `opencodeTerminalHost`), buildkit (`buildkitEnabled` — runs buildkitd
+  in a separate `hive-<id>-build` namespace; default isolation is
+  rootless, non-privileged, no `hostPID`), the k8s sandbox
+  (`k8sSandboxEnabled` — separate namespace with the scoped
+  `agenthive-sandbox` ClusterRole, which excludes `bind`/escalate), and
+  runtime class (controlled by an admin-set allowlist with a default).
+  These controls live at `PUT /api/settings/user-field-gating`
+  (admin-only). An admin can toggle each one to allow non-admin users to
+  set the corresponding field. De-escalation (turning off buildkit or
+  sandbox) is always allowed for any user. Existing instances keep their
+  values; gating only applies to Create and Update operations. In
+  `auth.mode=none` everyone is admin, so gating has no effect.
 - **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
-  rules: buildkitd (`:1234`) and the registry (`:5000`) only from the same
-  namespace, and the agent's UI ports (4096, 7681, 8080, 5800) through
-  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on
-  `networkPolicy.exposedPorts`:
+  rules for the agent's UI ports (4096, 7681, 8080, 5800) through
+  `allow-exposed-ports`, and for the registry (`:5000`) through
+  `allow-registry-from-same-namespace`. What `allow-exposed-ports` admits
+  depends on `networkPolicy.exposedPorts`:
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
-    password is the only barrier.
+    password is the only barrier. The registry (`:5000`) is reachable from
+    any pod in the same namespace.
   - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
     under `none` AgentHive logs that it's ignored and keeps `open`): the UI
     ports only from the instance's own namespace, its sandbox namespace,
     AgentHive's namespace (terminal, browser and edit-session proxies) and
     each peer in `networkPolicy.ingressFrom` (raw `NetworkPolicyPeer`
     objects: set it to your ingress controller's or Gateway's namespace or
-    pods, or public hostnames stop answering). buildkitd and the registry
-    also accept the sandbox namespace. The sandbox namespace gets its own
-    `default-deny-ingress` plus `allow-sandbox-ingress` (from the parent
-    instance namespace, itself, and `ingressFrom`). Another user's agent is
-    denied everywhere.
+    pods, or public hostnames stop answering). The registry (`:5000`) also
+    accepts traffic from the sandbox namespace. The sandbox namespace gets
+    its own `default-deny-ingress` plus `allow-sandbox-ingress` (from the
+    parent instance namespace, itself, and `ingressFrom`). Another user's
+    agent is denied everywhere.
+
+  buildkitd runs in the separate `hive-<id>-build` namespace, not in the
+  agent's namespace. Its NetworkPolicy (`buildkitd-networkpolicy.yaml`)
+  allows ingress on `:1234` only from pods in `hive-<id>` with the label
+  `agenthive.io/buildkit-client: "true"`. Sandbox workloads cannot reach
+  buildkitd: the build-namespace NP's `namespaceSelector` targets
+  `hive-<id>` only, and the agent SA has no RBAC in `hive-<id>` to create
+  pods with that label there.
 
   These are standard `NetworkPolicy` objects, so they need a CNI that
   enforces them (Calico, Cilium, kube-router, ...). On a non-enforcing CNI
@@ -381,6 +396,221 @@ Read this before exposing AgentHive beyond your own workstation.
   `allow-gateway-ingress` objects left from an earlier `auto` run are then
   not removed automatically (AgentHive no longer has the RBAC): delete them
   with `kubectl delete ciliumnetworkpolicies -A -l app.kubernetes.io/managed-by=agenthive`.
+
+## Per-component privilege table
+
+Every component runs with the minimum privileges it needs. The table below
+summarizes the security posture of each container.
+
+| Component | Runs as | Capabilities | Seccomp / AppArmor | Namespace (PSA) | SA token | Network |
+|---|---|---|---|---|---|---|
+| opencode (persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted, or baseline with browser) | automount on (with sandbox), off (without) | default-deny ingress; `allow-exposed-ports` on UI ports |
+| agent (Claude/Codex, persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | automount on (with sandbox), off (without) | same as opencode |
+| task (Job) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | automount on (with sandbox), off (without) | same as opencode |
+| passwd-init (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
+| agent-runtime-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
+| agent-tools-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
+| ssh-stage (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
+| clone (Clone Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
+| browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | same pod | port 5800 via `allow-exposed-ports`; `:9222` (CDP) localhost-only |
+| code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | same pod | port 8080 via `allow-exposed-ports` |
+| registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | `allow-registry` on `:5000` from same-ns (+ sandbox in restricted) |
+| buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
+| buildkitd (rootless, no userNS) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | same NP |
+| buildkitd (kata) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |
+| buildkitd (privileged) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |
+| k8s sandbox namespace | N/A (agent-deployed) | N/A | N/A | `hive-<id>-sandbox` (restricted, configurable to baseline) | `agent-sa` → `agenthive-sandbox` ClusterRole | default-deny + `allow-sandbox-ingress` (restricted mode only) |
+| AgentHive Deployment | UID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `agenthive` (no PSA set by chart) | `agenthive` SA | no NP rendered by chart |
+
+**Why:**
+
+- **Agent containers (opencode, Claude, Codex)** run as UID 1000 with all
+  capabilities dropped. No extra privileges are needed — the agent only
+  edits files and runs user code. The service account token is mounted
+  only when k8s-sandbox is enabled, so the agent can deploy workloads to
+  its sandbox namespace.
+- **Init containers** (passwd-init, agent-runtime-copy, agent-tools-copy,
+  ssh-stage) share the same minimal privilege model as the agent, and run
+  to completion before the main containers start.
+- **Clone Job** runs as UID 1000 with no SA token — it only needs to clone
+  a git repository into an emptyDir volume at install time.
+- **Browser (Chromium)** runs as root with additional capabilities
+  because the image's init system (s6/cont-init) starts as root to chown
+  its configuration directories and then drops to UID 1000. Chromium's
+  own sandbox is *disabled* (the image uses its documented unprivileged
+  fallback). The capabilities (`setuid`/`setgid`, `dac_override`/`fowner`,
+  `net_bind_service`) are for the init process, not for Chromium's
+  sandbox. The browser stays within `baseline` PSA (no privileged
+  container, no hostPath). It is the only component that forces the agent
+  namespace down from `restricted` to `baseline`.
+- **code-server** runs non-root with all capabilities dropped. It only
+  serves the VS Code web UI.
+- **Registry** runs non-root with a read-only root filesystem. It has no
+  SA token and is only reachable from within the instance namespace
+  (and sandbox in restricted mode).
+- **buildkitd (rootless, default)** runs as UID 1000 with `SETUID`/`SETGID`
+  (needed for user namespace mapping). Seccomp and AppArmor are
+  Unconfined because rootless buildkitd requires syscalls that baseline
+  PSA would block. The separate `hive-<id>-build` namespace carries PSA
+  `privileged` to allow this. With pod user namespaces (`hostUsers:
+  false`), UID 0 inside a build container is *not* root on the node —
+  it maps to a high UID range defined in subuid/subgid ConfigMaps.
+  `allowPrivilegeEscalation` is left unset (not `false`) because
+  `no_new_privs` breaks the `newuidmap` binary that pod user namespaces
+  require. The `docker-config` Secret with registry credentials is
+  written into the build namespace by AgentHive at provision time.
+- **buildkitd (kata)** runs a privileged container inside a lightweight
+  VM via a RuntimeClass (opt-in). The `privileged: true` applies inside
+  the VM, not on the host node. Kata requires a RuntimeClass to be
+  configured on the cluster.
+- **buildkitd (privileged)** is an escape hatch giving the build full
+  node access. Use only when rootless cannot handle a particular build.
+- **k8s sandbox** uses the scoped `agenthive-sandbox` ClusterRole which
+  allows creating workloads, ConfigMaps, Secrets, Services (ClusterIP
+  only), and related resources — but explicitly excludes `bind` and
+  escalate on ClusterRoles. Sandbox workloads cannot reach buildkitd:
+  the build-namespace NP targets `hive-<id>` only, and the agent SA has
+  no RBAC in `hive-<id>` to create pods with the required label there.
+- **AgentHive Deployment** runs non-root with a read-only root
+  filesystem. Its ClusterRole grants cluster-wide access to specific
+  resource types (see below).
+
+## Namespaces and Pod Security Admission
+
+Each instance can span up to three namespaces:
+
+| Namespace | PSA enforce | PSA audit/warn | Purpose |
+|---|---|---|---|
+| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | `restricted` | Agent pod, sidecars (browser, code-server), registry, init containers |
+| `hive-<id>-build` | `privileged` | `restricted` | buildkitd Deployment + Service + PVC (required for rootless buildkitd's Unconfined seccomp/AppArmor) |
+| `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | `restricted` | Agent-deployed workloads via k8s-sandbox capability |
+
+The browser sidecar is the only component that lowers `hive-<id>` from
+`restricted` to `baseline`. Buildkitd no longer affects the agent
+namespace — it always runs in `hive-<id>-build` with PSA `privileged`,
+regardless of isolation mode.
+
+The sandbox namespace defaults to `restricted`. Set it to `baseline`
+through the Settings API when workloads need to run as root (for example,
+container images that require root privileges at startup).
+
+**AgentHive namespace PSA:** The chart does not set PSA labels on the
+`agenthive` namespace. Since the AgentHive Deployment runs non-root with
+RuntimeDefault seccomp/AppArmor and a read-only root filesystem, admins
+should label it `restricted`:
+
+```sh
+kubectl label ns agenthive \
+  pod-security.kubernetes.io/enforce=restricted \
+  pod-security.kubernetes.io/audit=restricted \
+  pod-security.kubernetes.io/warn=restricted \
+  --overwrite
+```
+
+## AgentHive RBAC and compromise impact
+
+The AgentHive Deployment's ClusterRole (`agenthive`) grants cluster-wide
+access to specific resource types. Key rules:
+
+- **Namespaces:** full CRUD — creates and deletes instance namespaces on
+  demand.
+- **Secrets:** get/list/create/update/patch/delete — manages SSH keys,
+  environment credentials, server auth, buildkit TLS certificates, and
+  Helm release storage across all namespaces.
+- **ConfigMaps:** full CRUD — desired-state Store and chart ConfigMaps.
+- **Workloads** (StatefulSets, Deployments, Jobs, Pods): full CRUD plus
+  `pods/log` and `pods/exec` — manages instance pods, clone hooks, task
+  jobs, and the raw container shell feature.
+- **Services, NetworkPolicies, Ingresses, CiliumNetworkPolicies,
+  HTTPRoutes:** full CRUD — per-instance network isolation and public
+  hostnames.
+- **PersistentVolumeClaims, PersistentVolumes:** PVC full CRUD; PV
+  get/list/patch — buildkitd cache, clone workspace, and retain-policy
+  volume lifecycle.
+- **ServiceAccounts, RoleBindings:** full CRUD — creates `agent-sa` per
+  instance and sandbox RoleBindings.
+- **ClusterRoles:** `bind` scoped to
+  `resourceNames: ["agenthive-sandbox"]` — satisfies the Kubernetes RBAC
+  escalation check required to bind the `agenthive-sandbox` ClusterRole
+  to an agent's ServiceAccount.
+- **ResourceQuotas, LimitRanges, StorageClasses, RuntimeClasses, Nodes,
+  Events:** get/list (and create/update for quotas/ranges) — Settings
+  dropdowns, node feature checks, and per-namespace resource limits.
+
+**Compromise impact:** The ClusterRole includes cluster-wide `secrets`
+get/list, meaning a compromised AgentHive can read every Secret in every
+namespace on the cluster. It can also create a new namespace labelled PSA
+`privileged` and deploy a privileged pod into it, gaining root on a node.
+**Compromising AgentHive is effectively equivalent to compromising the
+cluster.**
+
+Mitigations:
+- Keep the `agenthive` namespace labelled PSA `restricted` (see above).
+- Limit who can `exec` into the AgentHive pod or read Secrets in the
+  `agenthive` namespace.
+- Use `auth.mode=local` or `auth.mode=proxy` rather than `none` on any
+  cluster shared with untrusted users.
+- Protect admin accounts and API keys with the same rigor as cluster
+  admin credentials.
+
+## API-key threat model
+
+API keys provide a token-based authentication alternative to session
+cookies, useful for CI/CD pipelines, scripted automation, and any client
+that cannot maintain a browser session.
+
+**Format and storage.** Keys use the format
+`ahk_<id>_<secret>` where the id is a 96-bit lowercase hex value and the
+secret is a 256-bit base64url-encoded value. Only the SHA-256 digest is
+stored, in a per-key Secret named `agenthive-key-<id>` in AgentHive's
+namespace. The raw key value is never stored.
+
+**Shown once.** The bearer token appears only in the `201` Create
+response. List, Get, and Revoke endpoints never return the key value.
+Authentication uses constant-time digest comparison.
+
+**Expiry and cleanup.** Expiry is mandatory: default 30 days, maximum 90
+days (admin-configurable via `GET/PUT /api/settings/api-key-expiry`).
+Keys that have been expired for more than 7 days are automatically
+cleaned up.
+
+**Quota.** Each user is limited to 10 active keys.
+
+**`lastUsed` cadence.** The `lastUsedAt` timestamp is written at most
+once per hour to avoid excessive writes, so it is approximate and cannot
+serve as an exact audit trail. For precise usage tracking, use the audit
+log.
+
+**Revocation.** `DELETE /api/auth/keys/{id}` revokes a key. Only
+non-key identities (session or proxy auth) can revoke keys, preventing a
+key from revoking itself. Non-admin users can only revoke their own keys.
+
+**Scopes.** Two scopes are supported:
+- **`full`** — the key has the same rights as the owning identity.
+- **`read-only`** — the key can only make GET requests to an explicitly
+  allowlisted set of routes (instances, credentials, repositories, saved
+  configs, custom skills, agent defaults, runtime classes, and select
+  settings endpoints). Sensitive settings (e.g. k8s-sandbox
+  configuration) are excluded even from `read-only` keys.
+
+**Auth mode binding.** A key only authenticates when its owner's subject
+belongs to the current identity namespace (`local:` in local mode,
+`header:` in proxy sharedSecret mode, `jwt:<issuer>#…` in proxy JWT
+mode). Switching `auth.mode`, changing the proxy `trust` setting, or
+changing the JWT issuer causes all keys to become `inactive` — they
+return 401 on use and appear as `status: "inactive"` in the list.
+
+**Proxy mode gap.** AgentHive has no user directory in proxy mode. A
+user removed from the IdP retains working keys until they expire or are
+explicitly revoked.
+
+**Auth chain.** The `APIKeyAuthenticator` is first in the authentication
+chain. A non-`ahk_` bearer token falls through to session or proxy auth.
+An invalid `ahk_` token is terminal — there is no fallback. If the key's
+owner no longer exists, authentication fails with 401.
+
+**None mode.** API keys are disabled when `auth.mode=none`; key
+endpoints return 404.
 
 ## Audit log
 
