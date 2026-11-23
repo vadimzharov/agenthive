@@ -226,7 +226,7 @@ spec:
   # --- the capability's own namespace and chart
   namespace:
     podSecurity: restricted      # restricted | baseline (never privileged)
-    quota: { cpu: "2", memory: 4Gi, storage: 20Gi, pods: "10" }
+    quota: { cpu: "2", memory: 4Gi, storage: 20Gi, pods: "10" }   # optional; unset = Harness default
     deletePolicy: delete         # delete | retain (with the agent's volume retention)
   chart:
     oci: oci://registry.example.com/charts/postgresql   # the only source for user charts
@@ -382,9 +382,12 @@ spec:
     podSecurity: restricted                                    # what the sidecar needs
 ```
 
-The agent pod exposes a few **well-known volumes** to sidecars by name
-(`workspace`; more only if a capability needs them). A sidecar can't
-mount the agent's config, credentials or service account token.
+Of the agent's own volumes, a sidecar may mount **only `workspace`**
+(read-write), by that name. It can't mount the agent's home, config or
+data (login tokens, session history), its credentials (SSH key, registry
+logins, env secrets), its skills or config files, the toolbox, or the
+service account token. A sidecar's own volumes (`agent.volumes`) and the
+credentials it declares (`agent.envFromCredential`) are always allowed.
 
 ### k8s-awareness
 
@@ -560,7 +563,8 @@ is no separate capability controller.
 
 **Create or Edit**, for each extension being added or changed:
 
-1. Create the namespace `hive-<id>-<shortName>` with PSA labels, quota,
+1. Create the namespace `hive-<id>-<shortName>` with PSA labels, quota
+   (the definition's, or the Harness default for capability namespaces),
    LimitRange and default-deny NetworkPolicies, plus the `access` rules
    from the agent namespace.
 2. Generate missing `secrets` into the instance Secret.
@@ -644,7 +648,7 @@ marked `adminOnly`, #228).
 | Run pods there at PSA `restricted` or `baseline` | Run privileged pods, anywhere |
 | Give the agent rights **inside its own namespace** (`agent.role`) | Grant RBAC on anything that already exists, or ClusterRoles |
 | Add env vars, credential references, a skill to the agent | Read the agent's config, credentials or SA token from a sidecar |
-| Add sidecars to the agent pod (admin-defined), within the agent namespace's PSA level, mounting only well-known volumes | Change the agent container itself (image, command, security context) |
+| Add sidecars to the agent pod (admin-defined), within the agent namespace's PSA level, mounting only the agent's `workspace` plus their own volumes | Change the agent container itself (image, command, security context) |
 | Expose web UIs through AgentHive's surfaces (routing, basic auth, host-conflict checks) | Expose Services as LoadBalancer or NodePort, or create its own Ingress/HTTPRoute |
 | Receive secrets AgentHive generates | Have AgentHive read Secrets back from its namespace |
 
@@ -699,7 +703,9 @@ All of this goes into `docs/security.md` when implemented.
   with categories, tier and source badges, and per entry a detail page
   with its description, fleet settings, skill (view and edit) and, for
   extensions, the definition (form and YAML), validation result, "newer
-  built-in available" and the agents using it. **New capability** opens an
+  built-in available" and the agents using it. A **Capability namespaces**
+  setting holds the default ResourceQuota and LimitRange applied to every
+  capability namespace whose definition doesn't set its own quota. **New capability** opens an
   empty definition with the responsibility warning when a chart is set.
 
 Mockups for the Harness catalog are a follow-up; the dialog's are in
@@ -757,9 +763,6 @@ sub-issue:
 
 ## Open questions
 
-- **Quota defaults** for a capability namespace when the definition sets
-  none.
-- **Sidecar limits:** which well-known volumes besides `workspace`, if any?
 - **Export/import** of definitions between installs (#192): plain
   `kubectl get -o yaml` may be enough.
 
