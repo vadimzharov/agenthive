@@ -180,6 +180,7 @@ const EMPTY_FORM = {
   opencodeTerminalEnabled: true,
   opencodeTerminalHost: "",
   buildkitEnabled: false,
+  buildkitIsolation: "",
   registryEnabled: false,
   k8sSandboxEnabled: false,
   k8sAwarenessEnabled: false,
@@ -437,6 +438,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         opencodeTerminalEnabled: s.opencodeTerminalEnabled === true,
         opencodeTerminalHost: s.opencodeTerminalHost || "",
         buildkitEnabled: s.buildkitEnabled === true,
+        buildkitIsolation: instance.buildkitIsolation || "",
         registryEnabled: s.registryEnabled === true,
         k8sSandboxEnabled: s.k8sSandboxEnabled === true,
         k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
@@ -830,7 +832,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   );
   const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
   const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
-  const podSecurity = form.buildkitEnabled
+  const podSecurity = form.buildkitEnabled && form.buildkitIsolation === "privileged"
     ? { level: "privileged", reason: "buildkit runs privileged" }
     : form.browserEnabled
       ? { level: "baseline", reason: "browser runs as root with added capabilities" }
@@ -1597,6 +1599,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                       Deploy container registry
                     </label>
+                    {form.buildkitEnabled && form.buildkitIsolation === "privileged" && (
+                      <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
+                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
+                        <span>
+                          buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
+                        </span>
+                      </p>
+                    )}
                     {toolboxOff && <NeedsToolbox what="Building and pushing images (buildctl, crane)" />}
                     <p className="text-xs text-muted-foreground mt-1">
                       A plain, unauthenticated registry in this instance's own namespace (no public endpoint) --

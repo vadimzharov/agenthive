@@ -374,6 +374,124 @@ function HarnessRuntimeImageSection() {
 // fetched and saved here at the section level, not per card -- so
 // toggling a card's view or saving from one card never silently drops an
 // edit sitting in another.
+
+// BuildkitIsolationTile: isolation mode, userNamespace, runtimeClassName
+// for buildkitd — separate from the image/resource settings in the
+// buildkitd card above. Edits GET/PUT /api/settings/buildkit.
+function BuildkitIsolationTile() {
+  const [isolation, setIsolation] = useState("rootless");
+  const [userNamespace, setUserNamespace] = useState(true);
+  const [runtimeClassName, setRuntimeClassName] = useState("");
+  const [runtimeClasses, setRuntimeClasses] = useState([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      api.getBuildkitSettings().catch(() => ({ isolation: "rootless", userNamespace: true, runtimeClassName: "" })),
+      api.listRuntimeClasses().catch(() => []),
+    ]).then(([settings, rcs]) => {
+      setIsolation(settings.isolation || "rootless");
+      setUserNamespace(settings.userNamespace !== false);
+      setRuntimeClassName(settings.runtimeClassName || "");
+      setRuntimeClasses(rcs);
+    })
+      .catch((err) => setError(`Failed to load: ${err.message}`))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function handleSave() {
+    setError("");
+    setSaving(true);
+    try {
+      const saved = await api.setBuildkitSettings({
+        isolation,
+        userNamespace,
+        runtimeClassName: isolation === "kata" ? runtimeClassName : "",
+      });
+      setIsolation(saved.isolation || "rootless");
+      setUserNamespace(saved.userNamespace !== false);
+      setRuntimeClassName(saved.runtimeClassName || "");
+      setJustSaved(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingsTile
+      title="Docker build (buildkitd)"
+      description="Isolation mode for buildkitd across all instances. Changing the mode marks buildkit-enabled agents as &quot;Update available&quot; — run Update (or Update all) to apply."
+      footer={
+        <>
+          <Button onClick={handleSave} disabled={saving || loading}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {justSaved && !error && (
+            <span className="text-sm text-muted-foreground">Saved. Buildkit agents will show &quot;Update available&quot;.</span>
+          )}
+          {error && <span className="text-sm text-destructive">{error}</span>}
+        </>
+      }
+    >
+      {loading ? (
+        <p className="text-sm text-muted-foreground py-4">Loading…</p>
+      ) : (
+        <div className="space-y-4 max-w-lg">
+          <Field label="Isolation mode">
+            <select
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              value={isolation}
+              onChange={(e) => { setJustSaved(false); setIsolation(e.target.value); }}
+            >
+              <option value="rootless">rootless (recommended)</option>
+              <option value="kata">kata</option>
+              <option value="privileged">privileged</option>
+            </select>
+          </Field>
+          {isolation === "rootless" && (
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={userNamespace}
+                  onCheckedChange={(v) => { setJustSaved(false); setUserNamespace(v === true); }}
+                />
+                <span>Pod user namespace</span>
+              </label>
+              <p className="text-xs text-muted-foreground ml-6">
+                Needs Kubernetes ≥ 1.33 and runtime support; turn off if buildkitd pods fail with a user-namespace error.
+              </p>
+            </div>
+          )}
+          {isolation === "kata" && (
+            <Field label="RuntimeClass">
+              <select
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                value={runtimeClassName}
+                onChange={(e) => { setJustSaved(false); setRuntimeClassName(e.target.value); }}
+              >
+                <option value="">— select —</option>
+                {runtimeClasses.map((rc) => (
+                  <option key={rc.name} value={rc.name}>{rc.name} ({rc.handler})</option>
+                ))}
+              </select>
+            </Field>
+          )}
+          {isolation === "privileged" && (
+            <div className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
+              buildkitd runs privileged: anyone controlling this agent&apos;s builds can gain root on the node
+            </div>
+          )}
+        </div>
+      )}
+    </SettingsTile>
+  );
+}
+
 function HarnessCapabilitiesSection() {
   const [images, setImages] = useState(null);
   const [resources, setResources] = useState(null);
@@ -895,6 +1013,8 @@ function HarnessCapabilitiesSection() {
             skillEditor("k8s-sandbox")
           )}
         </SettingsTile>
+
+        <BuildkitIsolationTile />
 
         <SettingsTile
           title={
