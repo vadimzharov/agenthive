@@ -598,7 +598,7 @@ afterwards; recreate the instance instead.
 | `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires an attached SSH credential (`sshCredentialId`; deprecated `sshCredentialName` is also accepted). |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
-| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own (admins may also use `none:` unowned configs). Persistent Claude/Codex only, and the agent type must match. |
+| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own (admins may also use `none:` unowned configs). Supported for persistent OpenCode, Claude and Codex instances; the agent type must match. A saved config carries authentication, session and other agent configuration state. |
 | `restoreConfigFrom` | string | **Create-only, deprecated.** Name of a saved config to restore. Resolves among the caller's own configs; ambiguity returns `400` naming the matching IDs. Prefer `restoreConfigFromId`. |
 | `sshCredentialId` | string | Stable ID of an accessible SSH [credential](#credentials) to attach. Must be of kind `ssh`, or it's a `400`. |
 | `envCredentialIds` | string[] | Stable IDs of accessible env credentials to attach. Merged into one env Secret; later IDs win on a key collision. Each must be of kind `env`. |
