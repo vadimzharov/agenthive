@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -403,6 +404,132 @@ func TestFleetSettingsPutUnknownKey400(t *testing.T) {
 	}
 }
 
+func TestFleetSettingsRejectsUnknownNestedKeyWithoutWrites(t *testing.T) {
+	s := newCatalogTestServer(t)
+	s.k8s.ClearActions()
+	body := map[string]interface{}{"values": map[string]interface{}{
+		"image": map[string]interface{}{"repository": "changed", "pullPolicy": "Always"},
+	}}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400, body: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `buildkit`) || !strings.Contains(rec.Body.String(), `image.pullPolicy`) {
+		t.Fatalf("error %q should name capability and nested key", rec.Body.String())
+	}
+	assertNoConfigMapWrites(t, s.k8s.Actions())
+}
+
+func TestFleetSettingsRejectsWrongNestedTypeWithoutWrites(t *testing.T) {
+	s := newCatalogTestServer(t)
+	s.k8s.ClearActions()
+	body := map[string]interface{}{"values": map[string]interface{}{
+		"image": map[string]interface{}{"repository": 123},
+	}}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400, body: %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `buildkit`) || !strings.Contains(rec.Body.String(), `image.repository`) {
+		t.Fatalf("error %q should name capability and key", rec.Body.String())
+	}
+	assertNoConfigMapWrites(t, s.k8s.Actions())
+}
+
+func TestFleetSettingsValidRequestUsesSingleConfigMapWrite(t *testing.T) {
+	s := newCatalogTestServer(t)
+	s.k8s.ClearActions()
+	body := map[string]interface{}{"values": map[string]interface{}{
+		"image":     map[string]interface{}{"repository": "changed", "tag": "v2"},
+		"resources": map[string]interface{}{"requests": map[string]interface{}{"cpu": "1"}},
+		"label":     "BK2",
+	}}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200, body: %s", rec.Code, rec.Body.String())
+	}
+	writes := 0
+	for _, action := range s.k8s.Actions() {
+		if action.GetVerb() == "create" || action.GetVerb() == "update" || action.GetVerb() == "patch" {
+			writes++
+		}
+	}
+	if writes != 1 {
+		t.Fatalf("ConfigMap writes = %d, want one", writes)
+	}
+}
+
+func TestFleetSettingsValidAndInvalidValuesDoNotWrite(t *testing.T) {
+	s := newCatalogTestServer(t)
+	s.k8s.ClearActions()
+	body := map[string]interface{}{"values": map[string]interface{}{
+		"image":     map[string]interface{}{"repository": "changed"},
+		"resources": map[string]interface{}{"limits": map[string]interface{}{"unknown": "1Gi"}},
+	}}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400, body: %s", rec.Code, rec.Body.String())
+	}
+	assertNoConfigMapWrites(t, s.k8s.Actions())
+}
+
+func TestFleetSettingsValidationsMatchAliasRulesWithoutWrites(t *testing.T) {
+	tests := []struct {
+		name       string
+		capability string
+		values     map[string]interface{}
+	}{
+		{name: "long label", capability: "buildkit", values: map[string]interface{}{"label": "TOOLONG"}},
+		{name: "invalid pod security", capability: "k8s-sandbox", values: map[string]interface{}{"podSecurity": "privileged"}},
+		{name: "kata without runtime class", capability: "buildkit", values: map[string]interface{}{"isolation": "kata"}},
+		{name: "kata unknown runtime class", capability: "buildkit", values: map[string]interface{}{"isolation": "kata", "runtimeClassName": "missing"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newCatalogTestServer(t)
+			s.k8s.ClearActions()
+			rec := doCatalogRequest(s, "PUT", "/api/capabilities/"+tc.capability+"/fleet-settings", map[string]interface{}{"values": tc.values})
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400, body: %s", rec.Code, rec.Body.String())
+			}
+			assertNoConfigMapWrites(t, s.k8s.Actions())
+		})
+	}
+}
+
+func TestFleetSettingsDeletePolicyBothDirections(t *testing.T) {
+	s := newCatalogTestServer(t)
+	for _, policy := range []string{"retain", "delete"} {
+		rec := doCatalogRequest(s, "PUT", "/api/capabilities/k8s-sandbox/fleet-settings", map[string]interface{}{"values": map[string]interface{}{"deletePolicy": policy}})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT %q status = %d, body: %s", policy, rec.Code, rec.Body.String())
+		}
+		var resp instances.FleetSettingsResponse
+		if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
+			t.Fatalf("decode %q response: %v", policy, err)
+		}
+		if got := resp.Values["deletePolicy"]; got != policy {
+			t.Errorf("deletePolicy = %v after PUT %q, want %q", got, policy, policy)
+		}
+		settings, err := s.agentSettings.GetK8sSandboxSettings(context.Background())
+		if err != nil {
+			t.Fatalf("get sandbox settings: %v", err)
+		}
+		if settings.AutoDeleteNamespace != (policy == "delete") {
+			t.Errorf("autoDeleteNamespace = %v after PUT %q", settings.AutoDeleteNamespace, policy)
+		}
+	}
+}
+
+func assertNoConfigMapWrites(t *testing.T, actions []ktesting.Action) {
+	t.Helper()
+	for _, action := range actions {
+		if action.GetVerb() == "create" || action.GetVerb() == "update" || action.GetVerb() == "patch" {
+			t.Fatalf("unexpected ConfigMap write action %q: %v", action.GetVerb(), action)
+		}
+	}
+}
+
 func TestFleetSettingsPut404(t *testing.T) {
 	s := newCatalogTestServer(t)
 	body := map[string]interface{}{
@@ -505,6 +632,43 @@ func TestHarnessToolImageCommentAlias(t *testing.T) {
 	}
 	if images[0].Comment != "my description" {
 		t.Errorf("comment = %q, want 'my description'", images[0].Comment)
+	}
+}
+
+func TestHarnessToolImageStrictDecodeAndDescriptionAliases(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		statusCode int
+		want       string
+	}{
+		{name: "unknown field", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"bogus":1}]`, statusCode: http.StatusBadRequest},
+		{name: "wrong comment type", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":5}]`, statusCode: http.StatusBadRequest},
+		{name: "comment only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same"}]`, statusCode: http.StatusOK, want: "same"},
+		{name: "description only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"description":"same"}]`, statusCode: http.StatusOK, want: "same"},
+		{name: "both equal", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same","description":"same"}]`, statusCode: http.StatusOK, want: "same"},
+		{name: "both different", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"first","description":"second"}]`, statusCode: http.StatusBadRequest},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newCatalogTestServer(t)
+			req := httptest.NewRequest(http.MethodPut, "/api/settings/harness-tool-images", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			s.Server.mux.ServeHTTP(rec, req)
+			if rec.Code != tc.statusCode {
+				t.Fatalf("status = %d, want %d, body: %s", rec.Code, tc.statusCode, rec.Body.String())
+			}
+			if tc.want != "" {
+				var images []instances.HarnessToolImage
+				if err := json.NewDecoder(rec.Body).Decode(&images); err != nil {
+					t.Fatalf("decode response: %v", err)
+				}
+				if len(images) != 1 || images[0].Comment != tc.want || images[0].Description != tc.want {
+					t.Errorf("images = %#v, want both fields %q", images, tc.want)
+				}
+			}
+		})
 	}
 }
 

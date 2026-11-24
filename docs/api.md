@@ -1619,7 +1619,9 @@ fleet-wide values and the schema for editing them. Admin-only read.
 
 `PUT /api/capabilities/{id}/fleet-settings` updates fleet settings for one
 capability. Only the keys present in the request are merged; omitted keys
-are unchanged. Admin-only write. Returns `400` for unknown keys.
+are unchanged. Admin-only write. Returns `400` for unknown keys or nested
+sub-keys, wrong value types, and values that fail the corresponding alias
+endpoint's validation.
 
 ```json
 {"values": {"image": {"repository": "moby/buildkit", "tag": "v0.12.0"}}}
