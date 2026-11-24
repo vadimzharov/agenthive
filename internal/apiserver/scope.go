@@ -93,7 +93,11 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PUT /api/settings/litellm-endpoints":            false,
 	"GET /api/settings/user-field-gating":            true,
 	"PUT /api/settings/user-field-gating":            false,
-	"GET /":                                          false,
+	"GET /api/capabilities":                          true,
+	"GET /api/capabilities/{id}":                     true,
+	"GET /api/capabilities/{id}/fleet-settings":      false,
+	"PUT /api/capabilities/{id}/fleet-settings":      false,
+	"GET /": false,
 }
 
 // scopeEnforcement checks API key scope restrictions after the standard

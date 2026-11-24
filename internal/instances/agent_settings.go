@@ -346,12 +346,12 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // SetHarnessToolImages); that's the one new instances get when they don't
 // pick a different one, and the one GetToolsImage resolves to.
 type HarnessToolImage struct {
-	Name       string `json:"name"`
-	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
-	Comment    string `json:"comment"`
+	Name        string `json:"name"`
+	Repository  string `json:"repository"`
+	Tag         string `json:"tag"`
+	Comment     string `json:"comment"`
 	Description string `json:"description"`
-	IsDefault  bool   `json:"isDefault"`
+	IsDefault   bool   `json:"isDefault"`
 }
 
 // UnmarshalJSON implements custom JSON unmarshaling for HarnessToolImage
@@ -371,28 +371,28 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
+	_, hasComment := raw["comment"]
+	_, hasDesc := raw["description"]
+
 	// If both comment and description are present, they must be equal.
-	if commentRaw, hasComment := raw["comment"]; hasComment {
-		if descRaw, hasDesc := raw["description"]; hasDesc {
-			var commentVal, descVal string
-			if err := json.Unmarshal(commentRaw, &commentVal); err != nil {
-				return err
-			}
-			if err := json.Unmarshal(descRaw, &descVal); err != nil {
-				return err
-			}
-			if commentVal != descVal {
-				return fmt.Errorf("comment and description must be equal when both are provided")
-			}
+	if hasComment && hasDesc {
+		var commentVal, descVal string
+		if err := json.Unmarshal(raw["comment"], &commentVal); err != nil {
+			return err
 		}
+		if err := json.Unmarshal(raw["description"], &descVal); err != nil {
+			return err
+		}
+		if commentVal != descVal {
+			return fmt.Errorf("comment and description must be equal when both are provided")
+		}
+	} else if hasComment && !hasDesc {
 		// If only comment is present, set description to match.
-		if !hasDesc {
-			var commentVal string
-			if err := json.Unmarshal(commentRaw, &commentVal); err != nil {
-				return err
-			}
-			h.Description = commentVal
+		var commentVal string
+		if err := json.Unmarshal(raw["comment"], &commentVal); err != nil {
+			return err
 		}
+		h.Description = commentVal
 	}
 
 	// Use standard unmarshaling for all fields.
@@ -401,11 +401,8 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	}
 
 	// If description was set but comment wasn't, sync comment.
-	if h.Description != "" && h.Comment == "" {
-		// Check if comment was in the raw JSON.
-		if _, hasComment := raw["comment"]; !hasComment {
-			h.Comment = h.Description
-		}
+	if h.Description != "" && h.Comment == "" && !hasComment {
+		h.Comment = h.Description
 	}
 
 	return nil

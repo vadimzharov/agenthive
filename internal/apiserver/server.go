@@ -309,6 +309,12 @@ func (s *Server) routes() {
 
 	s.route("GET /api/settings/user-field-gating", user, s.handleGetUserFieldGatingSettings)
 	s.route("PUT /api/settings/user-field-gating", admin, s.handleSetUserFieldGatingSettings)
+
+	// Capability catalog API (issue #323)
+	s.route("GET /api/capabilities", user, s.handleListCapabilities)
+	s.route("GET /api/capabilities/{id}", user, s.handleGetCapability)
+	s.route("GET /api/capabilities/{id}/fleet-settings", admin, s.handleGetCapabilityFleetSettings)
+	s.route("PUT /api/capabilities/{id}/fleet-settings", admin, s.handleSetCapabilityFleetSettings)
 	// Pre-issue-#5 names for the same two routes, kept so existing API
 	// clients don't break.
 	s.route("GET /api/settings/litellm-endpoints", user, s.handleGetLLMEndpoints)

@@ -3,7 +3,6 @@ package instances
 import (
 	_ "embed"
 	"encoding/json"
-	"slices"
 )
 
 //go:embed catalogdocs/toolbox.md
@@ -52,9 +51,9 @@ type CapabilityInfo struct {
 
 // CapabilityRequires describes what a capability depends on.
 type CapabilityRequires struct {
-	Toolbox             bool    `json:"toolbox"`
-	AdminOnly           bool    `json:"adminOnly"`
-	KubernetesVersion   *string `json:"kubernetesVersion,omitempty"`
+	Toolbox           bool    `json:"toolbox"`
+	AdminOnly         bool    `json:"adminOnly"`
+	KubernetesVersion *string `json:"kubernetesVersion,omitempty"`
 }
 
 // CapabilityCompat describes which agent types and modes a capability supports.
@@ -105,7 +104,7 @@ type UIComponent struct {
 
 // FleetSettingsResponse is returned by GET /api/capabilities/{id}/fleet-settings.
 type FleetSettingsResponse struct {
-	Schema []SettingSchema       `json:"schema"`
+	Schema []SettingSchema        `json:"schema"`
 	Values map[string]interface{} `json:"values"`
 }
 
@@ -114,9 +113,10 @@ type FleetSettingsPutRequest struct {
 	Values map[string]interface{} `json:"values"`
 }
 
-// catalogCapability wraps a Capability with catalog metadata.
-type catalogCapability struct {
-	Capability
+// CatalogCapability wraps a Capability with catalog metadata.
+// Exported so the apiserver can call DescribeForCatalog.
+type CatalogCapability struct {
+	cap         Capability
 	catalogID   string
 	tier        string
 	displayName string
@@ -126,23 +126,10 @@ type catalogCapability struct {
 	description string
 }
 
-// catalogOrder defines the stable ordering of capabilities in the catalog.
-// Dev tools first, then Build & ship, then Kubernetes.
-var catalogOrder = []string{
-	"toolbox",
-	"terminal",
-	"browser",
-	"buildkit",
-	"registry",
-	"code-server",
-	"k8s-awareness",
-	"k8s-sandbox",
-}
-
-// allCatalogCapabilities returns all capabilities with catalog metadata in the
+// AllCatalogCapabilities returns all capabilities with catalog metadata in the
 // catalog order. The toolbox entry is not a registered Capability but a catalog-only entry.
-func allCatalogCapabilities() []catalogCapability {
-	return []catalogCapability{
+func AllCatalogCapabilities() []CatalogCapability {
+	return []CatalogCapability{
 		// Toolbox is catalog-only, not in capabilityRegistry.
 		{
 			catalogID:   "toolbox",
@@ -154,7 +141,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: toolboxDescription,
 		},
 		{
-			Capability:  opencodeTerminalCapability{},
+			cap:         opencodeTerminalCapability{},
 			catalogID:   "terminal",
 			tier:        "core",
 			displayName: "Terminal",
@@ -164,7 +151,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: terminalDescription,
 		},
 		{
-			Capability:  browserCapability{},
+			cap:         browserCapability{},
 			catalogID:   "browser",
 			tier:        "core",
 			displayName: "Browser",
@@ -174,7 +161,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: browserDescription,
 		},
 		{
-			Capability:  buildkitCapability{},
+			cap:         buildkitCapability{},
 			catalogID:   "buildkit",
 			tier:        "core",
 			displayName: "Docker build",
@@ -184,7 +171,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: buildkitDescription,
 		},
 		{
-			Capability:  registryCapability{},
+			cap:         registryCapability{},
 			catalogID:   "registry",
 			tier:        "extension",
 			displayName: "Registry",
@@ -194,7 +181,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: registryDescription,
 		},
 		{
-			Capability:  codeServerCapability{},
+			cap:         codeServerCapability{},
 			catalogID:   "code-server",
 			tier:        "extension",
 			displayName: "Code Server",
@@ -204,7 +191,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: codeServerDescription,
 		},
 		{
-			Capability:  k8sAwarenessCapability{},
+			cap:         k8sAwarenessCapability{},
 			catalogID:   "k8s-awareness",
 			tier:        "extension",
 			displayName: "K8s Awareness",
@@ -214,7 +201,7 @@ func allCatalogCapabilities() []catalogCapability {
 			description: k8sAwarenessDescription,
 		},
 		{
-			Capability:  k8sSandboxCapability{},
+			cap:         k8sSandboxCapability{},
 			catalogID:   "k8s-sandbox",
 			tier:        "extension",
 			displayName: "K8s Sandbox",
@@ -226,9 +213,17 @@ func allCatalogCapabilities() []catalogCapability {
 	}
 }
 
-// describe returns the CapabilityInfo for this catalog entry.
+// ID returns the catalog ID of this capability.
+func (c CatalogCapability) ID() string { return c.catalogID }
+
+// FleetSettingsSchema returns the fleet settings schema for this capability.
+func (c CatalogCapability) FleetSettingsSchema() []SettingSchema {
+	return c.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil).FleetSettings
+}
+
+// DescribeForCatalog returns the CapabilityInfo for this catalog entry.
 // isAdmin, gating, and labels are used to compute dynamic fields.
-func (c catalogCapability) describe(isAdmin bool, gating UserFieldGatingSettings, labels HarnessCapabilityLabels, skills map[string]HarnessSkill) CapabilityInfo {
+func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGatingSettings, labels HarnessCapabilityLabels, skills map[string]HarnessSkill) CapabilityInfo {
 	info := CapabilityInfo{
 		ID:          c.catalogID,
 		Tier:        c.tier,
@@ -388,10 +383,10 @@ func computeAvailability(cap CapabilityInfo, isAdmin bool, gating UserFieldGatin
 	return true, nil
 }
 
-// findCatalogCapability returns the catalogCapability with the given ID, or nil.
-func findCatalogCapability(id string) *catalogCapability {
-	for i := range allCatalogCapabilities() {
-		c := allCatalogCapabilities()[i]
+// FindCatalogCapability returns the CatalogCapability with the given ID, or nil.
+func FindCatalogCapability(id string) *CatalogCapability {
+	for i := range AllCatalogCapabilities() {
+		c := AllCatalogCapabilities()[i]
 		if c.catalogID == id {
 			return &c
 		}
@@ -402,10 +397,4 @@ func findCatalogCapability(id string) *catalogCapability {
 // intPtr returns a pointer to i.
 func intPtr(i int) *int {
 	return &i
-}
-
-// isSkillProviderCapability returns whether the capability with the given
-// catalog ID implements SkillProvider.
-func isSkillProviderCapability(id string) bool {
-	return slices.Contains([]string{"buildkit", "registry", "k8s-sandbox", "k8s-awareness", "browser"}, id)
 }

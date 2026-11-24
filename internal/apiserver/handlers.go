@@ -1693,6 +1693,655 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// handleListCapabilities returns the capability catalog in the defined
+// order. Each entry includes schema, defaults, and availability computed
+// for the current caller. List response omits description and skill content.
+func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) {
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	gating, err := s.agentSettings.GetUserFieldGatingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	var skills map[string]instances.HarnessSkill
+	if isAdmin {
+		skills, err = s.agentSettings.GetHarnessSkills(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+
+	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
+	for _, c := range instances.AllCatalogCapabilities() {
+		info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+		// List endpoint: strip description and skill content.
+		info.Description = ""
+		if info.Skill != nil {
+			info.Skill.Content = ""
+		}
+		entries = append(entries, info)
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+// handleGetCapability returns the full catalog entry for one capability,
+// including description and skill content. Returns 404 if id not found.
+func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	gating, err := s.agentSettings.GetUserFieldGatingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	var skills map[string]instances.HarnessSkill
+	if isAdmin {
+		skills, err = s.agentSettings.GetHarnessSkills(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+	writeJSON(w, http.StatusOK, info)
+}
+
+// handleGetCapabilityFleetSettings returns the fleet settings schema and
+// current values for one capability. Admin-only read.
+func (s *Server) handleGetCapabilityFleetSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	ctx := r.Context()
+	values, err := s.buildCapabilityFleetValues(ctx, c)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	resp := instances.FleetSettingsResponse{
+		Schema: c.FleetSettingsSchema(),
+		Values: values,
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSetCapabilityFleetSettings updates fleet settings for one capability.
+// Only the keys present in the request are merged; omitted keys are unchanged.
+// Admin-only write.
+func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	var req instances.FleetSettingsPutRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	// Validate: only known keys allowed.
+	for key := range req.Values {
+		found := false
+		for _, s := range c.FleetSettingsSchema() {
+			if s.Key == key {
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("unknown fleet setting key %q for capability %q", key, id))
+			return
+		}
+	}
+
+	if err := s.applyCapabilityFleetSettings(r.Context(), c, req.Values); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	s.handleGetCapabilityFleetSettings(w, r)
+}
+
+// buildCapabilityFleetValues returns the current effective fleet setting
+// values for the given capability.
+func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.CatalogCapability) (map[string]interface{}, error) {
+	values := make(map[string]interface{})
+	id := c.ID()
+
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	switch id {
+	case "toolbox":
+		values["label"] = labels.ToolboxLabel
+
+	case "terminal":
+		values["label"] = labels.TerminalLabel
+
+	case "browser":
+		values["image"] = map[string]string{"repository": images.BrowserRepository, "tag": images.BrowserTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.BrowserRequestsCPU, "memory": resources.BrowserRequestsMemory},
+			"limits":   map[string]string{"memory": resources.BrowserLimitsMemory},
+		}
+		values["label"] = labels.BrowserLabel
+
+	case "buildkit":
+		isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values["image"] = map[string]string{"repository": images.BuildkitRepository, "tag": images.BuildkitTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.BuildkitRequestsCPU, "memory": resources.BuildkitRequestsMemory},
+			"limits":   map[string]string{"cpu": resources.BuildkitLimitsCPU, "memory": resources.BuildkitLimitsMemory},
+		}
+		values["isolation"] = isolation.Isolation
+		values["userNamespace"] = isolation.UserNamespace
+		values["runtimeClassName"] = isolation.RuntimeClassName
+		values["label"] = labels.BuildkitLabel
+
+	case "registry":
+		values["image"] = map[string]string{"repository": images.RegistryRepository, "tag": images.RegistryTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.RegistryRequestsCPU, "memory": resources.RegistryRequestsMemory},
+			"limits":   map[string]string{"memory": resources.RegistryLimitsMemory},
+		}
+		values["label"] = labels.RegistryLabel
+
+	case "code-server":
+		values["image"] = map[string]string{"repository": images.CodeServerRepository, "tag": images.CodeServerTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.CodeServerRequestsCPU, "memory": resources.CodeServerRequestsMemory},
+			"limits":   map[string]string{"memory": resources.CodeServerLimitsMemory},
+		}
+		values["label"] = labels.CodeServerLabel
+
+	case "k8s-awareness":
+		values["label"] = labels.K8sAwarenessLabel
+
+	case "k8s-sandbox":
+		sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values["quota"] = map[string]string{
+			"pods":             sandbox.QuotaMaxPods,
+			"requests.cpu":     sandbox.QuotaCPURequests,
+			"requests.memory":  sandbox.QuotaMemoryRequests,
+			"limits.memory":    sandbox.QuotaMemoryLimits,
+			"requests.storage": sandbox.QuotaStorageRequests,
+			"pvcs":             sandbox.QuotaMaxPVCs,
+		}
+		values["deletePolicy"] = map[bool]string{true: "delete", false: "retain"}[sandbox.AutoDeleteNamespace]
+		values["podSecurity"] = sandbox.PodSecurityLevel
+		values["label"] = labels.K8sSandboxLabel
+	}
+
+	return values, nil
+}
+
+// applyCapabilityFleetSettings writes fleet setting values for one
+// capability to the same ConfigMap keys as the existing alias endpoints.
+func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.CatalogCapability, values map[string]interface{}) error {
+	id := c.ID()
+	for key, val := range values {
+		switch id {
+		case "toolbox":
+			if key == "label" {
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.ToolboxLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "terminal":
+			if key == "label" {
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.TerminalLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "browser":
+			switch key {
+			case "image":
+				img, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("image must be an object")
+				}
+				images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
+				if err != nil {
+					return err
+				}
+				if repo, ok := img["repository"].(string); ok {
+					images.BrowserRepository = repo
+				}
+				if tag, ok := img["tag"].(string); ok {
+					images.BrowserTag = tag
+				}
+				if err := s.agentSettings.SetHarnessCapabilityImages(ctx, images); err != nil {
+					return err
+				}
+			case "resources":
+				res, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("resources must be an object")
+				}
+				resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
+				if err != nil {
+					return err
+				}
+				if req, ok := res["requests"].(map[string]interface{}); ok {
+					if cpu, ok := req["cpu"].(string); ok {
+						resources.BrowserRequestsCPU = cpu
+					}
+					if mem, ok := req["memory"].(string); ok {
+						resources.BrowserRequestsMemory = mem
+					}
+				}
+				if lim, ok := res["limits"].(map[string]interface{}); ok {
+					if mem, ok := lim["memory"].(string); ok {
+						resources.BrowserLimitsMemory = mem
+					}
+				}
+				if err := s.agentSettings.SetHarnessCapabilityResources(ctx, resources); err != nil {
+					return err
+				}
+			case "label":
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.BrowserLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "buildkit":
+			switch key {
+			case "image":
+				img, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("image must be an object")
+				}
+				images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
+				if err != nil {
+					return err
+				}
+				if repo, ok := img["repository"].(string); ok {
+					images.BuildkitRepository = repo
+				}
+				if tag, ok := img["tag"].(string); ok {
+					images.BuildkitTag = tag
+				}
+				if err := s.agentSettings.SetHarnessCapabilityImages(ctx, images); err != nil {
+					return err
+				}
+			case "resources":
+				res, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("resources must be an object")
+				}
+				resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
+				if err != nil {
+					return err
+				}
+				if req, ok := res["requests"].(map[string]interface{}); ok {
+					if cpu, ok := req["cpu"].(string); ok {
+						resources.BuildkitRequestsCPU = cpu
+					}
+					if mem, ok := req["memory"].(string); ok {
+						resources.BuildkitRequestsMemory = mem
+					}
+				}
+				if lim, ok := res["limits"].(map[string]interface{}); ok {
+					if cpu, ok := lim["cpu"].(string); ok {
+						resources.BuildkitLimitsCPU = cpu
+					}
+					if mem, ok := lim["memory"].(string); ok {
+						resources.BuildkitLimitsMemory = mem
+					}
+				}
+				if err := s.agentSettings.SetHarnessCapabilityResources(ctx, resources); err != nil {
+					return err
+				}
+			case "isolation":
+				isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
+				if err != nil {
+					return err
+				}
+				if v, ok := val.(string); ok {
+					isolation.Isolation = v
+				}
+				if err := s.agentSettings.SetBuildkitIsolationSettings(ctx, isolation); err != nil {
+					return err
+				}
+			case "userNamespace":
+				isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
+				if err != nil {
+					return err
+				}
+				if v, ok := val.(bool); ok {
+					isolation.UserNamespace = v
+				}
+				if err := s.agentSettings.SetBuildkitIsolationSettings(ctx, isolation); err != nil {
+					return err
+				}
+			case "runtimeClassName":
+				isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
+				if err != nil {
+					return err
+				}
+				if v, ok := val.(string); ok {
+					isolation.RuntimeClassName = v
+				}
+				if err := s.agentSettings.SetBuildkitIsolationSettings(ctx, isolation); err != nil {
+					return err
+				}
+			case "label":
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.BuildkitLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "registry":
+			switch key {
+			case "image":
+				img, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("image must be an object")
+				}
+				images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
+				if err != nil {
+					return err
+				}
+				if repo, ok := img["repository"].(string); ok {
+					images.RegistryRepository = repo
+				}
+				if tag, ok := img["tag"].(string); ok {
+					images.RegistryTag = tag
+				}
+				if err := s.agentSettings.SetHarnessCapabilityImages(ctx, images); err != nil {
+					return err
+				}
+			case "resources":
+				res, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("resources must be an object")
+				}
+				resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
+				if err != nil {
+					return err
+				}
+				if req, ok := res["requests"].(map[string]interface{}); ok {
+					if cpu, ok := req["cpu"].(string); ok {
+						resources.RegistryRequestsCPU = cpu
+					}
+					if mem, ok := req["memory"].(string); ok {
+						resources.RegistryRequestsMemory = mem
+					}
+				}
+				if lim, ok := res["limits"].(map[string]interface{}); ok {
+					if mem, ok := lim["memory"].(string); ok {
+						resources.RegistryLimitsMemory = mem
+					}
+				}
+				if err := s.agentSettings.SetHarnessCapabilityResources(ctx, resources); err != nil {
+					return err
+				}
+			case "label":
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.RegistryLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "code-server":
+			switch key {
+			case "image":
+				img, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("image must be an object")
+				}
+				images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
+				if err != nil {
+					return err
+				}
+				if repo, ok := img["repository"].(string); ok {
+					images.CodeServerRepository = repo
+				}
+				if tag, ok := img["tag"].(string); ok {
+					images.CodeServerTag = tag
+				}
+				if err := s.agentSettings.SetHarnessCapabilityImages(ctx, images); err != nil {
+					return err
+				}
+			case "resources":
+				res, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("resources must be an object")
+				}
+				resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
+				if err != nil {
+					return err
+				}
+				if req, ok := res["requests"].(map[string]interface{}); ok {
+					if cpu, ok := req["cpu"].(string); ok {
+						resources.CodeServerRequestsCPU = cpu
+					}
+					if mem, ok := req["memory"].(string); ok {
+						resources.CodeServerRequestsMemory = mem
+					}
+				}
+				if lim, ok := res["limits"].(map[string]interface{}); ok {
+					if mem, ok := lim["memory"].(string); ok {
+						resources.CodeServerLimitsMemory = mem
+					}
+				}
+				if err := s.agentSettings.SetHarnessCapabilityResources(ctx, resources); err != nil {
+					return err
+				}
+			case "label":
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.CodeServerLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "k8s-awareness":
+			if key == "label" {
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.K8sAwarenessLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+
+		case "k8s-sandbox":
+			switch key {
+			case "quota":
+				q, ok := val.(map[string]interface{})
+				if !ok {
+					return fmt.Errorf("quota must be an object")
+				}
+				sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
+				if err != nil {
+					return err
+				}
+				if v, ok := q["pods"].(string); ok {
+					sandbox.QuotaMaxPods = v
+				}
+				if v, ok := q["requests.cpu"].(string); ok {
+					sandbox.QuotaCPURequests = v
+				}
+				if v, ok := q["requests.memory"].(string); ok {
+					sandbox.QuotaMemoryRequests = v
+				}
+				if v, ok := q["limits.memory"].(string); ok {
+					sandbox.QuotaMemoryLimits = v
+				}
+				if v, ok := q["requests.storage"].(string); ok {
+					sandbox.QuotaStorageRequests = v
+				}
+				if v, ok := q["pvcs"].(string); ok {
+					sandbox.QuotaMaxPVCs = v
+				}
+				if err := s.agentSettings.SetK8sSandboxSettings(ctx, sandbox); err != nil {
+					return err
+				}
+			case "deletePolicy":
+				v, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("deletePolicy must be a string")
+				}
+				sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
+				if err != nil {
+					return err
+				}
+				sandbox.AutoDeleteNamespace = v == "delete"
+				if err := s.agentSettings.SetK8sSandboxSettings(ctx, sandbox); err != nil {
+					return err
+				}
+			case "podSecurity":
+				v, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("podSecurity must be a string")
+				}
+				sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
+				if err != nil {
+					return err
+				}
+				sandbox.PodSecurityLevel = v
+				if err := s.agentSettings.SetK8sSandboxSettings(ctx, sandbox); err != nil {
+					return err
+				}
+			case "label":
+				labelStr, ok := val.(string)
+				if !ok {
+					return fmt.Errorf("label must be a string")
+				}
+				labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+				if err != nil {
+					return err
+				}
+				labels.K8sSandboxLabel = labelStr
+				if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
 // validateOwnerSubject accepts only mode-prefixed subjects: "none:" (unowned),
 // "local:<user>", "jwt:<iss>#<sub>" or "header:<user>". In local mode the
 // user must exist in the users Secret; proxy mode has no user directory.
