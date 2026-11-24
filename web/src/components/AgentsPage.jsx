@@ -38,8 +38,24 @@ export function AgentsPage({
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
-  const [view, setView] = useState("table");
-  const [showFinishedTasks, setShowFinishedTasks] = useState(true);
+  const [view, setView] = useState(() => {
+    if (typeof localStorage !== "undefined") {
+      try {
+        const v = localStorage.getItem("agentsView");
+        if (v === "table" || v === "hive") return v;
+      } catch { /* noop */ }
+    }
+    return "table";
+  });
+  const [showFinishedTasks, setShowFinishedTasks] = useState(() => {
+    if (typeof localStorage !== "undefined") {
+      try {
+        const v = localStorage.getItem("showFinishedTasks");
+        return v !== "false";
+      } catch { /* noop */ }
+    }
+    return true;
+  });
   const [deleteTarget, setDeleteTarget] = useState(null); // full instance object
   const [restartTarget, setRestartTarget] = useState(null);
   // Owner filter for admins (issue #230)
@@ -90,6 +106,14 @@ export function AgentsPage({
   useEffect(() => {
     try { localStorage.setItem("ownerFilter", effectiveOwnerFilter); } catch { /* noop */ }
   }, [effectiveOwnerFilter]);
+
+  // Persist view and showFinishedTasks to localStorage.
+  useEffect(() => {
+    try { localStorage.setItem("agentsView", view); } catch { /* noop */ }
+  }, [view]);
+  useEffect(() => {
+    try { localStorage.setItem("showFinishedTasks", String(showFinishedTasks)); } catch { /* noop */ }
+  }, [showFinishedTasks]);
 
   const ownerFilteredInstances = useMemo(() => {
     if (!ownerFilteringEnabled || effectiveOwnerFilter === "all") return filteredInstances;
