@@ -385,7 +385,6 @@ func validateEnvReferences(owner string, env corev1.EnvVar, ownSecrets, ownConfi
 }
 
 func validateVolumeReferences(owner string, vol corev1.Volume, ownSecrets, ownConfigMaps, ownClaims map[string]struct{}) error {
-	// Allowlist: only specific volume sources are permitted.
 	switch {
 	case vol.EmptyDir != nil:
 		return nil
