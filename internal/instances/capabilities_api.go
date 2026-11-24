@@ -8,7 +8,7 @@ import (
 // HasFlatCapabilityFields returns true when any of the deprecated flat
 // capability fields in the request are present.
 func HasFlatCapabilityFields(req *CreateRequest) bool {
-	return req.ToolboxEnabled != nil ||
+	return req.ToolboxEnabled != nil || req.ToolsDeliveryMode != "" ||
 		req.BrowserEnabled != nil || req.BrowserHost != nil ||
 		req.CodeServerEnabled != nil || req.CodeServerHost != nil ||
 		req.OpencodeTerminalEnabled != nil || req.OpencodeTerminalHost != nil ||
@@ -19,7 +19,7 @@ func HasFlatCapabilityFields(req *CreateRequest) bool {
 }
 
 func HasFlatCapabilityFieldsUpdate(req *UpdateRequest) bool {
-	return req.ToolboxEnabled != nil ||
+	return req.ToolboxEnabled != nil || req.ToolsDeliveryMode != "" ||
 		req.BrowserEnabled != nil || req.BrowserHost != nil ||
 		req.CodeServerEnabled != nil || req.CodeServerHost != nil ||
 		req.OpencodeTerminalEnabled != nil || req.OpencodeTerminalHost != nil ||
@@ -512,7 +512,8 @@ func mergeCapabilitySettings(capMap map[string]json.RawMessage, id string, newRa
 }
 
 // validateCapabilitiesMapTypes validates that every entry in the capabilities
-// map is valid JSON and references a known capability ID.
+// map is valid JSON and references a known capability ID. null values are
+// allowed (used in updates to remove a capability).
 func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage) error {
 	for id, raw := range capMap {
 		cap := FindCatalogCapability(id)
@@ -524,7 +525,8 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage) error {
 			return fmt.Errorf("capabilities.%s: invalid JSON", id)
 		}
 		if v == nil {
-			return fmt.Errorf("capabilities.%s: must be an object or omitted", id)
+			// null is allowed in updates to remove a capability.
+			continue
 		}
 		obj, ok := v.(map[string]interface{})
 		if !ok {
