@@ -44,7 +44,7 @@ func buildkitValues(isolation string, userNamespace bool) map[string]interface{}
 // TestBuildkitDefaultNoPrivileged: default render (rootless) has no
 // privileged: true on buildkitd container.
 func TestBuildkitSelectorMatchesRenderedDeployment(t *testing.T) {
-	spec := StoredSpec{Namespace: "test-instance"}
+	spec := StoredSpec{Namespace: "test"}
 	namespace, labels := (buildkitCapability{}).selector(spec)
 	values := buildkitValues("rootless", true)
 	values["buildkit"].(map[string]interface{})["namespace"] = namespace
