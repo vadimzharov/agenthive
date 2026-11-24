@@ -637,9 +637,11 @@ select_prev_tag() {
     git -C "$(dirname "$0")/.." fetch --tags >/dev/null 2>&1 || true
     git -C "$(dirname "$0")/.." tag --list 'v[0-9]*' --sort=-v:refname | \
         while IFS= read -r tag; do
+            # Skip RC tags by checking the original tag name.
+            [[ "$tag" == *"-rc"* ]] && continue
             local tag_ver="${tag#v}"
             tag_ver=$(printf '%s' "$tag_ver" | sed -E 's/-rc\.[0-9]+$//')
-            if [[ "$tag_ver" != "$running_ver" && ! "$tag_ver" =~ -rc ]]; then
+            if [[ "$tag_ver" != "$running_ver" ]]; then
                 printf '%s' "$tag"
                 return 0
             fi
@@ -732,7 +734,17 @@ run_upgrade_rerender() {
             return 0
         fi
 
-        # Trigger Update via API.
+        # Assert the old chart was applied (review point 6).
+        local mid_chart_ver
+        mid_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+        if [[ -n "$old_chart_ver" && "$old_chart_ver" == "$mid_chart_ver" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "old chart not applied ($mid_chart_ver == $old_chart_ver)"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+
+        # Trigger Update via API (re-renders with current chart).
         local update_http
         update_http=$(curl -sS -o /dev/null -w '%{http_code}' \
             -X POST "$AH/api/instances/$id/update?wait=true" \
@@ -759,10 +771,11 @@ run_upgrade_rerender() {
             return 0
         fi
 
-        # Review point 6: assert the re-render really happened by checking chart version.
-        new_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
-        if [[ -n "$old_chart_ver" && "$old_chart_ver" == "$new_chart_ver" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "chart version unchanged ($new_chart_ver) — re-render did not take effect"
+        # Assert the API update re-rendered back to current chart.
+        local post_chart_ver
+        post_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+        if [[ "$post_chart_ver" == "$mid_chart_ver" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "API update did not re-render ($post_chart_ver == $mid_chart_ver)"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
