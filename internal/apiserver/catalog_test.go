@@ -644,6 +644,7 @@ func TestHarnessToolImageStrictDecodeAndDescriptionAliases(t *testing.T) {
 	}{
 		{name: "unknown field", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"bogus":1}]`, statusCode: http.StatusBadRequest},
 		{name: "wrong comment type", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":5}]`, statusCode: http.StatusBadRequest},
+		{name: "wrong known field type", body: `[{"name":"x","repository":5,"tag":"tag","isDefault":true}]`, statusCode: http.StatusBadRequest},
 		{name: "comment only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same"}]`, statusCode: http.StatusOK, want: "same"},
 		{name: "description only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"description":"same"}]`, statusCode: http.StatusOK, want: "same"},
 		{name: "both equal", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same","description":"same"}]`, statusCode: http.StatusOK, want: "same"},
