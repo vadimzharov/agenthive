@@ -222,7 +222,9 @@ If the body starts with `## What's Changed`, the generator failed and the
 workflow fell back to GitHub's notes (look for the `::warning::` in the
 "Create GitHub Release" step). Regenerate locally and edit the release.
 
-**6. Test an rc on k8s03.** Follow [`agentic-upgrade.md`](agentic-upgrade.md)
+**6. Test an rc.** Two tables are required in the rc release PR:
+
+a) **k8s03 matrix.** Follow [`agentic-upgrade.md`](agentic-upgrade.md)
 against the k8s03 dev install, with `--version X.Y.Z-rc.N`. That covers the
 published notes (via `gh`) and the published chart. Its Harbor
 `image.repository`/`image.tag` override is what the guide flags; removing
@@ -233,9 +235,13 @@ matrix:
 hack/release-smoke.sh --kubeconfig /path/to/k8s03.kubeconfig --cluster-name k8s-03
 ```
 
-and paste the result table into the rc release PR. See
-[`docs/release-testing.md`](docs/release-testing.md) for the full matrix,
-marker ConfigMap setup, and the release-lab procedure (home-vmo-02).
+Paste the result table into the rc release PR.
+
+b) **Release-lab two-phase run (home-vmo-02).** See
+[`docs/release-testing.md`](docs/release-testing.md) for the full procedure:
+`--phase pre-upgrade` on the previous release, upgrade the lab to the rc,
+then `--phase post-upgrade --state <file>`. Paste **both** tables
+(pre-upgrade and post-upgrade) into the rc release PR.
 
 **7. Final release.** Second release PR (`version: X.Y.Z`, `appVersion:
 "vX.Y.Z"`, `release-notes/vX.Y.Z.md`), then steps 4 and 5 again.

@@ -254,8 +254,11 @@ an agent" section.
 PRs that touch pod security, RBAC, the instance chart's lifecycle, or
 namespace handling must run the relevant rows from
 [`docs/release-testing.md`](docs/release-testing.md) on k8s-03 and list
-which rows in **Verified**. At minimum: the create rows (rows 2–7) and
-`upgrade-rerender` (row 1). Use `hack/release-smoke.sh` to drive them and
+which rows in **Verified**. At minimum: the create rows
+(`create-opencode-browser-off`, `create-opencode-browser-on`,
+`create-claude-browser-off`, `create-claude-browser-on`,
+`create-codex-browser-off`, `create-codex-browser-on`) and
+`upgrade-rerender`. Use `hack/release-smoke.sh` to drive them and
 paste the markdown result table.
 
 ## Before committing

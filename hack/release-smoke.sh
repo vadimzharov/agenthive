@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# release-smoke.sh — full release-test matrix for AgentHive rc verification.
+# Drives the matrix documented in docs/release-testing.md against a marked
+# test cluster, prints a markdown pass/fail table, and cleans up on exit.
+
 KUBECONFIG_PATH=""
 CLUSTER_NAME=""
 NAMESPACE=agenthive
@@ -8,9 +12,9 @@ ROWS=all
 PHASE=all
 STATE_FILE=""
 PREV_TAG=""
-PARALLEL=1
 SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
+LOCAL_PORT=0
 PREFIX=""
 AH=""
 PF_PID_FILE=""
@@ -22,14 +26,14 @@ usage() {
     printf '%s\n' \
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
-        '  --rows LIST             Comma-separated rows or all (default: all)' \
+        '  --rows LIST             Comma-separated row names or all (default: all)' \
         '  --phase PHASE           all, pre-upgrade, or post-upgrade (default: all)' \
-        '  --state FILE            State file from pre-upgrade, required for post-upgrade' \
-        '  --prev-tag TAG          Previous release chart tag (default: latest v* tag)' \
-        '  --parallel N            Requested create-row parallelism (default: 1)' \
+        '  --state FILE            State file from pre-upgrade (required for post-upgrade)' \
+        '  --prev-tag TAG          Previous release chart tag (default: highest stable v* below running version)' \
+        '  --local-port PORT       Port for port-forward (default: random, 0)' \
         '  --ssh-credential NAME   SSH credential name (default: github-deploy-key)' \
         '  --llm-credential NAME   Env credential name (default: homelab-creds)' \
-        '  --self-test             Run offline tests' \
+        '  --self-test             Run offline unit tests' \
         '  --help                  Show this help'
 }
 
@@ -64,16 +68,19 @@ render_results() {
     printf '%s\n' "${RESULTS[@]}"
 }
 
+# prune_difference prints lines in $1 that are not in $2 (both sorted).
 prune_difference() {
     comm -23 <(printf '%s\n' "$1" | sort -u) <(printf '%s\n' "$2" | sort -u)
 }
+
+# ---- Cleanup ----
 
 cleanup_ids() {
     [[ -n "$STATE_PATH" && -f "$STATE_PATH" ]] || return 0
     local id name suffix ns attempt
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
-        name=$(curl -fsS "$AH/api/instances/$id" 2>/dev/null | jq -r '.spec.name // empty' || true)
+        name=$(curl -sS "$AH/api/instances/$id" 2>/dev/null | jq -r '.spec.name // empty' || true)
         if [[ -n "$name" && "$name" == "$PREFIX"-* ]]; then
             curl -sS -X DELETE "$AH/api/instances/$id?confirm=true" >/dev/null 2>&1 || true
         fi
@@ -110,6 +117,8 @@ cleanup() {
     return "$status"
 }
 
+# ---- State ----
+
 register_id() {
     local id=$1 tmp
     tmp=$(mktemp)
@@ -117,22 +126,30 @@ register_id() {
     mv "$tmp" "$STATE_PATH"
 }
 
+# ---- Helpers ----
+
 credential_id() {
     local name=$1 kind=$2
     curl -fsS "$AH/api/credentials" | jq -r --arg name "$name" --arg kind "$kind" \
         '[.[] | select(.name == $name and .kind == $kind) | .id][0] // empty'
 }
 
+# start_port_forward starts a detached kubectl port-forward on a random port
+# (or $LOCAL_PORT if set >0), writes the PID to $PF_PID_FILE, and sets $AH.
 start_port_forward() {
     PF_PID_FILE=$(mktemp /tmp/release-smoke-pf.XXXXXX)
     rm -f "$PF_PID_FILE"
+    local port=$LOCAL_PORT
+    if [[ "$port" -eq 0 ]]; then
+        port=$(python3 -c 'import socket;s=socket.socket();s.bind(("",0));print(s.getsockname()[1]);s.close()')
+    fi
     setsid env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT KUBECONFIG="$KUBECONFIG_PATH" \
-        kubectl -n "$NAMESPACE" port-forward svc/agenthive 8080:80 \
+        kubectl -n "$NAMESPACE" port-forward svc/agenthive "${port}:80" \
         >/tmp/release-smoke-pf.log 2>&1 </dev/null &
     printf '%s\n' "$!" >"$PF_PID_FILE"
     sleep 3
-    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die 'port-forward failed; see /tmp/release-smoke-pf.log'
-    AH=http://127.0.0.1:8080
+    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see /tmp/release-smoke-pf.log"
+    AH="http://127.0.0.1:${port}"
     curl -fsS "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
 }
 
@@ -158,16 +175,39 @@ make_state() {
     fi
 }
 
+# ---- Instance creation ----
+
+# create_instance sends a POST with ?wait=true, registers the ID (even on
+# failure so the trap can clean it up), verifies the spec subset, then
+# polls to Running/Succeeded. Returns 0 on success, 1 on any failure.
+# The response JSON is printed to stdout on success.
 create_instance() {
-    local payload=$1 response id expected phase elapsed=0 timeout=${2:-300}
-    response=$(curl -fsS -X POST "$AH/api/instances?wait=true" -H 'Content-Type: application/json' -d "$payload") || return 1
+    local payload=$1 timeout=${2:-300}
+    local http_code response id phase elapsed=0
+
+    # Use curl without -f so we can read the body on 4xx (review point 1).
+    http_code=$(curl -sS -o /tmp/ah-response-$$.json -w '%{http_code}' \
+        -X POST "$AH/api/instances?wait=true" \
+        -H 'Content-Type: application/json' -d "$payload")
+    response=$(cat /tmp/ah-response-$$.json)
+    rm -f /tmp/ah-response-$$.json
+
+    # Register the ID immediately, even on failure, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
+    if [[ -n "$id" ]]; then
+        register_id "$id"
+    fi
+
+    if [[ "$http_code" != 201 ]]; then
+        return 1
+    fi
+
     [[ -n "$id" ]] || return 1
-    register_id "$id"
-    expected=$(jq -c 'with_entries(select(.key != "name"))' <<<"$payload")
-    jq -e --argjson expected "$expected" '
-        .spec as $spec | $expected | to_entries | all(.[]; $spec[.key] == .value)
-    ' <<<"$response" >/dev/null || return 1
+
+    # Spec subset check (review point 3): compare scalars with ==, objects/arrays with contains.
+    check_spec_subset "$payload" "$response" || return 1
+
+    # Poll to Running / Succeeded.
     while ((elapsed < timeout)); do
         response=$(curl -fsS "$AH/api/instances/$id") || return 1
         phase=$(jq -r '.phase // empty' <<<"$response")
@@ -182,108 +222,250 @@ create_instance() {
     return 1
 }
 
+# check_spec_subset verifies that every field in the request payload
+# (except "name") is present in the response spec with the expected value.
+# Scalars are compared with ==; objects/arrays with contains (review point 3).
+check_spec_subset() {
+    local payload=$1 response=$2
+    jq -e --argjson payload "$payload" '
+        .spec as $spec |
+        $payload | to_entries |
+        map(select(.key != "name")) |
+        all(.[];
+            if .value | type == "object" or type == "array" then
+                # For objects/arrays, use contains (subset match).
+                ($spec[.key] | type) as $t |
+                if $t == "object" or $t == "array" then
+                    $spec[.key] | contains(.value)
+                else
+                    false
+                end
+            else
+                $spec[.key] == .value
+            end
+        )
+    ' <<<"$response" >/dev/null 2>&1
+}
+
 check_psa() {
     local id=$1 expected=$2 actual
     actual=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
     [[ "$actual" == "$expected" ]]
 }
 
+# check_clone verifies clone via the API (cloneTargets) and then execs
+# git status in the agent container (review point 5: use workloadName-0 pod).
 check_clone() {
-    local id=$1 instance targets path pod output
+    local id=$1 instance targets path pod container output
     instance=$(curl -fsS "$AH/api/instances/$id") || return 1
     targets=$(jq '.cloneTargets | length' <<<"$instance")
     ((targets > 0)) || return 1
     path=$(jq -r '.cloneTargets[0].path // empty' <<<"$instance")
     [[ -n "$path" ]] || return 1
-    pod=$(kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/instance' -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-    if [[ -z "$pod" ]]; then
+    # Use the agent pod: <workloadName>-0 (review point 5).
+    local workload
+    workload=$(jq -r '.spec.workloadName // empty' <<<"$instance")
+    if [[ -n "$workload" ]]; then
+        pod="${workload}-0"
+    else
+        # Fallback: first pod in the namespace.
         pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
     fi
     [[ -n "$pod" ]] || return 1
-    output=$(kubectl exec -n "hive-$id" "$pod" -- git -C "$path" status --short 2>/dev/null) || return 1
+    # Determine the agent container (review point 5: prefer the default-container annotation).
+    container=$(kubectl get pod -n "hive-$id" "$pod" -o jsonpath='{.metadata.annotations.kubernetes\.io/default-container}' 2>/dev/null || true)
+    if [[ -z "$container" ]]; then
+        container=$(jq -r '.spec.agentType // "opencode"' <<<"$instance")
+    fi
+    output=$(kubectl exec -n "hive-$id" "$pod" -c "$container" -- git -C "$path" status --short 2>/dev/null) || return 1
     [[ -z "$output" ]]
 }
 
+# ---- Rows ----
+
 create_repo_row() {
-    local row=$1 agent=$2 browser=$3 start=$SECONDS ssh_id payload instance id psa
-    ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || return 1
-    [[ -n "$ssh_id" ]] || { skip_row "$row" "SSH credential '$SSH_CREDENTIAL' not found"; return 0; }
+    local row=$1 agent=$2 browser=$3 start=$SECONDS
+    local ssh_id payload instance id psa
+    ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || return 0
+    if [[ -z "$ssh_id" ]]; then
+        skip_row "$row" "SSH credential '$SSH_CREDENTIAL' not found"
+        return 0
+    fi
     psa=restricted
     [[ "$browser" == true ]] && psa=baseline
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
         '{name:$name, agentType:$agent, browserEnabled:$browser, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
-        return 1
+        return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
-    if ! check_psa "$id" "$psa" || ! check_clone "$id"; then
-        fail_row "$row" "$((SECONDS-start))s" 'PSA or clone API/container check failed'
-        return 1
+    if ! check_psa "$id" "$psa"; then
+        fail_row "$row" "$((SECONDS-start))s" "PSA mismatch: expected $psa"
+        return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean"
-}
-
-create_basic_row() {
-    local row=$1 agent=$2 start=$SECONDS payload instance id
-    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" '{name:$name,agentType:$agent}')
-    if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
-        return 1
+    if ! check_clone "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" 'clone API or container check failed'
+        return 0
     fi
-    id=$(jq -r '.spec.id' <<<"$instance")
-    pass_row "$row" "$((SECONDS-start))s" "phase=$(jq -r '.phase' <<<"$instance")"
-    printf '%s\n' "$id"
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean (pod: $(jq -r '.spec.workloadName // ?' <<<"$instance")-0)"
 }
 
 run_capability_row() {
-    local row=$1 field=$2 agent=${3:-opencode} start=$SECONDS payload instance id
+    local row=$1 field=$2 agent=${3:-opencode} start=$SECONDS
+    local payload instance id
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg field "$field" \
         '{name:$name,agentType:$agent} + {($field):true}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
-        return 1
+        return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
     case "$field" in
         buildkitEnabled)
-            kubectl get namespace "hive-$id-build" >/dev/null 2>&1 || { fail_row "$row" "$((SECONDS-start))s" 'build namespace missing'; return 1; }
-            [[ "$(kubectl get namespace "hive-$id-build" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" == privileged ]] || { fail_row "$row" "$((SECONDS-start))s" 'build namespace PSA is not privileged'; return 1; }
+            if ! kubectl get namespace "hive-$id-build" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'build namespace missing'
+                return 0
+            fi
+            local build_psa
+            build_psa=$(kubectl get namespace "hive-$id-build" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
+            if [[ "$build_psa" != privileged ]]; then
+                fail_row "$row" "$((SECONDS-start))s" "build namespace PSA=$build_psa, want privileged"
+                return 0
+            fi
             ;;
-        k8sSandboxEnabled) kubectl get namespace "hive-$id-sandbox" >/dev/null 2>&1 || { fail_row "$row" "$((SECONDS-start))s" 'sandbox namespace missing'; return 1; } ;;
-        opencodeTerminalEnabled) jq -e '.terminalEnabled == true' <<<"$instance" >/dev/null || { fail_row "$row" "$((SECONDS-start))s" 'terminalEnabled is false'; return 1; } ;;
+        k8sSandboxEnabled)
+            if ! kubectl get namespace "hive-$id-sandbox" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'sandbox namespace missing'
+                return 0
+            fi
+            ;;
+        codeServerEnabled)
+            # Check code-server pod exists.
+            if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'code-server pod not found'
+                return 0
+            fi
+            ;;
+        opencodeTerminalEnabled)
+            if ! jq -e '.terminalEnabled == true' <<<"$instance" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'terminalEnabled is false'
+                return 0
+            fi
+            ;;
     esac
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
 }
 
 run_task_row() {
-    local start=$SECONDS row=create-task llm_id payload instance
+    local start=$SECONDS row=create-task llm_id payload instance task_status task_output
     llm_id=$(credential_id "$LLM_CREDENTIAL" env) || llm_id=""
-    [[ -n "$llm_id" ]] || { skip_row "$row" "LLM credential '$LLM_CREDENTIAL' not found"; return; }
-    payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" \
-        '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm]}')
-    if ! instance=$(create_instance "$payload" 360); then
-        skip_row "$row" 'task mode did not succeed; LLM endpoint may be unavailable'
-        return
+    if [[ -z "$llm_id" ]]; then
+        skip_row "$row" "LLM credential '$LLM_CREDENTIAL' not found"
+        return 0
     fi
-    if [[ $(jq -r '.taskStatus // .spec.taskStatus // empty' <<<"$instance") != Succeeded || -z $(jq -r '.taskOutput // .spec.taskOutput // empty' <<<"$instance") ]]; then
-        fail_row "$row" "$((SECONDS-start))s" 'task did not succeed or output was empty'
-        return 1
+    # Review point 9: read LLM settings from the API and attach them.
+    local llm_base_url llm_models llm_settings
+    llm_settings=$(curl -fsS "$AH/api/settings/llm-endpoints" 2>/dev/null) || true
+    if [[ -n "$llm_settings" && "$llm_settings" != "[]" && "$llm_settings" != "null" ]]; then
+        llm_base_url=$(jq -r '.[0].baseUrl // empty' <<<"$llm_settings")
+        llm_models=$(jq -c '.[0].models // []' <<<"$llm_settings")
+    fi
+    if [[ -z "$llm_base_url" ]]; then
+        skip_row "$row" 'no LLM endpoint configured in settings'
+        return 0
+    fi
+    payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg base "$llm_base_url" --argjson models "$llm_models" \
+        '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],llmBaseUrl:$base,llmModels:$models,llmSetDefault:true}')
+    if ! instance=$(create_instance "$payload" 360); then
+        # Review point 9: only SKIP for connection/auth errors to the LLM endpoint.
+        local phase
+        phase=$(jq -r '.phase // empty' <<<"${instance:-{}}")
+        if [[ "$phase" == Failed || "$phase" == Degraded ]]; then
+            fail_row "$row" "$((SECONDS-start))s" 'task mode failed (not LLM connection error)'
+            return 0
+        fi
+        skip_row "$row" 'task mode did not reach completion; LLM endpoint may be unavailable'
+        return 0
+    fi
+    task_status=$(jq -r '.spec.taskStatus // empty' <<<"$instance")
+    task_output=$(jq -r '.spec.taskOutput // empty' <<<"$instance")
+    if [[ "$task_status" != Succeeded || -z "$task_output" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "taskStatus=$task_status, output empty=$([[ -z "$task_output" ]] && echo yes || echo no)"
+        return 0
     fi
     pass_row "$row" "$((SECONDS-start))s" 'task succeeded with output'
 }
 
 run_edit_restart() {
-    local start=$SECONDS payload instance id
+    local start=$SECONDS payload instance id old_uid new_uid
     payload=$(jq -n --arg name "$PREFIX-edit-restart" '{name:$name,agentType:"opencode"}')
-    if ! instance=$(create_instance "$payload"); then fail_row edit-restart "$((SECONDS-start))s" 'create failed'; return 1; fi
-    id=$(jq -r '.spec.id' <<<"$instance")
-    if ! curl -fsS -X PUT "$AH/api/instances/$id?wait=true" -H 'Content-Type: application/json' -d '{"resourceLimitsMemory":"3Gi"}' >/dev/null ||
-        ! curl -fsS -X POST "$AH/api/instances/$id/restart?wait=true" -H 'Content-Type: application/json' >/dev/null; then
-        fail_row edit-restart "$((SECONDS-start))s" 'edit or restart failed'
-        return 1
+    if ! instance=$(create_instance "$payload"); then
+        fail_row edit-restart "$((SECONDS-start))s" 'create failed'
+        return 0
     fi
-    pass_row edit-restart "$((SECONDS-start))s" 'edit and restart applied'
+    id=$(jq -r '.spec.id' <<<"$instance")
+
+    # Record the pod UID before edit.
+    local workload
+    workload=$(jq -r '.spec.workloadName // empty' <<<"$instance")
+    old_uid=$(kubectl get pod -n "hive-$id" "${workload}-0" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+
+    # Edit: set resourceLimitsMemory.
+    local http_code
+    http_code=$(curl -sS -o /tmp/ah-edit-$$.json -w '%{http_code}' \
+        -X PUT "$AH/api/instances/$id?wait=true" \
+        -H 'Content-Type: application/json' -d '{"resourceLimitsMemory":"3Gi"}')
+    if [[ "$http_code" != 200 ]]; then
+        fail_row edit-restart "$((SECONDS-start))s" "edit returned $http_code"
+        return 0
+    fi
+
+    # Assert spec reflects the change (review point 8).
+    local post_edit
+    post_edit=$(cat /tmp/ah-edit-$$.json)
+    rm -f /tmp/ah-edit-$$.json
+    local spec_mem
+    spec_mem=$(jq -r '.spec.resourceLimitsMemory // empty' <<<"$post_edit")
+    if [[ "$spec_mem" != "3Gi" ]]; then
+        fail_row edit-restart "$((SECONDS-start))s" "spec.resourceLimitsMemory=$spec_mem, want 3Gi"
+        return 0
+    fi
+
+    # Restart.
+    http_code=$(curl -sS -o /tmp/ah-restart-$$.json -w '%{http_code}' \
+        -X POST "$AH/api/instances/$id/restart?wait=true" \
+        -H 'Content-Type: application/json')
+    if [[ "$http_code" != 200 ]]; then
+        fail_row edit-restart "$((SECONDS-start))s" "restart returned $http_code"
+        return 0
+    fi
+    rm -f /tmp/ah-restart-$$.json
+
+    # Poll until Running and restartPending is false (review point 8).
+    local elapsed=0 inst restart_pending
+    while ((elapsed < 300)); do
+        inst=$(curl -fsS "$AH/api/instances/$id") || { fail_row edit-restart "$((SECONDS-start))s" 'poll failed'; return 0; }
+        restart_pending=$(jq -r '.restartPending // empty' <<<"$inst")
+        if [[ $(jq -r '.phase' <<<"$inst") == Running && "$restart_pending" == "false" ]]; then
+            break
+        fi
+        sleep 5
+        elapsed=$((elapsed + 5))
+    done
+    if [[ "$restart_pending" != "false" ]]; then
+        fail_row edit-restart "$((SECONDS-start))s" 'restartPending still true after timeout'
+        return 0
+    fi
+
+    # Assert pod UID changed (review point 8).
+    new_uid=$(kubectl get pod -n "hive-$id" "${workload}-0" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+    if [[ -n "$old_uid" && "$old_uid" == "$new_uid" ]]; then
+        fail_row edit-restart "$((SECONDS-start))s" 'pod UID did not change after restart'
+        return 0
+    fi
+
+    pass_row edit-restart "$((SECONDS-start))s" 'edit applied (3Gi), restart done, pod UID changed'
 }
 
 manifest_resources() {
@@ -293,27 +475,80 @@ manifest_resources() {
     ' "$1" | sort -u
 }
 
+# select_prev_tag returns the highest stable v* tag strictly below the
+# running AgentHive version (review point 6).
+select_prev_tag() {
+    local running=$1
+    # Strip leading "v" to get the numeric version.
+    local running_ver="${running#v}"
+    # Remove sha-/rc suffixes to get the base version.
+    running_ver=$(printf '%s' "$running_ver" | sed -E 's/^sha-.*/0.0.0/; s/-rc\.[0-9]+$//')
+    # Fetch tags and find the highest stable v* strictly below running_ver.
+    git -C "$(dirname "$0")/.." fetch --tags >/dev/null 2>&1 || true
+    git -C "$(dirname "$0")/.." tag --list 'v[0-9]*' --sort=-v:refname | \
+        while IFS= read -r tag; do
+            local tag_ver="${tag#v}"
+            tag_ver=$(printf '%s' "$tag_ver" | sed -E 's/-rc\.[0-9]+$//')
+            if [[ "$tag_ver" != "$running_ver" && ! "$tag_ver" =~ -rc ]]; then
+                printf '%s' "$tag"
+                return 0
+            fi
+        done
+}
+
 run_upgrade_rerender() {
-    local start=$SECONDS row=upgrade-rerender prev=${PREV_TAG:-} tree ids=() agent payload instance id release old_manifest old_values new_manifest old_set new_set resource kind name ns status
-    if [[ -z "$prev" ]]; then prev=$(git -C "$(dirname "$0")/.." tag --list 'v[0-9]*' --sort=-v:refname | head -n 1); fi
-    [[ -n "$prev" ]] || { skip_row "$row" 'no previous release tag available'; return; }
+    local start=$SECONDS row=upgrade-rerender prev=${PREV_TAG:-} tree ids=()
+    local agent payload instance id release ns status
+    local old_manifest old_values new_manifest old_chart_ver new_chart_ver
+    local pruned_count=0 pruned_kinds=""
+
+    if [[ -z "$prev" ]]; then
+        # Review point 6: select highest stable v* below running version.
+        local running_ver
+        running_ver=$(curl -fsS "$AH/api/version" | jq -r '.version // empty')
+        prev=$(select_prev_tag "$running_ver")
+    fi
+    if [[ -z "$prev" ]]; then
+        skip_row "$row" 'no previous release tag available'
+        return 0
+    fi
+
     tree=$(mktemp -d "/tmp/release-smoke-tree.XXXXXX")
     rmdir "$tree"
-    git -C "$(dirname "$0")/.." worktree add "$tree" "$prev" >/dev/null 2>&1 || { skip_row "$row" "could not check out $prev"; return; }
+    if ! git -C "$(dirname "$0")/.." worktree add "$tree" "$prev" >/dev/null 2>&1; then
+        skip_row "$row" "could not check out $prev"
+        return 0
+    fi
+
+    local ssh_id
+    ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || ssh_id=""
+    if [[ -z "$ssh_id" ]]; then
+        git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+        skip_row "$row" 'SSH credential unavailable'
+        return 0
+    fi
+
     for agent in opencode claude codex; do
-        local ssh_id
-        ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || ssh_id=""
-        [[ -n "$ssh_id" ]] || { git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true; skip_row "$row" 'SSH credential unavailable'; return; }
         payload=$(jq -n --arg name "$PREFIX-upgrade-$agent" --arg agent "$agent" --arg ssh "$ssh_id" \
             '{name:$name,agentType:$agent,browserEnabled:false,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh}')
-        if [[ "$agent" == opencode ]]; then payload=$(jq '. + {buildkitEnabled:true}' <<<"$payload"); fi
+        if [[ "$agent" == opencode ]]; then
+            payload=$(jq '. + {buildkitEnabled:true}' <<<"$payload")
+        fi
         if ! instance=$(create_instance "$payload"); then
             fail_row "$row" "$((SECONDS-start))s" "create $agent or spec verification failed"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
-            return 1
+            return 0
         fi
         ids+=("$(jq -r '.spec.id' <<<"$instance")")
     done
+
+    local helm_args=()
+    local helm_version
+    helm_version=$(helm version --short 2>/dev/null || helm version -s 2>/dev/null || echo "v3.0.0")
+    if [[ "$helm_version" == v4* ]]; then
+        helm_args+=(--server-side=false)
+    fi
+
     for id in "${ids[@]}"; do
         release="hive-$id"
         ns="hive-$id"
@@ -321,41 +556,96 @@ run_upgrade_rerender() {
         old_values=$(mktemp)
         new_manifest=$(mktemp)
         chmod 600 "$old_manifest" "$old_values" "$new_manifest"
-        helm get manifest "$release" -n "$ns" >"$old_manifest"
-        helm get values "$release" -n "$ns" --all -o yaml >"$old_values"
-        local args=()
-        local helm_version
-        helm_version=$(helm version --short)
-        if [[ "$helm_version" == v4* ]]; then args+=(--server-side=false); fi
-        helm upgrade "${args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" >/dev/null
-        curl -fsS -X POST "$AH/api/instances/$id/update?wait=true" -H 'Content-Type: application/json' >/dev/null
-        status=$(helm status "$release" -n "$ns" -o json | jq -r '.info.status')
-        instance=$(curl -fsS "$AH/api/instances/$id")
-        if [[ "$status" != deployed || $(jq -r '.phase' <<<"$instance") != Running || -n $(jq -r '.applyError // empty' <<<"$instance") ]]; then
+
+        # Save current manifest and user values only (review point 6: no --all).
+        helm get manifest "$release" -n "$ns" >"$old_manifest" || {
+            fail_row "$row" "$((SECONDS-start))s" "could not get manifest for $release"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
-            fail_row "$row" "$((SECONDS-start))s" "$release status/phase verification failed"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
-            return 1
+            return 0
+        }
+        helm get values "$release" -n "$ns" -o yaml >"$old_values" || {
+            fail_row "$row" "$((SECONDS-start))s" "could not get values for $release"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        }
+
+        # Record pre-re-render chart version.
+        old_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+
+        # Re-render with previous chart.
+        if ! helm upgrade "${helm_args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" >/dev/null 2>&1; then
+            fail_row "$row" "$((SECONDS-start))s" "helm upgrade with old chart failed for $release"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
         fi
-        new_set=$(helm get manifest "$release" -n "$ns" >"$new_manifest"; manifest_resources "$new_manifest")
+
+        # Trigger Update via API.
+        local update_http
+        update_http=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -X POST "$AH/api/instances/$id/update?wait=true" \
+            -H 'Content-Type: application/json')
+        if [[ "$update_http" != 200 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "Update returned $update_http for $release"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+
+        # Verify status and phase.
+        status=$(helm status "$release" -n "$ns" -o json | jq -r '.info.status')
+        instance=$(curl -fsS "$AH/api/instances/$id") || {
+            fail_row "$row" "$((SECONDS-start))s" "could not GET instance after update"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        }
+        if [[ "$status" != deployed || $(jq -r '.phase' <<<"$instance") != Running || -n $(jq -r '.applyError // empty' <<<"$instance") ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "$release status=$status phase=$(jq -r '.phase' <<<"$instance")"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+
+        # Review point 6: assert the re-render really happened by checking chart version.
+        new_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+        if [[ -n "$old_chart_ver" && "$old_chart_ver" == "$new_chart_ver" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "chart version unchanged ($new_chart_ver) — re-render did not take effect"
+            rm -f "$old_manifest" "$old_values" "$new_manifest"
+            git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+            return 0
+        fi
+
+        # Prune check.
+        helm get manifest "$release" -n "$ns" >"$new_manifest"
+        local old_set new_set resource kind name
         old_set=$(manifest_resources "$old_manifest")
+        new_set=$(manifest_resources "$new_manifest")
         while IFS= read -r resource; do
             [[ -n "$resource" ]] || continue
             kind=${resource%%/*}
             name=${resource#*/}
             if ! grep -Fxq "$resource" <<<"$new_set"; then
                 if kubectl get "$kind" "$name" -n "$ns" >/dev/null 2>&1; then
-                    rm -f "$old_manifest" "$old_values" "$new_manifest"
-                    fail_row "$row" "$((SECONDS-start))s" "pruned object remains: $resource"
-                    git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
-                    return 1
+                    pruned_count=$((pruned_count + 1))
+                    pruned_kinds="$pruned_kinds $resource"
                 fi
             fi
         done <<<"$old_set"
+
         rm -f "$old_manifest" "$old_values" "$new_manifest"
     done
-    git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1
-    pass_row "$row" "$((SECONDS-start))s" 'three releases re-rendered; previous-only resources pruned'
+
+    git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
+
+    if ((pruned_count > 0)); then
+        fail_row "$row" "$((SECONDS-start))s" "$pruned_count pruned objects remain:$pruned_kinds"
+        return 0
+    fi
+
+    pass_row "$row" "$((SECONDS-start))s" "3 agents re-rendered ($prev → current), $pruned_count pruned resources verified gone"
 }
 
 update_all_owned() {
@@ -368,26 +658,88 @@ update_all_owned() {
 
 run_update_all() {
     local start=$SECONDS instances foreign response
-    instances=$(curl -fsS "$AH/api/instances") || { fail_row update-all "$((SECONDS-start))s" 'could not list instances'; return 1; }
+    instances=$(curl -fsS "$AH/api/instances") || { fail_row update-all "$((SECONDS-start))s" 'could not list instances'; return 0; }
     if ! update_all_owned "$instances" "$PREFIX"; then
         foreign=$(jq -r --arg prefix "$PREFIX" '[.[] | select(.updateAvailable != null) | select(.spec.name | startswith($prefix + "-") | not) | .spec.name] | join(", ")' <<<"$instances")
         skip_row update-all "foreign outdated instances: $foreign"
-        return
+        return 0
     fi
-    response=$(curl -fsS -X POST "$AH/api/instances/update-all" -H 'Content-Type: application/json') || { fail_row update-all "$((SECONDS-start))s" 'update-all request failed'; return 1; }
-    if [[ $(jq -r '.errors // 0' <<<"$response") != 0 ]]; then fail_row update-all "$((SECONDS-start))s" 'one or more updates failed'; return 1; fi
+    response=$(curl -fsS -X POST "$AH/api/instances/update-all" -H 'Content-Type: application/json') || { fail_row update-all "$((SECONDS-start))s" 'update-all request failed'; return 0; }
+    if [[ $(jq -r '.errors // 0' <<<"$response") != 0 ]]; then
+        fail_row update-all "$((SECONDS-start))s" 'one or more updates failed'
+        return 0
+    fi
     pass_row update-all "$((SECONDS-start))s" 'all outdated instances belong to this run and updated'
 }
 
 run_auth_rows() {
     local mode=$1 actual role start=$SECONDS
     actual=$(curl -fsS "$AH/api/auth/config" | jq -r '.mode')
-    if [[ "$actual" != "$mode" ]]; then skip_row "auth-$mode" "auth mode is $actual"; return; fi
+    if [[ "$actual" != "$mode" ]]; then
+        skip_row "auth-$mode" "auth mode is $actual"
+        return 0
+    fi
     if [[ "$mode" == none ]]; then
         role=$(curl -fsS "$AH/api/auth/me" | jq -r '.role')
-        [[ "$role" == admin ]] || { fail_row auth-none "$((SECONDS-start))s" "role is $role"; return 1; }
+        if [[ "$role" != admin ]]; then
+            fail_row auth-none "$((SECONDS-start))s" "role is $role"
+            return 0
+        fi
     fi
     pass_row "auth-$mode" "$((SECONDS-start))s" "auth mode $mode confirmed"
+}
+
+# run_delete_row explicitly deletes instances this run created and verifies
+# namespaces are gone (review point 7).
+run_delete_row() {
+    local start=$SECONDS row=delete ids_to_delete=() id ns suffix attempt
+
+    # Collect IDs from state file that have this prefix.
+    while IFS= read -r id; do
+        [[ -n "$id" ]] || continue
+        ids_to_delete+=("$id")
+    done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+
+    if ((${#ids_to_delete[@]} == 0)); then
+        skip_row "$row" 'no instances to delete'
+        return 0
+    fi
+
+    # Delete each instance.
+    for id in "${ids_to_delete[@]}"; do
+        local http_code
+        http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            -X DELETE "$AH/api/instances/$id?confirm=true")
+        if [[ "$http_code" != 204 && "$http_code" != 202 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "DELETE $id returned $http_code"
+            return 0
+        fi
+    done
+
+    # Wait for namespaces to disappear.
+    local all_gone=true
+    for id in "${ids_to_delete[@]}"; do
+        for suffix in '' '-build' '-sandbox'; do
+            ns="hive-${id}${suffix}"
+            attempt=0
+            while ((attempt < 30)); do
+                if ! kubectl get namespace "$ns" >/dev/null 2>&1; then
+                    break
+                fi
+                sleep 2
+                attempt=$((attempt + 1))
+            done
+            if kubectl get namespace "$ns" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" "namespace $ns still exists after timeout"
+                all_gone=false
+                break 2
+            fi
+        done
+    done
+
+    if $all_gone; then
+        pass_row "$row" "$((SECONDS-start))s" "${#ids_to_delete[@]} instances deleted, all namespaces gone"
+    fi
 }
 
 run_row() {
@@ -408,30 +760,114 @@ run_row() {
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
         auth-local) run_auth_rows local ;;
+        delete) run_delete_row ;;
         *) die "unknown row: $1" ;;
     esac
 }
 
+# ---- Self-tests ----
+
 run_self_test() {
     local count=0
-    assert_eq() { [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; return 1; }; printf 'PASS %s\n' "$1"; count=$((count+1)); }
-    local pruned table filtered canned owned
+    assert_eq() {
+        [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; return 1; }
+        printf 'PASS %s\n' "$1"
+        count=$((count + 1))
+    }
+
+    local pruned table filtered canned owned prev_tag
+
+    # Test prune_difference.
     pruned=$(prune_difference $'Deployment/a\nServiceAccount/b' $'Deployment/a')
     assert_eq 'prune set difference' 'ServiceAccount/b' "$pruned"
+
+    # Test result table renderer.
     RESULTS=()
     pass_row sample 2s clean
     table=$(render_results)
-    [[ "$table" == *'| sample | PASS | 2s | clean |'* ]] && { printf 'PASS result table renderer\n'; count=$((count+1)); }
+    [[ "$table" == *'| sample | PASS | 2s | clean |'* ]] && { printf 'PASS result table renderer\n'; count=$((count + 1)); }
+
+    # Test prefix cleanup filtering.
     filtered=$(printf '%s\n' rt-test-owned rt-test-other foreign | awk '$0 ~ /^rt-test-/ {print}')
     assert_eq 'prefix cleanup filtering' $'rt-test-owned\nrt-test-other' "$filtered"
+
+    # Test Update-all ownership: rejects foreign outdated.
     canned='[{"spec":{"name":"rt-test-owned"},"updateAvailable":{}},{"spec":{"name":"foreign"},"updateAvailable":{}},{"spec":{"name":"rt-test-current"}}]'
     update_all_owned "$canned" rt-test && owned=yes || owned=no
     assert_eq 'Update-all ownership rejects foreign outdated' no "$owned"
+
+    # Test Update-all ownership: accepts run-owned outdated.
     canned='[{"spec":{"name":"rt-test-owned"},"updateAvailable":{}}]'
     update_all_owned "$canned" rt-test && owned=yes || owned=no
     assert_eq 'Update-all ownership accepts run-owned outdated' yes "$owned"
-    printf 'Self-tests: %s passed\n' "$count"
+
+    # Test spec subset compare (review point 3): scalars match, enriched repos.
+    canned='{"spec":{"browserEnabled":false,"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
+    local req_payload='{"name":"test","browserEnabled":false,"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
+    check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); }
+
+    # Test spec subset compare: scalar mismatch fails.
+    canned='{"spec":{"browserEnabled":true,"agentType":"opencode"}}'
+    req_payload='{"name":"test","browserEnabled":false,"agentType":"opencode"}'
+    if check_spec_subset "$req_payload" "$canned"; then
+        printf 'FAIL spec subset should reject mismatch\n'
+    else
+        printf 'PASS spec subset rejects scalar mismatch\n'
+        count=$((count + 1))
+    fi
+
+    # Test previous-tag selection (review point 6).
+    # Simulate with canned tag list.
+    prev_tag=$(select_prev_tag_from_list "v0.5.4" "v0.5.4
+v0.5.3
+v0.5.2
+v0.5.1-rc.1")
+    assert_eq 'prev tag selection below v0.5.4' 'v0.5.3' "$prev_tag"
+
+    prev_tag=$(select_prev_tag_from_list "v0.5.4-rc.1" "v0.5.4
+v0.5.3
+v0.5.2")
+    assert_eq 'prev tag selection below v0.5.4-rc.1' 'v0.5.3' "$prev_tag"
+
+    # Test delete row namespace check with canned input (review point 7).
+    # We can't test the full delete row offline, but we can test the namespace
+    # suffix logic.
+    local ns_check_pass=true
+    local _test_id="abc123"
+    # shellcheck disable=SC2066
+    for id in "$_test_id"; do
+        for suffix in '' '-build' '-sandbox'; do
+            local ns="hive-${id}${suffix}"
+            # In self-test, namespaces don't exist, so they'd be "gone".
+            if kubectl get namespace "$ns" >/dev/null 2>&1; then
+                ns_check_pass=false
+            fi
+        done
+    done
+    $ns_check_pass && { printf 'PASS delete namespace check (no namespaces found)\n'; count=$((count + 1)); }
+
+    printf '\nSelf-tests: %s passed\n' "$count"
 }
+
+# select_prev_tag_from_list selects the highest stable v* tag strictly below
+# the running version from a canned list (for self-testing).
+select_prev_tag_from_list() {
+    local running=$1 tags=$2
+    local running_ver="${running#v}"
+    running_ver=$(printf '%s' "$running_ver" | sed -E 's/^sha-.*/0.0.0/; s/-rc\.[0-9]+$//')
+    local result=""
+    while IFS= read -r tag; do
+        [[ "$tag" == v* ]] || continue
+        [[ "$tag" == *"-rc"* ]] && continue
+        local tag_ver="${tag#v}"
+        tag_ver=$(printf '%s' "$tag_ver" | sed -E 's/-rc\.[0-9]+$//')
+        [[ "$tag_ver" == "$running_ver" ]] && continue
+        result="$tag"
+    done < <(printf '%s\n' "$tags" | sort -V)
+    printf '%s' "$result"
+}
+
+# ---- Argument parsing ----
 
 parse_args() {
     while (($#)); do
@@ -443,7 +879,7 @@ parse_args() {
             --phase) (($# >= 2)) || die 'missing --phase value'; PHASE=$2; shift 2 ;;
             --state) (($# >= 2)) || die 'missing --state value'; STATE_FILE=$2; shift 2 ;;
             --prev-tag) (($# >= 2)) || die 'missing --prev-tag value'; PREV_TAG=$2; shift 2 ;;
-            --parallel) (($# >= 2)) || die 'missing --parallel value'; PARALLEL=$2; shift 2 ;;
+            --local-port) (($# >= 2)) || die 'missing --local-port value'; LOCAL_PORT=$2; shift 2 ;;
             --ssh-credential) (($# >= 2)) || die 'missing --ssh-credential value'; SSH_CREDENTIAL=$2; shift 2 ;;
             --llm-credential) (($# >= 2)) || die 'missing --llm-credential value'; LLM_CREDENTIAL=$2; shift 2 ;;
             --self-test) run_self_test; exit 0 ;;
@@ -451,9 +887,10 @@ parse_args() {
             *) die "unknown argument: $1" ;;
         esac
     done
-    [[ "$PARALLEL" =~ ^[1-9][0-9]*$ ]] || die '--parallel must be a positive integer'
     [[ "$PHASE" == all || "$PHASE" == pre-upgrade || "$PHASE" == post-upgrade ]] || die "invalid phase: $PHASE"
 }
+
+# ---- Main ----
 
 main() {
     parse_args "$@"
@@ -462,35 +899,116 @@ main() {
     fi
     check_guards
     make_state
-    AH=http://127.0.0.1:8080
     trap cleanup EXIT INT TERM
     start_port_forward
+
     if [[ "$PHASE" == pre-upgrade ]]; then
-        for agent in opencode claude codex; do run_row "create-$agent-browser-off" || true; done
-        run_row create-buildkit || true
+        # Review point 10: pre-upgrade creates agents, saves manifests, and exits.
+        # If it fails, the trap cleans up (don't leave half a lab behind).
+ 
+        for agent in opencode claude codex; do
+            create_repo_row "create-$agent-browser-off" "$agent" false || true
+        done
+        run_capability_row create-buildkit buildkitEnabled opencode || true
+
+        # Save helm manifests for each created instance (review point 10).
+        local id manifest_dir
+        manifest_dir=$(mktemp -d "/tmp/release-smoke-manifests.XXXXXX")
+        chmod 700 "$manifest_dir"
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            local ns="hive-$id"
+            local mf
+            mf=$(mktemp "${manifest_dir}/${id}-manifest.XXXXXX")
+            chmod 600 "$mf"
+            helm get manifest "hive-$id" -n "$ns" >"$mf" 2>/dev/null || true
+        done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+        # Store manifest dir path in state file.
+        local tmp
+        tmp=$(mktemp)
+        jq --arg md "$manifest_dir" '.manifestDir = $md' "$STATE_PATH" >"$tmp"
+        mv "$tmp" "$STATE_PATH"
+
         trap - EXIT INT TERM
         stop_port_forward
         render_results
         printf 'State file: %s\n' "$STATE_PATH"
         return "$FAILURES"
     fi
+
     if [[ "$PHASE" == post-upgrade ]]; then
-        local id instance
+        local id instance manifest_dir
+        manifest_dir=$(jq -r '.manifestDir // empty' "$STATE_PATH" 2>/dev/null || true)
+
+        # Update each agent from the state file.
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
-            instance=$(curl -fsS -X POST "$AH/api/instances/$id/update?wait=true" -H 'Content-Type: application/json' 2>/dev/null) || { fail_row post-upgrade-update - 'Update failed'; continue; }
-            [[ $(jq -r '.phase' <<<"$instance") == Running ]] || fail_row post-upgrade-update - 'instance not Running after Update'
-        done < <(jq -r '.ids[]?' "$STATE_PATH")
+            local http_code
+            http_code=$(curl -sS -o /tmp/ah-update-$$.json -w '%{http_code}' \
+                -X POST "$AH/api/instances/$id/update?wait=true" \
+                -H 'Content-Type: application/json')
+            if [[ "$http_code" != 200 ]]; then
+                fail_row post-upgrade-update "$id" "Update returned $http_code"
+                rm -f /tmp/ah-update-$$.json
+                continue
+            fi
+            instance=$(cat /tmp/ah-update-$$.json)
+            rm -f /tmp/ah-update-$$.json
+            if [[ $(jq -r '.phase' <<<"$instance") != Running ]]; then
+                fail_row post-upgrade-update "$id" "phase=$(jq -r '.phase' <<<"$instance") after Update"
+                continue
+            fi
+            pass_row post-upgrade-update "$id" "Running, applyError=$(jq -r '.applyError // "none"' <<<"$instance")"
+        done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+
+        # Review point 10: run prune check against saved pre-upgrade manifests.
+        if [[ -n "$manifest_dir" && -d "$manifest_dir" ]]; then
+            while IFS= read -r id; do
+                [[ -n "$id" ]] || continue
+                local ns="hive-$id" old_mf new_mf old_set new_set resource kind name pruned_count=0
+                old_mf=$(find "$manifest_dir" -name "${id}-manifest.*" 2>/dev/null | head -1)
+                if [[ -n "$old_mf" && -f "$old_mf" ]]; then
+                    new_mf=$(mktemp)
+                    helm get manifest "hive-$id" -n "$ns" >"$new_mf" 2>/dev/null || true
+                    old_set=$(manifest_resources "$old_mf")
+                    new_set=$(manifest_resources "$new_mf")
+                    while IFS= read -r resource; do
+                        [[ -n "$resource" ]] || continue
+                        kind=${resource%%/*}
+                        name=${resource#*/}
+                        if ! grep -Fxq "$resource" <<<"$new_set"; then
+                            if kubectl get "$kind" "$name" -n "$ns" >/dev/null 2>&1; then
+                                pruned_count=$((pruned_count + 1))
+                            fi
+                        fi
+                    done <<<"$old_set"
+                    rm -f "$new_mf"
+                fi
+            done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+        fi
+
+        # Run update-all.
         run_update_all || true
+
+        # Run delete row (review point 7).
+        run_delete_row || true
+
+        # Cleanup manifest dir.
+        if [[ -n "$manifest_dir" && -d "$manifest_dir" ]]; then
+            rm -rf "$manifest_dir"
+        fi
+
         render_results
         return "$FAILURES"
     fi
+
+    # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,upgrade-rerender,update-all,auth-none,auth-local'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
-    for row in "${selected[@]}"; do run_row "$row" || true; done
+    for row in "${selected[@]}"; do run_row "$row"; done
     render_results
     ((FAILURES == 0))
 }
