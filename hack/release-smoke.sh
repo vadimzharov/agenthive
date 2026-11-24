@@ -695,11 +695,6 @@ run_upgrade_rerender() {
     done
 
     local helm_args=()
-    local helm_version
-    helm_version=$(helm version --short 2>/dev/null || helm version -s 2>/dev/null || echo "v3.0.0")
-    if [[ "$helm_version" == v4* ]]; then
-        helm_args+=(--server-side=false)
-    fi
 
     for id in "${ids[@]}"; do
         release="hive-$id"
