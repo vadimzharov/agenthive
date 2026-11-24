@@ -338,8 +338,8 @@ func TestExtensionCredentialIsolation(t *testing.T) {
 		{name: "own volume configMap pointing at chart ConfigMap", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "agent-config"}}}}}}}, want: "references ConfigMap \"agent-config\""},
 		{name: "projected volume with chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "server-auth"}}}}}}}}}}, want: "projected Secret \"server-auth\""},
 		{name: "projected volume with chart ConfigMap", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{ConfigMap: &corev1.ConfigMapProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "agent-config"}}}}}}}}}}, want: "projected ConfigMap \"agent-config\""},
-		{name: "hostPath disallowed", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/etc"}}}}}}, want: "disallowed hostPath"},
-		{name: "CSI disallowed", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{Driver: "ebs.csi.aws.com"}}}}}}, want: "disallowed CSI"},
+		{name: "hostPath disallowed", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/etc"}}}}}}, want: "disallowed volume source"},
+		{name: "CSI disallowed", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{Driver: "ebs.csi.aws.com"}}}}}}, want: "disallowed volume source"},
 		{name: "agent env secretKeyRef to chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "KEY", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "key", LocalObjectReference: corev1.LocalObjectReference{Name: "server-auth"}}}}}}}, want: "references Secret \"server-auth\""},
 		// Positive cases: extension's own Secret and ConfigMap
 		{name: "own Secret allowed in env", add: Addition{Name: "x", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]interface{}{"name": "my-secret"}}}}, Env: []corev1.EnvVar{{Name: "K", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "k", LocalObjectReference: corev1.LocalObjectReference{Name: "my-secret"}}}}}}}, want: ""},
@@ -476,3 +476,55 @@ func restrictedSecurityContext() *corev1.SecurityContext {
 }
 
 func resourceQuantity(value string) resource.Quantity { return resource.MustParse(value) }
+
+func TestVolumeAllowlist(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent", nil)
+	tests := []struct {
+		name string
+		add  Addition
+		want string
+	}{
+		{name: "projected serviceAccountToken rejected", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token"}}}}}}}}}, want: "not allowed"},
+		{name: "ephemeral volume rejected", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Ephemeral: &corev1.EphemeralVolumeSource{}}}}}}, want: "disallowed volume source"},
+		{name: "image volume rejected", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Image: &corev1.ImageVolumeSource{Reference: "latest"}}}}}}, want: "disallowed volume source"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewPostRenderer("ns", "restricted", []Addition{tc.add}).Run(bytes.NewBuffer(base))
+			if err == nil || !bytes.Contains([]byte(err.Error()), []byte(tc.want)) {
+				t.Fatalf("error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestProjectedOwnSecretPlusDownwardAPI(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent", nil)
+	cm := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1", "kind": "Secret",
+		"metadata": map[string]interface{}{"name": "my-secret"},
+	}}
+	downward := corev1.VolumeProjection{
+		DownwardAPI: &corev1.DownwardAPIProjection{
+			Items: []corev1.DownwardAPIVolumeFile{
+				{Path: "labels", FieldRef: &corev1.ObjectFieldSelector{FieldPath: "metadata.labels"}},
+			},
+		},
+	}
+	secret := corev1.VolumeProjection{
+		Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "my-secret"}},
+	}
+	add := Addition{
+		Name: "x",
+		PodAdditions: PodAdditions{
+			Objects: []*unstructured.Unstructured{cm},
+			Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{
+				Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{secret, downward}},
+			}}},
+		},
+	}
+	_, err := NewPostRenderer("ns", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}

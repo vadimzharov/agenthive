@@ -385,51 +385,48 @@ func validateEnvReferences(owner string, env corev1.EnvVar, ownSecrets, ownConfi
 }
 
 func validateVolumeReferences(owner string, vol corev1.Volume, ownSecrets, ownConfigMaps, ownClaims map[string]struct{}) error {
-	if vol.EmptyDir != nil {
+	// Allowlist: only specific volume sources are permitted.
+	switch {
+	case vol.EmptyDir != nil:
 		return nil
-	}
-	if vol.DownwardAPI != nil {
+	case vol.DownwardAPI != nil:
 		return nil
-	}
-	if vol.Secret != nil {
+	case vol.Secret != nil:
 		if _, ok := ownSecrets[vol.Secret.SecretName]; !ok {
 			return fmt.Errorf("extension %q volume %q references Secret %q not owned by the extension", owner, vol.Name, vol.Secret.SecretName)
 		}
-	}
-	if vol.ConfigMap != nil {
+		return nil
+	case vol.ConfigMap != nil:
 		if _, ok := ownConfigMaps[vol.ConfigMap.Name]; !ok {
 			return fmt.Errorf("extension %q volume %q references ConfigMap %q not owned by the extension", owner, vol.Name, vol.ConfigMap.Name)
 		}
-	}
-	if vol.Projected != nil {
-		for _, src := range vol.Projected.Sources {
-			if src.Secret != nil {
-				if _, ok := ownSecrets[src.Secret.Name]; !ok {
-					return fmt.Errorf("extension %q volume %q projected Secret %q not owned by the extension", owner, vol.Name, src.Secret.Name)
-				}
-			}
-			if src.ConfigMap != nil {
-				if _, ok := ownConfigMaps[src.ConfigMap.Name]; !ok {
-					return fmt.Errorf("extension %q volume %q projected ConfigMap %q not owned by the extension", owner, vol.Name, src.ConfigMap.Name)
-				}
-			}
-		}
-	}
-	if vol.PersistentVolumeClaim != nil {
+		return nil
+	case vol.PersistentVolumeClaim != nil:
 		if _, ok := ownClaims[vol.PersistentVolumeClaim.ClaimName]; !ok {
 			return fmt.Errorf("extension %q volume %q references PVC %q not owned by the extension", owner, vol.Name, vol.PersistentVolumeClaim.ClaimName)
 		}
-	}
-	if vol.HostPath != nil {
-		return fmt.Errorf("extension %q volume %q uses disallowed hostPath", owner, vol.Name)
-	}
-	if vol.CSI != nil {
-		return fmt.Errorf("extension %q volume %q uses disallowed CSI driver %q", owner, vol.Name, vol.CSI.Driver)
-	}
-	if vol.AzureFile != nil || vol.AzureDisk != nil || vol.GCEPersistentDisk != nil || vol.AWSElasticBlockStore != nil || vol.Flocker != nil || vol.ISCSI != nil || vol.NFS != nil || vol.GitRepo != nil || vol.PortworxVolume != nil || vol.ScaleIO != nil || vol.StorageOS != nil || vol.VsphereVolume != nil || vol.CephFS != nil || vol.FlexVolume != nil || vol.Quobyte != nil {
+		return nil
+	case vol.Projected != nil:
+		for _, src := range vol.Projected.Sources {
+			switch {
+			case src.Secret != nil:
+				if _, ok := ownSecrets[src.Secret.Name]; !ok {
+					return fmt.Errorf("extension %q volume %q projected Secret %q not owned by the extension", owner, vol.Name, src.Secret.Name)
+				}
+			case src.ConfigMap != nil:
+				if _, ok := ownConfigMaps[src.ConfigMap.Name]; !ok {
+					return fmt.Errorf("extension %q volume %q projected ConfigMap %q not owned by the extension", owner, vol.Name, src.ConfigMap.Name)
+				}
+			case src.DownwardAPI != nil:
+				// allowed — pod's own fields
+			default:
+				return fmt.Errorf("extension %q volume %q projected source is not allowed (only secret, configMap, and downwardAPI are permitted)", owner, vol.Name)
+			}
+		}
+		return nil
+	default:
 		return fmt.Errorf("extension %q volume %q uses disallowed volume source", owner, vol.Name)
 	}
-	return nil
 }
 
 func validateAgentContainer(original, current corev1.Container, envPrefix, mountPrefix int) error {
