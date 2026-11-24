@@ -29,7 +29,7 @@ func TestChartContractAndEmptyPassThrough(t *testing.T) {
 	for _, agentType := range []string{"opencode", "claude", "codex"} {
 		for _, mode := range []string{"persistent", "task"} {
 			t.Run(agentType+"/"+mode, func(t *testing.T) {
-				input := renderChart(t, agentType, mode)
+				input := renderChart(t, agentType, mode, nil)
 				output, err := NewPostRenderer("hive-test", "restricted", nil).Run(bytes.NewBuffer(input))
 				if err != nil {
 					t.Fatal(err)
@@ -54,6 +54,66 @@ func TestChartContractAndEmptyPassThrough(t *testing.T) {
 				}
 				if markers != 1 {
 					t.Fatalf("found %d marked workloads, want exactly one", markers)
+				}
+			})
+		}
+	}
+}
+
+func TestChartContractWithAllFeatures(t *testing.T) {
+	// Render with buildkit, registry, browser, codeServer, k8sSandbox, and clone enabled
+	// to prove non-agent workloads (buildkitd Deployment, registry Deployment, clone Job)
+	// do NOT carry the agent marker, and the contract still holds.
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			t.Run(agentType+"/"+mode, func(t *testing.T) {
+				extras := map[string]interface{}{
+					"buildkit":   map[string]interface{}{"enabled": true, "namespace": "hive-build"},
+					"registry":   map[string]interface{}{"enabled": true},
+					"browser":    map[string]interface{}{"enabled": true},
+					"codeServer": map[string]interface{}{"enabled": true},
+					"k8sSandbox": map[string]interface{}{"enabled": true},
+					"cloneRepo":  map[string]interface{}{"enabled": true, "repos": []interface{}{map[string]interface{}{"url": "git@example.com:repo.git"}}},
+				}
+				if mode == "persistent" {
+					extras["codeServer"] = map[string]interface{}{"enabled": true, "persistence": map[string]interface{}{"inTemplate": true}}
+				}
+				input := renderChart(t, agentType, mode, extras)
+				output, err := NewPostRenderer("hive-test", "restricted", nil).Run(bytes.NewBuffer(input))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(input, output.Bytes()) {
+					t.Fatal("empty additions changed rendered bytes with all features enabled")
+				}
+				objects := parseObjects(t, output.Bytes())
+				markers := 0
+				var markedKind, markedName string
+				for _, object := range objects {
+					kind := object.GetKind()
+					name := object.GetName()
+					isAgent := object.GetLabels()[roleLabel] == agentRole
+					if isAgent {
+						markers++
+						markedKind = kind
+						markedName = name
+					}
+					// Non-agent workloads must not have the role label
+					if (kind == "Deployment" || kind == "StatefulSet" || kind == "Job") && object.GetName() != "" && object.GetLabels()[roleLabel] == agentRole {
+						if kind != "StatefulSet" && kind != "Job" {
+							t.Errorf("unexpected agent marker on %s/%s", kind, name)
+						}
+					}
+				}
+				if markers != 1 {
+					t.Fatalf("found %d marked workloads, want exactly one", markers)
+				}
+				// Assert the marked object is the right workload type
+				if mode == "persistent" && markedKind != "StatefulSet" {
+					t.Fatalf("persistent mode: expected marked StatefulSet, got %s/%s", markedKind, markedName)
+				}
+				if mode == "task" && markedKind != "Job" {
+					t.Fatalf("task mode: expected marked Job, got %s/%s", markedKind, markedName)
 				}
 			})
 		}
@@ -85,7 +145,7 @@ func TestPostRendererRequiresExactlyOneMarkedWorkload(t *testing.T) {
 }
 
 func TestPostRendererAppliesAdditionsAndForcesNamespace(t *testing.T) {
-	input := renderChart(t, "opencode", "persistent")
+	input := renderChart(t, "opencode", "persistent", nil)
 	cm := &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]interface{}{"name": "extension-config", "namespace": "other"}, "data": map[string]interface{}{"config": "value"},
 	}}
@@ -142,7 +202,7 @@ func TestPostRendererAppliesAdditionsAndForcesNamespace(t *testing.T) {
 func TestPostRendererAddsPersistentClaimsForStatefulSetAndJob(t *testing.T) {
 	for _, mode := range []string{"persistent", "task"} {
 		t.Run(mode, func(t *testing.T) {
-			input := renderChart(t, "opencode", mode)
+			input := renderChart(t, "opencode", mode, nil)
 			claim := corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "extension-storage"}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("1Gi")}}}}
 			output, err := NewPostRenderer("hive-target", "restricted", []Addition{{Name: "storage", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{claim}}}}).Run(bytes.NewBuffer(input))
 			if err != nil {
@@ -198,7 +258,7 @@ func TestAgentContainerAllowsOnlyAppendedEnvAndMounts(t *testing.T) {
 }
 
 func TestPostRendererRejectsConflictingNames(t *testing.T) {
-	base := renderChart(t, "opencode", "persistent")
+	base := renderChart(t, "opencode", "persistent", nil)
 	object := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]interface{}{"name": "shared"}}}
 	additions := []Addition{
 		{Name: "first", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "FIRST"}}, Sidecars: []corev1.Container{{Name: "unique-one", Image: "busybox", SecurityContext: restrictedSecurityContext()}}, Volumes: []corev1.Volume{{Name: "unique-volume", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}, Objects: []*unstructured.Unstructured{object}}},
@@ -211,7 +271,7 @@ func TestPostRendererRejectsConflictingNames(t *testing.T) {
 }
 
 func TestPostRendererValidation(t *testing.T) {
-	base := renderChart(t, "opencode", "persistent")
+	base := renderChart(t, "opencode", "persistent", nil)
 	tests := []struct {
 		name string
 		add  Addition
@@ -233,7 +293,7 @@ func TestPostRendererValidation(t *testing.T) {
 }
 
 func TestExtensionObjectKindAllowlist(t *testing.T) {
-	base := renderChart(t, "opencode", "persistent")
+	base := renderChart(t, "opencode", "persistent", nil)
 	tests := []struct {
 		name string
 		add  Addition
@@ -264,7 +324,7 @@ func TestExtensionObjectKindAllowlist(t *testing.T) {
 }
 
 func TestExtensionCredentialIsolation(t *testing.T) {
-	base := renderChart(t, "opencode", "persistent")
+	base := renderChart(t, "opencode", "persistent", nil)
 	tests := []struct {
 		name string
 		add  Addition
@@ -304,7 +364,7 @@ func TestExtensionCredentialIsolation(t *testing.T) {
 	}
 }
 
-func renderChart(t *testing.T, agentType, mode string) []byte {
+func renderChart(t *testing.T, agentType, mode string, extras map[string]interface{}) []byte {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
@@ -314,7 +374,18 @@ func renderChart(t *testing.T, agentType, mode string) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	values, err := chartutil.ToRenderValues(chart, map[string]interface{}{"agentType": agentType, "mode": mode, "runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"}, "toolsImage": map[string]interface{}{"repository": "example/tools", "tag": "test"}, "toolbox": map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": false, "namespace": "hive-build"}}, chartutil.ReleaseOptions{Name: "test", Namespace: "hive-test"}, nil)
+	baseValues := map[string]interface{}{
+		"agentType":    agentType,
+		"mode":         mode,
+		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
+		"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
+		"toolbox":      map[string]interface{}{"enabled": false},
+		"buildkit":     map[string]interface{}{"enabled": false, "namespace": "hive-build"},
+	}
+	for k, v := range extras {
+		baseValues[k] = v
+	}
+	values, err := chartutil.ToRenderValues(chart, baseValues, chartutil.ReleaseOptions{Name: "test", Namespace: "hive-test"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
