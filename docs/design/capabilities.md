@@ -20,6 +20,9 @@ additions, before Helm applies them. Instances name
 their capabilities in a `capabilities` map that replaces today's flat
 `browserEnabled`/`browserHost`/... fields.
 
+Diagrams of this design are in [`191/README.md`](191/README.md#architecture-diagrams)
+(`191/architecture.html`, also saved as PNGs).
+
 ## Contents
 
 - [Goals](#goals)

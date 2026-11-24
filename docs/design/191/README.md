@@ -1,4 +1,4 @@
-# Harness capability catalog: mockups (#191)
+# Capability catalog: diagrams and Harness mockups (#191)
 
 Design-phase mockups for the Harness side of the capability catalog
 ([#191](https://github.com/vadimzharov/agenthive/issues/191)). The design is in
@@ -27,3 +27,22 @@ entries, agents and images are hardcoded.
 capabilities to exercise the whole format, but #191 ships the catalog with the
 built-in capabilities only. In #191 the definition editor (08–09) serves the
 built-in extensions: registry, code-server, k8s-awareness and k8s-sandbox.
+
+## Architecture diagrams
+
+`architecture.html` draws the design in [`../capabilities.md`](../capabilities.md) as
+four figures, also saved as PNGs below. Open it the same way as the mockup
+(`python3 -m http.server 8766`, then <http://localhost:8766/architecture.html>).
+If you change the HTML, recapture the PNGs so the two stay in sync.
+
+| File | What it shows |
+|---|---|
+| `arch-1-catalog.png` | Where capabilities come from (seeded and edited `AgentCapability` objects, core `Describe()`, fleet settings), who reads the catalog, and how an owner's `capabilities` map reaches the controller |
+| `arch-2-render.png` | What the controller does on Create, Edit and Update: each extension's namespace and chart release, then the agent's own release through the post-renderer |
+| `arch-3-pod.png` | The agent pod before and after the post-renderer, for an opencode agent with the browser, code-server and a Postgres extension |
+| `arch-4-namespaces.png` | One agent's namespaces at runtime and the traffic between them, including buildkitd pushing to the registry (`from: buildkit`) |
+
+![Where capabilities come from](arch-1-catalog.png)
+![Render pipeline](arch-2-render.png)
+![The pod before and after the post-renderer](arch-3-pod.png)
+![One agent's namespaces](arch-4-namespaces.png)
