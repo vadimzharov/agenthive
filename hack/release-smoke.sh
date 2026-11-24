@@ -623,13 +623,14 @@ select_prev_tag() {
     local running=$1
     # Strip leading "v" to get the numeric version.
     local running_ver="${running#v}"
-    # For sha-* dev builds, use the chart version as the reference.
+    # For sha-* dev builds there is no version to compare against: the
+    # upgrade source users actually have is the latest stable release, so
+    # use that. (Chart versions only change in release PRs, so a dev build
+    # and the last release usually share the same chart version.)
     if [[ "$running_ver" == sha-* ]]; then
-        local chart_ver
-        chart_ver=$(grep '^version:' "$(dirname "$0")/../charts/agenthive-instance/Chart.yaml" 2>/dev/null | awk '{print $2}')
-        if [[ -n "$chart_ver" ]]; then
-            running_ver="$chart_ver"
-        fi
+        git -C "$(dirname "$0")/.." fetch --tags >/dev/null 2>&1 || true
+        git -C "$(dirname "$0")/.." tag --list 'v[0-9]*' --sort=-v:refname | grep -v -- '-rc' | head -n 1
+        return 0
     fi
     # Remove rc suffixes.
     running_ver=$(printf '%s' "$running_ver" | sed -E 's/-rc\.[0-9]+$//')
@@ -651,8 +652,8 @@ select_prev_tag() {
 run_upgrade_rerender() {
     local start=$SECONDS row=upgrade-rerender prev=${PREV_TAG:-} tree ids=()
     local agent payload instance id release ns status
-    local old_manifest old_values new_manifest old_chart_ver new_chart_ver
-    local pruned_count=0 pruned_kinds=""
+    local old_manifest old_values new_manifest
+    local pruned_count=0 pruned_kinds="" identical_count=0 prev_only_count=0
 
     if [[ -z "$prev" ]]; then
         # Review point 6: select highest stable v* below running version.
@@ -718,8 +719,9 @@ run_upgrade_rerender() {
             return 0
         }
 
-        # Record pre-re-render chart version.
-        old_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].chart // empty' || true)
+        # Record the pre-re-render revision.
+        local rev_before rev_mid rev_after mid_manifest
+        rev_before=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].revision // 0' || echo 0)
 
         # Re-render with previous chart.
         if ! helm upgrade "${helm_args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" >/dev/null 2>&1; then
@@ -729,15 +731,19 @@ run_upgrade_rerender() {
             return 0
         fi
 
-        # Assert the old chart was applied (review point 6).
-        local mid_chart_ver
-        mid_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].chart // empty' || true)
-        if [[ -n "$old_chart_ver" && "$old_chart_ver" == "$mid_chart_ver" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "old chart not applied ($mid_chart_ver == $old_chart_ver)"
+        # Assert the previous chart was really applied: a new, deployed
+        # revision. (Chart *versions* can't be compared: a dev build and the
+        # last release usually share one.) Keep that revision's manifest:
+        # it's what an agent rendered by the previous release looks like.
+        rev_mid=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].revision // 0' || echo 0)
+        if ((rev_mid <= rev_before)) || [[ $(helm status "$release" -n "$ns" -o json | jq -r '.info.status') != deployed ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "previous chart not applied to $release (revision $rev_before -> $rev_mid)"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
+        mid_manifest=$(mktemp); chmod 600 "$mid_manifest"
+        helm get manifest "$release" -n "$ns" >"$mid_manifest"
 
         # Trigger Update via API (re-renders with current chart).
         local update_http
@@ -766,12 +772,11 @@ run_upgrade_rerender() {
             return 0
         fi
 
-        # Assert the API update re-rendered back to current chart.
-        local post_chart_ver
-        post_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].chart // empty' || true)
-        if [[ "$post_chart_ver" == "$mid_chart_ver" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "API update did not re-render ($post_chart_ver == $mid_chart_ver)"
-            rm -f "$old_manifest" "$old_values" "$new_manifest"
+        # Assert the API Update re-rendered: another new revision.
+        rev_after=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].revision // 0' || echo 0)
+        if ((rev_after <= rev_mid)); then
+            fail_row "$row" "$((SECONDS-start))s" "API Update did not re-render $release (revision $rev_mid -> $rev_after)"
+            rm -f "$old_manifest" "$old_values" "$new_manifest" "$mid_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
@@ -779,13 +784,18 @@ run_upgrade_rerender() {
         # Prune check.
         helm get manifest "$release" -n "$ns" >"$new_manifest"
         local old_set new_set resource kind name
-        old_set=$(manifest_resources "$old_manifest")
+        # Compare the previous chart's objects (mid) with the current ones:
+        # anything only the previous chart had must be gone (#305's
+        # leftover buildkitd).
+        old_set=$(manifest_resources "$mid_manifest")
         new_set=$(manifest_resources "$new_manifest")
+        if cmp -s "$mid_manifest" "$new_manifest"; then identical_count=$((identical_count + 1)); fi
         while IFS= read -r resource; do
             [[ -n "$resource" ]] || continue
             kind=${resource%%/*}
             name=${resource#*/}
             if ! grep -Fxq "$resource" <<<"$new_set"; then
+                prev_only_count=$((prev_only_count + 1))
                 if kubectl get "$kind" "$name" -n "$ns" >/dev/null 2>&1; then
                     pruned_count=$((pruned_count + 1))
                     pruned_kinds="$pruned_kinds $resource"
@@ -793,7 +803,7 @@ run_upgrade_rerender() {
             fi
         done <<<"$old_set"
 
-        rm -f "$old_manifest" "$old_values" "$new_manifest"
+        rm -f "$old_manifest" "$old_values" "$new_manifest" "$mid_manifest"
     done
 
     git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
@@ -803,7 +813,9 @@ run_upgrade_rerender() {
         return 0
     fi
 
-    pass_row "$row" "$((SECONDS-start))s" "3 agents re-rendered ($prev → current), $pruned_count pruned resources verified gone"
+    local note=""
+    ((identical_count == 3)) && note="; no rendered difference between $prev and current for these agents"
+    pass_row "$row" "$((SECONDS-start))s" "3 agents re-rendered ($prev -> current, 2 new revisions each); $prev_only_count previous-only objects, all gone$note"
 }
 
 update_all_owned() {
