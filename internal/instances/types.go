@@ -74,7 +74,7 @@ type StoredSpec struct {
 	// label -- resolved once at Create via agentWorkloadName (e.g.
 	// "claude-01") and never changed after: a StatefulSet's name and its
 	// PVC names are immutable. Empty means the instance predates issue
-	// #38 and still runs under the fixed "agent" name -- see
+	// #38 and still runs under the old fixed "opencode" name -- see
 	// workloadName(), which every lookup goes through instead of reading
 	// this field directly.
 	WorkloadName string `json:"workloadName,omitempty"`
