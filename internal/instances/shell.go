@@ -45,18 +45,17 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, id string) (ShellT
 		return ShellTarget{}, err
 	}
 
-	var podName, containerName string
+	var podName string
 	if spec.Mode == "task" {
 		pod, err := findTaskPod(ctx, p.k8s, *spec)
 		if err != nil {
 			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
 		}
 		podName = pod.Name
-		containerName = "agent"
 	} else {
 		podName = spec.podName()
-		containerName = "agent"
 	}
+	const containerName = "agent"
 
 	pod, err := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, podName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -91,18 +90,17 @@ func (p *Provisioner) ResolveShellTargetByID(ctx context.Context, id string) (Sh
 		}
 	}
 
-	var podName, containerName string
+	var podName string
 	if spec.Mode == "task" {
 		pod, err := findTaskPod(ctx, p.k8s, spec)
 		if err != nil {
 			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
 		}
 		podName = pod.Name
-		containerName = "agent"
 	} else {
 		podName = spec.podName()
-		containerName = "agent"
 	}
+	const containerName = "agent"
 
 	pod, err := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, podName, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
