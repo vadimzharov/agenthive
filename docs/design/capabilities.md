@@ -335,7 +335,7 @@ and the task Job.
 | `namespace` + `chart` | A namespace `hive-<id>-<shortName>` and a Helm release of the same name in it | namespace setup (PSA, quota, LimitRange, default-deny NetworkPolicy, ownership check), chart pull, manifest validation, install/upgrade/uninstall |
 | `secrets` | The instance Secret + chart values + agent Secret | generation and storage |
 | `agent.env`, `agent.envFromCredential` | Env on the `agent` container; values from secrets go through an extension Secret + `secretKeyRef` | addition: env |
-| `agent.initContainers` | Init containers on the agent pod, after the chart's own (clone, toolbox copy) | addition: init container |
+| `agent.initContainers` | Init containers on the agent pod, after the chart's own (toolchain copy, `ssh-stage`) | addition: init container |
 | `agent.sidecars` | Containers on the agent pod, after `agent` and the core sidecars | addition: sidecar |
 | `agent.volumes` | Pod volumes; `persistent` ones become a `volumeClaimTemplate` (StatefulSet) or a PVC object (task Job) | addition: volume |
 | `agent.files` | A ConfigMap or Secret object in the agent namespace + a `subPath` mount on `agent` | addition: file |
@@ -400,8 +400,10 @@ addition is a Go change, written once.
   pre-render object);
 - the pod still fits the agent namespace's PSA level.
 
-**Order.** Init containers run after the chart's own init containers, so
-the workspace is cloned and the toolbox is in place when they start; among
+**Order.** Init containers run after the chart's own init containers
+(toolchain copy, `ssh-stage`). The repo clone is a pre-install hook Job
+that finishes before the pod exists. So the workspace is cloned and the
+toolbox is in place when they start; among
 extensions, in catalog order. An init container that fails keeps the
 agent from starting, and the agent page shows its name and exit message.
 
