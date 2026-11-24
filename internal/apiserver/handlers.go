@@ -62,6 +62,21 @@ func writeError(w http.ResponseWriter, status int, err error) {
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }
 
+// decodeJSON decodes a JSON request body into v, rejecting unknown fields.
+// Unknown-field errors are rewritten to a clean message.
+func decodeJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		msg := err.Error()
+		if strings.HasPrefix(msg, "json: unknown field ") {
+			return errors.New(strings.TrimPrefix(msg, "json: ") + " in request body")
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	list, err := s.provisioner.List(r.Context())
 	if err != nil {
@@ -295,7 +310,7 @@ func containsString(values []string, value string) bool {
 
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -338,7 +353,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 // An empty warnings array means clean.
 func (s *Server) handleCheckCreate(w http.ResponseWriter, r *http.Request) {
 	var req instances.CreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -372,7 +387,7 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req instances.UpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -407,7 +422,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req instances.UpdateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -637,7 +652,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
@@ -666,7 +681,7 @@ func (s *Server) handleTransferOwner(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Owner string `json:"owner"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -788,7 +803,7 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) {
 	var req credentials.CreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -816,7 +831,7 @@ func (s *Server) handleShareCredential(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Shared bool `json:"shared"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -908,7 +923,7 @@ func (s *Server) handleListCustomSkills(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleCreateCustomSkill(w http.ResponseWriter, r *http.Request) {
 	var req createCustomSkillRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -947,7 +962,7 @@ func (s *Server) handleGetCustomSkill(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateCustomSkill(w http.ResponseWriter, r *http.Request) {
 	var req updateCustomSkillRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1046,7 +1061,7 @@ func (s *Server) handleGetAgentDefaults(w http.ResponseWriter, r *http.Request) 
 // one bad agentType in the body doesn't block the others.
 func (s *Server) handleSetAgentDefaults(w http.ResponseWriter, r *http.Request) {
 	var req []instances.AgentImageDefault
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1081,7 +1096,7 @@ func (s *Server) handleGetAgentResourceDefaults(w http.ResponseWriter, r *http.R
 // showed, each entry validated and saved independently.
 func (s *Server) handleSetAgentResourceDefaults(w http.ResponseWriter, r *http.Request) {
 	var req []instances.AgentResourceDefault
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1113,7 +1128,7 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // failure.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
 	var req []instances.HarnessToolImage
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1138,7 +1153,7 @@ func (s *Server) handleGetHarnessRuntimeImage(w http.ResponseWriter, r *http.Req
 // whose toolbox is off. Empty fields fall back to the chart default.
 func (s *Server) handleSetHarnessRuntimeImage(w http.ResponseWriter, r *http.Request) {
 	var req instances.RuntimeImage
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1163,7 +1178,7 @@ func (s *Server) handleGetHarnessCapabilityImages(w http.ResponseWriter, r *http
 // every field, same convention as handleSetK8sSandboxSettings.
 func (s *Server) handleSetHarnessCapabilityImages(w http.ResponseWriter, r *http.Request) {
 	var req instances.HarnessCapabilityImages
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1188,7 +1203,7 @@ func (s *Server) handleGetHarnessCapabilityResources(w http.ResponseWriter, r *h
 // as handleSetHarnessCapabilityImages.
 func (s *Server) handleSetHarnessCapabilityResources(w http.ResponseWriter, r *http.Request) {
 	var req instances.HarnessCapabilityResources
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1214,7 +1229,7 @@ func (s *Server) handleGetHarnessCapabilityLabels(w http.ResponseWriter, r *http
 // validation problem with the request, not a cluster-side failure.
 func (s *Server) handleSetHarnessCapabilityLabels(w http.ResponseWriter, r *http.Request) {
 	var req instances.HarnessCapabilityLabels
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1241,7 +1256,7 @@ func (s *Server) handleGetHarnessSkills(w http.ResponseWriter, r *http.Request) 
 // request, not a cluster-side failure.
 func (s *Server) handleSetHarnessSkills(w http.ResponseWriter, r *http.Request) {
 	var req map[string]string
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1284,7 +1299,7 @@ func (s *Server) handleSetStorageClassSettings(w http.ResponseWriter, r *http.Re
 	var req struct {
 		StorageClassName string `json:"storageClassName"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1344,7 +1359,7 @@ func (s *Server) handleSetDomainSettings(w http.ResponseWriter, r *http.Request)
 		Domain          string `json:"domain"`
 		ExposeByDefault *bool  `json:"exposeByDefault"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1379,7 +1394,7 @@ func (s *Server) handleGetRoutingSettings(w http.ResponseWriter, r *http.Request
 // Update, not immediately.
 func (s *Server) handleSetRoutingSettings(w http.ResponseWriter, r *http.Request) {
 	var req instances.RoutingSettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1412,7 +1427,7 @@ func (s *Server) handleGetK8sSandboxSettings(w http.ResponseWriter, r *http.Requ
 // StorageClassName this one isn't a permanent snapshot.
 func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Request) {
 	var req instances.K8sSandboxSettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1450,7 +1465,7 @@ func (s *Server) handleGetBuildkitIsolationSettings(w http.ResponseWriter, r *ht
 
 func (s *Server) handleSetBuildkitIsolationSettings(w http.ResponseWriter, r *http.Request) {
 	var req instances.BuildkitIsolationSettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1508,7 +1523,7 @@ func (s *Server) handleGetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
 // problem with the request, not a cluster-side failure.
 func (s *Server) handleSetLLMEndpoints(w http.ResponseWriter, r *http.Request) {
 	var req []instances.LLMEndpoint
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1530,7 +1545,7 @@ func (s *Server) handleGetUserFieldGatingSettings(w http.ResponseWriter, r *http
 
 func (s *Server) handleSetUserFieldGatingSettings(w http.ResponseWriter, r *http.Request) {
 	var req instances.UserFieldGatingSettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1608,7 +1623,7 @@ func (s *Server) handleShareRepository(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Shared bool `json:"shared"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1629,7 +1644,7 @@ func (s *Server) handleShareRepository(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateRepository(w http.ResponseWriter, r *http.Request) {
 	var req instances.SavedRepository
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1647,7 +1662,7 @@ func (s *Server) handleUpdateRepository(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var req instances.SavedRepository
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}

@@ -44,6 +44,16 @@ func TestStoredSpecNewLLMFieldsWin(t *testing.T) {
 	}
 }
 
+func TestStoredSpecUnknownFieldsRemainLenient(t *testing.T) {
+	var spec StoredSpec
+	if err := json.Unmarshal([]byte(`{"name":"legacy-record","removedField":"old-value"}`), &spec); err != nil {
+		t.Fatalf("unknown stored field should remain lenient: %v", err)
+	}
+	if spec.Name != "legacy-record" {
+		t.Fatalf("stored spec = %+v", spec)
+	}
+}
+
 func TestRequestsDecodeLegacyLLMFields(t *testing.T) {
 	var c CreateRequest
 	if err := json.Unmarshal([]byte(`{"name":"a","litellmBaseUrl":"https://gw","litellmModels":["m"],"litellmSetDefault":true}`), &c); err != nil {
