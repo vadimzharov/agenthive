@@ -82,24 +82,24 @@ func (p *Provisioner) SaveConfig(ctx context.Context, instanceID, savedConfigNam
 
 	cfg, err := p.savedConfigs.Save(ctx, savedConfigName, spec.AgentType, spec.Name, callerSubject, stdout)
 	if err != nil {
-		return nil, fmt.Errorf("saving config: %w", err)
+		return nil, fmt.Errorf("saving config: %w", configSaveError(err))
 	}
 	return cfg, nil
 }
 
-// buildConfigSaveCommand returns the exec command SaveConfig runs in the
-// agent container. The exec itself runs as root, but a root that the
-// container's securityContext stripped of DAC_OVERRIDE/DAC_READ_SEARCH
-// (statefulset.yaml drops ALL and adds back only CHOWN/FOWNER/SETUID/
-// SETGID) can't read the 0600 files the agent writes under its config
-// home -- Claude Code's backups/ and sessions/*.key, for instance --
-// so tar failed with "Permission denied" on any long-running instance
-// (issue #41). Dropping to the agent's own user with su-exec (on PATH
-// from the agent-runtime mount in every pod; SETUID/SETGID are already
-// granted) reads them as their owner without widening the container's
-// capabilities.
+func configSaveError(err error) error {
+	if strings.Contains(err.Error(), "Permission denied") {
+		return fmt.Errorf("%w (files left by an older AgentHive may be unreadable to the agent user; Update and Restart the agent so fsGroup re-applies group permissions, then retry)", err)
+	}
+	return err
+}
+
+// buildConfigSaveCommand returns the tar command SaveConfig runs in the
+// agent container, which already runs as uid 1000, the owner of its config
+// files and PVC. Running su-exec is unnecessary and fails because the
+// non-root container has no permission to change groups.
 func buildConfigSaveCommand(profile AgentProfile, excludes []string) []string {
-	args := []string{"su-exec", profile.ConfigOwner, "tar", "czf", "-"}
+	args := []string{"tar", "czf", "-"}
 	for _, e := range excludes {
 		args = append(args, "--exclude="+e)
 	}
@@ -276,39 +276,8 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 	}
 
 	const podName = "config-restore"
-	pod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      podName,
-			Namespace: ns,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: corev1.PodSpec{
-			// Never agent-sa (templates/agent-serviceaccount.yaml) -- that
-			// ServiceAccount doesn't exist yet at this point, it's one of
-			// the resources the chart install right after this creates.
-			// The namespace's own always-present "default" SA is enough:
-			// this pod does nothing but tar/untar into its own PVC mount.
-			RestartPolicy: corev1.RestartPolicyNever,
-			Containers: []corev1.Container{{
-				Name:  "restore",
-				Image: spec.ToolsImageRepository + ":" + spec.ToolsImageTag,
-				// Idles until the exec below runs its real command --
-				// same reasoning statefulset.yaml's own agent-tools-copy
-				// stage has no long-running process of its own: this
-				// image (plain alpine:3.24, see agents/agent-tools/
-				// Dockerfile) has `tar` built in via busybox, nothing
-				// else needed.
-				Command:      []string{"sleep", "600"},
-				VolumeMounts: []corev1.VolumeMount{{Name: "config", MountPath: "/config"}},
-			}},
-			Volumes: []corev1.Volume{{
-				Name: "config",
-				VolumeSource: corev1.VolumeSource{
-					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: pvcName},
-				},
-			}},
-		},
-	}
+	pod := restoreHelperPod(spec, ns, pvcName)
+	pod.Name = podName
 	if _, err := p.k8s.CoreV1().Pods(ns).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
 		return fmt.Errorf("creating config-restore helper pod: %w", err)
 	}
@@ -332,6 +301,46 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		return fmt.Errorf("restoring saved config %q: %w", savedConfigID, err)
 	}
 	return nil
+}
+
+func restoreHelperPod(spec StoredSpec, namespace, pvcName string) *corev1.Pod {
+	uid := int64(1000)
+	nonRoot := true
+	no := false
+	return &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Namespace: namespace,
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+		Spec: corev1.PodSpec{
+			RestartPolicy:                corev1.RestartPolicyNever,
+			AutomountServiceAccountToken: &no,
+			SecurityContext: &corev1.PodSecurityContext{
+				RunAsUser:      &uid,
+				RunAsGroup:     &uid,
+				RunAsNonRoot:   &nonRoot,
+				FSGroup:        &uid,
+				SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+			},
+			Containers: []corev1.Container{{
+				Name:    "restore",
+				Image:   spec.ToolsImageRepository + ":" + spec.ToolsImageTag,
+				Command: []string{"sleep", "600"},
+				VolumeMounts: []corev1.VolumeMount{{
+					Name:      "config",
+					MountPath: "/config",
+				}},
+				SecurityContext: &corev1.SecurityContext{
+					AllowPrivilegeEscalation: &no,
+					Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+				},
+			}},
+			Volumes: []corev1.Volume{{
+				Name:         "config",
+				VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: pvcName}},
+			}},
+		},
+	}
 }
 
 // waitForPodRunning polls for podName to reach Running -- there's no

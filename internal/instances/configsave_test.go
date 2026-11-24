@@ -1,7 +1,10 @@
 package instances
 
 import (
+	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -241,6 +244,20 @@ func TestBuildTarExcludes_SiblingMountNotExcluded(t *testing.T) {
 	}
 }
 
+func TestConfigSaveErrorAddsPermissionHint(t *testing.T) {
+	got := configSaveError(fmt.Errorf("writing tarball: tar failed (stderr: /config/session.key: Permission denied)"))
+	if !strings.Contains(got.Error(), "files left by an older AgentHive may be unreadable to the agent user; Update and Restart the agent so fsGroup re-applies group permissions, then retry") {
+		t.Fatalf("got %q, want permission-denied hint", got)
+	}
+}
+
+func TestConfigSaveErrorWithoutPermissionFailureIsUnchanged(t *testing.T) {
+	original := errors.New("tar failed (stderr: disk full)")
+	if got := configSaveError(original); got != original {
+		t.Fatalf("got %v, want original error %v", got, original)
+	}
+}
+
 func TestBuildConfigSaveCommand(t *testing.T) {
 	testCases := []struct {
 		agentType AgentType
@@ -276,14 +293,5 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-// Every agent type that supports save must name the user to su-exec to.
-func TestAgentProfiles_ConfigOwnerSetWhenSaveSupported(t *testing.T) {
-	for typ, p := range agentProfiles {
-		if p.ConfigHomePath != "" && p.ConfigOwner == "" {
-			t.Errorf("%s: ConfigHomePath set but ConfigOwner empty", typ)
-		}
 	}
 }

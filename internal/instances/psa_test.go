@@ -33,6 +33,51 @@ import (
 // (clone Job, StatefulSet/task Job, registry Deployment, exactly one
 // skipped buildkitd Deployment) were actually seen, so a values change
 // that stops rendering any of them would cause the test to fail.
+func TestRestoreHelperMeetsRestrictedPSA(t *testing.T) {
+	evaluator, err := policy.NewEvaluator(policy.DefaultChecks(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pod := restoreHelperPod(StoredSpec{ToolsImageRepository: "example/tools", ToolsImageTag: "test"}, "test", "test-config")
+	results := evaluator.EvaluatePod(api.LevelVersion{Level: api.LevelRestricted, Version: api.LatestVersion()}, &pod.ObjectMeta, &pod.Spec)
+	for _, result := range results {
+		if !result.Allowed {
+			t.Errorf("restore helper violates restricted PSA: %s %s", result.ForbiddenReason, result.ForbiddenDetail)
+		}
+	}
+
+	if pod.Spec.AutomountServiceAccountToken == nil || *pod.Spec.AutomountServiceAccountToken {
+		t.Error("restore helper must disable service account token automount")
+	}
+	if pod.Spec.SecurityContext == nil {
+		t.Fatal("restore helper is missing pod security context")
+	}
+	security := pod.Spec.SecurityContext
+	if security.RunAsUser == nil || *security.RunAsUser != 1000 || security.RunAsGroup == nil || *security.RunAsGroup != 1000 {
+		t.Errorf("restore helper must run as uid/gid 1000: %#v", security)
+	}
+	if security.RunAsNonRoot == nil || !*security.RunAsNonRoot {
+		t.Error("restore helper must require non-root")
+	}
+	if security.FSGroup == nil || *security.FSGroup != 1000 {
+		t.Error("restore helper must set fsGroup 1000")
+	}
+	if security.SeccompProfile == nil || security.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
+		t.Error("restore helper must use RuntimeDefault seccomp")
+	}
+	if len(pod.Spec.Containers) != 1 {
+		t.Fatalf("got %d restore containers, want 1", len(pod.Spec.Containers))
+	}
+	containerSecurity := pod.Spec.Containers[0].SecurityContext
+	if containerSecurity == nil || containerSecurity.AllowPrivilegeEscalation == nil || *containerSecurity.AllowPrivilegeEscalation {
+		t.Error("restore container must disable privilege escalation")
+	}
+	if containerSecurity == nil || containerSecurity.Capabilities == nil || len(containerSecurity.Capabilities.Drop) != 1 || containerSecurity.Capabilities.Drop[0] != "ALL" {
+		t.Error("restore container must drop all capabilities")
+	}
+}
+
 func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 	t.Helper()
 	evaluator, err := policy.NewEvaluator(policy.DefaultChecks(), nil)
