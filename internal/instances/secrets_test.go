@@ -25,7 +25,7 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 		},
 		{
 			name:       "terminal host exposes server password",
-			spec:       StoredSpec{OpencodeTerminalHost: "tty.example.com"},
+			spec:       StoredSpec{OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com"},
 			wantServer: "server-secret",
 		},
 		{

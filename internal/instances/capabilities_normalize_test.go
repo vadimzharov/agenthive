@@ -33,9 +33,9 @@ func TestNormalizeCapabilitiesLegacyFlatFields(t *testing.T) {
 	}
 
 	checkCapability(t, spec.Capabilities, "toolbox", map[string]interface{}{"delivery": "image-volume"})
-	checkCapability(t, spec.Capabilities, "browser", map[string]interface{}{"host": "browser.example.com"})
-	checkCapability(t, spec.Capabilities, "code-server", map[string]interface{}{"host": "code.example.com"})
-	checkCapability(t, spec.Capabilities, "terminal", map[string]interface{}{"host": "tty.example.com"})
+	checkCapability(t, spec.Capabilities, "browser", map[string]interface{}{"web": map[string]interface{}{"external": true, "host": "browser.example.com"}})
+	checkCapability(t, spec.Capabilities, "code-server", map[string]interface{}{"ide": map[string]interface{}{"external": true, "host": "code.example.com"}})
+	checkCapability(t, spec.Capabilities, "terminal", map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": "tty.example.com"}})
 	checkCapability(t, spec.Capabilities, "buildkit", map[string]interface{}{"registryCredentialIds": []string{"cred-1", "cred-2"}})
 	checkCapability(t, spec.Capabilities, "registry", map[string]interface{}{})
 	checkCapability(t, spec.Capabilities, "k8s-sandbox", map[string]interface{}{})
@@ -50,9 +50,9 @@ func TestNormalizeCapabilitiesMapToFlat(t *testing.T) {
 	spec := &StoredSpec{
 		Capabilities: map[string]json.RawMessage{
 			"toolbox":     mustRaw(t, map[string]string{"delivery": "copy"}),
-			"browser":     mustRaw(t, map[string]string{"host": "br.example.com"}),
-			"code-server": mustRaw(t, map[string]string{"host": "cs.example.com"}),
-			"terminal":    mustRaw(t, map[string]string{"host": "tt.example.com"}),
+			"browser":     mustRaw(t, map[string]interface{}{"web": map[string]interface{}{"external": true, "host": "br.example.com"}}),
+			"code-server": mustRaw(t, map[string]interface{}{"ide": map[string]interface{}{"external": true, "host": "cs.example.com"}}),
+			"terminal":    mustRaw(t, map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": "tt.example.com"}}),
 			"buildkit": mustRaw(t, map[string]json.RawMessage{
 				"registryCredentialIds": mustRaw(t, []string{"id-1"}),
 			}),
@@ -208,7 +208,7 @@ func TestCRToSpecNewCRWithMap(t *testing.T) {
 			ID:        "bcdfghjklmnp",
 			Namespace: "hive-bcdfghjklmnp",
 			Capabilities: map[string]apiextensionsv1.JSON{
-				"browser": {Raw: mustRaw(t, map[string]string{"host": "br.example.com"})},
+				"browser": {Raw: mustRaw(t, map[string]interface{}{"web": map[string]interface{}{"external": true, "host": "br.example.com"}})},
 				"buildkit": {Raw: mustRaw(t, map[string]json.RawMessage{
 					"registryCredentialIds": mustRaw(t, []string{"new-cred"}),
 				})},
@@ -345,6 +345,90 @@ func TestRoundTripLegacyToNewAndBack(t *testing.T) {
 	}
 }
 
+func TestNormalizeCapabilitiesAliasRowsRoundTrip(t *testing.T) {
+	rows := []struct {
+		name string
+		spec StoredSpec
+	}{
+		{"toolbox", StoredSpec{ToolsDeliveryMode: "image-volume"}},
+		{"browser", StoredSpec{ToolboxDisabled: true, BrowserEnabled: true, BrowserHost: "browser.example.com"}},
+		{"code-server", StoredSpec{ToolboxDisabled: true, CodeServerEnabled: true, CodeServerHost: "code.example.com"}},
+		{"terminal", StoredSpec{ToolboxDisabled: true, OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com"}},
+		{"buildkit", StoredSpec{ToolboxDisabled: true, BuildkitEnabled: true, DockerConfigCredentialIDs: []string{"cred-1"}}},
+		{"registry", StoredSpec{ToolboxDisabled: true, RegistryEnabled: true}},
+		{"k8s-sandbox", StoredSpec{ToolboxDisabled: true, K8sSandboxEnabled: true}},
+		{"k8s-awareness", StoredSpec{ToolboxDisabled: true, K8sAwarenessEnabled: true}},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			want := row.spec
+			normalizeCapabilities(&row.spec)
+			got := StoredSpec{Capabilities: row.spec.Capabilities}
+			normalizeCapabilities(&got)
+
+			if !sameCapabilityAliases(got, want) {
+				t.Errorf("round trip aliases differ:\ngot  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+func TestNormalizeCapabilitiesAbsentClearsDerivedValues(t *testing.T) {
+	spec := &StoredSpec{
+		Capabilities:              map[string]json.RawMessage{"registry": json.RawMessage("{}")},
+		ToolsDeliveryMode:         "image-volume",
+		OpencodeTerminalEnabled:   true,
+		OpencodeTerminalHost:      "old-tty.example.com",
+		BrowserEnabled:            true,
+		BrowserHost:               "old-browser.example.com",
+		CodeServerEnabled:         true,
+		CodeServerHost:            "old-code.example.com",
+		BuildkitEnabled:           true,
+		DockerConfigCredentialIDs: []string{"old-credential"},
+		K8sSandboxEnabled:         true,
+		K8sAwarenessEnabled:       true,
+	}
+
+	normalizeCapabilities(spec)
+
+	if spec.ToolboxDisabled != true {
+		t.Errorf("toolbox disabled should be true when absent from map")
+	}
+	if spec.ToolsDeliveryMode != "image-volume" {
+		t.Errorf("toolsDeliveryMode should be preserved when toolbox absent from map: got %q", spec.ToolsDeliveryMode)
+	}
+	if spec.OpencodeTerminalEnabled || spec.OpencodeTerminalHost != "" || spec.BrowserEnabled || spec.BrowserHost != "" || spec.CodeServerEnabled || spec.CodeServerHost != "" {
+		t.Errorf("surface aliases not reset: %+v", spec)
+	}
+	if spec.BuildkitEnabled || spec.K8sSandboxEnabled || spec.K8sAwarenessEnabled {
+		t.Errorf("capability aliases not reset: %+v", spec)
+	}
+	if spec.DockerConfigCredentialIDs == nil || len(spec.DockerConfigCredentialIDs) != 1 {
+		t.Errorf("dockerConfigCredentialIDs should be preserved when buildkit absent from map: %+v", spec.DockerConfigCredentialIDs)
+	}
+	if !spec.RegistryEnabled {
+		t.Error("present registry capability should remain enabled")
+	}
+}
+
+func sameCapabilityAliases(got, want StoredSpec) bool {
+	gotDelivery := got.ToolsDeliveryMode
+	wantDelivery := want.ToolsDeliveryMode
+	if gotDelivery == "" {
+		gotDelivery = "copy"
+	}
+	if wantDelivery == "" {
+		wantDelivery = "copy"
+	}
+	return got.ToolboxDisabled == want.ToolboxDisabled &&
+		gotDelivery == wantDelivery &&
+		got.BrowserEnabled == want.BrowserEnabled && got.BrowserHost == want.BrowserHost &&
+		got.CodeServerEnabled == want.CodeServerEnabled && got.CodeServerHost == want.CodeServerHost &&
+		got.OpencodeTerminalEnabled == want.OpencodeTerminalEnabled && got.OpencodeTerminalHost == want.OpencodeTerminalHost &&
+		got.BuildkitEnabled == want.BuildkitEnabled && reflect.DeepEqual(got.DockerConfigCredentialIDs, want.DockerConfigCredentialIDs) &&
+		got.RegistryEnabled == want.RegistryEnabled && got.K8sSandboxEnabled == want.K8sSandboxEnabled && got.K8sAwarenessEnabled == want.K8sAwarenessEnabled
+}
+
 func checkCapability(t *testing.T, m map[string]json.RawMessage, key string, want map[string]interface{}) {
 	t.Helper()
 	raw, ok := m[key]
@@ -356,9 +440,25 @@ func checkCapability(t *testing.T, m map[string]json.RawMessage, key string, wan
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("unmarshal %q: %v", key, err)
 	}
-	for k := range want {
-		if _, ok := got[k]; !ok {
+	for k, wantValue := range want {
+		gotValue, ok := got[k]
+		if !ok {
 			t.Errorf("%s: missing key %q", key, k)
+			continue
+		}
+		wantRaw, err := json.Marshal(wantValue)
+		if err != nil {
+			t.Fatalf("marshal expected value for %s.%s: %v", key, k, err)
+		}
+		var gotDecoded, wantDecoded interface{}
+		if err := json.Unmarshal(gotValue, &gotDecoded); err != nil {
+			t.Fatalf("unmarshal %s.%s: %v", key, k, err)
+		}
+		if err := json.Unmarshal(wantRaw, &wantDecoded); err != nil {
+			t.Fatalf("unmarshal expected %s.%s: %v", key, k, err)
+		}
+		if !reflect.DeepEqual(gotDecoded, wantDecoded) {
+			t.Errorf("%s.%s = %v, want %v", key, k, gotDecoded, wantDecoded)
 		}
 	}
 }

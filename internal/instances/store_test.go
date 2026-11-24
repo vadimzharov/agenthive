@@ -117,7 +117,8 @@ func TestMigrateCredentialReferencesIdempotentAndDangling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SSHCredentialID != "bcdfghjklmnp" || !reflect.DeepEqual(got.EnvCredentialIDs, []string{"qrstvwxz2456", ""}) || !reflect.DeepEqual(got.DockerConfigCredentialIDs, []string{"bcdfghjklmnp"}) {
+	if got.SSHCredentialID != "bcdfghjklmnp" || !reflect.DeepEqual(got.EnvCredentialIDs, []string{"qrstvwxz2456", ""}) || !reflect.DeepEqual(got.DockerConfigCredentialIDs, []string{"bcdfghjklmnp"}) || got.ToolsDeliveryMode != "copy" {
+
 		t.Fatalf("migrated references = %+v", got)
 	}
 	if got.SSHCredentialName != first.SSHCredentialName || !reflect.DeepEqual(got.EnvCredentialNames, first.EnvCredentialNames) || !reflect.DeepEqual(got.DockerConfigCredentialNames, first.DockerConfigCredentialNames) {

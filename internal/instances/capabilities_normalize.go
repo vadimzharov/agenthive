@@ -33,18 +33,15 @@ func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
 	}
 
 	if spec.OpencodeTerminalEnabled {
-		v, _ := json.Marshal(map[string]string{"host": spec.OpencodeTerminalHost})
-		m["terminal"] = v
+		m["terminal"] = marshalSurfaceCapability("tty", spec.OpencodeTerminalHost)
 	}
 
 	if spec.BrowserEnabled {
-		v, _ := json.Marshal(map[string]string{"host": spec.BrowserHost})
-		m["browser"] = v
+		m["browser"] = marshalSurfaceCapability("web", spec.BrowserHost)
 	}
 
 	if spec.CodeServerEnabled {
-		v, _ := json.Marshal(map[string]string{"host": spec.CodeServerHost})
-		m["code-server"] = v
+		m["code-server"] = marshalSurfaceCapability("ide", spec.CodeServerHost)
 	}
 
 	if spec.BuildkitEnabled {
@@ -79,9 +76,15 @@ func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
 // specFromMap recomputes flat aliases from the capabilities map.
 func specFromMap(spec *StoredSpec) {
 	spec.ToolboxDisabled = true
+	if spec.ToolsDeliveryMode == "" {
+		spec.ToolsDeliveryMode = "copy"
+	}
 	spec.OpencodeTerminalEnabled = false
+	spec.OpencodeTerminalHost = ""
 	spec.BrowserEnabled = false
+	spec.BrowserHost = ""
 	spec.CodeServerEnabled = false
+	spec.CodeServerHost = ""
 	spec.BuildkitEnabled = false
 	spec.RegistryEnabled = false
 	spec.K8sSandboxEnabled = false
@@ -105,18 +108,18 @@ func specFromMap(spec *StoredSpec) {
 			}
 		case "terminal":
 			spec.OpencodeTerminalEnabled = true
-			if h, ok := obj["host"]; ok {
-				_ = json.Unmarshal(h, &spec.OpencodeTerminalHost)
+			if surface, ok := obj["tty"]; ok {
+				spec.OpencodeTerminalHost = surfaceHostFromCapability(surface)
 			}
 		case "browser":
 			spec.BrowserEnabled = true
-			if h, ok := obj["host"]; ok {
-				_ = json.Unmarshal(h, &spec.BrowserHost)
+			if surface, ok := obj["web"]; ok {
+				spec.BrowserHost = surfaceHostFromCapability(surface)
 			}
 		case "code-server":
 			spec.CodeServerEnabled = true
-			if h, ok := obj["host"]; ok {
-				_ = json.Unmarshal(h, &spec.CodeServerHost)
+			if surface, ok := obj["ide"]; ok {
+				spec.CodeServerHost = surfaceHostFromCapability(surface)
 			}
 		case "buildkit":
 			spec.BuildkitEnabled = true
@@ -131,4 +134,27 @@ func specFromMap(spec *StoredSpec) {
 			spec.K8sAwarenessEnabled = true
 		}
 	}
+}
+
+func marshalSurfaceCapability(key, host string) json.RawMessage {
+	surface := map[string]interface{}{"external": host != ""}
+	if host != "" {
+		surface["host"] = host
+	}
+	value, _ := json.Marshal(map[string]interface{}{key: surface})
+	return value
+}
+
+func surfaceHostFromCapability(raw json.RawMessage) string {
+	var surface struct {
+		External bool   `json:"external"`
+		Host     string `json:"host"`
+	}
+	if err := json.Unmarshal(raw, &surface); err != nil {
+		return ""
+	}
+	if !surface.External {
+		return ""
+	}
+	return surface.Host
 }
