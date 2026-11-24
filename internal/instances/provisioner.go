@@ -308,6 +308,14 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		spec.TaskStatus = "Running"
 	}
 
+	// Translate flat capability fields into the capabilities map and
+	// validate the map against the catalog (#324).
+	_, _ = translateCreateFlatToCapabilities(&req, &spec)
+	normalizeCapabilities(&spec)
+	if err := validateCapabilitiesMap(&spec, agentType, mode); err != nil {
+		return nil, err
+	}
+
 	// One pass over every registered capability's validation rule. Safe
 	// to run this late -- nothing above has touched the cluster yet.
 	if err := validateCapabilities(spec, agentType); err != nil {
@@ -701,6 +709,12 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := p.validateCreateGating(ctx, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
+
+	// Validate capabilities map against catalog (#324).
+	if err := p.validateCreateCapabilities(ctx, req); err != nil {
+		return checkCreateWarnings{}, err
+	}
+
 	if err := p.validateCreateDefaultHosts(ctx, req.DefaultHosts); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -822,6 +836,11 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
 	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
+		return checkCreateWarnings{}, err
+	}
+
+	// Validate capabilities map against catalog (#324).
+	if err := p.validateUpdateCapabilities(ctx, existing, req); err != nil {
 		return checkCreateWarnings{}, err
 	}
 
@@ -1071,6 +1090,15 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if req.CustomSkills != nil {
 		spec.CustomSkills = customSkills
 	}
+
+	// Translate flat capability fields into the capabilities map and
+	// validate the map against the catalog (#324).
+	_, _ = translateUpdateFlatToCapabilities(&req, &spec)
+	normalizeCapabilities(&spec)
+	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode); err != nil {
+		return nil, err
+	}
+
 	if err := p.authorizeCredentialAttachments(ctx, existing, spec.SSHCredentialID, spec.EnvCredentialIDs, spec.DockerConfigCredentialIDs); err != nil {
 		return nil, err
 	}
@@ -1422,6 +1450,40 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 	return p.toInstanceWithLibrary(ctx, spec, library)
 }
 
+// validateCreateCapabilities validates the capabilities map in a CreateRequest
+// against the catalog. It builds a test spec from the request's flat fields
+// and capabilities, translates flat fields into the map, normalizes, and
+// validates.
+func (p *Provisioner) validateCreateCapabilities(_ context.Context, req CreateRequest) error {
+	if req.Capabilities == nil && !HasFlatCapabilityFields(&req) {
+		return nil
+	}
+	agentType, _ := resolveAgentType(req.AgentType)
+	mode := firstNonEmpty(req.Mode, "persistent")
+	spec := StoredSpec{
+		AgentType: agentType,
+		Mode:      mode,
+	}
+	toolboxDisabled := req.ToolboxEnabled != nil && !*req.ToolboxEnabled
+	spec.ToolboxDisabled = toolboxDisabled
+	_, _ = translateCreateFlatToCapabilities(&req, &spec)
+	normalizeCapabilities(&spec)
+	return validateCapabilitiesMap(&spec, agentType, mode)
+}
+
+// validateUpdateCapabilities validates the capabilities map in an UpdateRequest
+// against the catalog. It merges the request over the existing spec and
+// validates the result.
+func (p *Provisioner) validateUpdateCapabilities(_ context.Context, existing *StoredSpec, req UpdateRequest) error {
+	if req.Capabilities == nil && !HasFlatCapabilityFieldsUpdate(&req) {
+		return nil
+	}
+	proposed := *existing
+	_, _ = translateUpdateFlatToCapabilities(&req, &proposed)
+	normalizeCapabilities(&proposed)
+	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode)
+}
+
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
 	inputs, err := p.loadRenderInputs(ctx)
 	if err != nil {
@@ -1481,6 +1543,8 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 		inst.BuildkitIsolation = p.runningBuildkitIsolation(ctx, spec)
 	}
 	inst.PodSecurityLevel, inst.PodSecurityReasons = podSecurityFor(spec)
+	inst.CapabilitiesStatus = spec.CapabilitiesStatus
+	inst.Capabilities = spec.Capabilities
 	return inst
 }
 

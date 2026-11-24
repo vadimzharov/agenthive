@@ -317,6 +317,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
+	usedFlat := instances.HasFlatCapabilityFields(&req)
 
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
@@ -334,6 +335,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
+		}
+		if usedFlat {
+			w.Header().Set("Deprecation", "true")
 		}
 		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
 	}
@@ -434,6 +438,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		req.SSHCredentialID = &sshID
 		req.SSHCredentialName = nil
 	}
+	usedFlat := instances.HasFlatCapabilityFieldsUpdate(&req)
 
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
@@ -453,6 +458,9 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
+		}
+		if usedFlat {
+			w.Header().Set("Deprecation", "true")
 		}
 		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
 	}

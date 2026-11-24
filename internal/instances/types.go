@@ -687,6 +687,13 @@ type CreateRequest struct {
 	// These must exist in the custom skill library (400 if any name doesn't exist).
 	CustomSkills []string `json:"customSkills,omitempty"`
 
+	// Capabilities is the per-capability settings map keyed by capability
+	// id (e.g. "browser", "toolbox", "buildkit"). Each value is a JSON object
+	// with capability-specific settings. Presence = enabled, {} = defaults,
+	// absent = off. When set, flat capability fields become deprecated
+	// aliases (#324).
+	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+
 	// Mode: empty/"persistent" (the default) is today's always-on
 	// StatefulSet; "task" is a one-shot Job -- see StoredSpec.Mode.
 	// Create-only, like AgentType -- no UpdateRequest counterpart.
@@ -851,6 +858,12 @@ type UpdateRequest struct {
 	// set (not merged/appended). Same present/absent convention as
 	// EnvCredentialNames above.
 	CustomSkills []string `json:"customSkills"`
+
+	// Capabilities is the per-capability settings map keyed by capability
+	// id. On update, a key with an object merges that capability's settings;
+	// a key with `null` removes the capability entirely. When set, flat
+	// capability fields become deprecated aliases (#324).
+	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
 }
 
 // Phase is the coarse lifecycle state reported to the UI. Always computed
@@ -989,6 +1002,10 @@ type Instance struct {
 	// capabilities with a chart or namespace of their own (#324).
 	// Populated from the CR status by crToSpec.
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"capabilitiesStatus,omitempty"`
+
+	// Capabilities is the per-capability settings map for display and editing
+	// (#324). Populated from the spec's Capabilities map after normalization.
+	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
 }
 
 // ---- Field gating (issue #228) ----
