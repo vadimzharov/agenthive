@@ -74,7 +74,7 @@ func TestPodReason(t *testing.T) {
 		want string
 	}{
 		{"nil", nil, ""},
-		{"crashloop", crash, "opencode: CrashLoopBackOff (6 restarts, last exit 1)"},
+		{"crashloop", crash, "agent: CrashLoopBackOff (6 restarts, last exit 1)"},
 		{"oom", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "claude", RestartCount: 1,
 			State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
 			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", ExitCode: 137}}}}}},
@@ -91,7 +91,7 @@ func TestPodReason(t *testing.T) {
 		{"starting", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "claude",
 			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}}}}, ""},
 		{"probe", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "agent",
-			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "opencode: running, not ready yet"},
+			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "agent: running, not ready yet"},
 	}
 	for _, c := range cases {
 		if got := podReason(c.pod); got != c.want {

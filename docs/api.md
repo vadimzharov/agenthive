@@ -407,7 +407,7 @@ Top-level fields:
 | `stepsRequestId` | string | The `requestId` the `steps` belong to. Until it matches the request you're following, the steps are an earlier change's. |
 | `conditions` | array | Kubernetes-style conditions: `Applied` (the spec is applied; reason `Applied`, `Applying` or `ApplyFailed`), `Ready` (the workload is up; reason is its phase), and `HostConflict` (a hostname collides with another Ingress or HTTPRoute; reason `HostnameInUse` or `NoConflict`). Also on `kubectl describe agentinstance`. |
 | `hostConflicts` | array | Structured list of hostname conflicts: `[{field, host, conflictsWith: {kind, namespace, name, instance}}]`. `field` is the hostname field (`ingressHost`, `codeServerHost`, `browserHost`, `opencodeTerminalHost`). When `kind` is `"instance"`, the conflict is a duplicate within the same instance. `instance` is the AgentHive instance name when the conflicting route belongs to another AgentHive instance. Empty or omitted when there are no conflicts. |
-| `message` | string | Why the phase is what it is. For a workload that isn't ready, it names the container and reason from the pod, e.g. `opencode: CrashLoopBackOff (6 restarts, last exit 1)`, `agent: ImagePullBackOff (image node:does-not-exist)`, `agent-tools-copy (init): Error (exit 2)` or `pod Unschedulable: 0/3 nodes are available: …`. While a new pod is still coming up (less than 5 minutes old, nothing restarted, no image or crash error), the phase is `Provisioning` and the message starts with `starting: `. The controller re-checks an instance that isn't ready every 15 seconds, so the message stays current. |
+| `message` | string | Why the phase is what it is. For a workload that isn't ready, it names the container and reason from the pod, e.g. `agent: CrashLoopBackOff (6 restarts, last exit 1)`, `agent: ImagePullBackOff (image node:does-not-exist)`, `agent-tools-copy (init): Error (exit 2)` or `pod Unschedulable: 0/3 nodes are available: …`. While a new pod is still coming up (less than 5 minutes old, nothing restarted, no image or crash error), the phase is `Provisioning` and the message starts with `starting: `. The controller re-checks an instance that isn't ready every 15 seconds, so the message stays current. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
 | `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |
 | `toolboxEnabled` | bool | The agent-tools toolbox is mounted in the pod. Same as `!spec.toolboxDisabled`. See [Toolbox](#toolbox). |
@@ -502,12 +502,12 @@ curl -s $AH/api/instances/my-agent/details
   "pods": [{
     "name": "opencode-01-0", "workload": true, "phase": "Running",
     "node": "worker-2", "startedAt": "2026-11-19T15:34:50Z", "restarts": 8,
-    "reason": "opencode: CrashLoopBackOff (8 restarts, last exit 1)",
+    "reason": "agent: CrashLoopBackOff (8 restarts, last exit 1)",
     "conditions": [{"type": "Ready", "status": "False", "reason": "ContainersNotReady", "message": "…"}],
     "containers": [
       {"name": "agent-tools-copy", "init": true, "image": "ghcr.io/…/agenthive-agent-tools:v0.1.1",
        "state": "terminated", "reason": "Completed", "exitCode": 0, "ready": false, "restarts": 0},
-      {"name": "opencode", "image": "ghcr.io/anomalyco/opencode:latest",
+      {"name": "agent", "image": "ghcr.io/anomalyco/opencode:latest",
        "state": "waiting", "reason": "CrashLoopBackOff", "ready": false, "restarts": 8,
        "lastReason": "Error", "lastExitCode": 1,
        "logTail": "Error: Configuration is invalid at /home/opencode/.config/opencode/opencode.json\n…"}
@@ -516,7 +516,7 @@ curl -s $AH/api/instances/my-agent/details
   "volumes": [{"name": "config-opencode-01-0", "phase": "Bound", "size": "1Gi", "storageClass": "…"}],
   "events": [{"time": "2026-11-19T15:45:05Z", "type": "Warning", "reason": "BackOff",
               "object": "pod/opencode-01-0", "namespace": "hive-l7ntbz8lpz8w",
-              "message": "Back-off restarting failed container opencode in pod …", "count": 52}],
+              "message": "Back-off restarting failed container agent in pod …", "count": 52}],
   "fetchedAt": "2026-11-19T15:46:00Z"
 }
 ```

@@ -1,0 +1,335 @@
+package podadditions
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"sort"
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"sigs.k8s.io/yaml"
+
+	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/chartutil"
+	"helm.sh/helm/v3/pkg/engine"
+
+	"github.com/vadimzharov/agenthive/charts"
+)
+
+func TestChartContractAndEmptyPassThrough(t *testing.T) {
+	for _, agentType := range []string{"opencode", "claude", "codex"} {
+		for _, mode := range []string{"persistent", "task"} {
+			t.Run(agentType+"/"+mode, func(t *testing.T) {
+				input := renderChart(t, agentType, mode)
+				output, err := NewPostRenderer("hive-test", "restricted", nil).Run(bytes.NewBuffer(input))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(input, output.Bytes()) {
+					t.Fatal("empty additions changed rendered bytes")
+				}
+				objects := parseObjects(t, output.Bytes())
+				markers := 0
+				for _, object := range objects {
+					isAgent := object.GetLabels()[roleLabel] == agentRole
+					if isAgent {
+						markers++
+					}
+					if object.GetKind() == "StatefulSet" || object.GetKind() == "Job" {
+						if isAgent {
+							assertWorkloadContract(t, object, mode)
+						} else if object.GetName() != "" && object.GetLabels()[roleLabel] != "" {
+							t.Errorf("unexpected workload role marker on %s/%s", object.GetKind(), object.GetName())
+						}
+					}
+				}
+				if markers != 1 {
+					t.Fatalf("found %d marked workloads, want exactly one", markers)
+				}
+			})
+		}
+	}
+}
+
+func TestPostRendererRequiresExactlyOneMarkedWorkload(t *testing.T) {
+	for _, count := range []int{0, 2} {
+		t.Run(fmt.Sprintf("%d markers", count), func(t *testing.T) {
+			var input bytes.Buffer
+			for i := 0; i < count; i++ {
+				if i > 0 {
+					input.WriteString("---\n")
+				}
+				fmt.Fprintf(&input, "apiVersion: apps/v1\nkind: StatefulSet\nmetadata:\n  name: agent-%d\n  labels:\n    agenthive.io/role: agent\nspec:\n  selector:\n    matchLabels: {app: agent}\n  template:\n    metadata:\n      labels: {app: agent}\n    spec:\n      containers:\n      - name: agent\n        image: test\n", i)
+			}
+			_, err := NewPostRenderer("ns", "restricted", nil).Run(&input)
+			if err == nil {
+				t.Fatal("expected marker count error")
+			}
+			if count == 0 && !bytes.Contains([]byte(err.Error()), []byte("found 0")) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if count == 2 && !bytes.Contains([]byte(err.Error()), []byte("found 2")) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestPostRendererAppliesAdditionsAndForcesNamespace(t *testing.T) {
+	input := renderChart(t, "opencode", "persistent")
+	cm := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]interface{}{"name": "extension-config", "namespace": "other"}, "data": map[string]interface{}{"config": "value"},
+	}}
+	add := Addition{Name: "sample", PodAdditions: PodAdditions{
+		Env:            []corev1.EnvVar{{Name: "EXTENSION_MODE", Value: "enabled"}},
+		InitContainers: []corev1.Container{{Name: "extension-init", Image: "busybox", Command: []string{"true"}, SecurityContext: restrictedSecurityContext(), VolumeMounts: []corev1.VolumeMount{{Name: "extension-data", MountPath: "/data"}, {Name: "workspace", MountPath: "/workspace"}}}},
+		Sidecars:       []corev1.Container{{Name: "extension-sidecar", Image: "busybox", SecurityContext: restrictedSecurityContext(), VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}}}},
+		Volumes:        []corev1.Volume{{Name: "extension-data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}},
+		AgentMounts:    []corev1.VolumeMount{{Name: "extension-data", MountPath: "/etc/extension", SubPath: "config"}},
+		Objects:        []*unstructured.Unstructured{cm},
+	}}
+	second := Addition{Name: "second", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "SECOND_EXTENSION", Value: "ordered"}}}}
+	output, err := NewPostRenderer("hive-target", "restricted", []Addition{add, second}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := parseObjects(t, output.Bytes())
+	for _, object := range objects {
+		if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
+			var workload appsv1.StatefulSet
+			decodeObject(t, object, &workload)
+			pod := workload.Spec.Template.Spec
+			agent := pod.Containers[0]
+			if agent.Name != "agent" || agent.Env[len(agent.Env)-2].Name != "EXTENSION_MODE" || agent.Env[len(agent.Env)-1].Name != "SECOND_EXTENSION" {
+				t.Fatalf("agent env not applied: %#v", agent)
+			}
+			if len(pod.InitContainers) == 0 || pod.InitContainers[len(pod.InitContainers)-1].Name != "extension-init" {
+				t.Fatalf("init container not appended: %#v", pod.InitContainers)
+			}
+			if pod.Containers[len(pod.Containers)-1].Name != "extension-sidecar" {
+				t.Fatalf("sidecar not appended: %#v", pod.Containers)
+			}
+			if pod.Volumes[len(pod.Volumes)-1].Name != "extension-data" {
+				t.Fatal("volume was not appended")
+			}
+			foundMount := false
+			for _, mount := range agent.VolumeMounts {
+				if mount.Name == "extension-data" {
+					foundMount = true
+				}
+			}
+			if !foundMount {
+				t.Fatal("agent mount was not appended")
+			}
+		}
+		if object.GetName() == "extension-config" {
+			if object.GetNamespace() != "hive-target" {
+				t.Fatalf("object namespace = %q", object.GetNamespace())
+			}
+		}
+	}
+}
+
+func TestPostRendererAddsPersistentClaimsForStatefulSetAndJob(t *testing.T) {
+	for _, mode := range []string{"persistent", "task"} {
+		t.Run(mode, func(t *testing.T) {
+			input := renderChart(t, "opencode", mode)
+			claim := corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "extension-storage"}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("1Gi")}}}}
+			output, err := NewPostRenderer("hive-target", "restricted", []Addition{{Name: "storage", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{claim}}}}).Run(bytes.NewBuffer(input))
+			if err != nil {
+				t.Fatal(err)
+			}
+			objects := parseObjects(t, output.Bytes())
+			if mode == "persistent" {
+				for _, object := range objects {
+					if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
+						var workload appsv1.StatefulSet
+						decodeObject(t, object, &workload)
+						if workload.Spec.VolumeClaimTemplates[len(workload.Spec.VolumeClaimTemplates)-1].Name != "extension-storage" {
+							t.Fatal("PVC template was not added")
+						}
+					}
+				}
+			} else {
+				found := false
+				for _, object := range objects {
+					if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "extension-storage" {
+						found = true
+						if object.GetNamespace() != "hive-target" {
+							t.Fatalf("PVC namespace = %q", object.GetNamespace())
+						}
+					}
+				}
+				if !found {
+					t.Fatal("Job PVC object was not appended")
+				}
+			}
+		})
+	}
+}
+
+func TestAgentContainerAllowsOnlyAppendedEnvAndMounts(t *testing.T) {
+	original := corev1.Container{Name: "agent", Image: "image", Env: []corev1.EnvVar{{Name: "A"}}, VolumeMounts: []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}}}
+	appended := *original.DeepCopy()
+	appended.Env = append(appended.Env, corev1.EnvVar{Name: "B"})
+	appended.VolumeMounts = append(appended.VolumeMounts, corev1.VolumeMount{Name: "extension", MountPath: "/extension"})
+	if err := validateAgentContainer(original, appended, 1, 1); err != nil {
+		t.Fatalf("valid append rejected: %v", err)
+	}
+	reordered := *appended.DeepCopy()
+	reordered.Env[0], reordered.Env[1] = reordered.Env[1], reordered.Env[0]
+	if err := validateAgentContainer(original, reordered, 1, 1); err == nil {
+		t.Fatal("reordered original env was accepted")
+	}
+	changed := *appended.DeepCopy()
+	changed.Image = "changed"
+	if err := validateAgentContainer(original, changed, 1, 1); err == nil {
+		t.Fatal("changed image was accepted")
+	}
+}
+
+func TestPostRendererRejectsConflictingNames(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent")
+	object := &unstructured.Unstructured{Object: map[string]interface{}{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]interface{}{"name": "shared"}}}
+	additions := []Addition{
+		{Name: "first", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "FIRST"}}, Sidecars: []corev1.Container{{Name: "unique-one", Image: "busybox", SecurityContext: restrictedSecurityContext()}}, Volumes: []corev1.Volume{{Name: "unique-volume", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}, Objects: []*unstructured.Unstructured{object}}},
+		{Name: "second", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "SECOND"}}, Sidecars: []corev1.Container{{Name: "unique-two", Image: "busybox", SecurityContext: restrictedSecurityContext()}}, Volumes: []corev1.Volume{{Name: "unique-volume-two", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}, Objects: []*unstructured.Unstructured{object}}},
+	}
+	_, err := NewPostRenderer("ns", "restricted", additions).Run(bytes.NewBuffer(base))
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("extension \"second\" and extension \"first\" both define object ConfigMap/shared")) {
+		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestPostRendererValidation(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent")
+	tests := []struct {
+		name string
+		add  Addition
+		want string
+	}{
+		{name: "duplicate env", add: Addition{Name: "x", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "HOME", Value: "/tmp"}}}}, want: "extension \"x\" and the chart both define env HOME"},
+		{name: "duplicate container", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "agent", Image: "busybox"}}}}, want: "container agent"},
+		{name: "unauthorized mount", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "bad", Image: "busybox", VolumeMounts: []corev1.VolumeMount{{Name: "home", MountPath: "/home"}}}}}}, want: "mounts volume \"home\""},
+		{name: "PSA", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "bad", Image: "busybox", SecurityContext: &corev1.SecurityContext{Privileged: boolPointer(true)}}}}}, want: "violates restricted"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewPostRenderer("ns", "restricted", []Addition{tc.add}).Run(bytes.NewBuffer(base))
+			if err == nil || !bytes.Contains([]byte(err.Error()), []byte(tc.want)) {
+				t.Fatalf("error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func renderChart(t *testing.T, agentType, mode string) []byte {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := chartutil.ToRenderValues(chart, map[string]interface{}{"agentType": agentType, "mode": mode, "runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"}, "toolsImage": map[string]interface{}{"repository": "example/tools", "tag": "test"}, "toolbox": map[string]interface{}{"enabled": false}, "buildkit": map[string]interface{}{"enabled": false, "namespace": "hive-build"}}, chartutil.ReleaseOptions{Name: "test", Namespace: "hive-test"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := make([]string, 0, len(rendered))
+	for key := range rendered {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var output bytes.Buffer
+	for _, key := range keys {
+		manifest := bytes.TrimSpace([]byte(rendered[key]))
+		if len(manifest) == 0 {
+			continue
+		}
+		if output.Len() > 0 {
+			output.WriteString("---\n")
+		}
+		output.Write(manifest)
+		output.WriteByte('\n')
+	}
+	return output.Bytes()
+}
+
+func parseObjects(t *testing.T, stream []byte) []*unstructured.Unstructured {
+	t.Helper()
+	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(stream)))
+	var objects []*unstructured.Unstructured
+	for {
+		doc, err := reader.Read()
+		if err != nil {
+			break
+		}
+		jsonDoc, err := yaml.YAMLToJSON(doc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var object unstructured.Unstructured
+		if err := json.Unmarshal(jsonDoc, &object.Object); err != nil {
+			t.Fatal(err)
+		}
+		objects = append(objects, &object)
+	}
+	return objects
+}
+
+func assertWorkloadContract(t *testing.T, object *unstructured.Unstructured, mode string) {
+	t.Helper()
+	if mode == "persistent" {
+		var workload appsv1.StatefulSet
+		decodeObject(t, object, &workload)
+		if len(workload.Spec.Template.Spec.Containers) == 0 || workload.Spec.Template.Spec.Containers[0].Name != "agent" {
+			t.Fatalf("StatefulSet has no first agent container")
+		}
+		if workload.Spec.Template.Annotations["kubectl.kubernetes.io/default-container"] != "agent" {
+			t.Fatalf("StatefulSet default-container annotation missing: %#v", workload.Spec.Template.Annotations)
+		}
+		return
+	}
+	var workload batchv1.Job
+	decodeObject(t, object, &workload)
+	if len(workload.Spec.Template.Spec.Containers) == 0 || workload.Spec.Template.Spec.Containers[0].Name != "agent" {
+		t.Fatalf("Job has no first agent container")
+	}
+	if workload.Spec.Template.Annotations["kubectl.kubernetes.io/default-container"] != "agent" {
+		t.Fatalf("Job default-container annotation missing: %#v", workload.Spec.Template.Annotations)
+	}
+}
+
+func decodeObject(t *testing.T, object *unstructured.Unstructured, target interface{}) {
+	t.Helper()
+	data, err := json.Marshal(object.Object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, target); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }
+
+func restrictedSecurityContext() *corev1.SecurityContext {
+	return &corev1.SecurityContext{RunAsNonRoot: boolPointer(true), AllowPrivilegeEscalation: boolPointer(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+}
+
+func resourceQuantity(value string) resource.Quantity { return resource.MustParse(value) }

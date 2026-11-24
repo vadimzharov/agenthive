@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/podadditions"
 )
 
 // The AgentInstance controller (issue #140, docs/design/operator.md).
@@ -416,7 +417,9 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		renderedWith = computeRenderedWith(spec, inputs)
-		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+		psaLevel, _ := podSecurityFor(spec)
+		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, nil)
+		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
 			steps.find(stepRelease).Items = p.cloneItems(ctx, spec)
@@ -553,7 +556,9 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		renderedWith = computeRenderedWith(spec, inputs)
-		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values); err != nil {
+		psaLevel, _ := podSecurityFor(spec)
+		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, nil)
+		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
 		}
 		return nil
