@@ -1,0 +1,184 @@
+# Release testing
+
+Every release candidate is tested against the full matrix below. The
+`hack/release-smoke.sh` script drives the matrix and prints a markdown
+pass/fail table.
+
+## Marker ConfigMap
+
+The script refuses to run unless the target cluster carries a marker
+ConfigMap. This prevents accidental runs against production.
+
+### One-time setup (each test cluster)
+
+```sh
+kubectl create configmap agenthive-test-cluster \
+  -n kube-public \
+  --from-literal=name=<cluster-name> \
+  --dry-run=client -o yaml | kubectl apply -f -
+```
+
+`<cluster-name>` must match the value passed to `--cluster-name` on the
+script command line.
+
+**k8s-03:** `--from-literal=name=k8s-03`
+**home-vmo-02:** `--from-literal=name=home-vmo-02` (already created; managed by the maintainer)
+
+Production never receives a marker ConfigMap.
+
+## Running on a test cluster (e.g. k8s-03)
+
+```sh
+hack/release-smoke.sh \
+  --kubeconfig /path/to/kubeconfig \
+  --cluster-name k8s-03
+```
+
+The script:
+
+1. Verifies the marker ConfigMap.
+2. Starts its own detached `kubectl port-forward` to the AgentHive
+   Service (namespace `agenthive`, port 80) on a random free port.
+3. Runs every row, prints the table, and exits non-zero on any FAIL.
+4. Cleans up every instance it created (tracked by ID in a state file).
+
+Use `--rows create-opencode-browser-off,auth-none` to exercise a subset.
+
+## Test matrix
+
+Rows are identified by the script's row names. Each row is run sequentially
+unless `--rows` selects a subset.
+
+| Row ID | Steps | Pass condition | Prerequisites | Time |
+|---|---|---|---|---|
+| `create-opencode-browser-off` | POST with `agentType:opencode`, `browserEnabled:false`, SSH repo. Poll to Running. Check spec, PSA, clone. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean in agent container | SSH credential | ~2 min |
+| `create-opencode-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`baseline`, clone clean | SSH credential | ~2 min |
+| `create-claude-browser-off` | POST with `agentType:claude`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
+| `create-claude-browser-on` | Same, `browserEnabled:true`. | Same as opencode-browser-on | SSH credential | ~2 min |
+| `create-codex-browser-off` | POST with `agentType:codex`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
+| `create-codex-browser-on` | Same, `browserEnabled:true`. | Same as opencode-browser-on | SSH credential | ~2 min |
+| `create-buildkit` | POST with `buildkitEnabled:true`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
+| `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists | — | ~2 min |
+| `create-codeserver` | POST with `codeServerEnabled:true`. | `phase=Running`, code-server pod exists | — | ~2 min |
+| `create-terminal` | POST with `opencodeTerminalEnabled:true`. | `phase=Running`, `terminalEnabled:true` in response | — | ~2 min |
+| `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |
+| `edit-restart` | Create opencode, PUT `resourceLimitsMemory:3Gi`, POST restart. | `phase=Running`, `restartPending:false`, spec reflects change, pod UID changed | — | ~2 min |
+| `upgrade-rerender` | Create 3 agents (opencode/claude/codex), re-render Helm with previous release chart, POST update each. | Each `deployed`, `phase=Running`, no `applyError`, pruned resources gone | SSH credential, previous release tag | ~10 min |
+| `update-all` | POST `/api/instances/update-all`. | `errors:0` if all outdated instances belong to this run; SKIP with reason otherwise | 2+ instances | ~1 min |
+| `auth-none` | GET `/api/auth/config`, verify `mode:none`, GET `/api/auth/me`. | `role:admin` | `auth.mode:none` | ~1 min |
+| `auth-local` | POST `/api/auth/login`, create with session cookie, verify non-admin isolation. | Login returns session, non-admin gets 404 on admin's instance | `auth.mode:local` | ~2 min |
+| `delete` | DELETE each instance this run created, wait for namespaces gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone | — | ~30s |
+
+## Upgrade path: re-render row
+
+The `upgrade-rerender` row exercises the upgrade path without requiring a
+separate cluster. It:
+
+1. Creates 3 agents (opencode/claude/codex, one with buildkit enabled).
+2. Checks out the previous release chart via `git worktree` (default:
+   the highest stable `v*` tag strictly below the running `/api/version`;
+   for a `sha-*` dev build, the latest stable release, which is what users
+   upgrade from).
+3. Re-renders each agent's Helm release with the previous chart
+   (user-supplied values only, no `--all`).
+4. Triggers `POST /api/instances/{id}/update` for each agent.
+5. Verifies: the previous chart produced a new deployed Helm revision, and
+   the Update another one (chart *versions* can't be compared: a dev build
+   and the last release usually share one); then Helm release `deployed`,
+   phase `Running`, no `applyError`.
+6. Runs a **generic prune check**: every object in the previous chart's
+   manifest (taken right after the re-render) that isn't in the final
+   manifest must no longer exist on the cluster. This catches leftover
+   resources, e.g. the privileged buildkitd Deployment in `hive-<id>` that
+   v0.5.4 moved to `hive-<id>-build` (#305).
+
+Evidence recorded: the previous tag, the new revisions, how many
+previous-only objects there were (all must be gone), and a note when the two
+charts render identically for these agents.
+
+## Two-phase mode (release lab)
+
+For the release-lab cluster (home-vmo-02) the upgrade path spans a real
+version change. The script supports two phases:
+
+**Pre-upgrade** — run on the cluster while it's still on the previous
+release:
+
+```sh
+hack/release-smoke.sh --kubeconfig /path/to/kubeconfig \
+  --cluster-name home-vmo-02 \
+  --namespace agenthive-home-vmo-02 \
+  --phase pre-upgrade
+```
+
+This creates the upgrade-path agents, saves each agent's Helm manifest
+into a mode-600 state directory, and writes a state file. If pre-upgrade
+fails, the trap cleans up all created instances — no half-finished lab is
+left behind. Only a fully successful pre-upgrade keeps the agents.
+
+**Post-upgrade** — run after the cluster has been upgraded to the rc:
+
+```sh
+hack/release-smoke.sh --kubeconfig /path/to/kubeconfig \
+  --cluster-name home-vmo-02 \
+  --namespace agenthive-home-vmo-02 \
+  --phase post-upgrade \
+  --state /path/to/state.json
+```
+
+This Updates each agent from the state file, runs the same checks as the
+full matrix (phase, clone, PSA), runs the prune check against the saved
+pre-upgrade manifests, runs Update-all, then the delete row, and cleans up.
+
+## Release-lab procedure (home-vmo-02)
+
+The release-lab cluster stays on releases only. At each rc:
+
+1. Bring the lab to the **previous release** via `agentic-upgrade.md`
+   (e.g. v0.5.1 → v0.5.4 if that's the previous release).
+2. Run the pre-upgrade phase:
+   ```sh
+   hack/release-smoke.sh --kubeconfig /path/to/home-vmo-02.kubeconfig \
+     --cluster-name home-vmo-02 \
+     --namespace agenthive-home-vmo-02 \
+     --phase pre-upgrade
+   ```
+3. Upgrade AgentHive to the rc via `agentic-upgrade.md` (release
+   `agenthive-home-vmo-02`, namespace `agenthive-home-vmo-02`).
+4. Run the post-upgrade phase:
+   ```sh
+   hack/release-smoke.sh --kubeconfig /path/to/home-vmo-02.kubeconfig \
+     --cluster-name home-vmo-02 \
+     --namespace agenthive-home-vmo-02 \
+     --phase post-upgrade \
+     --state /path/to/state.json
+   ```
+5. Leave the lab on the rc (or the final release if it's a stable
+   release).
+
+## How to read failures
+
+| Symptom | Likely cause |
+|---|---|
+| Create timeout (`create, wait, or spec check failed`) | Cluster under capacity; retry after cleanup. |
+| PSA label mismatch | Namespace labels not set by the chart; check chart version. |
+| Clone check failed | Clone Job error (wrong PSA, missing SSH key); check `GET /api/instances/{id}/details`. |
+| Pruned object remains | New chart didn't remove a resource the previous chart created; file a chart bug. |
+| Task mode SKIP | The task's log shows a connection/auth error reaching the LLM endpoint (or the key variable is missing: see `--llm-key-env`). The full matrix is mandatory: name and explain every SKIP in the release PR. |
+| Update-all SKIP | Foreign outdated instances exist; expected on shared clusters. |
+
+## Script flags
+
+| Flag | Description |
+|---|---|
+| `--kubeconfig FILE` | Kubeconfig for the target cluster (required). |
+| `--cluster-name NAME` | Must match the marker ConfigMap (required). |
+| `--namespace NS` | AgentHive namespace (default: `agenthive`). |
+| `--rows LIST` | Comma-separated row names (default: all). |
+| `--phase PHASE` | `all`, `pre-upgrade`, or `post-upgrade`. |
+| `--state FILE` | State file from `pre-upgrade` (required for `post-upgrade`). |
+| `--prev-tag TAG` | Previous release tag for `upgrade-rerender`. |
+| `--local-port PORT` | Port for port-forward (default: random). |
+| `--ssh-credential NAME` | SSH credential name (default: `github-deploy-key`). |
+| `--llm-credential NAME` | Env credential name (default: `homelab-creds`). |
+| `--self-test` | Run offline unit tests. |

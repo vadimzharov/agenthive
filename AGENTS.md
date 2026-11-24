@@ -249,6 +249,18 @@ versions unless the user explicitly asks for a release. When they do,
 follow `RELEASING.md` exactly, starting with its "Running a release with
 an agent" section.
 
+## PR verification: release-testing matrix rows
+
+PRs that touch pod security, RBAC, the instance chart's lifecycle, or
+namespace handling must run the relevant rows from
+[`docs/release-testing.md`](docs/release-testing.md) on k8s-03 and list
+which rows in **Verified**. At minimum: the create rows
+(`create-opencode-browser-off`, `create-opencode-browser-on`,
+`create-claude-browser-off`, `create-claude-browser-on`,
+`create-codex-browser-off`, `create-codex-browser-on`) and
+`upgrade-rerender`. Use `hack/release-smoke.sh` to drive them and
+paste the markdown result table.
+
 ## Before committing
 
 Outside the issue workflow above, don't run `git commit`/`git push` unless
