@@ -1709,18 +1709,9 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var skills map[string]instances.HarnessSkill
-	if isAdmin {
-		skills, err = s.agentSettings.GetHarnessSkills(r.Context())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
-	}
-
 	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
 	for _, c := range instances.AllCatalogCapabilities() {
-		info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+		info := c.DescribeForCatalog(isAdmin, gating, labels, nil)
 		// List endpoint: strip description and skill content.
 		info.Description = ""
 		if info.Skill != nil {
@@ -1752,13 +1743,10 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var skills map[string]instances.HarnessSkill
-	if isAdmin {
-		skills, err = s.agentSettings.GetHarnessSkills(r.Context())
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err)
-			return
-		}
+	skills, err := s.agentSettings.GetHarnessSkills(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
 	}
 
 	c := instances.FindCatalogCapability(id)

@@ -201,6 +201,27 @@ func TestCatalogDetailIncludesSkillName(t *testing.T) {
 	}
 }
 
+func TestCatalogDetailIncludesSkillContentForNonAdmin(t *testing.T) {
+	s := newCatalogTestServer(t)
+	if err := s.agentSettings.SetHarnessSkills(context.Background(), map[string]string{"browser": "browser skill override"}); err != nil {
+		t.Fatalf("set skills: %v", err)
+	}
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	rec := doCatalogRequest(s, "GET", "/api/capabilities/browser", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+	var entry instances.CapabilityInfo
+	if err := json.NewDecoder(rec.Body).Decode(&entry); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if entry.Skill == nil || entry.Skill.Content != "browser skill override" {
+		t.Errorf("skill = %#v, want non-admin-visible content", entry.Skill)
+	}
+}
+
 func TestCatalogDetail404(t *testing.T) {
 	s := newCatalogTestServer(t)
 	rec := doCatalogRequest(s, "GET", "/api/capabilities/nonexistent", nil)
