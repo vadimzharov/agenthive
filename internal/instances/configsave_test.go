@@ -1,7 +1,10 @@
 package instances
 
 import (
+	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -241,27 +244,54 @@ func TestBuildTarExcludes_SiblingMountNotExcluded(t *testing.T) {
 	}
 }
 
-// TestBuildConfigSaveCommand_RunsAsConfigOwner guards issue #41: the tar
-// must run as the agent's own user (root in the container lacks
-// DAC_OVERRIDE and can't read the agent's 0600 files).
-func TestBuildConfigSaveCommand_RunsAsConfigOwner(t *testing.T) {
-	got := buildConfigSaveCommand(agentProfiles[AgentClaude], []string{"./lost+found", "./skills"})
-	want := []string{"su-exec", "claude", "tar", "czf", "-", "--exclude=./lost+found", "--exclude=./skills", "-C", "/home/claude/.claude", "."}
-	if len(got) != len(want) {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("got %q, want %q", got, want)
-		}
+func TestConfigSaveErrorAddsPermissionHint(t *testing.T) {
+	got := configSaveError(fmt.Errorf("writing tarball: tar failed (stderr: /config/session.key: Permission denied)"))
+	if !strings.Contains(got.Error(), "files left by an older AgentHive may be unreadable to the agent user; Update and Restart the agent so fsGroup re-applies group permissions, then retry") {
+		t.Fatalf("got %q, want permission-denied hint", got)
 	}
 }
 
-// Every agent type that supports save must name the user to su-exec to.
-func TestAgentProfiles_ConfigOwnerSetWhenSaveSupported(t *testing.T) {
-	for typ, p := range agentProfiles {
-		if p.ConfigHomePath != "" && p.ConfigOwner == "" {
-			t.Errorf("%s: ConfigHomePath set but ConfigOwner empty", typ)
-		}
+func TestConfigSaveErrorWithoutPermissionFailureIsUnchanged(t *testing.T) {
+	original := errors.New("tar failed (stderr: disk full)")
+	if got := configSaveError(original); got != original {
+		t.Fatalf("got %v, want original error %v", got, original)
+	}
+}
+
+func TestBuildConfigSaveCommand(t *testing.T) {
+	testCases := []struct {
+		agentType AgentType
+		excludes  []string
+		want      []string
+	}{
+		{
+			agentType: AgentOpenCode,
+			excludes:  []string{"./lost+found", "./node_modules", "./skills"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./node_modules", "--exclude=./skills", "-C", "/home/opencode/.config/opencode", "."},
+		},
+		{
+			agentType: AgentClaude,
+			excludes:  []string{"./lost+found", "./skills"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./skills", "-C", "/home/claude/.claude", "."},
+		},
+		{
+			agentType: AgentCodex,
+			excludes:  []string{"./lost+found"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "-C", "/home/codex/.codex", "."},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(string(tc.agentType), func(t *testing.T) {
+			got := buildConfigSaveCommand(agentProfiles[tc.agentType], tc.excludes)
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("got %q, want %q", got, tc.want)
+				}
+			}
+		})
 	}
 }
