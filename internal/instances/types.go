@@ -15,6 +15,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -319,6 +320,13 @@ type StoredSpec struct {
 	// Safe to flip either direction on an existing instance.
 	K8sAwarenessEnabled bool `json:"k8sAwarenessEnabled"`
 
+	// Capabilities is the per-capability settings map keyed by capability
+	// id (e.g. "browser", "toolbox", "buildkit"). Each value is raw JSON
+	// that may contain capability-specific settings. Nil means the flat
+	// fields are the source of truth (legacy instances). Non-nil means the
+	// map is authoritative and flat fields are derived aliases (#324).
+	Capabilities map[string]json.RawMessage `json:"capabilities,omitempty"`
+
 	// RepoURL/RepoRef record what (if anything) was git-cloned into
 	// `workspace` at creation time -- see charts/agenthive-instance/
 	// values.yaml's cloneRepo block and CreateRequest's own doc comment
@@ -460,6 +468,9 @@ type StoredSpec struct {
 	// BuildkitIsolationCR is the isolation mode buildkitd was last
 	// applied with (status.buildkitIsolation), populated by crToSpec.
 	BuildkitIsolationCR string `json:"-"`
+	// CapabilitiesStatus is the per-capability observed state from the
+	// CR status, populated by crToSpec (#324).
+	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,
@@ -973,6 +984,11 @@ type Instance struct {
 	// ("rootless", "kata", or "privileged") when buildkit is enabled.
 	// Empty string when buildkit is disabled.
 	BuildkitIsolation string `json:"buildkitIsolation,omitempty"`
+
+	// CapabilitiesStatus is the per-capability observed state for
+	// capabilities with a chart or namespace of their own (#324).
+	// Populated from the CR status by crToSpec.
+	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"capabilitiesStatus,omitempty"`
 }
 
 // ---- Field gating (issue #228) ----

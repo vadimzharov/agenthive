@@ -14,6 +14,8 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
 const storeTestNS = "agenthive"
@@ -34,7 +36,7 @@ func fullSpec() StoredSpec {
 	created := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
-	return StoredSpec{
+	spec := StoredSpec{
 		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
 		Provisioning: true, AgentType: AgentClaude, WorkloadName: "claude-dev",
 		RuntimeClassName: "kata", ImageRepository: "repo/img", ImageTag: "v1",
@@ -58,6 +60,12 @@ func fullSpec() StoredSpec {
 		Mode: "task", TaskInstructions: "do it", TaskStatus: "Succeeded", TaskCompletedAt: &done,
 		Owner: "local:testuser",
 	}
+	// Capabilities map is built from flat fields by normalizeCapabilities.
+	spec.Capabilities = buildCapabilitiesMap(&spec)
+	spec.CapabilitiesStatus = map[string]v1alpha1.InstanceCapabilityStatus{
+		"k8s-sandbox": {Phase: "Ready", Namespace: "hive-bcdfghjklmnp-sandbox"},
+	}
+	return spec
 }
 
 // Every StoredSpec field must survive spec -> CR -> spec, except
@@ -79,7 +87,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 		f := v.Type().Field(i).Name
 		switch f {
 		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "RequestID", "ObservedRequest", "ReplacedStuckPods",
-			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR":
+			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "CapabilitiesStatus":
 			continue
 		}
 		if v.Field(i).IsZero() {
