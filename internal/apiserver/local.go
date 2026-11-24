@@ -244,7 +244,7 @@ func (la *LocalAuthenticator) HandleLogin(w http.ResponseWriter, r *http.Request
 		Password string `json:"password"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, errors.New("invalid request body"))
+		writeError(w, http.StatusBadRequest, err)
 		return
 	}
 
