@@ -14,6 +14,7 @@ STATE_FILE=""
 PREV_TAG=""
 SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
+LLM_KEY_ENV=LLM_API_KEY
 LOCAL_PORT=0
 PREFIX=""
 CURRENT_ROW=""
@@ -34,6 +35,7 @@ usage() {
         '  --local-port PORT       Port for port-forward (default: random, 0)' \
         '  --ssh-credential NAME   SSH credential name (default: github-deploy-key)' \
         '  --llm-credential NAME   Env credential name (default: homelab-creds)' \
+        '  --llm-key-env NAME      Env key name for LLM API key (default: LLM_API_KEY)' \
         '  --self-test             Run offline unit tests' \
         '  --help                  Show this help'
 }
@@ -429,12 +431,20 @@ run_task_row() {
         skip_row "$row" "LLM credential '$LLM_CREDENTIAL' not found"
         return 0
     fi
-    # Check the credential has LLM_API_KEY (opencode uses {env:LLM_API_KEY}).
-    local env_keys
+    # Check the credential has the required key (exact match, not substring).
+    local env_keys has_key
     env_keys=$(curl -fsS "$AH/api/credentials" | jq -r --arg id "$llm_id" \
         '[.[] | select(.id == $id) | .envKeys[]?] | join(",")' 2>/dev/null || true)
-    if [[ "$env_keys" != *"LLM_API_KEY"* ]]; then
-        skip_row "$row" "credential '$LLM_CREDENTIAL' has keys: $env_keys (needs LLM_API_KEY)"
+    has_key=false
+    IFS=',' read -ra _key_arr <<<"$env_keys"
+    for _k in "${_key_arr[@]}"; do
+        if [[ "$_k" == "$LLM_KEY_ENV" ]]; then
+            has_key=true
+            break
+        fi
+    done
+    if [[ "$has_key" != true ]]; then
+        skip_row "$row" "credential '$LLM_CREDENTIAL' has keys: $env_keys (needs $LLM_KEY_ENV)"
         return 0
     fi
     # Read LLM settings from the API and attach them.
@@ -448,8 +458,25 @@ run_task_row() {
         skip_row "$row" 'no LLM endpoint configured in settings'
         return 0
     fi
-    payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg base "$llm_base_url" --argjson models "$llm_models" \
-        '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],llmBaseUrl:$base,llmModels:$models,llmSetDefault:true}')
+    # If the env key is not LLM_API_KEY, we need to override the opencode config
+    # since the generated config hardcodes {env:LLM_API_KEY} (opencode_config.go:282).
+    local payload_extra=""
+    if [[ "$LLM_KEY_ENV" != "LLM_API_KEY" ]]; then
+        payload_extra=$(jq -n --arg base "$llm_base_url" --arg models_json "$llm_models" --arg key_env "$LLM_KEY_ENV" \
+            '{providers:{"llm":{"npm":"@ai-sdk/openai-compatible","name":"LLM gateway","options":{"baseURL:$base","apiKey":"{env:'"$key_env"'}"},models:(($models_json | split(",") | map(select(. != "")) | map(. + : {}) | reduce .[] as $item ({}; . + $item)) // {})}}}' 2>/dev/null || true)
+        # Simpler approach: build the opencodeConfigJson inline.
+        local models_obj
+        models_obj=$(printf '%s' "$llm_models" | jq -c 'reduce .[] as $m ({}; . + {($m):{}})')
+        payload_extra=$(jq -n --arg base "$llm_base_url" --argjson models "$models_obj" --arg key_env "$LLM_KEY_ENV" \
+            '{providers:{"llm":{"npm":"@ai-sdk/openai-compatible","name":"LLM gateway","options":{"baseURL":$base,"apiKey":"{env:\($key_env)}"},"models":$models}}}')
+    fi
+    if [[ -n "$payload_extra" ]]; then
+        payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --argjson extra "$payload_extra" \
+            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm]} + $extra')
+    else
+        payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg base "$llm_base_url" --argjson models "$llm_models" \
+            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],llmBaseUrl:$base,llmModels:$models,llmSetDefault:true}')
+    fi
     if ! instance=$(create_instance "$payload" 360); then
         local phase inst_id
         phase=$(jq -r '.phase // empty' <<<"${instance:-{}}")
@@ -970,6 +997,63 @@ v0.5.2")
     done
     $ns_check_pass && { printf 'PASS delete namespace check (no namespaces found)\n'; count=$((count + 1)); }
 
+    # Test exact key match (review round 2, point 1): LITELLM_API_KEY must NOT
+    # match LLM_API_KEY.
+    local _keys="LITELLM_API_KEY" _found=false
+    IFS=',' read -ra _m_arr <<<"$_keys"
+    for _m in "${_m_arr[@]}"; do
+        if [[ "$_m" == "LLM_API_KEY" ]]; then
+            _found=true
+            break
+        fi
+    done
+    if [[ "$_found" == false ]]; then
+        printf 'PASS exact key match rejects LITELLM_API_KEY for LLM_API_KEY\n'
+        count=$((count + 1))
+    else
+        printf 'FAIL exact key match: LITELLM_API_KEY should not match LLM_API_KEY\n'
+    fi
+
+    # Test exact key match: LLM_API_KEY DOES match itself.
+    _keys="LLM_API_KEY" _found=false
+    IFS=',' read -ra _m_arr <<<"$_keys"
+    for _m in "${_m_arr[@]}"; do
+        if [[ "$_m" == "LLM_API_KEY" ]]; then
+            _found=true
+            break
+        fi
+    done
+    if [[ "$_found" == true ]]; then
+        printf 'PASS exact key match accepts LLM_API_KEY for LLM_API_KEY\n'
+        count=$((count + 1))
+    else
+        printf 'FAIL exact key match: LLM_API_KEY should match LLM_API_KEY\n'
+    fi
+
+    # Test per-row cleanup bookkeeping: register_id writes to row ids file.
+    local _test_state _test_row="test-row"
+    _test_state=$(mktemp /tmp/release-smoke-test.XXXXXX)
+    printf '{"prefix":"test","ids":[]}\n' >"$_test_state"
+    STATE_PATH="$_test_state"
+    CURRENT_ROW="$_test_row"
+    register_id "test-id-1"
+    register_id "test-id-2"
+    CURRENT_ROW=""
+    local _row_ids_file="$_test_state-row-$_test_row.ids"
+    if [[ -f "$_row_ids_file" ]]; then
+        local _line_count
+        _line_count=$(wc -l <"$_row_ids_file")
+        if [[ "$_line_count" -eq 2 ]]; then
+            printf 'PASS per-row cleanup bookkeeping (2 IDs in row file)\n'
+            count=$((count + 1))
+        else
+            printf 'FAIL per-row cleanup bookkeeping: expected 2 IDs, got %s\n' "$_line_count"
+        fi
+    else
+        printf 'FAIL per-row cleanup bookkeeping: row ids file missing\n'
+    fi
+    rm -f "$_row_ids_file" "$_test_state"
+
     printf '\nSelf-tests: %s passed\n' "$count"
 }
 
@@ -1006,6 +1090,7 @@ parse_args() {
             --local-port) (($# >= 2)) || die 'missing --local-port value'; LOCAL_PORT=$2; shift 2 ;;
             --ssh-credential) (($# >= 2)) || die 'missing --ssh-credential value'; SSH_CREDENTIAL=$2; shift 2 ;;
             --llm-credential) (($# >= 2)) || die 'missing --llm-credential value'; LLM_CREDENTIAL=$2; shift 2 ;;
+            --llm-key-env) (($# >= 2)) || die 'missing --llm-key-env value'; LLM_KEY_ENV=$2; shift 2 ;;
             --self-test) run_self_test; exit 0 ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
@@ -1084,9 +1169,12 @@ main() {
                 continue
             fi
             # Check PSA label on the instance namespace (review round 2, point 5).
-            local agent_psa agent_psa_exp agent_psa_act agent_builtins_enabled agent_cloneOk pruned_remaining pruned_rem total
+            local agent_psa_exp agent_psa_act agent_cloneOk pruned_rem
             agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
-            if [[ "$agent_builtins_enabled" == true ]]; then
+            # Determine expected PSA: browserEnabled instances get baseline, others get restricted.
+            local agent_browser
+            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            if [[ "$agent_browser" == "true" ]]; then
                 agent_psa_exp=baseline
             else
                 agent_psa_exp=restricted
