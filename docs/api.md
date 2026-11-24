@@ -1573,7 +1573,10 @@ The `unavailableReason` field explains why.
 ### `GET /api/capabilities/{id}`
 
 Returns the full catalog entry for one capability, including the
-`description` (embedded markdown) and `skill` (name and content).
+`description` (embedded markdown) and `skill` (name and content). Skill
+content is readable by any authenticated user. Surface settings include
+`hostAdminOnly`, which is `true` when the current caller cannot set a custom
+host because `allowHostnameOverrides` is disabled; admins may always set it.
 Returns `404` if the id is not recognized.
 
 ```json

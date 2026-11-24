@@ -222,6 +222,34 @@ func TestCatalogDetailIncludesSkillContentForNonAdmin(t *testing.T) {
 	}
 }
 
+func TestCatalogSurfaceHostAdminOnlyFollowsGating(t *testing.T) {
+	for _, allow := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disabled", true: "enabled"}[allow], func(t *testing.T) {
+			s := newCatalogTestServer(t)
+			if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{AllowHostnameOverrides: allow}); err != nil {
+				t.Fatalf("set gating: %v", err)
+			}
+			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+			s.authMode = AuthModeLocal
+			rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+			}
+			var entries []instances.CapabilityInfo
+			if err := json.NewDecoder(rec.Body).Decode(&entries); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			for _, e := range entries {
+				for _, setting := range e.Settings {
+					if setting.Type == "surface" && setting.HostAdminOnly == allow {
+						t.Errorf("%s.%s hostAdminOnly = %v, want %v", e.ID, setting.Key, setting.HostAdminOnly, !allow)
+					}
+				}
+			}
+		})
+	}
+}
+
 func TestCatalogDetail404(t *testing.T) {
 	s := newCatalogTestServer(t)
 	rec := doCatalogRequest(s, "GET", "/api/capabilities/nonexistent", nil)

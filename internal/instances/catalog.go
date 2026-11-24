@@ -94,6 +94,7 @@ type SettingSchema struct {
 	CredentialType string          `json:"credentialType,omitempty"`
 	Password       bool            `json:"password,omitempty"`
 	HostSuffix     string          `json:"hostSuffix,omitempty"`
+	HostAdminOnly  bool            `json:"hostAdminOnly,omitempty"`
 	UI             *UIComponent    `json:"ui,omitempty"`
 }
 
@@ -343,6 +344,12 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "deletePolicy", Type: "enum", Values: []string{"delete", "retain"}, Default: json.RawMessage(`"delete"`)},
 			{Key: "podSecurity", Type: "enum", Values: []string{"restricted", "baseline"}, Default: json.RawMessage(`"restricted"`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultK8sSandboxLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
+		}
+	}
+
+	for i := range info.Settings {
+		if info.Settings[i].Type == "surface" {
+			info.Settings[i].HostAdminOnly = !gating.AllowHostnameOverrides
 		}
 	}
 
