@@ -353,11 +353,12 @@ function PhaseDetail({ inst, onOpenStatus }) {
 // button's tooltip and aria-label.
 const ICON_BUTTON =
   "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
+const ICON_PAIR = "inline-flex h-7 w-[58px] items-center justify-center";
 
 function UrlActions({ href }) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  if (!href) return <span className="text-muted-foreground">—</span>;
+  if (!href) return <span className={cn(ICON_PAIR, "text-muted-foreground")} aria-label="No URL" aria-hidden="false">—</span>;
 
   async function handleCopy() {
     setCopyFailed(false);
