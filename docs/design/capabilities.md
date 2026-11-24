@@ -265,8 +265,10 @@ spec:
       - name: DATABASE_URL
         value: "postgres://agent:{{ .secrets.password }}@pg-postgresql.{{ .namespace }}.svc:5432/app"
     envFromCredential: []        # e.g. [{ type: env, keys: [SENTRY_DSN] }]: the user picks one at attach time
-    access:                      # NetworkPolicy: agent pod -> this namespace, these ports only
-      - { port: 5432 }
+    access:                      # NetworkPolicy into this namespace, these ports only
+      - port: 5432
+        from: [agent]            # default; may also name core capabilities (buildkit)
+                                 # or other extensions of this agent (k8s-sandbox)
     role: null                   # rules for an agent Role inside this namespace only (see k8s-sandbox)
     serviceAccountToken: false   # true: mount the agent SA token (needed with role)
     initContainers:              # run before the agent, after the chart's own init containers
@@ -337,7 +339,7 @@ and the task Job.
 | `agent.sidecars` | Containers on the agent pod, after `agent` and the core sidecars | addition: sidecar |
 | `agent.volumes` | Pod volumes; `persistent` ones become a `volumeClaimTemplate` (StatefulSet) or a PVC object (task Job) | addition: volume |
 | `agent.files` | A ConfigMap or Secret object in the agent namespace + a `subPath` mount on `agent` | addition: file |
-| `agent.access` | NetworkPolicies in both namespaces | yes |
+| `agent.access` | NetworkPolicies in both namespaces. Each `from` entry is `agent`, a core capability (its pod selector comes from `Describe()`, e.g. buildkitd in `hive-<id>-build`) or another extension of the same agent (its namespace); only this agent's own pods and namespaces, never another agent's | yes |
 | `agent.role`, `agent.serviceAccountToken` | A Role + RoleBinding in the capability's namespace; SA token mount | yes |
 | `agent.surfaces` | A Service, Ingress/HTTPRoute and basic-auth Secret per surface in the agent namespace, host-conflict checks | addition: objects; generalizes today's per-surface templates |
 | `skill` | The existing `skills` map (ConfigMap + mount) | already generic |
@@ -442,7 +444,7 @@ spec:
     env:
       - { name: REGISTRY_HOST, value: "registry.{{ .namespace }}.svc:5000" }
     access:
-      - { port: 5000, from: [agent, buildkit] }   # see "open questions"
+      - { port: 5000, from: [agent, buildkit] }   # buildkitd pushes here (#302)
   skill: { name: registry, content: "…today's skills.registry text…" }
 ```
 
@@ -453,8 +455,9 @@ built-in extensions that ship their own small chart.
 `<release>-registry.hive-<id>.svc:5000` (#302) to the new namespace, so
 the move needs an upgrade note telling scripts to read `$REGISTRY_HOST`.
 Since #302 the agent's own buildkitd (core, in `hive-<id>-build`) pushes
-to this registry, so `access` must admit it as well as the agent: see
-[Open questions](#open-questions).
+to this registry, so `access` admits it as well as the agent (`from`,
+below). The images in an agent's registry don't move to the new
+namespace; upgrade notes say so.
 
 ### code-server
 
@@ -935,15 +938,7 @@ AgentHive accepts only the built-in definitions it seeds: any other
 
 ## Open questions
 
-- **Who else may reach an extension's ports.** Since #302 the registry
-  admits this agent's buildkitd from `hive-<id>-build` as well as the
-  agent. As written, `agent.access` only admits the agent pod, so a
-  registry ported as an extension would break buildkit pushes again.
-  Proposed: `access` gets a `from` list naming the agent and core
-  capabilities (`from: [agent, buildkit]`; default `[agent]`), where each
-  core capability's pod selector comes from its `Describe()`. That keeps
-  the registry port free of registry-specific code. The alternative is to
-  keep the registry core, which fails the acceptance test.
+None at the moment.
 
 Decided since the first draft: charts only from OCI and never DaemonSets
 or their own Ingress; task agents keep their extensions until deleted; a
@@ -952,7 +947,8 @@ Harness default quota for capability namespaces; sidecars mount only
 the agent pod through typed additions applied by a post-renderer, not
 chart slots, and those include init containers (2026-11-24); the main
 container is `agent` everywhere, with no compatibility for the old names
-(2026-11-24).
+(2026-11-24); the registry is an extension and `access` takes a `from`
+list so buildkit can reach it (2026-11-24).
 
 ## Alternatives considered
 
