@@ -1,0 +1,1 @@
+A buildkitd daemon for building and pushing container images. Runs in a separate namespace (hive-<id>-build) with its own PodSecurity configuration. The agent connects to buildkitd over gRPC using mTLS credentials provisioned at instance creation time.

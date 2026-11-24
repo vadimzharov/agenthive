@@ -1,0 +1,1 @@
+A Chromium browser the agent drives over CDP for web debugging and screenshots. A human can also watch or drive the same browser through a web-VNC interface. The agent uses the browser's CDP endpoint at localhost:9222, while the web UI provides noVNC access through the AgentHive proxy.

@@ -350,7 +350,65 @@ type HarnessToolImage struct {
 	Repository string `json:"repository"`
 	Tag        string `json:"tag"`
 	Comment    string `json:"comment"`
+	Description string `json:"description"`
 	IsDefault  bool   `json:"isDefault"`
+}
+
+// UnmarshalJSON implements custom JSON unmarshaling for HarnessToolImage
+// to support both 'description' and 'comment' fields. If both are present
+// they must be equal, otherwise unmarshal returns an error.
+func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
+	type Alias HarnessToolImage
+	aux := &struct {
+		*Alias
+	}{
+		Alias: (*Alias)(h),
+	}
+
+	// Parse into a map to check for conflicting fields.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+
+	// If both comment and description are present, they must be equal.
+	if commentRaw, hasComment := raw["comment"]; hasComment {
+		if descRaw, hasDesc := raw["description"]; hasDesc {
+			var commentVal, descVal string
+			if err := json.Unmarshal(commentRaw, &commentVal); err != nil {
+				return err
+			}
+			if err := json.Unmarshal(descRaw, &descVal); err != nil {
+				return err
+			}
+			if commentVal != descVal {
+				return fmt.Errorf("comment and description must be equal when both are provided")
+			}
+		}
+		// If only comment is present, set description to match.
+		if !hasDesc {
+			var commentVal string
+			if err := json.Unmarshal(commentRaw, &commentVal); err != nil {
+				return err
+			}
+			h.Description = commentVal
+		}
+	}
+
+	// Use standard unmarshaling for all fields.
+	if err := json.Unmarshal(data, &aux.Alias); err != nil {
+		return err
+	}
+
+	// If description was set but comment wasn't, sync comment.
+	if h.Description != "" && h.Comment == "" {
+		// Check if comment was in the raw JSON.
+		if _, hasComment := raw["comment"]; !hasComment {
+			h.Comment = h.Description
+		}
+	}
+
+	return nil
 }
 
 // harnessToolImagesKey stores the whole catalog as one JSON-encoded array,
