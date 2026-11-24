@@ -310,7 +310,10 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
-	_, _ = translateCreateFlatToCapabilities(&req, &spec)
+	_, err = translateCreateFlatToCapabilities(&req, &spec)
+	if err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
 	if err := validateCapabilitiesMap(&spec, agentType, mode); err != nil {
 		return nil, err
@@ -1093,7 +1096,10 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
-	_, _ = translateUpdateFlatToCapabilities(&req, &spec)
+	_, err = translateUpdateFlatToCapabilities(&req, &spec)
+	if err != nil {
+		return nil, err
+	}
 	normalizeCapabilities(&spec)
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode); err != nil {
 		return nil, err
