@@ -81,6 +81,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 	objects := make([]*unstructured.Unstructured, len(docs))
 	objectNames := make(map[string]string)
 	for i, doc := range docs {
+		if bytes.Equal(bytes.TrimSpace(doc), []byte("---")) {
+			continue
+		}
 		jsonDoc, err := yaml.YAMLToJSON(doc)
 		if err != nil {
 			return nil, fmt.Errorf("parsing rendered manifest %d: %w", i+1, err)
