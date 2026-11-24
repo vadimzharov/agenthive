@@ -191,7 +191,7 @@ Under the badge, a line says what's going on:
   pod Unschedulable: … unbound immediate PersistentVolumeClaims* while the
   volume binds.
 - When an instance is **Degraded** or **Failed**: the reason, taken from
-  the pod, e.g. *opencode: CrashLoopBackOff (6 restarts, last exit 1)*,
+  the pod, e.g. *agent: CrashLoopBackOff (6 restarts, last exit 1)*,
   *agent: ImagePullBackOff (image node:does-not-exist)*, or, for a create
   whose clone failed, *clone git@github.com:acme/api.git: Permission denied
   (publickey).*

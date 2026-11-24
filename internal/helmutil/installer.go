@@ -16,6 +16,7 @@ import (
 	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart"
 	"helm.sh/helm/v3/pkg/chart/loader"
+	"helm.sh/helm/v3/pkg/postrender"
 	"helm.sh/helm/v3/pkg/release"
 	"helm.sh/helm/v3/pkg/storage/driver"
 	"k8s.io/client-go/rest"
@@ -100,7 +101,7 @@ func debugLogf(format string, v ...interface{}) {
 // The namespace itself, and any Secrets the chart's values reference by
 // name (sshSecretName, envSecretName), must already exist -- see
 // instances.Provisioner, which creates those before calling this.
-func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name string, values map[string]interface{}) (*release.Release, error) {
+func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name string, values map[string]interface{}, postRenderer postrender.PostRenderer) (*release.Release, error) {
 	chrt, err := in.loadChart()
 	if err != nil {
 		return nil, fmt.Errorf("loading chart: %w", err)
@@ -127,6 +128,7 @@ func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name strin
 		install.CreateNamespace = false
 		install.Wait = false
 		install.Timeout = hookTimeout
+		install.PostRenderer = postRenderer
 		return install.RunWithContext(ctx, chrt, values)
 	case err != nil:
 		return nil, fmt.Errorf("checking existing release: %w", err)
@@ -136,6 +138,7 @@ func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name strin
 		upgrade.Install = true
 		upgrade.Wait = false
 		upgrade.Timeout = hookTimeout
+		upgrade.PostRenderer = postRenderer
 		return upgrade.RunWithContext(ctx, name, chrt, values)
 	}
 }

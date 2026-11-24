@@ -335,7 +335,7 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 
 		// Check BROWSER_CDP_URL env var in the task container.
 		for _, c := range job.Spec.Template.Spec.Containers {
-			if c.Name == "task" {
+			if c.Name == "agent" {
 				cdpFound := false
 				for _, e := range c.Env {
 					if e.Name == "BROWSER_CDP_URL" && e.Value == "http://127.0.0.1:9222" {

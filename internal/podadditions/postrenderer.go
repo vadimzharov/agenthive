@@ -1,0 +1,499 @@
+package podadditions
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"reflect"
+	"strings"
+
+	"helm.sh/helm/v3/pkg/postrender"
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
+	"k8s.io/pod-security-admission/api"
+	"k8s.io/pod-security-admission/policy"
+	"sigs.k8s.io/yaml"
+)
+
+const roleLabel = "agenthive.io/role"
+const agentRole = "agent"
+
+// Allowed apiVersion/kind combinations for extension Objects.
+// Only namespace-scoped, non-RBAC, non-cluster-level resources.
+var allowedObjectKinds = map[string]struct{}{
+	"v1/ConfigMap":                                 {},
+	"v1/Secret":                                    {},
+	"v1/Service":                                   {},
+	"v1/PersistentVolumeClaim":                     {},
+	"networking.k8s.io/v1/Ingress":                 {},
+	"gateway.networking.k8s.io/v1/HTTPRoute":       {},
+	"gateway.networking.k8s.io/v1beta1/HTTPRoute":  {},
+	"gateway.networking.k8s.io/v1alpha2/HTTPRoute": {},
+}
+
+// PodAdditions is one extension's typed contribution to the agent pod.
+type PodAdditions struct {
+	Env            []corev1.EnvVar
+	InitContainers []corev1.Container
+	Sidecars       []corev1.Container
+	Volumes        []corev1.Volume
+	VolumeClaims   []corev1.PersistentVolumeClaim
+	AgentMounts    []corev1.VolumeMount
+	Objects        []*unstructured.Unstructured
+}
+
+// Addition associates pod additions with the extension that contributed them.
+type Addition struct {
+	Name string
+	PodAdditions
+}
+
+// PostRenderer applies extension additions to the single marked agent workload.
+type PostRenderer struct {
+	namespace string
+	psaLevel  string
+	adds      []Addition
+}
+
+var _ postrender.PostRenderer = (*PostRenderer)(nil)
+
+func NewPostRenderer(namespace, psaLevel string, adds []Addition) *PostRenderer {
+	return &PostRenderer{namespace: namespace, psaLevel: psaLevel, adds: adds}
+}
+
+func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
+	if input == nil {
+		return nil, fmt.Errorf("post-renderer input is nil")
+	}
+	var output bytes.Buffer
+	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(input.Bytes())))
+	var docs [][]byte
+	for {
+		doc, err := reader.Read()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("splitting rendered manifests: %w", err)
+		}
+		if len(bytes.TrimSpace(doc)) == 0 || bytes.Equal(bytes.TrimSpace(doc), []byte("---")) {
+			continue
+		}
+		docs = append(docs, doc)
+	}
+
+	markerCount := 0
+	targetIndex := -1
+	var targetKind string
+	objects := make([]*unstructured.Unstructured, len(docs))
+	objectNames := make(map[string]string)
+	for i, doc := range docs {
+		jsonDoc, err := yaml.YAMLToJSON(doc)
+		if err != nil {
+			return nil, fmt.Errorf("parsing rendered manifest %d: %w", i+1, err)
+		}
+		var obj unstructured.Unstructured
+		if err := json.Unmarshal(jsonDoc, &obj.Object); err != nil {
+			return nil, fmt.Errorf("decoding rendered manifest %d: %w", i+1, err)
+		}
+		objects[i] = &obj
+		kind := obj.GetKind()
+		name := obj.GetName()
+		if kind != "" && name != "" {
+			objectNames[obj.GetAPIVersion()+"/"+kind+"/"+name] = "chart"
+		}
+		if obj.GetLabels()[roleLabel] == agentRole && (kind == "StatefulSet" || kind == "Job") {
+			markerCount++
+			targetIndex = i
+			targetKind = kind
+		}
+	}
+	if markerCount != 1 {
+		return nil, fmt.Errorf("expected exactly one marked agent StatefulSet or Job, found %d", markerCount)
+	}
+	target := objects[targetIndex]
+	var podMeta *metav1.ObjectMeta
+	var podSpec *corev1.PodSpec
+	var stateful *appsv1.StatefulSet
+	var job *batchv1.Job
+	jsonDoc, err := json.Marshal(target.Object)
+	if err != nil {
+		return nil, fmt.Errorf("encoding marked %s: %w", targetKind, err)
+	}
+	switch targetKind {
+	case "StatefulSet":
+		stateful = &appsv1.StatefulSet{}
+		if err := json.Unmarshal(jsonDoc, stateful); err != nil {
+			return nil, fmt.Errorf("decoding marked StatefulSet: %w", err)
+		}
+		podMeta = &stateful.Spec.Template.ObjectMeta
+		podSpec = &stateful.Spec.Template.Spec
+	case "Job":
+		job = &batchv1.Job{}
+		if err := json.Unmarshal(jsonDoc, job); err != nil {
+			return nil, fmt.Errorf("decoding marked Job: %w", err)
+		}
+		podMeta = &job.Spec.Template.ObjectMeta
+		podSpec = &job.Spec.Template.Spec
+	}
+
+	agentIndex := -1
+	for i := range podSpec.Containers {
+		if podSpec.Containers[i].Name == "agent" {
+			if agentIndex != -1 {
+				return nil, fmt.Errorf("marked %s has multiple containers named agent", targetKind)
+			}
+			agentIndex = i
+		}
+	}
+	if agentIndex == -1 {
+		return nil, fmt.Errorf("marked %s has no container named agent", targetKind)
+	}
+	if len(r.adds) == 0 {
+		return input, nil
+	}
+	agent := &podSpec.Containers[agentIndex]
+	originalAgent := *agent.DeepCopy()
+	originalEnvLen := len(agent.Env)
+	originalMountLen := len(agent.VolumeMounts)
+	containerOwners := make(map[string]string)
+	for _, container := range append(append([]corev1.Container{}, podSpec.Containers...), podSpec.InitContainers...) {
+		containerOwners[container.Name] = "chart"
+	}
+	volumeOwners := make(map[string]string)
+	for _, volume := range podSpec.Volumes {
+		volumeOwners[volume.Name] = "chart"
+	}
+	if stateful != nil {
+		for _, claim := range stateful.Spec.VolumeClaimTemplates {
+			volumeOwners[claim.Name] = "chart"
+		}
+	}
+	envOwners := make(map[string]string)
+	for _, env := range agent.Env {
+		envOwners[env.Name] = "chart"
+	}
+	var generatedPVCs []*unstructured.Unstructured
+
+	for _, add := range r.adds {
+		owner := add.Name
+		if owner == "" {
+			owner = "unknown"
+		}
+		ownSecrets := make(map[string]struct{})
+		ownConfigMaps := make(map[string]struct{})
+		ownClaims := make(map[string]struct{})
+		for _, obj := range add.Objects {
+			if obj == nil {
+				return nil, fmt.Errorf("extension %q contributed a nil object", owner)
+			}
+			if err := validateExtensionObject(owner, obj); err != nil {
+				return nil, err
+			}
+			switch obj.GetKind() {
+			case "Secret":
+				ownSecrets[obj.GetName()] = struct{}{}
+			case "ConfigMap":
+				ownConfigMaps[obj.GetName()] = struct{}{}
+			}
+		}
+		for _, claim := range add.VolumeClaims {
+			ownClaims[claim.Name] = struct{}{}
+		}
+		for _, env := range add.Env {
+			if err := validateEnvReferences(owner, env, ownSecrets, ownConfigMaps); err != nil {
+				return nil, err
+			}
+			if previous, ok := envOwners[env.Name]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define env %s", owner, ownerName(previous), env.Name)
+			}
+			envOwners[env.Name] = owner
+			agent.Env = append(agent.Env, env)
+		}
+		ownVolumes := make(map[string]struct{}, len(add.Volumes))
+		for _, volume := range add.Volumes {
+			if err := validateVolumeReferences(owner, volume, ownSecrets, ownConfigMaps, ownClaims); err != nil {
+				return nil, err
+			}
+			if previous, ok := volumeOwners[volume.Name]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), volume.Name)
+			}
+			volumeOwners[volume.Name] = owner
+			ownVolumes[volume.Name] = struct{}{}
+			podSpec.Volumes = append(podSpec.Volumes, volume)
+		}
+		// Pod-level SA token automount cannot be isolated from extension containers yet; #326 moves it to an agent-only mount.
+		for _, container := range append(append([]corev1.Container{}, add.InitContainers...), add.Sidecars...) {
+			if previous, ok := containerOwners[container.Name]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define container %s", owner, ownerName(previous), container.Name)
+			}
+			containerOwners[container.Name] = owner
+			for _, env := range container.Env {
+				if err := validateEnvReferences(owner+" container "+container.Name, env, ownSecrets, ownConfigMaps); err != nil {
+					return nil, err
+				}
+			}
+			for _, envFrom := range container.EnvFrom {
+				if envFrom.SecretRef != nil {
+					if _, ok := ownSecrets[envFrom.SecretRef.Name]; !ok {
+						return nil, fmt.Errorf("extension %q container %q envFrom references Secret %q not owned by the extension", owner, container.Name, envFrom.SecretRef.Name)
+					}
+				}
+				if envFrom.ConfigMapRef != nil {
+					if _, ok := ownConfigMaps[envFrom.ConfigMapRef.Name]; !ok {
+						return nil, fmt.Errorf("extension %q container %q envFrom references ConfigMap %q not owned by the extension", owner, container.Name, envFrom.ConfigMapRef.Name)
+					}
+				}
+			}
+			for _, mount := range container.VolumeMounts {
+				if mount.Name == "workspace" {
+					continue
+				}
+				if _, ok := ownVolumes[mount.Name]; !ok {
+					return nil, fmt.Errorf("extension %q container %q mounts volume %q not owned by the extension or workspace", owner, container.Name, mount.Name)
+				}
+			}
+		}
+		podSpec.InitContainers = append(podSpec.InitContainers, add.InitContainers...)
+		podSpec.Containers = append(podSpec.Containers, add.Sidecars...)
+		agent = &podSpec.Containers[agentIndex]
+		for _, mount := range add.AgentMounts {
+			if _, ok := volumeOwners[mount.Name]; !ok {
+				return nil, fmt.Errorf("extension %q agent mount references undefined volume %q", owner, mount.Name)
+			}
+			agent.VolumeMounts = append(agent.VolumeMounts, mount)
+		}
+		for _, claim := range add.VolumeClaims {
+			if targetKind == "StatefulSet" {
+				if previous, ok := volumeOwners[claim.Name]; ok {
+					return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), claim.Name)
+				}
+				stateful.Spec.VolumeClaimTemplates = append(stateful.Spec.VolumeClaimTemplates, claim)
+				volumeOwners[claim.Name] = owner
+			} else {
+				claim.Namespace = r.namespace
+				claim.APIVersion = "v1"
+				claim.Kind = "PersistentVolumeClaim"
+				key := claim.Kind + "/" + claim.Name
+				if previous, ok := objectNames[key]; ok {
+					return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
+				}
+				objectNames[key] = owner
+				claimObj, err := toUnstructured(&claim)
+				if err != nil {
+					return nil, fmt.Errorf("encoding extension %q PVC %q: %w", owner, claim.Name, err)
+				}
+				generatedPVCs = append(generatedPVCs, claimObj)
+			}
+		}
+		for _, obj := range add.Objects {
+			if obj == nil {
+				return nil, fmt.Errorf("extension %q contributed a nil object", owner)
+			}
+			if err := validateExtensionObject(owner, obj); err != nil {
+				return nil, err
+			}
+			key := obj.GetAPIVersion() + "/" + obj.GetKind() + "/" + obj.GetName()
+			if previous, ok := objectNames[key]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
+			}
+			objectNames[key] = owner
+			copy := obj.DeepCopy()
+			copy.SetNamespace(r.namespace)
+			generatedPVCs = append(generatedPVCs, copy)
+		}
+	}
+	if err := validateAgentContainer(originalAgent, *agent, originalEnvLen, originalMountLen); err != nil {
+		return nil, err
+	}
+	if err := validatePSA(*podMeta, *podSpec, r.psaLevel); err != nil {
+		return nil, err
+	}
+
+	if stateful != nil {
+		modified, err := yaml.Marshal(stateful)
+		if err != nil {
+			return nil, fmt.Errorf("encoding modified StatefulSet: %w", err)
+		}
+		docs[targetIndex] = modified
+	} else {
+		modified, err := yaml.Marshal(job)
+		if err != nil {
+			return nil, fmt.Errorf("encoding modified Job: %w", err)
+		}
+		docs[targetIndex] = modified
+	}
+	for _, obj := range generatedPVCs {
+		modified, err := yaml.Marshal(obj.Object)
+		if err != nil {
+			return nil, fmt.Errorf("encoding appended object %s/%s: %w", obj.GetKind(), obj.GetName(), err)
+		}
+		docs = append(docs, modified)
+	}
+	for _, doc := range docs {
+		trimmed := bytes.TrimSpace(doc)
+		if len(trimmed) == 0 {
+			continue
+		}
+		if output.Len() > 0 {
+			output.WriteString("---\n")
+		}
+		output.Write(trimmed)
+		output.WriteByte('\n')
+	}
+	return &output, nil
+}
+
+func validateExtensionObject(owner string, obj *unstructured.Unstructured) error {
+	av := obj.GetAPIVersion()
+	kind := obj.GetKind()
+	if _, ok := allowedObjectKinds[av+"/"+kind]; !ok {
+		return fmt.Errorf("extension %q contributed disallowed object %q (apiVersion %q)", owner, kind, av)
+	}
+	// Service must not be LoadBalancer or NodePort
+	if kind == "Service" {
+		if svcType, found, err := unstructured.NestedString(obj.Object, "spec", "type"); err == nil && found {
+			if svcType == "LoadBalancer" || svcType == "NodePort" {
+				return fmt.Errorf("extension %q contributed Service with disallowed type %q (only ClusterIP and headless are allowed)", owner, svcType)
+			}
+		}
+	}
+	return nil
+}
+
+func validateEnvReferences(owner string, env corev1.EnvVar, ownSecrets, ownConfigMaps map[string]struct{}) error {
+	if env.ValueFrom == nil {
+		return nil
+	}
+	if env.ValueFrom.SecretKeyRef != nil {
+		if _, ok := ownSecrets[env.ValueFrom.SecretKeyRef.Name]; !ok {
+			return fmt.Errorf("extension %q env %q references Secret %q not owned by the extension", owner, env.Name, env.ValueFrom.SecretKeyRef.Name)
+		}
+	}
+	if env.ValueFrom.ConfigMapKeyRef != nil {
+		if _, ok := ownConfigMaps[env.ValueFrom.ConfigMapKeyRef.Name]; !ok {
+			return fmt.Errorf("extension %q env %q references ConfigMap %q not owned by the extension", owner, env.Name, env.ValueFrom.ConfigMapKeyRef.Name)
+		}
+	}
+	return nil
+}
+
+func validateVolumeReferences(owner string, vol corev1.Volume, ownSecrets, ownConfigMaps, ownClaims map[string]struct{}) error {
+	switch {
+	case vol.EmptyDir != nil:
+		return nil
+	case vol.DownwardAPI != nil:
+		return nil
+	case vol.Secret != nil:
+		if _, ok := ownSecrets[vol.Secret.SecretName]; !ok {
+			return fmt.Errorf("extension %q volume %q references Secret %q not owned by the extension", owner, vol.Name, vol.Secret.SecretName)
+		}
+		return nil
+	case vol.ConfigMap != nil:
+		if _, ok := ownConfigMaps[vol.ConfigMap.Name]; !ok {
+			return fmt.Errorf("extension %q volume %q references ConfigMap %q not owned by the extension", owner, vol.Name, vol.ConfigMap.Name)
+		}
+		return nil
+	case vol.PersistentVolumeClaim != nil:
+		if _, ok := ownClaims[vol.PersistentVolumeClaim.ClaimName]; !ok {
+			return fmt.Errorf("extension %q volume %q references PVC %q not owned by the extension", owner, vol.Name, vol.PersistentVolumeClaim.ClaimName)
+		}
+		return nil
+	case vol.Projected != nil:
+		for _, src := range vol.Projected.Sources {
+			switch {
+			case src.Secret != nil:
+				if _, ok := ownSecrets[src.Secret.Name]; !ok {
+					return fmt.Errorf("extension %q volume %q projected Secret %q not owned by the extension", owner, vol.Name, src.Secret.Name)
+				}
+			case src.ConfigMap != nil:
+				if _, ok := ownConfigMaps[src.ConfigMap.Name]; !ok {
+					return fmt.Errorf("extension %q volume %q projected ConfigMap %q not owned by the extension", owner, vol.Name, src.ConfigMap.Name)
+				}
+			case src.DownwardAPI != nil:
+				// allowed — pod's own fields
+			default:
+				return fmt.Errorf("extension %q volume %q projected source is not allowed (only secret, configMap, and downwardAPI are permitted)", owner, vol.Name)
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("extension %q volume %q uses disallowed volume source", owner, vol.Name)
+	}
+}
+
+func validateAgentContainer(original, current corev1.Container, envPrefix, mountPrefix int) error {
+	if envPrefix > len(current.Env) || mountPrefix > len(current.VolumeMounts) {
+		return fmt.Errorf("extensions removed existing agent env or volume mounts")
+	}
+	for i := 0; i < envPrefix; i++ {
+		if !reflect.DeepEqual(original.Env[i], current.Env[i]) {
+			return fmt.Errorf("extensions changed the existing agent env or volume mounts")
+		}
+	}
+	for i := 0; i < mountPrefix; i++ {
+		if !reflect.DeepEqual(original.VolumeMounts[i], current.VolumeMounts[i]) {
+			return fmt.Errorf("extensions changed the existing agent env or volume mounts")
+		}
+	}
+	expected := *original.DeepCopy()
+	expected.Env = append(append([]corev1.EnvVar{}, original.Env...), current.Env[envPrefix:]...)
+	expected.VolumeMounts = append(append([]corev1.VolumeMount{}, original.VolumeMounts...), current.VolumeMounts[mountPrefix:]...)
+	if !reflect.DeepEqual(expected, current) {
+		return fmt.Errorf("extensions changed fields on the agent container outside appended env and volume mounts")
+	}
+	return nil
+}
+
+func ownerName(owner string) string {
+	if owner == "chart" {
+		return "the chart"
+	}
+	return fmt.Sprintf("extension %q", owner)
+}
+
+func toUnstructured(value interface{}) (*unstructured.Unstructured, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	var object map[string]interface{}
+	if err := json.Unmarshal(data, &object); err != nil {
+		return nil, err
+	}
+	return &unstructured.Unstructured{Object: object}, nil
+}
+
+func validatePSA(meta metav1.ObjectMeta, spec corev1.PodSpec, level string) error {
+	psaLevel := api.LevelRestricted
+	switch strings.ToLower(level) {
+	case "restricted":
+	case "baseline":
+		psaLevel = api.LevelBaseline
+	case "privileged":
+		psaLevel = api.LevelPrivileged
+	default:
+		return fmt.Errorf("unknown pod security admission level %q", level)
+	}
+	evaluator, err := policy.NewEvaluator(policy.DefaultChecks(), nil)
+	if err != nil {
+		return fmt.Errorf("creating pod security evaluator: %w", err)
+	}
+	results := evaluator.EvaluatePod(api.LevelVersion{Level: psaLevel, Version: api.LatestVersion()}, &meta, &spec)
+	var failures []string
+	for _, result := range results {
+		if !result.Allowed {
+			failures = append(failures, result.ForbiddenReason+" "+result.ForbiddenDetail)
+		}
+	}
+	if len(failures) > 0 {
+		return fmt.Errorf("modified agent pod violates %s pod security admission: %s", level, strings.Join(failures, "; "))
+	}
+	return nil
+}

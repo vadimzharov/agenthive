@@ -72,7 +72,7 @@ func (s *testServer) addTaskPod(t *testing.T, spec instances.StoredSpec, modify 
 			Labels:    map[string]string{"job-name": jobName},
 		},
 		Spec: corev1.PodSpec{
-			Containers: []corev1.Container{{Name: "task"}},
+			Containers: []corev1.Container{{Name: "agent"}},
 		},
 	}
 	if modify != nil {
@@ -98,7 +98,7 @@ func TestContextCancellation(t *testing.T) {
 	spec := s.addTaskInstance(t)
 	s.addTaskPod(t, spec, func(p *corev1.Pod) {
 		p.Status.ContainerStatuses = []corev1.ContainerStatus{
-			{Name: "task", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+			{Name: "agent", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
 		}
 	})
 

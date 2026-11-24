@@ -92,6 +92,12 @@ unfinished create, a deletion. There's no periodic re-render and no drift
 correction, so a restart or resync never quietly applies fleet settings or
 custom-skill content that only reach an instance when it's edited.
 
+**Agent releases are rendered in two stages.** Helm renders the base chart,
+then AgentHive's post-renderer applies typed additions to the single workload
+marked `agenthive.io/role: agent`. No extensions are attached yet in this
+release, but the always-on renderer validates the chart marker and `agent`
+container contract before returning the unchanged manifest.
+
 **It keeps the phase current** by watching the agents' StatefulSets and
 task Jobs (labelled `agenthive.io/instance-id` on the object, not the pod
 template). Every change re-observes the instance: `status.workloadPhase`,
@@ -101,7 +107,7 @@ triggers capturing its output. The API reads the phase from status.
 
 **It says why a workload isn't ready** (issue #42). `status.workloadMessage`
 comes from the agent's pod rather than the StatefulSet's replica count: the
-first stuck container, init containers first (`opencode: CrashLoopBackOff
+first stuck container, init containers first (`agent: CrashLoopBackOff
 (6 restarts, last exit 1)`, `agent: ImagePullBackOff (image …)`), or the
 scheduler's reason when the pod isn't placed (`pod Unschedulable: …`). A
 pod that's merely starting -- less than 5 minutes old, no restarts, no

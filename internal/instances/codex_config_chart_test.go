@@ -140,7 +140,7 @@ func agentVolumeMounts(t *testing.T, mode, name, manifest string) []corev1.Volum
 		containers = workload.Spec.Template.Spec.Containers
 	}
 	for _, container := range containers {
-		if container.Name == "agent" || container.Name == "task" {
+		if container.Name == "agent" {
 			return container.VolumeMounts
 		}
 	}
