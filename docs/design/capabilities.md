@@ -904,8 +904,9 @@ upgrade notes for API clients.
 ## Phasing
 
 Each step is a sub-issue of #191. Steps 1–7 ship together in the next
-release; 1 and 2 can run in parallel. Step 8 follows, and step 9 comes
-at least two minor releases after the release that ships step 3.
+release; 1 and 2 can run in parallel. Step 8 (Telegram) is postponed
+(maintainer, 2026-11-24) and isn't planned for a release yet. Step 9
+comes at least two minor releases after the release that ships step 3.
 
 1. **#322 Post-renderer and typed additions:** the two markers in the base
    chart (`agenthive.io/role: agent`, container `agent` for every agent
