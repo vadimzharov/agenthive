@@ -170,7 +170,7 @@ make_state() {
         [[ -n "$PREFIX" ]] || die 'state file has no run prefix'
     else
         PREFIX="rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"
-        STATE_PATH=${STATE_FILE:-$(mktemp "/tmp/${PREFIX}.XXXXXX.json")}
+        STATE_PATH=${STATE_FILE:-$(mktemp "/tmp/release-smoke-state.XXXXXX")}
         (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
     fi
 }
@@ -231,17 +231,14 @@ check_spec_subset() {
         .spec as $spec |
         $payload | to_entries |
         map(select(.key != "name")) |
-        all(.[];
-            if .value | type == "object" or type == "array" then
-                # For objects/arrays, use contains (subset match).
-                ($spec[.key] | type) as $t |
-                if $t == "object" or $t == "array" then
-                    $spec[.key] | contains(.value)
-                else
-                    false
-                end
+        all(.[]; . as $entry |
+            if ($entry.value | type) == "array" then
+                ($spec[$entry.key] // []) as $spec_arr |
+                $entry.value | all(. as $elem | $spec_arr | any(contains($elem)))
+            elif ($entry.value | type) == "object" then
+                $entry.value | to_entries | all(.[]; $spec[$entry.key][.key] == .value)
             else
-                $spec[.key] == .value
+                $spec[$entry.key] == $entry.value
             end
         )
     ' <<<"$response" >/dev/null 2>&1
