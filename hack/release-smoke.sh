@@ -458,21 +458,23 @@ run_task_row() {
         skip_row "$row" 'no LLM endpoint configured in settings'
         return 0
     fi
-    # If the env key is not LLM_API_KEY, we need to override the opencode config
-    # since the generated config hardcodes {env:LLM_API_KEY} (opencode_config.go:282).
-    local payload_extra=""
-    if [[ "$LLM_KEY_ENV" != "LLM_API_KEY" ]]; then
-        local models_obj
-        models_obj=$(printf '%s' "$llm_models" | jq -c 'reduce .[] as $m ({}; . + {($m):{}})')
-        payload_extra=$(jq -n --arg base "$llm_base_url" --argjson models "$models_obj" --arg key_env "$LLM_KEY_ENV" \
-            '{providers:{"llm":{"npm":"@ai-sdk/openai-compatible","name":"LLM gateway","options":{"baseURL":$base,"apiKey":"{env:\($key_env)}"},"models":$models}}}')
-    fi
-    if [[ -n "$payload_extra" ]]; then
-        payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --argjson extra "$payload_extra" \
-            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm]} + $extra')
-    else
+    # If the env key is not LLM_API_KEY, we need to pass opencodeConfigJson
+   # directly (opencode_config.go:282 hardcodes {env:LLM_API_KEY}).
+   # Key: do NOT set llmBaseUrl/llmModels/llmSetDefault when using
+   # opencodeConfigJson, because the server's useLLM check (line 57)
+   # triggers mergeLLMProviderBlock which overwrites our apiKey.
+    local payload=""
+    if [[ "$LLM_KEY_ENV" == "LLM_API_KEY" ]]; then
         payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg base "$llm_base_url" --argjson models "$llm_models" \
             '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],llmBaseUrl:$base,llmModels:$models,llmSetDefault:true}')
+    else
+        local models_obj
+        models_obj=$(printf '%s' "$llm_models" | jq -c 'reduce .[] as $m ({}; . + {($m):{}})')
+        local config_json
+        config_json=$(jq -cn --arg base "$llm_base_url" --argjson models "$models_obj" --arg key_env "$LLM_KEY_ENV" \
+            '{provider:{"llm":{"npm":"@ai-sdk/openai-compatible","name":"LLM gateway","options":{"baseURL":$base,"apiKey":"{env:\($key_env)}"},"models":$models}}}')
+        payload=$(jq -n --arg name "$PREFIX-task" --arg llm "$llm_id" --arg cfg "$config_json" \
+            '{name:$name,agentType:"opencode",mode:"task",taskInstructions:"List files in /workspace",envCredentialIds:[$llm],opencodeConfigJson:$cfg}')
     fi
     if ! instance=$(create_instance "$payload" 360); then
         local phase inst_id
