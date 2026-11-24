@@ -271,10 +271,12 @@ check_clone() {
     [[ -n "$pod" ]] || return 1
     # Determine the agent container (review point 5: prefer the default-container annotation).
     container=$(kubectl get pod -n "hive-$id" "$pod" -o jsonpath='{.metadata.annotations.kubernetes\.io/default-container}' 2>/dev/null || true)
-    if [[ -z "$container" ]]; then
-        container=$(jq -r '.spec.agentType // "opencode"' <<<"$instance")
+    if [[ -n "$container" ]]; then
+        output=$(kubectl exec -n "hive-$id" "$pod" -c "$container" -- git -C "$path" status --short 2>/dev/null) || return 1
+    else
+        # No annotation: use kubectl exec without -c (uses the default container).
+        output=$(kubectl exec -n "hive-$id" "$pod" -- git -C "$path" status --short 2>/dev/null) || return 1
     fi
-    output=$(kubectl exec -n "hive-$id" "$pod" -c "$container" -- git -C "$path" status --short 2>/dev/null) || return 1
     [[ -z "$output" ]]
 }
 
@@ -305,7 +307,7 @@ create_repo_row() {
         fail_row "$row" "$((SECONDS-start))s" 'clone API or container check failed'
         return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean (pod: $(jq -r '.spec.workloadName // ?' <<<"$instance")-0)"
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, clone clean (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
 }
 
 run_capability_row() {
