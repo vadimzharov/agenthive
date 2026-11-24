@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<title>AgentHive Capability Catalog</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one reading column of prose, figures break out to a wider track and scroll sideways on phones. */
+:root {
+  --bg: #f6f7f8;
+  --panel: #ffffff;
+  --fg: #1b2228;
+  --muted: #5d6973;
+  --line: #c9d0d6;
+  --core: #3b5b8c;      --core-bg: #e7edf6;
+  --ext: #a86a12;       --ext-bg: #fbf0dc;
+  --accent: #c2410c;    --accent-bg: #fde8dc;
+  --later: #8a949c;
+  --sans: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12171b; --panel: #192026; --fg: #e3e8ec; --muted: #9aa6af; --line: #3a454e;
+  --core: #8fb0e3; --core-bg: #1d2a3d; --ext: #e6a948; --ext-bg: #33270f;
+  --accent: #fb8a55; --accent-bg: #3a1f12; --later: #7d8891; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12171b; --panel: #192026; --fg: #e3e8ec; --muted: #9aa6af; --line: #3a454e;
+  --core: #8fb0e3; --core-bg: #1d2a3d; --ext: #e6a948; --ext-bg: #33270f;
+  --accent: #fb8a55; --accent-bg: #3a1f12; --later: #7d8891; color-scheme: dark }
+
+body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.6 var(--sans); }
+.wrap { max-width: 1120px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.prose { max-width: 68ch; }
+h1 { font-size: 2rem; line-height: 1.2; font-weight: 600; margin: 0 0 .4rem; text-wrap: balance; letter-spacing: -.01em; }
+h2 { font-size: 1.3rem; font-weight: 600; margin: 3rem 0 .5rem; text-wrap: balance; }
+p { margin: .5rem 0; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: .8rem; }
+.lede { color: var(--muted); font-size: 1.05rem; }
+code { font: 0.88em var(--mono); background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+a { color: var(--core); }
+
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 1.2rem 0 0; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.c { background: var(--core-bg); border-color: var(--core); }
+.sw.x { background: var(--ext-bg); border-color: var(--ext); }
+.sw.a { background: var(--accent-bg); border-color: var(--accent); }
+.sw.l { background: transparent; border-color: var(--later); border-style: dashed; }
+
+figure { margin: 1rem 0 0; }
+.scroll { overflow-x: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+svg.d { display: block; width: 100%; min-width: 860px; height: auto; color: var(--fg); }
+figcaption { font-size: 13.5px; color: var(--muted); margin-top: .6rem; max-width: 80ch; }
+
+/* SVG vocabulary, styled from the page */
+.d text { font-family: var(--sans); font-size: 13px; fill: currentColor; }
+.d .ttl { font-weight: 600; font-size: 13.5px; }
+.d .sub { font-family: var(--mono); font-size: 11px; fill: var(--muted); }
+.d .lbl { font-size: 11.5px; fill: var(--muted); paint-order: stroke; stroke: var(--panel); stroke-width: 5px; stroke-linejoin: round; }
+.d .lbl.a { fill: var(--accent); stroke: var(--panel); stroke-width: 5px; font-weight: 500; }
+.d .lane { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; fill: var(--muted); }
+.d .n { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; }
+.d .c { fill: var(--core-bg); stroke: var(--core); stroke-width: 1.5; }
+.d .x { fill: var(--ext-bg); stroke: var(--ext); stroke-width: 1.5; }
+.d .a { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2; }
+.d .grp { fill: none; stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 2 0; }
+.d .ns { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 6 4; }
+.d .later { fill: none; stroke: var(--later); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.d .ar { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.d .ar.a { stroke: var(--accent); stroke-width: 2; }
+.d .ar.dash { stroke-dasharray: 5 4; }
+.d .head { fill: currentColor; }
+.d .head.a { fill: var(--accent); }
+.d .chip { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+.d .chip.add { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.6; }
+.d .chip.c { fill: var(--core-bg); stroke: var(--core); }
+.d .mono { font-family: var(--mono); font-size: 12px; }
+.d .plus { font-family: var(--mono); font-size: 12px; fill: var(--accent); font-weight: 500; }
+
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+.tbl { overflow-x: auto; margin-top: 1rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font: 500 12px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+td:first-child { color: var(--muted); white-space: nowrap; }
+.tag { display: inline-block; font: 500 11px/1 var(--mono); padding: 4px 6px; border-radius: 4px; border: 1px solid; }
+.tag.c { color: var(--core); border-color: var(--core); background: var(--core-bg); }
+.tag.x { color: var(--ext); border-color: var(--ext); background: var(--ext-bg); }
+ul.rules { padding-left: 1.1rem; margin: .5rem 0; } ul.rules li { margin: .3rem 0; }
+.foot { margin-top: 3rem; font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="eyebrow">AgentHive · design for #191</div>
+  <h1>AgentHive Capability Catalog</h1>
+  <p class="prose lede">How capabilities are defined, picked and rendered once the catalog lands. Core capabilities stay in Go. Extensions are <code>AgentCapability</code> objects that reach the agent pod as typed additions applied by a Helm post-renderer, and may bring a chart in a namespace of their own.</p>
+  <div class="legend" aria-label="Legend">
+    <span><i class="sw c"></i>Core capability (Go + chart templates)</span>
+    <span><i class="sw x"></i>Extension (<code>AgentCapability</code> data)</span>
+    <span><i class="sw a"></i>New in this design: post-renderer and what it adds</span>
+    <span><i class="sw l"></i>Later, in #192</span>
+  </div>
+
+  <!-- ===================== Figure 1 ===================== -->
+  <h2>1. Where capabilities come from, and who reads them</h2>
+  <figure>
+    <div class="scroll">
+    <svg class="d" viewBox="0 0 1080 430" role="img" aria-label="Built-in YAML seeds AgentCapability objects and admins edit them. Together with core capabilities and fleet settings they form the catalog, which the catalog API serves to the dialog, Harness and API clients. Owners send a capabilities map, stored in the AgentInstance CR, which the controller renders using the catalog.">
+      <defs>
+        <marker id="h1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <!-- sources -->
+      <rect class="n" x="20" y="44" width="200" height="56" rx="6"/>
+      <text class="ttl" x="36" y="67">Built-in extension YAML</text>
+      <text class="sub" x="36" y="87">embedded in the binary</text>
+      <rect class="n" x="20" y="156" width="200" height="56" rx="6"/>
+      <text class="ttl" x="36" y="179">Admin</text>
+      <text class="sub" x="36" y="199">kubectl apply · Harness</text>
+      <rect class="later" x="20" y="250" width="200" height="44" rx="6"/>
+      <text class="sub" x="36" y="277">New capability · #192</text>
+
+      <!-- catalog group -->
+      <rect class="grp" x="270" y="20" width="290" height="300" rx="10"/>
+      <text class="lane" x="288" y="42">CATALOG</text>
+      <rect class="x" x="288" y="54" width="254" height="84" rx="6"/>
+      <text class="ttl" x="304" y="77">AgentCapability objects</text>
+      <text class="sub" x="304" y="96">namespace agenthive · status Valid</text>
+      <text class="sub" x="304" y="114">registry · code-server</text>
+      <text class="sub" x="304" y="130">k8s-awareness · k8s-sandbox</text>
+      <rect class="c" x="288" y="152" width="254" height="70" rx="6"/>
+      <text class="ttl" x="304" y="175">Core capabilities · Go Describe()</text>
+      <text class="sub" x="304" y="194">toolbox · browser</text>
+      <text class="sub" x="304" y="210">buildkit · terminal</text>
+      <rect class="n" x="288" y="236" width="254" height="66" rx="6"/>
+      <text class="ttl" x="304" y="259">Fleet settings</text>
+      <text class="sub" x="304" y="278">per capability, settings store</text>
+      <text class="sub" x="304" y="294">images · resources · quotas</text>
+
+      <!-- source arrows -->
+      <line class="ar" x1="220" y1="72" x2="286" y2="72" marker-end="url(#h1)"/>
+      <text class="lbl" x="253" y="64" text-anchor="middle">seeds</text>
+      <path class="ar" d="M220,172 L250,172 L250,120 L286,120" marker-end="url(#h1)"/>
+      <text class="lbl" x="253" y="150" text-anchor="middle">edits</text>
+      <path class="ar" d="M220,196 L250,196 L250,268 L286,268" marker-end="url(#h1)"/>
+      <path class="ar dash" d="M220,272 L238,272" style="stroke: var(--later)"/>
+
+      <!-- catalog API -->
+      <rect class="n" x="610" y="138" width="200" height="62" rx="6"/>
+      <text class="ttl" x="626" y="162">Catalog API</text>
+      <text class="sub" x="626" y="182">GET /api/capabilities</text>
+      <line class="ar" x1="560" y1="169" x2="608" y2="169" marker-end="url(#h1)"/>
+      <text class="lbl" x="584" y="161" text-anchor="middle">valid only</text>
+
+      <!-- consumers -->
+      <rect class="n" x="880" y="60" width="180" height="50" rx="6"/>
+      <text class="ttl" x="896" y="81">Create/Edit dialog</text>
+      <text class="sub" x="896" y="99">owners pick</text>
+      <rect class="n" x="880" y="144" width="180" height="50" rx="6"/>
+      <text class="ttl" x="896" y="165">Harness catalog</text>
+      <text class="sub" x="896" y="183">admins configure</text>
+      <rect class="n" x="880" y="228" width="180" height="50" rx="6"/>
+      <text class="ttl" x="896" y="249">API clients</text>
+      <text class="sub" x="896" y="267">scripts · agents</text>
+      <path class="ar" d="M810,160 L845,160 L845,85 L878,85" marker-end="url(#h1)"/>
+      <line class="ar" x1="810" y1="169" x2="878" y2="169" marker-end="url(#h1)"/>
+      <path class="ar" d="M810,178 L845,178 L845,253 L878,253" marker-end="url(#h1)"/>
+      <text class="lbl" x="845" y="214" text-anchor="middle">entries +</text>
+      <text class="lbl" x="845" y="228" text-anchor="middle">schema</text>
+
+      <!-- instance row -->
+      <rect class="n" x="880" y="356" width="180" height="56" rx="6"/>
+      <text class="ttl" x="896" y="378">POST/PUT /api/instances</text>
+      <text class="sub" x="896" y="398">"capabilities": {…}</text>
+      <line class="ar" x1="970" y1="278" x2="970" y2="354" marker-end="url(#h1)"/>
+      <text class="lbl" x="978" y="322">create / edit</text>
+
+      <rect class="n" x="620" y="356" width="190" height="56" rx="6"/>
+      <text class="ttl" x="636" y="378">AgentInstance CR</text>
+      <text class="sub" x="636" y="398">spec.capabilities map</text>
+      <line class="ar" x1="880" y1="384" x2="812" y2="384" marker-end="url(#h1)"/>
+      <text class="lbl" x="846" y="376" text-anchor="middle">stores</text>
+
+      <rect class="n" x="270" y="356" width="290" height="56" rx="6"/>
+      <text class="ttl" x="286" y="378">AgentInstance controller</text>
+      <text class="sub" x="286" y="398">validates, renders, tracks updates</text>
+      <line class="ar" x1="620" y1="384" x2="562" y2="384" marker-end="url(#h1)"/>
+      <text class="lbl" x="591" y="376" text-anchor="middle">watches</text>
+      <line class="ar" x1="415" y1="320" x2="415" y2="354" marker-end="url(#h1)"/>
+      <text class="lbl" x="423" y="342">reads</text>
+
+      <rect class="n" x="20" y="356" width="200" height="56" rx="6"/>
+      <text class="ttl" x="36" y="378">Releases + namespaces</text>
+      <text class="sub" x="36" y="398">figures 2–4</text>
+      <line class="ar" x1="270" y1="384" x2="222" y2="384" marker-end="url(#h1)"/>
+      <text class="lbl" x="246" y="376" text-anchor="middle">renders</text>
+    </svg>
+    </div>
+    <figcaption>One catalog for both tiers. An <code>AgentCapability</code> applied with kubectl that fails validation gets <code>Valid=False</code> and is not offered. Until #192, only the seeded built-ins are valid (<code>CustomCapabilitiesNotEnabled</code>). Owners never edit definitions; they only send a <code>capabilities</code> map.</figcaption>
+  </figure>
+
+  <!-- ===================== Figure 2 ===================== -->
+  <h2>2. What the controller does on Create, Edit and Update</h2>
+  <figure>
+    <div class="scroll">
+    <svg class="d" viewBox="0 0 1080 420" role="img" aria-label="For each extension with a namespace, the controller sets up the namespace, generates secrets, pulls, renders and validates the chart, installs it as its own Helm release and applies access rules. Then it renders the agent's base chart; a post-renderer finds the agent workload and container, applies each extension's typed additions, appends objects and validates, and Helm applies the result as one release once the extension charts are ready.">
+      <defs>
+        <marker id="h2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="h2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head a" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <text class="lane" x="20" y="36">EACH EXTENSION WITH A NAMESPACE OR CHART · ITS OWN HELM RELEASE</text>
+      <g>
+        <rect class="x" x="20"  y="50" width="180" height="100" rx="6"/>
+        <text class="ttl" x="34" y="74">Namespace</text>
+        <text class="sub" x="34" y="94">hive-&lt;id&gt;-&lt;shortName&gt;</text>
+        <text class="sub" x="34" y="110">PSA ≤ baseline, quota</text>
+        <text class="sub" x="34" y="126">deny-all, owner check</text>
+        <text class="sub" x="34" y="142">waits if terminating</text>
+
+        <rect class="x" x="230" y="50" width="180" height="100" rx="6"/>
+        <text class="ttl" x="244" y="74">Secrets</text>
+        <text class="sub" x="244" y="94">generated once</text>
+        <text class="sub" x="244" y="110">into the instance Secret</text>
+        <text class="sub" x="244" y="126">used by chart + agent</text>
+
+        <rect class="x" x="440" y="50" width="180" height="100" rx="6"/>
+        <text class="ttl" x="454" y="74">Chart</text>
+        <text class="sub" x="454" y="94">builtin:// (oci:// #192)</text>
+        <text class="sub" x="454" y="110">render values template</text>
+        <text class="sub" x="454" y="126">validate manifests</text>
+        <text class="sub" x="454" y="142">allowlist · own ns only</text>
+
+        <rect class="x" x="650" y="50" width="180" height="100" rx="6"/>
+        <text class="ttl" x="664" y="74">Helm release</text>
+        <text class="sub" x="664" y="94">upgrade --install</text>
+        <text class="sub" x="664" y="110">in its own namespace</text>
+        <text class="sub" x="664" y="126">wait until ready</text>
+
+        <rect class="x" x="860" y="50" width="200" height="100" rx="6"/>
+        <text class="ttl" x="874" y="74">Access + Role</text>
+        <text class="sub" x="874" y="94">NetworkPolicy, from:</text>
+        <text class="sub" x="874" y="110">agent · core · other ext</text>
+        <text class="sub" x="874" y="126">agent Role in this ns</text>
+        <text class="sub" x="874" y="142">(k8s-sandbox)</text>
+
+        <line class="ar" x1="200" y1="100" x2="228" y2="100" marker-end="url(#h2)"/>
+        <line class="ar" x1="410" y1="100" x2="438" y2="100" marker-end="url(#h2)"/>
+        <line class="ar" x1="620" y1="100" x2="648" y2="100" marker-end="url(#h2)"/>
+        <line class="ar" x1="830" y1="100" x2="858" y2="100" marker-end="url(#h2)"/>
+      </g>
+
+      <!-- additions input -->
+      <rect class="a" x="380" y="176" width="400" height="62" rx="6"/>
+      <text class="ttl" x="396" y="197">Typed additions per extension</text>
+      <text class="sub" x="396" y="215">env · initContainers · sidecars</text>
+      <text class="sub" x="396" y="230">volumes · files · objects</text>
+      <line class="ar a" x1="580" y1="238" x2="580" y2="270" marker-end="url(#h2a)"/>
+      <text class="lbl a" x="588" y="258">from spec.agent, templated</text>
+
+      <text class="lane" x="20" y="262">THE AGENT'S OWN RELEASE · ONE ATOMIC HELM RELEASE IN hive-&lt;id&gt;</text>
+      <rect class="c" x="20" y="276" width="170" height="124" rx="6"/>
+      <text class="ttl" x="34" y="300">Base chart</text>
+      <text class="sub" x="34" y="320">agenthive-instance</text>
+      <text class="sub" x="34" y="336">+ core values</text>
+      <text class="sub" x="34" y="352">no extension slots</text>
+
+      <rect class="n" x="220" y="276" width="130" height="124" rx="6"/>
+      <text class="ttl" x="234" y="300">Helm renders</text>
+      <text class="sub" x="234" y="320">YAML stream</text>
+
+      <rect class="a" x="380" y="272" width="400" height="132" rx="6"/>
+      <text class="ttl" x="396" y="296">Post-renderer (AgentHive, Go)</text>
+      <text class="mono" x="396" y="318">1  find workload  agenthive.io/role=agent</text>
+      <text class="mono" x="396" y="336">2  find container  agent</text>
+      <text class="mono" x="396" y="354">3  apply additions, catalog order</text>
+      <text class="mono" x="396" y="372">4  append objects, ns forced to hive-&lt;id&gt;</text>
+      <text class="mono" x="396" y="390">5  validate: names, mounts, agent unchanged, PSA</text>
+
+      <rect class="n" x="810" y="276" width="250" height="124" rx="6"/>
+      <text class="ttl" x="824" y="300">Helm applies + stores</text>
+      <text class="sub" x="824" y="320">release hive-&lt;id&gt;</text>
+      <text class="sub" x="824" y="336">helm get manifest = final pod</text>
+      <text class="sub" x="824" y="352">rollback, uninstall cover it</text>
+      <text class="sub" x="824" y="368">fingerprint += definition gen</text>
+
+      <line class="ar" x1="190" y1="338" x2="218" y2="338" marker-end="url(#h2)"/>
+      <line class="ar" x1="350" y1="338" x2="378" y2="338" marker-end="url(#h2)"/>
+      <line class="ar a" x1="780" y1="338" x2="808" y2="338" marker-end="url(#h2a)"/>
+
+      <!-- gate -->
+      <line class="ar" x1="960" y1="150" x2="960" y2="274" marker-end="url(#h2)"/>
+      <text class="lbl" x="968" y="212">extensions</text>
+      <text class="lbl" x="968" y="226">ready first</text>
+    </svg>
+    </div>
+    <figcaption>Extension charts are separate releases in their own namespaces, so a broken extension chart can't break the agent's release. Everything that lands in the agent pod goes through the post-renderer, applied to the StatefulSet and the task Job alike. Core capabilities still render through the base chart's own templates. Nothing runs on existing agents until someone clicks <strong>Update</strong> (#292).</figcaption>
+  </figure>
+
+  <!-- ===================== Figure 3 ===================== -->
+  <h2>3. What the post-renderer changes in the agent pod</h2>
+  <p class="prose">Example: an opencode agent with the browser (core), code-server and a PostgreSQL extension attached. Additions are highlighted; nothing the base chart rendered is changed. <code>tools</code> stands for the toolchain-copy init containers (copy mode); the repo clone is a pre-install hook Job that runs before the pod.</p>
+  <figure>
+    <div class="scroll">
+    <svg class="d" viewBox="0 0 1080 400" role="img" aria-label="Before and after the post-renderer. The base chart's pod has the toolchain-copy and ssh-stage init containers, the agent and browser containers, and the home, workspace and config volumes. After, it also has a wait-for-db init container, a code-server sidecar, DATABASE_URL and REGISTRY_HOST env and a file mount on the agent container, ide-data and pg-files volumes, and a surface Service, route and ConfigMap next to the workload.">
+      <defs>
+        <marker id="h3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head a" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <!-- BEFORE -->
+      <rect class="n" x="20" y="20" width="470" height="360" rx="8"/>
+      <text class="lane" x="36" y="44">BASE CHART RENDERS</text>
+      <text class="sub" x="36" y="62">StatefulSet · agenthive.io/role: agent</text>
+
+      <text class="sub" x="36" y="96">initContainers</text>
+      <rect class="chip" x="150" y="80" width="80" height="26" rx="4"/><text class="mono" x="160" y="98">tools</text>
+      <rect class="chip" x="238" y="80" width="104" height="26" rx="4"/><text class="mono" x="250" y="98">ssh-stage</text>
+
+      <text class="sub" x="36" y="142">containers</text>
+      <rect class="chip" x="150" y="122" width="190" height="78" rx="4"/>
+      <text class="mono" x="162" y="142" style="font-weight:500">agent</text>
+      <text class="sub" x="162" y="162">env: chart's own</text>
+      <text class="sub" x="162" y="178">mounts: home, workspace,</text>
+      <text class="sub" x="162" y="192">config, skills</text>
+      <rect class="chip c" x="350" y="122" width="96" height="26" rx="4"/><text class="mono" x="362" y="140">browser</text>
+
+      <text class="sub" x="36" y="244">volumes</text>
+      <rect class="chip" x="150" y="228" width="60" height="26" rx="4"/><text class="mono" x="160" y="246">home</text>
+      <rect class="chip" x="218" y="228" width="98" height="26" rx="4"/><text class="mono" x="228" y="246">workspace</text>
+      <rect class="chip" x="324" y="228" width="70" height="26" rx="4"/><text class="mono" x="334" y="246">config</text>
+
+      <text class="sub" x="36" y="300">objects</text>
+      <rect class="chip" x="150" y="284" width="190" height="26" rx="4"/><text class="mono" x="162" y="302">Secret, skill ConfigMaps</text>
+      <rect class="chip c" x="150" y="318" width="190" height="26" rx="4"/><text class="mono" x="162" y="336">browser Service + route</text>
+
+      <!-- ARROW -->
+      <line class="ar a" x1="494" y1="200" x2="584" y2="200" marker-end="url(#h3)"/>
+      <text class="lbl a" x="539" y="190" text-anchor="middle">post-render</text>
+
+      <!-- AFTER -->
+      <rect class="n" x="590" y="20" width="470" height="360" rx="8"/>
+      <text class="lane" x="606" y="44">AFTER THE POST-RENDERER</text>
+      <text class="sub" x="606" y="62">same StatefulSet, same release</text>
+
+      <text class="sub" x="606" y="96">initContainers</text>
+      <rect class="chip" x="720" y="80" width="80" height="26" rx="4"/><text class="mono" x="730" y="98">tools</text>
+      <rect class="chip" x="808" y="80" width="104" height="26" rx="4"/><text class="mono" x="820" y="98">ssh-stage</text>
+      <rect class="chip add" x="920" y="80" width="118" height="26" rx="4"/><text class="mono" x="932" y="98">wait-for-db</text>
+
+      <text class="sub" x="606" y="142">containers</text>
+      <rect class="chip" x="720" y="122" width="200" height="94" rx="4"/>
+      <text class="mono" x="732" y="142" style="font-weight:500">agent</text>
+      <text class="sub" x="732" y="162">env: chart's own</text>
+      <text class="plus" x="732" y="178">+ env DATABASE_URL</text>
+      <text class="plus" x="732" y="194">+ env REGISTRY_HOST</text>
+      <text class="plus" x="732" y="210">+ mount /etc/pg/ca.crt</text>
+      <rect class="chip c" x="930" y="122" width="96" height="26" rx="4"/><text class="mono" x="942" y="140">browser</text>
+      <rect class="chip add" x="930" y="156" width="114" height="26" rx="4"/><text class="mono" x="942" y="174">code-server</text>
+      <text class="sub" x="930" y="198">mounts workspace</text>
+      <text class="sub" x="930" y="212">+ its own volume</text>
+
+      <text class="sub" x="606" y="250">volumes</text>
+      <rect class="chip" x="720" y="234" width="60" height="26" rx="4"/><text class="mono" x="730" y="252">home</text>
+      <rect class="chip" x="788" y="234" width="98" height="26" rx="4"/><text class="mono" x="798" y="252">workspace</text>
+      <rect class="chip" x="894" y="234" width="70" height="26" rx="4"/><text class="mono" x="904" y="252">config</text>
+      <rect class="chip add" x="720" y="266" width="138" height="26" rx="4"/><text class="mono" x="732" y="284">ide-data (VCT)</text>
+      <rect class="chip add" x="866" y="266" width="86" height="26" rx="4"/><text class="mono" x="878" y="284">pg-files</text>
+
+      <text class="sub" x="606" y="318">objects</text>
+      <rect class="chip" x="720" y="302" width="190" height="26" rx="4"/><text class="mono" x="732" y="320">Secret, skill ConfigMaps</text>
+      <rect class="chip c" x="918" y="302" width="126" height="26" rx="4"/><text class="mono" x="928" y="320">browser route</text>
+      <rect class="chip add" x="720" y="336" width="190" height="26" rx="4"/><text class="mono" x="732" y="354">ide Service + route</text>
+      <rect class="chip add" x="918" y="336" width="138" height="26" rx="4"/><text class="mono" x="928" y="354">ConfigMap, Secret</text>
+    </svg>
+    </div>
+    <figcaption>The contract between the chart and the post-renderer is two markers: the <code>agenthive.io/role: agent</code> label and the container name <code>agent</code> (opencode's <code>opencode</code> and the task Job's <code>task</code> are renamed). The post-renderer refuses duplicate names, any extension container that mounts more of the agent's volumes than <code>workspace</code>, and any change to the agent container's image, command, args, <code>securityContext</code> or existing mounts.</figcaption>
+  </figure>
+
+  <!-- ===================== Figure 4 ===================== -->
+  <h2>4. One agent's namespaces at runtime</h2>
+  <figure>
+    <div class="scroll">
+    <svg class="d" viewBox="0 0 1080 470" role="img" aria-label="The agent pod in hive-id reaches buildkitd in hive-id-build over mTLS on port 1234 and the registry in hive-id-registry on port 5000. buildkitd also pushes to the registry on port 5000, admitted by access from buildkit. The agent uses the kube API with a Role inside hive-id-sandbox.">
+      <defs>
+        <marker id="h4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker>
+        <marker id="h4a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head a" d="M0,0 L10,5 L0,10 z"/></marker>
+      </defs>
+      <!-- agent namespace -->
+      <rect class="ns" x="20" y="20" width="500" height="430" rx="10"/>
+      <text class="lane" x="38" y="44">hive-&lt;id&gt; · PSA restricted (baseline with browser)</text>
+      <rect class="n" x="38" y="60" width="464" height="226" rx="8"/>
+      <text class="ttl" x="54" y="84">Agent pod</text>
+      <text class="sub" x="130" y="84">StatefulSet, or the task Job</text>
+      <rect class="chip" x="54" y="102" width="150" height="60" rx="4"/>
+      <text class="mono" x="66" y="124" style="font-weight:500">agent</text>
+      <text class="sub" x="66" y="144">the main container</text>
+      <rect class="chip c" x="214" y="102" width="120" height="60" rx="4"/>
+      <text class="mono" x="226" y="124">browser</text>
+      <text class="sub" x="226" y="144">core sidecar</text>
+      <rect class="chip add" x="344" y="102" width="142" height="60" rx="4" style="fill:var(--ext-bg);stroke:var(--ext)"/>
+      <text class="mono" x="356" y="124">code-server</text>
+      <text class="sub" x="356" y="144">extension sidecar</text>
+      <text class="sub" x="54" y="196">init</text>
+      <rect class="chip" x="90" y="180" width="80" height="26" rx="4"/><text class="mono" x="100" y="198">tools</text>
+      <rect class="chip" x="178" y="180" width="104" height="26" rx="4"/><text class="mono" x="190" y="198">ssh-stage</text>
+      <rect class="chip" x="290" y="180" width="118" height="26" rx="4" style="fill:var(--ext-bg);stroke:var(--ext)"/><text class="mono" x="302" y="198">wait-for-db</text>
+      <text class="sub" x="54" y="240">mounted by all: workspace</text>
+      <text class="sub" x="54" y="258">agent only: home, config, credentials, SA token</text>
+
+      <rect class="n" x="38" y="306" width="220" height="126" rx="8"/>
+      <text class="ttl" x="54" y="330">Surfaces</text>
+      <text class="sub" x="54" y="350">web · ide · tty · agent UI</text>
+      <text class="sub" x="54" y="366">Service + route + basic auth</text>
+      <text class="sub" x="54" y="382">external URL is opt-in</text>
+      <rect class="n" x="276" y="306" width="226" height="126" rx="8"/>
+      <text class="ttl" x="292" y="330">Agent objects</text>
+      <text class="sub" x="292" y="350">instance Secret (generated)</text>
+      <text class="sub" x="292" y="366">skill ConfigMaps</text>
+      <text class="sub" x="292" y="382">extension files</text>
+
+      <!-- build ns -->
+      <rect class="ns" x="600" y="20" width="460" height="120" rx="10"/>
+      <text class="lane" x="618" y="44">hive-&lt;id&gt;-build · PSA privileged</text>
+      <rect class="c" x="618" y="58" width="200" height="64" rx="6"/>
+      <text class="ttl" x="634" y="82">buildkitd</text>
+      <text class="sub" x="634" y="102">core · rootless · mTLS</text>
+      <text class="sub" x="836" y="82">agent release objects</text>
+      <text class="sub" x="836" y="98">with namespace: set</text>
+
+      <!-- registry ns -->
+      <rect class="ns" x="600" y="174" width="460" height="126" rx="10"/>
+      <text class="lane" x="618" y="288">hive-&lt;id&gt;-registry · PSA restricted · quota</text>
+      <rect class="x" x="618" y="196" width="200" height="64" rx="6"/>
+      <text class="ttl" x="634" y="220">registry</text>
+      <text class="sub" x="634" y="240">builtin://registry release</text>
+      <text class="sub" x="836" y="220">deny-all, then access:</text>
+      <text class="sub" x="836" y="236">port 5000</text>
+      <text class="sub" x="836" y="252">from: [agent, buildkit]</text>
+
+      <!-- sandbox ns -->
+      <rect class="ns" x="600" y="328" width="460" height="122" rx="10"/>
+      <text class="lane" x="618" y="352">hive-&lt;id&gt;-sandbox · PSA restricted or baseline</text>
+      <rect class="x" x="618" y="366" width="200" height="64" rx="6"/>
+      <text class="ttl" x="634" y="390">Role for agent-sa</text>
+      <text class="sub" x="634" y="410">no chart · quota</text>
+      <rect class="n" x="836" y="366" width="206" height="64" rx="6"/>
+      <text class="ttl" x="852" y="390">Agent's test workloads</text>
+      <text class="sub" x="852" y="410">deployed by the agent</text>
+
+      <!-- arrows -->
+      <path class="ar" d="M502,112 L560,112 L560,90 L616,90" marker-end="url(#h4)"/>
+      <text class="lbl" x="560" y="80" text-anchor="middle">mTLS :1234</text>
+      <path class="ar" d="M502,150 L572,150 L572,228 L616,228" marker-end="url(#h4)"/>
+      <text class="lbl" x="566" y="214" text-anchor="end">:5000</text>
+      <text class="lbl" x="566" y="200" text-anchor="end">from agent</text>
+      <path class="ar dash" d="M502,250 L548,250 L548,398 L616,398" marker-end="url(#h4)"/>
+      <text class="lbl" x="556" y="380" text-anchor="start">kube API</text>
+      <line class="ar a" x1="718" y1="122" x2="718" y2="194" marker-end="url(#h4a)"/>
+      <text class="lbl a" x="728" y="152">push :5000</text>
+      <text class="lbl a" x="728" y="167">from: buildkit</text>
+    </svg>
+    </div>
+    <figcaption>Every extension namespace starts deny-all and lets in only the declared ports, from this agent's own pods or namespaces and never another agent's. The highlighted edge is the one #302 made necessary: buildkitd, which is core, pushes to the registry, which is an extension, so <code>access</code> needs <code>from: [agent, buildkit]</code>. The sandbox is reached through the Kubernetes API with a Role, not over the network.</figcaption>
+  </figure>
+
+  <!-- ===================== Tiers + lifecycle ===================== -->
+  <h2>The two tiers</h2>
+  <div class="tbl">
+  <table>
+    <thead><tr><th></th><th><span class="tag c">core</span></th><th><span class="tag x">extension</span></th></tr></thead>
+    <tbody>
+      <tr><td>Members</td><td>toolbox, browser, buildkit, terminal</td><td>registry, code-server, k8s-awareness, k8s-sandbox, Telegram (#189), user-defined (#192)</td></tr>
+      <tr><td>Defined in</td><td>Go + hand-written chart templates</td><td><code>AgentCapability</code> objects</td></tr>
+      <tr><td>Reaches the pod</td><td>base chart templates</td><td>typed additions via the post-renderer</td></tr>
+      <tr><td>Own namespace</td><td>only buildkit (<code>hive-&lt;id&gt;-build</code>, privileged)</td><td>optional <code>hive-&lt;id&gt;-&lt;shortName&gt;</code>, PSA at most baseline, own chart release</td></tr>
+      <tr><td>Admins can edit</td><td>fleet settings, skill text</td><td>the whole definition (kubectl or Harness)</td></tr>
+      <tr><td>A change needs</td><td>code + release</td><td>no release; agents show <strong>Update available</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Built-in definitions across AgentHive upgrades</h2>
+  <ul class="rules prose">
+    <li>On startup AgentHive creates any missing built-in <code>AgentCapability</code> and records the hash of the YAML it seeded.</li>
+    <li>On upgrade, a built-in that still matches its seeded hash is replaced by the new version. One an admin edited stays as the admin left it, and Harness shows <strong>Newer built-in available</strong>, a diff, and <strong>Reset to built-in</strong>.</li>
+    <li>A definition change or fleet-setting change marks the agents using it <strong>Update available</strong> with the reason <code>capability &lt;id&gt; changed</code>. Running agents never change silently.</li>
+    <li>Deleting a definition that agents still use is blocked by the <code>agenthive.io/in-use</code> finalizer.</li>
+  </ul>
+
+  <p class="foot">Source: <a href="../capabilities.md"><code>docs/design/capabilities.md</code></a>. Status: proposal, pending maintainer approval.</p>
+</div>
+
+</body>
+</html>

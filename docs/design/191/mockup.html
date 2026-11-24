@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness catalog mockup (#191)</title>
+<style>
+:root{
+  --bg:240 4% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 15%;
+  --muted:240 4% 12%; --mfg:240 5% 65%; --accent:43 96% 56%; --afg:0 0% 7%;
+  --red:0 72% 51%; --green:160 70% 45%; --sky:199 89% 60%; --amber:38 92% 55%;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg));font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit}
+a{color:hsl(var(--accent));text-decoration:none}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:hsl(var(--muted));padding:1px 4px;border-radius:4px}
+
+/* mockup chrome */
+.mock-bar{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:9px 16px;border-bottom:1px dashed hsl(var(--border));background:hsl(240 4% 7%)}
+.mock-bar .title{font-weight:700;margin-right:auto}
+.mock-bar .title small{font-weight:500;color:hsl(var(--mfg));margin-left:6px}
+.mock-bar select{background:hsl(var(--bg));color:hsl(var(--fg));border:1px solid hsl(var(--border));border-radius:7px;padding:4px 8px;font-size:12px}
+.seg-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));margin-right:4px}
+.notes{border:1px dashed hsl(var(--accent)/.4);border-radius:10px;padding:12px 16px;background:hsl(var(--accent)/.04);margin-top:24px}
+.notes h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--accent))}
+.notes ul{margin:0;padding-left:18px;color:hsl(var(--mfg));font-size:13px}
+.notes li{margin:3px 0}
+.notes strong{color:hsl(var(--fg))}
+
+/* app shell */
+.app{display:flex;min-height:calc(100vh - 46px)}
+.side{width:212px;flex:none;border-right:1px solid hsl(var(--border));background:hsl(240 4% 6.5%);padding:14px 10px}
+.side .logo{display:flex;gap:8px;align-items:center;font-weight:700;padding:2px 8px 14px;font-size:15px}
+.side .logo i{width:20px;height:22px;background:hsl(var(--accent));clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+.side .grp{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));padding:10px 8px 4px}
+.side .it{display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px;font-size:13px;color:hsl(var(--mfg))}
+.side .it.sub{padding-left:20px;font-size:12.5px}
+.side .it.sub::before{content:"";width:6px;height:6px;border-radius:50%;background:hsl(var(--green))}
+.side .it.on{background:hsl(var(--muted));color:hsl(var(--fg));font-weight:600}
+.main{flex:1;min-width:0;padding:22px 28px 40px}
+.wrap{max-width:1180px}
+.main h2{margin:0;font-size:18px}
+.main .lead{margin:2px 0 14px;color:hsl(var(--mfg));font-size:13px}
+.htabs{display:flex;gap:22px;border-bottom:1px solid hsl(var(--border));margin-bottom:18px}
+.htabs button{background:none;border:0;border-bottom:2px solid transparent;margin-bottom:-1px;padding:0 0 9px;font-size:13.5px;color:hsl(var(--mfg));cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.htabs button.on{border-bottom-color:hsl(var(--accent));color:hsl(var(--fg));font-weight:600}
+.htabs .cnt{font-size:11px;background:hsl(var(--muted));border-radius:999px;padding:0 6px;color:hsl(var(--mfg))}
+
+/* atoms */
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;border:1px solid hsl(var(--border));border-radius:5px;padding:1px 6px;color:hsl(var(--mfg));white-space:nowrap}
+.pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
+.pill.red{border-color:hsl(var(--red)/.6);color:hsl(0 84% 70%)}
+.pill.green{border-color:hsl(var(--green)/.5);color:hsl(160 70% 60%)}
+.pill.sky{border-color:hsl(var(--sky)/.5);color:hsl(var(--sky))}
+.pill.amber{border-color:hsl(var(--amber)/.55);color:hsl(38 92% 65%)}
+.btn{border:1px solid hsl(var(--border));background:hsl(var(--muted));border-radius:8px;padding:6px 13px;font-size:13px;font-weight:500;cursor:pointer;display:inline-flex;gap:6px;align-items:center;white-space:nowrap}
+.btn:hover{border-color:hsl(var(--mfg)/.5)}
+.btn.ghost{background:none}
+.btn.primary{background:hsl(var(--accent));color:hsl(var(--afg));border-color:transparent;font-weight:600}
+.btn.danger{color:hsl(0 84% 70%);border-color:hsl(var(--red)/.45);background:none}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:3px 9px;font-size:12px}
+.input,.select,textarea{width:100%;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:7px;padding:6px 9px;color:hsl(var(--fg));font:inherit;font-size:13px}
+textarea{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.input.mono{font-family:ui-monospace,monospace;font-size:12px}
+.input:disabled,.select:disabled{opacity:.6}
+.input.bad{border-color:hsl(var(--red))}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,hsl(var(--mfg)) 50%),linear-gradient(135deg,hsl(var(--mfg)) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+.field{margin-bottom:12px}
+.field>label{display:flex;gap:6px;align-items:center;font-size:12px;font-weight:600;margin-bottom:4px}
+.hint{font-size:11.5px;color:hsl(var(--mfg));font-weight:400}
+.ferr{font-size:11.5px;color:hsl(0 84% 70%);margin-top:3px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:0 12px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:0 10px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:5px 0;cursor:pointer}
+.chk input{accent-color:hsl(var(--accent));margin-top:3px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11.5px;border:1px solid hsl(var(--border));border-radius:999px;padding:1px 8px;color:hsl(var(--mfg))}
+.callout{display:flex;gap:9px;font-size:12.5px;border:1px solid hsl(var(--border));border-radius:9px;padding:9px 12px;background:hsl(var(--muted)/.6);color:hsl(var(--mfg));margin:0 0 14px;align-items:flex-start}
+.callout b{color:inherit}
+.callout .grow{flex:1}
+.callout.warn{border-color:hsl(var(--amber)/.5);background:hsl(var(--amber)/.08);color:hsl(38 92% 72%)}
+.callout.err{border-color:hsl(var(--red)/.55);background:hsl(var(--red)/.08);color:hsl(0 84% 76%)}
+.callout.info{border-color:hsl(var(--sky)/.4);background:hsl(var(--sky)/.06);color:hsl(199 89% 76%)}
+.callout .acts{display:flex;gap:6px;flex:none}
+.minihex{width:30px;height:34px;flex:none;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);display:grid;place-items:center;font-size:8.5px;font-weight:800;background:hsl(var(--accent));color:hsl(var(--afg));position:relative}
+.minihex.skill::after{content:attr(data-l);position:absolute;inset:2.5px;clip-path:inherit;background:hsl(var(--card));color:hsl(var(--accent));display:grid;place-items:center}
+.minihex.bad{background:hsl(var(--red));color:#fff}
+.minihex.bad.skill::after{color:hsl(0 84% 70%)}
+.minihex.big{width:52px;height:60px;font-size:12px}
+.minihex.big.skill::after{inset:3.5px}
+.minihex.ghost{background:hsl(var(--border));color:hsl(var(--mfg))}
+.minihex.ghost::after{color:hsl(var(--mfg))}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+.muted{color:hsl(var(--mfg))}
+.ok{color:hsl(160 70% 60%)} .bad{color:hsl(0 84% 70%)} .warn{color:hsl(38 92% 65%)}
+
+/* list */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.toolbar .input{max-width:280px}
+.toolbar .sp{flex:1}
+.seg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;padding:5px 10px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.seg button.on{background:hsl(var(--accent)/.14);color:hsl(var(--accent));font-weight:600}
+.fchips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.fchip{border:1px solid hsl(var(--border));background:none;border-radius:999px;padding:3px 10px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.fchip span{opacity:.6;margin-left:3px}
+.fchip.on{border-color:hsl(var(--accent)/.6);color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
+.fchip.attn.on{border-color:hsl(var(--amber)/.6);color:hsl(38 92% 65%);background:hsl(var(--amber)/.08)}
+.cl{border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden;background:hsl(var(--card))}
+.cl-row{display:grid;grid-template-columns:34px minmax(0,1fr) 168px 96px 190px 14px;gap:14px;align-items:center;padding:8px 14px;border-top:1px solid hsl(var(--border));cursor:pointer}
+.cl-row:hover{background:hsl(var(--muted)/.55)}
+.cl-head{cursor:default;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));background:hsl(var(--muted)/.5);border-top:0;padding:7px 14px}
+.cl-head:hover{background:hsl(var(--muted)/.5)}
+.cl-cat{padding:12px 14px 5px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));border-top:1px solid hsl(var(--border));background:hsl(240 4% 7.5%)}
+.cl-main .nm{font-weight:600;font-size:13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cl-main .sm{font-size:12px;color:hsl(var(--mfg));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cl-badges{display:flex;gap:4px;flex-wrap:wrap}
+.cl-used{font-size:12px;color:hsl(var(--mfg))}
+.cl-used b{color:hsl(var(--fg));font-weight:600}
+.cl-st{font-size:12px;display:flex;gap:5px;align-items:center}
+.chev{color:hsl(var(--mfg))}
+.foot-hint{font-size:12px;color:hsl(var(--mfg));margin-top:10px}
+
+/* detail */
+.crumb{font-size:12.5px;color:hsl(var(--mfg));margin-bottom:12px;display:flex;gap:6px;align-items:center}
+.crumb a{color:hsl(var(--mfg))}
+.crumb a:hover{color:hsl(var(--fg))}
+.dh{display:flex;gap:14px;align-items:flex-start;margin-bottom:14px}
+.dh h3{margin:0;font-size:19px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dh p{margin:3px 0 0;color:hsl(var(--mfg));font-size:13px}
+.dh .meta{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap;align-items:center}
+.dh .acts{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.cols{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+.panel{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));padding:14px 16px;margin-bottom:14px}
+.panel h4{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:hsl(var(--mfg));display:flex;gap:8px;align-items:center}
+.panel h4 .r{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:500}
+.panel .pfoot{display:flex;gap:8px;align-items:center;border-top:1px solid hsl(var(--border));margin:12px -16px -14px;padding:10px 16px;background:hsl(var(--muted)/.4);border-radius:0 0 10px 10px}
+.panel .pfoot .msg{margin-right:auto;font-size:12px;color:hsl(var(--mfg))}
+.prose{font-size:13px;color:hsl(var(--fg)/.9)}
+.prose p{margin:0 0 8px}
+.kv{display:grid;grid-template-columns:112px minmax(0,1fr);gap:7px 12px;font-size:12.5px}
+.kv>span:nth-child(odd){color:hsl(var(--mfg));font-size:12px}
+.preview-box{border:1px dashed hsl(var(--border));border-radius:9px;padding:12px 14px 2px;background:hsl(var(--bg))}
+.sw{display:inline-block;width:30px;height:17px;border-radius:999px;background:hsl(var(--accent));position:relative;vertical-align:middle}
+.sw::after{content:"";position:absolute;right:2px;top:2px;width:13px;height:13px;border-radius:50%;background:hsl(var(--afg))}
+.sw.off{background:hsl(var(--border))}.sw.off::after{left:2px;right:auto;background:hsl(var(--mfg))}
+
+/* form sections */
+.sec{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--card));margin-bottom:10px}
+.sec>.sh{display:flex;gap:10px;align-items:center;padding:10px 14px;cursor:pointer}
+.sec>.sh b{font-size:13px}
+.sec>.sh .sum{font-size:12px;color:hsl(var(--mfg));margin-left:auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.sec>.sh .car{color:hsl(var(--mfg));transition:transform .15s}
+.sec.open>.sh .car{transform:rotate(90deg)}
+.sec .sb{padding:12px 16px 4px;border-top:1px solid hsl(var(--border))}
+.sec.err{border-color:hsl(var(--red)/.55)}
+.tbl{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px}
+.tbl th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));font-weight:600;padding:5px 6px;border-bottom:1px solid hsl(var(--border))}
+.tbl td{padding:5px 6px;border-bottom:1px solid hsl(var(--border));vertical-align:middle}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .input{padding:4px 7px;font-size:12px}
+.tbl .x{color:hsl(var(--mfg));background:none;border:0;cursor:pointer}
+.addrow{background:none;border:0;color:hsl(var(--accent));font-size:12px;cursor:pointer;padding:0 0 10px;display:inline-flex;gap:5px;align-items:center}
+.vstep{display:flex;gap:9px;padding:8px 0;border-top:1px solid hsl(var(--border));font-size:12.5px}
+.vstep:first-of-type{border-top:0}
+.vstep .t{font-weight:600}
+.vstep .d{color:hsl(var(--mfg));font-size:12px;margin-top:1px}
+.vstep .d.e{color:hsl(0 84% 72%)}
+.vstep .mlist{margin:4px 0 0;padding:0;list-style:none;font:11.5px/1.6 ui-monospace,monospace;color:hsl(var(--mfg))}
+.vstep .mlist li.e{color:hsl(0 84% 72%)}
+.code{font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:9px;padding:10px 0;overflow:auto;white-space:pre;max-height:640px}
+.code .ln{display:inline-block;width:38px;padding-right:10px;text-align:right;color:hsl(var(--mfg)/.5);user-select:none}
+.code .k{color:hsl(var(--sky))}
+.code .tpl{color:hsl(var(--accent))}
+.code .cm{color:hsl(var(--mfg))}
+.code .hl{background:hsl(var(--red)/.14);display:inline-block;width:100%}
+.diff .l{display:block;padding:0 12px}
+.diff .l.add{background:hsl(var(--green)/.13);color:hsl(160 70% 72%)}
+.diff .l.del{background:hsl(var(--red)/.13);color:hsl(0 84% 78%)}
+.diff .l.hdr{color:hsl(var(--sky));padding-top:4px}
+.ag-st{display:inline-flex;gap:5px;align-items:center;font-size:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:hsl(var(--green));display:inline-block}
+.dot.a{background:hsl(var(--amber))}.dot.r{background:hsl(var(--red))}.dot.m{background:hsl(var(--mfg))}
+
+/* modal */
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.62);display:grid;place-items:center;z-index:50;padding:16px}
+.modal{width:640px;max-width:100%;max-height:min(720px,94vh);display:flex;flex-direction:column;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:12px;box-shadow:0 30px 80px -20px #000}
+.modal.wide{width:820px}
+.modal-head{display:flex;gap:12px;align-items:flex-start;padding:16px 18px 12px;border-bottom:1px solid hsl(var(--border))}
+.modal-head h3{margin:0 0 2px;font-size:16px}
+.modal-head p{margin:0;font-size:12.5px;color:hsl(var(--mfg))}
+.modal-head .x{margin-left:auto;background:none;border:0;color:hsl(var(--mfg));cursor:pointer}
+.modal-body{padding:16px 18px;overflow-y:auto;font-size:13px}
+.modal-foot{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid hsl(var(--border))}
+.modal-foot .msg{margin-right:auto;font-size:12px;color:hsl(var(--mfg))}
+.starts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.start{border:1px solid hsl(var(--border));border-radius:10px;padding:12px;background:hsl(var(--bg));cursor:pointer;text-align:left}
+.start.on{border-color:hsl(var(--accent));background:hsl(var(--accent)/.07)}
+.start b{display:block;font-size:13.5px;margin-bottom:3px}
+.start span{font-size:12px;color:hsl(var(--mfg))}
+.start .ex{display:block;margin-top:6px;font-size:11.5px;color:hsl(var(--mfg)/.8)}
+.fixed{font-size:12px;color:hsl(var(--mfg));border-top:1px solid hsl(var(--border));padding-top:10px;margin-top:4px}
+.fixed li{margin:2px 0}
+
+/* narrow */
+@media (max-width:760px){
+  .side{display:none}
+  .main{padding:16px}
+  .mock-bar .title small{display:none}
+  .toolbar .input{max-width:none;flex-basis:100%}
+  .cl-row{grid-template-columns:30px minmax(0,1fr) 14px;gap:10px;padding:9px 12px}
+  .cl-row>.c-badges,.cl-row>.c-used,.cl-row>.c-st{display:none}
+  .cl-head{display:none}
+  .cl-main .m-meta{display:flex!important}
+  .cols{grid-template-columns:1fr}
+  .g3,.g4{grid-template-columns:1fr 1fr}
+  .dh{flex-wrap:wrap}
+  .dh .acts{margin-left:0;justify-content:flex-start}
+  .htabs{gap:16px;overflow-x:auto}
+  .starts{grid-template-columns:1fr}
+}
+.m-meta{display:none!important;gap:4px;margin-top:4px;flex-wrap:wrap;align-items:center}
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="title">AgentHive <small>mockup for #191: Harness, Capabilities tab as the catalog (not the real app)</small></div>
+  <span><span class="seg-label">Screen</span><select id="screenSel"></select></span>
+</div>
+<div class="app">
+  <nav class="side" id="side"></nav>
+  <main class="main"><div class="wrap" id="main"></div></main>
+</div>
+<div id="modal"></div>
+
+<script>
+// ------------------------------------------------------------------ icons
+const IC = {
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.3"/>',
+  right: '<path d="M6 3.5L10.5 8 6 12.5"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/>',
+  up: '<path d="M8 13V3M4 7l4-4 4 4"/>',
+  reset: '<path d="M3 8a5 5 0 105-5H5"/><path d="M6.5 1L4.5 3l2 2"/>',
+  trash: '<path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/>',
+  diff: '<path d="M5 2v8M1 6h8M8 14h7"/>',
+  dot: '<circle cx="8" cy="8" r="2.5" fill="currentColor"/>',
+  play: '<path d="M5 3.5l7 4.5-7 4.5z"/>',
+  ns: '<rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M2 6h12"/>',
+  term: '<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><path d="M4.5 6.5l2 1.5-2 1.5M8 10h3.5"/>',
+  wrench: '<path d="M10 2.5a3 3 0 00-3.5 4L2.5 10.5l3 3 4-4a3 3 0 004-3.5L11.5 8 8 4.5z"/>',
+  key: '<circle cx="5.5" cy="10.5" r="3"/><path d="M7.7 8.3L13.5 2.5M11 5l2 2"/>',
+  repo: '<circle cx="4.5" cy="3.5" r="1.5"/><circle cx="4.5" cy="12.5" r="1.5"/><circle cx="11.5" cy="6" r="1.5"/><path d="M4.5 5v6M11.5 7.5c0 2.5-7 1.5-7 3.5"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  box: '<path d="M2.5 5L8 2l5.5 3v6L8 14l-5.5-3z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>',
+};
+const ic = (n, sz = 13) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex:none">${IC[n]}</svg>`;
+const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+// ------------------------------------------------------------------ data
+// What GET /api/capabilities (+ the AgentCapability objects behind the
+// extensions) would return. Hardcoded only because this is a mockup.
+const RES = { kind: "resources", req: ["250m", "512Mi"], lim: ["1", "2Gi"] };
+const CAPS = [
+  // ---- core: Go + hand-written templates; admins edit fleet settings and skill only
+  { id: "toolbox", name: "Toolbox", abbr: "TOOLS", cat: "Dev tools", tier: "core", source: "builtin", agents: 14,
+    summary: "git, ssh, node, kubectl, helm, buildctl, crane… copied or mounted into the agent container.",
+    desc: ["Most other capabilities need it: the browser skill drives Chromium with node, Docker build uses buildctl, the sandbox uses kubectl and helm.", "Pre-added to every new agent; owners can remove it."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: {}, adds: { init: "agent-tools", psa: "restricted" },
+    settings: [{ key: "image", type: "enum", label: "Tools image", values: ["default (agent-tools 0.3.1)", "slim"], help: "From the Harness Toolbox tab" }, { key: "delivery", type: "enum", label: "Delivery", values: ["Copy (init container)", "Image volume"] }],
+    fleet: [{ key: "images", type: "link", label: "Tools images", value: "Managed on the Toolbox tab (image catalog and default)" }] },
+  { id: "browser", name: "Browser (Chromium)", abbr: "WEB", cat: "Dev tools", tier: "core", source: "builtin", agents: 9, skill: "browser",
+    summary: "A Chromium the agent drives over CDP: open pages, read console errors, take screenshots.",
+    desc: ["Runs as a sidecar in the agent pod (a native sidecar in task mode). The agent reaches it at BROWSER_CDP_URL; a human can watch and drive the same browser through the Web UI surface.", "Needs the toolbox for node and the screenshot script."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: { toolbox: true }, adds: { sidecars: ["browser"], psa: "baseline", surfaces: ["web"] },
+    settings: [{ key: "web", type: "surface", label: "Web UI", password: true, suffix: "web" }],
+    fleet: [{ key: "image", type: "image", label: "Browser image", repo: "ghcr.io/vadimzharov/agenthive-browser", tag: "0.4.0" }, { key: "resources", type: "resources", label: "Resources", ...RES }] },
+  { id: "buildkit", name: "Docker build (buildkitd)", abbr: "BK", cat: "Build & ship", tier: "core", source: "builtin", agents: 4, skill: "buildkitd", admin: true, note: "#296",
+    summary: "Lets the agent build and push container images with buildctl: rootless buildkitd in its own namespace.",
+    desc: ["Rootless buildkitd in hive-<id>-build, reached over mTLS (#281, PR #296).", "Registry credentials are mounted on the daemon, not the agent: BuildKit resolves auth server-side."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: { toolbox: true, admin: true }, adds: { ns: ["hive-<id>-build"], psa: "restricted" },
+    settings: [{ key: "dockerConfig", type: "credentialRefs", label: "Registry credentials", credentialType: "docker-config" }],
+    fleet: [{ key: "image", type: "image", label: "buildkitd image", repo: "moby/buildkit", tag: "v0.18.2-rootless" }, { key: "resources", type: "resources", label: "Resources", req: ["500m", "1Gi"], lim: ["4", "8Gi"] }] },
+  { id: "terminal", name: "Terminal (ttyd)", abbr: "TTY", cat: "Dev tools", tier: "core", source: "builtin", agents: 11,
+    summary: "A web terminal attached to the agent's tmux session, in the agent page's Terminal tab.",
+    desc: ["A process in the agent container, not a sidecar. Built in for Claude Code and Codex; optional for opencode."],
+    compat: { types: ["*"], modes: ["persistent"], builtInFor: ["claude", "codex"] }, req: { toolbox: true }, adds: { surfaces: ["tty"], psa: "restricted" },
+    settings: [{ key: "tty", type: "surface", label: "Terminal URL", password: false, suffix: "tty" }],
+    fleet: [] },
+
+  // ---- built-in extensions: AgentCapability objects seeded from YAML in the binary
+  { id: "registry", name: "Container registry", abbr: "REG", cat: "Build & ship", tier: "extension", source: "builtin", agents: 3, skill: "registry",
+    summary: "A private, unauthenticated registry in its own namespace: the default push target for Docker build.",
+    desc: ["Installs the built-in registry chart into hive-<id>-reg. The agent gets REGISTRY and egress to port 5000; nothing else can reach it."],
+    compat: { types: ["*"], modes: ["persistent"] }, req: { toolbox: true }, adds: { ns: ["hive-<id>-reg"], psa: "restricted", chart: "builtin://registry" },
+    def: { shortName: "reg", chart: { oci: "builtin://registry", version: "(AgentHive release)", digest: "", values: 'persistence:\n  size: "{{ .settings.storage }}"' }, ns: { psa: "restricted", quota: null }, env: [["REGISTRY", "registry.{{ .namespace }}.svc:5000"]], access: [5000] },
+    settings: [{ key: "storage", type: "quantity", label: "Storage", default: "10Gi", createOnly: true }],
+    fleet: [{ key: "image", type: "image", label: "Registry image", repo: "registry", tag: "2.8.3" }] },
+  { id: "code-server", name: "code-server IDE", abbr: "IDE", cat: "Dev tools", tier: "extension", source: "builtin", agents: 5, status: "newer",
+    summary: "VS Code in the browser, sharing the agent's workspace volume.",
+    desc: ["A sidecar in the agent pod mounting only the agent's workspace. Exposed through an AgentHive surface (routing, basic auth, host-conflict checks)."],
+    compat: { types: ["*"], modes: ["persistent"] }, req: {}, adds: { sidecars: ["code-server"], psa: "restricted", surfaces: ["ide"] },
+    def: { shortName: "ide", ns: null, sidecars: [{ name: "code-server", image: "{{ .fleet.image }}", port: 8080 }], surfaces: [{ key: "ide", port: 8080 }], env: [] },
+    settings: [{ key: "ide", type: "surface", label: "IDE URL", password: true, suffix: "ide" }],
+    fleet: [{ key: "image", type: "image", label: "code-server image", repo: "codercom/code-server", tag: "4.96.2" }, { key: "resources", type: "resources", label: "Resources", req: ["100m", "256Mi"], lim: ["2", "4Gi"] }] },
+  { id: "k8s-awareness", name: "Kubernetes awareness", abbr: "K8S", cat: "Kubernetes", tier: "extension", source: "builtin", agents: 12, skill: "k8s-awareness",
+    summary: "Tells the agent it runs in a pod: logs via the kubelet, only PVCs survive, no Docker socket. Grants no cluster access.",
+    desc: ["Skill and two env vars. Nothing installed, no RBAC."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: {}, adds: { psa: "restricted" },
+    def: { shortName: "k8s", ns: null, env: [["AGENTHIVE_NAMESPACE", "{{ .agentNamespace }}"], ["AGENTHIVE_RELEASE", "{{ .release }}"]] },
+    settings: [], fleet: [] },
+  { id: "k8s-sandbox", name: "Kubernetes sandbox", abbr: "SBX", cat: "Kubernetes", tier: "extension", source: "builtin", agents: 2, skill: "k8s-sandbox", admin: true,
+    summary: "A namespace of its own where the agent can kubectl apply and helm install.",
+    desc: ["An isolated namespace hive-<id>-sbx (PSA baseline, quota, default-deny NetworkPolicy) and an agent Role that works only inside it."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: { toolbox: true, admin: true }, adds: { ns: ["hive-<id>-sbx"], psa: "baseline", role: true },
+    def: { shortName: "sbx", ns: { psa: "baseline", quota: "{{ .settings.quota }}" }, env: [["SANDBOX_NAMESPACE", "{{ .namespace }}"]], role: "admin (inside hive-<id>-sbx only)", saToken: true },
+    settings: [{ key: "quota", type: "quota", label: "Sandbox quota", adminOnly: true }],
+    fleet: [{ key: "quota", type: "quota", label: "Default quota" }] },
+
+  // ---- custom extensions (#192): admin-defined
+  { id: "postgres", name: "PostgreSQL", abbr: "PG", cat: "Data", tier: "extension", source: "custom", agents: 3, skill: "postgres", edited: "Today 10:12 by dana",
+    summary: "A Postgres database for this agent, in its own namespace.",
+    desc: ["Installs the PostgreSQL chart into hive-<id>-pg. AgentHive generates the password and hands it to both the chart and the agent; it never reads it back."],
+    compat: { types: ["*"], modes: ["persistent"] }, req: {}, adds: { ns: ["hive-<id>-pg"], psa: "restricted", chart: "oci://registry.example.com/charts/postgresql:16.4.1" },
+    def: { shortName: "pg", secrets: [["password", 32]], ns: { psa: "restricted", quota: null, deletePolicy: "delete" },
+      chart: { oci: "oci://registry.example.com/charts/postgresql", version: "16.4.1", digest: "sha256:3f9a1c0b…e21b", cred: "charts-pull", timeout: "5m",
+        values: 'auth:\n  postgresPassword: "{{ .secrets.password }}"\n  database: "{{ .settings.database }}"\nprimary:\n  persistence:\n    size: "{{ .settings.storage }}"\n  resources: {{ toYaml .fleet.resources | nindent 4 }}' },
+      env: [["PGHOST", "postgresql.{{ .namespace }}.svc"], ["PGPORT", "5432"], ["PGUSER", "postgres"], ["PGDATABASE", "{{ .settings.database }}"], ["PGPASSWORD", "{{ .secrets.password }}"]], access: [5432] },
+    settings: [{ key: "storage", type: "quantity", label: "Storage", default: "5Gi", createOnly: true }, { key: "database", type: "string", label: "Database name", default: "app" }],
+    fleet: [{ key: "resources", type: "resources", label: "Resources", req: ["250m", "256Mi"], lim: ["1", "1Gi"] }] },
+  { id: "redis", name: "Redis", abbr: "RDS", cat: "Data", tier: "extension", source: "custom", agents: 1, skill: "redis",
+    summary: "An in-namespace Redis for caches and queues.", desc: ["Chart in hive-<id>-rds; the agent gets REDIS_URL."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: {}, adds: { ns: ["hive-<id>-rds"], psa: "restricted", chart: "oci://registry.example.com/charts/redis:20.6.0" },
+    def: { shortName: "rds", ns: { psa: "restricted", quota: null }, chart: { oci: "oci://registry.example.com/charts/redis", version: "20.6.0", digest: "", values: "architecture: standalone\nauth:\n  enabled: false" }, env: [["REDIS_URL", "redis://redis-master.{{ .namespace }}.svc:6379"]], access: [6379] },
+    settings: [], fleet: [] },
+  { id: "slack-notify", name: "Slack notify", abbr: "SLK", cat: "Messaging", tier: "extension", source: "custom", agents: 6, skill: "slack-notify",
+    summary: "Post progress and results to a Slack channel via an incoming webhook.", desc: ["Skill plus a webhook URL from a saved credential. Nothing installed."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: {}, adds: { psa: "restricted" },
+    def: { shortName: "slk", ns: null, envCred: [["SLACK_WEBHOOK_URL", "webhook"]], env: [["SLACK_CHANNEL", "{{ .settings.channel }}"]] },
+    settings: [{ key: "webhook", type: "credentialRefs", label: "Webhook credential", credentialType: "env-secret", required: true }, { key: "channel", type: "string", label: "Channel", default: "#agents" }], fleet: [] },
+  { id: "github-mcp", name: "GitHub MCP server", abbr: "GH", cat: "Integrations", tier: "extension", source: "custom", agents: 4, skill: "github-mcp",
+    summary: "Issues, PRs and code search through the GitHub MCP server.", desc: ["A sidecar on localhost:8082; the token comes from the owner's saved credential."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: {}, adds: { sidecars: ["github-mcp"], psa: "restricted" },
+    def: { shortName: "gh", ns: null, sidecars: [{ name: "github-mcp", image: "ghcr.io/github/github-mcp-server:0.27.0", port: 8082 }], envCred: [["GITHUB_PERSONAL_ACCESS_TOKEN", "token"]], env: [["GITHUB_MCP_URL", "http://localhost:8082/mcp"]] },
+    settings: [{ key: "token", type: "credentialRefs", label: "GitHub token", credentialType: "env-secret", required: true }], fleet: [] },
+  { id: "sentry-mcp", name: "Sentry MCP server", abbr: "SEN", cat: "Integrations", tier: "extension", source: "custom", agents: 2, skill: "sentry",
+    summary: "Look up errors and stack traces from Sentry.", desc: ["A sidecar MCP server."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: {}, adds: { sidecars: ["sentry-mcp"], psa: "restricted" }, def: { shortName: "sen", ns: null }, settings: [], fleet: [] },
+  { id: "playwright", name: "Playwright grid", abbr: "PW", cat: "Dev tools", tier: "extension", source: "custom", agents: 0, skill: "playwright-grid",
+    summary: "Three headless browsers for parallel end-to-end tests.", desc: ["Chart in hive-<id>-pw."],
+    compat: { types: ["*"], modes: ["persistent", "task"] }, req: { toolbox: true }, adds: { ns: ["hive-<id>-pw"], psa: "restricted", chart: "oci://registry.example.com/charts/playwright-grid:1.2.0" },
+    def: { shortName: "pw", ns: { psa: "restricted", quota: "custom" } }, settings: [], fleet: [] },
+  { id: "corp-vpn", name: "Corporate VPN", abbr: "VPN", cat: "Network", tier: "extension", source: "custom", agents: 2, status: "invalid", admin: true,
+    summary: "WireGuard sidecar into the internal network.", desc: ["Edited with kubectl; the new version doesn't pass validation."],
+    compat: { types: ["*"], modes: ["persistent"] }, req: { admin: true }, adds: { sidecars: ["wireguard"], psa: "privileged" },
+    def: { shortName: "vpn", ns: null, sidecars: [{ name: "wireguard", image: "linuxserver/wireguard:1.0.20210914", port: null, caps: "NET_ADMIN" }] },
+    settings: [], fleet: [] },
+];
+const TOOL_IMAGES = [
+  { name: "Standard", desc: "Everything the built-in skills expect: git, ssh, node 22, kubectl, helm, buildctl, crane, jq, tmux.", repo: "ghcr.io/vadimzharov/agent-tools", tag: "v0.3.1", def: true, agents: 11 },
+  { name: "Go + Python", desc: "Standard plus Go 1.25 and Python 3.13 with uv and pytest, for backend repos.", repo: "ghcr.io/vadimzharov/agent-tools-dev", tag: "v0.3.1", agents: 2 },
+  { name: "Slim", desc: "git, ssh, curl and jq only. Starts faster; no node, so the browser skill can't take screenshots.", repo: "ghcr.io/vadimzharov/agent-tools-slim", tag: "v0.3.1", agents: 1 },
+  { name: "Previous (0.2)", desc: "The last 0.2 release, kept for agents that haven't been updated yet.", repo: "ghcr.io/vadimzharov/agent-tools", tag: "v0.2.4", agents: 0 },
+];
+const CAP = Object.fromEntries(CAPS.map((c) => [c.id, c]));
+const CATS = [...new Set(CAPS.map((c) => c.cat))];
+
+const POOL = [
+  ["api-refactor", "dana", "claude", "persistent"], ["docs-site", "lee", "opencode", "persistent"], ["billing-fix", "sam", "claude", "persistent"],
+  ["nightly-etl", "robin", "codex", "task"], ["search-poc", "dana", "opencode", "persistent"], ["ui-polish", "lee", "claude", "persistent"],
+  ["release-bot", "sam", "claude", "task"], ["perf-probe", "robin", "codex", "persistent"], ["infra-audit", "dana", "claude", "persistent"],
+  ["mobile-api", "lee", "opencode", "persistent"], ["chatops", "sam", "claude", "persistent"], ["lint-sweep", "robin", "codex", "task"],
+  ["onboarding", "dana", "opencode", "persistent"], ["schema-move", "lee", "claude", "persistent"],
+];
+const IDS = ["k3xqv8m2bdtz", "w7cp5nfh2lqs", "bz94tgkx6rmd", "q2hv7wcn5ps8", "m5dz8xkqb2vt", "t9ns4gcw7hlx", "h6qb2zvd9mkc", "x4lt8nsq5wgb", "c7vm2hbk9ztq", "p5gx9wqd2nls", "s8kd4tvb7mxh", "f2wn6zqc8gdv", "l9bt5xhm2kqs", "n4cq8dvz6thw"];
+
+// ------------------------------------------------------------------ state
+const S = { screen: "list", id: null, tab: "overview", view: "form", modal: null, q: "", cat: "", tier: "all", src: "all", attn: false, val: "ok", ack: false, start: "chart", open: null };
+const SCREENS = [
+  ["01-catalog", "Catalog list", { screen: "list" }],
+  ["02-catalog-filtered", "Catalog: search + filters", { screen: "list", q: "", tier: "extension", src: "custom" }],
+  ["03-catalog-attention", "Catalog: needs attention", { screen: "list", attn: true }],
+  ["04-core-overview", "Core: Browser overview", { screen: "detail", id: "browser", tab: "overview" }],
+  ["05-core-fleet", "Core: Browser fleet settings", { screen: "detail", id: "browser", tab: "fleet" }],
+  ["06-builtin-newer", "Built-in extension: newer built-in", { screen: "detail", id: "code-server", tab: "overview" }],
+  ["07-builtin-diff", "Built-in extension: diff", { screen: "detail", id: "code-server", tab: "overview", modal: "diff" }],
+  ["08-custom-definition", "Custom: definition form + dry run", { screen: "detail", id: "postgres", tab: "definition" }],
+  ["09-custom-yaml", "Custom: definition YAML", { screen: "detail", id: "postgres", tab: "definition", view: "yaml" }],
+  ["10-custom-skill", "Custom: skill", { screen: "detail", id: "postgres", tab: "skill" }],
+  ["11-custom-agents", "Custom: agents using it", { screen: "detail", id: "postgres", tab: "agents" }],
+  ["12-delete-blocked", "Delete blocked (in use)", { screen: "detail", id: "postgres", tab: "overview", modal: "delete" }],
+  ["13-invalid", "Invalid (changed with kubectl)", { screen: "detail", id: "corp-vpn", tab: "overview" }],
+  ["14-new-start", "New capability: start", { screen: "list", modal: "start" }],
+  ["15-new-chart-failed", "New capability: dry run fails", { screen: "new", tab: "definition", val: "fail" }],
+  ["16-namespace-defaults", "Capability namespace defaults", { screen: "list", modal: "ns" }],
+  ["17-toolbox-images", "Toolbox images (name + description)", { screen: "toolbox" }],
+];
+
+function readURL() {
+  const p = new URLSearchParams(location.search);
+  const sc = SCREENS.find((s) => s[0] === p.get("s"));
+  if (sc) Object.assign(S, sc[2]);
+  for (const k of ["screen", "id", "tab", "view", "modal", "q", "cat", "tier", "src", "val", "start", "open"]) if (p.has(k)) S[k] = p.get(k);
+  if (p.has("attn")) S.attn = p.get("attn") === "1";
+  if (p.has("ack")) S.ack = p.get("ack") === "1";
+}
+function go(patch) { Object.assign(S, patch); render(); }
+
+// ------------------------------------------------------------------ helpers
+const pill = (t, cls = "") => `<span class="pill ${cls}">${t}</span>`;
+const hexOf = (c, big) => `<div class="minihex ${c.skill ? "skill" : ""} ${c.status === "invalid" ? "bad" : ""} ${big ? "big" : ""} ${c.ghost ? "ghost" : ""}" data-l="${c.abbr}">${c.abbr}</div>`;
+const tierPill = (c) => c.tier === "core" ? pill("Core", "accent") : pill("Extension");
+const srcPill = (c) => c.source === "custom" ? pill("Custom", "sky") : pill("Built-in");
+function statusOf(c) {
+  if (c.status === "invalid") return `<span class="cl-st bad">${ic("x", 12)} Invalid</span>`;
+  if (c.status === "newer") return `<span class="cl-st warn">${ic("up", 12)} Newer built-in</span>`;
+  if (c.agents === 0) return `<span class="cl-st muted">Not in use</span>`;
+  return `<span class="cl-st ok">${ic("check", 12)} Valid</span>`;
+}
+function addsText(c) {
+  const a = c.adds, out = [];
+  if (a.init) out.push("init container");
+  (a.sidecars || []).forEach((s) => out.push(`sidecar ${s}`));
+  (a.ns || []).forEach((n) => out.push(`namespace ${n}`));
+  if (a.chart) out.push("Helm chart");
+  if (a.role) out.push("Role in its namespace");
+  if (!out.length) out.push(c.skill ? "skill + env only" : "process in agent container");
+  return out;
+}
+const agentsOf = (c) => POOL.slice(0, c.agents).map((a, i) => ({ name: a[0], owner: a[1], type: a[2], mode: a[3], id: IDS[i] }));
+
+// ------------------------------------------------------------------ sidebar
+function renderSide() {
+  const item = (icon, label, on) => `<div class="it ${on ? "on" : ""}">${ic(icon, 14)} ${label}</div>`;
+  document.getElementById("side").innerHTML = `
+    <div class="logo"><i></i> AgentHive</div>
+    <div class="grp">Agents</div>
+    ${POOL.slice(0, 5).map((a) => `<div class="it sub">${a[0]}</div>`).join("")}
+    <div class="grp">Manage</div>
+    ${item("wrench", "Harness", true)}${item("key", "Credentials")}${item("key", "API keys")}${item("repo", "Repositories")}${item("box", "Saved configs")}${item("gear", "Settings")}`;
+}
+
+function harnessHead() {
+  return `<h2>Harness</h2>
+    <p class="lead">Every image AgentHive deploys alongside the agent, the capability catalog, and the skills that teach agents to use them.</p>
+    <div class="htabs"><button class="${S.screen === "toolbox" ? "on" : ""}" onclick="go({screen:'toolbox',modal:null})">Toolbox</button><button class="${S.screen === "toolbox" ? "" : "on"}" onclick="go({screen:'list',modal:null})">Capabilities <span class="cnt">${CAPS.length}</span></button><button>Skills</button></div>`;
+}
+
+// ------------------------------------------------------------------ list
+function filtered() {
+  const q = S.q.trim().toLowerCase();
+  return CAPS.filter((c) =>
+    (!q || (c.name + " " + c.id + " " + c.summary + " " + c.cat).toLowerCase().includes(q)) &&
+    (!S.cat || c.cat === S.cat) &&
+    (S.tier === "all" || c.tier === S.tier) &&
+    (S.src === "all" || c.source === S.src) &&
+    (!S.attn || c.status === "invalid" || c.status === "newer"));
+}
+function renderList() {
+  const rows = filtered();
+  const attnN = CAPS.filter((c) => c.status === "invalid" || c.status === "newer").length;
+  const seg = (key, opts) => `<span class="seg">${opts.map(([v, l]) => `<button class="${S[key] === v ? "on" : ""}" onclick="go({${key}:'${v}'})">${l}</button>`).join("")}</span>`;
+  const row = (c) => `<div class="cl-row" onclick="go({screen:'detail',id:'${c.id}',tab:'overview'})">
+      ${hexOf(c)}
+      <div class="cl-main" style="min-width:0">
+        <div class="nm">${c.name}${c.admin ? pill(`${ic("lock", 9)} Admin only`) : ""}${c.note ? pill(c.note, "amber") : ""}</div>
+        <div class="sm">${c.summary}</div>
+        <div class="m-meta">${tierPill(c)}${srcPill(c)}${statusOf(c)}</div>
+      </div>
+      <div class="cl-badges c-badges">${tierPill(c)}${srcPill(c)}</div>
+      <div class="cl-used c-used">${c.agents ? `<b>${c.agents}</b> agent${c.agents === 1 ? "" : "s"}` : "—"}</div>
+      <div class="c-st">${statusOf(c)}</div>
+      <span class="chev">${ic("right", 12)}</span>
+    </div>`;
+  let body = "";
+  if (!rows.length) body = `<div class="cl-row" style="cursor:default;grid-template-columns:1fr"><span class="muted">No capability matches. <a href="#" onclick="go({q:'',cat:'',tier:'all',src:'all',attn:false});return false">Clear filters</a></span></div>`;
+  else if (S.q || S.cat) body = rows.map(row).join("");
+  else for (const cat of CATS) { const r = rows.filter((c) => c.cat === cat); if (r.length) body += `<div class="cl-cat">${cat} <span style="opacity:.6">${r.length}</span></div>` + r.map(row).join(""); }
+  return `${harnessHead()}
+    <div class="toolbar">
+      <input class="input" placeholder="Search capabilities…" value="${esc(S.q)}" oninput="S.q=this.value;renderMain(true)">
+      ${seg("tier", [["all", "All"], ["core", "Core"], ["extension", "Extensions"]])}
+      ${seg("src", [["all", "Any source"], ["builtin", "Built-in"], ["custom", "Custom"]])}
+      <span class="sp"></span>
+      <button class="btn ghost" onclick="go({modal:'ns'})">${ic("ns")} Namespace defaults</button>
+      <button class="btn primary" onclick="go({modal:'start'})" title="User-defined capabilities ship later (#192)">${ic("plus")} New capability <span class="pill" style="border-color:hsl(var(--afg)/.35);color:hsl(var(--afg));font-size:9px">later · #192</span></button>
+    </div>
+    <div class="fchips">
+      <button class="fchip ${!S.cat ? "on" : ""}" onclick="go({cat:''})">All categories<span>${CAPS.length}</span></button>
+      ${CATS.map((c) => `<button class="fchip ${S.cat === c ? "on" : ""}" onclick="go({cat:'${c}'})">${c}<span>${CAPS.filter((x) => x.cat === c).length}</span></button>`).join("")}
+      <button class="fchip attn ${S.attn ? "on" : ""}" onclick="go({attn:${!S.attn}})">${ic("warn", 11)} Needs attention<span>${attnN}</span></button>
+    </div>
+    <div class="cl">
+      <div class="cl-row cl-head"><span></span><span>Capability</span><span>Tier · source</span><span>Used by</span><span>Status</span><span></span></div>
+      ${body}
+    </div>
+    <p class="foot-hint">${ic("info", 12)} Extensions are <code>AgentCapability</code> objects in the <code>agenthive</code> namespace: <code>kubectl get agentcapability -n agenthive -o yaml</code> exports them and <code>kubectl apply -f</code> imports, with the same validation as this page.</p>`;
+}
+
+// ------------------------------------------------------------------ settings-schema → form (what owners see in the dialog)
+function settingField(s, disabled = true) {
+  const d = disabled ? "disabled" : "";
+  const lab = `<label>${s.label}${s.createOnly ? `<span class="hint">${ic("lock", 10)} locked after create</span>` : ""}${s.adminOnly ? pill("Admin only") : ""}${s.required ? `<span class="hint">required</span>` : ""}</label>`;
+  switch (s.type) {
+    case "surface": return `<div class="field">${lab}<label class="chk"><input type="checkbox" checked ${d}> Expose on an external URL</label>
+        <div class="g2"><input class="input" ${d} placeholder="&lt;agent&gt;-${s.suffix}.agents.example.com">${s.password ? `<input class="input" type="password" ${d} placeholder="Basic-auth password (generated if empty)">` : ""}</div></div>`;
+    case "enum": return `<div class="field">${lab}<select class="select" ${d}>${s.values.map((v) => `<option>${v}</option>`).join("")}</select>${s.help ? `<div class="hint">${s.help}</div>` : ""}</div>`;
+    case "credentialRefs": return `<div class="field">${lab}<select class="select" ${d}><option>Pick a saved credential (${s.credentialType})…</option></select></div>`;
+    case "quota": return `<div class="field">${lab}<div class="g4"><input class="input" ${d} value="cpu 4"><input class="input" ${d} value="mem 8Gi"><input class="input" ${d} value="pods 20"><input class="input" ${d} value="storage 20Gi"></div></div>`;
+    default: return `<div class="field">${lab}<input class="input" ${d} value="${s.default || ""}"></div>`;
+  }
+}
+function fleetField(f) {
+  if (f.type === "image") return `<div class="field"><label>${f.label}</label><div class="g2" style="grid-template-columns:2fr 1fr"><input class="input mono" value="${f.repo}"><input class="input mono" value="${f.tag}"></div></div>`;
+  if (f.type === "resources") return `<div class="field"><label>${f.label}</label><div class="g4"><div><div class="hint">CPU request</div><input class="input" value="${f.req[0]}"></div><div><div class="hint">Memory request</div><input class="input" value="${f.req[1]}"></div><div><div class="hint">CPU limit</div><input class="input" value="${f.lim[0]}"></div><div><div class="hint">Memory limit</div><input class="input" value="${f.lim[1]}"></div></div></div>`;
+  if (f.type === "link") return `<div class="field"><label>${f.label}</label><div class="hint">${f.value} · <a href="#">open</a></div></div>`;
+  if (f.type === "quota") return `<div class="field"><label>${f.label}</label><div class="g4"><input class="input" value="cpu 4"><input class="input" value="mem 8Gi"><input class="input" value="pods 20"><input class="input" value="storage 20Gi"></div></div>`;
+  return `<div class="field"><label>${f.label}</label><input class="input" value="${f.value || ""}"></div>`;
+}
+
+// ------------------------------------------------------------------ detail
+function detailTabs(c) {
+  const t = c.tier === "core" ? [["overview", "Overview"], ["fleet", "Fleet settings"], ["skill", "Skill"], ["agents", "Agents"]]
+    : [["overview", "Overview"], ["fleet", "Fleet settings"], ["definition", "Definition"], ["skill", "Skill"], ["agents", "Agents"]];
+  if (!c.skill) t.splice(t.findIndex((x) => x[0] === "skill"), 1);
+  return `<div class="htabs">${t.map(([id, l]) => `<button class="${S.tab === id ? "on" : ""}" onclick="go({tab:'${id}',view:'form'})">${l}${id === "agents" ? ` <span class="cnt">${c.agents}</span>` : ""}${id === "definition" && c.status === "invalid" ? ` <span style="color:hsl(0 84% 70%)">${ic("warn", 11)}</span>` : ""}</button>`).join("")}</div>`;
+}
+function banners(c) {
+  let b = "";
+  if (c.status === "newer") b += `<div class="callout warn">${ic("up", 15)}<div class="grow"><b>Newer built-in available</b> (AgentHive v0.9.0). This definition was changed here on 2 Oct, so it was kept as you left it. Unchanged built-ins update on their own.</div><div class="acts"><button class="btn sm" onclick="go({modal:'diff'})">${ic("diff", 11)} View diff</button><button class="btn sm" onclick="go({modal:'diff'})">${ic("reset", 11)} Reset to built-in</button></div></div>`;
+  if (c.status === "invalid") b += `<div class="callout err">${ic("x", 15)}<div class="grow"><b>Invalid: not offered in the catalog.</b> Changed with <code>kubectl apply</code> on 21 Nov 14:02. The 2 agents using it keep their last good render and can't be updated until the definition is fixed.
+      <ul style="margin:6px 0 0;padding-left:18px"><li><code>agent.sidecars[0].securityContext.capabilities.add: [NET_ADMIN]</code>: needs PSA privileged. Extensions are limited to baseline; this has to be a core capability.</li></ul></div><div class="acts"><button class="btn sm" onclick="go({tab:'definition',view:'yaml'})">Open definition</button></div></div>`;
+  if (c.tier === "core") b += `<div class="callout">${ic("info", 15)}<div class="grow"><b>Core capability:</b> built into AgentHive and changed only by AgentHive releases. Fleet settings and the skill are editable here; the definition isn't.</div></div>`;
+  return b;
+}
+function renderDetail() {
+  const c = S.screen === "new" ? NEWCAP : CAP[S.id];
+  const isNew = S.screen === "new";
+  const acts = isNew ? "" : c.tier === "core" ? "" :
+    `${c.source === "builtin" ? `<button class="btn ghost" ${c.status === "newer" ? "" : "disabled"} onclick="go({modal:'diff'})">${ic("reset", 12)} Reset to built-in</button>` : ""}
+     <button class="btn danger" onclick="go({modal:'delete'})">${ic("trash", 12)} Delete</button>`;
+  let tab = "";
+  if (S.tab === "overview") tab = tabOverview(c);
+  else if (S.tab === "fleet") tab = tabFleet(c);
+  else if (S.tab === "definition") tab = tabDefinition(c);
+  else if (S.tab === "skill") tab = tabSkill(c);
+  else if (S.tab === "agents") tab = tabAgents(c);
+  return `${harnessHead()}
+    <div class="crumb"><a href="#" onclick="go({screen:'list',modal:null});return false">Capabilities</a> ${ic("right", 10)} <span>${isNew ? "New capability" : c.name}</span></div>
+    <div class="dh">${hexOf(c, true)}
+      <div style="min-width:0"><h3>${c.name}</h3><p>${c.summary}</p>
+        <div class="meta">${tierPill(c)}${srcPill(c)}${pill(c.cat)}${c.admin ? pill(`${ic("lock", 9)} Admin only`) : ""}${isNew ? pill("Draft", "amber") + pill("Later · #192", "sky") : statusOf(c)}${c.note ? pill("Being reworked in " + c.note, "amber") : ""}</div></div>
+      <div class="acts">${acts}</div></div>
+    ${isNew ? "" : banners(c)}
+    ${isNew ? `<div class="htabs"><button class="on">Definition</button><button disabled style="opacity:.4">Skill</button></div>` : detailTabs(c)}
+    ${tab}`;
+}
+
+function tabOverview(c) {
+  const preview = c.settings.length ? c.settings.map((s) => settingField(s)).join("") : `<p class="muted" style="margin:0 0 12px;font-size:12.5px">No per-agent settings: adding it is all an owner does.</p>`;
+  const modes = c.compat.modes.map((m) => m === "task" ? "Task" : "Persistent").join(", ");
+  const req = [c.req.toolbox ? "Toolbox" : null, c.req.admin ? "Admin to add" : null].filter(Boolean).join(", ") || "Nothing";
+  return `<div class="cols"><div>
+      <div class="panel"><h4>About</h4><div class="prose">${c.desc.map((p) => `<p>${esc(p)}</p>`).join("")}</div></div>
+      <div class="panel"><h4>What owners set in the New instance dialog <span class="r hint">generated from the settings schema</span></h4><div class="preview-box">${preview}</div></div>
+    </div><div>
+      <div class="panel"><h4>Facts</h4><div class="kv">
+        <span>ID</span><span class="mono">${c.id}</span>
+        <span>Hex label</span><span>${hexOf({ ...c, status: null })}</span>
+        <span>Agent types</span><span>${c.compat.types[0] === "*" ? "All" : c.compat.types.join(", ")}${c.compat.builtInFor ? `<div class="hint">built in for Claude Code, Codex</div>` : ""}</span>
+        <span>Modes</span><span>${modes}</span>
+        <span>Requires</span><span>${req}</span>
+        <span>Adds</span><span>${addsText(c).map((t) => `<div>${esc(t)}</div>`).join("")}</span>
+        <span>Pod security</span><span>${c.adds.psa === "privileged" ? `<span class="bad">privileged (not allowed)</span>` : c.adds.psa}</span>
+        ${c.adds.surfaces ? `<span>Surfaces</span><span>${c.adds.surfaces.join(", ")}</span>` : ""}
+        ${c.adds.chart ? `<span>Chart</span><span class="mono" style="word-break:break-all">${c.adds.chart}</span>` : ""}
+        <span>Skill</span><span>${c.skill ? `<a href="#" onclick="go({tab:'skill'});return false">${c.skill}</a>` : "—"}</span>
+        <span>Used by</span><span><a href="#" onclick="go({tab:'agents'});return false">${c.agents} agent${c.agents === 1 ? "" : "s"}</a></span>
+        ${c.edited ? `<span>Last change</span><span>${c.edited}</span>` : ""}
+      </div></div>
+    </div></div>`;
+}
+
+function tabFleet(c) {
+  const fields = [...c.fleet.map(fleetField), `<div class="field"><label>Hex label</label><input class="input" style="max-width:120px" value="${c.abbr}" maxlength="5"><div class="hint">Shown in the Hive map and the dialog's preview.</div></div>`].join("");
+  return `<div class="cols"><div><div class="panel"><h4>Fleet settings <span class="r hint">apply to every agent using ${c.name}</span></h4>
+      ${fields}
+      <div class="pfoot"><span class="msg">${ic("info", 12)} Saving marks the ${c.agents} agents using it <b style="color:hsl(var(--fg))">Update available</b>; nothing restarts on its own.</span><button class="btn">Discard</button><button class="btn primary">Save</button></div></div></div>
+    <div><div class="panel"><h4>Where these come from</h4><div class="prose" style="font-size:12.5px;color:hsl(var(--mfg))">
+      <p>${c.tier === "core" ? "Core capabilities declare their fleet settings in Go (<code>Describe()</code>); values live in the AgentHive settings store, as today." : "Declared by the definition's <code>fleetSettings</code>; values are stored with the definition."}</p>
+      <p>Replaces the per-capability <code>harness-capability-*</code> endpoints with <code>PUT /api/capabilities/${c.id}/fleet-settings</code>.</p></div></div></div></div>`;
+}
+
+// ------------------------------------------------------------------ definition (extensions)
+function sec(id, title, summary, body, open, bad) {
+  const isOpen = S.open ? S.open.split(",").includes(id) : open;
+  return `<div class="sec ${isOpen ? "open" : ""} ${bad ? "err" : ""}"><div class="sh" onclick="toggleSec('${id}',${isOpen})"><span class="car">${ic("right", 11)}</span><b>${title}</b>${bad ? `<span class="bad">${ic("warn", 12)}</span>` : ""}<span class="sum">${summary}</span></div>${isOpen ? `<div class="sb">${body}</div>` : ""}</div>`;
+}
+let OPEN_DEFAULT = null;
+function toggleSec(id, isOpen) {
+  const cur = (S.open || OPEN_DEFAULT || "").split(",").filter(Boolean);
+  S.open = (isOpen ? cur.filter((x) => x !== id) : [...cur, id]).join(",") || "-";
+  render();
+}
+function kvTable(heads, rows, addLabel) {
+  if (!rows.length) return `<button class="addrow">${ic("plus", 11)} ${addLabel}</button>`;
+  return `<table class="tbl"><tr>${heads.map((h) => `<th>${h}</th>`).join("")}<th style="width:24px"></th></tr>
+    ${rows.map((r) => `<tr>${r.map((v) => `<td>${v}</td>`).join("")}<td><button class="x">${ic("x", 11)}</button></td></tr>`).join("")}</table>
+    <button class="addrow">${ic("plus", 11)} ${addLabel}</button>`;
+}
+const inp = (v, mono, bad) => `<input class="input ${mono ? "mono" : ""} ${bad ? "bad" : ""}" value="${esc(v)}">`;
+
+function defForm(c) {
+  const d = c.def || {};
+  const isNew = S.screen === "new";
+  const fail = S.val === "fail";
+  OPEN_DEFAULT = isNew ? "basics,chart,ns,agent" : c.status === "invalid" ? "agent" : d.chart ? "chart,ns,agent" : "agent";
+  if (!S.open) S.open = null;
+  const openSet = (S.open && S.open !== "-" ? S.open : (S.open === "-" ? "" : OPEN_DEFAULT));
+  const isOpen = (id) => openSet.split(",").includes(id);
+  const saved = S.open; S.open = openSet || "-";
+
+  const basics = `<div class="g3">
+      <div class="field"><label>ID ${isNew ? "" : `<span class="hint">${ic("lock", 10)} fixed</span>`}</label><input class="input mono" value="${c.id}" ${isNew ? "" : "disabled"}></div>
+      <div class="field"><label>Display name</label>${inp(c.name)}</div>
+      <div class="field"><label>Category</label><select class="select"><option>${c.cat}</option></select></div>
+      <div class="field"><label>Short name ${isNew ? "" : `<span class="hint">${ic("lock", 10)} fixed</span>`}</label><input class="input mono" value="${d.shortName}" ${isNew ? "" : "disabled"}><div class="hint">namespace <code>hive-&lt;id&gt;-${d.shortName}</code></div></div>
+      <div class="field"><label>Hex label</label><input class="input" value="${c.abbr}" maxlength="5"></div>
+      <div class="field"><label>Admin only</label><label class="chk"><input type="checkbox" ${c.admin ? "checked" : ""}> Only admins can add it</label></div></div>
+    <div class="field"><label>Summary</label>${inp(c.summary)}</div>`;
+
+  const compat = `<div class="g3">
+      <div class="field"><label>Agent types</label><div class="chips"><span class="chip">opencode</span><span class="chip">Claude Code</span><span class="chip">Codex</span></div></div>
+      <div class="field"><label>Modes</label><label class="chk"><input type="checkbox" checked> Persistent</label><label class="chk"><input type="checkbox" ${c.compat.modes.includes("task") ? "checked" : ""}> Task</label></div>
+      <div class="field"><label>Requires</label><label class="chk"><input type="checkbox" ${c.req.toolbox ? "checked" : ""}> Toolbox</label></div></div>`;
+
+  const settings = kvTable(["Key", "Type", "Label", "Default", "Flags"],
+    (c.settings || []).map((s) => [inp(s.key, true), `<select class="select"><option>${s.type}</option></select>`, inp(s.label), inp(s.default || ""), `<span class="chips">${s.createOnly ? '<span class="chip">createOnly</span>' : ""}${s.adminOnly ? '<span class="chip">adminOnly</span>' : ""}${s.required ? '<span class="chip">required</span>' : ""}</span>`]),
+    "Add setting") + `<div class="hint" style="margin:-4px 0 10px">Rendered into the New instance dialog (preview on Overview). Values reach templates as <code>.settings.&lt;key&gt;</code>.</div>`;
+
+  const fleet = kvTable(["Key", "Type", "Label"], (c.fleet || []).map((f) => [inp(f.key, true), `<select class="select"><option>${f.type}</option></select>`, inp(f.label)]), "Add fleet setting");
+  const secrets = kvTable(["Name", "Length"], (d.secrets || []).map((s) => [inp(s[0], true), inp(s[1])]), "Add generated secret") + `<div class="hint" style="margin:-4px 0 10px">Generated once per agent, passed to the chart and the agent as <code>.secrets.&lt;name&gt;</code>. Never read back.</div>`;
+
+  const ch = d.chart || { oci: "", version: "", digest: "", values: "" };
+  const chart = `${(ch.oci || isNew) ? `<div class="callout warn" style="margin-bottom:12px">${ic("warn", 15)}<div class="grow"><b>This chart runs with AgentHive's rights in your cluster.</b> AgentHive checks every rendered manifest (namespaced, own namespace only, allowed kinds; no DaemonSet, Ingress or HTTPRoute) but doesn't impersonate a narrower identity. You are responsible for what the chart does.
+        <label class="chk" style="margin-top:6px;color:hsl(var(--fg))"><input type="checkbox" ${S.ack || !isNew ? "checked" : ""} onchange="S.ack=this.checked;render()"> I understand${isNew ? "" : " <span class='hint'>(acknowledged by dana, 12 Nov)</span>"}</label></div></div>` : ""}
+      <div class="g2" style="grid-template-columns:2fr 1fr">
+        <div class="field"><label>OCI chart URL</label>${inp(ch.oci || "oci://", true)}<div class="hint">OCI only. Air-gapped: mirror the chart into a reachable registry and point here.</div></div>
+        <div class="field"><label>Version</label>${inp(ch.version, true)}</div></div>
+      <div class="g2" style="grid-template-columns:2fr 1fr">
+        <div class="field"><label>Digest <span class="hint">optional, pins the exact artifact</span></label>${inp(ch.digest || "", true)}</div>
+        <div class="field"><label>Pull credential</label><select class="select"><option>${ch.cred || "None (public)"}</option></select></div></div>
+      <div class="field"><label>Values <span class="hint">templated: <code>.settings</code> <code>.fleet</code> <code>.secrets</code> <code>.namespace</code> <code>.instance</code></span></label><textarea rows="${(ch.values || "").split("\n").length + 1}">${esc(ch.values || "")}</textarea></div>
+      <div class="g3"><div class="field"><label>Ready within</label>${inp(ch.timeout || "5m")}</div></div>`;
+
+  const ns = d.ns || {};
+  const nsBody = `<div class="g3">
+      <div class="field"><label>Pod security</label><select class="select"><option ${ns.psa === "restricted" ? "selected" : ""}>restricted</option><option ${ns.psa === "baseline" ? "selected" : ""}>baseline</option></select><div class="hint">baseline at most</div></div>
+      <div class="field"><label>On agent delete</label><select class="select"><option>Delete namespace</option><option>Keep namespace</option></select></div></div>
+    <div class="field"><label>Quota</label>
+      <label class="chk"><input type="radio" name="q" ${!ns.quota ? "checked" : ""}> Harness default <span class="hint">(cpu 2/4, memory 4Gi/8Gi, pods 20, storage 20Gi · <a href="#" onclick="go({modal:'ns'});return false">edit</a>)</span></label>
+      <label class="chk"><input type="radio" name="q" ${ns.quota ? "checked" : ""}> Own quota ${ns.quota && ns.quota.startsWith("{{") ? `<code>${esc(ns.quota)}</code>` : ""}</label></div>
+    <div class="hint" style="margin-bottom:10px">Always added: default-deny NetworkPolicy, plus agent egress to the access ports below.</div>`;
+
+  const sidecarRows = (d.sidecars || []).map((s) => [inp(s.name, true), inp(s.image, true, fail && c.status === "invalid"), inp(s.port || "", true), s.caps ? `<span class="bad mono">add: ${s.caps}</span>` : `<span class="hint">workspace</span>`]);
+  const agent = `
+    <div class="flabel" style="font-size:12px;font-weight:600;margin-bottom:4px">Environment</div>
+    ${kvTable(["Name", "Value"], (d.env || []).map((e) => [inp(e[0], true), inp(e[1], true)]), "Add env var")}
+    ${d.envCred ? `<div style="font-size:12px;font-weight:600;margin-bottom:4px">From the owner's credential</div>${kvTable(["Env var", "Setting"], d.envCred.map((e) => [inp(e[0], true), `<select class="select"><option>${e[1]}</option></select>`]), "Add")}` : ""}
+    <div class="g3">
+      <div class="field"><label>Access ports</label>${inp((d.access || []).join(", "), true)}<div class="hint">from the agent into its namespace</div></div>
+      <div class="field"><label>Role in its namespace</label><select class="select"><option>${d.role || "None"}</option><option>view</option><option>edit</option><option>admin</option></select></div>
+      <div class="field"><label>Service account token</label><label class="chk"><input type="checkbox" ${d.saToken ? "checked" : ""}> Mount into the agent</label></div></div>
+    <div style="font-size:12px;font-weight:600;margin-bottom:4px">Sidecars in the agent pod</div>
+    ${kvTable(["Name", "Image", "Port", "Mounts"], sidecarRows, "Add sidecar")}
+    <div class="hint" style="margin:-4px 0 10px">Sidecars mount only the agent's workspace (plus their own volumes and declared credentials). Web UIs go through surfaces.</div>
+    ${kvTable(["Surface", "Port"], (d.surfaces || []).map((s) => [inp(s.key, true), inp(s.port, true)]), "Add surface")}`;
+
+  const out = [
+    sec("basics", "Basics", `${c.id} · ${c.cat} · hive-&lt;id&gt;-${d.shortName}`, basics, isOpen("basics")),
+    sec("compat", "Compatibility", `${c.compat.modes.join(" + ")} · ${c.req.toolbox ? "needs toolbox" : "no toolbox needed"}`, compat, isOpen("compat")),
+    sec("settings", "Instance settings", `${(c.settings || []).length} setting(s)`, settings, isOpen("settings")),
+    sec("fleet", "Fleet settings", `${(c.fleet || []).length} setting(s)`, fleet, isOpen("fleet")),
+    sec("secrets", "Generated secrets", `${(d.secrets || []).length || "none"}`, secrets, isOpen("secrets")),
+    sec("chart", "Helm chart", ch.oci ? `${ch.oci.replace("oci://", "")}:${ch.version}` : "none · nothing installed", chart, isOpen("chart"), fail && isNew),
+    sec("ns", "Capability namespace", d.ns ? `hive-&lt;id&gt;-${d.shortName} · ${ns.psa} · ${ns.quota ? "own quota" : "Harness default quota"}` : "none", nsBody, isOpen("ns")),
+    sec("agent", "Agent side", `${(d.env || []).length} env · ${(d.sidecars || []).length} sidecar(s) · ${(d.access || []).length ? "ports " + d.access.join(",") : "no ports"}`, agent, isOpen("agent"), c.status === "invalid"),
+  ].join("");
+  S.open = saved;
+  return out;
+}
+
+function validationPanel(c) {
+  const isNew = S.screen === "new";
+  const fail = S.val === "fail" || c.status === "invalid";
+  const st = (okv, t, d, extra = "") => `<div class="vstep"><span class="${okv === true ? "ok" : okv === false ? "bad" : "muted"}">${ic(okv === true ? "check" : okv === false ? "x" : "dot", 14)}</span><div><div class="t">${t}</div>${d ? `<div class="d ${okv === false ? "e" : ""}">${d}</div>` : ""}${extra}</div></div>`;
+  let steps;
+  if (c.status === "invalid") {
+    steps = st(true, "Definition schema") + st(true, "Templates", "3 references resolved") + st(null, "Chart", "none") +
+      st(false, "Agent pod", "sidecar <code>wireguard</code> adds capability NET_ADMIN: needs PSA privileged; extensions may use baseline at most.") + st(null, "Manifest checks", "skipped");
+  } else if (isNew) {
+    steps = st(true, "Definition schema") + st(true, "Templates", "5 references resolved") +
+      st(true, "Chart pull", "oci://registry.example.com/charts/metrics-stack:3.1.0 · sha256:9be2…") +
+      st(true, "Chart render", "9 manifests") +
+      st(false, "Manifest checks", "2 problems", `<ul class="mlist"><li>ServiceAccount/metrics</li><li>Deployment/metrics-api</li><li class="e">DaemonSet/node-exporter: DaemonSets aren't allowed</li><li class="e">Service/metrics-ui: type LoadBalancer; ClusterIP or headless only. Declare a surface instead</li><li>Service/metrics-api</li><li>ConfigMap/metrics · Secret/metrics · NetworkPolicy/metrics · Role/metrics</li></ul>`) +
+      st(true, "Agent pod", "PSA restricted · 2 env vars · egress to 9090");
+  } else if (c.def && c.def.chart) {
+    steps = st(true, "Definition schema") + st(true, "Templates", "9 references resolved against a sample agent") +
+      st(true, "Chart pull", `${c.def.chart.oci.replace("oci://", "")}:${c.def.chart.version}${c.def.chart.digest ? " · digest matches" : ""}`) +
+      st(true, "Chart render", "6 manifests, all in <code>hive-&lt;sample&gt;-" + c.def.shortName + "</code>", `<ul class="mlist"><li>StatefulSet/postgresql</li><li>Service/postgresql · Service/postgresql-hl</li><li>Secret/postgresql · ServiceAccount/postgresql</li><li>NetworkPolicy/postgresql</li></ul>`) +
+      st(true, "Manifest checks", "namespaced, own namespace only, allowed kinds") +
+      st(true, "Agent pod", "PSA restricted · 5 env vars · egress to 5432");
+  } else {
+    steps = st(true, "Definition schema") + st(true, "Templates", "references resolved") + st(null, "Chart", "none") + st(true, "Agent pod", "PSA restricted");
+  }
+  const when = isNew ? "just now" : c.status === "invalid" ? "by the controller, 21 Nov 14:02" : "2 min ago";
+  return `<div class="panel" style="position:sticky;top:12px"><h4>Dry run <span class="r hint">${when}</span></h4>
+      <div class="hint" style="margin:-4px 0 6px">Renders against a sample agent (opencode, persistent) without installing anything. Runs on every save; <code>kubectl apply</code> gets the same check from the controller.</div>
+      ${steps}
+      <div class="pfoot"><span class="msg">${fail ? `<span class="bad">${ic("x", 12)} Fix the errors to save</span>` : isNew ? "" : `${ic("info", 12)} Saving marks ${c.agents} agents Update available`}</span><button class="btn">${ic("play", 11)} Run again</button></div></div>`;
+}
+
+function yamlOf(c) {
+  const d = c.def || {};
+  const L = [];
+  const p = (s) => L.push(s);
+  p(`apiVersion: agenthive.io/v1alpha1`); p(`kind: AgentCapability`); p(`metadata:`); p(`  name: ${c.id}`); p(`  namespace: agenthive`);
+  if (c.source === "builtin") { p(`  annotations:`); p(`    agenthive.io/seeded-from: builtin@v0.8.2`); }
+  p(`spec:`); p(`  displayName: ${c.name}`); p(`  shortName: ${d.shortName}`); p(`  category: ${c.cat}`); p(`  hiveLabel: ${c.abbr}`); p(`  summary: ${c.summary}`);
+  p(`  compatibility: { agentTypes: ["*"], modes: [${c.compat.modes.join(", ")}] }`);
+  p(`  requires: { toolbox: ${!!c.req.toolbox}, adminOnly: ${!!c.admin} }`);
+  if (c.settings.length) { p(`  settings:`); c.settings.forEach((s) => p(`    - { key: ${s.key}, type: ${s.type}${s.default ? ", default: " + s.default : ""}${s.createOnly ? ", createOnly: true" : ""} }`)); }
+  if (c.fleet.length) { p(`  fleetSettings:`); c.fleet.forEach((f) => p(`    - { key: ${f.key}, type: ${f.type} }`)); }
+  if (d.secrets) { p(`  secrets:`); d.secrets.forEach((s) => p(`    - { name: ${s[0]}, length: ${s[1]} }`)); }
+  if (d.ns) p(`  namespace: { podSecurity: ${d.ns.psa}${d.ns.deletePolicy ? ", deletePolicy: " + d.ns.deletePolicy : ""} }   # no quota: Harness default`);
+  if (d.chart) {
+    p(`  chart:`); p(`    oci: ${d.chart.oci}`); p(`    version: ${d.chart.version}`); if (d.chart.digest) p(`    digest: ${d.chart.digest}`); if (d.chart.cred) p(`    credentialRef: ${d.chart.cred}`);
+    p(`    values: |`); d.chart.values.split("\n").forEach((l) => p(`      ${l}`)); p(`    readiness: { timeout: ${d.chart.timeout || "5m"} }`);
+  }
+  p(`  agent:`);
+  if (d.env && d.env.length) { p(`    env:`); d.env.forEach((e) => p(`      - { name: ${e[0]}, value: "${e[1]}" }`)); }
+  if (d.access) p(`    access: [{ port: ${d.access.join(" }, { port: ")} }]`);
+  if (d.sidecars) { p(`    sidecars:`); d.sidecars.forEach((s) => { p(`      - name: ${s.name}`); p(`        image: ${s.image}`); if (s.caps) { p(`        securityContext:`); p(`          capabilities: { add: [${s.caps}] }   # !! needs privileged`); } }); }
+  p(`    podSecurity: restricted`);
+  if (c.skill) { p(`  skill:`); p(`    name: ${c.skill}`); p(`    content: |`); p(`      ---`); p(`      name: ${c.skill}`); p(`      description: "…"`); p(`      ---`); p(`      …`); }
+  if (c.status === "invalid") { p(`status:`); p(`  conditions:`); p(`    - type: Valid`); p(`      status: "False"`); p(`      reason: PodSecurityExceeded`); p(`      message: sidecar wireguard needs NET_ADMIN (privileged)`); }
+  else { p(`status:`); p(`  conditions:`); p(`    - { type: Valid, status: "True" }`); p(`  usedBy: ${c.agents}`); }
+  return L.map((l, i) => {
+    let h = esc(l).replace(/(\{\{[^}]*\}\})/g, '<span class="tpl">$1</span>').replace(/^(\s*-?\s*)([A-Za-z][\w.\/-]*):/, '$1<span class="k">$2</span>:').replace(/(#.*)$/, '<span class="cm">$1</span>');
+    if (l.includes("needs privileged") || l.includes("NET_ADMIN")) h = `<span class="hl">${h}</span>`;
+    return `<span class="ln">${i + 1}</span>${h}`;
+  }).join("\n");
+}
+
+function tabDefinition(c) {
+  const isNew = S.screen === "new";
+  const fail = S.val === "fail";
+  const seg = `<span class="seg"><button class="${S.view === "form" ? "on" : ""}" onclick="go({view:'form'})">Form</button><button class="${S.view === "yaml" ? "on" : ""}" onclick="go({view:'yaml'})">YAML</button></span>`;
+  const top = `<div class="toolbar">${seg}<span class="hint">${S.view === "yaml" ? `Same object as <code>kubectl get agentcapability ${c.id} -n agenthive -o yaml</code>. Paste one here to import.` : "Every field maps 1:1 to the YAML."}</span><span class="sp"></span>
+      ${c.source === "builtin" ? `<span class="hint">Built-in: your edits are kept across upgrades.</span>` : ""}</div>`;
+  const left = S.view === "yaml" ? `<div class="code">${yamlOf(c)}</div>` : defForm(c);
+  const footer = `<div class="panel" style="display:flex;gap:8px;align-items:center;padding:10px 14px">
+      <span class="hint" style="margin-right:auto">${isNew ? (fail ? `<span class="bad">${ic("x", 12)} Dry run failed: 2 problems</span>` : "") : ""}</span>
+      <button class="btn">${isNew ? "Cancel" : "Discard"}</button>
+      <button class="btn primary" ${fail || (isNew && !S.ack) || c.status === "invalid" ? "disabled" : ""}>${isNew ? "Create" : "Save"}</button></div>`;
+  return top + `<div class="cols"><div>${left}${footer}</div><div>${validationPanel(c)}</div></div>`;
+}
+
+const SKILL_BODY = {
+  postgres: `---
+name: postgres
+description: "Use the PostgreSQL database that comes with this environment -- connect, run migrations, reset it."
+---
+
+# PostgreSQL
+
+This environment has its own PostgreSQL ({{ .fleet.version }}), reachable
+only from the agent. The connection is already in the environment:
+PGHOST, PGPORT, PGUSER, PGDATABASE, PGPASSWORD -- so plain \`psql\` works.
+
+- Run migrations against it freely; it is not shared with anyone.
+- To start over: \`psql -c 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'\`
+- Data survives agent restarts (PVC, {{ .settings.storage }}), not
+  agent deletion.
+- Never print PGPASSWORD.`,
+  browser: `---
+name: browser
+description: "How to see a rendered web page, read console errors and take screenshots with the Chromium next to you."
+---
+
+# Browser
+
+Read BROWSER_CDP_URL; never guess the endpoint.
+Serve local files over http://localhost -- file:// doesn't work.
+Use cdpshot.mjs for screenshots and console errors.`,
+};
+function tabSkill(c) {
+  const body = SKILL_BODY[c.id] || SKILL_BODY.browser.replace(/browser/g, c.skill);
+  const isCore = c.tier === "core";
+  return `<div class="cols"><div><div class="panel"><h4>SKILL.md <span class="r hint">${isCore ? "built-in, overridable" : "part of the definition (<code>spec.skill</code>)"}</span></h4>
+      <div class="g2"><div class="field"><label>Name</label><input class="input mono" value="${c.skill}"></div><div class="field"><label>Description</label><input class="input" value="${esc(body.split("\n")[2].replace(/^description: "|"$/g, ""))}"></div></div>
+      <div class="field"><label>Body (Markdown) <span class="hint">templated like the definition: <code>.settings</code> <code>.fleet</code> <code>.instance</code>; never <code>.secrets</code></span></label><textarea rows="16">${esc(body.split("---\n").slice(2).join("---\n").trim())}</textarea></div>
+      <div class="pfoot"><span class="msg">Agents get the new skill on their next update.</span>${isCore ? `<button class="btn ghost" disabled>Revert to built-in</button>` : ""}<button class="btn primary">Save</button></div></div></div>
+    <div><div class="panel"><h4>Rendered for a sample agent</h4><div class="code" style="max-height:420px;white-space:pre-wrap;padding:10px 12px">${esc(body.replace("{{ .fleet.version }}", "16.4").replace("{{ .settings.storage }}", "5Gi"))}</div>
+      <div class="hint" style="margin-top:8px">Owners see this through <b>View</b> in the New instance dialog.</div></div></div></div>`;
+}
+
+function tabAgents(c) {
+  const ag = agentsOf(c);
+  const stOf = (i) => c.status === "invalid" ? `<span class="ag-st"><i class="dot r"></i> Last good render kept</span>` : (c.id === "postgres" && i === 2) ? `<span class="ag-st"><i class="dot a"></i> Update available</span>` : `<span class="ag-st"><i class="dot"></i> Up to date</span>`;
+  const nsOf = (a) => c.def && c.def.ns ? `<span class="mono">hive-${a.id}-${c.def.shortName}</span>` : `<span class="muted">—</span>`;
+  const chartOf = (a, i) => c.def && c.def.chart ? (c.id === "postgres" && i === 2 ? `<span class="mono">postgresql 16.4.0</span> <span class="hint">(16.4.1 pending)</span>` : `<span class="mono">${c.def.chart.oci.split("/").pop()} ${c.def.chart.version}</span>`) : `<span class="muted">—</span>`;
+  if (!ag.length) return `<div class="panel"><p class="muted" style="margin:0">No agent uses ${c.name} yet.</p></div>`;
+  return `<div class="panel" style="padding:0;overflow:hidden"><table class="tbl" style="margin:0">
+      <tr><th style="padding-left:16px">Agent</th><th>Owner</th><th>Type · mode</th><th>Namespace</th><th>Chart</th><th>Render</th></tr>
+      ${ag.map((a, i) => `<tr><td style="padding-left:16px"><a href="#" style="color:hsl(var(--fg));font-weight:600">${a.name}</a></td><td>${a.owner}</td><td>${a.type} · ${a.mode}</td><td>${nsOf(a)}</td><td>${chartOf(a, i)}</td><td>${stOf(i)}</td></tr>`).join("")}
+    </table></div>
+    <p class="foot-hint">${ic("info", 12)} "Update available" comes from the definition fingerprint (#292): changing a definition never restarts agents on its own. Owners (or an admin) update from the Agents page.${c.agents ? " Task agents keep their capability namespaces until the agent is deleted." : ""}</p>`;
+}
+
+// ------------------------------------------------------------------ "new" draft
+const NEWCAP = {
+  id: "metrics-stack", name: "Metrics stack", abbr: "MET", cat: "Observability", tier: "extension", source: "custom", agents: 0, skill: "metrics", ghost: true,
+  summary: "Prometheus + a small UI the agent can query while load testing.", desc: [""],
+  compat: { types: ["*"], modes: ["persistent"] }, req: {}, adds: { ns: ["hive-<id>-met"], psa: "restricted" },
+  def: { shortName: "met", ns: { psa: "restricted", quota: null }, chart: { oci: "oci://registry.example.com/charts/metrics-stack", version: "3.1.0", digest: "", cred: "charts-pull", values: 'server:\n  retention: "{{ .settings.retention }}"\nui:\n  service:\n    type: LoadBalancer\nnodeExporter:\n  enabled: true' }, env: [["PROMETHEUS_URL", "http://metrics-api.{{ .namespace }}.svc:9090"], ["METRICS_RETENTION", "{{ .settings.retention }}"]], access: [9090] },
+  settings: [{ key: "retention", type: "string", label: "Retention", default: "24h" }], fleet: [],
+};
+
+// ------------------------------------------------------------------ modals
+function modalDiff() {
+  const c = CAP["code-server"];
+  const L = (cls, t) => `<span class="l ${cls}">${esc(t)}</span>`;
+  return `<div class="modal wide"><div class="modal-head"><div><h3>${c.name}: your version vs. built-in v0.9.0</h3><p>Lines marked <span class="bad">red</span> are yours and would be lost; <span class="ok">green</span> come from the new built-in.</p></div><button class="x" onclick="go({modal:null})">${ic("x", 16)}</button></div>
+    <div class="modal-body"><div class="code diff" style="padding:8px 0">${[
+      L("hdr", "@@ spec.fleetSettings @@"),
+      L("", "    - { key: image, type: image }"),
+      L("del", "    - { key: resources, type: resources, default: { limits: { cpu: 4, memory: 8Gi } } }"),
+      L("add", "    - { key: resources, type: resources, default: { limits: { cpu: 2, memory: 4Gi } } }"),
+      L("add", "    - { key: extensions, type: string, label: \"Extensions to preinstall\" }"),
+      L("hdr", "@@ spec.agent.sidecars[code-server] @@"),
+      L("", "        image: \"{{ .fleet.image }}\""),
+      L("del", "        args: [--auth, none, --disable-telemetry, --disable-workspace-trust]"),
+      L("add", "        args: [--auth, none, --disable-telemetry]"),
+      L("add", "        readinessProbe: { httpGet: { path: /healthz, port: 8080 } }"),
+      L("add", "        env:"),
+      L("add", "          - { name: EXTENSIONS, value: \"{{ .fleet.extensions }}\" }"),
+      L("hdr", "@@ spec.skill.content @@"),
+      L("", "      The IDE shares /workspace with you."),
+      L("del", "      Our team's settings.json lives in /workspace/.vscode -- don't overwrite it."),
+    ].join("")}</div>
+    <div class="callout" style="margin:12px 0 0">${ic("info", 15)}<div class="grow"><b>Reset to built-in</b> replaces the whole definition with v0.9.0; your 3 changes are discarded. The 5 agents using it become <b>Update available</b>. To keep some of your changes, reset and then edit, or edit the definition by hand.</div></div></div>
+    <div class="modal-foot"><span class="msg">Changed by dana on 2 Oct</span><button class="btn" onclick="go({modal:null})">Keep mine</button><button class="btn primary">${ic("reset", 12)} Reset to built-in</button></div></div>`;
+}
+function modalDelete() {
+  const c = CAP[S.id] || CAP.postgres;
+  const ag = agentsOf(c);
+  return `<div class="modal"><div class="modal-head"><div><h3>Can't delete ${c.name} yet</h3><p>${ag.length} agents still use it. Remove it from them first (edit the agent, Capabilities step), or delete those agents.</p></div><button class="x" onclick="go({modal:null})">${ic("x", 16)}</button></div>
+    <div class="modal-body"><div class="cl">${ag.map((a) => `<div class="cl-row" style="grid-template-columns:minmax(0,1fr) auto auto;cursor:default"><div><b style="font-size:13px">${a.name}</b> <span class="hint">· ${a.owner} · ${a.type}</span></div><span class="mono muted">hive-${a.id}-${c.def.shortName}</span><a href="#" style="font-size:12px">Edit</a></div>`).join("")}</div>
+      <p class="hint" style="margin:12px 0 0">The <code>agenthive.io/in-use</code> finalizer blocks <code>kubectl delete</code> the same way. Removing it from an agent deletes that agent's <code>hive-&lt;id&gt;-${c.def.shortName}</code> namespace, data included (delete policy: delete).</p></div>
+    <div class="modal-foot"><button class="btn" onclick="go({modal:null})">Close</button><button class="btn danger" disabled>${ic("trash", 12)} Delete</button></div></div>`;
+}
+function modalNs() {
+  const f = (l, v, hint) => `<div class="field"><label>${l}</label><input class="input" value="${v}">${hint ? `<div class="hint">${hint}</div>` : ""}</div>`;
+  return `<div class="modal"><div class="modal-head"><div><h3>Capability namespace defaults</h3><p>Applied to every <code>hive-&lt;id&gt;-&lt;short&gt;</code> namespace whose definition sets no quota of its own.</p></div><button class="x" onclick="go({modal:null})">${ic("x", 16)}</button></div>
+    <div class="modal-body">
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));margin-bottom:8px">ResourceQuota</div>
+      <div class="g4">${f("CPU requests", "2")}${f("CPU limits", "4")}${f("Memory requests", "4Gi")}${f("Memory limits", "8Gi")}</div>
+      <div class="g4">${f("Pods", "20")}${f("PVCs", "5")}${f("Storage", "20Gi")}${f("Services", "10")}</div>
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg));margin:6px 0 8px">LimitRange (per container, when the chart sets none)</div>
+      <div class="g4">${f("Default CPU request", "100m")}${f("Default memory request", "128Mi")}${f("Default CPU limit", "1")}${f("Default memory limit", "1Gi")}</div>
+      <ul class="fixed"><li>${ic("lock", 10)} Fixed for every capability namespace: PSA baseline at most, default-deny NetworkPolicy, no LoadBalancer or NodePort Services.</li>
+        <li>Currently applies to <b style="color:hsl(var(--fg))">7 namespaces</b> from 3 capabilities (registry, PostgreSQL, Redis). Playwright grid sets its own.</li></ul>
+    </div>
+    <div class="modal-foot"><span class="msg">Changing these marks the affected agents Update available.</span><button class="btn" onclick="go({modal:null})">Cancel</button><button class="btn primary">Save</button></div></div>`;
+}
+function modalStart() {
+  const opt = (id, t, d, ex) => `<button class="start ${S.start === id ? "on" : ""}" onclick="go({start:'${id}'})"><b>${t}</b><span>${d}</span><span class="ex">${ex}</span></button>`;
+  return `<div class="modal"><div class="modal-head"><div><h3>New capability</h3><p>Pick a starting point. Every option ends up as the same <code>AgentCapability</code> definition you can edit field by field.</p></div><button class="x" onclick="go({modal:null})">${ic("x", 16)}</button></div>
+    <div class="modal-body"><div class="callout info">${ic("info", 15)}<div class="grow"><b>Later, in #192.</b> The first catalog release ships built-in capabilities only. Adding your own (this flow, OCI charts, the responsibility warning) comes with #192; it's mocked up now so the format is designed for it.</div></div><div class="starts">
+      ${opt("skill", "Skill + env", "Teach the agent something and hand it env vars or a credential. Nothing is installed.", "e.g. Slack notify, Kubernetes awareness")}
+      ${opt("chart", "Helm chart in its own namespace", "Install an OCI chart into hive-&lt;id&gt;-&lt;short&gt;, give the agent access to its ports, plus a skill.", "e.g. PostgreSQL, Redis, registry")}
+      ${opt("sidecar", "Sidecar in the agent pod", "A container next to the agent sharing its workspace, optionally with a web UI surface.", "e.g. code-server, MCP servers")}
+      ${opt("yaml", "Paste YAML", "Import a definition exported with kubectl from another install.", "kubectl get agentcapability &lt;id&gt; -o yaml")}
+    </div>
+    <div class="field" style="margin-top:14px"><label>Or copy an existing capability</label><select class="select"><option>—</option>${CAPS.filter((c) => c.tier === "extension").map((c) => `<option>${c.name}</option>`).join("")}</select></div></div>
+    <div class="modal-foot"><button class="btn" onclick="go({modal:null})">Cancel</button><button class="btn primary" onclick="go({screen:'new',tab:'definition',modal:null,val:'none'})">Continue</button></div></div>`;
+}
+
+// ------------------------------------------------------------------ notes per screen
+const NOTES = {
+  list: [
+    "<strong>One catalog</strong> for core and extensions, grouped by category; search, tier and source filters scale to a long list. Rows open a detail page.",
+    "<strong>Status</strong> is what an admin acts on: <em>Invalid</em> (failed validation, hidden from owners) and <em>Newer built-in</em> (an edited built-in with an upgrade waiting). <em>Needs attention</em> filters to those.",
+    "<strong>Namespace defaults</strong> holds the quota/LimitRange for capability namespaces that don't set one. <strong>New capability</strong> starts from a template.",
+    "Hexes match the Hive map: outlined = provides a skill. The kubectl hint is the whole export/import story.",
+    "<strong>Custom</strong> entries (PostgreSQL, Redis, Slack notify…), the Source filter and <strong>New capability</strong> arrive with user-defined capabilities, <strong>later in #192</strong>. Until then the list holds only the built-ins.",
+  ],
+  "detail-core": [
+    "<strong>Core</strong> entries (toolbox, browser, buildkit, terminal) have no Definition tab: their behavior is Go + chart templates, changed by releases. Admins edit fleet settings and the skill, as today.",
+    "<strong>Overview</strong> shows the facts from <code>GET /api/capabilities/{id}</code> and a preview of the owner's form, generated from the settings schema: the same renderer the New instance dialog uses.",
+    "<strong>Fleet settings</strong> replaces today's per-capability cards; saving marks agents Update available (#292) instead of restarting them.",
+  ],
+  "detail-ext": [
+    "<strong>Definition</strong> is a form over the <code>AgentCapability</code> spec, with a YAML view of the same object. Sections collapse to a one-line summary.",
+    "<strong>Dry run</strong> on the right: schema, templates, chart pull, chart render, manifest checks, agent pod. Save stays disabled while it fails. A <code>kubectl apply</code> gets the same check from the controller (Valid condition).",
+    "The <strong>chart warning</strong> (no impersonation; the admin is responsible) is acknowledged once per definition.",
+    "<strong>Built-ins</strong> an admin edited show <em>Newer built-in available</em> with a diff and Reset; unedited built-ins update silently.",
+    "PostgreSQL and Corporate VPN are <strong>custom</strong> capabilities, which come <strong>later (#192)</strong>. They're used here to exercise the whole format. In #191 the same editor serves the built-in extensions (registry, code-server, k8s-awareness, k8s-sandbox).",
+  ],
+  toolbox: [
+    "Each toolbox image gets a <strong>description</strong> (today's Comment column, renamed) next to its name and image. Owners pick an image in the New instance dialog from a list showing all three, the same way they pick capabilities.",
+    "<strong>Default</strong> is what a new agent gets when the owner doesn't choose. <strong>Used by</strong> shows which images can be retired.",
+  ],
+  new: [
+    "<strong>Later (#192).</strong> Adding your own capabilities isn't part of the first catalog release; this shows how it will work once #192 lands.",
+    "<strong>New capability</strong> starts from a template (skill + env, chart, sidecar, paste YAML, or copy). The template only prefills sections; the result is the same definition.",
+    "Here the dry run catches two refused things: a <strong>DaemonSet</strong> and a <strong>LoadBalancer Service</strong> (web UIs must be surfaces). Create stays disabled until both are fixed and the warning is acknowledged.",
+  ],
+};
+function notesFor() {
+  let k = "list";
+  if (S.screen === "toolbox") k = "toolbox";
+  if (S.screen === "new") k = "new";
+  else if (S.screen === "detail") k = CAP[S.id].tier === "core" ? "detail-core" : "detail-ext";
+  return `<div class="notes"><h4>Mockup notes</h4><ul>${NOTES[k].map((n) => `<li>${n}</li>`).join("")}</ul></div>`;
+}
+
+// ------------------------------------------------------------------ toolbox tab
+function renderToolbox() {
+  const row = (t, i) => `<tr>
+      <td style="padding-left:14px;width:170px"><input class="input" value="${esc(t.name)}" style="font-weight:600"></td>
+      <td><textarea rows="2" style="font:inherit;font-size:12.5px">${esc(t.desc)}</textarea></td>
+      <td style="width:330px"><div style="display:grid;grid-template-columns:1fr 84px;gap:6px"><input class="input mono" value="${t.repo}"><input class="input mono" value="${t.tag}"></div></td>
+      <td style="width:70px;text-align:center"><input type="radio" name="def" ${t.def ? "checked" : ""} style="accent-color:hsl(var(--accent))"></td>
+      <td style="width:80px" class="muted">${t.agents ? `${t.agents} agent${t.agents === 1 ? "" : "s"}` : "—"}</td>
+      <td style="width:30px"><button class="x" ${t.agents ? 'disabled title="In use"' : ""}>${ic("trash", 13)}</button></td></tr>`;
+  return `${harnessHead()}
+    <div class="panel" style="padding:0;overflow:hidden"><div style="padding:14px 16px 4px"><h4 style="margin:0 0 4px;font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:hsl(var(--mfg))">Toolbox images</h4>
+      <p class="hint" style="margin:0 0 8px">Owners pick one in the New instance dialog (Toolbox, Configure). They see the name, the description and the image, so write the description for them.</p></div>
+      <table class="tbl" style="margin:0"><tr><th style="padding-left:14px">Name</th><th>Description <span style="text-transform:none;letter-spacing:0;font-weight:400">(shown to owners)</span></th><th>Image</th><th style="text-align:center">Default</th><th>Used by</th><th></th></tr>
+      ${TOOL_IMAGES.map(row).join("")}</table>
+      <div class="pfoot" style="margin:0"><button class="btn">${ic("plus", 12)} Add image</button><span class="msg"></span><button class="btn primary">Save</button></div></div>
+    <div class="panel"><h4>Agent runtime</h4><p class="hint" style="margin:0">Unchanged from today: the runtime image isn't a capability.</p></div>`;
+}
+
+// ------------------------------------------------------------------ render
+function renderMain(keepFocus) {
+  const m = document.getElementById("main");
+  const html = (S.screen === "list" ? renderList() : S.screen === "toolbox" ? renderToolbox() : renderDetail()) + notesFor();
+  if (keepFocus) {
+    const pos = document.activeElement && document.activeElement.selectionStart;
+    m.innerHTML = html;
+    const i = m.querySelector(".toolbar .input"); if (i) { i.focus(); i.setSelectionRange(pos, pos); }
+  } else m.innerHTML = html;
+}
+function render() {
+  renderSide();
+  renderMain();
+  const md = { diff: modalDiff, delete: modalDelete, ns: modalNs, start: modalStart }[S.modal];
+  document.getElementById("modal").innerHTML = md ? `<div class="modal-back" onclick="if(event.target===this)go({modal:null})">${md()}</div>` : "";
+}
+const sel = document.getElementById("screenSel");
+sel.innerHTML = SCREENS.map((s) => `<option value="${s[0]}">${s[0].slice(0, 2)}. ${s[1]}</option>`).join("");
+sel.onchange = () => {
+  const sc = SCREENS.find((s) => s[0] === sel.value);
+  Object.assign(S, { screen: "list", id: null, tab: "overview", view: "form", modal: null, q: "", cat: "", tier: "all", src: "all", attn: false, val: "ok", ack: false, start: "chart", open: null }, sc[2]);
+  history.replaceState(null, "", "?s=" + sc[0]);
+  render();
+};
+readURL();
+const cur = new URLSearchParams(location.search).get("s"); if (cur) sel.value = cur;
+render();
+</script>
+</body>
+</html>
