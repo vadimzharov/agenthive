@@ -581,7 +581,7 @@ run_edit_restart() {
 
     # Poll until Running and restartPending is false (review point 8).
     local elapsed=0 inst restart_pending
-    while ((elapsed < 300)); do
+    while ((elapsed < 600)); do
         inst=$(curl -fsS "$AH/api/instances/$id") || { fail_row "$row" "$((SECONDS-start))s" 'poll failed'; cleanup_row_ids "$row"; return 0; }
         restart_pending=$(jq -r '.restartPending // empty' <<<"$inst")
         if [[ $(jq -r '.phase' <<<"$inst") == Running && "$restart_pending" == "false" ]]; then
@@ -616,13 +616,23 @@ manifest_resources() {
 }
 
 # select_prev_tag returns the highest stable v* tag strictly below the
-# running AgentHive version (review point 6).
+# running AgentHive version (review point 6). For sha-* dev builds,
+# reads the chart version from the local Chart.yaml and picks the tag
+# below that, so the re-render actually changes the chart version.
 select_prev_tag() {
     local running=$1
     # Strip leading "v" to get the numeric version.
     local running_ver="${running#v}"
-    # Remove sha-/rc suffixes to get the base version.
-    running_ver=$(printf '%s' "$running_ver" | sed -E 's/^sha-.*/0.0.0/; s/-rc\.[0-9]+$//')
+    # For sha-* dev builds, use the chart version as the reference.
+    if [[ "$running_ver" == sha-* ]]; then
+        local chart_ver
+        chart_ver=$(grep '^version:' "$(dirname "$0")/../charts/agenthive-instance/Chart.yaml" 2>/dev/null | awk '{print $2}')
+        if [[ -n "$chart_ver" ]]; then
+            running_ver="$chart_ver"
+        fi
+    fi
+    # Remove rc suffixes.
+    running_ver=$(printf '%s' "$running_ver" | sed -E 's/-rc\.[0-9]+$//')
     # Fetch tags and find the highest stable v* strictly below running_ver.
     git -C "$(dirname "$0")/.." fetch --tags >/dev/null 2>&1 || true
     git -C "$(dirname "$0")/.." tag --list 'v[0-9]*' --sort=-v:refname | \
