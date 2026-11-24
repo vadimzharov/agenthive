@@ -205,7 +205,7 @@ func TestPostRendererRejectsConflictingNames(t *testing.T) {
 		{Name: "second", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "SECOND"}}, Sidecars: []corev1.Container{{Name: "unique-two", Image: "busybox", SecurityContext: restrictedSecurityContext()}}, Volumes: []corev1.Volume{{Name: "unique-volume-two", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}, Objects: []*unstructured.Unstructured{object}}},
 	}
 	_, err := NewPostRenderer("ns", "restricted", additions).Run(bytes.NewBuffer(base))
-	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("extension \"second\" and extension \"first\" both define object ConfigMap/shared")) {
+	if err == nil || !bytes.Contains([]byte(err.Error()), []byte("extension \"second\" and extension \"first\" both define object")) {
 		t.Fatalf("error = %v", err)
 	}
 }
@@ -225,6 +225,78 @@ func TestPostRendererValidation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := NewPostRenderer("ns", "restricted", []Addition{tc.add}).Run(bytes.NewBuffer(base))
+			if err == nil || !bytes.Contains([]byte(err.Error()), []byte(tc.want)) {
+				t.Fatalf("error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestExtensionObjectKindAllowlist(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent")
+	tests := []struct {
+		name string
+		add  Addition
+		want string
+	}{
+		{name: "disallowed RBAC", add: Addition{Name: "rbac", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding", "metadata": map[string]interface{}{"name": "bind"}}}}}}, want: "disallowed"},
+		{name: "disallowed Role", add: Addition{Name: "role", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": map[string]interface{}{"name": "r"}}}}}}, want: "disallowed"},
+		{name: "Service LoadBalancer rejected", add: Addition{Name: "svc", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "Service", "metadata": map[string]interface{}{"name": "s"}, "spec": map[string]interface{}{"type": "LoadBalancer"}}}}}}, want: "disallowed type \"LoadBalancer\""},
+		{name: "Service NodePort rejected", add: Addition{Name: "svc", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "Service", "metadata": map[string]interface{}{"name": "s"}, "spec": map[string]interface{}{"type": "NodePort"}}}}}}, want: "disallowed type \"NodePort\""},
+		{name: "Service ClusterIP allowed", add: Addition{Name: "svc", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "Service", "metadata": map[string]interface{}{"name": "s"}, "spec": map[string]interface{}{"type": "ClusterIP"}}}}}}, want: ""},
+		{name: "Ingress allowed", add: Addition{Name: "ing", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": map[string]interface{}{"name": "i"}}}}}}, want: ""},
+		{name: "HTTPRoute allowed", add: Addition{Name: "rt", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "gateway.networking.k8s.io/v1", "kind": "HTTPRoute", "metadata": map[string]interface{}{"name": "r"}}}}}}, want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewPostRenderer("ns", "restricted", []Addition{tc.add}).Run(bytes.NewBuffer(base))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
+			if err == nil || !bytes.Contains([]byte(err.Error()), []byte(tc.want)) {
+				t.Fatalf("error = %v, want substring %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestExtensionCredentialIsolation(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent")
+	tests := []struct {
+		name string
+		add  Addition
+		want string
+	}{
+		{name: "sidecar env secretKeyRef to chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "s", Image: "busybox", SecurityContext: restrictedSecurityContext(), Env: []corev1.EnvVar{{Name: "KEY", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "key", LocalObjectReference: corev1.LocalObjectReference{Name: "server-auth"}}}}}}}}}, want: "references Secret \"server-auth\""},
+		{name: "sidecar env configMapKeyRef to chart ConfigMap", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "s", Image: "busybox", SecurityContext: restrictedSecurityContext(), Env: []corev1.EnvVar{{Name: "K", ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{Key: "k", LocalObjectReference: corev1.LocalObjectReference{Name: "agent-config"}}}}}}}}}, want: "references ConfigMap \"agent-config\""},
+		{name: "sidecar envFrom SecretRef to chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "s", Image: "busybox", SecurityContext: restrictedSecurityContext(), EnvFrom: []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "env-secrets"}}}}}}}}, want: "envFrom references Secret \"env-secrets\""},
+		{name: "sidecar envFrom ConfigMapRef to chart ConfigMap", add: Addition{Name: "x", PodAdditions: PodAdditions{Sidecars: []corev1.Container{{Name: "s", Image: "busybox", SecurityContext: restrictedSecurityContext(), EnvFrom: []corev1.EnvFromSource{{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "agent-config"}}}}}}}}, want: "envFrom references ConfigMap \"agent-config\""},
+		{name: "own volume secret pointing at chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "server-auth"}}}}}}, want: "references Secret \"server-auth\""},
+		{name: "own volume configMap pointing at chart ConfigMap", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "agent-config"}}}}}}}, want: "references ConfigMap \"agent-config\""},
+		{name: "projected volume with chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{Secret: &corev1.SecretProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "server-auth"}}}}}}}}}}, want: "projected Secret \"server-auth\""},
+		{name: "projected volume with chart ConfigMap", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{{ConfigMap: &corev1.ConfigMapProjection{LocalObjectReference: corev1.LocalObjectReference{Name: "agent-config"}}}}}}}}}}, want: "projected ConfigMap \"agent-config\""},
+		{name: "hostPath disallowed", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{HostPath: &corev1.HostPathVolumeSource{Path: "/etc"}}}}}}, want: "disallowed hostPath"},
+		{name: "CSI disallowed", add: Addition{Name: "x", PodAdditions: PodAdditions{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{CSI: &corev1.CSIVolumeSource{Driver: "ebs.csi.aws.com"}}}}}}, want: "disallowed CSI"},
+		{name: "agent env secretKeyRef to chart Secret", add: Addition{Name: "x", PodAdditions: PodAdditions{Env: []corev1.EnvVar{{Name: "KEY", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "key", LocalObjectReference: corev1.LocalObjectReference{Name: "server-auth"}}}}}}}, want: "references Secret \"server-auth\""},
+		// Positive cases: extension's own Secret and ConfigMap
+		{name: "own Secret allowed in env", add: Addition{Name: "x", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]interface{}{"name": "my-secret"}}}}, Env: []corev1.EnvVar{{Name: "K", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{Key: "k", LocalObjectReference: corev1.LocalObjectReference{Name: "my-secret"}}}}}}}, want: ""},
+		{name: "own ConfigMap allowed in env", add: Addition{Name: "x", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]interface{}{"name": "my-cm"}}}}, Env: []corev1.EnvVar{{Name: "K", ValueFrom: &corev1.EnvVarSource{ConfigMapKeyRef: &corev1.ConfigMapKeySelector{Key: "k", LocalObjectReference: corev1.LocalObjectReference{Name: "my-cm"}}}}}}}, want: ""},
+		{name: "own Secret allowed in volume", add: Addition{Name: "x", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "Secret", "metadata": map[string]interface{}{"name": "my-secret"}}}}, Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: "my-secret"}}}}}}, want: ""},
+		{name: "own ConfigMap allowed in volume", add: Addition{Name: "x", PodAdditions: PodAdditions{Objects: []*unstructured.Unstructured{{Object: map[string]interface{}{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]interface{}{"name": "my-cm"}}}}, Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "my-cm"}}}}}}}, want: ""},
+		{name: "own PVC allowed in volume", add: Addition{Name: "x", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{{ObjectMeta: metav1.ObjectMeta{Name: "my-pvc"}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("1Gi")}}}}}, Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "my-pvc"}}}}}}, want: ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := NewPostRenderer("ns", "restricted", []Addition{tc.add}).Run(bytes.NewBuffer(base))
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				return
+			}
 			if err == nil || !bytes.Contains([]byte(err.Error()), []byte(tc.want)) {
 				t.Fatalf("error = %v, want substring %q", err, tc.want)
 			}

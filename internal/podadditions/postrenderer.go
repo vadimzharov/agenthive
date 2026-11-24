@@ -24,6 +24,19 @@ import (
 const roleLabel = "agenthive.io/role"
 const agentRole = "agent"
 
+// Allowed apiVersion/kind combinations for extension Objects.
+// Only namespace-scoped, non-RBAC, non-cluster-level resources.
+var allowedObjectKinds = map[string]struct{}{
+	"v1/ConfigMap":                                 {},
+	"v1/Secret":                                    {},
+	"v1/Service":                                   {},
+	"v1/PersistentVolumeClaim":                     {},
+	"networking.k8s.io/v1/Ingress":                 {},
+	"gateway.networking.k8s.io/v1/HTTPRoute":       {},
+	"gateway.networking.k8s.io/v1beta1/HTTPRoute":  {},
+	"gateway.networking.k8s.io/v1alpha2/HTTPRoute": {},
+}
+
 // PodAdditions is one extension's typed contribution to the agent pod.
 type PodAdditions struct {
 	Env            []corev1.EnvVar
@@ -93,7 +106,7 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		kind := obj.GetKind()
 		name := obj.GetName()
 		if kind != "" && name != "" {
-			objectNames[kind+"/"+name] = "chart"
+			objectNames[obj.GetAPIVersion()+"/"+kind+"/"+name] = "chart"
 		}
 		if obj.GetLabels()[roleLabel] == agentRole && (kind == "StatefulSet" || kind == "Job") {
 			markerCount++
@@ -173,7 +186,30 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		if owner == "" {
 			owner = "unknown"
 		}
+		ownSecrets := make(map[string]struct{})
+		ownConfigMaps := make(map[string]struct{})
+		ownClaims := make(map[string]struct{})
+		for _, obj := range add.Objects {
+			if obj == nil {
+				return nil, fmt.Errorf("extension %q contributed a nil object", owner)
+			}
+			if err := validateExtensionObject(owner, obj); err != nil {
+				return nil, err
+			}
+			switch obj.GetKind() {
+			case "Secret":
+				ownSecrets[obj.GetName()] = struct{}{}
+			case "ConfigMap":
+				ownConfigMaps[obj.GetName()] = struct{}{}
+			}
+		}
+		for _, claim := range add.VolumeClaims {
+			ownClaims[claim.Name] = struct{}{}
+		}
 		for _, env := range add.Env {
+			if err := validateEnvReferences(owner, env, ownSecrets, ownConfigMaps); err != nil {
+				return nil, err
+			}
 			if previous, ok := envOwners[env.Name]; ok {
 				return nil, fmt.Errorf("extension %q and %s both define env %s", owner, ownerName(previous), env.Name)
 			}
@@ -182,6 +218,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		}
 		ownVolumes := make(map[string]struct{}, len(add.Volumes))
 		for _, volume := range add.Volumes {
+			if err := validateVolumeReferences(owner, volume, ownSecrets, ownConfigMaps, ownClaims); err != nil {
+				return nil, err
+			}
 			if previous, ok := volumeOwners[volume.Name]; ok {
 				return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), volume.Name)
 			}
@@ -195,6 +234,23 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				return nil, fmt.Errorf("extension %q and %s both define container %s", owner, ownerName(previous), container.Name)
 			}
 			containerOwners[container.Name] = owner
+			for _, env := range container.Env {
+				if err := validateEnvReferences(owner+" container "+container.Name, env, ownSecrets, ownConfigMaps); err != nil {
+					return nil, err
+				}
+			}
+			for _, envFrom := range container.EnvFrom {
+				if envFrom.SecretRef != nil {
+					if _, ok := ownSecrets[envFrom.SecretRef.Name]; !ok {
+						return nil, fmt.Errorf("extension %q container %q envFrom references Secret %q not owned by the extension", owner, container.Name, envFrom.SecretRef.Name)
+					}
+				}
+				if envFrom.ConfigMapRef != nil {
+					if _, ok := ownConfigMaps[envFrom.ConfigMapRef.Name]; !ok {
+						return nil, fmt.Errorf("extension %q container %q envFrom references ConfigMap %q not owned by the extension", owner, container.Name, envFrom.ConfigMapRef.Name)
+					}
+				}
+			}
 			for _, mount := range container.VolumeMounts {
 				if mount.Name == "workspace" {
 					continue
@@ -240,7 +296,10 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			if obj == nil {
 				return nil, fmt.Errorf("extension %q contributed a nil object", owner)
 			}
-			key := obj.GetKind() + "/" + obj.GetName()
+			if err := validateExtensionObject(owner, obj); err != nil {
+				return nil, err
+			}
+			key := obj.GetAPIVersion() + "/" + obj.GetKind() + "/" + obj.GetName()
 			if previous, ok := objectNames[key]; ok {
 				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
 			}
@@ -289,6 +348,88 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		output.WriteByte('\n')
 	}
 	return &output, nil
+}
+
+func validateExtensionObject(owner string, obj *unstructured.Unstructured) error {
+	av := obj.GetAPIVersion()
+	kind := obj.GetKind()
+	if _, ok := allowedObjectKinds[av+"/"+kind]; !ok {
+		return fmt.Errorf("extension %q contributed disallowed object %q (apiVersion %q)", owner, kind, av)
+	}
+	// Service must not be LoadBalancer or NodePort
+	if kind == "Service" {
+		if svcType, found, err := unstructured.NestedString(obj.Object, "spec", "type"); err == nil && found {
+			if svcType == "LoadBalancer" || svcType == "NodePort" {
+				return fmt.Errorf("extension %q contributed Service with disallowed type %q (only ClusterIP and headless are allowed)", owner, svcType)
+			}
+		}
+	}
+	return nil
+}
+
+func validateEnvReferences(owner string, env corev1.EnvVar, ownSecrets, ownConfigMaps map[string]struct{}) error {
+	if env.ValueFrom == nil {
+		return nil
+	}
+	if env.ValueFrom.SecretKeyRef != nil {
+		if _, ok := ownSecrets[env.ValueFrom.SecretKeyRef.Name]; !ok {
+			return fmt.Errorf("extension %q env %q references Secret %q not owned by the extension", owner, env.Name, env.ValueFrom.SecretKeyRef.Name)
+		}
+	}
+	if env.ValueFrom.ConfigMapKeyRef != nil {
+		if _, ok := ownConfigMaps[env.ValueFrom.ConfigMapKeyRef.Name]; !ok {
+			return fmt.Errorf("extension %q env %q references ConfigMap %q not owned by the extension", owner, env.Name, env.ValueFrom.ConfigMapKeyRef.Name)
+		}
+	}
+	return nil
+}
+
+func validateVolumeReferences(owner string, vol corev1.Volume, ownSecrets, ownConfigMaps, ownClaims map[string]struct{}) error {
+	if vol.EmptyDir != nil {
+		return nil
+	}
+	if vol.DownwardAPI != nil {
+		return nil
+	}
+	if vol.Secret != nil {
+		if _, ok := ownSecrets[vol.Secret.SecretName]; !ok {
+			return fmt.Errorf("extension %q volume %q references Secret %q not owned by the extension", owner, vol.Name, vol.Secret.SecretName)
+		}
+	}
+	if vol.ConfigMap != nil {
+		if _, ok := ownConfigMaps[vol.ConfigMap.Name]; !ok {
+			return fmt.Errorf("extension %q volume %q references ConfigMap %q not owned by the extension", owner, vol.Name, vol.ConfigMap.Name)
+		}
+	}
+	if vol.Projected != nil {
+		for _, src := range vol.Projected.Sources {
+			if src.Secret != nil {
+				if _, ok := ownSecrets[src.Secret.Name]; !ok {
+					return fmt.Errorf("extension %q volume %q projected Secret %q not owned by the extension", owner, vol.Name, src.Secret.Name)
+				}
+			}
+			if src.ConfigMap != nil {
+				if _, ok := ownConfigMaps[src.ConfigMap.Name]; !ok {
+					return fmt.Errorf("extension %q volume %q projected ConfigMap %q not owned by the extension", owner, vol.Name, src.ConfigMap.Name)
+				}
+			}
+		}
+	}
+	if vol.PersistentVolumeClaim != nil {
+		if _, ok := ownClaims[vol.PersistentVolumeClaim.ClaimName]; !ok {
+			return fmt.Errorf("extension %q volume %q references PVC %q not owned by the extension", owner, vol.Name, vol.PersistentVolumeClaim.ClaimName)
+		}
+	}
+	if vol.HostPath != nil {
+		return fmt.Errorf("extension %q volume %q uses disallowed hostPath", owner, vol.Name)
+	}
+	if vol.CSI != nil {
+		return fmt.Errorf("extension %q volume %q uses disallowed CSI driver %q", owner, vol.Name, vol.CSI.Driver)
+	}
+	if vol.AzureFile != nil || vol.AzureDisk != nil || vol.GCEPersistentDisk != nil || vol.AWSElasticBlockStore != nil || vol.Flocker != nil || vol.ISCSI != nil || vol.NFS != nil || vol.GitRepo != nil || vol.PortworxVolume != nil || vol.ScaleIO != nil || vol.StorageOS != nil || vol.VsphereVolume != nil || vol.CephFS != nil || vol.FlexVolume != nil || vol.Quobyte != nil {
+		return fmt.Errorf("extension %q volume %q uses disallowed volume source", owner, vol.Name)
+	}
+	return nil
 }
 
 func validateAgentContainer(original, current corev1.Container, envPrefix, mountPrefix int) error {
