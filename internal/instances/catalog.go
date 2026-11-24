@@ -271,7 +271,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBrowserRepository + `","tag":"` + defaultBrowserTag + `"}`)},
-			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultBrowserRequestsCPU + `","memory":"` + defaultBrowserRequestsMemory + `"},"limits":{"memory":"` + defaultBrowserLimitsMemory + `"}`)},
+			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultBrowserRequestsCPU + `","memory":"` + defaultBrowserRequestsMemory + `"},"limits":{"memory":"` + defaultBrowserLimitsMemory + `"}}`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultBrowserLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
 
@@ -286,7 +286,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBuildkitRepository + `","tag":"` + defaultBuildkitTag + `"}`)},
-			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultBuildkitRequestsCPU + `","memory":"` + defaultBuildkitRequestsMemory + `"},"limits":{"cpu":"` + defaultBuildkitLimitsCPU + `","memory":"` + defaultBuildkitLimitsMemory + `"}`)},
+			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultBuildkitRequestsCPU + `","memory":"` + defaultBuildkitRequestsMemory + `"},"limits":{"cpu":"` + defaultBuildkitLimitsCPU + `","memory":"` + defaultBuildkitLimitsMemory + `"}}`)},
 			{Key: "isolation", Type: "enum", Values: []string{"rootless", "kata", "privileged"}, Default: json.RawMessage(`"rootless"`)},
 			{Key: "userNamespace", Type: "bool", Default: json.RawMessage("true")},
 			{Key: "runtimeClassName", Type: "string", Label: "Runtime class (kata)"},
@@ -302,7 +302,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.Settings = []SettingSchema{}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultRegistryRepository + `","tag":"` + defaultRegistryTag + `"}`)},
-			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultRegistryRequestsCPU + `","memory":"` + defaultRegistryRequestsMemory + `"},"limits":{"memory":"` + defaultRegistryLimitsMemory + `"}`)},
+			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultRegistryRequestsCPU + `","memory":"` + defaultRegistryRequestsMemory + `"},"limits":{"memory":"` + defaultRegistryLimitsMemory + `"}}`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultRegistryLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
 
@@ -316,7 +316,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultCodeServerRepository + `","tag":"` + defaultCodeServerTag + `"}`)},
-			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultCodeServerRequestsCPU + `","memory":"` + defaultCodeServerRequestsMemory + `"},"limits":{"memory":"` + defaultCodeServerLimitsMemory + `"}`)},
+			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultCodeServerRequestsCPU + `","memory":"` + defaultCodeServerRequestsMemory + `"},"limits":{"memory":"` + defaultCodeServerLimitsMemory + `"}}`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultCodeServerLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
 

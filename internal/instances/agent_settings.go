@@ -354,9 +354,34 @@ type HarnessToolImage struct {
 	IsDefault   bool   `json:"isDefault"`
 }
 
+// MarshalJSON outputs both 'comment' and 'description' with the same value,
+// for the deprecation window where both fields are supported.
+func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
+	val := h.Description
+	if val == "" {
+		val = h.Comment
+	}
+	type Plain struct {
+		Name        string `json:"name"`
+		Repository  string `json:"repository"`
+		Tag         string `json:"tag"`
+		Comment     string `json:"comment"`
+		Description string `json:"description"`
+		IsDefault   bool   `json:"isDefault"`
+	}
+	return json.Marshal(Plain{
+		Name:        h.Name,
+		Repository:  h.Repository,
+		Tag:         h.Tag,
+		Comment:     val,
+		Description: val,
+		IsDefault:   h.IsDefault,
+	})
+}
+
 // UnmarshalJSON implements custom JSON unmarshaling for HarnessToolImage
 // to support both 'description' and 'comment' fields. If both are present
-// they must be equal, otherwise unmarshal returns an error.
+// and non-empty they must be equal, otherwise unmarshal returns an error.
 func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 	type Alias HarnessToolImage
 	aux := &struct {
@@ -371,28 +396,28 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	_, hasComment := raw["comment"]
-	_, hasDesc := raw["description"]
+	var commentVal, descVal string
+	hasComment, hasDesc := false, false
+	if v, ok := raw["comment"]; ok {
+		hasComment = true
+		json.Unmarshal(v, &commentVal)
+	}
+	if v, ok := raw["description"]; ok {
+		hasDesc = true
+		json.Unmarshal(v, &descVal)
+	}
 
-	// If both comment and description are present, they must be equal.
-	if hasComment && hasDesc {
-		var commentVal, descVal string
-		if err := json.Unmarshal(raw["comment"], &commentVal); err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw["description"], &descVal); err != nil {
-			return err
-		}
+	// If both are present and non-empty, they must be equal.
+	if hasComment && hasDesc && commentVal != "" && descVal != "" {
 		if commentVal != descVal {
 			return fmt.Errorf("comment and description must be equal when both are provided")
 		}
-	} else if hasComment && !hasDesc {
-		// If only comment is present, set description to match.
-		var commentVal string
-		if err := json.Unmarshal(raw["comment"], &commentVal); err != nil {
-			return err
-		}
+	} else if hasComment && commentVal != "" {
+		// comment takes precedence when description is absent or empty.
 		h.Description = commentVal
+	} else if hasDesc && descVal != "" {
+		// description takes precedence when comment is absent or empty.
+		h.Comment = descVal
 	}
 
 	// Use standard unmarshaling for all fields.
@@ -400,9 +425,12 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 		return err
 	}
 
-	// If description was set but comment wasn't, sync comment.
-	if h.Description != "" && h.Comment == "" && !hasComment {
+	// Sync both fields so they always hold the same value.
+	if h.Description != "" && h.Comment == "" {
 		h.Comment = h.Description
+	}
+	if h.Comment != "" && h.Description == "" {
+		h.Description = h.Comment
 	}
 
 	return nil

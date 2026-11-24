@@ -1,0 +1,618 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+func newCatalogTestServer(t *testing.T) *catalogTestServer {
+	t.Helper()
+	k8s := fake.NewSimpleClientset()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(k8s, dyn, "agenthive")
+
+	agentSettings := instances.NewAgentSettingsStore(k8s, "agenthive")
+	ctx := context.Background()
+
+	// Seed agent defaults.
+	for _, at := range instances.AllAgentTypes() {
+		if err := agentSettings.Set(ctx, at, "default-repo", "default-tag"); err != nil {
+			t.Fatalf("set agent defaults %s: %v", at, err)
+		}
+	}
+	agentSettings.SetDefaultToolsImage("ghcr.io/vadimzharov/agent-tools", "v1.0.0")
+	agentSettings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	prov := instances.NewProvisioner(k8s, nil, nil, nil, store, nil, agentSettings, nil, instances.ProvisionerConfig{}, nil)
+	s := &Server{
+		provisioner:   prov,
+		agentSettings: agentSettings,
+		mux:           http.NewServeMux(),
+		authenticator: &NoneAuthenticator{},
+		authMode:      AuthModeNone,
+		auditLogger:   nil,
+		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:   map[string]browserAuthEntry{},
+	}
+	s.routes()
+	return &catalogTestServer{
+		Server: s,
+		k8s:    k8s,
+		store:  store,
+	}
+}
+
+type catalogTestServer struct {
+	*Server
+	k8s   *fake.Clientset
+	store *instances.Store
+}
+
+func doCatalogRequest(s *catalogTestServer, method, path string, body interface{}) *httptest.ResponseRecorder {
+	var r *http.Request
+	if body != nil {
+		data, _ := json.Marshal(body)
+		r = httptest.NewRequest(method, path, strings.NewReader(string(data)))
+		r.Header.Set("Content-Type", "application/json")
+	} else {
+		r = httptest.NewRequest(method, path, nil)
+	}
+	rec := httptest.NewRecorder()
+	s.Server.mux.ServeHTTP(rec, r)
+	return rec
+}
+
+// ---------- Catalog list ----------
+
+func TestCatalogListReturnsAllCapabilities(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	body := rec.Body.String()
+	if body == "" {
+		t.Fatal("empty response body")
+	}
+
+	var entries []instances.CapabilityInfo
+	if err := json.Unmarshal([]byte(body), &entries); err != nil {
+		t.Fatalf("decode: %v\nbody: %s", err, body[:min(500, len(body))])
+	}
+
+	if len(entries) != 8 {
+		t.Fatalf("got %d entries, want 8", len(entries))
+	}
+
+	// Check order.
+	wantIDs := []string{"toolbox", "terminal", "browser", "buildkit", "registry", "code-server", "k8s-awareness", "k8s-sandbox"}
+	for i, want := range wantIDs {
+		if entries[i].ID != want {
+			t.Errorf("entries[%d].id = %q, want %q", i, entries[i].ID, want)
+		}
+	}
+
+	// List endpoint should NOT include description or skill content.
+	for _, e := range entries {
+		if e.Description != "" {
+			t.Errorf("entry %q: description should be empty in list", e.ID)
+		}
+		if e.Skill != nil && e.Skill.Content != "" {
+			t.Errorf("entry %q: skill.content should be empty in list", e.ID)
+		}
+	}
+}
+
+func TestCatalogListTiersAndCategories(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	want := map[string]struct {
+		tier     string
+		category string
+	}{
+		"toolbox":       {"core", "Dev tools"},
+		"terminal":      {"core", "Dev tools"},
+		"browser":       {"core", "Dev tools"},
+		"buildkit":      {"core", "Build & ship"},
+		"registry":      {"extension", "Build & ship"},
+		"code-server":   {"extension", "Dev tools"},
+		"k8s-awareness": {"extension", "Kubernetes"},
+		"k8s-sandbox":   {"extension", "Kubernetes"},
+	}
+
+	for _, e := range entries {
+		w, ok := want[e.ID]
+		if !ok {
+			t.Errorf("unexpected capability %q", e.ID)
+			continue
+		}
+		if e.Tier != w.tier {
+			t.Errorf("%s: tier = %q, want %q", e.ID, e.Tier, w.tier)
+		}
+		if e.Category != w.category {
+			t.Errorf("%s: category = %q, want %q", e.ID, e.Category, w.category)
+		}
+	}
+}
+
+func TestCatalogListAllAvailableForAdmin(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	for _, e := range entries {
+		if !e.Available {
+			t.Errorf("%s: available = false for admin, want true", e.ID)
+		}
+		if e.UnavailableReason != nil {
+			t.Errorf("%s: unavailableReason = %q for admin, want nil", e.ID, *e.UnavailableReason)
+		}
+	}
+}
+
+// ---------- Catalog detail ----------
+
+func TestCatalogDetailIncludesDescription(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities/buildkit", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	var entry instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entry)
+
+	if entry.ID != "buildkit" {
+		t.Fatalf("id = %q, want buildkit", entry.ID)
+	}
+	if entry.Description == "" {
+		t.Error("description should be non-empty in detail endpoint")
+	}
+}
+
+func TestCatalogDetailIncludesSkillName(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities/buildkit", nil)
+	var entry instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entry)
+
+	if entry.Skill == nil {
+		t.Fatal("skill should not be nil for buildkit")
+	}
+	if entry.Skill.Name != "buildkitd" {
+		t.Errorf("skill.name = %q, want buildkitd", entry.Skill.Name)
+	}
+}
+
+func TestCatalogDetail404(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities/nonexistent", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------- Role-based availability ----------
+
+func TestCatalogNonAdminBuildkitGated(t *testing.T) {
+	s := newCatalogTestServer(t)
+	// Set gating: disallow buildkit for non-admins.
+	if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{
+		AllowBuildkit:   false,
+		AllowK8sSandbox: false,
+	}); err != nil {
+		t.Fatalf("set gating: %v", err)
+	}
+
+	// Simulate non-admin.
+	s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:alice", Via: "local"}}
+	s.authMode = AuthModeLocal
+
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	for _, e := range entries {
+		switch e.ID {
+		case "buildkit":
+			if e.Available {
+				t.Error("buildkit should not be available for non-admin when gated")
+			}
+			if e.UnavailableReason == nil || *e.UnavailableReason != "requires admin role" {
+				t.Errorf("buildkit unavailableReason = %v, want 'requires admin role'", e.UnavailableReason)
+			}
+		case "k8s-sandbox":
+			if e.Available {
+				t.Error("k8s-sandbox should not be available for non-admin when gated")
+			}
+			if e.UnavailableReason == nil || *e.UnavailableReason != "requires admin role" {
+				t.Errorf("k8s-sandbox unavailableReason = %v, want 'requires admin role'", e.UnavailableReason)
+			}
+		default:
+			if !e.Available {
+				t.Errorf("%s should be available for non-admin", e.ID)
+			}
+		}
+	}
+}
+
+func TestCatalogAuthModeNoneAllAvailable(t *testing.T) {
+	s := newCatalogTestServer(t)
+	// AuthModeNone: all callers are admin.
+	// Even with gating, everything should be available.
+	if err := s.agentSettings.SetUserFieldGatingSettings(context.Background(), instances.UserFieldGatingSettings{
+		AllowBuildkit:   false,
+		AllowK8sSandbox: false,
+	}); err != nil {
+		t.Fatalf("set gating: %v", err)
+	}
+
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	for _, e := range entries {
+		if !e.Available {
+			t.Errorf("%s: available = false with auth.mode=none, want true", e.ID)
+		}
+	}
+}
+
+// ---------- Fleet settings ----------
+
+func TestFleetSettingsGetBuildkit(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities/buildkit/fleet-settings", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp instances.FleetSettingsResponse
+	json.NewDecoder(rec.Body).Decode(&resp)
+
+	if len(resp.Schema) == 0 {
+		t.Error("schema should not be empty")
+	}
+	if resp.Values == nil {
+		t.Error("values should not be nil")
+	}
+
+	// Check that image is present with defaults.
+	img, ok := resp.Values["image"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("image not a map: %T", resp.Values["image"])
+	}
+	if img["repository"] != "moby/buildkit" {
+		t.Errorf("image.repository = %v, want moby/buildkit", img["repository"])
+	}
+	if img["tag"] != "latest" {
+		t.Errorf("image.tag = %v, want latest", img["tag"])
+	}
+}
+
+func TestFleetSettingsPutBuildkitImage(t *testing.T) {
+	s := newCatalogTestServer(t)
+	// PUT buildkit image.
+	body := map[string]interface{}{
+		"values": map[string]interface{}{
+			"image": map[string]interface{}{
+				"repository": "moby/buildkit",
+				"tag":        "v0.19.0",
+			},
+		},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET to verify.
+	rec = doCatalogRequest(s, "GET", "/api/capabilities/buildkit/fleet-settings", nil)
+	var resp instances.FleetSettingsResponse
+	json.NewDecoder(rec.Body).Decode(&resp)
+
+	img, ok := resp.Values["image"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("image not a map: %T", resp.Values["image"])
+	}
+	if img["tag"] != "v0.19.0" {
+		t.Errorf("image.tag = %v, want v0.19.0", img["tag"])
+	}
+}
+
+func TestFleetSettingsPutUnknownKey400(t *testing.T) {
+	s := newCatalogTestServer(t)
+	body := map[string]interface{}{
+		"values": map[string]interface{}{
+			"unknownKey": "value",
+		},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400, body: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestFleetSettingsPut404(t *testing.T) {
+	s := newCatalogTestServer(t)
+	body := map[string]interface{}{
+		"values": map[string]interface{}{
+			"label": "X",
+		},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/nonexistent/fleet-settings", body)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
+	}
+}
+
+// ---------- Alias equivalence ----------
+
+func TestFleetSettingsAliasEquivalenceWrite(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// PUT through new endpoint.
+	body := map[string]interface{}{
+		"values": map[string]interface{}{
+			"image": map[string]interface{}{
+				"repository": "myregistry/buildkit",
+				"tag":        "v0.12.0",
+			},
+		},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT fleet-settings status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET through alias endpoint.
+	rec = doCatalogRequest(s, "GET", "/api/settings/harness-capability-images", nil)
+	var images instances.HarnessCapabilityImages
+	json.NewDecoder(rec.Body).Decode(&images)
+
+	if images.BuildkitRepository != "myregistry/buildkit" {
+		t.Errorf("alias: BuildkitRepository = %q, want myregistry/buildkit", images.BuildkitRepository)
+	}
+	if images.BuildkitTag != "v0.12.0" {
+		t.Errorf("alias: BuildkitTag = %q, want v0.12.0", images.BuildkitTag)
+	}
+}
+
+func TestFleetSettingsAliasEquivalenceRead(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// PUT through alias endpoint.
+	body := instances.HarnessCapabilityImages{
+		BuildkitRepository: "alias/buildkit",
+		BuildkitTag:        "v0.11.0",
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/settings/harness-capability-images", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT alias status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET through new endpoint.
+	rec = doCatalogRequest(s, "GET", "/api/capabilities/buildkit/fleet-settings", nil)
+	var resp instances.FleetSettingsResponse
+	json.NewDecoder(rec.Body).Decode(&resp)
+
+	img, ok := resp.Values["image"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("image not a map: %T", resp.Values["image"])
+	}
+	if img["repository"] != "alias/buildkit" {
+		t.Errorf("new endpoint: image.repository = %v, want alias/buildkit", img["repository"])
+	}
+	if img["tag"] != "v0.11.0" {
+		t.Errorf("new endpoint: image.tag = %v, want v0.11.0", img["tag"])
+	}
+}
+
+// ---------- HarnessToolImage comment/description alias ----------
+
+func TestHarnessToolImageCommentAlias(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// PUT with comment field.
+	body := []instances.HarnessToolImage{
+		{Name: "Default", Repository: "ghcr.io/vadimzharov/agent-tools", Tag: "v1.0.0", Comment: "my description", IsDefault: true},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/settings/harness-tool-images", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET and verify description is returned.
+	rec = doCatalogRequest(s, "GET", "/api/settings/harness-tool-images", nil)
+	var images []instances.HarnessToolImage
+	json.NewDecoder(rec.Body).Decode(&images)
+
+	if len(images) != 1 {
+		t.Fatalf("got %d images, want 1", len(images))
+	}
+	if images[0].Description != "my description" {
+		t.Errorf("description = %q, want 'my description'", images[0].Description)
+	}
+	if images[0].Comment != "my description" {
+		t.Errorf("comment = %q, want 'my description'", images[0].Comment)
+	}
+}
+
+func TestHarnessToolImageDescriptionField(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// PUT with description field.
+	body := []instances.HarnessToolImage{
+		{Name: "Default", Repository: "ghcr.io/vadimzharov/agent-tools", Tag: "v1.0.0", Description: "via description", IsDefault: true},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/settings/harness-tool-images", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// GET and verify both fields.
+	rec = doCatalogRequest(s, "GET", "/api/settings/harness-tool-images", nil)
+	var images []instances.HarnessToolImage
+	json.NewDecoder(rec.Body).Decode(&images)
+
+	if images[0].Description != "via description" {
+		t.Errorf("description = %q, want 'via description'", images[0].Description)
+	}
+	if images[0].Comment != "via description" {
+		t.Errorf("comment = %q, want 'via description'", images[0].Comment)
+	}
+}
+
+// ---------- Multiple capabilities written sequentially ----------
+
+func TestFleetSettingsTwoCapabilitiesSequential(t *testing.T) {
+	s := newCatalogTestServer(t)
+
+	// PUT buildkit image.
+	body1 := map[string]interface{}{
+		"values": map[string]interface{}{
+			"image": map[string]interface{}{
+				"repository": "new-buildkit",
+				"tag":        "v1",
+			},
+		},
+	}
+	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body1)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT buildkit status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// PUT registry image.
+	body2 := map[string]interface{}{
+		"values": map[string]interface{}{
+			"image": map[string]interface{}{
+				"repository": "new-registry",
+				"tag":        "3",
+			},
+		},
+	}
+	rec = doCatalogRequest(s, "PUT", "/api/capabilities/registry/fleet-settings", body2)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT registry status = %d, body: %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify buildkit still has new value.
+	rec = doCatalogRequest(s, "GET", "/api/capabilities/buildkit/fleet-settings", nil)
+	var resp instances.FleetSettingsResponse
+	json.NewDecoder(rec.Body).Decode(&resp)
+	img, _ := resp.Values["image"].(map[string]interface{})
+	if img["repository"] != "new-buildkit" {
+		t.Errorf("buildkit image = %v, want new-buildkit", img["repository"])
+	}
+
+	// Verify registry has new value.
+	rec = doCatalogRequest(s, "GET", "/api/capabilities/registry/fleet-settings", nil)
+	json.NewDecoder(rec.Body).Decode(&resp)
+	img, _ = resp.Values["image"].(map[string]interface{})
+	if img["repository"] != "new-registry" {
+		t.Errorf("registry image = %v, want new-registry", img["repository"])
+	}
+}
+
+// ---------- Compatibility and requires ----------
+
+func TestCatalogCompatibility(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	for _, e := range entries {
+		// All capabilities should have non-empty compatibility.
+		if e.Compatibility == nil {
+			t.Errorf("%s: compatibility is nil", e.ID)
+			continue
+		}
+		if len(e.Compatibility.AgentTypes) == 0 {
+			t.Errorf("%s: agentTypes is empty", e.ID)
+		}
+		if len(e.Compatibility.Modes) == 0 {
+			t.Errorf("%s: modes is empty", e.ID)
+		}
+	}
+
+	// Terminal should have builtInFor.
+	for _, e := range entries {
+		if e.ID == "terminal" {
+			if len(e.Compatibility.BuiltInFor) == 0 {
+				t.Error("terminal should have builtInFor")
+			}
+			if len(e.Compatibility.Modes) != 1 || e.Compatibility.Modes[0] != "persistent" {
+				t.Errorf("terminal modes = %v, want [persistent]", e.Compatibility.Modes)
+			}
+		}
+	}
+}
+
+func TestCatalogRequiresToolbox(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	wantToolbox := map[string]bool{
+		"toolbox":       false,
+		"terminal":      false,
+		"browser":       true,
+		"buildkit":      true,
+		"registry":      true,
+		"code-server":   false,
+		"k8s-awareness": false,
+		"k8s-sandbox":   true,
+	}
+
+	for _, e := range entries {
+		if e.Requires == nil {
+			t.Errorf("%s: requires is nil", e.ID)
+			continue
+		}
+		if e.Requires.Toolbox != wantToolbox[e.ID] {
+			t.Errorf("%s: requires.toolbox = %v, want %v", e.ID, e.Requires.Toolbox, wantToolbox[e.ID])
+		}
+	}
+}
+
+// ---------- Settings schema ----------
+
+func TestCatalogSettingsNotEmpty(t *testing.T) {
+	s := newCatalogTestServer(t)
+	rec := doCatalogRequest(s, "GET", "/api/capabilities", nil)
+	var entries []instances.CapabilityInfo
+	json.NewDecoder(rec.Body).Decode(&entries)
+
+	// All capabilities should have settings (may be empty array, not null).
+	for _, e := range entries {
+		if e.Settings == nil {
+			t.Errorf("%s: settings is nil, want []", e.ID)
+		}
+		if e.FleetSettings == nil {
+			t.Errorf("%s: fleetSettings is nil, want []", e.ID)
+		}
+	}
+}
