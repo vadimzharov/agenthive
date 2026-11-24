@@ -652,7 +652,7 @@ func (s *Server) handleSaveConfig(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 	}
 	if r.ContentLength != 0 {
-if err := decodeJSON(r, &req); err != nil {
+		if err := decodeJSON(r, &req); err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
 		}
