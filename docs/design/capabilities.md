@@ -1,9 +1,10 @@
 # Design note: the capability catalog
 
-Status: **proposal** (tracking issue #191; also sets the format that
-user-defined capabilities, #192, will use). Decisions below were taken
-with the maintainer in design sessions on 2026-11-23 and 2026-11-24 and
-are open for review on #191. Nothing here is implemented yet.
+Status: **approved** by the maintainer on 2026-11-24 (tracking issue
+#191; also sets the format that user-defined capabilities, #192, will
+use). Decisions were taken with the maintainer in design sessions on
+2026-11-23 and 2026-11-24. Implementation is split into the sub-issues
+listed under [Phasing](#phasing).
 
 **Conclusion:** capabilities become a catalog with two tiers behind one
 API. **Core** capabilities (toolbox, browser, buildkit, terminal) stay in
@@ -902,36 +903,37 @@ upgrade notes for API clients.
 
 ## Phasing
 
-Starts after #296 merges (it changes the same files). Each step is a
-sub-issue:
+Each step is a sub-issue of #191. Steps 1–7 ship together in the next
+release; 1 and 2 can run in parallel. Step 8 follows, and step 9 comes
+at least two minor releases after the release that ships step 3.
 
-1. **Post-renderer and typed additions:** the two markers in the base
+1. **#322 Post-renderer and typed additions:** the two markers in the base
    chart (`agenthive.io/role: agent`, container `agent` for every agent
    type and mode, with the rename above), the post-renderer in
    `internal/helmutil`, the addition types (env, init containers,
    sidecars, volumes, files, objects) with their validation, and chart
    tests that run it. Nothing uses it yet, so the only behavior change is
    the container rename.
-2. **Catalog API for core:** `Describe()`, `GET /api/capabilities`,
+2. **#323 Catalog API for core:** `Describe()`, `GET /api/capabilities`,
    settings schema types, fleet-settings endpoints with aliases.
-3. **`capabilities` map** in the CR and API, flat fields as aliases,
+3. **#324 `capabilities` map** in the CR and API, flat fields as aliases,
    startup migration, gating by capability.
-4. **`AgentCapability` CRD**, seeding, validation, finalizer, status;
+4. **#325 `AgentCapability` CRD**, seeding, validation, finalizer, status;
    extension rendering without charts (additions from phase 1, the
    generic surface, skills). Port **k8s-awareness** and **code-server**
    (code-server's surface moves from its hand-written templates to the
    generic one).
-5. **Capability namespaces and charts:** namespace setup, `builtin://`
+5. **#326 Capability namespaces and charts:** namespace setup, `builtin://`
    charts, manifest validation, install/upgrade/uninstall, readiness,
    health. Port **registry** and **k8s-sandbox**.
-6. **Harness catalog** UI ([mockups](191/README.md)): the list, detail
+6. **#327 Harness catalog** UI ([mockups](191/README.md)): the list, detail
    pages, fleet settings, skill editing, and definition editing for the
    built-in extensions (diff and **Reset to built-in**). Toolbox images
    get a description.
-7. **Create/Edit dialog** (#245).
-8. **First new extension:** Telegram (#189), and with it the `backend`
+7. **#245 Create/Edit dialog.**
+8. **#189 First new extension:** Telegram, and with it the `backend`
    section if it needs one.
-9. **Removal** of the flat fields and alias endpoints (`feat!`), after two
+9. **#328 Removal** of the flat fields and alias endpoints (`feat!`), after two
    minor releases.
 
 **Later, #192: user-defined capabilities.** **New capability** in the UI
