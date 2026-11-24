@@ -719,7 +719,7 @@ run_upgrade_rerender() {
         }
 
         # Record pre-re-render chart version.
-        old_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+        old_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].chart // empty' || true)
 
         # Re-render with previous chart.
         if ! helm upgrade "${helm_args[@]}" "$release" "$tree/charts/agenthive-instance" -n "$ns" -f "$old_values" >/dev/null 2>&1; then
@@ -731,7 +731,7 @@ run_upgrade_rerender() {
 
         # Assert the old chart was applied (review point 6).
         local mid_chart_ver
-        mid_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+        mid_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].chart // empty' || true)
         if [[ -n "$old_chart_ver" && "$old_chart_ver" == "$mid_chart_ver" ]]; then
             fail_row "$row" "$((SECONDS-start))s" "old chart not applied ($mid_chart_ver == $old_chart_ver)"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
@@ -768,7 +768,7 @@ run_upgrade_rerender() {
 
         # Assert the API update re-rendered back to current chart.
         local post_chart_ver
-        post_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[0].chart // empty' || true)
+        post_chart_ver=$(helm history "$release" -n "$ns" -o json 2>/dev/null | jq -r '.[-1].chart // empty' || true)
         if [[ "$post_chart_ver" == "$mid_chart_ver" ]]; then
             fail_row "$row" "$((SECONDS-start))s" "API update did not re-render ($post_chart_ver == $mid_chart_ver)"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
