@@ -76,18 +76,25 @@ separate cluster. It:
 
 1. Creates 3 agents (opencode/claude/codex, one with buildkit enabled).
 2. Checks out the previous release chart via `git worktree` (default:
-   highest stable `v*` tag strictly below the running `/api/version`).
+   the highest stable `v*` tag strictly below the running `/api/version`;
+   for a `sha-*` dev build, the latest stable release, which is what users
+   upgrade from).
 3. Re-renders each agent's Helm release with the previous chart
    (user-supplied values only, no `--all`).
 4. Triggers `POST /api/instances/{id}/update` for each agent.
-5. Verifies: Helm release `deployed`, phase `Running`, no `applyError`,
-   chart version changed (confirms re-render took effect).
+5. Verifies: the previous chart produced a new deployed Helm revision, and
+   the Update another one (chart *versions* can't be compared: a dev build
+   and the last release usually share one); then Helm release `deployed`,
+   phase `Running`, no `applyError`.
 6. Runs a **generic prune check**: every object in the previous chart's
-   manifest that isn't in the new manifest must no longer exist on the
-   cluster. This catches leftover resources (e.g. privileged buildkitd
-   Deployment in `hive-<id>-build` that the new chart removes).
+   manifest (taken right after the re-render) that isn't in the final
+   manifest must no longer exist on the cluster. This catches leftover
+   resources, e.g. the privileged buildkitd Deployment in `hive-<id>` that
+   v0.5.4 moved to `hive-<id>-build` (#305).
 
-Evidence recorded: pre/post chart versions and pruned resource count.
+Evidence recorded: the previous tag, the new revisions, how many
+previous-only objects there were (all must be gone), and a note when the two
+charts render identically for these agents.
 
 ## Two-phase mode (release lab)
 
@@ -157,7 +164,7 @@ The release-lab cluster stays on releases only. At each rc:
 | PSA label mismatch | Namespace labels not set by the chart; check chart version. |
 | Clone check failed | Clone Job error (wrong PSA, missing SSH key); check `GET /api/instances/{id}/details`. |
 | Pruned object remains | New chart didn't remove a resource the previous chart created; file a chart bug. |
-| Task mode SKIP | LLM endpoint unreachable; not a release blocker. |
+| Task mode SKIP | The task's log shows a connection/auth error reaching the LLM endpoint (or the key variable is missing: see `--llm-key-env`). The full matrix is mandatory: name and explain every SKIP in the release PR. |
 | Update-all SKIP | Foreign outdated instances exist; expected on shared clusters. |
 
 ## Script flags
