@@ -583,8 +583,14 @@ run_edit_restart() {
     local elapsed=0 inst restart_pending
     while ((elapsed < 600)); do
         inst=$(curl -fsS "$AH/api/instances/$id") || { fail_row "$row" "$((SECONDS-start))s" 'poll failed'; cleanup_row_ids "$row"; return 0; }
-        restart_pending=$(jq -r '.restartPending // empty' <<<"$inst")
-        if [[ $(jq -r '.phase' <<<"$inst") == Running && "$restart_pending" == "false" ]]; then
+        restart_pending=$(jq -r '.restartPending | tostring' <<<"$inst")
+        # restartPending drops to false as soon as the restart is accepted,
+        # while the old pod may still be Running: also wait for the pod to be
+        # replaced (new UID) and for the API to stop reporting "restarting".
+        new_uid=$(kubectl get pod -n "hive-$id" "${workload}-0" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
+        if [[ $(jq -r '.phase' <<<"$inst") == Running && "$restart_pending" == "false" &&
+              $(jq -r '.restarting | tostring' <<<"$inst") != "true" &&
+              -n "$new_uid" && "$new_uid" != "$old_uid" ]]; then
             break
         fi
         sleep 5
@@ -597,8 +603,7 @@ run_edit_restart() {
     fi
 
     # Assert pod UID changed (review point 8).
-    new_uid=$(kubectl get pod -n "hive-$id" "${workload}-0" -o jsonpath='{.metadata.uid}' 2>/dev/null || true)
-    if [[ -n "$old_uid" && "$old_uid" == "$new_uid" ]]; then
+    if [[ -z "$new_uid" || "$old_uid" == "$new_uid" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'pod UID did not change after restart'
         cleanup_row_ids "$row"
         return 0
