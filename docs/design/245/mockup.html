@@ -1,0 +1,1162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New instance mockup (#245)</title>
+<style>
+:root{
+  --bg:240 4% 5%; --fg:240 5% 96%; --card:240 4% 9%; --border:240 5% 15%;
+  --muted:240 4% 12%; --mfg:240 5% 65%; --accent:43 96% 56%; --afg:0 0% 7%;
+  --red:0 72% 51%; --green:160 70% 45%; --sky:199 89% 60%; --purple:270 91% 75%;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:hsl(var(--bg));color:hsl(var(--fg));font:14px/1.45 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button{font:inherit;color:inherit}
+a{color:hsl(var(--accent))}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:hsl(var(--muted));padding:1px 4px;border-radius:4px}
+
+/* ---------- mockup chrome ---------- */
+.mock-bar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;border-bottom:1px dashed hsl(var(--border));background:hsl(240 4% 7%)}
+.mock-bar .title{font-weight:700;margin-right:auto}
+.mock-bar .title small{font-weight:500;color:hsl(var(--mfg));margin-left:6px}
+.seg{display:inline-flex;border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.seg button{background:none;border:0;padding:5px 10px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.seg button.on{background:hsl(var(--accent)/.15);color:hsl(var(--accent));font-weight:600}
+.seg-label{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:hsl(var(--mfg));margin-right:4px}
+.stage{padding:28px 16px 40px;display:flex;flex-direction:column;align-items:center;gap:20px;
+  background:radial-gradient(ellipse at top,hsl(240 4% 9%),hsl(var(--bg)) 70%)}
+.notes{width:min(1120px,100%);border:1px dashed hsl(var(--accent)/.4);border-radius:10px;padding:12px 16px;background:hsl(var(--accent)/.04)}
+.notes h4{margin:0 0 6px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--accent))}
+.notes ul{margin:0;padding-left:18px;color:hsl(var(--mfg));font-size:13px}
+.notes li{margin:3px 0}
+.notes strong{color:hsl(var(--fg))}
+
+/* ---------- dialog ---------- */
+.dialog{width:1120px;max-width:100%;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:14px;
+  box-shadow:0 30px 80px -20px #000;display:flex;flex-direction:column;overflow:hidden}
+.dlg-head{display:flex;align-items:center;gap:12px;padding:16px 20px 0}
+.dlg-head h2{margin:0;font-size:17px;font-weight:600}
+.dlg-head .x{margin-left:auto;color:hsl(var(--mfg));background:none;border:0;font-size:18px;cursor:pointer}
+.dlg-head{flex-wrap:wrap;row-gap:8px}
+.namebox{display:flex;align-items:center;gap:8px;flex:0 1 380px;min-width:0}
+.namebox label{font-size:12px;font-weight:600;color:hsl(var(--mfg))}
+.namebox .input{font-size:14px;font-weight:600;padding:6px 10px}
+.namebox .fixed-name{font-size:15px;font-weight:600}
+.head-pills{display:flex;gap:6px;align-items:center}
+.name-err{padding:4px 20px 0 0;margin-left:calc(20px + var(--h2w,0px));font-size:11.5px;color:hsl(0 84% 70%)}
+.opt-box{border:1px solid hsl(var(--border));border-radius:9px;padding:9px 11px;background:hsl(var(--bg));font-size:12px;color:hsl(var(--mfg));margin-top:6px}
+.pill{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;
+  border:1px solid hsl(var(--border));border-radius:5px;padding:1px 6px;color:hsl(var(--mfg))}
+.pill.accent{border-color:hsl(var(--accent)/.5);color:hsl(var(--accent))}
+.pill.red{border-color:hsl(var(--red)/.6);color:hsl(0 84% 70%)}
+.pill.green{border-color:hsl(var(--green)/.5);color:hsl(160 70% 60%)}
+.pill.sky{border-color:hsl(var(--sky)/.5);color:hsl(var(--sky))}
+.pill.dashed{border-style:dashed}
+
+.stepper{display:flex;gap:4px;padding:14px 20px 12px;border-bottom:1px solid hsl(var(--border))}
+.step{flex:1;display:flex;align-items:center;gap:8px;background:none;border:0;border-bottom:2px solid transparent;padding:6px 8px 8px;cursor:pointer;text-align:left;color:hsl(var(--mfg));position:relative}
+.step:hover{color:hsl(var(--fg))}
+.step .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;border:1px solid hsl(var(--border));flex:none}
+.step .lbl{font-size:13px;font-weight:600;line-height:1.15}
+.step .sub{display:block;font-size:11px;font-weight:400;color:hsl(var(--mfg))}
+.step.on{color:hsl(var(--accent));border-bottom-color:hsl(var(--accent))}
+.step.on .n{background:hsl(var(--accent));color:hsl(var(--afg));border-color:transparent}
+.step.done .n{color:hsl(160 70% 60%);border-color:hsl(var(--green)/.6)}
+.step .dot.warn{background:hsl(38 92% 55%)}
+.step .dot{position:absolute;top:3px;left:24px;width:8px;height:8px;border-radius:50%;background:hsl(var(--red));box-shadow:0 0 0 2px hsl(var(--card))}
+.step .chg{position:absolute;top:3px;left:24px;width:8px;height:8px;border-radius:50%;background:hsl(var(--sky));box-shadow:0 0 0 2px hsl(var(--card))}
+.step-compact{display:none}
+
+.dlg-body{display:flex;height:600px;min-height:0}
+.content{flex:1;overflow-y:auto;padding:20px 24px 24px}
+.content h3{margin:0 0 4px;font-size:15px}
+.content .lead{margin:0 0 16px;color:hsl(var(--mfg));font-size:13px}
+.preview{width:360px;flex:none;border-left:1px solid hsl(var(--border));background:hsl(240 4% 6.5%);display:flex;flex-direction:column}
+.preview .ph{padding:14px 16px 0;display:flex;align-items:center;gap:8px}
+.preview .ph b{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:hsl(var(--mfg))}
+.hive-box{position:relative;flex:1;min-height:300px}
+.preview .pf{padding:0 16px 14px;font-size:12px;color:hsl(var(--mfg))}
+.preview .pf .row{display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid hsl(var(--border))}
+.legend{display:flex;gap:12px;align-items:center;font-size:11px;padding:6px 0 8px}
+.legend i{display:inline-block;width:11px;height:12px;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);vertical-align:-2px;margin-right:4px}
+
+.dlg-foot{display:flex;align-items:center;gap:8px;padding:12px 20px;border-top:1px solid hsl(var(--border))}
+.dlg-foot .msg{margin-right:auto;font-size:12px;color:hsl(var(--mfg))}
+.dlg-foot .msg.err{color:hsl(0 84% 70%)}
+.btn{border:1px solid hsl(var(--border));background:hsl(var(--muted));border-radius:8px;padding:7px 14px;font-size:13px;font-weight:500;cursor:pointer}
+.btn:hover{border-color:hsl(var(--mfg)/.5)}
+.btn.ghost{background:none}
+.btn.primary{background:hsl(var(--accent));color:hsl(var(--afg));border-color:transparent;font-weight:600}
+.btn.primary:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{padding:4px 10px;font-size:12px}
+.btn.link{background:none;border:0;color:hsl(var(--accent));padding:2px 4px}
+
+/* ---------- form bits ---------- */
+.field{margin-bottom:14px}
+.field>label,.flabel{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;margin-bottom:5px}
+.hint{font-size:11.5px;color:hsl(var(--mfg));font-weight:400}
+.input,.select,textarea{width:100%;background:hsl(var(--bg));border:1px solid hsl(var(--border));border-radius:7px;padding:7px 10px;color:hsl(var(--fg));font:inherit;font-size:13px}
+.input:focus,textarea:focus{outline:2px solid hsl(var(--accent)/.5);outline-offset:-1px}
+.input:disabled,.select.disabled{opacity:.55}
+.input.bad{border-color:hsl(var(--red))}
+.ferr{font-size:11.5px;color:hsl(0 84% 70%);margin-top:4px}
+.select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,hsl(var(--mfg)) 50%),linear-gradient(135deg,hsl(var(--mfg)) 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tiles.two{grid-template-columns:repeat(2,1fr)}
+.tile{border:1px solid hsl(var(--border));background:hsl(var(--bg));border-radius:9px;padding:9px 11px;text-align:left;cursor:pointer}
+.tile b{display:block;font-size:13px}
+.tile span{font-size:11.5px;color:hsl(var(--mfg))}
+.tile.on{border-color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
+.tile:disabled{cursor:default}
+.tile.locked{opacity:.6}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:13px;margin:6px 0;cursor:pointer}
+.chk input{accent-color:hsl(var(--accent));margin-top:3px}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11.5px;border:1px solid hsl(var(--border));border-radius:999px;padding:1px 8px;color:hsl(var(--mfg))}
+.lock{font-size:11px;color:hsl(var(--mfg));font-weight:400}
+.sep{height:1px;background:hsl(var(--border));margin:18px 0 14px}
+.callout{display:flex;gap:8px;font-size:12px;border:1px solid hsl(var(--border));border-radius:8px;padding:8px 10px;background:hsl(var(--muted)/.6);color:hsl(var(--mfg));margin:8px 0 14px}
+.callout.warn{border-color:hsl(38 92% 50%/.5);background:hsl(38 92% 50%/.08);color:hsl(38 92% 70%)}
+.callout.err{border-color:hsl(var(--red)/.55);background:hsl(var(--red)/.08);color:hsl(0 84% 75%)}
+.callout.info{border-color:hsl(var(--sky)/.4);background:hsl(var(--sky)/.06);color:hsl(199 89% 75%)}
+
+.adv{border:1px solid hsl(var(--border));border-radius:10px;margin-top:18px}
+.adv>button{width:100%;display:flex;align-items:center;gap:8px;background:none;border:0;padding:10px 12px;cursor:pointer;text-align:left}
+.adv>button b{font-size:13px}
+.adv>button .hint{margin-left:auto}
+.adv .advbody{padding:4px 14px 6px;border-top:1px solid hsl(var(--border))}
+.adv h5{margin:14px 0 8px;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg))}
+.repo-row{display:grid;grid-template-columns:1fr 110px 26px;gap:6px;margin-bottom:6px}
+.iconbtn{background:none;border:1px solid hsl(var(--border));border-radius:7px;cursor:pointer;color:hsl(var(--mfg))}
+
+/* ---------- catalog ---------- */
+.sel-list{display:flex;flex-direction:column;gap:8px;margin-bottom:18px}
+.sel{border:1px solid hsl(var(--border));border-radius:10px;background:hsl(var(--bg))}
+.sel.open{border-color:hsl(var(--accent)/.6)}
+.sel.bad{border-color:hsl(var(--red)/.6)}
+.sel .top{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.sel .top .nm{font-weight:600;font-size:13px}
+.sel .top .sm{font-size:11.5px;color:hsl(var(--mfg))}
+.sel .top .act{margin-left:auto;display:flex;gap:4px;align-items:center}
+.sel .cfg{border-top:1px solid hsl(var(--border));padding:12px 14px 4px}
+.minihex{width:34px;height:39px;flex:none;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);display:grid;place-items:center;font-size:9px;font-weight:800;background:hsl(var(--accent));color:hsl(var(--afg))}
+.minihex.skill{background:hsl(var(--accent));position:relative}
+.minihex.skill::after{content:attr(data-l);position:absolute;inset:3px;clip-path:inherit;background:hsl(var(--card));color:hsl(var(--accent));display:grid;place-items:center}
+.minihex.off{background:hsl(var(--muted));color:hsl(var(--mfg))}
+.minihex.future{background:none;outline:1px dashed hsl(var(--border));color:hsl(var(--mfg))}
+.cat-head{display:flex;align-items:center;gap:10px;margin:6px 0 10px}
+.cat-head b{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:hsl(var(--mfg))}
+.cat-head .input{max-width:240px;margin-left:auto;padding:5px 10px}
+.cat{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.card{border:1px solid hsl(var(--border));border-radius:10px;padding:10px;display:flex;gap:10px;background:hsl(var(--card))}
+.card .body{flex:1;min-width:0}
+.card .nm{font-weight:600;font-size:13px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.card p{margin:3px 0 6px;font-size:12px;color:hsl(var(--mfg))}
+.card .tags{display:flex;flex-wrap:wrap;gap:4px}
+.card .add{align-self:flex-start}
+.card.dis{opacity:.5}
+.card.future{border-style:dashed;background:none}
+.why{font-size:11.5px;color:hsl(38 92% 65%);margin-top:5px}
+
+/* ---------- review ---------- */
+.rv{border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden}
+.rv .r{display:grid;grid-template-columns:150px 1fr auto;gap:12px;padding:10px 14px;border-top:1px solid hsl(var(--border));align-items:start}
+.rv .r:first-child{border-top:0}
+.rv .k{font-size:12px;font-weight:600;color:hsl(var(--mfg))}
+.rv .v{font-size:13px}
+.rv .v .chips{margin-top:2px}
+.chip.add{border-color:hsl(var(--sky)/.6);color:hsl(var(--sky))}
+.chip.rm{border-color:hsl(var(--red)/.5);color:hsl(0 84% 70%);text-decoration:line-through}
+
+/* ---------- hexes (same construction as HiveMap.jsx) ---------- */
+.hx{position:absolute;transition:left .35s ease,top .35s ease,opacity .25s}
+.hx .o,.hx .i{position:absolute;clip-path:polygon(50% 0%,100% 25%,100% 75%,50% 100%,0% 75%,0% 25%)}
+.hx .o{inset:0;background:#fff}
+.hx .i{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:700;font-size:calc(12px * var(--hs,1))}
+.hx.cap .i{inset:2px;background:hsl(var(--accent));color:hsl(var(--afg))}
+.hx.skill .o{background:hsl(var(--accent))}
+.hx.skill .i{inset:3px;background:hsl(var(--card));color:hsl(var(--accent))}
+.hx.slot .i{inset:2px;background:hsl(var(--card))}
+.hx.hub .i{inset:2px;background:hsl(var(--card));color:hsl(var(--fg));gap:calc(3px * var(--hs,1));padding:0;line-height:1.15}
+.hx.hub{filter:drop-shadow(0 0 8px hsl(var(--glow,43 96% 56%)/.5))}
+.hx.hub .nm{font-size:calc(11.5px * var(--hs,1));max-width:calc(100% - 12px * var(--hs,1));overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hx.hub .ty{font-size:calc(7.5px * var(--hs,1));line-height:1.35;letter-spacing:.04em;text-transform:uppercase;border:1px solid hsl(var(--border));border-radius:3px;padding:0 calc(3px * var(--hs,1));color:hsl(var(--mfg));max-width:calc(100% - 12px * var(--hs,1));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hx.hub .st{font-size:calc(8.5px * var(--hs,1));font-weight:600;color:hsl(var(--mfg));white-space:nowrap}
+.hx.hub.compact .ty{display:none}
+.hx.hub.compact .nm{font-size:8.5px;max-width:calc(100% - 2px)}
+.hx.hub.compact .st{font-size:8px}
+.hx.hub .st{display:inline-flex;align-items:center;gap:calc(3px * var(--hs,1))}
+.hx.hub .st i{width:max(3px,calc(5px * var(--hs,1)));height:auto;aspect-ratio:1/1;border-radius:50%;background:currentColor;flex:none}
+.hx.new{animation:pop .45s cubic-bezier(.3,1.6,.5,1)}
+.hx.added .o{background:hsl(var(--sky))}
+.hx.removed{opacity:.35}
+.hx.removed .o{background:hsl(var(--red))}
+.hx.removed .i{background:hsl(var(--card));color:hsl(0 84% 70%);text-decoration:line-through}
+.hx.warn .o{background:hsl(var(--red))}
+.hx .badge{position:absolute;right:2px;top:6px;font-size:9px;font-weight:800;border-radius:50%;width:15px;height:15px;display:grid;place-items:center;z-index:2}
+.hx.added .badge{background:hsl(var(--sky));color:#00131c}
+.hx.removed .badge{background:hsl(var(--red));color:#fff}
+.hx.warn .badge{background:hsl(var(--red));color:#fff}
+@keyframes pop{0%{transform:scale(.2);opacity:0}100%{transform:scale(1);opacity:1}}
+.hive-float{position:absolute;inset:0;animation:float 7.6s ease-in-out infinite;backface-visibility:hidden}
+@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+
+/* ---------- narrow ---------- */
+.dialog.narrow{width:390px;border-radius:12px}
+.narrow .stepper{display:none}
+.narrow .step-compact{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid hsl(var(--border))}
+.narrow .step-compact .dots{display:flex;gap:5px;margin-left:auto}
+.narrow .step-compact .dots i{width:8px;height:8px;border-radius:50%;background:hsl(var(--border))}
+.narrow .step-compact .dots i.on{background:hsl(var(--accent))}
+.narrow .step-compact .dots i.bad{background:hsl(var(--red))}
+.narrow .step-compact .dots i.warn{background:hsl(38 92% 55%)}
+.narrow .dlg-body{flex-direction:column;height:auto}
+.narrow .preview{width:auto;border-left:0;border-bottom:1px solid hsl(var(--border));order:-1;flex-direction:row;align-items:center}
+.narrow .preview .ph{display:none}
+.narrow .hive-box{flex:none;width:170px;height:150px;min-height:0}
+.narrow .preview .pf{flex:1;padding:8px 12px 8px 0}
+.narrow .preview .pf .row{border-top:0;padding:1px 0}
+.narrow .preview .legend{display:none}
+.narrow .content{padding:16px}
+.narrow .tiles{grid-template-columns:1fr}
+.narrow .grid2,.narrow .grid3,.narrow .cat{grid-template-columns:1fr}
+.narrow .rv .r{grid-template-columns:1fr auto}
+.narrow .rv .r .v{grid-column:1/-1;grid-row:2}
+.narrow .dlg-foot{flex-wrap:wrap}
+.narrow .dlg-foot .msg{flex-basis:100%}
+.narrow .dlg-foot .btn{padding:7px 11px}
+.narrow .dlg-foot .btn.primary{margin-left:auto}
+.narrow .dlg-head{padding:14px 16px 0}
+.narrow .namebox{order:3;flex:1 1 100%}
+.narrow .head-pills{display:none}
+.narrow .name-err{margin-left:16px}
+.narrow .cat-head{flex-wrap:wrap}
+.narrow .cat-head .input{max-width:none;margin-left:0}
+.narrow .stage-hide{display:none}
+
+.empty{border:1px dashed hsl(var(--border));border-radius:10px;padding:14px;text-align:center;font-size:13px;color:hsl(var(--mfg))}
+.sel.flash{animation:flash 1.2s ease}
+@keyframes flash{0%{box-shadow:0 0 0 2px hsl(var(--accent))}100%{box-shadow:0 0 0 0 transparent}}
+.sel .top .nm .pill{margin-left:2px}
+.pk-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pk-added{margin-left:auto;font-size:12px;color:hsl(160 70% 60%);display:flex;gap:5px;align-items:center}
+.fchip{border:1px solid hsl(var(--border));background:none;border-radius:999px;padding:3px 10px;font-size:12px;color:hsl(var(--mfg));cursor:pointer}
+.fchip span{opacity:.6;margin-left:2px}
+.fchip.on{border-color:hsl(var(--accent)/.6);color:hsl(var(--accent));background:hsl(var(--accent)/.08)}
+.pk-count{font-size:12px;color:hsl(var(--mfg));margin:10px 0 6px}
+.pk-list{border:1px solid hsl(var(--border));border-radius:10px;overflow:hidden}
+.pk-row{display:flex;gap:10px;align-items:center;padding:8px 10px;border-top:1px solid hsl(var(--border));background:hsl(var(--bg))}
+.pk-row:first-child{border-top:0}
+.pk-row:hover{background:hsl(var(--muted)/.6)}
+.pk-row.dis{opacity:.55}
+.pk-row .minihex{width:28px;height:32px;font-size:8px}
+.pk-main{flex:1;min-width:0}
+.pk-main .nm{font-size:13px;font-weight:600;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pk-tags{display:inline-flex;gap:4px;flex-wrap:wrap}
+.pk-desc{font-size:12px;color:hsl(var(--mfg));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-desc.wrap{white-space:normal}
+.pk-row.cur{background:hsl(var(--accent)/.06)}
+.imgcard{display:flex;gap:12px;align-items:center;border:1px solid hsl(var(--border));border-radius:9px;padding:9px 11px;background:hsl(var(--bg))}
+.imgcard .b{flex:1;min-width:0}
+.imgcard .b b{font-size:13px}
+.imgcard .d{font-size:12px;color:hsl(var(--mfg));margin:2px 0 4px}
+.pk-desc.mono{font-family:ui-monospace,monospace;font-size:11.5px}
+.pk-row .act{display:flex;gap:4px;flex:none}
+.keys code{font-size:11px;margin-right:2px}
+.modal-back{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:50;padding:16px}
+.modal{width:640px;max-width:100%;max-height:min(680px,92vh);display:flex;flex-direction:column;background:hsl(var(--card));border:1px solid hsl(var(--border));border-radius:12px;box-shadow:0 30px 80px -20px #000}
+.modal-head{display:flex;gap:12px;align-items:flex-start;padding:16px 18px 12px;border-bottom:1px solid hsl(var(--border))}
+.modal-head h3{margin:0 0 2px;font-size:16px}
+.modal-head .x{margin-left:auto;background:none;border:0;color:hsl(var(--mfg));cursor:pointer}
+.modal-body{padding:16px 18px;overflow-y:auto;font-size:13px}
+.modal-foot{display:flex;justify-content:flex-end;align-items:center;gap:8px;padding:12px 18px;border-top:1px solid hsl(var(--border))}
+.md-file{border:1px solid hsl(var(--border));border-radius:8px;overflow:hidden}
+.md-path{font-size:11.5px;color:hsl(var(--mfg));padding:6px 10px;background:hsl(var(--muted));border-bottom:1px solid hsl(var(--border));display:flex;gap:6px;align-items:center}
+.md-file pre{margin:0;padding:12px 14px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;color:hsl(var(--fg));background:hsl(var(--bg))}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:8px 14px;font-size:13px}
+.kv>span:nth-child(odd){color:hsl(var(--mfg));font-size:12px;font-weight:600}
+.narrow .pk-tags{display:none}
+.narrow .pk-row{flex-wrap:wrap}
+.narrow .pk-row .act{margin-left:38px}
+.narrow .kv{grid-template-columns:1fr}
+.narrow .sel .top{flex-wrap:wrap}
+.narrow .sel .top .act{margin-left:44px}
+@media (max-width:760px){.notes{font-size:12px}}
+/* ---------- round 3: repositories ---------- */
+.sel.repo .top .sm.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace;font-size:11.5px;word-break:break-all}
+.repo-target{display:flex;align-items:center;gap:8px;padding:0 10px 9px 54px;flex-wrap:wrap;font-size:12px}
+.repo-target .flabel{margin:0;font-weight:500;color:hsl(var(--mfg));width:66px;flex:none}
+.repo-target .input{width:180px;padding:4px 8px;font-size:12px}
+.repo-target code{font-size:12px;color:hsl(var(--accent))}
+.repo-target code.bad,.ws-tree .bad{color:hsl(0 84% 70%)}
+.ws-tree{border:1px dashed hsl(var(--border));border-radius:8px;padding:8px 12px;font:12px/1.75 ui-monospace,SFMono-Regular,Menlo,monospace;color:hsl(var(--mfg));margin:0 0 8px;overflow-x:auto;white-space:nowrap}
+.ws-tree .ws-h{font:600 11px/1.6 system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
+.ws-tree b{color:hsl(var(--fg));font-weight:600}
+.ws-l{display:flex;gap:14px;padding-left:18px}
+.ws-l b{min-width:110px}
+.narrow .ws-l{flex-direction:column;gap:0;padding-left:12px;white-space:normal;word-break:break-all}
+.narrow .ws-l b{min-width:0}
+.narrow .ws-tree{white-space:normal}
+.pk-typed .btn{white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
+.pk-typed{border:1px solid hsl(var(--border));border-radius:10px;padding:10px 12px;margin:12px 0 0;background:hsl(var(--bg))}
+/* ---------- round 3: hints ---------- */
+.tipbtn{display:inline-grid;place-items:center;width:17px;height:17px;flex:none;border-radius:50%;border:1px solid hsl(var(--border));background:none;color:hsl(var(--mfg));cursor:pointer;padding:0;vertical-align:middle}
+.tipbtn:hover,.tipbtn[aria-expanded="true"]{color:hsl(var(--accent));border-color:hsl(var(--accent)/.7)}
+.tipbtn:focus-visible{outline:2px solid hsl(var(--accent));outline-offset:1px}
+.tip{position:fixed;z-index:60;width:310px;max-width:calc(100vw - 16px);background:hsl(var(--card));border:1px solid hsl(var(--accent)/.5);border-radius:10px;padding:10px 12px 11px;box-shadow:0 14px 36px rgb(0 0 0/.5);font-size:12px;font-weight:400;line-height:1.45;color:hsl(var(--fg));text-transform:none;letter-spacing:0;text-align:left}
+.tip .t{display:block;font-size:12.5px;font-weight:600;margin-bottom:4px}
+.tip p{margin:0 0 7px;color:hsl(var(--mfg))}
+.tip ul{margin:0;padding:7px 0 0;list-style:none;display:flex;flex-direction:column;gap:5px;border-top:1px solid hsl(var(--border))}
+.tip li{display:flex;gap:7px;align-items:flex-start}
+.tip li svg{flex:none;margin-top:2px;color:hsl(var(--accent))}
+.tip code{font-size:11px}
+</style>
+</head>
+<body>
+<div class="mock-bar">
+  <div class="title">AgentHive <small>mockup for #245: New instance as a step-by-step flow (not the real app)</small></div>
+  <span><span class="seg-label">Dialog</span><span class="seg" id="segMode"></span></span>
+  <span><span class="seg-label">Width</span><span class="seg" id="segWidth"></span></span>
+  <span><span class="seg-label">Role</span><span class="seg" id="segRole"></span></span>
+</div>
+<div class="stage">
+  <div class="dialog" id="dlg"></div>
+  <div class="notes" id="notes"></div>
+</div>
+
+<script>
+// ------------------------------------------------------------------ data
+const IC = {
+  check: '<path d="M3.5 8.5l3 3 6-7"/>',
+  lock: '<rect x="3.5" y="7" width="9" height="6.5" rx="1.2"/><path d="M5.5 7V5a2.5 2.5 0 015 0v2"/>',
+  warn: '<path d="M8 2.5l6 10.5H2z"/><path d="M8 6.5v3M8 11.2v.3"/>',
+  right: '<path d="M3 8h10M9 4l4 4-4 4"/>',
+  left: '<path d="M13 8H3M7 4L3 8l4 4"/>',
+  info: '<circle cx="8" cy="8" r="6"/><path d="M8 7.5v3.5M8 5v.3"/>',
+  x: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  gear: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4L5 11M11 5l1.4-1.4"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
+  restart: '<path d="M13 8a5 5 0 11-1.6-3.7"/><path d="M13.2 2.8v2.6h-2.6"/>',
+  shield: '<path d="M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z"/>',
+  globe: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.2 2 2.2 10 0 12M8 2c-2.2 2-2.2 10 0 12"/>',
+  folder: '<path d="M2 4.5h4l1.5 1.5H14v6.5H2z"/>',
+  key: '<circle cx="5.5" cy="10.5" r="2.5"/><path d="M7.3 8.7L13 3M11 5l1.5 1.5"/>',
+  clock: '<circle cx="8" cy="8" r="6"/><path d="M8 4.5V8l2.5 1.5"/>',
+};
+const ic = (n, sz = 13) => `<svg width="${sz}" height="${sz}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;flex:none">${IC[n]}</svg>`;
+const AGENTS = [
+  { id: "opencode", name: "opencode", sub: "Web UI + terminal" },
+  { id: "claude", name: "Claude Code", sub: "Terminal UI" },
+  { id: "codex", name: "Codex CLI", sub: "Terminal UI" },
+];
+const AGENT_LABEL = { opencode: "opencode", claude: "Claude Code", codex: "Codex" };
+
+// What #191's GET /api/capabilities would describe. Hardcoded here only
+// because this is a mockup -- the real dialog renders from the catalog.
+const CAPS = [
+  { id: "toolbox", cat: "Dev tools", abbr: "TOOLS", name: "Toolbox", desc: "git, ssh, node, kubectl, helm, buildctl, crane… inside the agent container. Most other capabilities need it.", settings: "toolbox", adds: "init container" },
+  { id: "terminal", cat: "Dev tools", abbr: "TTY", name: "Terminal (ttyd)", desc: "A web terminal attached to the agent's tmux session, in the agent page's Terminal tab.", persistentOnly: true, builtinFor: ["claude", "codex"], settings: "host", hostSuffix: "tty", adds: "process in the agent container" },
+  { id: "ide", cat: "Dev tools", abbr: "IDE", name: "code-server IDE", desc: "VS Code in the browser, sharing the agent's workspace volume.", persistentOnly: true, adds: "sidecar", settings: "hostpw", hostSuffix: "ide" },
+  { id: "browser", cat: "Dev tools", abbr: "WEB", name: "Browser (Chromium)", desc: "A Chromium the agent drives over CDP: open pages, read console errors, take screenshots.", needsToolbox: true, adds: "sidecar", psa: "baseline", skill: "browser", settings: "hostpw", hostSuffix: "web" },
+  { id: "buildkit", cat: "Build & ship", abbr: "BK", name: "Docker build (buildkitd)", desc: "Lets the agent build and push container images with buildctl. buildkitd runs rootless in a namespace of its own, reached over mTLS.", needsToolbox: true, admin: true, adds: "buildkitd in its own namespace (hive-<id>-build)", skill: "buildkitd", settings: "registryCreds" },
+  { id: "registry", cat: "Build & ship", abbr: "REG", name: "Container registry", desc: "A private, unauthenticated registry in a namespace of its own: the default push target for Docker build.", needsToolbox: true, adds: "registry chart in its own namespace (hive-<id>-registry)", skill: "registry" },
+  { id: "sandbox", cat: "Kubernetes", abbr: "SBX", name: "Kubernetes sandbox", desc: "A namespace of its own where the agent can kubectl apply and helm install.", needsToolbox: true, admin: true, adds: "namespace + Role", skill: "k8s-sandbox", settings: "sandbox" },
+  { id: "k8sAware", cat: "Kubernetes", abbr: "K8S", name: "Kubernetes awareness", desc: "Tells the agent it runs in a pod: logs via the kubelet, only PVCs survive, no Docker socket. Grants no cluster access.", skill: "k8s-awareness", adds: "skill only" },
+  // ---- the rest simulate a big catalog: planned built-ins + user-defined entries (#192)
+  { id: "telegram", cat: "Messaging", abbr: "TG", name: "Telegram", desc: "Send messages and files to your Telegram chat.", ref: "#189", skill: "telegram", adds: "skill + bot token" },
+  { id: "slack", cat: "Messaging", abbr: "SLK", name: "Slack notify", desc: "Post progress and results to a Slack channel via an incoming webhook.", custom: true, skill: "slack-notify", adds: "skill" },
+  { id: "email", cat: "Messaging", abbr: "MAIL", name: "Email (SMTP)", desc: "Send email reports through the company relay.", custom: true, adds: "skill + env" },
+  { id: "access", cat: "Integrations", abbr: "HIVE", name: "AgentHive access", desc: "Spawn and manage other agents with a scoped API key.", ref: "#186", admin: true, adds: "API key + skill" },
+  { id: "mcpGithub", cat: "Integrations", abbr: "GH", name: "GitHub MCP server", desc: "Issues, PRs and code search through the GitHub MCP server.", custom: true, adds: "sidecar" },
+  { id: "mcpJira", cat: "Integrations", abbr: "JIRA", name: "Jira MCP server", desc: "Read and update Jira tickets.", custom: true, adds: "sidecar" },
+  { id: "mcpSentry", cat: "Integrations", abbr: "SEN", name: "Sentry MCP server", desc: "Look up errors and stack traces from Sentry.", custom: true, adds: "sidecar" },
+  { id: "postgres", cat: "Data", abbr: "PG", name: "PostgreSQL", desc: "A throwaway Postgres 17 in the namespace for tests and migrations.", custom: true, persistentOnly: true, adds: "statefulset + PVC" },
+  { id: "redis", cat: "Data", abbr: "RDS", name: "Redis", desc: "An in-namespace Redis for caches and queues.", custom: true, adds: "deployment" },
+  { id: "memory", cat: "Data", abbr: "MEM", name: "Shared memory", desc: "A memory store shared between agents of the same owner.", ref: "#249", adds: "skill + service" },
+  { id: "minio", cat: "Data", abbr: "S3", name: "MinIO (S3)", desc: "An S3-compatible bucket for this agent, with credentials in its environment.", custom: true, adds: "chart in its own namespace + env" },
+  { id: "mailpit", cat: "Dev tools", abbr: "MAIL", name: "Mailpit", desc: "Catches the email your app sends in tests; inbox in a web UI.", custom: true, adds: "chart in its own namespace + web UI" },
+    
+  { id: "playwright", cat: "Dev tools", abbr: "PW", name: "Playwright grid", desc: "Three headless browsers for parallel end-to-end tests.", custom: true, needsToolbox: true, adds: "deployment" },
+  { id: "docs", cat: "Dev tools", abbr: "DOC", name: "Docs preview", desc: "Serves the repo's docs site with live reload on an internal URL.", custom: true, persistentOnly: true, adds: "sidecar" },
+];
+// Harness → Toolbox images: name + description (today's "comment") + image.
+const TOOL_IMAGES = [
+  { id: "standard", name: "Standard", desc: "Everything the built-in skills expect: git, ssh, node 22, kubectl, helm, buildctl, crane, jq, tmux.", image: "ghcr.io/vadimzharov/agent-tools:v0.3.1", def: true, tools: "git, openssh, node 22, npm, kubectl 1.34, helm 3.19, buildctl, crane, jq, yq, tmux, ttyd, ripgrep" },
+  { id: "gopy", name: "Go + Python", desc: "Standard plus Go 1.25 and Python 3.13 with uv and pytest, for backend repos.", image: "ghcr.io/vadimzharov/agent-tools-dev:v0.3.1", tools: "everything in Standard + go 1.25, gopls, python 3.13, uv, pytest" },
+  { id: "slim", name: "Slim", desc: "git, ssh, curl and jq only. Starts faster; no node, so the browser skill can't take screenshots.", image: "ghcr.io/vadimzharov/agent-tools-slim:v0.3.1", tools: "git, openssh, curl, jq", noNode: true },
+  { id: "prev", name: "Previous (0.2)", desc: "The last 0.2 release, kept for agents that haven't been updated yet.", image: "ghcr.io/vadimzharov/agent-tools:v0.2.4", tools: "as Standard, older versions", old: true },
+];
+const TOOL = Object.fromEntries(TOOL_IMAGES.map((t) => [t.id, t]));
+const CAP = Object.fromEntries(CAPS.map((c) => [c.id, c]));
+const CAP_CATS = [...new Set(CAPS.map((c) => c.cat))];
+
+const md = (title, desc, body) => `---\nname: ${title}\ndescription: "${desc}"\n---\n\n${body}`;
+const SKILLS = [
+  { name: "pr-review", desc: "Review a GitHub PR against the repo's AGENTS.md.", hive: "PR", owner: "you", updated: "3 days ago",
+    body: "# PR review\n\nUse this skill when asked to review a pull request.\n\n## Steps\n\n1. Read `AGENTS.md` and `CONTRIBUTING.md` at the repo root first.\n2. Fetch the diff with `gh pr diff <n>` and the description with `gh pr view <n>`.\n3. Check, in order:\n   - correctness: does the change do what the description says?\n   - tests: new behavior has a test; `go test ./...` passes\n   - the gotchas section of AGENTS.md\n4. Post findings as inline comments with `gh pr review --comment`.\n   Never approve or merge.\n\n## Tone\n\nShort, specific, one finding per comment. Say what breaks and how to\nreproduce it, not just that something looks off." },
+  { name: "go-style", desc: "House Go style: errors, logging, table tests.", hive: "GO", owner: "you", updated: "2 weeks ago",
+    body: "# Go style\n\n- Wrap errors with `fmt.Errorf(\"doing x: %w\", err)`.\n- Log with `slog`, never `log.Printf`.\n- Tests are table-driven; name cases by behavior.\n- No named returns except with a deferred rollback\n  (and then check every `:=` for shadowing)." },
+  { name: "db-migrations", desc: "Write reversible goose migrations.", hive: "DB", owner: "platform-team", shared: true, updated: "1 month ago",
+    body: "# DB migrations\n\nEvery migration has an `-- +goose Down` that fully reverts the `Up`.\nNever edit a migration that has been released; add a new one." },
+  { name: "release-notes", desc: "Draft release notes from merged PRs.", owner: "you", updated: "5 days ago",
+    body: "# Release notes\n\nList merged PRs since the last tag with `gh pr list --state merged`.\nGroup by Conventional Commit type; copy `## Upgrade notes` sections verbatim." },
+  { name: "terraform-plan", desc: "Run and summarize terraform plan safely.", hive: "TF", owner: "platform-team", shared: true, updated: "1 week ago", body: "# Terraform plan\n\nOnly ever run `terraform plan`, never `apply`. Summarize adds/changes/destroys." },
+  { name: "k8s-debug", desc: "Triage CrashLoopBackOff and ImagePullBackOff.", owner: "platform-team", shared: true, updated: "2 months ago", body: "# Kubernetes debugging\n\nStart with `kubectl describe pod`, then `kubectl logs --previous`." },
+  { name: "api-docs", desc: "Keep docs/api.md in sync with handlers.", owner: "you", updated: "4 days ago", body: "# API docs\n\nEvery route registered in `internal/api` has a section in `docs/api.md`." },
+  { name: "security-audit", desc: "Check a diff for secret leaks and auth bypasses.", hive: "SEC", owner: "security", shared: true, updated: "3 weeks ago", body: "# Security audit\n\nLook for secrets in logs, missing auth checks, and SSRF in URL fetches." },
+  { name: "frontend-a11y", desc: "WCAG AA checks for React components.", owner: "design", shared: true, updated: "1 month ago", body: "# Frontend accessibility\n\nEvery interactive element is reachable by keyboard and has a label." },
+  { name: "incident-runbook", desc: "Follow the on-call runbook during an incident.", owner: "sre", shared: true, updated: "6 days ago", body: "# Incident runbook\n\nDeclare in #incidents first. Mitigate before you investigate." },
+  { name: "sql-tuning", desc: "Read EXPLAIN ANALYZE and suggest indexes.", owner: "you", updated: "2 months ago", body: "# SQL tuning\n\nRun `EXPLAIN (ANALYZE, BUFFERS)` and look for seq scans on large tables." },
+  { name: "changelog-check", desc: "Make sure user-visible changes get a docs follow-up.", owner: "you", updated: "1 day ago", body: "# Changelog check\n\nIf a change adds an API field or UI flow, open a `documentation` issue." },
+];
+const SKILL = Object.fromEntries(SKILLS.map((s) => [s.name, s]));
+const CAP_SKILL_BODY = {
+  "browser": "# Browser\n\nA Chromium runs next to you. Drive it over CDP at `$BROWSER_CDP_URL`.\nUse `cdpshot.mjs` for screenshots and console errors. `file://` never works:\nserve files over localhost.",
+  "buildkitd": "# Building images\n\nThere is no docker. Build with `buildctl build --frontend dockerfile.v0 ...`.\nRegistry auth is mounted on the daemon, not on you.",
+  "registry": "# Local registry\n\nPush to `registry:5000/<name>:<tag>`. It is unauthenticated and namespace-local.",
+  "k8s-sandbox": "# Kubernetes sandbox\n\nYou may create anything in namespace `$SANDBOX_NAMESPACE` with kubectl/helm.\nYou have no access outside it.",
+  "k8s-awareness": "# You run in a pod\n\nLogs go to stdout (read with the kubelet). Only PVCs survive restarts. No Docker socket.",
+  "telegram": "# Telegram\n\nSend a message with `tg-send \"text\"` or a file with `tg-send -f path`.",
+  "slack-notify": "# Slack notify\n\nPost with `curl -X POST $SLACK_WEBHOOK -d '{\"text\":\"...\"}'`.",
+};
+const SSH = ["deploy-key-acme", "personal-github"];
+const ENV = [
+  { name: "gh-token", keys: ["GH_TOKEN"], owner: "you" },
+  { name: "sentry", keys: ["SENTRY_DSN", "SENTRY_ENV"], owner: "you" },
+  { name: "openai-fallback", keys: ["OPENAI_API_KEY"], shared: true, owner: "platform-team" },
+  { name: "npm-registry", keys: ["NPM_TOKEN"], owner: "you" },
+  { name: "aws-dev", keys: ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_REGION"], shared: true, owner: "platform-team" },
+  { name: "slack-webhook", keys: ["SLACK_WEBHOOK"], owner: "you" },
+  { name: "jira", keys: ["JIRA_URL", "JIRA_TOKEN"], shared: true, owner: "pm-tools" },
+  { name: "stripe-test", keys: ["STRIPE_SECRET_KEY"], owner: "you" },
+  { name: "datadog", keys: ["DD_API_KEY", "DD_SITE"], shared: true, owner: "sre" },
+];
+// Saved repositories (Repositories page): the owner's own and ones shared with them.
+const REPOS = [
+  { id: "r1", name: "acme-api", url: "git@github.com:acme/api.git", ref: "main", owner: "you" },
+  { id: "r2", name: "acme-web", url: "git@github.com:acme/web.git", ref: "main", owner: "you" },
+  { id: "r3", name: "infra-charts", url: "git@github.com:acme/infra-charts.git", ref: "release-2026.11", owner: "platform-team", shared: true },
+  { id: "r4", name: "go-common", url: "git@github.com:acme/go-common.git", ref: "", owner: "platform-team", shared: true },
+  { id: "r5", name: "docs-site", url: "ssh://git@gitlab.example.com:2222/platform/docs.git", ref: "main", owner: "you" },
+  { id: "r6", name: "api (fork)", url: "git@github.com:jdoe/api.git", ref: "", owner: "you" },
+];
+const normUrl = (u) => u.trim().toLowerCase().replace(/\.git$/, "").replace(/\/+$/, "");
+const repoDir = (u) => (u.replace(/\/+$/, "").split(/[/:]/).pop() || "repo").replace(/\.git$/, "");
+const clonePath = (i) => (S.repos.length > 1 || S.subdirs ? `/workspace/${repoDir(S.repos[i].url)}` : "/workspace");
+function repoClashes() {
+  if (S.repos.length < 2) return [];
+  const seen = {}, out = new Set();
+  for (const r of S.repos) { const d = repoDir(r.url); if (seen[d]) out.add(d); seen[d] = 1; }
+  return [...out];
+}
+const sshUrlErr = (u) => (!u ? "Enter a repository URL" : /^(git@[^\s:]+:\S+|ssh:\/\/\S+)$/.test(u) ? "" : "Only SSH URLs work: git@host:org/repo.git or ssh://…");
+const REGCREDS = [{ name: "ghcr-push", server: "ghcr.io" }, { name: "registry-dev", server: "registry.example.com" }];
+const STEPS = [
+  { id: "agent", label: "Agent", sub: "type, mode, LLM" },
+  { id: "repos", label: "Repositories", sub: "cloned at creation" },
+  { id: "caps", label: "Capabilities", sub: "from the catalog" },
+  { id: "skills", label: "Skills", sub: "built-in + library" },
+  { id: "creds", label: "Credentials", sub: "keys, env secrets" },
+  { id: "review", label: "Review", sub: "summary" },
+];
+
+// ------------------------------------------------------------------ state
+function freshCreate() {
+  return {
+    edit: false, step: 0, agentType: "opencode", name: "", mode: "persistent", task: "",
+    restore: "none", llm: "none", toolImage: "standard", repos: [{ url: "git@github.com:acme/api.git", ref: "main", savedId: "r1" }], subdirs: false, tip: null,
+    advOpen: false, ocjson: false, runtime: "default", uiExternal: false,
+    caps: { toolbox: {}, terminal: {} }, open: null, picker: null, view: null, flash: null,
+    skills: [], ssh: "none", env: [], touched: false, check: null,
+  };
+}
+function freshEdit() {
+  const s = freshCreate();
+  Object.assign(s, {
+    edit: true, step: 5, name: "acme-api", llm: "litellm-prod",
+    caps: { toolbox: {}, terminal: {}, browser: { external: true }, buildkit: { creds: ["ghcr-push"] }, registry: {} },
+    skills: ["pr-review"], ssh: "deploy-key-acme", env: ["gh-token"],
+  });
+  s.orig = { caps: Object.keys(s.caps), skills: [...s.skills] };
+  return s;
+}
+let S = freshCreate();
+let UI = { width: "desktop", admin: false };
+let prevHexKeys = new Set();
+
+// ------------------------------------------------------------------ rules
+function capAvail(c) {
+  if (c.builtinFor?.includes(S.agentType)) return { ok: false, builtin: true, why: `Always on for ${AGENT_LABEL[S.agentType]}: the terminal is its UI` };
+  if (c.persistentOnly && S.mode === "task") return { ok: false, why: "Not available in task mode (no UI to open)" };
+  if (c.admin && !UI.admin) return { ok: false, why: "Admin only: ask an admin to enable it (#228)" };
+  return { ok: true };
+}
+function capProblems(id) {
+  const c = CAP[id];
+  const p = [];
+  if (c.needsToolbox && !S.caps.toolbox) p.push("Needs the toolbox, which is removed");
+  if (c.persistentOnly && S.mode === "task" && !c.builtinFor?.includes(S.agentType)) p.push("Not available in task mode");
+  return p;
+}
+function effectiveCaps() {
+  const ids = Object.keys(S.caps).filter((id) => !(CAP[id].persistentOnly && S.mode === "task" && !CAP[id].builtinFor?.includes(S.agentType)));
+  if (S.mode === "persistent" && CAP.terminal.builtinFor.includes(S.agentType) && !ids.includes("terminal")) ids.push("terminal");
+  return CAPS.map((c) => c.id).filter((id) => ids.includes(id));
+}
+const nameOk = () => /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(S.name);
+function nameErrors() {
+  const e = [];
+  if (!nameOk()) e.push(S.name ? "Name: lowercase letters, digits and '-'" : "Name is required");
+  if (S.check?.err) e.push(S.check.err);
+  return e;
+}
+function stepErrors() {
+  const e = [[], [], [], [], [], []];
+  if (S.mode === "task" && !S.task.trim()) e[0].push("Task instructions are required");
+  for (const id of Object.keys(S.caps)) for (const p of capProblems(id)) if (p.startsWith("Needs")) e[2].push(`${CAP[id].name}: ${p}`);
+  for (const d of repoClashes()) e[1].push(`Two repositories would clone into /workspace/${d}`);
+  if (S.repos.length && S.ssh === "none") e[4].push("Cloning the repositories needs an SSH deploy key");
+  return e;
+}
+function stepChanged(i) {
+  if (!S.edit) return false;
+  if (i === 2) return diff(S.orig.caps, Object.keys(S.caps)).any;
+  if (i === 3) return diff(S.orig.skills, S.skills).any;
+  return false;
+}
+function diff(a, b) {
+  const added = b.filter((x) => !a.includes(x)), removed = a.filter((x) => !b.includes(x));
+  return { added, removed, any: added.length + removed.length > 0 };
+}
+function psa() {
+  const ids = effectiveCaps();
+  if (ids.includes("browser")) return { lvl: "baseline", why: "the browser runs as root with added capabilities", cls: "accent" };
+  return { lvl: "restricted", why: "no capability needs more", cls: "green" };
+}
+
+// ------------------------------------------------------------------ hints
+// One ⓘ button per setting; the popover says what the setting is and what changing it does.
+// Impact icons: lock = set at creation, restart = changing it restarts the agent,
+// shield = admin only / security, globe = reachable from outside, info = other.
+const TIPS = {
+  name: { t: "Name", what: "The agent's name on the Hive, in its default hostnames and in API calls. Lowercase letters, digits and '-'.", impact: [["lock", "Set at creation."]] },
+  agent: { t: "Agent", what: "Which coding agent runs: opencode (web UI + terminal), Claude Code or Codex CLI (terminal UI). It decides the container image, the UI and which settings apply.", impact: [["lock", "Set at creation."]] },
+  mode: { t: "Mode", what: "<b>Persistent</b> runs until you delete it, with its UI, terminal and workspace. <b>Task</b> runs your instructions once as a Job and stops; its workspace stays for inspection.", impact: [["lock", "Set at creation."], ["info", "Task mode has no UI, so UI-only capabilities (IDE, terminal URL) aren't offered."]] },
+  restore: { t: "Start from a saved config", what: "Restores the agent's config directory (settings, logins, session history) from a snapshot saved with <b>Save config</b> on another agent of the same type.", impact: [["lock", "Applied once, at creation."]] },
+  task: { t: "Task instructions", what: "What the agent should do. It starts with this as its prompt, works without a human in the loop, and exits when it's done.", impact: [["lock", "Set at creation."]] },
+  repos: { t: "Repositories", what: "Git repositories cloned into <code>/workspace</code> when the agent is created, by a Job that runs before the agent starts. Pick saved ones (Repositories page, yours and shared) or add an SSH URL.", impact: [["lock", "Cloned once, at creation. Editing the agent never re-clones."], ["key", "Cloned with the SSH deploy key (Credentials), which needs read access to every repository."], ["info", "Needs the toolbox (git)."]] },
+  branch: { t: "Branch", what: "The branch or tag to check out. Empty: the repository's default branch. Saved repositories fill in their own default.", impact: [["lock", "Used once, at clone time."]] },
+  subdir: { t: "Clone into a subdirectory", what: "Off: the repository's files go straight into <code>/workspace</code> and the agent starts inside the repo. On: it goes into <code>/workspace/&lt;name&gt;</code>, leaving room for other files next to it. With two or more repositories each one always gets its own folder.", impact: [["lock", "Set at creation."]] },
+  sshurl: { t: "SSH URL", what: "Any repository the deploy key can read: <code>git@host:org/repo.git</code> or <code>ssh://…</code>. HTTPS URLs aren't supported. A URL that matches a saved repository is added as that saved one.", impact: [["info", "Not saved to the Repositories page."]] },
+  llm: { t: "LLM gateway", what: "Routes the agent's model calls through a saved LLM endpoint (for example a LiteLLM gateway) and fills in its model list. <b>None</b>: the agent signs in to its provider itself.", impact: [["restart", "Saving a change restarts the agent."], ["key", "The key comes from an env secret named <code>LLM_API_KEY</code>."]] },
+  image: { t: "Image", what: "The agent's container image. It defaults to the agent type's image from Harness; override it only to pin a version.", impact: [["shield", "Admin only."], ["restart", "Changing it restarts the agent."]] },
+  storage: { t: "Storage", what: "Sizes of the agent's three volumes: <b>Config</b> (settings and logins), <b>Data</b> (session history) and <b>Workspace</b> (<code>/workspace</code>: your repositories and files).", impact: [["lock", "Set at creation. Volumes can't shrink later."]] },
+  retention: { t: "On delete", what: "What happens to the agent's volumes when it's deleted. <b>Delete</b> removes them with the agent. <b>Retain</b> keeps the PersistentVolumes so an admin can recover the data.", impact: [["info", "Takes effect when the agent is deleted."]] },
+  runtime: { t: "Runtime class", what: "The Kubernetes RuntimeClass the agent's pod runs with, for example gVisor for stronger isolation. Default: the cluster's runtime.", impact: [["shield", "Admin only."], ["restart", "Changing it restarts the agent."]] },
+  uiAccess: { t: "Agent UI access", what: "Publishes the agent's own UI on a hostname of its own, behind a password. Off: it opens only inside the agent page.", impact: [["globe", "Reachable by anyone who can reach that hostname; they get a password prompt."]] },
+  ocjson: { t: "opencode.json", what: "opencode's own config file. AgentHive manages <code>provider.llm</code> and <code>model</code>; everything else stays as you write it.", impact: [["restart", "Saving a change restarts the agent."]] },
+  external: { t: "External URL", what: "Gives this tool a hostname of its own, behind a password. Off: it opens only embedded in the agent page.", impact: [["globe", "Reachable by anyone who can reach that hostname; they get a password prompt."]] },
+  host: { t: "Host", what: "The hostname for this URL. By default it's derived from the agent's name.", impact: [["shield", "Only admins can change it."]] },
+  password: { t: "Password", what: "The basic-auth password for this URL. Empty: AgentHive generates one.", impact: [["key", "Write-only: it's never shown again, here or in the API."]] },
+  caps: { t: "Capabilities", what: "Tools and services that run next to the agent: a sidecar, a namespace of their own, a skill. Each one is a hex on the Hive. <b>View</b> shows exactly what one adds.", impact: [["restart", "Adding or removing one restarts the agent's pod."], ["shield", "Some raise the pod security level (see the preview)."]] },
+  toolImage: { t: "Toolbox image", what: "The CLI tools (git, ssh, node, kubectl, helm, buildctl…) the agent can use. Images come from the Harness toolbox list.", impact: [["restart", "Changing it restarts the agent."], ["info", "Some capabilities rely on its tools: the Browser skill needs node."]] },
+  delivery: { t: "Delivery", what: "How the toolbox reaches the agent: copied by an init container at every start (default), or mounted as an image volume (needs a cluster with image volumes).", impact: [["shield", "Admin only."], ["restart", "Changing it restarts the agent."]] },
+  regCreds: { t: "Registry credentials", what: "Saved registry logins that Docker build uses to push and pull. Several are merged into one <code>config.json</code>.", impact: [["key", "Only names are shown, never the values."], ["restart", "Changing them restarts buildkitd."]] },
+  sandboxNs: { t: "Sandbox namespace", what: "A namespace of the agent's own, <code>hive-&lt;id&gt;-sandbox</code>, where it may deploy with kubectl and helm. It's created and deleted with the agent.", impact: [["shield", "Admin only. The agent gets rights there and nowhere else."]] },
+  skills: { t: "Skills", what: "Instructions the agent reads, one <code>SKILL.md</code> each. Capability skills come and go with their capability; the others come from the Harness skill library.", impact: [["restart", "Adding or removing one restarts the agent's pod."]] },
+  ssh: { t: "SSH deploy key", what: "The SSH key the agent uses for git: cloning the repositories at creation and pulling or pushing later. One per agent.", impact: [["key", "Needs access to every repository you clone. The key itself is never shown."], ["restart", "Changing it restarts the agent."]] },
+  env: { t: "Environment secrets", what: "Saved secrets whose keys become environment variables in the agent, for example <code>GH_TOKEN</code> or <code>LLM_API_KEY</code>.", impact: [["key", "Only variable names are shown, never the values."], ["restart", "Changing them restarts the agent."]] },
+  psa: { t: "Pod security", what: "The Pod Security level enforced on the agent's namespace: the strictest one every added capability allows. <b>restricted</b> by default, <b>baseline</b> with the browser.", impact: [["info", "Docker build doesn't raise it: buildkitd runs in a namespace of its own."]] },
+};
+function tip(key) {
+  const t = TIPS[key];
+  if (!t) return "";
+  return `<button type="button" class="tipbtn" id="tip-${key}" aria-label="About ${h(t.t)}" aria-expanded="${S.tip === key}" onclick="toggleTip(event,'${key}')">${ic("info", 11)}</button>`;
+}
+function tipPopover() {
+  const t = S.tip && TIPS[S.tip];
+  if (!t) return "";
+  return `<div class="tip" id="tipPop" role="dialog" aria-label="${h(t.t)}"><span class="t">${h(t.t)}</span><p>${t.what}</p>
+    ${t.impact?.length ? `<ul>${t.impact.map(([i, x]) => `<li>${ic(i, 12)}<span>${x}</span></li>`).join("")}</ul>` : ""}</div>`;
+}
+function toggleTip(e, key) { e.preventDefault(); e.stopPropagation(); S.tip = S.tip === key ? null : key; render(); }
+function placeTip() {
+  const p = document.getElementById("tipPop");
+  if (!p) return;
+  const b = document.getElementById("tip-" + S.tip);
+  if (!b) { S.tip = null; p.remove(); return; }
+  const r = b.getBoundingClientRect(), pw = p.offsetWidth, ph = p.offsetHeight;
+  const left = Math.min(Math.max(8, r.left - 12), innerWidth - pw - 8);
+  let top = r.bottom + 6;
+  if (top + ph > innerHeight - 8) top = Math.max(8, r.top - ph - 6);
+  p.style.left = left + "px"; p.style.top = top + "px";
+}
+document.addEventListener("click", (e) => { if (S.tip && !e.target.closest(".tip,.tipbtn")) { S.tip = null; render(); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && S.tip) { const k = S.tip; S.tip = null; render(); document.getElementById("tip-" + k)?.focus(); } });
+window.addEventListener("scroll", () => placeTip(), true);
+
+// ------------------------------------------------------------------ helpers
+const h = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function set(patch, opts = {}) { Object.assign(S, typeof patch === "function" ? patch(S) : patch); render(opts); }
+function tiles(opts, value, onPick, locked) {
+  return `<div class="tiles ${opts.length === 2 ? "two" : ""}">${opts.map((o) =>
+    `<button type="button" class="tile ${o.id === value ? "on" : ""} ${locked && o.id !== value ? "locked" : ""}" ${locked ? "disabled" : ""} onclick="${onPick}('${o.id}')"><b>${h(o.name)}</b><span>${h(o.sub)}</span></button>`).join("")}</div>`;
+}
+function hostField(c) {
+  const st = S.caps[c.id] || {};
+  const name = S.name || "<name>";
+  return `<label class="chk"><input type="checkbox" ${st.external ? "checked" : ""} onchange="capSet('${c.id}','external',this.checked)"> <span>External URL ${tip("external")} <span class="hint">(off: open it embedded in the agent page only)</span></span></label>
+    ${st.external ? `<div class="grid2"><div class="field"><label>Host ${tip("host")} ${UI.admin ? "" : '<span class="pill dashed">admin sets it</span>'}</label>
+      <input class="input" ${UI.admin ? "" : "disabled"} value="${h(name)}-${c.hostSuffix}.hive.example.com"></div>
+      ${c.settings === "hostpw" ? `<div class="field"><label>Password ${tip("password")} <span class="hint">empty = auto-generate</span></label><input class="input" type="password" placeholder="write-only"></div>` : ""}</div>` : ""}`;
+}
+function capSettings(c) {
+  const st = S.caps[c.id] || {};
+  switch (c.settings) {
+    case "toolbox":
+      { const t = TOOL[S.toolImage];
+      return `<div class="field"><label>Toolbox image ${tip("toolImage")} <span class="hint">${TOOL_IMAGES.length} in the Harness list</span></label>
+        <div class="imgcard"><div class="minihex">TOOLS</div><div class="b"><b>${h(t.name)}</b> ${t.def ? '<span class="pill accent">default</span>' : ""}<div class="d">${h(t.desc)}</div><code>${h(t.image)}</code></div>
+          <div style="display:flex;gap:4px;flex:none"><button class="btn sm ghost" onclick="openView('tools','${t.id}')">View</button><button class="btn sm" onclick="openPicker('tools')">Change</button></div></div>
+        ${t.noNode && S.caps.browser ? `<div class="callout warn" style="margin-top:8px">${ic('warn')} <span>${h(t.name)} has no node: the Browser skill can't take screenshots with it.</span></div>` : ""}</div>
+        <div class="grid2"><div class="field"><label>Delivery ${tip("delivery")} ${UI.admin ? "" : '<span class="pill dashed">admin</span>'}</label><select class="select ${UI.admin ? "" : "disabled"}" ${UI.admin ? "" : "disabled"}><option>Init container copy (default)</option><option>Image volume</option></select></div></div>`; }
+    case "host": case "hostpw": return hostField(c);
+    case "registryCreds":
+      return `<div class="field"><label>Registry credentials ${tip("regCreds")} <span class="hint">optional: push to an authenticated registry; several are merged into one config.json</span></label>
+        ${REGCREDS.map((r) => `<label class="chk"><input type="checkbox" ${(st.creds || []).includes(r.name) ? "checked" : ""} onchange="toggleRegCred('${r.name}',this.checked)"> ${r.name} <span class="hint">(${r.server})</span></label>`).join("")}</div>
+        ${!S.caps.registry ? `<div class="callout info">Tip: add <b>&nbsp;Container registry&nbsp;</b> too, for a default push target inside the namespace. <button class="btn link" onclick="addCap('registry')">Add it</button></div>` : ""}`;
+    case "sandbox":
+      return `<div class="field"><label>Namespace ${tip("sandboxNs")} <span class="hint">assigned automatically</span></label><input class="input" disabled value="hive-7f3a-sandbox"></div>`;
+    default:
+      return `<p class="hint" style="margin:0 0 10px">No per-instance settings.</p>`;
+  }
+}
+
+// ------------------------------------------------------------------ steps
+function stepAgent() {
+  const lockedNote = S.edit ? `<span class="lock">${ic('lock',11)} set at creation</span>` : "";
+  return `<h3>Agent</h3><p class="lead">The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.</p>
+  <div class="field"><label>Agent ${tip("agent")} ${lockedNote}</label>${tiles(AGENTS, S.agentType, "pickAgent", S.edit)}</div>
+  <div class="grid2">
+    <div class="field"><label>Mode ${tip("mode")} ${lockedNote}</label>${tiles([{ id: "persistent", name: "Persistent", sub: "Runs until deleted" }, { id: "task", name: "Task", sub: "Runs once, then exits" }], S.mode, "pickMode", S.edit)}</div><div></div>
+    ${!S.edit && S.mode === "persistent" ? `<div class="field"><label>Start from a saved config ${tip("restore")} <span class="hint">optional</span></label><select class="select"><option>— start empty —</option><option>acme-agents (from acme-api)</option></select></div><div></div>` : ""}
+  </div>
+  ${S.mode === "task" ? `<div class="field"><label>Task instructions ${tip("task")} ${lockedNote}</label><textarea rows="3" ${S.edit ? "disabled" : ""} placeholder="Add a health check endpoint to the Go server and open a PR." oninput="S.task=this.value">${h(S.task)}</textarea></div>` : ""}
+` + stepAgentRest();
+}
+function llmField() {
+  const opts = [["none", "None: the agent's own provider"], ["litellm-prod", "litellm-prod (saved endpoint)"], ["anthropic-direct", "anthropic-direct (saved endpoint)"], ["custom", "Custom endpoint…"]];
+  let detail;
+  if (S.llm === "none") detail = `<div class="opt-box">No gateway: the agent signs in to its provider itself: <b style="color:hsl(var(--fg))">/login</b> in its terminal, or a provider API key added as an env secret in Credentials. You can add a gateway later by editing the agent.</div>`;
+  else if (S.llm === "custom") detail = `<div class="grid2" style="margin-top:8px"><div class="field"><label>Base URL</label><input class="input" placeholder="https://llm.example.com/v1"></div><div class="field"><label>Models <span class="hint">one per line</span></label><input class="input" placeholder="claude-sonnet-5-5"></div></div><div class="hint">The key comes from an env secret named <code>LLM_API_KEY</code> (Credentials step).</div>`;
+  else detail = `<div class="chips" style="margin-top:6px">${["claude-sonnet-5-5", "claude-haiku-5-5", "gpt-5.1"].map((m) => `<span class="chip">${m}</span>`).join("")}</div><div class="hint" style="margin-top:4px">Key: env secret <code>LLM_API_KEY</code> (Credentials step).</div>`;
+  return `<div class="field"><label>LLM gateway ${tip("llm")} <span class="hint">optional</span></label>
+    <div class="grid2"><select class="select" onchange="set({llm:this.value})">${opts.map(([v, l]) => `<option value="${v}" ${v === S.llm ? "selected" : ""}>${l}</option>`).join("")}</select><div></div></div>
+    ${detail}</div>`;
+}
+function stepAgentRest() {
+  return `
+  ${llmField()}
+  ${advanced()}`;
+}
+function stepRepos() {
+  if (S.picker?.kind === "repos") return picker();
+  return `<h3>Repositories</h3><p class="lead">${S.edit ? "Cloned when the agent was created. Editing the agent never re-clones." : "Git repositories cloned into the agent's workspace once, when it's created. Optional: without one, the workspace starts empty."}</p>
+  ${repoField()}`;
+}
+function repoField() {
+  const lockNote = S.edit ? `<span class="lock">${ic('lock',11)} cloned at creation</span>` : '<span class="hint">optional · needs the toolbox</span>';
+  const addBtn = S.edit || !S.repos.length ? "" : `<button class="btn sm" style="margin-left:auto" onclick="openPicker('repos')">${ic('plus',12)} Add repository</button>`;
+  const head = `<div class="flabel">Added · ${S.repos.length} ${tip("repos")} ${lockNote}${addBtn}</div>`;
+  if (!S.repos.length) return `<div class="field">${head}${S.edit ? '<p class="hint" style="margin:0">None: the workspace started empty.</p>' : emptyBox("No repository: the workspace starts empty.", "Add a repository", "repos")}</div>`;
+  const clashes = repoClashes();
+  const rows = S.repos.map((r, i) => {
+    const sv = REPOS.find((x) => x.id === r.savedId), dir = repoDir(r.url), clash = clashes.includes(dir), label = sv ? sv.name : dir;
+    const src = sv ? (sv.shared ? `<span class="pill">shared · ${h(sv.owner)}</span>` : '<span class="pill">saved</span>') : '<span class="pill dashed">typed: this agent only</span>';
+    return `<div class="sel repo ${clash ? "bad" : ""} ${S.flash === label ? "flash" : ""}"><div class="top"><div class="minihex off">GIT</div>
+      <div style="min-width:0;flex:1"><div class="nm">${h(label)} ${src}</div><div class="sm mono">${h(r.url)}</div></div>
+      ${S.edit ? "" : `<div class="act"><button class="btn sm ghost" onclick="removeRepo(${i})">Remove</button></div>`}</div>
+      <div class="repo-target"><span class="flabel">Branch ${i === 0 ? tip("branch") : ""}</span>
+        <input class="input" ${S.edit ? "disabled" : ""} value="${h(r.ref)}" placeholder="default branch" oninput="S.repos[${i}].ref=this.value" aria-label="Branch or tag for ${h(r.url)}">
+        ${ic('right',12)} <span class="hint">clones into</span> <code class="${clash ? "bad" : ""}">${clonePath(i)}</code></div></div>`;
+  }).join("");
+  const sub = S.repos.length > 1 || S.subdirs;
+  const tree = sub
+    ? `/workspace/${S.repos.map((r) => `<div class="ws-l"><b class="${clashes.includes(repoDir(r.url)) ? "bad" : ""}">${h(repoDir(r.url))}/</b><span>from ${h(r.url)} · ${h(r.ref || "default branch")}</span></div>`).join("")}<br><span class="hint" style="font-family:system-ui">The agent starts in /workspace and sees ${S.repos.length === 1 ? "the repository" : "each repository"} as a folder.</span>`
+    : `<div class="ws-l" style="padding-left:0"><b>/workspace/</b><span>from ${h(S.repos[0].url)} · ${h(S.repos[0].ref || "default branch")}</span></div><span class="hint" style="font-family:system-ui">The repository's files go straight into /workspace: the agent starts inside the repo.</span>`;
+  const subOpt = S.edit ? "" : S.repos.length === 1
+    ? `<label class="chk"><input type="checkbox" ${S.subdirs ? "checked" : ""} onchange="set({subdirs:this.checked})"> <span>Clone into a subdirectory (<code>/workspace/${h(repoDir(S.repos[0].url))}</code>) ${tip("subdir")}</span></label>`
+    : `<p class="hint" style="margin:0 0 8px">With two or more repositories, each gets its own folder, named the way <code>git clone</code> names it.</p>`;
+  return `<div class="field">${head}<div class="sel-list" style="margin-bottom:10px">${rows}</div>
+    <div class="ws-tree"><div class="ws-h">Inside the agent</div>${tree}</div>
+    ${subOpt}
+    ${clashes.length ? `<div class="ferr">${clashes.map((d) => `Two repositories would both clone into /workspace/${h(d)}: keep only one of them.`).join("<br>")}</div>` : ""}
+    ${!S.edit && S.ssh === "none" ? `<div class="callout warn" style="margin-top:8px">${ic('warn')} <span>Repositories are cloned with the SSH deploy key, which needs read access to all of them. <button class="btn link" onclick="go(4)">Pick one in Credentials ${ic('right',11)}</button></span></div>` : ""}</div>`;
+}
+function advanced() {
+  const adminChip = UI.admin ? "" : ' <span class="pill dashed">admin</span>';
+  const dis = UI.admin ? "" : "disabled";
+  return `<div class="adv"><button onclick="set({advOpen:!S.advOpen})"><span style="display:inline-block;transform:rotate(${S.advOpen ? 90 : 0}deg)">${ic('right',11)}</span><b>Advanced</b>
+    <span class="hint">image · storage · runtime class · agent UI access${S.agentType === "opencode" ? " · opencode.json" : ""}</span></button>
+    ${S.advOpen ? `<div class="advbody">
+      <h5 class="flabel">Image ${tip("image")}${adminChip}</h5><div class="grid2"><div class="field"><label>Repository</label><input class="input" ${dis} value="ghcr.io/vadimzharov/${S.agentType}-container"></div><div class="field"><label>Tag</label><input class="input" ${dis} value="(agent default)"></div></div>
+      <h5 class="flabel">Storage ${tip("storage")}</h5><div class="grid3"><div class="field"><label>Config</label><input class="input" value="1Gi"></div><div class="field"><label>Data</label><input class="input" value="5Gi"></div><div class="field"><label>Workspace</label><input class="input" value="20Gi"></div></div>
+      <div class="grid2"><div class="field"><label>On delete ${tip("retention")}</label><select class="select"><option>Delete: remove all data</option><option>Retain: keep PVs for recovery</option></select></div>
+      <div class="field"><label>Runtime class ${tip("runtime")}${adminChip}</label><select class="select ${UI.admin ? "" : "disabled"}" ${dis}><option>— cluster default (runc) —</option><option>gvisor (runsc)</option></select></div></div>
+      ${S.mode === "persistent" ? `<h5 class="flabel">Agent UI access ${tip("uiAccess")}</h5><label class="chk"><input type="checkbox" ${S.uiExternal ? "checked" : ""} onchange="set({uiExternal:this.checked})"> External URL for the ${S.agentType === "opencode" ? "opencode web UI" : "terminal UI"}</label>
+      ${S.uiExternal ? `<div class="grid2"><div class="field"><label>Host${adminChip}</label><input class="input" ${dis} value="${h(S.name || "<name>")}-ui.hive.example.com"></div><div class="field"><label>Password</label><input class="input" type="password" placeholder="empty = auto-generate"></div></div>` : ""}` : ""}
+      ${S.agentType === "opencode" ? `<h5 class="flabel">opencode.json ${tip("ocjson")}</h5><p class="hint" style="margin:-2px 0 8px">Agent-specific config. AgentHive manages <code>provider.llm</code> and <code>model</code>; everything else is yours.</p>
+        ${S.ocjson ? `<textarea rows="6" style="font-family:ui-monospace,monospace;font-size:12px">{\n  "$schema": "https://opencode.ai/config.json",\n  "agent": { "review": { "model": "llm/claude-sonnet-5-5" } }\n}</textarea>` : `<button class="btn sm" onclick="set({ocjson:true})">Edit opencode.json</button>`}` : ""}
+      <div style="height:10px"></div></div>` : ""}</div>`;
+}
+function capTags(c, max = 99) {
+  const t = [
+    c.needsToolbox ? '<span class="pill">needs toolbox</span>' : "",
+    c.persistentOnly ? '<span class="pill">persistent only</span>' : "",
+    c.admin ? '<span class="pill dashed">admin</span>' : "",
+    c.psa ? `<span class="pill ${c.psa === "privileged" ? "red" : "accent"}">PSA ${c.psa}</span>` : "",
+    c.skill ? '<span class="pill">+ skill</span>' : "",
+    c.custom ? '<span class="pill sky">custom</span>' : "",
+    c.ref ? `<span class="pill dashed">planned ${c.ref}</span>` : "",
+  ].filter(Boolean);
+  return t.slice(0, max).join("") + (t.length > max ? `<span class="pill">+${t.length - max}</span>` : "");
+}
+function addedHead(title, n, btn, kind) {
+  return `<div class="cat-head"><b>${title} · ${n}</b>${tip(kind)}<button class="btn sm" style="margin-left:auto" onclick="openPicker('${kind}')">${ic("plus", 12)} ${btn}</button></div>`;
+}
+function emptyBox(text, btn, kind) {
+  return `<div class="empty">${text} <button class="btn link" onclick="openPicker('${kind}')">${btn}</button></div>`;
+}
+
+// ---- step 2: capabilities (added list + picker)
+function stepCaps() {
+  if (S.picker?.kind === "caps" || S.picker?.kind === "tools") return picker();
+  const sel = Object.keys(S.caps);
+  const builtinTerm = S.mode === "persistent" && CAP.terminal.builtinFor.includes(S.agentType);
+  const shown = CAPS.filter((c) => sel.includes(c.id) || (c.id === "terminal" && builtinTerm));
+  const rows = shown.map((c) => {
+    const builtin = c.id === "terminal" && builtinTerm;
+    const probs = builtin ? [] : capProblems(c.id);
+    const open = S.open === c.id;
+    const summary = builtin ? `Always on for ${AGENT_LABEL[S.agentType]}` : capSummary(c);
+    return `<div class="sel ${open ? "open" : ""} ${probs.length ? "bad" : ""} ${S.flash === c.id ? "flash" : ""}"><div class="top">
+      <div class="minihex">${c.abbr}</div>
+      <div style="min-width:0"><div class="nm">${h(c.name)} ${capTags(c, 3)}</div>
+        <div class="sm">${probs.length ? `<span style="color:hsl(0 84% 70%)">${ic("warn", 11)} ${h(probs.join(" · "))}</span>` : h(summary)}</div></div>
+      <div class="act"><button class="btn sm ghost" onclick="openView('caps','${c.id}')">View</button>${builtin ? `<span class="lock">${ic("lock", 11)} built in</span>` : `${c.settings ? `<button class="btn sm ghost" onclick="set({open:S.open==='${c.id}'?null:'${c.id}'})">${open ? "Done" : "Configure"}</button>` : ""}
+        <button class="btn sm ghost" onclick="removeCap('${c.id}')">Remove</button>`}</div></div>
+      ${open ? `<div class="cfg">${capSettings(c)}</div>` : ""}</div>`;
+  }).join("");
+  return `<h3>Capabilities</h3><p class="lead">What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.</p>
+    ${addedHead("Added", shown.length, "Add capability", "caps")}
+    <div class="sel-list">${rows || emptyBox("Nothing added: the agent runs on its own.", "Browse the catalog", "caps")}</div>
+    <p class="hint">The catalog has ${CAPS.length} entries (built-in and custom, #191/#192). It opens as a searchable picker instead of being listed here.</p>`;
+}
+function capSummary(c) {
+  const st = S.caps[c.id] || {};
+  if (c.id === "toolbox") { const t = TOOL[S.toolImage]; return `${t.name} · ${t.image.split("/").pop()} · init container copy`; }
+  if (c.settings === "host" || c.settings === "hostpw") return st.external ? "External URL on" : "Embedded only (no external URL)";
+  if (c.id === "buildkit") return (st.creds || []).length ? `Pushes with ${st.creds.join(", ")}` : "No registry credentials";
+  if (c.id === "sandbox") return "Namespace hive-7f3a-sandbox";
+  return c.desc;
+}
+
+// ---- step 3: skills
+function capSkillList() { return effectiveCaps().map((id) => CAP[id]).filter((c) => c.skill); }
+function stepSkills() {
+  if (S.picker?.kind === "skills") return picker();
+  const caps = capSkillList();
+  const rows = [
+    ...caps.map((c) => `<div class="sel"><div class="top"><div class="minihex off">${c.abbr}</div>
+      <div style="min-width:0"><div class="nm">${c.skill} <span class="pill">with ${h(c.name)}</span></div><div class="sm">Comes and goes with the capability</div></div>
+      <div class="act"><button class="btn sm ghost" onclick="openView('capskill','${c.skill}')">View</button><span class="lock">${ic("lock", 11)} automatic</span></div></div></div>`),
+    ...S.skills.map((n) => { const s = SKILL[n]; return `<div class="sel ${S.flash === n ? "flash" : ""}"><div class="top">${s.hive ? `<div class="minihex skill" data-l="${s.hive}"></div>` : '<div class="minihex off">MD</div>'}
+      <div style="min-width:0"><div class="nm">${n} ${s.hive ? '<span class="pill accent">on Hive</span>' : ""}</div><div class="sm">${h(s.desc)}</div></div>
+      <div class="act"><button class="btn sm ghost" onclick="openView('skills','${n}')">View</button><button class="btn sm ghost" onclick="removeSkill('${n}')">Remove</button></div></div></div>`; }),
+  ].join("");
+  return `<h3>Skills</h3><p class="lead">Instructions the agent can read, one <code>SKILL.md</code> each. <b>View</b> shows exactly what the agent will get.</p>
+    ${addedHead("Added", caps.length + S.skills.length, "Add skill", "skills")}
+    <div class="sel-list">${rows || emptyBox("No skills yet.", "Browse the library", "skills")}</div>
+    <p class="hint">Manage the library on Harness &rsaquo; Skills. Adding or removing a skill restarts the pod.</p>`;
+}
+
+// ---- step 4: credentials
+function stepCreds() {
+  if (S.picker?.kind === "env") return picker();
+  const needSsh = S.repos.length > 0;
+  const rows = S.env.map((n) => { const e = ENV.find((x) => x.name === n); return `<div class="sel ${S.flash === n ? "flash" : ""}"><div class="top"><div class="minihex off">ENV</div>
+      <div style="min-width:0"><div class="nm">${n}${e.shared ? ' <span class="pill">shared</span>' : ""}</div><div class="sm"><span class="keys">${e.keys.map((k) => `<code>${k}</code>`).join(" ")}</span></div></div>
+      <div class="act"><button class="btn sm ghost" onclick="removeEnv('${n}')">Remove</button></div></div></div>`; }).join("");
+  return `<h3>Credentials</h3><p class="lead">Attach saved credentials. Values are write-only: only names and variable names are ever shown.</p>
+    <div class="field"><label>SSH deploy key ${tip("ssh")} ${needSsh ? '<span class="pill accent">needed to clone your repositories</span>' : ""}</label>
+      <select class="select" onchange="set({ssh:this.value})"><option value="none">— none —</option>${SSH.map((k) => `<option ${k === S.ssh ? "selected" : ""}>${k}</option>`).join("")}</select>
+      ${needSsh && S.ssh === "none" ? `<div class="ferr">${S.repos.length === 1 ? "The repository" : `The ${S.repos.length} repositories`} can't be cloned without one.</div>` : ""}</div>
+    ${addedHead("Environment secrets", S.env.length, "Add env secret", "env")}
+    <div class="sel-list">${rows || emptyBox("No environment secrets.", "Pick saved ones", "env")}</div>
+    <div class="card future" style="margin:6px 0 14px"><div class="minihex future">FILE</div><div class="body"><div class="nm">File credentials <span class="pill dashed">planned #184</span></div><p>Same Added list + picker, plus a mount path per file.</p></div></div>
+    ${S.caps.buildkit ? `<div class="callout">Registry credentials for Docker build are attached in its settings. <button class="btn link" onclick="go(2);set({open:'buildkit'})">Capabilities &rsaquo; Docker build</button></div>` : ""}`;
+}
+
+// ---- the one shared picker (capabilities, skills, env secrets)
+const PICKERS = {
+  caps: {
+    title: "Add a capability", back: "Capabilities", placeholder: "Search capabilities…",
+    filters: () => ["All", ...CAP_CATS],
+    items: () => CAPS.filter((c) => !S.caps[c.id] && !(c.id === "terminal" && S.mode === "persistent" && c.builtinFor.includes(S.agentType))).map((c) => ({
+      id: c.id, name: c.name, desc: c.desc, cat: c.cat, hex: `<div class="minihex off">${c.abbr}</div>`, tags: capTags(c, 2), avail: capAvail(c), text: c.name + c.desc + c.cat })),
+  },
+  skills: {
+    title: "Add skills", back: "Skills", placeholder: "Search skills…",
+    filters: () => ["All", "Mine", "Shared", "On Hive"],
+    items: () => SKILLS.filter((s) => !S.skills.includes(s.name)).map((s) => ({
+      id: s.name, name: s.name, desc: s.desc, hex: s.hive ? `<div class="minihex skill" data-l="${s.hive}"></div>` : '<div class="minihex off">MD</div>',
+      tags: `${s.hive ? '<span class="pill accent">on Hive</span>' : ""}<span class="pill">${s.shared ? "shared · " + s.owner : "yours"}</span>`,
+      cat: [s.shared ? "Shared" : "Mine", s.hive ? "On Hive" : ""], avail: { ok: true }, text: s.name + s.desc + s.owner, meta: `updated ${s.updated}` })),
+  },
+  env: {
+    title: "Add environment secrets", back: "Credentials", placeholder: "Search by name or variable…",
+    filters: () => ["All", "Mine", "Shared"],
+    items: () => ENV.filter((e) => !S.env.includes(e.name)).map((e) => ({
+      id: e.name, name: e.name, desc: e.keys.join(", "), mono: true, hex: '<div class="minihex off">ENV</div>',
+      tags: `<span class="pill">${e.shared ? "shared · " + e.owner : "yours"}</span>`, cat: [e.shared ? "Shared" : "Mine"], avail: { ok: true }, text: e.name + e.keys.join(" ") })),
+    noView: true,
+  },
+  repos: {
+    title: "Add repositories", back: "Repositories", placeholder: "Search saved repositories…",
+    filters: () => ["All", "Mine", "Shared"],
+    items: () => REPOS.filter((r) => !S.repos.some((x) => normUrl(x.url) === normUrl(r.url))).map((r) => ({
+      id: r.id, name: r.name, desc: r.url, mono: true, hex: '<div class="minihex off">GIT</div>',
+      sub: `folder: ${repoDir(r.url)}/ · ${r.ref ? "branch " + r.ref : "default branch"}`,
+      tags: `<span class="pill">${r.shared ? "shared · " + r.owner : "yours"}</span>`,
+      cat: [r.shared ? "Shared" : "Mine"], avail: { ok: true }, text: r.name + r.url + r.owner })),
+    noView: true,
+    extra: () => `<div class="pk-typed"><div class="flabel">Add by SSH URL ${tip("sshurl")}</div>
+      <div style="display:flex;gap:8px"><input class="input" id="repoTyped" placeholder="git@github.com:org/repo.git" value="${h(S.picker.typed || "")}" oninput="S.picker.typed=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();addTypedRepo()}">
+      <button class="btn" onclick="addTypedRepo()">${ic('plus',12)} Add</button></div>
+      ${S.picker.typedErr ? `<div class="ferr">${h(S.picker.typedErr)}</div>` : ""}
+      <div class="hint" style="margin-top:5px">Used for this agent only; it isn't added to the Repositories page.</div></div>`,
+  },
+  tools: {
+    title: "Choose a toolbox image", back: "Capabilities", placeholder: "Search by name, description or image…", single: true,
+    filters: () => ["All", "Current", "Older"],
+    items: () => TOOL_IMAGES.map((t) => ({
+      id: t.id, name: t.name, desc: t.desc, wrap: true, sub: t.image, hex: '<div class="minihex off">TOOLS</div>', cur: S.toolImage === t.id,
+      tags: `${t.def ? '<span class="pill accent">default</span>' : ""}${t.noNode && S.caps.browser ? '<span class="pill red">no node: breaks Browser</span>' : ""}`,
+      cat: t.old ? "Older" : "Current", avail: { ok: true }, text: t.name + t.desc + t.image })),
+  },
+};
+function picker() {
+  const P = S.picker, cfg = PICKERS[P.kind];
+  const all = cfg.items();
+  const q = P.q.toLowerCase();
+  const inCat = (it) => P.cat === "All" || (Array.isArray(it.cat) ? it.cat.includes(P.cat) : it.cat === P.cat);
+  const match = all.filter((it) => inCat(it) && (!q || it.text.toLowerCase().includes(q)));
+  const ok = match.filter((it) => it.avail.ok), no = match.filter((it) => !it.avail.ok);
+  const count = (f) => all.filter((it) => f === "All" || (Array.isArray(it.cat) ? it.cat.includes(f) : it.cat === f)).length;
+  const row = (it) => `<div class="pk-row ${it.avail.ok ? "" : "dis"} ${it.cur ? "cur" : ""}">${it.hex}
+      <div class="pk-main"><div class="nm">${h(it.name)} <span class="pk-tags">${it.tags}</span></div><div class="pk-desc ${it.mono ? "mono" : ""} ${it.wrap ? "wrap" : ""}">${h(it.desc)}</div>${it.sub ? `<div class="pk-desc mono">${h(it.sub)}</div>` : ""}
+        ${it.avail.ok ? "" : `<div class="why">${h(it.avail.why)}</div>`}</div>
+      <div class="act">${cfg.noView ? "" : `<button class="btn sm ghost" onclick="openView('${P.kind}','${it.id}')">View</button>`}${cfg.single ? (it.cur ? `<span class="pk-added">${ic("check", 12)} Selected</span>` : `<button class="btn sm" onclick="pickAdd('${P.kind}','${it.id}')">Use</button>`) : it.avail.ok ? `<button class="btn sm" onclick="pickAdd('${P.kind}','${it.id}')">${ic("plus", 11)} Add</button>` : ""}</div></div>`;
+  return `<div class="pk-top"><button class="btn sm ghost" onclick="closePicker()">${ic("left", 12)} ${cfg.back}</button><h3 style="margin:0">${cfg.title}</h3>
+      ${P.added.length ? `<span class="pk-added">${ic("check", 12)} Added: ${P.added.map(h).join(", ")}</span><button class="btn sm primary" onclick="closePicker()">Done</button>` : ""}</div>
+    ${cfg.extra ? cfg.extra() : ""}
+    <input class="input" id="pkSearch" placeholder="${cfg.placeholder}" value="${h(P.q)}" oninput="pkSearch(this.value)" style="margin:12px 0 10px">
+    <div class="chips pk-filters">${cfg.filters().map((f) => `<button class="fchip ${P.cat === f ? "on" : ""}" onclick="S.picker.cat='${f}';render()">${f} <span>${count(f)}</span></button>`).join("")}</div>
+    <div class="pk-count">${ok.length} available${no.length ? ` · <button class="btn link" onclick="S.picker.showNo=!S.picker.showNo;render()">${P.showNo ? "hide" : "show"} ${no.length} unavailable</button>` : ""}</div>
+    <div class="pk-list">${ok.map(row).join("") || '<p class="hint" style="padding:12px">No matches.</p>'}${P.showNo ? no.map(row).join("") : ""}</div>`;
+}
+
+// ---- View modal
+function viewModal() {
+  const V = S.view; if (!V) return "";
+  let title = "", sub = "", body = "", foot = "";
+  const inAdded = (V.kind === "caps" && S.caps[V.id]) || (V.kind === "skills" && S.skills.includes(V.id)) || (V.kind === "tools" && S.toolImage === V.id);
+  const addBtn = inAdded ? `<span class="hint">${ic("check", 12)} ${V.kind === "tools" ? "Selected" : "Added"}</span>` : V.kind === "capskill" ? "" : V.kind === "tools" ? `<button class="btn primary" onclick="pickAdd('tools','${V.id}')">Use this image</button>` :
+    (V.kind === "caps" && !capAvail(CAP[V.id]).ok) ? `<span class="why">${h(capAvail(CAP[V.id]).why)}</span>` : `<button class="btn primary" onclick="S.view=null;pickAdd('${V.kind}','${V.id}')">${ic("plus", 12)} Add</button>`;
+  if (V.kind === "skills" || V.kind === "capskill") {
+    const s = V.kind === "skills" ? SKILL[V.id] : { name: V.id, desc: "Mounted automatically with its capability.", body: CAP_SKILL_BODY[V.id] || "# " + V.id };
+    title = s.name;
+    sub = V.kind === "skills" ? `${s.shared ? "Shared by " + s.owner : "Your skill"} · updated ${s.updated}${s.hive ? ` · Hive label <b>${s.hive}</b>` : ""}` : "Built in · comes with a capability · read-only";
+    body = `<div class="md-file"><div class="md-path">${ic("lock", 11)} SKILL.md · mounted read-only at <code>~/.agents/skills/${h(s.name)}/SKILL.md</code></div><pre>${h(md(s.name, s.desc, s.body))}</pre></div>`;
+  } else if (V.kind === "tools") {
+    const t = TOOL[V.id];
+    title = t.name; sub = `Toolbox image · from the Harness Toolbox tab${t.def ? " · the default" : ""}`;
+    body = `<p style="margin:0 0 14px">${h(t.desc)}</p><div class="kv"><span>Image</span><span><code>${h(t.image)}</code></span><span>Includes</span><span>${h(t.tools)}</span><span>Delivered as</span><span>init container copy into <code>/opt/agent-tools</code></span></div>`;
+  } else if (V.kind === "caps") {
+    const c = CAP[V.id];
+    title = c.name; sub = `${c.cat} · ${c.custom ? "custom capability (#192)" : "built in"}${c.ref ? " · planned " + c.ref : ""}`;
+    body = `<p style="margin:0 0 14px">${h(c.desc)}</p>
+      <div class="kv"><span>Adds to the pod</span><span>${h(c.adds || "—")}</span>
+      <span>Requires</span><span>${[c.needsToolbox && "the toolbox", c.admin && "an admin to enable it"].filter(Boolean).join(", ") || "nothing"}</span>
+      <span>Works with</span><span>${c.builtinFor ? "opencode (built in for Claude Code, Codex)" : "all agents"} · ${c.persistentOnly ? "persistent mode only" : "persistent and task mode"}</span>
+      <span>Pod security</span><span>${c.psa ? `<span class="pill ${c.psa === "privileged" ? "red" : "accent"}">${c.psa}</span>` : "no change (restricted)"}</span>
+      <span>Per-agent settings</span><span>${{ toolbox: "delivery mode", host: "external URL, host", hostpw: "external URL, host, password", registryCreds: "registry credentials", sandbox: "namespace (automatic)" }[c.settings] || "none"}</span>
+      <span>Skill</span><span>${c.skill ? `${c.skill} <button class="btn link" onclick="openView('capskill','${c.skill}')">view SKILL.md</button>` : "none"}</span></div>`;
+  }
+  foot = `<button class="btn ghost" onclick="S.view=null;render()">Close</button>${addBtn}`;
+  return `<div class="modal-back" onclick="if(event.target===this){S.view=null;render()}"><div class="modal"><div class="modal-head"><div><h3>${h(title)}</h3><div class="hint">${sub}</div></div><button class="x" onclick="S.view=null;render()">${ic("x", 16)}</button></div>
+    <div class="modal-body">${body}</div><div class="modal-foot">${foot}</div></div></div>`;
+}
+
+function stepReview() {
+  const ids = effectiveCaps();
+  const errs = stepErrors();
+  const capChips = S.edit ? chipsDiff(S.orig.caps, Object.keys(S.caps), (id) => CAP[id].name, ids) : ids.map((id) => `<span class="chip">${CAP[id].name}</span>`).join("");
+  const skChips = S.edit ? chipsDiff(S.orig.skills, S.skills, (x) => x) : S.skills.map((x) => `<span class="chip">${x}</span>`).join("");
+  const capSkills = ids.map((id) => CAP[id].skill).filter(Boolean);
+  const p = psa();
+  const changes = S.edit ? [...diff(S.orig.caps, Object.keys(S.caps)).added, ...diff(S.orig.caps, Object.keys(S.caps)).removed, ...diff(S.orig.skills, S.skills).added, ...diff(S.orig.skills, S.skills).removed].length : 0;
+  const lock = S.edit ? ` <span class="lock">${ic('lock',11)}</span>` : "";
+  const row = (k, v, step) => `<div class="r"><div class="k">${k}</div><div class="v">${v}</div>${step == null ? "<span></span>" : `<button class="btn link" onclick="go(${step})">Edit ${ic('right',11)}</button>`}</div>`;
+  const allErr = [...errs[0], ...errs[1], ...errs[2]];
+  const warns = errs[4];
+  return `<h3>${S.edit ? `Edit ${h(S.name)}` : "Review"}</h3><p class="lead">${S.edit ? "Everything this agent has. Jump to any part to change it; Save is available from every step." : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails."}</p>
+    ${allErr.length ? `<div class="callout err">${ic('x')} <span>${allErr.map(h).join("<br>")}</span></div>` : ""}
+    ${warns.length ? `<div class="callout warn">${ic('warn')} <span>${warns.map(h).join("<br>")}: the clone will fail. <button class="btn link" onclick="go(4)">Credentials</button></span></div>` : ""}
+    ${S.edit && changes ? `<div class="callout info">${ic('info')} <span>${changes} change${changes > 1 ? "s" : ""} not saved yet. Adding or removing capabilities or skills restarts the pod.</span></div>` : ""}
+    <div class="rv">
+      ${row("Agent" + lock, `<b>${h(S.name || "—")}</b> · ${AGENT_LABEL[S.agentType]} · ${S.mode}`, S.edit ? null : 0)}
+      ${S.mode === "task" ? row("Task" + lock, h(S.task || "—"), S.edit ? null : 0) : ""}
+      ${row("LLM gateway", S.llm === "none" ? '<span class="hint">None: the agent signs in to its own provider</span>' : S.llm === "custom" ? "Custom endpoint" : `${S.llm} <div class="chips"><span class="chip">claude-sonnet-5-5</span><span class="chip">claude-haiku-5-5</span><span class="chip">gpt-5.1</span></div>`, 0)}
+      ${row("Repositories" + (S.edit ? lock : ""), S.repos.length ? S.repos.map((r, i) => `<code>${h(r.url)}</code> · ${h(r.ref || "default branch")} ${ic('right',11)} <code>${clonePath(i)}</code>`).join("<br>") : "—", S.edit ? null : 1)}
+      ${row("Advanced", '<span class="hint">defaults: 1Gi / 5Gi / 20Gi, delete on remove, cluster runtime</span>', 0)}
+      ${row("Capabilities", `<div class="chips">${capChips || '<span class="hint">none</span>'}</div>`, 2)}
+      ${row("Skills", `<div class="chips">${skChips}${capSkills.map((x) => `<span class="chip" title="comes with a capability">${x} ${ic('gear',10)}</span>`).join("")}${!S.skills.length && !capSkills.length ? '<span class="hint">none</span>' : ""}</div>`, 3)}
+      ${row("Credentials", `${S.ssh !== "none" ? `ssh: <b>${S.ssh}</b>` : '<span class="hint">no SSH key</span>'}${S.env.length ? ` · env: ${S.env.map((e) => `<b>${e}</b>`).join(", ")}` : ""}`, 4)}
+      ${row("Pod security", `<span class="pill ${p.cls}">${p.lvl}</span> <span class="hint">${p.why}</span>`, null)}
+    </div>`;
+}
+function chipsDiff(a, b, label, visible) {
+  const d = diff(a, b);
+  const keep = b.filter((x) => a.includes(x));
+  const extra = visible ? visible.filter((x) => !b.includes(x)) : [];
+  return [...keep.map((x) => `<span class="chip">${label(x)}</span>`), ...extra.map((x) => `<span class="chip">${label(x)} ${ic('lock',10)}</span>`),
+    ...d.added.map((x) => `<span class="chip add">+ ${label(x)}</span>`), ...d.removed.map((x) => `<span class="chip rm">${label(x)}</span>`)].join("");
+}
+
+// ------------------------------------------------------------------ preview
+function hiveItems() {
+  const items = effectiveCaps().map((id) => ({ key: "c-" + id, kind: "cap", label: CAP[id].abbr, warn: capProblems(id).some((p) => p.startsWith("Needs")) }));
+  for (const n of S.skills) { const sk = SKILLS.find((s) => s.name === n); if (sk?.hive) items.push({ key: "s-" + n, kind: "skill", label: sk.hive }); }
+  if (S.edit) {
+    const cur = new Set(items.map((i) => i.key));
+    for (const i of items) if ((i.kind === "cap" && !S.orig.caps.includes(i.key.slice(2))) || (i.kind === "skill" && !S.orig.skills.includes(i.key.slice(2)))) i.added = true;
+    for (const id of S.orig.caps) if (!cur.has("c-" + id)) items.push({ key: "c-" + id, kind: "cap", label: CAP[id].abbr, removed: true });
+    for (const n of S.orig.skills) if (!cur.has("s-" + n)) { const sk = SKILLS.find((s) => s.name === n); if (sk?.hive) items.push({ key: "s-" + n, kind: "skill", label: sk.hive, removed: true }); }
+  }
+  return items;
+}
+const RING1 = [[1, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1]];
+const RING2 = [[1, -2], [2, -2], [2, -1], [2, 0], [1, 1], [0, 2], [-1, 2], [-2, 2], [-2, 1], [-2, 0], [-1, -1], [0, -2]];
+function renderHive(box, maxW) {
+  const W = box.clientWidth, H = box.clientHeight, cx = W / 2, cy = H / 2;
+  const ring2 = hiveItems().length > 6;
+  const w = Math.round(Math.min(maxW, (W - 16) / (ring2 ? 5 : 3), (H - 8) / ((ring2 ? 4 : 2) * 0.75 + 1) / 1.155));
+  const hgt = Math.round(w * 1.155);
+  box.style.setProperty("--hs", w / 76);
+  const px = (q, r) => ({ x: Math.round(cx + w * (q + r / 2) - w / 2), y: Math.round(cy + 0.75 * hgt * r - hgt / 2) });
+  const items = hiveItems();
+  const slots = [...RING1, ...RING2.slice(0, Math.max(0, items.length - 6))];
+  const keys = new Set();
+  let html = "";
+  slots.forEach(([q, r], i) => {
+    const it = items[i], p = px(q, r);
+    if (!it) { html += `<div class="hx slot" style="left:${p.x}px;top:${p.y}px;width:${w}px;height:${hgt}px"><div class="o"></div><div class="i"></div></div>`; return; }
+    keys.add(it.key);
+    const isNew = !prevHexKeys.has(it.key) && prevHexKeys.size > 0;
+    const cls = [it.kind === "cap" ? "cap" : "skill", isNew ? "new" : "", it.added ? "added" : "", it.removed ? "removed" : "", it.warn ? "warn" : ""].join(" ");
+    const badge = it.added ? "+" : it.removed ? "−" : it.warn ? "!" : "";
+    html += `<div class="hx ${cls}" title="${it.label}" style="left:${p.x}px;top:${p.y}px;width:${w}px;height:${hgt}px">${badge ? `<span class="badge">${badge}</span>` : ""}<div class="o"></div><div class="i">${it.label}</div></div>`;
+  });
+  const hp = px(0, 0);
+  // The hub's text stays inside the hexagon's straight-sided middle band (half its height):
+  // at most three lines (name, type chip, status), and below 56px only name + status.
+  html += `<div class="hx hub ${w < 56 ? "compact" : ""}" title="${h(S.name || "unnamed")} · ${AGENT_LABEL[S.agentType]}${S.mode === "task" ? " · task" : ""}" style="left:${hp.x}px;top:${hp.y}px;width:${w}px;height:${hgt}px;--glow:${S.edit ? "160 70% 55%" : "43 96% 56%"}"><div class="o"></div><div class="i">
+    <span class="nm">${h(S.name || "unnamed")}</span><span class="ty">${AGENT_LABEL[S.agentType]}${S.mode === "task" ? " · task" : ""}</span><span class="st" style="color:${S.edit ? "hsl(160 70% 60%)" : "hsl(var(--accent))"}"><i></i>${S.edit ? "Running" : "Draft"}</span></div></div>`;
+  box.innerHTML = `<div class="hive-float">${html}</div>`;
+  prevHexKeys = keys.size ? keys : new Set(["_"]);
+}
+function previewPanel() {
+  const ids = effectiveCaps(), p = psa();
+  const sk = S.skills.length + ids.filter((id) => CAP[id].skill).length;
+  return `<div class="ph"><b>Live Hive preview</b>${S.edit ? '<span class="pill sky">pending changes</span>' : ""}</div>
+    <div class="hive-box" id="hiveBox"></div>
+    <div class="pf"><div class="legend"><span><i style="background:hsl(var(--accent))"></i>capability</span><span><i style="background:hsl(var(--card));outline:2px solid hsl(var(--accent));outline-offset:-2px"></i>skill</span>${S.edit ? '<span><i style="background:hsl(var(--sky))"></i>added</span><span><i style="background:hsl(var(--red))"></i>removed</span>' : ""}</div>
+      <div class="row"><span>${ids.length} capabilities · ${sk} skills</span></div>
+      <div class="row"><span style="display:inline-flex;gap:6px;align-items:center">Pod security ${tip("psa")}</span><span class="pill ${p.cls}">${p.lvl}</span></div>
+      <div class="row"><span>Credentials</span><span>${(S.ssh !== "none" ? 1 : 0) + S.env.length} attached</span></div></div>`;
+}
+
+// ------------------------------------------------------------------ render
+function render(opts = {}) {
+  const errs = stepErrors();
+  const canSubmit = nameErrors().filter((e) => e !== S.check?.err).length === 0 && errs[0].length === 0 && errs[1].length === 0 && errs[2].length === 0;
+  const nameErrs = nameErrors();
+  const showNameErr = !S.edit && (S.touched || S.check?.err) && nameErrs.length;
+  const dlg = document.getElementById("dlg");
+  const keepScroll = document.getElementById("content")?.scrollTop || 0;
+  dlg.className = "dialog " + (UI.width === "narrow" ? "narrow" : "");
+  const steps = STEPS.map((s, i) => {
+    const bad = errs[i].length && (i !== 0 || S.touched || S.check?.err);
+    const done = !bad && i < S.step && !S.edit;
+    return `<button type="button" class="step ${i === S.step ? "on" : ""} ${done ? "done" : ""}" onclick="go(${i})">
+      <span class="n">${done ? ic('check',12) : i + 1}</span><span class="lbl">${s.label}<span class="sub">${s.sub}</span></span>
+      ${bad ? `<span class="dot ${i === 4 ? "warn" : ""}" title="${i === 4 ? "warning" : "blocks Create"}"></span>` : stepChanged(i) ? '<span class="chg" title="changed"></span>' : ""}</button>`;
+  }).join("");
+  const body = [stepAgent, stepRepos, stepCaps, stepSkills, stepCreds, stepReview][S.step]();
+  let msg = "";
+  if (S.check?.busy) msg = `<span class="msg">${ic('clock')} Checking name and namespace…</span>`;
+  else if (S.check?.err) msg = `<span class="msg err">${ic('x')} ${h(S.check.err)}. The dialog stays open; nothing was created.</span>`;
+  else if (S.check?.ok) msg = `<span class="msg" style="color:hsl(160 70% 60%)">${ic('check')} Precheck passed: the dialog would now close and the agent appear on the Hive as Provisioning.</span>`;
+  else if (!S.edit && !canSubmit) msg = `<span class="msg">${!S.touched ? "Give it a name (top) to create; every other step is optional." : nameErrs.length ? "Fix the name (top) to create." : "Fix the marked steps to create."}</span>`;
+  else msg = `<span class="msg">${S.edit ? "" : "Ready: every remaining step is optional."}</span>`;
+  dlg.innerHTML = `
+    <div class="dlg-head"><h2>${S.edit ? "Edit agent" : "New instance"}</h2>
+      <div class="namebox">${S.edit ? `<span class="fixed-name">${h(S.name)}</span>${tip("name")}<span class="lock">${ic('lock',11)} set at creation</span>` : `<label for="nameInput">Name</label>${tip("name")}<input class="input ${showNameErr ? "bad" : ""}" id="nameInput" placeholder="my-team-opencode" value="${h(S.name)}" oninput="onName(this.value)">`}</div>
+      <span class="head-pills"><span class="pill">${AGENT_LABEL[S.agentType]}</span><span class="pill">${S.mode}</span></span>
+      <button class="x" aria-label="Close">${ic('x',16)}</button></div>
+    ${showNameErr ? `<div class="name-err" style="margin-left:${UI.width === "narrow" ? 16 : 186}px">${ic('x',11)} ${h(nameErrs[0])}</div>` : ""}
+    <div class="stepper">${steps}</div>
+    <div class="step-compact"><b style="font-size:13px">Step ${S.step + 1}/6 · ${STEPS[S.step].label}</b>
+      <select class="select" style="width:auto;padding:3px 26px 3px 8px;font-size:12px" onchange="go(+this.value)">${STEPS.map((s, i) => `<option value="${i}" ${i === S.step ? "selected" : ""}>${i + 1}. ${s.label}${errs[i].length && (i !== 0 || S.touched) ? " (!)" : ""}</option>`).join("")}</select>
+      <span class="dots">${STEPS.map((_, i) => `<i class="${i === S.step ? "on" : errs[i].length && (i !== 0 || S.touched) ? (i === 4 ? "warn" : "bad") : ""}"></i>`).join("")}</span></div>
+    <div class="dlg-body"><div class="content" id="content">${body}</div><aside class="preview">${previewPanel()}</aside></div>
+    <div class="dlg-foot">${msg}
+      <button class="btn ghost" onclick="reset()">Cancel</button>
+      ${S.step > 0 ? `<button class="btn" onclick="go(S.step-1)">${ic('left',12)} Back</button>` : ""}
+      ${S.step < 5 ? `<button class="btn" onclick="go(S.step+1)">${UI.width === "narrow" ? "Next" : `Next: ${STEPS[S.step + 1].label}`} ${ic('right',12)}</button>` : ""}
+      <button class="btn primary" ${(!S.edit && !canSubmit) || S.check?.busy ? "disabled" : ""} onclick="submit()">${S.edit ? "Save" : "Create"}</button></div>${viewModal()}${tipPopover()}`;
+  document.getElementById("content").scrollTop = keepScroll;
+  const box = document.getElementById("hiveBox");
+  renderHive(box, UI.width === "narrow" ? 48 : 78);
+  if (opts.focus) { const el = document.getElementById(opts.focus); if (el) { el.focus(); el.setSelectionRange?.(el.value.length, el.value.length); } }
+  placeTip();
+  renderNotes(); renderBar();
+}
+const NOTES = [
+  ["<strong>The name lives in the dialog header</strong>, next to the title, so it stays visible (and editable, on create) on every step; name errors show right under it. In edit mode it's shown locked.",
+   "<strong>Only the essentials.</strong> Agent, mode and LLM; repositories have their own step. A name is the only required input; Create is enabled from the first step (free stepper).",
+   "<strong>The LLM gateway is optional</strong> and defaults to <em>None</em>: the agent then signs in to its provider itself (<code>/login</code> in its terminal, or a provider key as an env secret). Picking a saved endpoint or a custom one shows its models and the <code>LLM_API_KEY</code> hint.",
+   "<strong>Advanced</strong> is collapsed: image, storage, runtime class, the agent UI's external URL and opencode.json. Admin-only fields show an <code>admin</code> chip and are disabled for owners (#228).",
+   "In edit mode, create-time fields (agent, name, mode, task, repository) are locked.",
+   "Try: set <code>acme-api</code> as the name and press Create to see the precheck failing <em>without</em> closing the dialog."],
+  [   "<strong>Repositories</strong> work like the other lists: <strong>Add repository</strong> opens a picker with the saved repositories (yours and shared) and a field for an SSH URL. Each added repository shows its branch and the folder it lands in, and <em>Inside the agent</em> shows the resulting <code>/workspace</code> layout. One repository goes straight into <code>/workspace</code> unless you tick the subdirectory option; two or more each get <code>/workspace/&lt;name&gt;</code>; two that would land in the same folder block Create (try adding <em>api (fork)</em>).",
+   "<strong>A step of its own</strong> so the Agent step stays short. It's optional: Next skips it, and Create works from any step.",
+   "Edit mode shows the repositories locked, with their branch and folder: the clone ran once, at creation."],
+  ["<strong>Toolbox image</strong> (Toolbox, Configure): the chosen image as a card with its name, description and image, plus <strong>Change</strong>, which opens a picker like the capability one: search, one row per image with name, description and image reference, <strong>View</strong> for what's inside, <strong>Use</strong> to switch. Descriptions come from the Harness Toolbox tab.",
+   "The step shows only what's <strong>Added</strong>. The catalog can be large (built-in + custom, #192), so it's never listed here: <strong>Add capability</strong> opens a picker.",
+   "<strong>Picker:</strong> search, category filters with counts, one compact row per entry with at most two tags. Entries this agent can't use are hidden behind “show N unavailable”, each with the reason.",
+   "<strong>Add</strong> moves the capability into Added, closes the picker and opens its settings in place. <strong>View</strong> shows the full description: what it adds to the pod, requirements, PSA level, settings and its skill.",
+   "Remove the Toolbox to see dependent capabilities flagged (red border, ! hex, red dot on the step)."],
+  ["Same pattern: the <strong>Added</strong> list holds skills that come with a capability (locked) and library skills. <strong>Add skill</strong> opens the same picker.",
+   "In the picker, <strong>Add</strong> moves a skill into Added and the picker stays open for adding several (“Added: …” at the top). <strong>Back</strong> returns to the list.",
+   "<strong>View</strong> opens the exact <code>SKILL.md</code> the agent gets, with owner, last update and Hive label. It works from the picker, the Added list and built-in skills."],
+  ["The SSH deploy key stays a single select (one per instance).",
+   "<strong>Environment secrets</strong> use the Added list + picker. The picker searches names and variable names and shows only variable names, never values.",
+   "File credentials (#184) would reuse the same pattern, plus a mount path."],
+  ["<strong>Review</strong> lists everything with an <strong>Edit</strong> link per row, plus the resulting pod security level.",
+   "<strong>Edit mode opens here.</strong> Pending changes show as + / strike-through chips, blue/red hexes in the preview, and a blue dot on the changed step. Use “Dialog: Edit” above.",
+   "Create runs <code>POST /api/instances/check</code> first; errors keep the dialog open and jump to the step that needs fixing."],
+];
+function renderNotes() {
+  document.getElementById("notes").innerHTML = `<h4>Design notes · ${STEPS[S.step].label}${UI.width === "narrow" ? " · narrow" : ""}</h4><ul>${NOTES[S.step].map((n) => `<li>${n}</li>`).join("")}
+    <li><strong>Hints:</strong> the small <b>i</b> button next to a setting explains what it is and what changing it does (set at creation, restarts the agent, admin only, reachable from outside). Click it or tab to it; Esc or a click elsewhere closes it.</li>
+    ${UI.width === "narrow" ? "<li><strong>Narrow screens:</strong> the stepper becomes “Step n/6” with a jump menu and dots; the Hive preview shrinks to a strip above the form.</li>" : "<li>The live preview on the right redraws on every change: new hexes pop in, removed ones go away.</li>"}</ul>`;
+}
+function renderBar() {
+  const seg = (id, opts, cur, fn) => (document.getElementById(id).innerHTML = opts.map(([v, l]) => `<button class="${v === cur ? "on" : ""}" onclick="${fn}('${v}')">${l}</button>`).join(""));
+  seg("segMode", [["create", "Create"], ["edit", "Edit"]], S.edit ? "edit" : "create", "setMode");
+  seg("segWidth", [["desktop", "Desktop"], ["narrow", "Narrow"]], UI.width, "setWidth");
+  seg("segRole", [["owner", "Owner"], ["admin", "Admin"]], UI.admin ? "admin" : "owner", "setRole");
+}
+
+// ------------------------------------------------------------------ actions
+function go(i) { if (i < 0 || i > 5) return; S.step = i; S.open = null; S.picker = null; render(); document.getElementById("content").scrollTop = 0; }
+function pickAgent(id) { set({ agentType: id }); }
+function pickMode(m) { set({ mode: m }); }
+function onName(v) { S.name = v; S.touched = true; if (S.check?.err) S.check = null; render({ focus: "nameInput" }); }
+function addCap(id) { S.caps[id] = {}; if (CAP[id].settings && CAP[id].settings !== "toolbox") S.open = id; render(); }
+function removeCap(id) { delete S.caps[id]; if (S.open === id) S.open = null; render(); }
+function capSet(id, k, v) { S.caps[id][k] = v; render(); }
+function toggleRegCred(n, on) { const st = S.caps.buildkit; st.creds = (st.creds || []).filter((x) => x !== n); if (on) st.creds.push(n); render(); }
+function removeSkill(n) { S.skills = S.skills.filter((x) => x !== n); render(); }
+function removeEnv(n) { S.env = S.env.filter((x) => x !== n); render(); }
+function openPicker(kind) { S.picker = { kind, q: "", cat: "All", showNo: false, added: [] }; S.open = null; render(); document.getElementById("content").scrollTop = 0; }
+function closePicker() { const a = S.picker?.added || []; S.picker = null; S.flash = a[a.length - 1] || null; render(); setTimeout(() => { S.flash = null; }, 50); }
+function pkSearch(v) { S.picker.q = v; render({ focus: "pkSearch" }); }
+function openView(kind, id) { S.view = { kind, id }; render(); }
+// Add moves the item into the Added list. A capability closes the picker and opens its
+// settings (configure in place, then add another); skills and env secrets stay in the
+// picker for adding several, with a running "Added: ..." line.
+function removeRepo(i) { S.repos.splice(i, 1); if (S.repos.length !== 1) S.subdirs = false; render(); }
+function addRepo(url, ref, savedId, label) {
+  S.repos.push({ url, ref, savedId });
+  if (S.picker) S.picker.added.push(label); else S.flash = label;
+}
+function addTypedRepo() {
+  const P = S.picker, url = (P.typed || "").trim(), err = sshUrlErr(url);
+  if (err) { P.typedErr = err; return render({ focus: "repoTyped" }); }
+  if (S.repos.some((r) => normUrl(r.url) === normUrl(url))) { P.typedErr = "That repository is already added."; return render({ focus: "repoTyped" }); }
+  const sv = REPOS.find((r) => normUrl(r.url) === normUrl(url));
+  addRepo(sv ? sv.url : url, sv ? sv.ref : "", sv?.id, sv ? sv.name : repoDir(url));
+  P.typed = ""; P.typedErr = "";
+  render({ focus: "repoTyped" });
+}
+function pickAdd(kind, id) {
+  if (kind === "repos") { const r = REPOS.find((x) => x.id === id); addRepo(r.url, r.ref, r.id, r.name); return render({ focus: "pkSearch" }); }
+  if (kind === "tools") { S.toolImage = id; S.picker = null; S.view = null; S.open = "toolbox"; S.flash = "toolbox"; render(); return; }
+  if (kind === "caps") { S.caps[id] = {}; S.picker = null; S.open = CAP[id].settings && CAP[id].settings !== "toolbox" ? id : null; S.flash = id; render(); return; }
+  if (kind === "skills") S.skills = [...S.skills, id];
+  if (kind === "env") S.env = [...S.env, id];
+  if (S.picker) S.picker.added.push(id); else S.flash = id;
+  render(S.picker ? { focus: "pkSearch" } : {});
+}
+function submit() {
+  S.touched = true;
+  if (S.edit) { S.check = { ok: true }; return render(); }
+  S.check = { busy: true }; render();
+  setTimeout(() => {
+    if (S.name === "acme-api") { S.check = { err: 'An instance named "acme-api" already exists' }; S.step = 0; }
+    else S.check = { ok: true };
+    render();
+  }, 700);
+}
+function reset() { prevHexKeys = new Set(); S = S.edit ? freshEdit() : freshCreate(); render(); }
+function setMode(m) { prevHexKeys = new Set(); S = m === "edit" ? freshEdit() : freshCreate(); render(); }
+function setWidth(w) { UI.width = w; prevHexKeys = new Set(); render(); }
+function setRole(r) { UI.admin = r === "admin"; render(); }
+
+// URL presets, so every state can be screenshotted: ?mode=edit&step=1&w=narrow&admin=1&name=x&caps=a,b&skills=a&open=id&adv=1&task=1
+(function boot() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("mode") === "edit") S = freshEdit();
+  if (q.get("w") === "narrow" || (window.innerWidth < 760 && !q.get("w"))) UI.width = "narrow";
+  if (q.get("admin")) UI.admin = true;
+  if (q.get("name")) { S.name = q.get("name"); S.touched = true; }
+  if (q.get("llm")) S.llm = q.get("llm");
+  if (q.get("tool")) S.toolImage = q.get("tool");
+  if (q.get("task")) { S.mode = "task"; S.task = "Add a /healthz endpoint and open a PR."; }
+  if (q.get("agent")) S.agentType = q.get("agent");
+  if (q.has("caps")) { const keep = q.get("caps").split(",").filter(Boolean); S.caps = Object.fromEntries(keep.map((c) => [c, c === "buildkit" ? { creds: ["ghcr-push"] } : c === "browser" ? { external: true } : {}])); }
+  if (q.get("rm")) for (const c of q.get("rm").split(",")) delete S.caps[c];
+  if (q.get("addcaps")) for (const c of q.get("addcaps").split(",")) S.caps[c] = {};
+  if (q.get("skills")) S.skills = q.get("skills").split(",");
+  if (q.get("ssh")) S.ssh = q.get("ssh");
+  if (q.get("env")) S.env = q.get("env").split(",");
+  if (q.get("open")) S.open = q.get("open");
+  if (q.get("adv")) { S.advOpen = true; S.ocjson = q.get("adv") === "2"; }
+  if (q.get("step")) S.step = +q.get("step");
+  if (q.get("picker")) { S.picker = { kind: q.get("picker"), q: q.get("q") || "", cat: q.get("cat") || "All", showNo: !!q.get("showno"), added: (q.get("added") || "").split(",").filter(Boolean) }; }
+  if (q.get("repos")) S.repos = q.get("repos").split(",").map((id) => { const r = REPOS.find((x) => x.id === id); return { url: r.url, ref: r.ref, savedId: r.id }; });
+  if (q.get("subdirs")) S.subdirs = true;
+  if (q.get("tip")) S.tip = q.get("tip");
+  if (q.get("view")) { const [k, id] = q.get("view").split(":"); S.view = { kind: k, id }; }
+  render();
+  window.addEventListener("resize", () => render());
+})();
+</script>
+</body>
+</html>
