@@ -34,12 +34,8 @@ type ShellTarget struct {
 
 // ResolveShellTarget finds the running pod+container to exec into for
 // name, and confirms it's actually in a state that can be exec'd into.
-// Pod name comes from spec.podName() (workload.go); container name is a
-// fixed lookup: "task" for a
-// task-mode instance (charts/agenthive-instance/templates/task-job.yaml
-// names its one container "task" regardless of agentType), "opencode"
-// for persistent-mode opencode, "agent" for persistent-mode Claude/Codex
-// (templates/statefulset.yaml's own container names).
+// Pod name comes from spec.podName() (workload.go); the main container is
+// named "agent" for every agent type and mode.
 func (p *Provisioner) ResolveShellTarget(ctx context.Context, id string) (ShellTarget, error) {
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
@@ -56,13 +52,10 @@ func (p *Provisioner) ResolveShellTarget(ctx context.Context, id string) (ShellT
 			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
 		}
 		podName = pod.Name
-		containerName = "task"
+		containerName = "agent"
 	} else {
 		podName = spec.podName()
 		containerName = "agent"
-		if spec.AgentType == AgentOpenCode {
-			containerName = "opencode"
-		}
 	}
 
 	pod, err := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, podName, metav1.GetOptions{})
@@ -105,13 +98,10 @@ func (p *Provisioner) ResolveShellTargetByID(ctx context.Context, id string) (Sh
 			return ShellTarget{}, fmt.Errorf("finding task pod: %w", err)
 		}
 		podName = pod.Name
-		containerName = "task"
+		containerName = "agent"
 	} else {
 		podName = spec.podName()
 		containerName = "agent"
-		if spec.AgentType == AgentOpenCode {
-			containerName = "opencode"
-		}
 	}
 
 	pod, err := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, podName, metav1.GetOptions{})

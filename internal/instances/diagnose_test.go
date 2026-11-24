@@ -63,7 +63,7 @@ func TestPodReason(t *testing.T) {
 		InitContainerStatuses: []corev1.ContainerStatus{{Name: "agent-tools-copy", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Completed"}}}},
 		ContainerStatuses: []corev1.ContainerStatus{
 			{Name: "code-server", Ready: true, State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
-			{Name: "opencode", RestartCount: 6,
+			{Name: "agent", RestartCount: 6,
 				State:                corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
 				LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Error", ExitCode: 1}}},
 		},
@@ -90,7 +90,7 @@ func TestPodReason(t *testing.T) {
 			"pod Unschedulable: 0/3 nodes are available: pod has unbound immediate PersistentVolumeClaims."},
 		{"starting", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "claude",
 			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}}}}, ""},
-		{"probe", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "opencode",
+		{"probe", &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "agent",
 			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}, "opencode: running, not ready yet"},
 	}
 	for _, c := range cases {

@@ -643,7 +643,7 @@ func TestBuildkitCodexNoAnthropicEnv(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, c := range job.Spec.Template.Spec.Containers {
-			if c.Name != "task" {
+			if c.Name != "agent" {
 				continue
 			}
 			for _, e := range c.Env {

@@ -27,16 +27,17 @@ kind: Job
 metadata:
   name: {{ include "agenthive-instance.taskJobName" . }}
   namespace: {{ .Release.Namespace }}
-  {{- with .Values.instanceId }}
-  # Lets AgentHive's controller watch this workload (#141). On the object
-  # only, not the pod template, so adding it restarts nothing.
   labels:
+    agenthive.io/role: agent
+    {{- with .Values.instanceId }}
     agenthive.io/instance-id: {{ . | quote }}
-  {{- end }}
+    {{- end }}
 spec:
   backoffLimit: 0
   template:
     metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: agent
       labels:
         app: {{ include "agenthive-instance.taskJobName" . }}
         {{- if .Values.buildkit.enabled }}
@@ -163,7 +164,7 @@ spec:
         {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
-        - name: task
+        - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
             - {{ include "agenthive-instance.tini" . }}
@@ -277,7 +278,7 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- else if eq .Values.agentType "codex" }}
-        - name: task
+        - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
             - {{ include "agenthive-instance.tini" . }}
@@ -383,7 +384,7 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
         {{- else }}
-        - name: task
+        - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           command:
             - {{ include "agenthive-instance.tini" . }}

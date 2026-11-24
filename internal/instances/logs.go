@@ -79,7 +79,7 @@ func (p *Provisioner) TaskLog(ctx context.Context, id string, opts TaskLogOption
 
 	// Build log options.
 	logOpts := &corev1.PodLogOptions{
-		Container:  "task",
+		Container:  "agent",
 		Follow:     opts.Follow,
 		Timestamps: opts.Timestamps,
 	}
@@ -101,7 +101,7 @@ func (p *Provisioner) TaskLog(ctx context.Context, id string, opts TaskLogOption
 
 func taskContainerReadyPod(pod *corev1.Pod) bool {
 	for _, cs := range pod.Status.ContainerStatuses {
-		if cs.Name == "task" {
+		if cs.Name == "agent" {
 			return cs.State.Running != nil || cs.State.Terminated != nil
 		}
 	}
