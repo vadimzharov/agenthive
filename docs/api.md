@@ -37,7 +37,8 @@ authenticated via a session cookie (obtained through
 section and [security.md](security.md) for details.
 
 **JSON.** Request and response bodies are JSON (`Content-Type:
-application/json`). Unknown request fields are ignored.
+application/json`). Unknown fields in request bodies are rejected with `400 Bad
+Request`; for example, `{"error":"unknown field \"repositories\" in request body"}`.
 
 **CSRF protection.** Every mutating route (POST/PUT/PATCH/DELETE) that carries
 a body or a `Content-Type` header requires `Content-Type: application/json`.
@@ -62,7 +63,7 @@ Status codes follow one pattern across the API:
 | `200 OK` | Read or update succeeded; the body is the current object. |
 | `201 Created` | Create succeeded; the body is the new object. |
 | `204 No Content` | Delete (or check) succeeded; no body. |
-| `400 Bad Request` | Malformed JSON or a validation error. The message says what's wrong. |
+| `400 Bad Request` | Malformed JSON, an unknown request field, or a validation error. The message says what's wrong. |
 | `404 Not Found` | The named object doesn't exist. |
 | `409 Conflict` | Name already taken, the object is still in use (the message names who uses it), an instance is still being created, or an instance was created before v0.3.0 and isn't managed any more ([migrate it](../agentic-migrate-v0.3.md)). |
 | `500 Internal Server Error` | A Kubernetes or Helm call failed. |
