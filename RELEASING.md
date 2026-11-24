@@ -226,10 +226,16 @@ workflow fell back to GitHub's notes (look for the `::warning::` in the
 against the k8s03 dev install, with `--version X.Y.Z-rc.N`. That covers the
 published notes (via `gh`) and the published chart. Its Harbor
 `image.repository`/`image.tag` override is what the guide flags; removing
-it is what moves k8s03 onto the GHCR rc. Then smoke-test: create an
-instance, check it reaches Running with the new instance chart version and
-any change the release is about, delete it, and confirm the namespace is
-gone.
+it is what moves k8s03 onto the GHCR rc. Then run the release smoke-test
+matrix:
+
+```sh
+hack/release-smoke.sh --kubeconfig /path/to/k8s03.kubeconfig --cluster-name k8s-03
+```
+
+and paste the result table into the rc release PR. See
+[`docs/release-testing.md`](docs/release-testing.md) for the full matrix,
+marker ConfigMap setup, and the release-lab procedure (home-vmo-02).
 
 **7. Final release.** Second release PR (`version: X.Y.Z`, `appVersion:
 "vX.Y.Z"`, `release-notes/vX.Y.Z.md`), then steps 4 and 5 again.
