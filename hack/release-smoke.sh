@@ -462,9 +462,6 @@ run_task_row() {
     # since the generated config hardcodes {env:LLM_API_KEY} (opencode_config.go:282).
     local payload_extra=""
     if [[ "$LLM_KEY_ENV" != "LLM_API_KEY" ]]; then
-        payload_extra=$(jq -n --arg base "$llm_base_url" --arg models_json "$llm_models" --arg key_env "$LLM_KEY_ENV" \
-            '{providers:{"llm":{"npm":"@ai-sdk/openai-compatible","name":"LLM gateway","options":{"baseURL:$base","apiKey":"{env:'"$key_env"'}"},models:(($models_json | split(",") | map(select(. != "")) | map(. + : {}) | reduce .[] as $item ({}; . + $item)) // {})}}}' 2>/dev/null || true)
-        # Simpler approach: build the opencodeConfigJson inline.
         local models_obj
         models_obj=$(printf '%s' "$llm_models" | jq -c 'reduce .[] as $m ({}; . + {($m):{}})')
         payload_extra=$(jq -n --arg base "$llm_base_url" --argjson models "$models_obj" --arg key_env "$LLM_KEY_ENV" \
