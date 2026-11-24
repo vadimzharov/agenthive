@@ -1,6 +1,9 @@
 package instances
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // Issue #5 renamed the LiteLLM-specific instance fields to generic LLM
 // gateway ones (litellmBaseUrl -> llmBaseUrl, litellmModels -> llmModels,
@@ -45,39 +48,43 @@ func (s *StoredSpec) UnmarshalJSON(data []byte) error {
 
 func (r *CreateRequest) UnmarshalJSON(data []byte) error {
 	type plain CreateRequest
-	if err := json.Unmarshal(data, (*plain)(r)); err != nil {
+	aux := struct {
+		*plain
+		legacyLLMFields
+	}{plain: (*plain)(r)}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&aux); err != nil {
 		return err
 	}
-	l, err := decodeLegacyLLMFields(data)
-	if err != nil {
-		return err
+	if r.LLMBaseURL == "" && aux.legacyLLMFields.BaseURL != "" {
+		r.LLMBaseURL = aux.legacyLLMFields.BaseURL
 	}
-	if r.LLMBaseURL == "" && l.BaseURL != "" {
-		r.LLMBaseURL = l.BaseURL
+	if r.LLMModels == nil && aux.legacyLLMFields.Models != nil {
+		r.LLMModels = aux.legacyLLMFields.Models
 	}
-	if r.LLMModels == nil && l.Models != nil {
-		r.LLMModels = l.Models
-	}
-	if r.LLMSetDefault == nil && l.SetDefault != nil {
-		r.LLMSetDefault = l.SetDefault
+	if r.LLMSetDefault == nil && aux.legacyLLMFields.SetDefault != nil {
+		r.LLMSetDefault = aux.legacyLLMFields.SetDefault
 	}
 	return nil
 }
 
 func (r *UpdateRequest) UnmarshalJSON(data []byte) error {
 	type plain UpdateRequest
-	if err := json.Unmarshal(data, (*plain)(r)); err != nil {
+	aux := struct {
+		*plain
+		legacyLLMFields
+	}{plain: (*plain)(r)}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&aux); err != nil {
 		return err
 	}
-	l, err := decodeLegacyLLMFields(data)
-	if err != nil {
-		return err
+	if r.LLMBaseURL == "" && aux.legacyLLMFields.BaseURL != "" {
+		r.LLMBaseURL = aux.legacyLLMFields.BaseURL
 	}
-	if r.LLMBaseURL == "" && l.BaseURL != "" {
-		r.LLMBaseURL = l.BaseURL
-	}
-	if r.LLMModels == nil && l.Models != nil {
-		r.LLMModels = l.Models
+	if r.LLMModels == nil && aux.legacyLLMFields.Models != nil {
+		r.LLMModels = aux.legacyLLMFields.Models
 	}
 	return nil
 }
