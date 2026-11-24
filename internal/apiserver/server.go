@@ -7,7 +7,6 @@ package apiserver
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -452,7 +451,7 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req apikeys.CreateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -614,7 +613,7 @@ func (s *Server) handleSetAPIKeyExpirySettings(w http.ResponseWriter, r *http.Re
 		DefaultExpiryDays int `json:"defaultExpiryDays"`
 		MaxExpiryDays     int `json:"maxExpiryDays"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
