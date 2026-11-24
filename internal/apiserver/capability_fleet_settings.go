@@ -1,0 +1,307 @@
+package apiserver
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/internal/instances"
+)
+
+type capabilityFleetValidationError struct {
+	message string
+}
+
+func (e *capabilityFleetValidationError) Error() string { return e.message }
+
+type capabilityFleetRule struct {
+	kind      string
+	values    []string
+	children  map[string]capabilityFleetRule
+	configKey string
+}
+
+func fleetObject(children map[string]capabilityFleetRule) capabilityFleetRule {
+	return capabilityFleetRule{kind: "object", children: children}
+}
+
+func fleetTypedObject(kind string, children map[string]capabilityFleetRule) capabilityFleetRule {
+	return capabilityFleetRule{kind: kind, children: children}
+}
+
+func fleetString(configKey string) capabilityFleetRule {
+	return capabilityFleetRule{kind: "string", configKey: configKey}
+}
+
+func fleetBool(configKey string) capabilityFleetRule {
+	return capabilityFleetRule{kind: "bool", configKey: configKey}
+}
+
+func fleetEnum(configKey string, values ...string) capabilityFleetRule {
+	return capabilityFleetRule{kind: "enum", configKey: configKey, values: values}
+}
+
+var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
+	"toolbox": {
+		"label": fleetString("harness.labels.toolbox"),
+	},
+	"terminal": {
+		"label": fleetString("harness.labels.terminal"),
+	},
+	"browser": {
+		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
+			"repository": fleetString("harness.browser.repository"),
+			"tag":        fleetString("harness.browser.tag"),
+		}),
+		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
+			"requests": fleetObject(map[string]capabilityFleetRule{
+				"cpu":    fleetString("harness.browser.resources.requestsCpu"),
+				"memory": fleetString("harness.browser.resources.requestsMemory"),
+			}),
+			"limits": fleetObject(map[string]capabilityFleetRule{
+				"memory": fleetString("harness.browser.resources.limitsMemory"),
+			}),
+		}),
+		"label": fleetString("harness.labels.browser"),
+	},
+	"buildkit": {
+		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
+			"repository": fleetString("harness.buildkit.repository"),
+			"tag":        fleetString("harness.buildkit.tag"),
+		}),
+		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
+			"requests": fleetObject(map[string]capabilityFleetRule{
+				"cpu":    fleetString("harness.buildkit.resources.requestsCpu"),
+				"memory": fleetString("harness.buildkit.resources.requestsMemory"),
+			}),
+			"limits": fleetObject(map[string]capabilityFleetRule{
+				"cpu":    fleetString("harness.buildkit.resources.limitsCpu"),
+				"memory": fleetString("harness.buildkit.resources.limitsMemory"),
+			}),
+		}),
+		"isolation":        fleetEnum("buildkit.isolation", "rootless", "kata", "privileged"),
+		"userNamespace":    fleetBool("buildkit.userNamespace"),
+		"runtimeClassName": fleetString("buildkit.runtimeClassName"),
+		"label":            fleetString("harness.labels.buildkit"),
+	},
+	"registry": {
+		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
+			"repository": fleetString("harness.registry.repository"),
+			"tag":        fleetString("harness.registry.tag"),
+		}),
+		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
+			"requests": fleetObject(map[string]capabilityFleetRule{
+				"cpu":    fleetString("harness.registry.resources.requestsCpu"),
+				"memory": fleetString("harness.registry.resources.requestsMemory"),
+			}),
+			"limits": fleetObject(map[string]capabilityFleetRule{
+				"memory": fleetString("harness.registry.resources.limitsMemory"),
+			}),
+		}),
+		"label": fleetString("harness.labels.registry"),
+	},
+	"code-server": {
+		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
+			"repository": fleetString("harness.codeServer.repository"),
+			"tag":        fleetString("harness.codeServer.tag"),
+		}),
+		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
+			"requests": fleetObject(map[string]capabilityFleetRule{
+				"cpu":    fleetString("harness.codeServer.resources.requestsCpu"),
+				"memory": fleetString("harness.codeServer.resources.requestsMemory"),
+			}),
+			"limits": fleetObject(map[string]capabilityFleetRule{
+				"memory": fleetString("harness.codeServer.resources.limitsMemory"),
+			}),
+		}),
+		"label": fleetString("harness.labels.codeServer"),
+	},
+	"k8s-awareness": {
+		"label": fleetString("harness.labels.k8sAwareness"),
+	},
+	"k8s-sandbox": {
+		"quota": fleetTypedObject("quota", map[string]capabilityFleetRule{
+			"pods":             fleetString("k8sSandbox.quota.maxPods"),
+			"requests.cpu":     fleetString("k8sSandbox.quota.cpuRequests"),
+			"requests.memory":  fleetString("k8sSandbox.quota.memoryRequests"),
+			"limits.memory":    fleetString("k8sSandbox.quota.memoryLimits"),
+			"requests.storage": fleetString("k8sSandbox.quota.storageRequests"),
+			"pvcs":             fleetString("k8sSandbox.quota.maxPvcs"),
+		}),
+		"deletePolicy": fleetEnum("k8sSandbox.autoDeleteNamespace", "delete", "retain"),
+		"podSecurity":  fleetEnum("k8sSandbox.podSecurityLevel", "restricted", "baseline"),
+		"label":        fleetString("harness.labels.k8sSandbox"),
+	},
+}
+
+func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.CatalogCapability, values map[string]interface{}) error {
+	id := c.ID()
+	rules, ok := capabilityFleetRules[id]
+	if !ok {
+		return &capabilityFleetValidationError{message: fmt.Sprintf("capability %q has no fleet settings", id)}
+	}
+	patches := make(map[string]string)
+	changes := make(map[string]interface{})
+	for key, value := range values {
+		rule, ok := rules[key]
+		if !ok {
+			return fleetValidationError(id, key, "unknown key")
+		}
+		if err := parseCapabilityFleetValue(id, key, rule, value, patches, changes); err != nil {
+			return err
+		}
+	}
+	if len(patches) == 0 {
+		return nil
+	}
+
+	effective, err := s.buildCapabilityFleetValues(ctx, c)
+	if err != nil {
+		return err
+	}
+	for key, value := range changes {
+		path := strings.Split(key, ".")
+		if path[0] == "quota" {
+			path = []string{"quota", strings.Join(path[1:], ".")}
+		}
+		setCapabilityFleetValue(effective, path, value)
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+	if err != nil {
+		return err
+	}
+	labelValues := map[string]string{
+		"toolbox": labels.ToolboxLabel, "terminal": labels.TerminalLabel,
+		"browser": labels.BrowserLabel, "buildkit": labels.BuildkitLabel,
+		"registry": labels.RegistryLabel, "code-server": labels.CodeServerLabel,
+		"k8s-awareness": labels.K8sAwarenessLabel, "k8s-sandbox": labels.K8sSandboxLabel,
+	}
+	if label, ok := changes["label"].(string); ok {
+		labelValues[id] = label
+	}
+	for capability, label := range labelValues {
+		for _, setting := range instances.FindCatalogCapability(capability).FleetSettingsSchema() {
+			if setting.Key == "label" && setting.Max != nil && len(label) > *setting.Max {
+				return fleetValidationError(capability, "label", fmt.Sprintf("must be at most %d characters", *setting.Max))
+			}
+		}
+	}
+	if id == "k8s-sandbox" {
+		podSecurity, _ := effective["podSecurity"].(string)
+		if podSecurity != "restricted" && podSecurity != "baseline" {
+			return fleetValidationError(id, "podSecurity", "must be \"restricted\" or \"baseline\"")
+		}
+	}
+	if id == "buildkit" {
+		isolation, _ := effective["isolation"].(string)
+		if !containsString([]string{"rootless", "kata", "privileged"}, isolation) {
+			return fleetValidationError(id, "isolation", "must be \"rootless\", \"kata\", or \"privileged\"")
+		}
+		runtimeClassName, _ := effective["runtimeClassName"].(string)
+		if isolation == "kata" {
+			if runtimeClassName == "" {
+				return fleetValidationError(id, "runtimeClassName", "kata isolation requires a runtime class")
+			}
+			classes, err := s.agentSettings.ListRuntimeClasses(ctx)
+			if err != nil {
+				return fmt.Errorf("listing RuntimeClasses: %w", err)
+			}
+			found := false
+			for _, class := range classes {
+				if class.Name == runtimeClassName {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fleetValidationError(id, "runtimeClassName", fmt.Sprintf("RuntimeClass %q does not exist", runtimeClassName))
+			}
+		}
+	}
+	if err := s.agentSettings.PatchCapabilityFleetSettings(ctx, patches); err != nil {
+		return err
+	}
+	if _, changed := changes["podSecurity"]; changed {
+		podSecurity, _ := changes["podSecurity"].(string)
+		if err := s.provisioner.RelabelSandboxNamespaces(ctx, podSecurity); err != nil {
+			return fmt.Errorf("podSecurity saved but failed to re-label some sandbox namespaces: %w", err)
+		}
+	}
+	return nil
+}
+
+func parseCapabilityFleetValue(capability, key string, rule capabilityFleetRule, value interface{}, patches map[string]string, changes map[string]interface{}) error {
+	if rule.kind == "object" || rule.kind == "image" || rule.kind == "resources" || rule.kind == "quota" {
+		object, ok := value.(map[string]interface{})
+		if !ok {
+			return fleetValidationError(capability, key, "must be an object")
+		}
+		for name, nestedValue := range object {
+			nestedRule, ok := rule.children[name]
+			if !ok {
+				return fleetValidationError(capability, key+"."+name, "unknown key")
+			}
+			if err := parseCapabilityFleetValue(capability, key+"."+name, nestedRule, nestedValue, patches, changes); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	switch rule.kind {
+	case "string", "enum":
+		text, ok := value.(string)
+		if !ok {
+			return fleetValidationError(capability, key, "must be a string")
+		}
+		if rule.kind == "enum" && text == "" {
+			if key == "isolation" {
+				text = "rootless"
+			} else if key == "podSecurity" {
+				text = "restricted"
+			}
+		}
+		if rule.kind == "enum" && !containsString(rule.values, text) {
+			return fleetValidationError(capability, key, fmt.Sprintf("must be one of %s", strings.Join(rule.values, ", ")))
+		}
+		patchValue := text
+		if key == "deletePolicy" {
+			patchValue = map[string]string{"delete": "true", "retain": "false"}[text]
+		}
+		patches[rule.configKey] = patchValue
+		changes[key] = text
+	case "bool":
+		boolean, ok := value.(bool)
+		if !ok {
+			return fleetValidationError(capability, key, "must be a boolean")
+		}
+		patches[rule.configKey] = fmt.Sprint(boolean)
+		changes[key] = boolean
+	default:
+		return fleetValidationError(capability, key, "has an unsupported type")
+	}
+	return nil
+}
+
+func fleetValidationError(capability, key, problem string) error {
+	return &capabilityFleetValidationError{message: fmt.Sprintf("capability %q key %q: %s", capability, key, problem)}
+}
+
+func setCapabilityFleetValue(values map[string]interface{}, path []string, value interface{}) {
+	current := values
+	for _, part := range path[:len(path)-1] {
+		next, ok := current[part].(map[string]interface{})
+		if !ok {
+			if stringValues, stringMap := current[part].(map[string]string); stringMap {
+				next = make(map[string]interface{}, len(stringValues))
+				for key, value := range stringValues {
+					next[key] = value
+				}
+			} else {
+				next = make(map[string]interface{})
+			}
+			current[part] = next
+		}
+		current = next
+	}
+	current[path[len(path)-1]] = value
+}

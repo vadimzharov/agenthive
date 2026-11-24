@@ -1,0 +1,1 @@
+Informational skill that tells the agent it runs in a Kubernetes pod. Provides context about the hosting environment so the agent can understand its constraints and capabilities. Adds no infrastructure or sidecars.

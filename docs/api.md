@@ -14,6 +14,7 @@ script.
 - [Custom skills](#custom-skills)
 - [Repositories](#repositories)
 - [Agent defaults](#agent-defaults)
+- [Capability catalog](#capability-catalog)
 - [Harness](#harness)
 - [Settings](#settings)
 - [Route index](#route-index)
@@ -1529,6 +1530,117 @@ The cluster's RuntimeClasses, for the create dialog's dropdown. Read-only.
 {"runtimeClasses": [{"name": "gvisor", "handler": "runsc"}, {"name": "kata-qemu", "handler": "kata-qemu"}]}
 ```
 
+## Capability catalog
+
+The capability catalog exposes the 8 built-in capabilities (toolbox, terminal,
+browser, buildkit, registry, code-server, k8s-awareness, k8s-sandbox) with
+their schema, defaults, and per-caller availability.
+
+### `GET /api/capabilities`
+
+Returns the ordered list of all capabilities. The list response omits
+`description` and `skill.content` (use the detail endpoint for those).
+Every authenticated user can read.
+
+```json
+[
+  {
+    "id": "browser",
+    "tier": "core",
+    "source": "builtin",
+    "displayName": "Browser",
+    "category": "Dev tools",
+    "hiveLabel": "WEB",
+    "summary": "A Chromium browser the agent drives over CDP for web debugging and screenshots",
+    "requires": {"toolbox": true},
+    "compatibility": {"agentTypes": ["opencode", "claude", "codex"], "modes": ["agent", "agent-hive"]},
+    "adds": {"sidecars": ["browser"], "surfaces": ["browser"]},
+    "settings": [{"key": "browserEnabled", "type": "bool", "default": true}],
+    "fleetSettings": [
+      {"key": "image", "type": "image", "default": {"repository": "jlesage/chromium", "tag": "v26.10.1"}},
+      {"key": "resources", "type": "resources", "default": {"requests": {"cpu": "200m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}}},
+      {"key": "label", "type": "string", "default": "WEB", "max": 6}
+    ],
+    "available": true
+  }
+]
+```
+
+**Availability.** Non-admin callers see `available: false` for capabilities
+that require admin-only access (e.g. buildkit when `allowBuildkit` is off).
+The `unavailableReason` field explains why.
+
+### `GET /api/capabilities/{id}`
+
+Returns the full catalog entry for one capability, including the
+`description` (embedded markdown) and `skill` (name and content). Skill
+content is readable by any authenticated user. Surface settings include
+`hostAdminOnly`, which is `true` when the current caller cannot set a custom
+host because `allowHostnameOverrides` is disabled; admins may always set it.
+Returns `404` if the id is not recognized.
+
+```json
+{
+  "id": "buildkit",
+  "tier": "core",
+  "displayName": "Docker build",
+  "description": "A buildkitd daemon for building and pushing container images…",
+  "skill": {"name": "buildkitd", "content": "…SKILL.md content…"},
+  "settings": ["…" },
+  "available": true
+}
+```
+
+### Fleet settings
+
+`GET /api/capabilities/{id}/fleet-settings` returns the current effective
+fleet-wide values and the schema for editing them. Admin-only read.
+
+```json
+{
+  "schema": [
+    {"key": "image", "type": "image"},
+    {"key": "resources", "type": "resources"},
+    {"key": "isolation", "type": "enum", "values": ["process", "host", "none"], "default": "process"},
+    {"key": "userNamespace", "type": "bool", "default": false},
+    {"key": "runtimeClassName", "type": "string", "default": ""},
+    {"key": "label", "type": "string", "default": "BK", "max": 6}
+  ],
+  "values": {
+    "image": {"repository": "moby/buildkit", "tag": "latest"},
+    "resources": {"requests": {"cpu": "100m", "memory": "128Mi"}, "limits": {"cpu": "4", "memory": "8Gi"}},
+    "isolation": "process",
+    "userNamespace": false,
+    "runtimeClassName": "",
+    "label": "BK"
+  }
+}
+```
+
+`PUT /api/capabilities/{id}/fleet-settings` updates fleet settings for one
+capability. Only the keys present in the request are merged; omitted keys
+are unchanged. Admin-only write. Returns `400` for unknown keys or nested
+sub-keys, wrong value types, and values that fail the corresponding alias
+endpoint's validation.
+
+```json
+{"values": {"image": {"repository": "moby/buildkit", "tag": "v0.12.0"}}}
+```
+
+The fleet-settings endpoints read and write the same ConfigMap keys as the
+existing alias endpoints (`harness-capability-images`,
+`harness-capability-resources`, `harness-capability-labels`, `k8s-sandbox`,
+`buildkit`), so they are fully equivalent.
+
+### Capability tiers and categories
+
+| Tier | Meaning |
+|---|---|
+| `core` | Shipped with AgentHive; enabled by default on every instance. |
+| `extension` | Shipped with AgentHive; disabled by default, opt-in per instance. |
+
+Categories: `Dev tools`, `Build & ship`, `Kubernetes`.
+
 ## Harness
 
 The images and skills that AgentHive deploys alongside every agent. Each
@@ -1544,11 +1656,15 @@ Exactly one entry must have `isDefault: true`; new instances use it unless
 they pick another. Names must be unique.
 
 ```json
-[{"name": "Default", "repository": "ghcr.io/vadimzharov/agenthive-agent-tools", "tag": "v0.1.0", "comment": "", "isDefault": true}]
+[{"name": "Default", "repository": "ghcr.io/vadimzharov/agenthive-agent-tools", "tag": "v0.1.0", "comment": "", "description": "", "isDefault": true}]
 ```
 
 On first read, the catalog is seeded from the chart's
 `instanceDefaults.toolsImage`.
+
+The `description` field is an alias for `comment` (both must be equal when
+present). The `description` field is preferred; `comment` is retained for
+backward compatibility.
 
 A custom toolbox image only needs the layout: static binaries in
 `/opt/agent-tools/bin`, an apk-style root in `/opt/agent-tools-root`, and
@@ -1838,6 +1954,10 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET, PUT | `/api/agent-defaults` | [Agent defaults](#agent-defaults) |
 | GET, PUT | `/api/agent-resource-defaults` | [Agent defaults](#agent-resource-defaults) |
 | GET | `/api/runtime-classes` | [Agent defaults](#get-apiruntime-classes) |
+| GET | `/api/capabilities` | [Capability catalog](#get-apicapabilities) |
+| GET | `/api/capabilities/{id}` | [Capability catalog](#get-apicapabilitiesid) |
+| GET | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
+| PUT | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | GET, PUT | `/api/settings/harness-tool-images` | [Harness](#tool-images) |
 | GET, PUT | `/api/settings/harness-runtime-image` | [Harness](#runtime-image) |
 | GET, PUT | `/api/settings/harness-capability-images` | [Harness](#capability-images) |

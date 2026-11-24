@@ -1,0 +1,1 @@
+A ttyd+tmux terminal for interactive access to the agent's shell. For opencode instances this is an optional extra terminal alongside the built-in TUI. For Claude Code and Codex CLI the terminal is always on as the pod's primary UI.

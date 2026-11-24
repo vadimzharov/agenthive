@@ -1693,6 +1693,225 @@ func (s *Server) handleDeleteRepository(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// handleListCapabilities returns the capability catalog in the defined
+// order. Each entry includes schema, defaults, and availability computed
+// for the current caller. List response omits description and skill content.
+func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) {
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	gating, err := s.agentSettings.GetUserFieldGatingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	entries := make([]instances.CapabilityInfo, 0, len(instances.AllCatalogCapabilities()))
+	for _, c := range instances.AllCatalogCapabilities() {
+		info := c.DescribeForCatalog(isAdmin, gating, labels, nil)
+		// List endpoint: strip description and skill content.
+		info.Description = ""
+		if info.Skill != nil {
+			info.Skill.Content = ""
+		}
+		entries = append(entries, info)
+	}
+	writeJSON(w, http.StatusOK, entries)
+}
+
+// handleGetCapability returns the full catalog entry for one capability,
+// including description and skill content. Returns 404 if id not found.
+func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	isAdmin := roleFromContext(r.Context()) == "admin"
+	gating, err := s.agentSettings.GetUserFieldGatingSettings(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	skills, err := s.agentSettings.GetHarnessSkills(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
+	writeJSON(w, http.StatusOK, info)
+}
+
+// handleGetCapabilityFleetSettings returns the fleet settings schema and
+// current values for one capability. Admin-only read.
+func (s *Server) handleGetCapabilityFleetSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	ctx := r.Context()
+	values, err := s.buildCapabilityFleetValues(ctx, c)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	resp := instances.FleetSettingsResponse{
+		Schema: c.FleetSettingsSchema(),
+		Values: values,
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// handleSetCapabilityFleetSettings updates fleet settings for one capability.
+// Only the keys present in the request are merged; omitted keys are unchanged.
+// Admin-only write.
+func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	var req instances.FleetSettingsPutRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	if err := s.applyCapabilityFleetSettings(r.Context(), c, req.Values); err != nil {
+		var validationErr *capabilityFleetValidationError
+		if errors.As(err, &validationErr) {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	s.handleGetCapabilityFleetSettings(w, r)
+}
+
+// buildCapabilityFleetValues returns the current effective fleet setting
+// values for the given capability.
+func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.CatalogCapability) (map[string]interface{}, error) {
+	values := make(map[string]interface{})
+	id := c.ID()
+
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	switch id {
+	case "toolbox":
+		values["label"] = labels.ToolboxLabel
+
+	case "terminal":
+		values["label"] = labels.TerminalLabel
+
+	case "browser":
+		values["image"] = map[string]string{"repository": images.BrowserRepository, "tag": images.BrowserTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.BrowserRequestsCPU, "memory": resources.BrowserRequestsMemory},
+			"limits":   map[string]string{"memory": resources.BrowserLimitsMemory},
+		}
+		values["label"] = labels.BrowserLabel
+
+	case "buildkit":
+		isolation, err := s.agentSettings.GetBuildkitIsolationSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values["image"] = map[string]string{"repository": images.BuildkitRepository, "tag": images.BuildkitTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.BuildkitRequestsCPU, "memory": resources.BuildkitRequestsMemory},
+			"limits":   map[string]string{"cpu": resources.BuildkitLimitsCPU, "memory": resources.BuildkitLimitsMemory},
+		}
+		values["isolation"] = isolation.Isolation
+		values["userNamespace"] = isolation.UserNamespace
+		values["runtimeClassName"] = isolation.RuntimeClassName
+		values["label"] = labels.BuildkitLabel
+
+	case "registry":
+		values["image"] = map[string]string{"repository": images.RegistryRepository, "tag": images.RegistryTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.RegistryRequestsCPU, "memory": resources.RegistryRequestsMemory},
+			"limits":   map[string]string{"memory": resources.RegistryLimitsMemory},
+		}
+		values["label"] = labels.RegistryLabel
+
+	case "code-server":
+		values["image"] = map[string]string{"repository": images.CodeServerRepository, "tag": images.CodeServerTag}
+		values["resources"] = map[string]interface{}{
+			"requests": map[string]string{"cpu": resources.CodeServerRequestsCPU, "memory": resources.CodeServerRequestsMemory},
+			"limits":   map[string]string{"memory": resources.CodeServerLimitsMemory},
+		}
+		values["label"] = labels.CodeServerLabel
+
+	case "k8s-awareness":
+		values["label"] = labels.K8sAwarenessLabel
+
+	case "k8s-sandbox":
+		sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
+		if err != nil {
+			return nil, err
+		}
+		values["quota"] = map[string]string{
+			"pods":             sandbox.QuotaMaxPods,
+			"requests.cpu":     sandbox.QuotaCPURequests,
+			"requests.memory":  sandbox.QuotaMemoryRequests,
+			"limits.memory":    sandbox.QuotaMemoryLimits,
+			"requests.storage": sandbox.QuotaStorageRequests,
+			"pvcs":             sandbox.QuotaMaxPVCs,
+		}
+		values["deletePolicy"] = map[bool]string{true: "delete", false: "retain"}[sandbox.AutoDeleteNamespace]
+		values["podSecurity"] = sandbox.PodSecurityLevel
+		values["label"] = labels.K8sSandboxLabel
+	}
+
+	return values, nil
+}
+
 // validateOwnerSubject accepts only mode-prefixed subjects: "none:" (unowned),
 // "local:<user>", "jwt:<iss>#<sub>" or "header:<user>". In local mode the
 // user must exist in the users Secret; proxy mode has no user directory.

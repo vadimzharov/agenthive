@@ -43,6 +43,56 @@ func buildkitValues(isolation string, userNamespace bool) map[string]interface{}
 
 // TestBuildkitDefaultNoPrivileged: default render (rootless) has no
 // privileged: true on buildkitd container.
+func TestBuildkitSelectorMatchesRenderedDeployment(t *testing.T) {
+	spec := StoredSpec{Namespace: "test"}
+	namespace, labels := (buildkitCapability{}).selector(spec)
+	values := buildkitValues("rootless", true)
+	values["buildkit"].(map[string]interface{})["namespace"] = namespace
+	rendered := renderInstanceChart(t, values)
+
+	found := false
+	for name, manifest := range rendered {
+		if !strings.HasSuffix(name, "buildkitd-deployment.yaml") || strings.TrimSpace(manifest) == "" {
+			continue
+		}
+		for _, doc := range strings.Split(manifest, "---") {
+			doc = strings.TrimSpace(doc)
+			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
+				continue
+			}
+			var dep appsv1.Deployment
+			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
+				t.Fatal(err)
+			}
+			found = true
+			if dep.Namespace != namespace {
+				t.Errorf("namespace = %q, want %q", dep.Namespace, namespace)
+			}
+			if !labelsMatch(dep.Spec.Selector.MatchLabels, labels) {
+				t.Errorf("selector labels = %v, want %v", dep.Spec.Selector.MatchLabels, labels)
+			}
+			if !labelsMatch(dep.Spec.Template.Labels, labels) {
+				t.Errorf("pod labels = %v, want %v", dep.Spec.Template.Labels, labels)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("rendered buildkitd Deployment not found")
+	}
+}
+
+func labelsMatch(got, want map[string]string) bool {
+	if len(got) != len(want) {
+		return false
+	}
+	for key, value := range want {
+		if got[key] != value {
+			return false
+		}
+	}
+	return true
+}
+
 func TestBuildkitDefaultNoPrivileged(t *testing.T) {
 	values := buildkitValues("rootless", true)
 	rendered := renderInstanceChart(t, values)

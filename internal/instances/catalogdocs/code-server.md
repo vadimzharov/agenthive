@@ -1,0 +1,1 @@
+A code-server IDE sidecar sharing the agent's workspace. Provides a browser-based VS Code-like interface to the same filesystem the agent is working on. Useful for humans who want to inspect or edit files while the agent works.

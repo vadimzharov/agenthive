@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -346,11 +347,104 @@ const toolsImageTagKey = "global.toolsImage.tag"
 // SetHarnessToolImages); that's the one new instances get when they don't
 // pick a different one, and the one GetToolsImage resolves to.
 type HarnessToolImage struct {
-	Name       string `json:"name"`
-	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
-	Comment    string `json:"comment"`
-	IsDefault  bool   `json:"isDefault"`
+	Name        string `json:"name"`
+	Repository  string `json:"repository"`
+	Tag         string `json:"tag"`
+	Comment     string `json:"comment"`
+	Description string `json:"description"`
+	IsDefault   bool   `json:"isDefault"`
+}
+
+// MarshalJSON outputs both 'comment' and 'description' with the same value,
+// for the deprecation window where both fields are supported.
+func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
+	val := h.Description
+	if val == "" {
+		val = h.Comment
+	}
+	type Plain struct {
+		Name        string `json:"name"`
+		Repository  string `json:"repository"`
+		Tag         string `json:"tag"`
+		Comment     string `json:"comment"`
+		Description string `json:"description"`
+		IsDefault   bool   `json:"isDefault"`
+	}
+	return json.Marshal(Plain{
+		Name:        h.Name,
+		Repository:  h.Repository,
+		Tag:         h.Tag,
+		Comment:     val,
+		Description: val,
+		IsDefault:   h.IsDefault,
+	})
+}
+
+// UnmarshalJSON implements custom JSON unmarshaling for HarnessToolImage
+// to support both 'description' and 'comment' fields. If both are present
+// and non-empty they must be equal, otherwise unmarshal returns an error.
+func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
+	type Alias HarnessToolImage
+	aux := &struct {
+		*Alias
+	}{
+		Alias: (*Alias)(h),
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	allowed := map[string]bool{"name": true, "repository": true, "tag": true, "comment": true, "description": true, "isDefault": true}
+	for key := range raw {
+		if !allowed[key] {
+			return fmt.Errorf("json: unknown field %q", key)
+		}
+	}
+
+	var commentVal, descVal string
+	var hasComment, hasDesc bool
+	if v, ok := raw["comment"]; ok {
+		hasComment = true
+		if err := json.Unmarshal(v, &commentVal); err != nil {
+			return fmt.Errorf("comment: %w", err)
+		}
+	}
+	if v, ok := raw["description"]; ok {
+		hasDesc = true
+		if err := json.Unmarshal(v, &descVal); err != nil {
+			return fmt.Errorf("description: %w", err)
+		}
+	}
+
+	// If both are present and non-empty, they must be equal.
+	if hasComment && hasDesc && commentVal != "" && descVal != "" {
+		if commentVal != descVal {
+			return fmt.Errorf("comment and description must be equal when both are provided")
+		}
+	} else if hasComment && commentVal != "" {
+		// comment takes precedence when description is absent or empty.
+		h.Description = commentVal
+	} else if hasDesc && descVal != "" {
+		// description takes precedence when comment is absent or empty.
+		h.Comment = descVal
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&aux.Alias); err != nil {
+		return err
+	}
+
+	// Sync both fields so they always hold the same value.
+	if h.Description != "" && h.Comment == "" {
+		h.Comment = h.Description
+	}
+	if h.Comment != "" && h.Description == "" {
+		h.Description = h.Comment
+	}
+
+	return nil
 }
 
 // harnessToolImagesKey stores the whole catalog as one JSON-encoded array,
@@ -1287,6 +1381,42 @@ func (s *AgentSettingsStore) SetBuildkitIsolationSettings(ctx context.Context, s
 		data[buildkitIsolationKey] = settings.Isolation
 		data[buildkitUserNamespaceKey] = strconv.FormatBool(settings.UserNamespace)
 		data[buildkitRuntimeClassNameKey] = settings.RuntimeClassName
+	})
+}
+
+func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, patches map[string]string) error {
+	allowed := map[string]bool{
+		harnessBuildkitRepositoryKey: true, harnessBuildkitTagKey: true,
+		harnessRegistryRepositoryKey: true, harnessRegistryTagKey: true,
+		harnessCodeServerRepositoryKey: true, harnessCodeServerTagKey: true,
+		harnessBrowserRepositoryKey: true, harnessBrowserTagKey: true,
+		harnessBuildkitRequestsCPUKey: true, harnessBuildkitRequestsMemoryKey: true,
+		harnessBuildkitLimitsCPUKey: true, harnessBuildkitLimitsMemoryKey: true,
+		harnessRegistryRequestsCPUKey: true, harnessRegistryRequestsMemoryKey: true,
+		harnessRegistryLimitsMemoryKey:  true,
+		harnessCodeServerRequestsCPUKey: true, harnessCodeServerRequestsMemoryKey: true,
+		harnessCodeServerLimitsMemoryKey: true,
+		harnessBrowserRequestsCPUKey:     true, harnessBrowserRequestsMemoryKey: true,
+		harnessBrowserLimitsMemoryKey: true,
+		harnessBuildkitLabelKey:       true, harnessRegistryLabelKey: true,
+		harnessK8sSandboxLabelKey: true, harnessK8sAwarenessLabelKey: true,
+		harnessCodeServerLabelKey: true, harnessBrowserLabelKey: true,
+		harnessTerminalLabelKey: true, harnessToolboxLabelKey: true,
+		buildkitIsolationKey: true, buildkitUserNamespaceKey: true, buildkitRuntimeClassNameKey: true,
+		k8sSandboxQuotaMaxPodsKey: true, k8sSandboxQuotaCPURequestsKey: true,
+		k8sSandboxQuotaMemoryRequestsKey: true, k8sSandboxQuotaMemoryLimitsKey: true,
+		k8sSandboxQuotaStorageRequestsKey: true, k8sSandboxQuotaMaxPVCsKey: true,
+		k8sSandboxAutoDeleteNamespaceKey: true, k8sSandboxPodSecurityLevelKey: true,
+	}
+	for key := range patches {
+		if !allowed[key] {
+			return fmt.Errorf("unsupported capability fleet setting key %q", key)
+		}
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		for key, value := range patches {
+			data[key] = value
+		}
 	})
 }
 

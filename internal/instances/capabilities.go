@@ -129,6 +129,9 @@ func (buildkitCapability) RequiresToolbox() bool                { return true } 
 func (buildkitCapability) Name() string                         { return "buildkitd" }
 func (buildkitCapability) Enabled(spec StoredSpec) bool         { return spec.BuildkitEnabled }
 func (buildkitCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (buildkitCapability) selector(spec StoredSpec) (string, map[string]string) {
+	return spec.buildNamespace(), map[string]string{"app": spec.releaseName() + "-buildkitd"}
+}
 
 // resolveBuildkitImage returns the correct image repo:tag for the given
 // isolation mode. In rootless mode the -rootless variant of the tag is used

@@ -1,0 +1,1 @@
+The full agent-tools toolbox (binaries, compilers, utilities) copied or mounted into the agent container. Provides the runtime environment the agent needs to execute commands, build software, and interact with the filesystem. Every instance has a toolbox by default; it can be removed to create a minimal runtime.

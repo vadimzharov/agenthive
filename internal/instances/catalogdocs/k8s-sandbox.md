@@ -1,0 +1,1 @@
+A separate namespace with admin RBAC for deploying workloads. The agent gets full admin access to the sandbox namespace to create Deployments, Services, and other Kubernetes resources. Useful for testing, CI, or deploying applications the agent builds.
