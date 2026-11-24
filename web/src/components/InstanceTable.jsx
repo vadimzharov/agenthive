@@ -353,11 +353,23 @@ function PhaseDetail({ inst, onOpenStatus }) {
 // button's tooltip and aria-label.
 const ICON_BUTTON =
   "inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50";
+// Same footprint as the Copy+Open pair below: two ICON_BUTTONs (w-7)
+// plus the flex row's gap-0.5 (2 x 1.75rem + 0.125rem = 3.625rem, in rem so it
+// tracks the root font size like they do), so a missing URL's dash sits centered
+// under the icons in a mixed column (#247).
+const ICON_PAIR = "inline-flex h-7 w-[3.625rem] items-center justify-center";
 
 function UrlActions({ href }) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
-  if (!href) return <span className="text-muted-foreground">—</span>;
+  if (!href) {
+    return (
+      <span className={cn(ICON_PAIR, "text-muted-foreground")}>
+        <span aria-hidden="true">—</span>
+        <span className="sr-only">No URL</span>
+      </span>
+    );
+  }
 
   async function handleCopy() {
     setCopyFailed(false);
