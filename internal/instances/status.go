@@ -104,7 +104,7 @@ func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec St
 	case sts.Status.Replicas == 0:
 		return PhaseProvisioning, "pod not scheduled yet"
 	default:
-		// Say why, from the pod itself (issue #42): "opencode:
+		// Say why, from the pod itself (issue #42): "agent:
 		// CrashLoopBackOff (6 restarts, last exit 1)" rather than just
 		// "0/1 replicas ready".
 		pod := workloadPod(ctx, client, spec)

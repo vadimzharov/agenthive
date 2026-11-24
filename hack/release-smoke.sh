@@ -327,7 +327,7 @@ check_clone() {
     fi
     [[ -n "$pod" ]] || return 1
     # Determine the agent container (review point 5: prefer the default-container annotation).
-    container=$(kubectl get pod -n "hive-$id" "$pod" -o jsonpath='{.metadata.annotations.kubernetes\.io/default-container}' 2>/dev/null || true)
+    container=$(kubectl get pod -n "hive-$id" "$pod" -o jsonpath='{.metadata.annotations.kubectl\.kubernetes\.io/default-container}' 2>/dev/null || true)
     if [[ -n "$container" ]]; then
         output=$(kubectl exec -n "hive-$id" "$pod" -c "$container" -- git -C "$path" status --short 2>/dev/null) || return 1
     else

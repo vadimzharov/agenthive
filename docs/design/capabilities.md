@@ -88,9 +88,9 @@ sharing between installs (export/import is a later step, see #192).
 - **buildkit already has a namespace of its own** (#296): `hive-<id>-build`
   (PSA privileged, mTLS, its own NetworkPolicy), rendered by the agent's
   release with an explicit `namespace:` on its objects.
-- **The agent's main container has three names:** `agent` (Claude Code,
-  Codex), `opencode` (opencode) and `task` (the task-mode Job).
-  `shell.go` (terminal) and `configsave.go` (Save config) pick it by name.
+- **The agent's main container has one name:** `agent` for every agent type
+  and mode. `shell.go` (terminal), task logs and `configsave.go` (Save config)
+  use that stable name.
 - **Fleet-wide settings** are fixed structs per concern:
   `harness-capability-images`, `-resources`, `-labels`, `harness-skills`,
   `settings/k8s-sandbox` and `settings/buildkit` (isolation, user

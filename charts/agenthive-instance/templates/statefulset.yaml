@@ -13,12 +13,11 @@ kind: StatefulSet
 metadata:
   name: {{ include "agenthive-instance.agentName" . }}
   namespace: {{ .Release.Namespace }}
-  {{- with .Values.instanceId }}
-  # Lets AgentHive's controller watch this workload (#141). On the object
-  # only, not the pod template, so adding it restarts nothing.
   labels:
+    agenthive.io/role: agent
+    {{- with .Values.instanceId }}
     agenthive.io/instance-id: {{ . | quote }}
-  {{- end }}
+    {{- end }}
 spec:
   serviceName: {{ include "agenthive-instance.agentName" . }}
   replicas: 1
@@ -42,6 +41,8 @@ spec:
       app: {{ include "agenthive-instance.agentName" . }}
   template:
     metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: agent
       labels:
         app: {{ include "agenthive-instance.agentName" . }}
         {{- if .Values.buildkit.enabled }}
@@ -465,7 +466,7 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 20
         {{- else }}
-        - name: opencode
+        - name: agent
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           # The vendor image's own ENTRYPOINT is just `["opencode"]`, with
           # no chown-then-drop-privileges dance -- run the injected

@@ -425,11 +425,13 @@ summarizes the security posture of each container.
 
 **Why:**
 
-- **Agent containers (opencode, Claude, Codex)** run as UID 1000 with all
+- **Agent containers (all types)** run as UID 1000 with all
   capabilities dropped. No extra privileges are needed — the agent only
   edits files and runs user code. The service account token is mounted
   only when k8s-sandbox is enabled, so the agent can deploy workloads to
-  its sandbox namespace.
+  its sandbox namespace. While enabled, the pod-level automount also exposes
+  that token to every container in the pod, including extension containers;
+  #326 will move this to an agent-only mount.
 - **Init containers** (passwd-init, agent-runtime-copy, agent-tools-copy,
   ssh-stage) share the same minimal privilege model as the agent, and run
   to completion before the main containers start.

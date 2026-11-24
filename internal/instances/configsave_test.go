@@ -37,7 +37,7 @@ func sortedExcludes(excludes []string) []string {
 func TestBuildTarExcludes_OpencodeWithOverlay(t *testing.T) {
 	// Simulates an opencode instance with fleet-managed opencode.json
 	// subPath overlay and skills ConfigMaps.
-	pod := makePod("opencode", []string{
+	pod := makePod("agent", []string{
 		"/opt/agent-tools",
 		"/home/opencode/.config/opencode",
 		"/home/opencode/.local/share/opencode",
@@ -48,7 +48,7 @@ func TestBuildTarExcludes_OpencodeWithOverlay(t *testing.T) {
 		"/var/run/secrets/kubernetes.io/serviceaccount",
 	})
 
-	excludes := buildTarExcludes(pod, "opencode", "/home/opencode/.config/opencode",
+	excludes := buildTarExcludes(pod, "agent", "/home/opencode/.config/opencode",
 		[]string{"./node_modules", "./lost+found"})
 
 	got := sortedExcludes(excludes)
@@ -73,7 +73,7 @@ func TestBuildTarExcludes_OpencodeWithOverlay(t *testing.T) {
 func TestBuildTarExcludes_OpencodeNoOverlay(t *testing.T) {
 	// Simulates an opencode instance without fleet-managed opencode.json
 	// overlay -- user-authored config should be kept.
-	pod := makePod("opencode", []string{
+	pod := makePod("agent", []string{
 		"/opt/agent-tools",
 		"/home/opencode/.config/opencode",
 		"/home/opencode/.local/share/opencode",
@@ -82,7 +82,7 @@ func TestBuildTarExcludes_OpencodeNoOverlay(t *testing.T) {
 		"/var/run/secrets/kubernetes.io/serviceaccount",
 	})
 
-	excludes := buildTarExcludes(pod, "opencode", "/home/opencode/.config/opencode",
+	excludes := buildTarExcludes(pod, "agent", "/home/opencode/.config/opencode",
 		[]string{"./node_modules", "./lost+found"})
 
 	got := sortedExcludes(excludes)
@@ -200,14 +200,14 @@ func TestBuildTarExcludes_WrongContainer(t *testing.T) {
 
 func TestBuildTarExcludes_NoMounts(t *testing.T) {
 	// Pod with no volumeMounts under configHomePath.
-	pod := makePod("opencode", []string{
+	pod := makePod("agent", []string{
 		"/opt/agent-tools",
 		"/home/opencode/.config/opencode",
 		"/home/opencode/.local/share/opencode",
 		"/workspace",
 	})
 
-	excludes := buildTarExcludes(pod, "opencode", "/home/opencode/.config/opencode",
+	excludes := buildTarExcludes(pod, "agent", "/home/opencode/.config/opencode",
 		[]string{"./node_modules", "./lost+found"})
 
 	got := sortedExcludes(excludes)
@@ -220,13 +220,13 @@ func TestBuildTarExcludes_NoMounts(t *testing.T) {
 
 func TestBuildTarExcludes_SiblingMountNotExcluded(t *testing.T) {
 	// Mounts at the same level as configHomePath (or siblings) must not be excluded.
-	pod := makePod("opencode", []string{
+	pod := makePod("agent", []string{
 		"/home/opencode/.config/opencode",
 		"/home/opencode/.local/share/opencode",
 		"/home/opencode/.config/opencode/skills/browser",
 	})
 
-	excludes := buildTarExcludes(pod, "opencode", "/home/opencode/.config/opencode",
+	excludes := buildTarExcludes(pod, "agent", "/home/opencode/.config/opencode",
 		nil)
 
 	// Only skills/browser should be excluded, not .local/share/opencode
