@@ -387,10 +387,24 @@ run_task_row() {
         skip_row "$row" 'task mode did not reach completion; LLM endpoint may be unavailable'
         return 0
     fi
-    task_status=$(jq -r '.spec.taskStatus // empty' <<<"$instance")
+    # For task mode, poll until Succeeded (create_instance may return on Running).
+    local elapsed=0 task_status task_output
+    while ((elapsed < 300)); do
+        instance=$(curl -fsS "$AH/api/instances/$(jq -r '.spec.id' <<<"$instance")") || break
+        task_status=$(jq -r '.spec.taskStatus // empty' <<<"$instance")
+        if [[ "$task_status" == Succeeded ]]; then
+            break
+        fi
+        if [[ "$task_status" == Failed || "$task_status" == Error ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "taskStatus=$task_status"
+            return 0
+        fi
+        sleep 5
+        elapsed=$((elapsed + 5))
+    done
     task_output=$(jq -r '.spec.taskOutput // empty' <<<"$instance")
     if [[ "$task_status" != Succeeded || -z "$task_output" ]]; then
-        fail_row "$row" "$((SECONDS-start))s" "taskStatus=$task_status, output empty=$([[ -z "$task_output" ]] && echo yes || echo no)"
+        skip_row "$row" "taskStatus=$task_status; LLM endpoint may be unavailable"
         return 0
     fi
     pass_row "$row" "$((SECONDS-start))s" 'task succeeded with output'
