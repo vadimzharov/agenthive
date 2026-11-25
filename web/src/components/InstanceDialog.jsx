@@ -10,7 +10,9 @@ import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
+import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
+import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
@@ -874,6 +876,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
     { id: "review", label: "Review", sub: "summary", sections: [] },
   ];
+  // Help shown in the right-hand column under the preview for this step.
+  const helpSections = STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id));
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
@@ -897,6 +901,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
     return false;
   };
+  const hasChanges = STEPS.some((_, i) => stepChanged(i));
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -1127,7 +1132,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className={helpOpen ? "max-w-[1180px]" : undefined}>
+      <DialogContent size="xl" className="max-w-[1180px]">
         <button
           type="button"
           onClick={() => setHelpOpen((v) => !v)}
@@ -1192,26 +1197,94 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 </div>
                 <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
                 {activeStep === 5 && (
-                  <div className="divide-y divide-border rounded-md border border-border">
-                    {[
-                      { label: "Name", value: form.name || "Not set", step: 0 },
-                      { label: "Agent type", value: form.agentType, step: 0 },
-                      { label: "Mode", value: form.mode, step: 0 },
-                      { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
-                      { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
-                      { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
-                      { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
-                      { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
-                    ].map((row) => (
-                      <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
-                        <span className="w-32 shrink-0 font-medium">{row.label}</span>
-                        <div className="min-w-0 flex-1 text-muted-foreground">
-                          {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                  <>
+                    <div className="divide-y divide-border rounded-md border border-border">
+                      {[
+                        { label: "Name", value: form.name || "Not set", step: 0 },
+                        { label: "Agent type", value: form.agentType, step: 0 },
+                        { label: "Mode", value: form.mode, step: 0 },
+                        { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
+                        { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
+                        { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
+                        { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
+                        { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
+                      ].map((row) => (
+                        <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
+                          <span className="w-32 shrink-0 font-medium">{row.label}</span>
+                          <div className="min-w-0 flex-1 text-muted-foreground">
+                            {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                          </div>
+                          <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
                         </div>
-                        <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                    {editingName && (() => {
+                      const diffRows = buildEditDiffRows({
+                        baseline: {
+                          agent: {
+                            runtimeClassName: instance.spec.runtimeClassName || NONE,
+                            llmBaseUrl: instance.spec.llmBaseUrl || "",
+                            llmModels: (instance.spec.llmModels || []).join("\n"),
+                            serverPassword: "",
+                          },
+                          capabilities: capabilitiesBaseline,
+                          skills: { customSkills: instance.spec.customSkills || [] },
+                          credentials: {
+                            sshCredentialId: instance.spec.sshCredentialId || instance.spec.sshCredentialName || NONE,
+                            envCredentialIds: instance.spec.envCredentialIds || instance.spec.envCredentialNames || [],
+                          },
+                        },
+                        current: {
+                          agent: {
+                            runtimeClassName: form.runtimeClassName,
+                            llmBaseUrl: form.llmBaseUrl,
+                            llmModels: form.llmModels,
+                            serverPassword: form.serverPassword,
+                          },
+                          capabilities: capabilities,
+                          skills: { customSkills: form.customSkills },
+                          credentials: {
+                            sshCredentialId: form.sshCredentialId,
+                            envCredentialIds: form.envCredentialIds,
+                          },
+                        },
+                        labels: {
+                          agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password" },
+                          skills: { customSkills: "Custom skills" },
+                          credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets" },
+                        },
+                        capabilityCatalog: catalog,
+                      });
+                      if (diffRows.length === 0) {
+                        return <p className="mt-4 text-sm text-muted-foreground">No changes since the agent was created or last saved.</p>;
+                      }
+                      return (
+                        <div className="mt-4 space-y-3">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pending changes</p>
+                          {diffRows.map((row, i) => (
+                            <div key={i} className="flex items-start gap-3 text-sm">
+                              <span className="w-28 shrink-0 text-muted-foreground">{row.label}</span>
+                              <div className="flex-1 min-w-0">
+                                {row.kind === "added" || row.kind === "removed" ? (
+                                  <span className={cn(
+                                    row.kind === "added" ? "text-blue-400" :
+                                    row.kind === "removed" ? "text-red-400" :
+                                    "text-foreground",
+                                  )}>{row.after}</span>
+                                ) : (
+                                  <>
+                                    <span className="text-muted-foreground/60 line-through">{row.before}</span>
+                                    <span className="mx-1 text-muted-foreground">→</span>
+                                    <span className="text-foreground">{row.after}</span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
@@ -1846,22 +1919,43 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 )}
               </div>
 
-              {helpOpen && (
-                <aside className="hidden md:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
-                  <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
-                    <HelpCircle className="h-3 w-3" />
-                    About this section
-                  </p>
-                  <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
-                    {STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id)).map((id) => (
-                      <section key={id}>
-                        <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
-                        {renderSectionHelp(id)}
-                      </section>
-                    ))}
+              <aside className="hidden lg:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
+                {/* The live preview is always shown (as in the mockup); with help on,
+                    the step's help follows it, when the step has any. */}
+                  <HivePreview
+                    capabilities={capabilities}
+                    catalog={catalog}
+                    customSkills={form.customSkills}
+                    editing={!!editingName}
+                    capabilitiesBaseline={capabilitiesBaseline}
+                    skillsBaseline={instance?.spec?.customSkills || []}
+                    podSecurity={podSecurity}
+                    agentName={form.name}
+                    agentType={form.agentType}
+                    mode={form.mode}
+                    credentialsCount={
+                      (form.sshCredentialId !== NONE ? 1 : 0) +
+                      form.envCredentialIds.length +
+                      form.dockerConfigCredentialIds.length
+                    }
+                  />
+                {helpOpen && helpSections.length > 0 && (
+                  <div className="mt-6 border-t border-border pt-5">
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
+                      <HelpCircle className="h-3 w-3" />
+                      About this section
+                    </p>
+                    <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
+                      {helpSections.map((id) => (
+                        <section key={id}>
+                          <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
+                          {renderSectionHelp(id)}
+                        </section>
+                      ))}
+                    </div>
                   </div>
-                </aside>
-              )}
+                )}
+              </aside>
             </div>
 
             {applying && progress?.length > 0 && (
@@ -1916,7 +2010,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
-          <DialogFooter>
+          <DialogFooter className="flex-col sm:flex-row">
             {applying ? (
               <Button
                 type="button"
@@ -1925,17 +2019,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   onOpenChange(false);
                   onApplyingInBackground?.(editingName);
                 }}
+                className="w-full sm:w-auto"
               >
                 Close, keep applying in background
               </Button>
             ) : (
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
                 Cancel
               </Button>
             )}
-            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)}>Back</Button>}
-            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)}>Next: {STEPS[activeStep + 1].label}</Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError}>
+            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)} className="w-full sm:w-auto">Back</Button>}
+            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)} className="w-full sm:w-auto">Next: {STEPS[activeStep + 1].label}</Button>}
+            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="w-full sm:w-auto">
               {submitting
                 ? editingName
                   ? applying

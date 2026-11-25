@@ -46,7 +46,7 @@ export function DialogHeader({ title, description }) {
 export function DialogFooter({ className, ...props }) {
   return (
     <div
-      className={cn("flex items-center justify-end gap-2 px-6 py-4 border-t border-border bg-muted/40", className)}
+      className={cn("flex flex-wrap items-center justify-end gap-2 px-6 py-3 sm:py-4 border-t border-border bg-muted/40", className)}
       {...props}
     />
   );
