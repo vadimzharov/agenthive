@@ -46,10 +46,9 @@ spec:
         ports:
           - name: code-server
             containerPort: 8080
-        envFrom:
-          - secretRef:
-              name: code-server-auth
         env:
+          - name: PASSWORD
+            value: "{{ .surfaces.ide.password }}"
           - name: TZ
             value: "{{ .instance.timezone }}"
         volumeMounts:

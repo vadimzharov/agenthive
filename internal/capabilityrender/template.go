@@ -128,14 +128,14 @@ func RenderAgentBlock(
 	}
 
 	// Build env vars with secretKeyRef for secret references.
-	result.Env = buildEnvVars(rendered.Env, secretRefs, id)
+	result.Env = buildEnvVars(rendered.Env, secretRefs, id, namespace)
 	for _, sc := range rendered.Sidecars {
 		c := corev1.Container{
 			Name:         sc.Name,
 			Image:        sc.Image,
 			Command:      sc.Command,
 			Args:         sc.Args,
-			Env:          buildEnvVars(sc.Env, secretRefs, id),
+			Env:          buildEnvVars(sc.Env, secretRefs, id, namespace),
 			EnvFrom:      buildEnvFrom(sc.EnvFrom),
 			Ports:        buildContainerPorts(sc.Ports),
 			VolumeMounts: buildVolumeMounts(sc.VolumeMounts, id),
@@ -166,7 +166,7 @@ func RenderAgentBlock(
 			Image:        ic.Image,
 			Command:      ic.Command,
 			Args:         ic.Args,
-			Env:          buildEnvVars(ic.Env, secretRefs, id),
+			Env:          buildEnvVars(ic.Env, secretRefs, id, namespace),
 			Ports:        buildContainerPorts(ic.Ports),
 			VolumeMounts: buildVolumeMounts(ic.VolumeMounts, id),
 		}
@@ -250,16 +250,17 @@ func RenderAgentBlock(
 	}
 
 	// Build secret object for secret references.
+	// Surface passwords are excluded: they are wired directly to the
+	// managed extension secret, not a Helm-rendered copy.
 	if len(secretRefs) > 0 {
 		secretData := make(map[string]string)
 		for ref := range secretRefs {
+			if strings.HasPrefix(ref, "surface.") {
+				// Surface password: skip (managed by extension secret).
+				continue
+			}
 			if val, ok := secrets[ref]; ok {
 				secretData[ref] = val
-			} else if strings.HasPrefix(ref, "surface.") {
-				surfaceKey := strings.TrimPrefix(ref, "surface.")
-				if sc, ok := surfaces[surfaceKey]; ok {
-					secretData[ref] = sc.Password
-				}
 			} else if parts := splitSurfaceRef(ref); len(parts) == 2 {
 				if sc, ok := surfaces[parts[0]]; ok && parts[1] == "password" {
 					secretData[ref] = sc.Password
@@ -493,19 +494,36 @@ func walkNode(node parse.Node, refs map[string]struct{}) {
 }
 
 // buildEnvVars creates EnvVar slices, using secretKeyRef for secret references.
-func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID string) []corev1.EnvVar {
+// Surface passwords (ref starts with "surface.") use the managed extension secret
+// (namespace-capID-ext) with key "surface-<key>-password". Other secret refs
+// (.secrets.*) use the rendered secret (capID-secret) with the ref as the key.
+func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID, namespace string) []corev1.EnvVar {
 	var result []corev1.EnvVar
 	for _, e := range envs {
 		ev := corev1.EnvVar{Name: e.Name}
 		ref := findSecretRef(e.Value, secretRefs)
 		if ref != "" {
-			ev.ValueFrom = &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: secretName(capID),
+			if strings.HasPrefix(ref, "surface.") {
+				// Surface password: wire directly to the managed extension secret.
+				surfaceKey := strings.TrimPrefix(ref, "surface.")
+				ev.ValueFrom = &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{
+							Name: extensionSecretName(namespace, capID),
+						},
+						Key: "surface-" + surfaceKey + "-password",
 					},
-					Key: ref,
-				},
+				}
+			} else {
+				// .secrets.* ref: use the rendered secret.
+				ev.ValueFrom = &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{
+							Name: secretName(capID),
+						},
+						Key: ref,
+					},
+				}
 			}
 		} else {
 			ev.Value = e.Value
@@ -595,6 +613,12 @@ func cmName(capID string) string {
 
 func secretName(capID string) string {
 	return capID + "-secret"
+}
+
+// extensionSecretName returns the managed extension secret name
+// for surface passwords and generated secrets.
+func extensionSecretName(namespace, capID string) string {
+	return namespace + "-" + capID + "-ext"
 }
 
 func baseName(path string) string {
