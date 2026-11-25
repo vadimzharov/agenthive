@@ -890,6 +890,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "review", label: "Review", sub: "summary", sections: [] },
   ];
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
+  const stepHasError = (index) => {
+    const step = STEPS[index];
+    if (step.id === "agent") return !form.name.trim() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) || !!opencodeJsonError;
+    if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
+    if (step.id === "skills") return missingSkills.length > 0;
+    return false;
+  };
 
   useEffect(() => {
     if (activeStep !== 5 && !STEPS[activeStep].sections.some((id) => visibleSections.some((s) => s.id === id))) {
@@ -1149,6 +1156,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <span className="flex items-center gap-2 text-sm font-medium">
                       <span className="flex h-5 w-5 items-center justify-center rounded-full border text-xs">{index + 1}</span>
                       {step.label}
+                      {stepHasError(index) && <span aria-label="Blocking error" className="h-2 w-2 rounded-full bg-destructive" />}
                     </span>
                     <span className="ml-7 block text-xs opacity-75">{step.sub}</span>
                   </button>
@@ -2008,6 +2016,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 Cancel
               </Button>
             )}
+            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)}>Back</Button>}
+            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)}>Next: {STEPS[activeStep + 1].label}</Button>}
             <Button type="submit" disabled={submitting || !!opencodeJsonError}>
               {submitting
                 ? editingName
