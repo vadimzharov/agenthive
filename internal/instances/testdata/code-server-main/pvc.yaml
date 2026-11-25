@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   annotations:
     helm.sh/resource-policy: keep
-  name: test-code-server-data
+  name: hive-test-code-server-data
   namespace: hive-test
 spec:
   accessModes:

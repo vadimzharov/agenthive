@@ -196,8 +196,8 @@ func TestCodeServerEquivalence(t *testing.T) {
 		}
 		if vol.PersistentVolumeClaim == nil {
 			t.Error("volume should be a PVC reference")
-		} else if vol.PersistentVolumeClaim.ClaimName != spec.Name+"-code-server-data" {
-			t.Errorf("PVC claim name = %q, want %s-code-server-data", vol.PersistentVolumeClaim.ClaimName, spec.Name)
+		} else if vol.PersistentVolumeClaim.ClaimName != ns+"-code-server-data" {
+			t.Errorf("PVC claim name = %q, want %s-code-server-data", vol.PersistentVolumeClaim.ClaimName, ns)
 		}
 	}
 
@@ -207,8 +207,8 @@ func TestCodeServerEquivalence(t *testing.T) {
 	if len(add.VolumeClaims) != 1 {
 		t.Fatalf("VolumeClaims = %d, want exactly 1", len(add.VolumeClaims))
 	}
-	if claim := add.VolumeClaims[0]; claim.Name != spec.Name+"-code-server-data" {
-		t.Errorf("PVC name = %q, want %s-code-server-data", claim.Name, spec.Name)
+	if claim := add.VolumeClaims[0]; claim.Name != ns+"-code-server-data" {
+		t.Errorf("PVC name = %q, want %s-code-server-data", claim.Name, ns)
 	} else if claim.Annotations["helm.sh/resource-policy"] != "keep" {
 		t.Error("PVC should have helm.sh/resource-policy: keep")
 	}
@@ -309,7 +309,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		"toolbox":      map[string]interface{}{"enabled": false},
 		"buildkit":     map[string]interface{}{"enabled": false, "namespace": "hive-build"},
 	}
-	renderedValues, err := chartutil.ToRenderValues(chart, baseValues, chartutil.ReleaseOptions{Name: "test", Namespace: ns}, nil)
+	renderedValues, err := chartutil.ToRenderValues(chart, baseValues, chartutil.ReleaseOptions{Name: ns, Namespace: ns} /* an agent's release name is its namespace */, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	// removal, or a fresh install fails with "already exists".
 	pvcs := 0
 	for _, object := range objects {
-		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "test-code-server-data" {
+		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == ns+"-code-server-data" {
 			pvcs++
 			if object.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
 				t.Error("code-server PVC should have helm.sh/resource-policy: keep")
@@ -412,7 +412,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		// Exactly one pod volume mounts the claim, and it's "code-server-data".
 		claimVolumes := 0
 		for _, v := range sts.Spec.Template.Spec.Volumes {
-			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == "test-code-server-data" {
+			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == ns+"-code-server-data" {
 				claimVolumes++
 			}
 		}
@@ -423,8 +423,8 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		for _, v := range sts.Spec.Template.Spec.Volumes {
 			if v.Name == "code-server-data" && v.PersistentVolumeClaim != nil {
 				foundVol = true
-				if v.PersistentVolumeClaim.ClaimName != "test-code-server-data" {
-					t.Errorf("volume PVC claim = %q, want test-code-server-data", v.PersistentVolumeClaim.ClaimName)
+				if v.PersistentVolumeClaim.ClaimName != ns+"-code-server-data" {
+					t.Errorf("volume PVC claim = %q, want %s-code-server-data", v.PersistentVolumeClaim.ClaimName, ns)
 				}
 			}
 		}

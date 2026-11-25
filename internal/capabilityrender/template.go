@@ -183,7 +183,7 @@ func RenderAgentBlock(
 	for _, vs := range rendered.Volumes {
 		vol := corev1.Volume{Name: volName(id, vs.Name)}
 		if vs.Persistent != nil && vs.Persistent.Size != "" {
-			claimName := pvcName(instanceName, id, vs.Name)
+			claimName := pvcName(namespace, id, vs.Name)
 			vol.VolumeSource.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
 				ClaimName: claimName,
 			}
@@ -585,8 +585,11 @@ func volName(capID, volName string) string {
 	return capID + "-" + volName
 }
 
-func pvcName(instanceName, capID, volName string) string {
-	return instanceName + "-" + capID + "-" + volName
+// pvcName is an extension volume's claim: <release>-<id>-<volume>. An agent's
+// Helm release name is its namespace (hive-<id>), so code-server's data claim
+// stays <release>-code-server-data, the name the chart used before #325.
+func pvcName(release, capID, volName string) string {
+	return release + "-" + capID + "-" + volName
 }
 
 func cmName(capID string) string {
