@@ -12,9 +12,9 @@ const RING2_AXIAL = [
 ];
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
-function Hex({ label, className, badge, title }) {
+function Hex({ label, className, badge, title, style }) {
   return (
-    <div className={cn("absolute", className)} title={title || label}>
+    <div className={cn("absolute", className)} title={title || label} style={style}>
       <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
       <div
         className="absolute inset-[2px] flex items-center justify-center font-bold text-[9px] text-accent-foreground"
@@ -106,6 +106,11 @@ export function HivePreview({
   const nameDisplay = agentName || "Draft";
   const statusDisplay = editing ? "Running" : "Draft";
 
+  const capCount = activeCapIds.length;
+  const capLabel = capCount === 1 ? "1 capability" : `${capCount} capabilities`;
+  const skillCount = activeSkillNames.length;
+  const skillLabel = skillCount === 1 ? "1 skill" : `${skillCount} skills`;
+
   return (
     <div className="flex flex-col gap-2">
       <div className="relative flex items-center justify-center" style={{ width: 220, height: 200 }}>
@@ -155,8 +160,8 @@ export function HivePreview({
       </div>
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
         <div className="flex items-center justify-between">
-          <span>{activeCapIds.length} capabilities</span>
-          <span>{activeSkillNames.length} skills</span>
+          <span>{capLabel}</span>
+          <span>{skillLabel}</span>
         </div>
         {podSecurity && (
           <div className="flex items-center justify-between border-t border-border pt-1">

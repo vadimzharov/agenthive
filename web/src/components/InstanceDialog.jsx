@@ -1648,8 +1648,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   ))}
 
                 {activeStep === 2 && (
-                  <div className="flex gap-4 flex-col lg:flex-row">
-                    <div className="flex-1 min-w-0">
+                  <div className="flex gap-4 flex-col lg:flex-row xl:flex-row">
+                    <div className="flex-1 min-w-0 min-w-[320px]">
                       <CapabilitiesStep
                         catalog={catalog}
                         selected={capabilities}
@@ -1662,7 +1662,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         buildkitIsolation={buildkitIsolationSetting}
                       />
                     </div>
-                    <div className="w-full lg:w-56 shrink-0">
+                    <div className="w-full lg:w-56 shrink-0 self-start">
                       <HivePreview
                         capabilities={capabilities}
                         catalog={catalog}
