@@ -1185,6 +1185,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   >
                     {STEPS.map((step, index) => <option key={step.id} value={index}>{step.label}</option>)}
                   </select>
+                  <div className="mt-2 flex items-center justify-center gap-2" aria-label="Step status">
+                    {STEPS.map((step, index) => (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => setActiveStep(index)}
+                        aria-label={`${step.label}${stepHasError(index) ? ", blocking error" : stepChanged(index) ? ", changed" : ""}`}
+                        className={cn("h-2.5 w-2.5 rounded-full", stepHasError(index) ? "bg-destructive" : stepChanged(index) ? "bg-blue-500" : activeStep === index ? "bg-accent" : "bg-muted-foreground/30")}
+                      />
+                    ))}
+                  </div>
                 </div>
                 <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
                 {activeStep === 5 && (
