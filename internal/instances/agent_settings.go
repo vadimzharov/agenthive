@@ -667,8 +667,12 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	}
 	if v, ok := data[harnessCodeServerRepositoryKey]; ok && v != "" {
 		out.CodeServerRepository = v
+	} else if v := data["capability.code-server.image.repository"]; v != "" {
+		out.CodeServerRepository = v
 	}
 	if v, ok := data[harnessCodeServerTagKey]; ok && v != "" {
+		out.CodeServerTag = v
+	} else if v := data["capability.code-server.image.tag"]; v != "" {
 		out.CodeServerTag = v
 	}
 	if v, ok := data[harnessBrowserRepositoryKey]; ok && v != "" {
@@ -691,8 +695,11 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessBuildkitTagKey] = images.BuildkitTag
 		data[harnessRegistryRepositoryKey] = images.RegistryRepository
 		data[harnessRegistryTagKey] = images.RegistryTag
+		// Dual-write code-server: old key for rollback compat, new key for extension path.
 		data[harnessCodeServerRepositoryKey] = images.CodeServerRepository
+		data["capability.code-server.image.repository"] = images.CodeServerRepository
 		data[harnessCodeServerTagKey] = images.CodeServerTag
+		data["capability.code-server.image.tag"] = images.CodeServerTag
 		data[harnessBrowserRepositoryKey] = images.BrowserRepository
 		data[harnessBrowserTagKey] = images.BrowserTag
 	})
@@ -815,11 +822,17 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 	}
 	if v, ok := data[harnessCodeServerRequestsCPUKey]; ok && v != "" {
 		out.CodeServerRequestsCPU = v
+	} else if v := data["capability.code-server.resources.requests.cpu"]; v != "" {
+		out.CodeServerRequestsCPU = v
 	}
 	if v, ok := data[harnessCodeServerRequestsMemoryKey]; ok && v != "" {
 		out.CodeServerRequestsMemory = v
+	} else if v := data["capability.code-server.resources.requests.memory"]; v != "" {
+		out.CodeServerRequestsMemory = v
 	}
 	if v, ok := data[harnessCodeServerLimitsMemoryKey]; ok && v != "" {
+		out.CodeServerLimitsMemory = v
+	} else if v := data["capability.code-server.resources.limits.memory"]; v != "" {
 		out.CodeServerLimitsMemory = v
 	}
 	if v, ok := data[harnessBrowserRequestsCPUKey]; ok && v != "" {
@@ -847,9 +860,13 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 		data[harnessRegistryRequestsCPUKey] = r.RegistryRequestsCPU
 		data[harnessRegistryRequestsMemoryKey] = r.RegistryRequestsMemory
 		data[harnessRegistryLimitsMemoryKey] = r.RegistryLimitsMemory
+		// Dual-write code-server: old key for rollback compat, new key for extension path.
 		data[harnessCodeServerRequestsCPUKey] = r.CodeServerRequestsCPU
+		data["capability.code-server.resources.requests.cpu"] = r.CodeServerRequestsCPU
 		data[harnessCodeServerRequestsMemoryKey] = r.CodeServerRequestsMemory
+		data["capability.code-server.resources.requests.memory"] = r.CodeServerRequestsMemory
 		data[harnessCodeServerLimitsMemoryKey] = r.CodeServerLimitsMemory
+		data["capability.code-server.resources.limits.memory"] = r.CodeServerLimitsMemory
 		data[harnessBrowserRequestsCPUKey] = r.BrowserRequestsCPU
 		data[harnessBrowserRequestsMemoryKey] = r.BrowserRequestsMemory
 		data[harnessBrowserLimitsMemoryKey] = r.BrowserLimitsMemory
@@ -950,6 +967,8 @@ func (s *AgentSettingsStore) GetHarnessCapabilityLabels(ctx context.Context) (Ha
 	}
 	if v, ok := data[harnessCodeServerLabelKey]; ok && v != "" {
 		out.CodeServerLabel = v
+	} else if v := data["capability.code-server.label"]; v != "" {
+		out.CodeServerLabel = v
 	}
 	if v, ok := data[harnessBrowserLabelKey]; ok && v != "" {
 		out.BrowserLabel = v
@@ -994,6 +1013,7 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 		data[harnessK8sSandboxLabelKey] = labels.K8sSandboxLabel
 		data[harnessK8sAwarenessLabelKey] = labels.K8sAwarenessLabel
 		data[harnessCodeServerLabelKey] = labels.CodeServerLabel
+		data["capability.code-server.label"] = labels.CodeServerLabel
 		data[harnessBrowserLabelKey] = labels.BrowserLabel
 		data[harnessTerminalLabelKey] = labels.TerminalLabel
 		data[harnessToolboxLabelKey] = labels.ToolboxLabel
@@ -1451,6 +1471,28 @@ func (s *AgentSettingsStore) SetExtensionFleetSettings(ctx context.Context, id s
 		for k, v := range settings {
 			data[prefix+k] = v
 		}
+	})
+}
+
+// MigrateCodeServerFleetSettings copies old harness.codeServer.* keys to
+// the new capability.code-server.* keys idempotently, so that a rollback
+// to a pre-#325 build still sees the old keys (dual-write).
+func (s *AgentSettingsStore) MigrateCodeServerFleetSettings(ctx context.Context) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		migrateOne := func(oldKey, newKey string) {
+			if v := data[oldKey]; v != "" {
+				data[newKey] = v
+			}
+		}
+		// Image keys.
+		migrateOne(harnessCodeServerRepositoryKey, "capability.code-server.image.repository")
+		migrateOne(harnessCodeServerTagKey, "capability.code-server.image.tag")
+		// Resource keys.
+		migrateOne(harnessCodeServerRequestsCPUKey, "capability.code-server.resources.requests.cpu")
+		migrateOne(harnessCodeServerRequestsMemoryKey, "capability.code-server.resources.requests.memory")
+		migrateOne(harnessCodeServerLimitsMemoryKey, "capability.code-server.resources.limits.memory")
+		// Label key.
+		migrateOne(harnessCodeServerLabelKey, "capability.code-server.label")
 	})
 }
 

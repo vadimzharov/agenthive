@@ -64,3 +64,67 @@ func TestTerminalLabelLegacyMigration(t *testing.T) {
 		t.Fatalf("after clearing: got %q, want %q", got.TerminalLabel, defaultTerminalLabel)
 	}
 }
+
+func TestCodeServerFleetSettingsMigration(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data: map[string]string{
+			harnessCodeServerRepositoryKey:    "myrepo/code-server",
+			harnessCodeServerTagKey:           "4.99.0",
+			harnessCodeServerRequestsCPUKey:   "200m",
+			harnessCodeServerRequestsMemoryKey: "512Mi",
+			harnessCodeServerLimitsMemoryKey:   "2Gi",
+			harnessCodeServerLabelKey:          "EDT",
+		},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+	if err := s.MigrateCodeServerFleetSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// New keys should exist.
+	img, _ := s.GetHarnessCapabilityImages(ctx)
+	if img.CodeServerRepository != "myrepo/code-server" {
+		t.Errorf("repo = %q, want myrepo/code-server", img.CodeServerRepository)
+	}
+	if img.CodeServerTag != "4.99.0" {
+		t.Errorf("tag = %q, want 4.99.0", img.CodeServerTag)
+	}
+	res, _ := s.GetHarnessCapabilityResources(ctx)
+	if res.CodeServerRequestsCPU != "200m" {
+		t.Errorf("cpu = %q, want 200m", res.CodeServerRequestsCPU)
+	}
+	lab, _ := s.GetHarnessCapabilityLabels(ctx)
+	if lab.CodeServerLabel != "EDT" {
+		t.Errorf("label = %q, want EDT", lab.CodeServerLabel)
+	}
+	// Idempotent: running again should not error.
+	if err := s.MigrateCodeServerFleetSettings(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCodeServerDualWrite(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data:       map[string]string{},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+	if err := s.SetHarnessCapabilityImages(ctx, HarnessCapabilityImages{
+		CodeServerRepository: "newrepo/code-server",
+		CodeServerTag:        "4.99.0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Data[harnessCodeServerRepositoryKey] != "newrepo/code-server" {
+		t.Error("old key not written")
+	}
+	if cm.Data["capability.code-server.image.repository"] != "newrepo/code-server" {
+		t.Error("new key not written")
+	}
+}
