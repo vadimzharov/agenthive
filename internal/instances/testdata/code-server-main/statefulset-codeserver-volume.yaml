@@ -1,3 +1,0 @@
-name: code-server-data
-persistentVolumeClaim:
-  claimName: hive-test-code-server-data

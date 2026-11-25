@@ -48,7 +48,7 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client := fake.NewSimpleClientset(
 				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "agent-server-auth", Namespace: "hive-bcdfghjklmnp"}, Data: map[string][]byte{"OPENCODE_SERVER_PASSWORD": []byte("server-secret")}},
-				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "code-server-auth", Namespace: "hive-bcdfghjklmnp"}, Data: map[string][]byte{"PASSWORD": []byte("code-secret")}},
+				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-code-server-ext", Namespace: "hive-bcdfghjklmnp"}, Data: map[string][]byte{"surface-ide-password": []byte("code-secret")}},
 				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "browser-auth", Namespace: "hive-bcdfghjklmnp"}, Data: map[string][]byte{"WEB_AUTHENTICATION_PASSWORD": []byte("browser-secret")}},
 			)
 			store := NewStore(client, newFakeDynamic(), storeTestNS)

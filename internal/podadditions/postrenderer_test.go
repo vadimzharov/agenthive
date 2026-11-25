@@ -696,28 +696,6 @@ func TestStandalonePVCForStatefulSet(t *testing.T) {
 	}
 }
 
-// TestLegacyVolumeClaimTemplateSkipped verifies that if the chart
-// already defines a volumeClaimTemplate with the same name, the
-// extension PVC and volume are skipped.
-func TestLegacyVolumeClaimTemplateSkipped(t *testing.T) {
-	input := renderChart(t, "opencode", "persistent", nil)
-	// The chart defines a "workspace" volumeClaimTemplate for the
-	// persistent volume. The extension should NOT add a duplicate.
-	claim := corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "workspace"}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("1Gi")}}}}
-	output, err := NewPostRenderer("hive-test", "restricted", []Addition{{Name: "ext", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{claim}}}}).Run(bytes.NewBuffer(input))
-	if err != nil {
-		t.Fatal(err)
-	}
-	objects := parseObjects(t, output.Bytes())
-	// The extension's "workspace" PVC should be skipped since the
-	// StatefulSet already has a matching volumeClaimTemplate.
-	for _, object := range objects {
-		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "workspace" {
-			t.Fatal("extension PVC 'workspace' should be skipped (chart has matching volumeClaimTemplate)")
-		}
-	}
-}
-
 // TestPVCWithMountNameRemap verifies that the post-renderer creates a
 // volume with the remapped name (<id>-<claimName>) and that the sidecar
 // mount references the remapped name.

@@ -27,12 +27,18 @@ func TestCreateRoutesMapPasswordsToWriteOnlyFields(t *testing.T) {
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
 	// code-server is now an extension, not a hard-coded capability.
 	extensions := []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}}
-	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
+	_, extPws, err := translateCreateFlatToCapabilities(&req, &spec, extensions)
+	if err != nil {
 		t.Fatal(err)
 	}
 	normalizeCapabilities(&spec)
-	if req.BrowserPassword != "b-secret" || req.CodeServerPassword != "c-secret" {
-		t.Fatalf("passwords not routed: browser=%q codeServer=%q", req.BrowserPassword, req.CodeServerPassword)
+	// Browser password routes to the flat field; code-server password routes
+	// to the generic extension surface password store.
+	if req.BrowserPassword != "b-secret" {
+		t.Fatalf("browser password not routed: %q", req.BrowserPassword)
+	}
+	if extPws["code-server"]["ide"] != "c-secret" {
+		t.Fatalf("code-server password not in extPasswords: %+v", extPws)
 	}
 	if mapHasPassword(t, spec.Capabilities) {
 		t.Fatalf("password left in stored map: %s", spec.Capabilities)

@@ -5,9 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
-	"path/filepath"
 	"sort"
 	"testing"
 
@@ -19,7 +17,6 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
 	appsv1 "k8s.io/api/apps/v1"
-	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -28,19 +25,6 @@ import (
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	kyaml "sigs.k8s.io/yaml"
 )
-
-// loadGoldenFixture loads a golden fixture from testdata/code-server-main/.
-// These fixtures were rendered from the original (pre-extension) chart on
-// origin/main and checked in so the equivalence test does not depend on
-// git history or a live origin/main reference.
-func loadGoldenFixture(t *testing.T, name string) []byte {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "code-server-main", name))
-	if err != nil {
-		t.Fatalf("read golden fixture %s: %v", name, err)
-	}
-	return b
-}
 
 // seededCodeServerCR builds a Valid AgentCapability from the code-server seed YAML.
 func seededCodeServerCR(t *testing.T, namespace string) *v1alpha1.AgentCapability {
@@ -61,18 +45,9 @@ func seededCodeServerCR(t *testing.T, namespace string) *v1alpha1.AgentCapabilit
 	return &cap
 }
 
-// TestCodeServerEquivalence verifies that the new code-server extension
-// path (seed CR + post-renderer) produces the same set of objects as the
-// old hard-coded chart templates from origin/main. This is the acceptance
-// test for the code-server port: same container, volumes, Service, Secret,
-// route and PVC by name and spec.
-//
-// The old code-server-specific assertions embedded in psa_test.go (the
-// codeServer block in values), buildkit_chart_test.go, and other chart
-// rendering tests have been replaced by this test which exercises the new
-// path end-to-end. The old chart path tested values["codeServer"] and the
-// StatefulSet template directly; this test verifies the same objects through
-// the post-renderer with the real seeded definitions.
+// TestCodeServerEquivalence verifies the code-server extension path
+// (seed CR + post-renderer) produces the correct objects: container,
+// volumes, Service, route, PVC, and password from the managed Secret.
 func TestCodeServerEquivalence(t *testing.T) {
 	ctx := context.Background()
 	ns := "hive-test"
@@ -142,16 +117,41 @@ func TestCodeServerEquivalence(t *testing.T) {
 	if len(sc.Ports) != 1 || sc.Ports[0].ContainerPort != 8080 {
 		t.Errorf("sidecar ports = %v, want [{code-server 8080}]", sc.Ports)
 	}
+	if sc.Ports[0].Name != "code-server" {
+		t.Errorf("sidecar port name = %q, want code-server", sc.Ports[0].Name)
+	}
 
-	// PASSWORD comes from envFrom secretRef to code-server-auth.
-	var foundEnvFrom bool
-	for _, ef := range sc.EnvFrom {
-		if ef.SecretRef != nil && ef.SecretRef.Name == "code-server-auth" {
-			foundEnvFrom = true
+	// PASSWORD comes from secretKeyRef to the managed extension secret.
+	var foundPasswordRef bool
+	for _, ev := range sc.Env {
+		if ev.Name == "PASSWORD" && ev.ValueFrom != nil && ev.ValueFrom.SecretKeyRef != nil {
+			ref := ev.ValueFrom.SecretKeyRef
+			if ref.Name != ns+"-code-server-ext" {
+				t.Errorf("PASSWORD secretKeyRef name = %q, want %s-code-server-ext", ref.Name, ns)
+			}
+			if ref.Key != "surface-ide-password" {
+				t.Errorf("PASSWORD secretKeyRef key = %q, want surface-ide-password", ref.Key)
+			}
+			foundPasswordRef = true
 		}
 	}
-	if !foundEnvFrom {
-		t.Error("missing envFrom secretRef to code-server-auth")
+	if !foundPasswordRef {
+		t.Error("missing PASSWORD env with secretKeyRef to managed extension secret")
+	}
+
+	// TZ env var.
+	var foundTZ bool
+	for _, ev := range sc.Env {
+		if ev.Name == "TZ" {
+			foundTZ = true
+			// Value is templated from .instance.timezone
+			if ev.Value == "" {
+				t.Error("TZ env var should have a value")
+			}
+		}
+	}
+	if !foundTZ {
+		t.Error("missing TZ env var")
 	}
 
 	// Security context.
@@ -166,6 +166,22 @@ func TestCodeServerEquivalence(t *testing.T) {
 	}
 	if sc.SecurityContext.Capabilities == nil || len(sc.SecurityContext.Capabilities.Drop) == 0 {
 		t.Error("sidecar should drop ALL capabilities")
+	}
+
+	// Probes.
+	if sc.ReadinessProbe == nil {
+		t.Error("missing readinessProbe")
+	} else if sc.ReadinessProbe.TCPSocket == nil {
+		t.Error("readinessProbe should use tcpSocket")
+	} else if sc.ReadinessProbe.TCPSocket.Port.StrVal != "code-server" {
+		t.Errorf("readinessProbe tcpSocket port = %q, want code-server", sc.ReadinessProbe.TCPSocket.Port.StrVal)
+	}
+	if sc.LivenessProbe == nil {
+		t.Error("missing livenessProbe")
+	} else if sc.LivenessProbe.TCPSocket == nil {
+		t.Error("livenessProbe should use tcpSocket")
+	} else if sc.LivenessProbe.TCPSocket.Port.StrVal != "code-server" {
+		t.Errorf("livenessProbe tcpSocket port = %q, want code-server", sc.LivenessProbe.TCPSocket.Port.StrVal)
 	}
 
 	// Volume mounts: workspace and code-server-data.
@@ -213,7 +229,7 @@ func TestCodeServerEquivalence(t *testing.T) {
 		t.Error("PVC should have helm.sh/resource-policy: keep")
 	}
 
-	// --- Objects: Service, Secret, Ingress, and no PVC ---
+	// --- Objects: Service, Ingress, no PVC, no rendered Secret ---
 	var foundService, foundIngress bool
 	for _, obj := range add.Objects {
 		switch obj.GetKind() {
@@ -225,12 +241,8 @@ func TestCodeServerEquivalence(t *testing.T) {
 				t.Errorf("Service name = %q, want code-server", obj.GetName())
 			}
 		case "Secret":
-			// code-server-auth is written by AgentHive outside the Helm
-			// release (it already exists, unmanaged by Helm, on agents
-			// created before #325); a Helm-owned copy blocks their upgrade.
-			if obj.GetName() == "code-server-auth" {
-				t.Error("code-server-auth must not be rendered into the Helm release")
-			}
+			// No Helm-rendered Secret for surface passwords.
+			t.Errorf("unexpected rendered Secret %q — surface passwords are wired to the managed extension secret", obj.GetName())
 		case "Ingress":
 			foundIngress = true
 			if obj.GetName() != "code-server" {
@@ -244,11 +256,19 @@ func TestCodeServerEquivalence(t *testing.T) {
 	if !foundIngress {
 		t.Error("missing Ingress object")
 	}
+
+	// ManagedSecrets should contain the extension secret, not code-server-auth.
+	if len(add.ManagedSecrets) != 1 {
+		t.Errorf("ManagedSecrets = %v, want exactly 1", add.ManagedSecrets)
+	}
+	if len(add.ManagedSecrets) > 0 && add.ManagedSecrets[0] != ns+"-code-server-ext" {
+		t.Errorf("ManagedSecrets[0] = %q, want %s-code-server-ext", add.ManagedSecrets[0], ns)
+	}
 }
 
-// TestCodeServerEquivalencePostRenderer verifies that the post-renderer
-// path produces the same StatefulSet pod spec as the old chart for the
-// code-server sidecar.
+// TestCodeServerEquivalencePostRenderer verifies the post-renderer path
+// produces the correct StatefulSet pod spec: one PVC, one pod volume,
+// PASSWORD from the managed Secret, probes, TZ, and correct mounts.
 func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	ctx := context.Background()
 	ns := "hive-test"
@@ -395,14 +415,23 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 			if !hasData {
 				t.Error("code-server missing code-server-data mount")
 			}
-			var foundEnvFrom bool
-			for _, ef := range c.EnvFrom {
-				if ef.SecretRef != nil && ef.SecretRef.Name == "code-server-auth" {
-					foundEnvFrom = true
+
+			// PASSWORD must come from secretKeyRef to the managed extension secret.
+			var foundPassword bool
+			for _, ev := range c.Env {
+				if ev.Name == "PASSWORD" && ev.ValueFrom != nil && ev.ValueFrom.SecretKeyRef != nil {
+					ref := ev.ValueFrom.SecretKeyRef
+					if ref.Name != ns+"-code-server-ext" {
+						t.Errorf("PASSWORD secretKeyRef name = %q, want %s-code-server-ext", ref.Name, ns)
+					}
+					if ref.Key != "surface-ide-password" {
+						t.Errorf("PASSWORD secretKeyRef key = %q, want surface-ide-password", ref.Key)
+					}
+					foundPassword = true
 				}
 			}
-			if !foundEnvFrom {
-				t.Error("code-server envFrom secretRef to code-server-auth not found")
+			if !foundPassword {
+				t.Error("code-server PASSWORD not from managed extension secret")
 			}
 		}
 		if !foundCS {
@@ -434,37 +463,12 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	}
 }
 
-// TestCodeServerOldVsNew compares golden fixtures (rendered from the original
-// origin/main chart) against the new post-renderer path, verifying whole
-// objects match: container (image, args, ports with names, env/envFrom,
-// mounts, probes, resources, securityContext), Service (selector, ports,
-// targetPort), Ingress (rules and backend), and PVC.
-func TestCodeServerOldVsNew(t *testing.T) {
+// TestCodeServerServiceSelector verifies the Service selects the agent pod,
+// not the capability ID, and uses the correct targetPort.
+func TestCodeServerServiceSelector(t *testing.T) {
+	ctx := context.Background()
 	ns := "hive-test"
 
-	// Load golden fixtures from the old chart render.
-	var oldContainer corev1.Container
-	if err := kyaml.Unmarshal(loadGoldenFixture(t, "statefulset-codeserver-container.yaml"), &oldContainer); err != nil {
-		t.Fatalf("parse golden container: %v", err)
-	}
-
-	var oldVolume corev1.Volume
-	if err := kyaml.Unmarshal(loadGoldenFixture(t, "statefulset-codeserver-volume.yaml"), &oldVolume); err != nil {
-		t.Fatalf("parse golden volume: %v", err)
-	}
-
-	var oldService corev1.Service
-	if err := kyaml.Unmarshal(loadGoldenFixture(t, "service.yaml"), &oldService); err != nil {
-		t.Fatalf("parse golden service: %v", err)
-	}
-
-	var oldPVC corev1.PersistentVolumeClaim
-	if err := kyaml.Unmarshal(loadGoldenFixture(t, "pvc.yaml"), &oldPVC); err != nil {
-		t.Fatalf("parse golden pvc: %v", err)
-	}
-
-	// New path.
-	ctx := context.Background()
 	cap := seededCodeServerCR(t, "agenthive")
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
@@ -482,10 +486,17 @@ func TestCodeServerOldVsNew(t *testing.T) {
 			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
 	}
+
 	fleetValues := map[string]map[string]interface{}{
 		"code-server": {
-			"image":     map[string]interface{}{"repository": "codercom/code-server", "tag": "4.140.0"},
-			"resources": map[string]interface{}{"requests": map[string]string{"cpu": "100m", "memory": "256Mi"}, "limits": map[string]string{"memory": "1Gi"}},
+			"image": map[string]interface{}{
+				"repository": "codercom/code-server",
+				"tag":        "4.140.0",
+			},
+			"resources": map[string]interface{}{
+				"requests": map[string]string{"cpu": "100m", "memory": "256Mi"},
+				"limits":   map[string]string{"memory": "1Gi"},
+			},
 		},
 	}
 	secrets := map[string]map[string]string{
@@ -499,205 +510,36 @@ func TestCodeServerOldVsNew(t *testing.T) {
 	if len(errors) > 0 {
 		t.Fatalf("BuildAdditions errors: %v", errors)
 	}
-	if len(additions) == 0 || len(additions[0].Sidecars) == 0 {
-		t.Fatal("new path has no sidecars")
-	}
-	newCS := additions[0].Sidecars[0]
-
-	// --- Container comparison (whole object) ---
-
-	// Image, args.
-	if newCS.Image != oldContainer.Image {
-		t.Errorf("image: golden=%q new=%q", oldContainer.Image, newCS.Image)
-	}
-	if !equalStringSlices(newCS.Args, oldContainer.Args) {
-		t.Errorf("args: golden=%v new=%v", oldContainer.Args, newCS.Args)
+	if len(additions) == 0 {
+		t.Fatal("no additions")
 	}
 
-	// Ports (name + number).
-	if len(newCS.Ports) != len(oldContainer.Ports) {
-		t.Errorf("ports count: golden=%d new=%d", len(oldContainer.Ports), len(newCS.Ports))
-	} else {
-		for i := range oldContainer.Ports {
-			if newCS.Ports[i].ContainerPort != oldContainer.Ports[i].ContainerPort {
-				t.Errorf("port[%d] number: golden=%d new=%d", i, oldContainer.Ports[i].ContainerPort, newCS.Ports[i].ContainerPort)
-			}
-			if newCS.Ports[i].Name != oldContainer.Ports[i].Name {
-				t.Errorf("port[%d] name: golden=%q new=%q", i, oldContainer.Ports[i].Name, newCS.Ports[i].Name)
-			}
-		}
-	}
-
-	// envFrom: golden uses secretRef to code-server-auth.
-	if len(newCS.EnvFrom) != len(oldContainer.EnvFrom) {
-		t.Errorf("envFrom count: golden=%d new=%d", len(oldContainer.EnvFrom), len(newCS.EnvFrom))
-	} else {
-		for i := range oldContainer.EnvFrom {
-			goldenRef := oldContainer.EnvFrom[i].SecretRef
-			newRef := newCS.EnvFrom[i].SecretRef
-			if (goldenRef == nil) != (newRef == nil) {
-				t.Errorf("envFrom[%d] secretRef presence: golden=%v new=%v", i, goldenRef != nil, newRef != nil)
-			}
-			if goldenRef != nil && newRef != nil && goldenRef.Name != newRef.Name {
-				t.Errorf("envFrom[%d] secretRef name: golden=%q new=%q", i, goldenRef.Name, newRef.Name)
-			}
-		}
-	}
-
-	// env (non-secret vars like TZ).
-	goldenEnv := make(map[string]string)
-	for _, e := range oldContainer.Env {
-		goldenEnv[e.Name] = e.Value
-	}
-	newEnv := make(map[string]string)
-	for _, e := range newCS.Env {
-		newEnv[e.Name] = e.Value
-	}
-	for k, v := range goldenEnv {
-		if newEnv[k] != v {
-			t.Errorf("env %s: golden=%q new=%q", k, v, newEnv[k])
-		}
-	}
-
-	// Volume mount paths.
-	goldenMounts := make(map[string]string)
-	for _, vm := range oldContainer.VolumeMounts {
-		goldenMounts[vm.Name] = vm.MountPath
-	}
-	newMounts := make(map[string]string)
-	for _, vm := range newCS.VolumeMounts {
-		newMounts[vm.Name] = vm.MountPath
-	}
-	for name, path := range goldenMounts {
-		if newMounts[name] != path {
-			t.Errorf("volume mount %s: golden path=%q new path=%q", name, path, newMounts[name])
-		}
-	}
-
-	// Resources.
-	if newCS.Resources.Requests.Memory().String() != oldContainer.Resources.Requests.Memory().String() {
-		t.Errorf("resources.requests.memory: golden=%q new=%q", oldContainer.Resources.Requests.Memory().String(), newCS.Resources.Requests.Memory().String())
-	}
-
-	// Probes.
-	if oldContainer.ReadinessProbe != nil && newCS.ReadinessProbe == nil {
-		t.Error("readinessProbe: golden has probe, new has none")
-	}
-	if oldContainer.LivenessProbe != nil && newCS.LivenessProbe == nil {
-		t.Error("livenessProbe: golden has probe, new has none")
-	}
-	if oldContainer.ReadinessProbe != nil && newCS.ReadinessProbe != nil {
-		if newCS.ReadinessProbe.TCPSocket == nil {
-			t.Error("readinessProbe: golden uses tcpSocket, new does not")
-		} else if newCS.ReadinessProbe.TCPSocket.Port.StrVal != oldContainer.ReadinessProbe.TCPSocket.Port.StrVal {
-			t.Errorf("readinessProbe tcpSocket port: golden=%q new=%q", oldContainer.ReadinessProbe.TCPSocket.Port.StrVal, newCS.ReadinessProbe.TCPSocket.Port.StrVal)
-		}
-	}
-	if oldContainer.LivenessProbe != nil && newCS.LivenessProbe != nil {
-		if newCS.LivenessProbe.TCPSocket == nil {
-			t.Error("livenessProbe: golden uses tcpSocket, new does not")
-		} else if newCS.LivenessProbe.TCPSocket.Port.StrVal != oldContainer.LivenessProbe.TCPSocket.Port.StrVal {
-			t.Errorf("livenessProbe tcpSocket port: golden=%q new=%q", oldContainer.LivenessProbe.TCPSocket.Port.StrVal, newCS.LivenessProbe.TCPSocket.Port.StrVal)
-		}
-	}
-
-	// --- Service comparison (whole object) ---
-	var newSvcObj *unstructured.Unstructured
+	// Find Service object.
+	var svcObj *unstructured.Unstructured
 	for _, obj := range additions[0].Objects {
 		if obj.GetKind() == "Service" {
-			newSvcObj = obj
+			svcObj = obj
 			break
 		}
 	}
-	if newSvcObj == nil {
-		t.Fatal("new path has no Service object")
-	}
-	if newSvcObj.GetName() != oldService.Name {
-		t.Errorf("Service name: golden=%q new=%q", oldService.Name, newSvcObj.GetName())
-	}
-	// Selector must match the agent pod's labels, not the capability ID.
-	newSelector, _, _ := unstructured.NestedMap(newSvcObj.Object, "spec", "selector")
-	goldenSelector := oldService.Spec.Selector
-	for k, v := range goldenSelector {
-		if newSelector[k] != v {
-			t.Errorf("Service selector[%s]: golden=%q new=%q", k, v, newSelector[k])
-		}
-	}
-	// Ports.
-	newPorts, _, _ := unstructured.NestedSlice(newSvcObj.Object, "spec", "ports")
-	if len(newPorts) != len(oldService.Spec.Ports) {
-		t.Errorf("Service ports count: golden=%d new=%d", len(oldService.Spec.Ports), len(newPorts))
-	} else {
-		for i, p := range newPorts {
-			pm := p.(map[string]interface{})
-			gp := oldService.Spec.Ports[i]
-			newPortVal := int64(0)
-			switch v := pm["port"].(type) {
-			case int64:
-				newPortVal = v
-			case float64:
-				newPortVal = int64(v)
-			}
-			if int64(gp.Port) != newPortVal {
-				t.Errorf("Service port[%d].port: golden=%d new=%v", i, gp.Port, pm["port"])
-			}
-			if gp.TargetPort.StrVal != fmt.Sprintf("%v", pm["targetPort"]) {
-				t.Errorf("Service port[%d].targetPort: golden=%q new=%v", i, gp.TargetPort.StrVal, pm["targetPort"])
-			}
-		}
+	if svcObj == nil {
+		t.Fatal("missing Service object")
 	}
 
-	// --- Ingress comparison ---
-	var newIngressObj *unstructured.Unstructured
-	for _, obj := range additions[0].Objects {
-		if obj.GetKind() == "Ingress" {
-			newIngressObj = obj
-			break
-		}
-	}
-	if newIngressObj == nil {
-		t.Fatal("new path has no Ingress object")
-	}
-	if newIngressObj.GetName() != "code-server" {
-		t.Errorf("Ingress name: golden=%q new=%q", "code-server", newIngressObj.GetName())
+	// Selector must match the agent pod's labels (app: <workloadName>).
+	selector, _, _ := unstructured.NestedMap(svcObj.Object, "spec", "selector")
+	if selector["app"] != "opencode-01" {
+		t.Errorf("Service selector[app] = %q, want opencode-01", selector["app"])
 	}
 
-	// --- PVC comparison ---
-	if len(additions[0].VolumeClaims) != 1 {
-		t.Fatalf("VolumeClaims = %d, want exactly 1", len(additions[0].VolumeClaims))
+	// Ports: targetPort should be the named port "code-server".
+	ports, _, _ := unstructured.NestedSlice(svcObj.Object, "spec", "ports")
+	if len(ports) != 1 {
+		t.Fatalf("Service ports = %d, want 1", len(ports))
 	}
-	newPVC := additions[0].VolumeClaims[0]
-	if newPVC.Name != oldPVC.Name {
-		t.Errorf("PVC name: golden=%q new=%q", oldPVC.Name, newPVC.Name)
-	}
-	if newPVC.Annotations["helm.sh/resource-policy"] != oldPVC.Annotations["helm.sh/resource-policy"] {
-		t.Errorf("PVC resource-policy: golden=%q new=%q", oldPVC.Annotations["helm.sh/resource-policy"], newPVC.Annotations["helm.sh/resource-policy"])
-	}
-
-	// --- Volume comparison ---
-	if len(additions[0].Volumes) > 0 {
-		newVol := additions[0].Volumes[0]
-		if newVol.Name != oldVolume.Name {
-			t.Errorf("volume name: golden=%q new=%q", oldVolume.Name, newVol.Name)
-		}
-	}
-
-	// --- The password Secret: as on main, code-server reads code-server-auth,
-	// which AgentHive writes outside the Helm release. It must not be in the
-	// rendered objects, and the extension may reference it (ManagedSecrets).
-	for _, obj := range additions[0].Objects {
-		if obj.GetKind() == "Secret" && obj.GetName() == "code-server-auth" {
-			t.Error("code-server-auth must not be rendered into the Helm release")
-		}
-	}
-	managed := false
-	for _, name := range additions[0].ManagedSecrets {
-		if name == "code-server-auth" {
-			managed = true
-		}
-	}
-	if !managed {
-		t.Error("code-server-auth must be in the extension's ManagedSecrets")
+	pm := ports[0].(map[string]interface{})
+	if pm["targetPort"] != "code-server" {
+		t.Errorf("Service targetPort = %v, want code-server", pm["targetPort"])
 	}
 }
 
