@@ -16,6 +16,12 @@ function defaultValue(setting) {
   return setting.default;
 }
 
+// Fallback label for schema settings without one: "userNamespace" -> "User namespace".
+function humanize(key) {
+  const words = String(key).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._-]+/g, " ").trim().toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 function FieldBadge({ children }) {
   return <span className="ml-2 rounded-full border border-border px-2 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{children}</span>;
 }
@@ -37,7 +43,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
             {setting.required && <FieldBadge>Required</FieldBadge>}
           </>
         );
-        const label = setting.label || setting.key;
+        const label = setting.label || humanize(setting.key);
         const hint = [setting.help, setting.createOnly ? "Set when creating an instance." : "", setting.required ? "Required." : ""].filter(Boolean).join(" ");
 
         if (setting.type === "bool") {
