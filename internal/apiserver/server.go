@@ -22,6 +22,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 	"github.com/vadimzharov/agenthive/internal/version"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type Server struct {
@@ -31,6 +32,9 @@ type Server struct {
 	customSkills  *instances.CustomSkillManager
 	webDir        string
 	mux           *http.ServeMux
+	// capabilityClient is the controller-runtime client used to list
+	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
+	capabilityClient capabilityClient
 
 	// Auth layer
 	authMode      AuthMode
@@ -103,6 +107,19 @@ func (s *Server) SetAuthMode(mode AuthMode) {
 // AuditLogger returns the server's audit logger.
 func (s *Server) AuditLogger() *AuditLogger {
 	return s.auditLogger
+}
+
+// SetCapabilityClient sets the controller-runtime client used to list
+// AgentCapability CRs for the catalog. Only needed for extension capabilities
+// from AgentCapability objects (#325).
+func (s *Server) SetCapabilityClient(cc capabilityClient) {
+	s.capabilityClient = cc
+}
+
+// capabilityClient is the subset of controller-runtime client.Client needed
+// for listing AgentCapability objects.
+type capabilityClient interface {
+	client.Client
 }
 
 // SetLocalAuth sets the LocalAuthenticator for auth.mode=local.

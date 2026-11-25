@@ -1,0 +1,63 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: k8s-awareness
+  namespace: agenthive
+spec:
+  displayName: K8s Awareness
+  category: Kubernetes
+  hiveLabel: K8S
+  summary: "Informational skill: tells the agent it runs in a Kubernetes pod"
+  description: |
+    Informational skill that tells the agent it runs in a Kubernetes pod.
+    Provides context about the hosting environment so the agent can
+    understand its constraints and capabilities. Adds no infrastructure
+    or sidecars.
+  compatibility:
+    agentTypes: ["*"]
+    modes: ["persistent", "task"]
+  requires:
+    toolbox: false
+    adminOnly: false
+  settings: []
+  fleetSettings:
+    - key: label
+      type: string
+      default: "K8S"
+      label: "Hive label"
+      max: 6
+  skill:
+    name: k8s-awareness
+    content: |
+      ---
+      name: Kubernetes awareness
+      description: What this environment's own hosting actually is -- use this whenever you need to reason about your own runtime (logs, restarts, networking, disk persistence), not a separate cluster you deploy into.
+      ---
+
+      This instance runs as a single container in a Kubernetes Pod (a
+      StatefulSet, or in task mode a one-shot Job) -- not Docker Compose,
+      not a plain VM, and not (by itself) access to the Kubernetes API.
+
+      ## What this means in practice
+
+      - **Logs**: stdout/stderr are captured by the kubelet, not a local
+        log file you control the rotation of.
+      - **Restarts**: if this container crashes or its node is replaced,
+        Kubernetes restarts it from the same image -- anything not
+        written to a mounted PersistentVolumeClaim (config/data/workspace)
+        is lost.
+      - **Networking**: this pod reaches any other bundled service (e.g.
+        buildkitd, the registry) by Kubernetes Service DNS name, read
+        from an env var -- never by guessing an IP.
+      - **No cluster access by default**: this is informational only. If
+        the Kubernetes sandbox capability is also enabled, it grants
+        admin access to one separate namespace for deploying/testing
+        manifests -- see that skill for how to use it; it is not the
+        same thing as this pod's own hosting.
+
+      ## Working principles
+
+      1. **Don't assume Docker.** No Docker socket, no `docker` CLI
+         access to the host, no local image store.
+      2. **Don't assume host filesystem persistence.** Only mounted
+         PersistentVolumeClaims survive a restart.

@@ -1727,6 +1727,34 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		}
 		entries = append(entries, info)
 	}
+
+	// Extension entries from AgentCapability CRs (issue #325).
+	// Only valid seeded built-ins are included; registry/code-server stay hard-coded
+	// until their seed and generic-surface implementation (#326 / #325 PR 2).
+	if s.capabilityClient != nil {
+		extensionEntries, err := instances.ExtensionCatalogEntries(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), isAdmin, gating, labels, nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		// Deduplicate: skip entries whose ID already exists in the hard-coded list.
+		seen := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			seen[e.ID] = true
+		}
+		for _, e := range extensionEntries {
+			if seen[e.ID] {
+				continue
+			}
+			// List endpoint: strip description and skill content.
+			e.Description = ""
+			if e.Skill != nil {
+				e.Skill.Content = ""
+			}
+			entries = append(entries, e)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, entries)
 }
 

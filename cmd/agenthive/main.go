@@ -33,6 +33,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -182,6 +183,15 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Seed built-in AgentCapability objects before the controller starts.
+	// Must run after MigrateCapabilitiesMap so that any migrated instances
+	// can reference the seeded capabilities.
+	if err := capabilityseeds.SeedCapabilities(context.Background(), mgr.GetClient(), storeNamespace); err != nil {
+		return fmt.Errorf("seeding capabilities: %w", err)
+	}
+	if err := capabilityseeds.SetupValidator(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentCapability validator: %w", err)
+	}
 	if err := provisioner.SetupController(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
 	}
@@ -194,6 +204,7 @@ func run() error {
 	}
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
+	srv.SetCapabilityClient(mgr.GetClient())
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server

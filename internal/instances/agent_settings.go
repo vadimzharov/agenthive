@@ -78,6 +78,11 @@ func NewAgentSettingsStore(client kubernetes.Interface, namespace string) *Agent
 	return &AgentSettingsStore{client: client, namespace: namespace}
 }
 
+// Namespace returns the namespace AgentHive's settings ConfigMap lives in.
+func (s *AgentSettingsStore) Namespace() string {
+	return s.namespace
+}
+
 // SetDefaultToolsImage sets the operator-supplied agent-tools image (the
 // agenthive chart's instanceDefaults.toolsImage, passed in as env vars --
 // see cmd/agenthive) that seeds an empty Harness catalog. There is no
