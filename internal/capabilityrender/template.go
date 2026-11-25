@@ -192,27 +192,10 @@ func RenderAgentBlock(
 					},
 				},
 			}
+			// The post-renderer turns VolumeClaims into the one PVC object
+			// (and applies the legacy claim-template rule); emitting another
+			// PVC here made a fresh install create the claim twice.
 			result.VolumeClaims = append(result.VolumeClaims, claim)
-			pvc := &unstructured.Unstructured{Object: map[string]interface{}{
-				"apiVersion": "v1",
-				"kind":       "PersistentVolumeClaim",
-				"metadata": map[string]interface{}{
-					"name":      claimName,
-					"namespace": namespace,
-					"annotations": map[string]interface{}{
-						"helm.sh/resource-policy": "keep",
-					},
-				},
-				"spec": map[string]interface{}{
-					"accessModes": []interface{}{"ReadWriteOnce"},
-					"resources": map[string]interface{}{
-						"requests": map[string]interface{}{
-							"storage": vs.Persistent.Size,
-						},
-					},
-				},
-			}}
-			result.Objects = append(result.Objects, pvc)
 		}
 		result.Volumes = append(result.Volumes, vol)
 	}

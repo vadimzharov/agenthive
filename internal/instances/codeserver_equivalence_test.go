@@ -207,18 +207,24 @@ func TestCodeServerEquivalence(t *testing.T) {
 		}
 	}
 
-	// --- Objects: PVC, Service, Secret, Ingress ---
-	var foundPVC, foundService, foundSecret, foundIngress bool
+	// --- The PVC comes only through VolumeClaims (the post-renderer turns
+	// it into the one PVC object); an extra PVC in Objects made a fresh
+	// install create the claim twice. ---
+	if len(add.VolumeClaims) != 1 {
+		t.Fatalf("VolumeClaims = %d, want exactly 1", len(add.VolumeClaims))
+	}
+	if claim := add.VolumeClaims[0]; claim.Name != ns+"-code-server-data" {
+		t.Errorf("PVC name = %q, want %s-code-server-data", claim.Name, ns)
+	} else if claim.Annotations["helm.sh/resource-policy"] != "keep" {
+		t.Error("PVC should have helm.sh/resource-policy: keep")
+	}
+
+	// --- Objects: Service, Secret, Ingress, and no PVC ---
+	var foundService, foundSecret, foundIngress bool
 	for _, obj := range add.Objects {
 		switch obj.GetKind() {
 		case "PersistentVolumeClaim":
-			foundPVC = true
-			if obj.GetName() != ns+"-code-server-data" {
-				t.Errorf("PVC name = %q, want %s-code-server-data", obj.GetName(), ns)
-			}
-			if obj.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
-				t.Error("PVC should have helm.sh/resource-policy: keep")
-			}
+			t.Errorf("PVC %q must not be in Objects too (it comes from VolumeClaims)", obj.GetName())
 		case "Service":
 			foundService = true
 			if obj.GetName() != "code-server" {
@@ -232,9 +238,6 @@ func TestCodeServerEquivalence(t *testing.T) {
 				t.Errorf("Ingress name = %q, want code-server", obj.GetName())
 			}
 		}
-	}
-	if !foundPVC {
-		t.Error("missing PVC object")
 	}
 	if !foundService {
 		t.Error("missing Service object")
@@ -343,6 +346,20 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	}
 
 	objects := parseObjectsTest(t, output.Bytes())
+	// Exactly one PVC object for the code-server data claim, kept on
+	// removal, or a fresh install fails with "already exists".
+	pvcs := 0
+	for _, object := range objects {
+		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == ns+"-code-server-data" {
+			pvcs++
+			if object.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
+				t.Error("code-server PVC should have helm.sh/resource-policy: keep")
+			}
+		}
+	}
+	if pvcs != 1 {
+		t.Errorf("code-server PVC objects = %d, want exactly 1", pvcs)
+	}
 	for _, object := range objects {
 		if object.GetKind() != "StatefulSet" {
 			continue
@@ -395,7 +412,16 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 			t.Error("code-server sidecar not found in StatefulSet")
 		}
 
-		// Verify code-server-data volume.
+		// Exactly one pod volume mounts the claim, and it's "code-server-data".
+		claimVolumes := 0
+		for _, v := range sts.Spec.Template.Spec.Volumes {
+			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == ns+"-code-server-data" {
+				claimVolumes++
+			}
+		}
+		if claimVolumes != 1 {
+			t.Errorf("pod volumes for the code-server claim = %d, want exactly 1", claimVolumes)
+		}
 		var foundVol bool
 		for _, v := range sts.Spec.Template.Spec.Volumes {
 			if v.Name == "code-server-data" && v.PersistentVolumeClaim != nil {

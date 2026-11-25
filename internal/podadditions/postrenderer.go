@@ -298,6 +298,13 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				return nil, fmt.Errorf("encoding extension %q PVC %q: %w", owner, claim.Name, err)
 			}
 			generatedPVCs = append(generatedPVCs, claimObj)
+			// The addition's own Volumes may already mount this claim (a
+			// capability renders "<id>-<name>" -> the claim); then that is
+			// the pod volume, and adding a second one would be redundant.
+			if additionMountsClaim(add.Volumes, claim.Name) {
+				ownClaims[claim.Name] = struct{}{}
+				continue
+			}
 			// Add persistentVolumeClaim pod volume.
 			volName := volNameFromClaim(claim.Name, owner)
 			if previous, ok := volumeOwners[volName]; ok {
@@ -482,6 +489,17 @@ func ownerName(owner string) string {
 
 // volNameFromClaim generates the pod volume name for a PVC claim.
 // Uses <owner>-<claimName> to match the naming convention in capabilityrender.
+// additionMountsClaim reports whether one of the addition's own volumes
+// is a persistentVolumeClaim source for claimName.
+func additionMountsClaim(volumes []corev1.Volume, claimName string) bool {
+	for _, v := range volumes {
+		if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claimName {
+			return true
+		}
+	}
+	return false
+}
+
 func volNameFromClaim(claimName, owner string) string {
 	return owner + "-" + claimName
 }
