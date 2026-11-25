@@ -1,14 +1,11 @@
 package instances
 
 import (
-	"archive/tar"
 	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -32,85 +29,17 @@ import (
 	kyaml "sigs.k8s.io/yaml"
 )
 
-// renderOldChart extracts origin/main's agenthive-instance chart using git
-// archive and renders it with the given values. This is the golden reference
-// for the code-server equivalence test.
-func renderOldChart(t *testing.T, values map[string]interface{}, releaseName, namespace string) map[string]string {
+// loadGoldenFixture loads a golden fixture from testdata/code-server-main/.
+// These fixtures were rendered from the original (pre-extension) chart on
+// origin/main and checked in so the equivalence test does not depend on
+// git history or a live origin/main reference.
+func loadGoldenFixture(t *testing.T, name string) []byte {
 	t.Helper()
-	dir := t.TempDir()
-	chartDir := dir + "/agenthive-instance"
-	if err := os.MkdirAll(chartDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	// git archive origin/main:charts/agenthive-instance | tar xf - -C <chartDir>
-	cmd := exec.Command("git", "archive", "origin/main:charts/agenthive-instance")
-	cmd.Dir = repoRoot(t)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		t.Skipf("cannot extract old chart from origin/main: %v (equivalence test requires git history)", err)
-	}
-	tr := tar.NewReader(&out)
-	for {
-		header, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			t.Fatal(err)
-		}
-		name := header.Name
-		// Strip "agenthive-instance/" prefix.
-		if strings.HasPrefix(name, "agenthive-instance/") {
-			name = strings.TrimPrefix(name, "agenthive-instance/")
-		}
-		if name == "" || name == "." {
-			continue
-		}
-		path := filepath.Join(chartDir, name)
-		if header.Typeflag == tar.TypeDir {
-			os.MkdirAll(path, 0o755)
-			continue
-		}
-		dir := filepath.Dir(path)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		f, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := io.Copy(f, tr); err != nil {
-			f.Close()
-			t.Fatal(err)
-		}
-		f.Close()
-	}
-
-	chart, err := loader.LoadDir(chartDir)
+	b, err := os.ReadFile(filepath.Join("testdata", "code-server-main", name))
 	if err != nil {
-		t.Fatalf("load old chart: %v", err)
+		t.Fatalf("read golden fixture %s: %v", name, err)
 	}
-	renderedValues, err := chartutil.ToRenderValues(chart, values, chartutil.ReleaseOptions{Name: releaseName, Namespace: namespace}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rendered, err := engine.Render(chart, renderedValues)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rendered
-}
-
-func repoRoot(t *testing.T) string {
-	t.Helper()
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
-	b, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(b))
+	return b
 }
 
 // seededCodeServerCR builds a Valid AgentCapability from the code-server seed YAML.
@@ -482,54 +411,31 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	}
 }
 
-// TestCodeServerOldVsNew compares the old origin/main chart output against
-// the new post-renderer path, verifying key objects match.
+// TestCodeServerOldVsNew compares golden fixtures (rendered from the original
+// origin/main chart) against the new post-renderer path, verifying key objects
+// match. The fixtures are checked in so the test does not depend on git history.
 func TestCodeServerOldVsNew(t *testing.T) {
 	ns := "hive-test"
-	releaseName := "test"
 
-	oldValues := map[string]interface{}{
-		"agentType":    "opencode",
-		"mode":         "persistent",
-		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
-		"toolsImage":   map[string]interface{}{"repository": "example/tools", "tag": "test"},
-		"toolbox":      map[string]interface{}{"enabled": false},
-		"buildkit":     map[string]interface{}{"enabled": false, "namespace": "hive-build"},
-		"codeServer": map[string]interface{}{
-			"enabled":  true,
-			"image":    map[string]interface{}{"repository": "codercom/code-server", "tag": "4.140.0"},
-			"password": "test-password",
-			"resources": map[string]interface{}{
-				"requests": map[string]string{"cpu": "100m", "memory": "256Mi"},
-				"limits":   map[string]string{"memory": "1Gi"},
-			},
-			"persistence": map[string]interface{}{
-				"size":       "2Gi",
-				"inTemplate": false,
-			},
-		},
+	// Load golden fixtures from the old chart render.
+	var oldContainer corev1.Container
+	if err := kyaml.Unmarshal(loadGoldenFixture(t, "statefulset-codeserver-container.yaml"), &oldContainer); err != nil {
+		t.Fatalf("parse golden container: %v", err)
 	}
-	old := renderOldChart(t, oldValues, releaseName, ns)
 
-	// Parse old StatefulSet for code-server container.
-	var oldCS *corev1.Container
-	for key, content := range old {
-		if !strings.Contains(key, "statefulset.yaml") {
-			continue
-		}
-		var sts appsv1.StatefulSet
-		if err := kyaml.Unmarshal([]byte(content), &sts); err != nil || sts.Name == "" {
-			continue
-		}
-		for i := range sts.Spec.Template.Spec.Containers {
-			if sts.Spec.Template.Spec.Containers[i].Name == "code-server" {
-				oldCS = &sts.Spec.Template.Spec.Containers[i]
-				break
-			}
-		}
+	var oldVolume corev1.Volume
+	if err := kyaml.Unmarshal(loadGoldenFixture(t, "statefulset-codeserver-volume.yaml"), &oldVolume); err != nil {
+		t.Fatalf("parse golden volume: %v", err)
 	}
-	if oldCS == nil {
-		t.Skip("old chart renders no code-server container (templates removed)")
+
+	var oldService corev1.Service
+	if err := kyaml.Unmarshal(loadGoldenFixture(t, "service.yaml"), &oldService); err != nil {
+		t.Fatalf("parse golden service: %v", err)
+	}
+
+	var oldPVC corev1.PersistentVolumeClaim
+	if err := kyaml.Unmarshal(loadGoldenFixture(t, "pvc.yaml"), &oldPVC); err != nil {
+		t.Fatalf("parse golden pvc: %v", err)
 	}
 
 	// New path.
@@ -543,7 +449,7 @@ func TestCodeServerOldVsNew(t *testing.T) {
 
 	spec := StoredSpec{
 		Namespace: ns,
-		Name:      releaseName,
+		Name:      "test",
 		AgentType: AgentOpenCode,
 		Mode:      "persistent",
 		Capabilities: map[string]json.RawMessage{
@@ -570,70 +476,75 @@ func TestCodeServerOldVsNew(t *testing.T) {
 	newCS := additions[0].Sidecars[0]
 
 	// Image, args, port number must match.
-	if newCS.Image != oldCS.Image {
-		t.Errorf("image: old=%q new=%q", oldCS.Image, newCS.Image)
+	if newCS.Image != oldContainer.Image {
+		t.Errorf("image: golden=%q new=%q", oldContainer.Image, newCS.Image)
 	}
-	if !equalStringSlices(newCS.Args, oldCS.Args) {
-		t.Errorf("args: old=%v new=%v", oldCS.Args, newCS.Args)
+	if !equalStringSlices(newCS.Args, oldContainer.Args) {
+		t.Errorf("args: golden=%v new=%v", oldContainer.Args, newCS.Args)
 	}
-	if len(newCS.Ports) != len(oldCS.Ports) {
-		t.Errorf("ports count: old=%d new=%d", len(oldCS.Ports), len(newCS.Ports))
+	if len(newCS.Ports) != len(oldContainer.Ports) {
+		t.Errorf("ports count: golden=%d new=%d", len(oldContainer.Ports), len(newCS.Ports))
 	} else {
-		for i := range oldCS.Ports {
-			if newCS.Ports[i].ContainerPort != oldCS.Ports[i].ContainerPort {
-				t.Errorf("port[%d]: old=%d new=%d", i, oldCS.Ports[i].ContainerPort, newCS.Ports[i].ContainerPort)
+		for i := range oldContainer.Ports {
+			if newCS.Ports[i].ContainerPort != oldContainer.Ports[i].ContainerPort {
+				t.Errorf("port[%d]: golden=%d new=%d", i, oldContainer.Ports[i].ContainerPort, newCS.Ports[i].ContainerPort)
 			}
 		}
 	}
 
 	// Volume mount paths must match.
-	oldMounts := make(map[string]string)
-	for _, vm := range oldCS.VolumeMounts {
-		oldMounts[vm.Name] = vm.MountPath
+	goldenMounts := make(map[string]string)
+	for _, vm := range oldContainer.VolumeMounts {
+		goldenMounts[vm.Name] = vm.MountPath
 	}
 	newMounts := make(map[string]string)
 	for _, vm := range newCS.VolumeMounts {
 		newMounts[vm.Name] = vm.MountPath
 	}
-	for name, path := range oldMounts {
+	for name, path := range goldenMounts {
 		if newMounts[name] != path {
-			t.Errorf("volume mount %s: old path=%q new path=%q", name, path, newMounts[name])
+			t.Errorf("volume mount %s: golden path=%q new path=%q", name, path, newMounts[name])
 		}
 	}
 
-	// Verify old chart's Service name.
-	for key, content := range old {
-		if strings.Contains(key, "code-server-service") {
-			var svc corev1.Service
-			if err := kyaml.Unmarshal([]byte(content), &svc); err == nil && svc.Name != "" {
-				if svc.Name != "code-server" {
-					t.Errorf("old Service name = %q, want code-server", svc.Name)
-				}
-			}
-		}
-		if strings.Contains(key, "code-server-pvc") {
-			var pvc corev1.PersistentVolumeClaim
-			if err := kyaml.Unmarshal([]byte(content), &pvc); err == nil && pvc.Name != "" {
-				t.Logf("old PVC name = %q (uses .Release.Name=%q)", pvc.Name, releaseName)
-			}
-		}
-	}
-
-	// Verify new path's surface objects match old chart's names.
+	// Verify new path's Service name matches golden.
 	for _, obj := range additions[0].Objects {
 		switch obj.GetKind() {
 		case "Service":
-			if obj.GetName() != "code-server" {
-				t.Errorf("new Service name = %q, want code-server", obj.GetName())
+			if obj.GetName() != oldService.Name {
+				t.Errorf("Service name: golden=%q new=%q", oldService.Name, obj.GetName())
 			}
 		case "PersistentVolumeClaim":
 			if !strings.HasSuffix(obj.GetName(), "-code-server-data") {
-				t.Errorf("new PVC name = %q, want to end with -code-server-data", obj.GetName())
+				t.Errorf("PVC name = %q, want to end with -code-server-data", obj.GetName())
 			}
 		}
 	}
 
-	_ = newRendererClient(t, cap)
+	// Verify new path's volume matches golden.
+	if len(additions[0].Volumes) > 0 {
+		newVol := additions[0].Volumes[0]
+		if newVol.Name != oldVolume.Name {
+			t.Errorf("volume name: golden=%q new=%q", oldVolume.Name, newVol.Name)
+		}
+	}
+
+	// Verify golden PVC properties.
+	if oldPVC.Name != ns+"-code-server-data" {
+		t.Errorf("golden PVC name = %q, want %s-code-server-data", oldPVC.Name, ns)
+	}
+	if oldPVC.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
+		t.Error("golden PVC missing resource-policy: keep")
+	}
+
+	// Verify golden Secret shape.
+	var secretShape map[string]interface{}
+	if err := kyaml.Unmarshal(loadGoldenFixture(t, "secret.yaml"), &secretShape); err != nil {
+		t.Fatalf("parse golden secret: %v", err)
+	}
+	if secretShape["metadata"].(map[string]interface{})["name"] != "code-server-auth" {
+		t.Errorf("golden secret name = %v, want code-server-auth", secretShape["metadata"])
+	}
 }
 
 func equalStringSlices(a, b []string) bool {

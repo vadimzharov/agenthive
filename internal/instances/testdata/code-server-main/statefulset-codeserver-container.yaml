@@ -1,0 +1,42 @@
+args:
+- --bind-addr
+- 0.0.0.0:8080
+- /workspace
+env:
+- name: TZ
+  value: UTC
+envFrom:
+- secretRef:
+    name: code-server-auth
+image: codercom/code-server:4.140.0
+livenessProbe:
+  initialDelaySeconds: 15
+  periodSeconds: 20
+  tcpSocket:
+    port: code-server
+name: code-server
+ports:
+- containerPort: 8080
+  name: code-server
+readinessProbe:
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  tcpSocket:
+    port: code-server
+resources:
+  limits:
+    memory: 1Gi
+  requests:
+    cpu: 100m
+    memory: 256Mi
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+    - ALL
+  runAsNonRoot: true
+volumeMounts:
+- mountPath: /workspace
+  name: workspace
+- mountPath: /home/coder/.local/share/code-server
+  name: code-server-data
