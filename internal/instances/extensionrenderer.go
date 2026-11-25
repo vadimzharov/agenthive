@@ -114,8 +114,8 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			_ = json.Unmarshal(capRaw, &instanceSettings)
 		}
 
-		// Build surface contexts from instance settings.
-		surfaceContexts := buildSurfaceContexts(cap, instanceSettings)
+		// Build surface contexts from instance settings and surface passwords.
+		surfaceContexts := buildSurfaceContexts(cap, instanceSettings, secrets[id])
 
 		// Build secrets map.
 		secretMap := make(map[string]string)
@@ -241,20 +241,30 @@ func isCapabilityValid(cap *v1alpha1.AgentCapability) bool {
 	return condition != nil && condition.Status == metav1.ConditionTrue
 }
 
-func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]interface{}) map[string]capabilityrender.SurfaceContext {
+func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]interface{}, secretMap map[string]string) map[string]capabilityrender.SurfaceContext {
 	if cap.Spec.Agent == nil {
 		return nil
 	}
 	ctxs := make(map[string]capabilityrender.SurfaceContext)
 	for _, s := range cap.Spec.Agent.Surfaces {
+		host := ""
+		url := ""
 		if sv, ok := settings[s.Key]; ok {
 			if sm, ok := sv.(map[string]interface{}); ok {
-				ctxs[s.Key] = capabilityrender.SurfaceContext{
-					Host:     stringVal(sm["host"]),
-					URL:      stringVal(sm["url"]),
-					Password: stringVal(sm["password"]),
-				}
+				host = stringVal(sm["host"])
+				url = stringVal(sm["url"])
 			}
+		}
+		// Password comes from the extension Secret (surface-<key>-password),
+		// not from the stored settings (passwords are write-only).
+		password := ""
+		if secretMap != nil {
+			password = secretMap["surface-"+s.Key+"-password"]
+		}
+		ctxs[s.Key] = capabilityrender.SurfaceContext{
+			Host:     host,
+			URL:      url,
+			Password: password,
 		}
 	}
 	return ctxs

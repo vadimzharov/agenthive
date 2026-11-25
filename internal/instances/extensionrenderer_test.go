@@ -193,7 +193,7 @@ func TestTranslateCreateFlatK8SAwareness(t *testing.T) {
 		},
 	}
 	spec := &StoredSpec{}
-	_, err := translateCreateFlatToCapabilities(&req, spec, entries)
+	_, _, err := translateCreateFlatToCapabilities(&req, spec, entries)
 	if err != nil {
 		t.Fatalf("create with capabilities.k8s-awareness: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestTranslateCreateFlatK8SAwareness(t *testing.T) {
 		K8sAwarenessEnabled: boolPtr(true),
 	}
 	spec2 := &StoredSpec{}
-	_, err = translateCreateFlatToCapabilities(&req2, spec2, entries)
+	_, _, err = translateCreateFlatToCapabilities(&req2, spec2, entries)
 	if err != nil {
 		t.Fatalf("create with k8sAwarenessEnabled: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestTranslateUpdateWithK8SAwareness(t *testing.T) {
 	}
 
 	req := UpdateRequest{}
-	_, err := translateUpdateFlatToCapabilities(&req, existing, entries)
+	_, _, err := translateUpdateFlatToCapabilities(&req, existing, entries)
 	if err != nil {
 		t.Fatalf("update with existing k8s-awareness: %v", err)
 	}

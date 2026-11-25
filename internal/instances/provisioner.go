@@ -22,6 +22,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
@@ -333,7 +334,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
 	extensions := p.loadExtensionEntries(ctx)
-	_, err = translateCreateFlatToCapabilities(&req, &spec, extensions)
+	_, extPasswords, err := translateCreateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
@@ -358,6 +359,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	pw := pendingPasswords{Server: req.ServerPassword, CodeServer: req.CodeServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, nil); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
+	}
+	if err := p.store.WritePendingSurfacePasswords(ctx, spec.ID, extPasswords); err != nil {
+		return nil, fmt.Errorf("saving extension surface passwords: %w", err)
 	}
 	if err := p.store.Reserve(ctx, spec, reqID); err != nil {
 		_ = p.store.DeletePendingCredentials(context.WithoutCancel(ctx), spec.ID)
@@ -1120,7 +1124,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
 	extensions := p.loadExtensionEntries(ctx)
-	_, err = translateUpdateFlatToCapabilities(&req, &spec, extensions)
+	_, extUpdatePasswords, err := translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
@@ -1158,6 +1162,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	pw := pendingPasswords{Server: req.ServerPassword, CodeServer: req.CodeServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, cr); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
+	}
+	if err := p.store.WritePendingSurfacePasswords(ctx, spec.ID, extUpdatePasswords); err != nil {
+		return nil, fmt.Errorf("saving extension surface passwords: %w", err)
 	}
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
@@ -1499,7 +1506,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	// Report conflicts and type errors here too, so the dialog's precheck
 	// (POST /api/instances/check) catches them before it closes.
 	extensions := p.loadExtensionEntries(ctx)
-	if _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
+	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&spec)
@@ -1515,7 +1522,7 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	}
 	proposed := *existing
 	extensions := p.loadExtensionEntries(ctx)
-	if _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
+	if _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)
@@ -2192,6 +2199,10 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 			fleetValues[id] = fv
 		}
 	}
+
+	// Read pending surface passwords for extensions.
+	surfacePasswords, _ := p.store.ReadPendingSurfacePasswords(ctx, spec.ID)
+
 	secrets := make(map[string]map[string]string)
 	for id := range spec.Capabilities {
 		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
@@ -2204,10 +2215,30 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		if err != nil {
 			continue
 		}
-		if len(cap.Spec.Secrets) == 0 {
+
+		// Build the list of secret specs: declared secrets + surface passwords.
+		secretSpecs := make([]v1alpha1.SecretSpec, 0, len(cap.Spec.Secrets))
+		secretSpecs = append(secretSpecs, cap.Spec.Secrets...)
+
+		// Add surface passwords as secret entries.
+		if surfacePasswords != nil {
+			if surfaces, ok := surfacePasswords[id]; ok {
+				for surfaceKey, pw := range surfaces {
+					if pw != "" {
+						secretSpecs = append(secretSpecs, v1alpha1.SecretSpec{
+							Name:   "surface-" + surfaceKey + "-password",
+							Length: 0, // provided by user
+						})
+					}
+				}
+			}
+		}
+
+		if len(secretSpecs) == 0 {
 			continue
 		}
-		secretMap, err := p.GenerateExtensionSecrets(ctx, spec.Namespace, id, cap.Spec.Secrets)
+
+		secretMap, err := p.GenerateExtensionSecretsWithPasswords(ctx, spec.Namespace, id, secretSpecs, surfacePasswords)
 		if err != nil {
 			continue
 		}

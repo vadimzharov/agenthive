@@ -547,6 +547,100 @@ func (p *Provisioner) GenerateExtensionSecrets(ctx context.Context, namespace, c
 	return result, nil
 }
 
+// GenerateExtensionSecretsWithPasswords generates secrets for an extension
+// capability, including both auto-generated secrets and user-provided surface
+// passwords. The surfacePasswords map is keyed by surface name and contains
+// the password values to store. If a surface password is provided, it is
+// stored as-is; if not, a random value is generated (for surfaces that need
+// a password but the user didn't provide one).
+func (p *Provisioner) GenerateExtensionSecretsWithPasswords(ctx context.Context, namespace, capID string, secrets []v1alpha1.SecretSpec, surfacePasswords map[string]map[string]string) (map[string]string, error) {
+	secretName := extensionSecretName(namespace, capID)
+	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("reading extension secret: %w", err)
+	}
+	if apierrors.IsNotFound(err) {
+		existing = nil
+	}
+
+	result := make(map[string]string)
+	if existing != nil {
+		for _, s := range secrets {
+			if v, ok := existing.Data[s.Name]; ok {
+				result[s.Name] = string(v)
+			}
+		}
+	}
+
+	changed := false
+	data := make(map[string]string)
+	for _, s := range secrets {
+		// Check if this is a surface password.
+		if surfacePasswords != nil {
+			for surfaceKey, pw := range surfacePasswords[capID] {
+				expectedName := "surface-" + surfaceKey + "-password"
+				if s.Name == expectedName && pw != "" {
+					// User-provided password takes precedence.
+					if result[s.Name] == "" {
+						result[s.Name] = pw
+						data[s.Name] = pw
+						changed = true
+					}
+					continue
+				}
+			}
+		}
+
+		length := s.Length
+		if length <= 0 {
+			length = 32
+		}
+		if val, ok := result[s.Name]; ok {
+			data[s.Name] = val
+		} else {
+			val := make([]byte, length)
+			if _, err := rand.Read(val); err != nil {
+				return nil, fmt.Errorf("generating secret %q: %w", s.Name, err)
+			}
+			result[s.Name] = base64.RawURLEncoding.EncodeToString(val)
+			data[s.Name] = result[s.Name]
+			changed = true
+		}
+	}
+
+	if changed {
+		byteData := make(map[string][]byte, len(data))
+		for k, v := range data {
+			byteData[k] = []byte(v)
+		}
+		if existing != nil {
+			if existing.Data == nil {
+				existing.Data = make(map[string][]byte)
+			}
+			for k, v := range byteData {
+				existing.Data[k] = v
+			}
+			_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
+		} else {
+			sec := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      secretName,
+					Namespace: namespace,
+					Labels:    map[string]string{managedByLabel: managedByValue},
+				},
+				Type: corev1.SecretTypeOpaque,
+				Data: byteData,
+			}
+			_, err = p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
+		}
+		if err != nil {
+			return nil, fmt.Errorf("writing extension secret: %w", err)
+		}
+	}
+
+	return result, nil
+}
+
 // GetExtensionSecrets reads the generated secrets for an extension
 // capability from the per-instance Secret. Returns nil if not found.
 func (p *Provisioner) GetExtensionSecrets(ctx context.Context, namespace, capID string) (map[string]string, error) {

@@ -38,9 +38,10 @@ const (
 	// AgentInstance must be before the startup sweep removes it.
 	pendingCredentialsMaxAge = 10 * time.Minute
 
-	pwKeyServer     = "serverPassword"
-	pwKeyCodeServer = "codeServerPassword"
-	pwKeyBrowser    = "browserPassword"
+	pwKeyServer        = "serverPassword"
+	pwKeyCodeServer    = "codeServerPassword"
+	pwKeyBrowser       = "browserPassword"
+	pwKeySurfacePrefix = "surface." // surface.<capID>.<surfaceKey>.password
 
 	// waitPollInterval is how often the API checks whether the
 	// controller handled its request.
@@ -270,6 +271,93 @@ func (s *Store) ReadPendingCredentials(ctx context.Context, id string) (pendingP
 		CodeServer: string(sec.Data[pwKeyCodeServer]),
 		Browser:    string(sec.Data[pwKeyBrowser]),
 	}, nil
+}
+
+// WritePendingSurfacePasswords stores extension surface passwords in the
+// pending Secret so the controller can write them to the extension Secret
+// during reconcile. Key pattern: surface.<capID>.<surfaceKey>.password
+func (s *Store) WritePendingSurfacePasswords(ctx context.Context, id string, passwords map[string]map[string]string) error {
+	if len(passwords) == 0 {
+		return nil
+	}
+	data := map[string][]byte{}
+	for capID, surfaces := range passwords {
+		for surfaceKey, pw := range surfaces {
+			if pw == "" {
+				continue
+			}
+			key := pwKeySurfacePrefix + capID + "." + surfaceKey + ".password"
+			data[key] = []byte(pw)
+		}
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	sec := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      pendingCredentialsName(id),
+			Namespace: s.namespace,
+			Labels:    map[string]string{managedByLabel: managedByValue, instanceIDLabel: id, pendingCredentialsLabel: "true"},
+		},
+		Type: corev1.SecretTypeOpaque,
+		Data: data,
+	}
+	secrets := s.client.CoreV1().Secrets(s.namespace)
+	return upsert(ctx, func() error {
+		_, err := secrets.Create(ctx, sec, metav1.CreateOptions{})
+		return err
+	}, func() error {
+		existing, err := secrets.Get(ctx, sec.Name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if existing.Data == nil {
+			existing.Data = map[string][]byte{}
+		}
+		for k, v := range data {
+			existing.Data[k] = v
+		}
+		_, err = secrets.Update(ctx, existing, metav1.UpdateOptions{})
+		return err
+	})
+}
+
+// ReadPendingSurfacePasswords returns the extension surface passwords from
+// the pending Secret. Returns nil if there are none.
+func (s *Store) ReadPendingSurfacePasswords(ctx context.Context, id string) (map[string]map[string]string, error) {
+	sec, err := s.client.CoreV1().Secrets(s.namespace).Get(ctx, pendingCredentialsName(id), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading pending credentials: %w", err)
+	}
+	out := map[string]map[string]string{}
+	for k, v := range sec.Data {
+		if !strings.HasPrefix(k, pwKeySurfacePrefix) {
+			continue
+		}
+		rem := strings.TrimPrefix(k, pwKeySurfacePrefix)
+		dot := strings.Index(rem, ".")
+		if dot < 0 {
+			continue
+		}
+		capID := rem[:dot]
+		rem2 := rem[dot+1:]
+		dot2 := strings.Index(rem2, ".password")
+		if dot2 < 0 {
+			continue
+		}
+		surfaceKey := rem2[:dot2]
+		if out[capID] == nil {
+			out[capID] = map[string]string{}
+		}
+		out[capID][surfaceKey] = string(v)
+	}
+	if len(out) == 0 {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // DeletePendingCredentials removes id's pending Secret once applied.

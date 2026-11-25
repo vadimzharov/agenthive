@@ -25,7 +25,7 @@ func TestCreateRoutesMapPasswordsToWriteOnlyFields(t *testing.T) {
 		},
 	}
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
-	if _, err := translateCreateFlatToCapabilities(&req, &spec); err != nil {
+	if _, _, err := translateCreateFlatToCapabilities(&req, &spec); err != nil {
 		t.Fatal(err)
 	}
 	normalizeCapabilities(&spec)
@@ -49,24 +49,34 @@ func TestCreateMapPasswordConflictsWithFlat(t *testing.T) {
 		},
 	}
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
-	_, err := translateCreateFlatToCapabilities(&req, &spec)
+	_, _, err := translateCreateFlatToCapabilities(&req, &spec)
 	if err == nil || !strings.Contains(err.Error(), "browserPassword") {
 		t.Fatalf("expected a browserPassword conflict, got %v", err)
 	}
 }
 
-func TestPasswordOnUnsupportedSurfaceRejected(t *testing.T) {
+func TestExtensionSurfacePasswordAcceptedAndReturned(t *testing.T) {
 	req := CreateRequest{
 		Name: "x", AgentType: "opencode",
 		Capabilities: map[string]json.RawMessage{
 			"toolbox":  json.RawMessage(`{}`),
-			"terminal": json.RawMessage(`{"tty":{"external":true,"password":"x"}}`),
+			"myext":    json.RawMessage(`{"web":{"external":true,"password":"ext-secret"}}`),
 		},
 	}
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
-	_, err := translateCreateFlatToCapabilities(&req, &spec)
-	if err == nil || !strings.Contains(err.Error(), "capabilities.terminal.tty.password") {
-		t.Fatalf("expected a terminal.tty.password error, got %v", err)
+	// Pass a fake extension entry so validation accepts "myext".
+	extensions := []CapabilityInfo{{ID: "myext", Tier: "extension", Settings: []SettingSchema{{Key: "web", Type: "surface"}}}}
+	_, extPws, err := translateCreateFlatToCapabilities(&req, &spec, extensions)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if extPws["myext"]["web"] != "ext-secret" {
+		t.Fatalf("extension password not returned: %+v", extPws)
+	}
+	// Password stripped from stored map.
+	normalizeCapabilities(&spec)
+	if mapHasPassword(t, spec.Capabilities) {
+		t.Fatalf("password left in stored map: %s", spec.Capabilities)
 	}
 }
 
@@ -80,7 +90,7 @@ func TestUpdateRoutesMapPasswordAndKeepsItOutOfStoredMap(t *testing.T) {
 		"browser": json.RawMessage(`{"web":{"password":"new-secret"}}`),
 	}}
 	spec := existing
-	if _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
+	if _, _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
 		t.Fatal(err)
 	}
 	normalizeCapabilities(&spec)
