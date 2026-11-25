@@ -2,9 +2,6 @@ args:
 - --bind-addr
 - 0.0.0.0:8080
 - /workspace
-env:
-- name: TZ
-  value: UTC
 envFrom:
 - secretRef:
     name: code-server-auth

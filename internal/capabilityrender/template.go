@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/yaml"
 )
 
@@ -92,6 +93,7 @@ func RenderAgentBlock(
 		},
 		"b64enc": func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
 		"toYaml": func(v any) string { b, _ := yaml.Marshal(v); return strings.TrimSpace(string(b)) },
+		"toJson": func(v any) string { b, _ := json.Marshal(v); return string(b) },
 		"trunc": func(n int, s string) string {
 			if len(s) > n {
 				return s[:n]
@@ -134,8 +136,15 @@ func RenderAgentBlock(
 			Command:      sc.Command,
 			Args:         sc.Args,
 			Env:          buildEnvVars(sc.Env, secretRefs, id),
+			EnvFrom:      buildEnvFrom(sc.EnvFrom),
 			Ports:        buildContainerPorts(sc.Ports),
 			VolumeMounts: buildVolumeMounts(sc.VolumeMounts, id),
+		}
+		if sc.ReadinessProbe != nil {
+			c.ReadinessProbe = buildProbe(sc.ReadinessProbe)
+		}
+		if sc.LivenessProbe != nil {
+			c.LivenessProbe = buildProbe(sc.LivenessProbe)
 		}
 		if sc.Resources != "" {
 			if res, err := parseResources(sc.Resources); err == nil {
@@ -174,7 +183,7 @@ func RenderAgentBlock(
 	for _, vs := range rendered.Volumes {
 		vol := corev1.Volume{Name: volName(id, vs.Name)}
 		if vs.Persistent != nil && vs.Persistent.Size != "" {
-			claimName := pvcName(namespace, id, vs.Name)
+			claimName := pvcName(instanceName, id, vs.Name)
 			vol.VolumeSource.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
 				ClaimName: claimName,
 			}
@@ -275,6 +284,63 @@ func RenderAgentBlock(
 		}
 	}
 
+	// Collect all envFrom Secret references from sidecars and init containers,
+	// so the post-renderer knows they are owned by this extension.
+	envFromSecrets := make(map[string]struct{})
+	for _, sc := range rendered.Sidecars {
+		for _, ef := range sc.EnvFrom {
+			if ef.SecretRef != nil {
+				envFromSecrets[ef.SecretRef.Name] = struct{}{}
+			}
+		}
+	}
+	for _, ic := range rendered.InitContainers {
+		for _, ef := range ic.EnvFrom {
+			if ef.SecretRef != nil {
+				envFromSecrets[ef.SecretRef.Name] = struct{}{}
+			}
+		}
+	}
+	// Create envFrom Secrets that the extension owns. For code-server, the
+	// seed references code-server-auth; create it with the surface password
+	// mapped to the PASSWORD key.
+	for secretName := range envFromSecrets {
+		// Check if this Secret is already in Objects.
+		alreadyExists := false
+		for _, obj := range result.Objects {
+			if obj.GetKind() == "Secret" && obj.GetName() == secretName {
+				alreadyExists = true
+				break
+			}
+		}
+		if alreadyExists {
+			continue
+		}
+		// Build the Secret data from surface passwords.
+		secretData := make(map[string]interface{})
+		for surfaceKey, sc := range surfaces {
+			if sc.Password != "" {
+				// Map surface password to PASSWORD key for compatibility with
+				// code-server's expectation (code-server reads PASSWORD env var).
+				secretData["PASSWORD"] = base64.StdEncoding.EncodeToString([]byte(sc.Password))
+				_ = surfaceKey
+			}
+		}
+		if len(secretData) == 0 {
+			continue
+		}
+		secret := &unstructured.Unstructured{Object: map[string]interface{}{
+			"apiVersion": "v1",
+			"kind":       "Secret",
+			"metadata": map[string]interface{}{
+				"name":      secretName,
+				"namespace": namespace,
+			},
+			"data": secretData,
+		}}
+		result.Objects = append(result.Objects, secret)
+	}
+
 	result.PodSecurity = rendered.PodSecurity
 
 	return result, nil
@@ -323,10 +389,13 @@ type RenderedContainer struct {
 	Command         []string           `json:"command,omitempty"`
 	Args            []string           `json:"args,omitempty"`
 	Env             []RenderedEnvEntry `json:"env,omitempty"`
+	EnvFrom         []RenderedEnvFrom  `json:"envFrom,omitempty"`
 	Ports           []ContainerPort    `json:"ports,omitempty"`
 	VolumeMounts    []VolumeMount      `json:"volumeMounts,omitempty"`
 	Resources       string             `json:"resources,omitempty"`
 	SecurityContext RawJSON            `json:"securityContext,omitempty"`
+	ReadinessProbe  *RenderedProbe     `json:"readinessProbe,omitempty"`
+	LivenessProbe   *RenderedProbe     `json:"livenessProbe,omitempty"`
 }
 
 // RenderedVolume is a rendered volume spec.
@@ -361,6 +430,34 @@ type VolumeMount struct {
 // RawJSON is a raw JSON field.
 type RawJSON struct {
 	Raw json.RawMessage
+}
+
+// RenderedEnvFrom is a rendered env-from source.
+type RenderedEnvFrom struct {
+	SecretRef    *RenderedEnvFromSecretRef    `json:"secretRef,omitempty"`
+	ConfigMapRef *RenderedEnvFromConfigMapRef `json:"configMapRef,omitempty"`
+}
+
+// RenderedEnvFromSecretRef is a reference to a Secret for env-from.
+type RenderedEnvFromSecretRef struct {
+	Name string `json:"name"`
+}
+
+// RenderedEnvFromConfigMapRef is a reference to a ConfigMap for env-from.
+type RenderedEnvFromConfigMapRef struct {
+	Name string `json:"name"`
+}
+
+// RenderedProbe is a rendered container probe.
+type RenderedProbe struct {
+	TCPSocket           *RenderedProbeTCPSocket `json:"tcpSocket,omitempty"`
+	InitialDelaySeconds int32                   `json:"initialDelaySeconds,omitempty"`
+	PeriodSeconds       int32                   `json:"periodSeconds,omitempty"`
+}
+
+// RenderedProbeTCPSocket describes a TCP socket probe.
+type RenderedProbeTCPSocket struct {
+	Port string `json:"port"`
 }
 
 func (r *RawJSON) UnmarshalJSON(data []byte) error {
@@ -529,7 +626,7 @@ func buildVolumeMounts(mounts []VolumeMount, capID string) []corev1.VolumeMount 
 
 func parseResources(s string) (corev1.ResourceRequirements, error) {
 	var res corev1.ResourceRequirements
-	if err := json.Unmarshal([]byte(s), &res); err != nil {
+	if err := yaml.Unmarshal([]byte(s), &res); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -539,8 +636,8 @@ func volName(capID, volName string) string {
 	return capID + "-" + volName
 }
 
-func pvcName(namespace, capID, volName string) string {
-	return namespace + "-" + capID + "-" + volName
+func pvcName(instanceName, capID, volName string) string {
+	return instanceName + "-" + capID + "-" + volName
 }
 
 func cmName(capID string) string {
@@ -567,6 +664,32 @@ func splitSurfaceRef(ref string) []string {
 		}
 	}
 	return []string{ref}
+}
+
+func buildEnvFrom(envFrom []RenderedEnvFrom) []corev1.EnvFromSource {
+	result := make([]corev1.EnvFromSource, 0, len(envFrom))
+	for _, source := range envFrom {
+		item := corev1.EnvFromSource{}
+		if source.SecretRef != nil {
+			item.SecretRef = &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: source.SecretRef.Name}}
+		}
+		if source.ConfigMapRef != nil {
+			item.ConfigMapRef = &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: source.ConfigMapRef.Name}}
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func buildProbe(probe *RenderedProbe) *corev1.Probe {
+	result := &corev1.Probe{
+		InitialDelaySeconds: probe.InitialDelaySeconds,
+		PeriodSeconds:       probe.PeriodSeconds,
+	}
+	if probe.TCPSocket != nil {
+		result.TCPSocket = &corev1.TCPSocketAction{Port: intstr.FromString(probe.TCPSocket.Port)}
+	}
+	return result
 }
 
 // Unused

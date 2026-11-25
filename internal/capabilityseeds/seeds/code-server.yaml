@@ -44,11 +44,12 @@ spec:
         image: "{{ .fleet.image.repository }}:{{ .fleet.image.tag }}"
         args: ["--bind-addr", "0.0.0.0:8080", "/workspace"]
         ports:
-          - name: http
+          - name: code-server
             containerPort: 8080
+        envFrom:
+          - secretRef:
+              name: code-server-auth
         env:
-          - name: PASSWORD
-            value: "{{ .surfaces.ide.password }}"
           - name: TZ
             value: "{{ .instance.timezone }}"
         volumeMounts:
@@ -56,12 +57,22 @@ spec:
             mountPath: /workspace
           - name: data
             mountPath: /home/coder/.local/share/code-server
-        resources: "{{ .fleet.resources | toYaml }}"
+        resources: "{{ .fleet.resources | toJson }}"
         securityContext:
           allowPrivilegeEscalation: false
           runAsNonRoot: true
           capabilities:
             drop: ["ALL"]
+        readinessProbe:
+          tcpSocket:
+            port: code-server
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        livenessProbe:
+          tcpSocket:
+            port: code-server
+          initialDelaySeconds: 15
+          periodSeconds: 20
     volumes:
       - name: data
         persistent:
@@ -69,4 +80,5 @@ spec:
     surfaces:
       - key: ide
         port: 8080
+        portName: code-server
     podSecurity: restricted

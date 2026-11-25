@@ -140,24 +140,18 @@ func TestCodeServerEquivalence(t *testing.T) {
 		t.Errorf("sidecar args = %v", sc.Args)
 	}
 	if len(sc.Ports) != 1 || sc.Ports[0].ContainerPort != 8080 {
-		t.Errorf("sidecar ports = %v, want [{http 8080}]", sc.Ports)
+		t.Errorf("sidecar ports = %v, want [{code-server 8080}]", sc.Ports)
 	}
 
-	// PASSWORD env var: must come from a secretKeyRef.
-	var foundPasswordEnv bool
-	for _, e := range sc.Env {
-		if e.Name == "PASSWORD" {
-			foundPasswordEnv = true
-			if e.Value != "" {
-				t.Error("PASSWORD env should use secretKeyRef, not inline value")
-			}
-			if e.ValueFrom == nil || e.ValueFrom.SecretKeyRef == nil {
-				t.Error("PASSWORD env should use secretKeyRef")
-			}
+	// PASSWORD comes from envFrom secretRef to code-server-auth.
+	var foundEnvFrom bool
+	for _, ef := range sc.EnvFrom {
+		if ef.SecretRef != nil && ef.SecretRef.Name == "code-server-auth" {
+			foundEnvFrom = true
 		}
 	}
-	if !foundPasswordEnv {
-		t.Error("missing PASSWORD env var")
+	if !foundEnvFrom {
+		t.Error("missing envFrom secretRef to code-server-auth")
 	}
 
 	// Security context.
@@ -202,8 +196,8 @@ func TestCodeServerEquivalence(t *testing.T) {
 		}
 		if vol.PersistentVolumeClaim == nil {
 			t.Error("volume should be a PVC reference")
-		} else if vol.PersistentVolumeClaim.ClaimName != ns+"-code-server-data" {
-			t.Errorf("PVC claim name = %q, want %s-code-server-data", vol.PersistentVolumeClaim.ClaimName, ns)
+		} else if vol.PersistentVolumeClaim.ClaimName != spec.Name+"-code-server-data" {
+			t.Errorf("PVC claim name = %q, want %s-code-server-data", vol.PersistentVolumeClaim.ClaimName, spec.Name)
 		}
 	}
 
@@ -213,8 +207,8 @@ func TestCodeServerEquivalence(t *testing.T) {
 	if len(add.VolumeClaims) != 1 {
 		t.Fatalf("VolumeClaims = %d, want exactly 1", len(add.VolumeClaims))
 	}
-	if claim := add.VolumeClaims[0]; claim.Name != ns+"-code-server-data" {
-		t.Errorf("PVC name = %q, want %s-code-server-data", claim.Name, ns)
+	if claim := add.VolumeClaims[0]; claim.Name != spec.Name+"-code-server-data" {
+		t.Errorf("PVC name = %q, want %s-code-server-data", claim.Name, spec.Name)
 	} else if claim.Annotations["helm.sh/resource-policy"] != "keep" {
 		t.Error("PVC should have helm.sh/resource-policy: keep")
 	}
@@ -265,12 +259,13 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	r := NewExtensionRenderer(c, "agenthive")
 
 	spec := StoredSpec{
-		Namespace: ns,
-		Name:      "test",
-		AgentType: AgentOpenCode,
-		Mode:      "persistent",
+		Namespace:    ns,
+		Name:         "test",
+		AgentType:    AgentOpenCode,
+		Mode:         "persistent",
+		WorkloadName: "opencode-01",
 		Capabilities: map[string]json.RawMessage{
-			"code-server": json.RawMessage(`{}`),
+			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
 	}
 
@@ -350,7 +345,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 	// removal, or a fresh install fails with "already exists".
 	pvcs := 0
 	for _, object := range objects {
-		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == ns+"-code-server-data" {
+		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "test-code-server-data" {
 			pvcs++
 			if object.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
 				t.Error("code-server PVC should have helm.sh/resource-policy: keep")
@@ -398,14 +393,14 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 			if !hasData {
 				t.Error("code-server missing code-server-data mount")
 			}
-			var foundPw bool
-			for _, e := range c.Env {
-				if e.Name == "PASSWORD" && e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
-					foundPw = true
+			var foundEnvFrom bool
+			for _, ef := range c.EnvFrom {
+				if ef.SecretRef != nil && ef.SecretRef.Name == "code-server-auth" {
+					foundEnvFrom = true
 				}
 			}
-			if !foundPw {
-				t.Error("code-server PASSWORD not from secretKeyRef")
+			if !foundEnvFrom {
+				t.Error("code-server envFrom secretRef to code-server-auth not found")
 			}
 		}
 		if !foundCS {
@@ -415,7 +410,7 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		// Exactly one pod volume mounts the claim, and it's "code-server-data".
 		claimVolumes := 0
 		for _, v := range sts.Spec.Template.Spec.Volumes {
-			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == ns+"-code-server-data" {
+			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == "test-code-server-data" {
 				claimVolumes++
 			}
 		}
@@ -426,8 +421,8 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 		for _, v := range sts.Spec.Template.Spec.Volumes {
 			if v.Name == "code-server-data" && v.PersistentVolumeClaim != nil {
 				foundVol = true
-				if v.PersistentVolumeClaim.ClaimName != ns+"-code-server-data" {
-					t.Errorf("volume PVC claim = %q, want %s-code-server-data", v.PersistentVolumeClaim.ClaimName, ns)
+				if v.PersistentVolumeClaim.ClaimName != "test-code-server-data" {
+					t.Errorf("volume PVC claim = %q, want test-code-server-data", v.PersistentVolumeClaim.ClaimName)
 				}
 			}
 		}
@@ -476,10 +471,11 @@ func TestCodeServerOldVsNew(t *testing.T) {
 	r := NewExtensionRenderer(c, "agenthive")
 
 	spec := StoredSpec{
-		Namespace: ns,
-		Name:      "test",
-		AgentType: AgentOpenCode,
-		Mode:      "persistent",
+		Namespace:    ns,
+		Name:         "test",
+		AgentType:    AgentOpenCode,
+		Mode:         "persistent",
+		WorkloadName: "opencode-01",
 		Capabilities: map[string]json.RawMessage{
 			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
