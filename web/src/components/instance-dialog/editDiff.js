@@ -75,9 +75,9 @@ export function buildEditDiffRows({ baseline = {}, current = {}, labels = {}, ca
     const capability = catalogById.get(id);
     const name = capability?.displayName || id;
     if (change === null) {
-      rows.push({ step: "capabilities", stepLabel: STEP_LABELS.capabilities, label: name, before: "Added", after: "Removed", kind: "removed" });
+      rows.push({ step: "capabilities", stepLabel: STEP_LABELS.capabilities, label: name, after: "Removed", kind: "removed" });
     } else if (!Object.hasOwn(baseline.capabilities || {}, id)) {
-      rows.push({ step: "capabilities", stepLabel: STEP_LABELS.capabilities, label: name, before: "—", after: "Added", kind: "added" });
+      rows.push({ step: "capabilities", stepLabel: STEP_LABELS.capabilities, label: name, after: "Added", kind: "added" });
     } else {
       const settingRows = [];
       collectCapabilitySettings(baseline.capabilities[id], current.capabilities[id], [], settingRows, capability);

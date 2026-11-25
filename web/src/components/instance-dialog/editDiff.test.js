@@ -32,6 +32,27 @@ test("buildEditDiffRows: capability removed", () => {
   assert.strictEqual(rows[0].kind, "removed");
   assert.strictEqual(rows[0].label, "Terminal");
   assert.strictEqual(rows[0].after, "Removed");
+  assert.strictEqual(rows[0].before, undefined);
+});
+
+test("buildEditDiffRows: removed capability has single badge, not Added→Removed", () => {
+  const baseline = { capabilities: { browser: { web: { external: true } } } };
+  const current = { capabilities: {} };
+  const rows = buildEditDiffRows({ baseline, current, labels: {}, capabilityCatalog: catalog });
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].kind, "removed");
+  assert.strictEqual(rows[0].after, "Removed");
+  assert.strictEqual(rows[0].before, undefined);
+});
+
+test("buildEditDiffRows: added capability has single badge", () => {
+  const baseline = { capabilities: {} };
+  const current = { capabilities: { terminal: {} } };
+  const rows = buildEditDiffRows({ baseline, current, labels: {}, capabilityCatalog: catalog });
+  assert.strictEqual(rows.length, 1);
+  assert.strictEqual(rows[0].kind, "added");
+  assert.strictEqual(rows[0].after, "Added");
+  assert.strictEqual(rows[0].before, undefined);
 });
 
 test("buildEditDiffRows: capability setting changed", () => {

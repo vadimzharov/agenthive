@@ -1262,13 +1262,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             <div key={i} className="flex items-start gap-3 text-sm">
                               <span className="w-28 shrink-0 text-muted-foreground">{row.label}</span>
                               <div className="flex-1 min-w-0">
-                                <span className="text-muted-foreground/60 line-through">{row.before}</span>
-                                <span className="mx-1 text-muted-foreground">→</span>
-                                <span className={cn(
-                                  row.kind === "added" ? "text-blue-400" :
-                                  row.kind === "removed" ? "text-red-400" :
-                                  "text-foreground",
-                                )}>{row.after}</span>
+                                {row.kind === "added" || row.kind === "removed" ? (
+                                  <span className={cn(
+                                    row.kind === "added" ? "text-blue-400" :
+                                    row.kind === "removed" ? "text-red-400" :
+                                    "text-foreground",
+                                  )}>{row.after}</span>
+                                ) : (
+                                  <>
+                                    <span className="text-muted-foreground/60 line-through">{row.before}</span>
+                                    <span className="mx-1 text-muted-foreground">→</span>
+                                    <span className="text-foreground">{row.after}</span>
+                                  </>
+                                )}
                               </div>
                             </div>
                           ))}
