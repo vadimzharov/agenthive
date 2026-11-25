@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
@@ -185,8 +186,13 @@ func run() error {
 	}
 	// Seed built-in AgentCapability objects before the controller starts.
 	// Must run after MigrateCapabilitiesMap so that any migrated instances
-	// can reference the seeded capabilities.
-	if err := capabilityseeds.SeedCapabilities(context.Background(), mgr.GetClient(), storeNamespace); err != nil {
+	// can reference the seeded capabilities. Uses a non-caching client
+	// since the manager's cache hasn't started yet.
+	seedClient, err := crtlClient.New(restConfig, crtlClient.Options{Scheme: mgr.GetScheme()})
+	if err != nil {
+		return fmt.Errorf("creating seed client: %w", err)
+	}
+	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
 		return fmt.Errorf("seeding capabilities: %w", err)
 	}
 	if err := capabilityseeds.SetupValidator(mgr); err != nil {
