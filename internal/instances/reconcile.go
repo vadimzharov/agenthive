@@ -304,7 +304,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -313,26 +313,17 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
-	if spec.K8sSandboxEnabled {
-		if err := steps.run(ctx, stepSandbox, func() error {
-			quota, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-			if err != nil {
-				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-			}
-			if err := p.ensureK8sSandbox(ctx, spec, quota, true); err != nil {
-				return err
-			}
-			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
-		}); err != nil {
-			return applyResult{}, err
-		}
-	} else {
-		steps.skip(stepSandbox)
-	}
-	// Capability namespaces: create namespaces, access policies, and RBAC
-	// for each extension capability with a shortName (#326).
+	// Capability namespaces: sandbox + extension capabilities (#326).
+	// applyCapabilityNamespaces now handles k8s-sandbox through the
+	// generic path, so stepSandbox and stepCapabilityNamespaces are merged.
 	if err := steps.run(ctx, stepCapabilityNamespaces, func() error {
-		return p.applyCapabilityNamespaces(ctx, spec, true)
+		if err := p.applyCapabilityNamespaces(ctx, spec, true); err != nil {
+			return err
+		}
+		if spec.K8sSandboxEnabled {
+			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
+		}
+		return nil
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -361,13 +352,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
 			return err
 		}
-		if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
-			return err
-		}
-		if spec.K8sSandboxEnabled && exposedPortsMode(p.cfg.AuthMode, p.cfg.ExposedPorts) == "restricted" {
-			return p.ensureSandboxNetworkPolicies(ctx, spec.sandboxNamespace(), spec.Namespace)
-		}
-		return nil
+		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -471,36 +456,19 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
 
-	var sandboxSettings K8sSandboxSettings
-	if spec.K8sSandboxEnabled || recorded {
-		var err error
-		if sandboxSettings, err = p.agentSettings.GetK8sSandboxSettings(ctx); err != nil {
-			return applyResult{}, fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-		}
-	}
-	if spec.K8sSandboxEnabled {
-		// Re-applied while enabled too: that's how a fleet-wide quota
-		// change reaches an existing sandbox.
-		if err := steps.run(ctx, stepSandbox, func() error {
-			if err := p.ensureK8sSandbox(ctx, spec, sandboxSettings, !recorded); err != nil {
-				return err
-			}
-			if !recorded {
-				return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
-			}
-			return nil
-		}); err != nil {
-			return applyResult{}, err
-		}
-	} else {
-		steps.skip(stepSandbox)
-	}
-	// Capability namespaces: create/update namespaces, access policies, and RBAC
-	// for each extension capability with a shortName (#326).
+	// Capability namespaces: sandbox + extension capabilities (#326).
+	// applyCapabilityNamespaces now handles k8s-sandbox through the
+	// generic path, so stepSandbox and stepCapabilityNamespaces are merged.
 	if err := steps.run(ctx, stepCapabilityNamespaces, func() error {
-		return p.applyCapabilityNamespaces(ctx, spec, false)
+		if err := p.applyCapabilityNamespaces(ctx, spec, false); err != nil {
+			return err
+		}
+		if spec.K8sSandboxEnabled && !recorded {
+			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
+		}
+		return nil
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -543,13 +511,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err := p.ensureQuota(ctx, spec.Namespace); err != nil {
 			return err
 		}
-		if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
-			return err
-		}
-		if spec.K8sSandboxEnabled && exposedPortsMode(p.cfg.AuthMode, p.cfg.ExposedPorts) == "restricted" {
-			return p.ensureSandboxNetworkPolicies(ctx, spec.sandboxNamespace(), spec.Namespace)
-		}
-		return nil
+		return p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName())
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -630,7 +592,15 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 
 	if !spec.K8sSandboxEnabled && recorded {
 		if err := steps.run(ctx, stepSandboxOff, func() error {
-			if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), sandboxSettings.AutoDeleteNamespace); err != nil {
+			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			if err != nil {
+				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+			}
+			deletePolicy := "delete"
+			if !settings.AutoDeleteNamespace {
+				deletePolicy = "retain"
+			}
+			if err := p.teardownCapabilityNamespace(ctx, spec.sandboxNamespace(), deletePolicy); err != nil {
 				return err
 			}
 			return p.recordSandbox(ctx, cr, "")

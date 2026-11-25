@@ -16,7 +16,6 @@ import (
 const (
 	stepCleanup              = "Clean up earlier attempt"
 	stepNamespace            = "Namespace"
-	stepSandbox              = "Kubernetes sandbox"
 	stepBuildNS              = "Build namespace"
 	stepBuildTLS             = "Buildkit TLS"
 	stepCapabilityNamespaces = "Capability namespaces"

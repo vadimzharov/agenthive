@@ -80,7 +80,7 @@ func boolPtr(b bool) *bool { return &b }
 
 func sandboxRoleBindingExists(t *testing.T, client *fake.Clientset) bool {
 	t.Helper()
-	_, err := client.RbacV1().RoleBindings(testSandboxNS).Get(context.Background(), k8sSandboxRoleBindingName, metav1.GetOptions{})
+	_, err := client.RbacV1().RoleBindings(testSandboxNS).Get(context.Background(), "agent-sa-sandbox", metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return false
 	}
@@ -229,8 +229,8 @@ func TestApplySandboxNeverTouchesForeignNamespace(t *testing.T) {
 	p, client := newSandboxUpdateProvisioner(t, baseSandboxSpec(), foreign)
 
 	cr, err := applyForSandbox(t, p)
-	if !errors.Is(err, ErrSandboxNamespaceExists) {
-		t.Fatalf("apply err = %v; want ErrSandboxNamespaceExists", err)
+	if err == nil || !strings.Contains(err.Error(), "belongs to another instance") {
+		t.Fatalf("apply err = %v; want error about foreign namespace", err)
 	}
 	ns := sandboxNamespace(t, client)
 	if ns == nil || ns.Labels["owner"] != "someone-else" || ns.Labels[instanceIDLabel] != "" {
@@ -244,63 +244,33 @@ func TestApplySandboxNeverTouchesForeignNamespace(t *testing.T) {
 	}
 }
 
-// TestEnsureK8sSandboxDeletesOldAdminBinding: ensureK8sSandbox deletes the
-// legacy agent-sa-admin RoleBinding (left by a previous version that bound
-// to the `admin` ClusterRole) and creates agent-sa-sandbox → ClusterRole/agenthive-sandbox.
-func TestEnsureK8sSandboxDeletesOldAdminBinding(t *testing.T) {
+// TestSandboxCapabilityNamespace: the sandbox namespace is now managed
+// through the generic capability namespace path (#326). The old
+// ensureK8sSandbox/teardownK8sSandbox functions have been removed.
+// This test verifies the sandbox namespace is created with the correct
+// labels and PSA settings via applyCapabilityNamespaces.
+func TestSandboxCapabilityNamespace(t *testing.T) {
 	spec := baseSandboxSpec()
+	spec.K8sSandboxEnabled = true
 	p, client := newSandboxUpdateProvisioner(t, spec)
 
-	// Pre-create the old admin binding in the sandbox namespace.
-	// First create the sandbox namespace.
 	ctx := context.Background()
-	_, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:   testSandboxNS,
-			Labels: map[string]string{managedByLabel: managedByValue, instanceIDLabel: testInstanceID},
-		},
-	}, metav1.CreateOptions{})
-	if err == nil {
-		// Namespace already exists from newSandboxUpdateProvisioner's sandbox creation path
-		// Ignore - it's fine either way
-	}
 
-	oldRB := &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "agent-sa-admin",
-			Namespace: testSandboxNS,
-		},
-		RoleRef: rbacv1.RoleRef{
-			Kind:     "ClusterRole",
-			Name:     "admin",
-			APIGroup: "rbac.authorization.k8s.io",
-		},
-	}
-	_, err = client.RbacV1().RoleBindings(testSandboxNS).Create(ctx, oldRB, metav1.CreateOptions{})
-	if err != nil {
+	// Create sandbox namespace through the generic path.
+	if err := p.applyCapabilityNamespaces(ctx, spec, true); err != nil {
 		t.Fatal(err)
 	}
 
-	// Run ensureK8sSandbox.
-	quota := defaultK8sSandboxSettings
-	err = p.ensureK8sSandbox(ctx, spec, quota, false)
+	// The sandbox namespace should exist with correct labels.
+	ns, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// Old admin binding should be gone.
-	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agent-sa-admin", metav1.GetOptions{})
-	if !apierrors.IsNotFound(err) {
-		t.Fatal("agent-sa-admin RoleBinding still exists after ensureK8sSandbox")
+	if ns.Labels[managedByLabel] != managedByValue {
+		t.Fatalf("sandbox namespace missing managedBy label: %v", ns.Labels)
 	}
-
-	// New sandbox binding should exist and reference agenthive-sandbox.
-	newRB, err := client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, k8sSandboxRoleBindingName, metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if newRB.RoleRef.Name != "agenthive-sandbox" {
-		t.Fatalf("RoleBinding references %q, want agenthive-sandbox", newRB.RoleRef.Name)
+	if ns.Labels[instanceIDLabel] != testInstanceID {
+		t.Fatalf("sandbox namespace missing instanceID label: %v", ns.Labels)
 	}
 }
 
@@ -410,9 +380,8 @@ func TestRelabelSandboxNamespacesReturnsError(t *testing.T) {
 	}
 }
 
-// TestReconcileSandboxes: ReconcileSandboxes migrates an existing sandbox
-// from the old agent-sa-admin binding to agent-sa-sandbox → ClusterRole/agenthive-sandbox,
-// and sets the PSA enforce label.
+// TestReconcileSandboxes: ReconcileSandboxes updates PSA labels on
+// existing sandbox namespaces at startup.
 func TestReconcileSandboxes(t *testing.T) {
 	spec := baseSandboxSpec()
 	spec.K8sSandboxEnabled = true
@@ -420,7 +389,7 @@ func TestReconcileSandboxes(t *testing.T) {
 	p, client := newSandboxUpdateProvisioner(t, spec)
 	ctx := context.Background()
 
-	// Create the sandbox namespace with the old admin binding (as if from v0.5.3).
+	// Create the sandbox namespace with a different PSA level.
 	sandboxNS := &corev1.Namespace{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: testSandboxNS,
@@ -435,41 +404,10 @@ func TestReconcileSandboxes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldRB := &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "agent-sa-admin",
-			Namespace: testSandboxNS,
-		},
-		RoleRef: rbacv1.RoleRef{
-			Kind:     "ClusterRole",
-			Name:     "admin",
-			APIGroup: "rbac.authorization.k8s.io",
-		},
-	}
-	_, err = client.RbacV1().RoleBindings(testSandboxNS).Create(ctx, oldRB, metav1.CreateOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Run ReconcileSandboxes.
+	// Run ReconcileSandboxes - should update PSA to "restricted" (the default).
 	p.ReconcileSandboxes(ctx)
 
-	// Old admin binding should be gone.
-	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agent-sa-admin", metav1.GetOptions{})
-	if !apierrors.IsNotFound(err) {
-		t.Fatal("agent-sa-admin RoleBinding still exists after ReconcileSandboxes")
-	}
-
-	// New sandbox binding should exist and reference agenthive-sandbox.
-	newRB, err := client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, k8sSandboxRoleBindingName, metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if newRB.RoleRef.Name != "agenthive-sandbox" {
-		t.Fatalf("RoleBinding references %q, want agenthive-sandbox", newRB.RoleRef.Name)
-	}
-
-	// PSA enforce label should be "restricted" (default).
+	// PSA should be updated.
 	ns, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
@@ -529,7 +467,7 @@ func TestReconcileSandboxesSkipsNonSandboxNamespace(t *testing.T) {
 	}
 
 	// New binding should NOT exist.
-	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, k8sSandboxRoleBindingName, metav1.GetOptions{})
+	_, err = client.RbacV1().RoleBindings(testSandboxNS).Get(ctx, "agent-sa-sandbox", metav1.GetOptions{})
 	if !apierrors.IsNotFound(err) {
 		t.Fatal("new binding was created in a foreign namespace")
 	}
