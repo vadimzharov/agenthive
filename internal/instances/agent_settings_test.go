@@ -70,9 +70,9 @@ func TestCodeServerFleetSettingsMigration(t *testing.T) {
 	client := fake.NewSimpleClientset(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
 		Data: map[string]string{
-			harnessCodeServerRepositoryKey:    "myrepo/code-server",
-			harnessCodeServerTagKey:           "4.99.0",
-			harnessCodeServerRequestsCPUKey:   "200m",
+			harnessCodeServerRepositoryKey:     "myrepo/code-server",
+			harnessCodeServerTagKey:            "4.99.0",
+			harnessCodeServerRequestsCPUKey:    "200m",
 			harnessCodeServerRequestsMemoryKey: "512Mi",
 			harnessCodeServerLimitsMemoryKey:   "2Gi",
 			harnessCodeServerLabelKey:          "EDT",

@@ -66,13 +66,13 @@ func RenderAgentBlock(
 			"mode":      mode,
 			"timezone":  timezone,
 		},
-		"release":         namespace,
-		"agentNamespace":  namespace,
-		"namespace":       namespace,
-		"settings":        settings,
-		"fleet":           fleet,
-		"secrets":         secrets,
-		"surfaces":        surfacesMap,
+		"release":        namespace,
+		"agentNamespace": namespace,
+		"namespace":      namespace,
+		"settings":       settings,
+		"fleet":          fleet,
+		"secrets":        secrets,
+		"surfaces":       surfacesMap,
 	}
 
 	funcMap := template.FuncMap{
@@ -309,8 +309,6 @@ type AdditionResult struct {
 	SecretRefs     map[string]struct{}
 	PodSecurity    string
 }
-
-
 
 // RenderedAgentSpec is the YAML-decoded form of the rendered agent block.
 type RenderedAgentSpec struct {

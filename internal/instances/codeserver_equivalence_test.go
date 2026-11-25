@@ -530,8 +530,8 @@ func TestCodeServerOldVsNew(t *testing.T) {
 	}
 
 	// Verify golden PVC properties.
-	if oldPVC.Name != ns+"-code-server-data" {
-		t.Errorf("golden PVC name = %q, want %s-code-server-data", oldPVC.Name, ns)
+	if oldPVC.Name != "test-code-server-data" {
+		t.Errorf("golden PVC name = %q, want test-code-server-data", oldPVC.Name)
 	}
 	if oldPVC.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
 		t.Error("golden PVC missing resource-policy: keep")

@@ -441,7 +441,7 @@ func validateTemplateFieldCase(agent *v1alpha1.AgentSpec, errs *[]string) {
 	}
 }
 
-func checkFieldNode(node *parse.Node, path string, errs *[]string) {
+func checkFieldNode(node parse.Node, path string, errs *[]string) {
 	if node == nil {
 		return
 	}
