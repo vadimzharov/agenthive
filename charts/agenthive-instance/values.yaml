@@ -9,7 +9,7 @@ instanceId: ""
 # container to a Claude Code image instead, exposed via a ttyd+tmux
 # terminal (see agents/claude/ in this repo) rather than a native web UI,
 # since Claude Code has none. Everything else in this chart -- workspace
-# PVC, ssh/env credentials, buildkitd, cloneRepo, codeServer -- is already
+# PVC, ssh/env credentials, buildkitd, cloneRepo -- is already
 # agent-agnostic infrastructure and applies the same either way.
 #
 # AgentHive's Go layer (internal/instances, an AgentProfile per type)
@@ -36,7 +36,7 @@ agentInstance:
 # (templates/task-job.yaml) that runs task.instructions below through the
 # agent's own non-interactive CLI form once, then exits, instead of
 # running forever. AgentHive's Go layer sets this (and rejects
-# ingressHost/codeServerEnabled/opencodeTerminalEnabled alongside
+# ingressHost/opencodeTerminalEnabled alongside
 # mode: task at Create time -- none of those mean anything for a one-shot
 # Job with no human in the loop), not something to hand-edit here.
 mode: persistent
@@ -229,8 +229,7 @@ persistence:
 # most CSI drivers simply refuse outright. This is also why
 # cloneRepo.enabled isn't something you can toggle on an existing
 # instance: it changes volumeClaimTemplates, which Kubernetes treats as
-# immutable on an existing StatefulSet (same restriction documented on
-# codeServer.enabled above).
+# immutable on an existing StatefulSet.
 cloneRepo:
   enabled: false
   # Repositories to clone, in order (issue #22). Each entry:
@@ -338,8 +337,7 @@ httpRoute:
 # an autonomous agent with the same reachability, and granting SYS_ADMIN
 # to get the sandbox back would be a worse one. Browser profile state is
 # a plain emptyDir (no PVC): losing tabs/history on a pod restart is
-# fine for a debugging browser, and that's also why -- unlike
-# codeServer.enabled -- this is safe to toggle on an EXISTING instance
+# fine for a debugging browser, and that's also why this is safe to toggle on an EXISTING instance
 # (no volumeClaimTemplates change involved).
 browser:
   enabled: false
@@ -363,8 +361,7 @@ browser:
   shmSize: 1Gi
 
 # Exposure for the browser's web UI specifically -- same "separate
-# hostname, separate on/off, separate auth posture" reasoning as
-# codeServerIngress/codeServerHttpRoute above, and the same "at most one
+# hostname, separate on/off, separate auth posture" reasoning, and the same "at most one
 # of the two" guard.
 browserIngress:
   enabled: false
@@ -389,8 +386,8 @@ browserHttpRoute:
 # running the bare `opencode` TUI (not `opencode web`) as a background
 # process in the SAME container, using the exact ttyd/tmux binaries the
 # claude branch already relies on as its only UI (see
-# agents/agent-tools/Dockerfile) -- no new image, no second container,
-# unlike codeServer above. Off by default: opencode's own native web UI
+# agents/agent-tools/Dockerfile) -- no new image, no second container.
+# Off by default: opencode's own native web UI
 # already covers almost everyone; turn this on only if you specifically
 # want a real terminal into the same agent process/working directory, in
 # addition to (not instead of) the web UI. Has no effect for
@@ -401,8 +398,7 @@ opencodeTerminal:
   enabled: false
 
 # Exposure for the terminal above -- deliberately a separate
-# Service/Ingress/HTTPRoute/hostname from the main opencode UI's, same
-# reasoning as codeServerIngress/codeServerHttpRoute above: a raw
+# Service/Ingress/HTTPRoute/hostname from the main opencode UI's: a raw
 # interactive terminal is a different trust/auth posture than opencode's
 # own web UI, worth being able to turn on/off or restrict independently.
 # Requires opencodeTerminal.enabled -- the chart fails to render otherwise.
@@ -767,7 +763,7 @@ skills:
          bug** -- don't retry with different flags or try to escalate.
 
   # Tracks browser.enabled the same way skills.buildkitd tracks
-  # buildkit.enabled -- not a separate form field. Unlike codeServer/
+  # buildkit.enabled -- not a separate form field. Unlike
   # opencodeTerminal (alternate UIs for a human only), the browser IS
   # something the agent itself calls -- over CDP -- so it's a
   # SkillProvider (see internal/instances/capabilities.go's
