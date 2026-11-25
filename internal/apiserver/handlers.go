@@ -1791,6 +1791,20 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 
 	c := instances.FindCatalogCapability(id)
 	if c == nil {
+		// Check extension entries from AgentCapability CRs.
+		if s.capabilityClient != nil {
+			extensionEntries, err := instances.ExtensionCatalogEntries(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), isAdmin, gating, labels, skills)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			for _, e := range extensionEntries {
+				if e.ID == id {
+					writeJSON(w, http.StatusOK, e)
+					return
+				}
+			}
+		}
 		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
 		return
 	}
