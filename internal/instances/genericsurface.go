@@ -105,8 +105,8 @@ func buildSurfaceService(name, namespace string, targetPort int32) *unstructured
 			"ports": []interface{}{
 				map[string]interface{}{
 					"name":       "http",
-					"port":       80,
-					"targetPort": targetPort,
+					"port":       int64(80),
+					"targetPort": int64(targetPort),
 				},
 			},
 		},
