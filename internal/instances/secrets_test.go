@@ -7,6 +7,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
 func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
@@ -65,5 +67,143 @@ func TestGetPasswordsReturnsOnlyPasswordsForExposedHosts(t *testing.T) {
 				t.Fatalf("GetPasswords() = %+v, want server=%q code=%q browser=%q", got, tt.wantServer, tt.wantCode, tt.wantBrowser)
 			}
 		})
+	}
+}
+
+func TestGenerateExtensionSecretsCreatesNew(t *testing.T) {
+	ctx := context.Background()
+	// Pre-create an empty secret so the fake client's Update path works.
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-test-mydb-ext", Namespace: "hive-test"},
+		Type:       corev1.SecretTypeOpaque,
+	})
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	p := &Provisioner{k8s: client, store: store}
+
+	secrets := []v1alpha1.SecretSpec{
+		{Name: "password", Length: 32},
+		{Name: "token"},
+	}
+
+	result, err := p.GenerateExtensionSecrets(ctx, "hive-test", "mydb", secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 2 {
+		t.Fatalf("got %d secrets, want 2", len(result))
+	}
+	if _, ok := result["password"]; !ok {
+		t.Error("missing password secret")
+	}
+	if _, ok := result["token"]; !ok {
+		t.Error("missing token secret")
+	}
+	// Values are base64url-encoded random bytes.
+	if len(result["password"]) == 0 {
+		t.Error("password should not be empty")
+	}
+	if len(result["token"]) == 0 {
+		t.Error("token should not be empty")
+	}
+
+	// Verify the Secret was updated in the cluster.
+	secret, err := client.CoreV1().Secrets("hive-test").Get(ctx, "hive-test-mydb-ext", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("secret not found: %v", err)
+	}
+	if string(secret.Data["password"]) != result["password"] {
+		t.Error("secret data mismatch for password")
+	}
+	if string(secret.Data["token"]) != result["token"] {
+		t.Error("secret data mismatch for token")
+	}
+}
+
+func TestGenerateExtensionSecretsPreservesExisting(t *testing.T) {
+	ctx := context.Background()
+	// Pre-create the secret with known values.
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-test-mydb-ext", Namespace: "hive-test"},
+		Data:       map[string][]byte{"password": []byte("existing-value"), "token": []byte("existing-token")},
+	})
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	p := &Provisioner{k8s: client, store: store}
+
+	secrets := []v1alpha1.SecretSpec{
+		{Name: "password", Length: 32},
+		{Name: "token"},
+	}
+
+	result, err := p.GenerateExtensionSecrets(ctx, "hive-test", "mydb", secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["password"] != "existing-value" {
+		t.Errorf("password = %q, want existing-value", result["password"])
+	}
+	if result["token"] != "existing-token" {
+		t.Errorf("token = %q, want existing-token", result["token"])
+	}
+}
+
+func TestGenerateExtensionSecretsAddsNewKey(t *testing.T) {
+	ctx := context.Background()
+	// Pre-create secret with one key.
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-test-mydb-ext", Namespace: "hive-test"},
+		Data:       map[string][]byte{"password": []byte("existing-password")},
+	})
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	p := &Provisioner{k8s: client, store: store}
+
+	secrets := []v1alpha1.SecretSpec{
+		{Name: "password", Length: 32},
+		{Name: "apiKey"},
+	}
+
+	result, err := p.GenerateExtensionSecrets(ctx, "hive-test", "mydb", secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Existing key preserved.
+	if result["password"] != "existing-password" {
+		t.Errorf("password = %q, want existing-password", result["password"])
+	}
+	// New key generated with default length 32 (base64url of 32 bytes = 43 chars).
+	if len(result["apiKey"]) == 0 {
+		t.Error("apiKey should be generated")
+	}
+}
+
+func TestGetExtensionSecretsReturnsExisting(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-test-mydb-ext", Namespace: "hive-test"},
+		Data:       map[string][]byte{"password": []byte("stored-password")},
+	})
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	p := &Provisioner{k8s: client, store: store}
+
+	result, err := p.GetExtensionSecrets(ctx, "hive-test", "mydb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result["password"] != "stored-password" {
+		t.Errorf("password = %q, want stored-password", result["password"])
+	}
+}
+
+func TestGetExtensionSecretsReturnsEmptyForMissing(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	p := &Provisioner{k8s: client, store: store}
+
+	result, err := p.GetExtensionSecrets(ctx, "hive-test", "mydb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 0 {
+		t.Errorf("got %d secrets, want 0", len(result))
 	}
 }

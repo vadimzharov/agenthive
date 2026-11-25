@@ -511,24 +511,29 @@ func (p *Provisioner) GenerateExtensionSecrets(ctx context.Context, namespace, c
 	}
 
 	if changed {
-		sec := &corev1.Secret{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      secretName,
-				Namespace: namespace,
-				Labels:    map[string]string{managedByLabel: managedByValue},
-			},
-			Type:       corev1.SecretTypeOpaque,
-			StringData: data,
+		// Convert string data to byte data for API compatibility.
+		byteData := make(map[string][]byte, len(data))
+		for k, v := range data {
+			byteData[k] = []byte(v)
 		}
 		if existing != nil {
-			if existing.StringData == nil {
-				existing.StringData = make(map[string]string)
+			if existing.Data == nil {
+				existing.Data = make(map[string][]byte)
 			}
-			for k, v := range data {
-				existing.StringData[k] = v
+			for k, v := range byteData {
+				existing.Data[k] = v
 			}
 			_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
 		} else {
+			sec := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      secretName,
+					Namespace: namespace,
+					Labels:    map[string]string{managedByLabel: managedByValue},
+				},
+				Type: corev1.SecretTypeOpaque,
+				Data: byteData,
+			}
 			_, err = p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
 		}
 		if err != nil {

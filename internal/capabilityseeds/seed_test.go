@@ -378,3 +378,127 @@ func TestSeedSkipsTerminating(t *testing.T) {
 		t.Error("terminating CR spec should not be modified by seeding")
 	}
 }
+
+func TestValidateSecretRefInNonEnvField(t *testing.T) {
+	baseSpec := func() v1alpha1.AgentCapabilitySpec {
+		return v1alpha1.AgentCapabilitySpec{
+			DisplayName: "Test",
+			Category:    "test",
+			Summary:     "test capability",
+		}
+	}
+	tests := []struct {
+		name    string
+		cap     *v1alpha1.AgentCapability
+		wantErr bool
+	}{
+		{
+			name: "secret ref in env is allowed",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Env: []v1alpha1.EnvEntry{
+							{Name: "DB_PASSWORD", Value: `{{ .secrets.password }}`},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: false,
+		},
+		{
+			name: "secret ref in image is rejected",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Sidecars: []v1alpha1.ContainerSpec{
+							{Name: "worker", Image: `{{ .secrets.password }}`},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: true,
+		},
+		{
+			name: "secret ref in sidecar arg is rejected",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Sidecars: []v1alpha1.ContainerSpec{
+							{Name: "worker", Image: "busybox", Args: []string{`{{ .secrets.token }}`}},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: true,
+		},
+		{
+			name: "surface password ref in env is allowed",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Env: []v1alpha1.EnvEntry{
+							{Name: "SURFACE_PASS", Value: `{{ .surfaces.web.password }}`},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: false,
+		},
+		{
+			name: "surface password ref in file content is rejected",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Files: []v1alpha1.FileSpec{
+							{Path: "/etc/config", Content: `{{ .surfaces.web.password }}`},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: true,
+		},
+		{
+			name: "no secret refs anywhere is fine",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Sidecars: []v1alpha1.ContainerSpec{
+							{Name: "worker", Image: "busybox", Args: []string{"echo", "hello"}},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cond := ValidateCapability(tc.cap, nil)
+			hasError := cond.Status == metav1.ConditionFalse
+			if tc.wantErr && !hasError {
+				t.Error("expected validation error, got none")
+			}
+			if !tc.wantErr && hasError {
+				t.Errorf("unexpected error: %s", cond.Message)
+			}
+		})
+	}
+}
