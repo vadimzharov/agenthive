@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"testing"
 
 	networkingv1 "k8s.io/api/networking/v1"
@@ -749,4 +750,178 @@ func newFakeDynamicWithHTTPRoutes() *dynamicfake.FakeDynamicClient {
 		agentInstanceGVR: "AgentInstanceList",
 		{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}: "HTTPRouteList",
 	})
+}
+
+// TestExposedHostsWithExtensionSurfaces verifies that extension surface
+// hosts from spec.Capabilities are included in the exposed hosts list.
+func TestExposedHostsWithExtensionSurfaces(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   "opencode",
+		IngressHost: "agent.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"mydb": []byte(`{"connection":{"host":"db.example.com"}}`),
+		},
+	}
+	hosts := exposedHosts(spec)
+	hostMap := make(map[string]string)
+	for _, h := range hosts {
+		hostMap[h.field] = h.host
+	}
+	if hostMap["ingressHost"] != "agent.example.com" {
+		t.Errorf("ingressHost = %q, want agent.example.com", hostMap["ingressHost"])
+	}
+	if hostMap["capability.mydb.connection"] != "db.example.com" {
+		t.Errorf("capability.mydb.connection = %q, want db.example.com", hostMap["capability.mydb.connection"])
+	}
+}
+
+// TestExposedHostsSkipsHardcodedCatalogIDs verifies that hardcoded
+// catalog IDs (toolbox, terminal, browser, k8s-awareness) are skipped
+// when extracting surface hosts.
+func TestExposedHostsSkipsHardcodedCatalogIDs(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   "opencode",
+		IngressHost: "agent.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox": []byte(`{"shell":{"host":"toolbox.example.com"}}`),
+		},
+	}
+	hosts := exposedHosts(spec)
+	for _, h := range hosts {
+		if strings.HasPrefix(h.field, "capability.toolbox") {
+			t.Errorf("toolbox capability should be skipped, got %s", h.field)
+		}
+	}
+}
+
+// TestExposedHostsSkipsNullCapabilities verifies that null capabilities
+// are skipped when extracting surface hosts.
+func TestExposedHostsSkipsNullCapabilities(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   "opencode",
+		IngressHost: "agent.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"myext": nil,
+		},
+	}
+	hosts := exposedHosts(spec)
+	for _, h := range hosts {
+		if strings.HasPrefix(h.field, "capability.myext") {
+			t.Errorf("null capability should be skipped, got %s", h.field)
+		}
+	}
+}
+
+// TestExtractSurfaceHostsFromSettings verifies the surface host
+// extraction from capability settings.
+func TestExtractSurfaceHostsFromSettings(t *testing.T) {
+	tests := []struct {
+		name     string
+		capID    string
+		settings map[string]interface{}
+		wantHost map[string]string // field -> host
+	}{
+		{
+			name:     "single surface with host",
+			capID:    "mydb",
+			settings: map[string]interface{}{"ide": map[string]interface{}{"host": "db.example.com"}},
+			wantHost: map[string]string{"capability.mydb.ide": "db.example.com"},
+		},
+		{
+			name:  "multiple surfaces",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide": map[string]interface{}{"host": "ide.example.com"},
+				"api": map[string]interface{}{"host": "api.example.com"},
+			},
+			wantHost: map[string]string{
+				"capability.myext.ide": "ide.example.com",
+				"capability.myext.api": "api.example.com",
+			},
+		},
+		{
+			name:  "surface without host is skipped",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide":    map[string]interface{}{"host": "ide.example.com"},
+				"config": map[string]interface{}{"port": 8080},
+			},
+			wantHost: map[string]string{"capability.myext.ide": "ide.example.com"},
+		},
+		{
+			name:  "external surface without host is skipped",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide": map[string]interface{}{"external": true},
+			},
+			wantHost: map[string]string{},
+		},
+		{
+			name:  "non-map settings are skipped",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide": "plain-value",
+			},
+			wantHost: map[string]string{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var hosts []exposedHostEntry
+			err := extractSurfaceHostsFromSettings(tc.capID, tc.settings, &hosts)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			got := make(map[string]string)
+			for _, h := range hosts {
+				got[h.field] = h.host
+			}
+			if len(got) != len(tc.wantHost) {
+				t.Fatalf("got %d hosts, want %d: %v", len(got), len(tc.wantHost), got)
+			}
+			for field, want := range tc.wantHost {
+				if got[field] != want {
+					t.Errorf("%s = %q, want %q", field, got[field], want)
+				}
+			}
+		})
+	}
+}
+
+// TestCheckHostConflictsWithExtensionSurface verifies that host conflicts
+// are detected between extension surface hosts and cluster resources.
+func TestCheckHostConflictsWithExtensionSurface(t *testing.T) {
+	store := newTestStore()
+	store.dyn = newFakeDynamicWithHTTPRoutes()
+	k8sClient := fake.NewSimpleClientset(newTestIngress("other-ingress", "other-ns", "ext.example.com"))
+	p := &Provisioner{
+		store: store,
+		k8s:   k8sClient,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	spec := StoredSpec{
+		Name:      "test-agent",
+		Namespace: "test-ns",
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"myext": []byte(`{"ide":{"host":"ext.example.com"}}`),
+		},
+	}
+	_ = store.Reserve(context.Background(), spec, "req-1")
+	conflicts := p.checkHostConflicts(context.Background(), spec)
+	if len(conflicts) != 1 {
+		t.Fatalf("got %d conflicts, want 1", len(conflicts))
+	}
+	if conflicts[0].Field != "capability.myext.ide" {
+		t.Errorf("field = %q, want capability.myext.ide", conflicts[0].Field)
+	}
+	if conflicts[0].Host != "ext.example.com" {
+		t.Errorf("host = %q, want ext.example.com", conflicts[0].Host)
+	}
+	if conflicts[0].ConflictsWith.Kind != "Ingress" {
+		t.Errorf("conflict kind = %q, want Ingress", conflicts[0].ConflictsWith.Kind)
+	}
 }

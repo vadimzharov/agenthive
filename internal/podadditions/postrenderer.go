@@ -216,7 +216,11 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			envOwners[env.Name] = owner
 			agent.Env = append(agent.Env, env)
 		}
-		ownVolumes := make(map[string]struct{}, len(add.Volumes))
+		ownVolumes := make(map[string]struct{}, len(add.Volumes)+len(add.VolumeClaims))
+		// Register PVC volume names so mount validation passes.
+		for _, claim := range add.VolumeClaims {
+			ownVolumes[volNameFromClaim(claim.Name, owner)] = struct{}{}
+		}
 		for _, volume := range add.Volumes {
 			if err := validateVolumeReferences(owner, volume, ownSecrets, ownConfigMaps, ownClaims); err != nil {
 				return nil, err
