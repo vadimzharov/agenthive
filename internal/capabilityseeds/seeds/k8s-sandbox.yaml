@@ -54,7 +54,7 @@ spec:
     serviceAccountToken: true
     env:
       - name: K8S_SANDBOX_NAMESPACE
-        value: "{{ .namespace }}"
+        value: "{{ .Namespace }}"
     access:
       - from: ["agent"]
   skill:
