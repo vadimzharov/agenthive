@@ -503,7 +503,7 @@ func TestServiceAccountToken(t *testing.T) {
 
 	t.Run("token volume and mount added on agent only", func(t *testing.T) {
 		output, err := NewPostRenderer("hive-test", "restricted", []Addition{{
-			Name: "sandbox",
+			Name:         "sandbox",
 			PodAdditions: PodAdditions{AgentServiceAccountToken: true},
 		}}).Run(bytes.NewBuffer(base))
 		if err != nil {
@@ -584,10 +584,10 @@ func TestServiceAccountToken(t *testing.T) {
 			Name: "bad",
 			PodAdditions: PodAdditions{
 				Sidecars: []corev1.Container{{
-					Name:    "sidecar",
-					Image:   "busybox",
+					Name:            "sidecar",
+					Image:           "busybox",
 					SecurityContext: restrictedSecurityContext(),
-					VolumeMounts: []corev1.VolumeMount{{Name: saTokenVolumeName, MountPath: "/token"}},
+					VolumeMounts:    []corev1.VolumeMount{{Name: saTokenVolumeName, MountPath: "/token"}},
 				}},
 			},
 		}
@@ -602,7 +602,7 @@ func TestServiceAccountToken(t *testing.T) {
 			Name: "sandbox",
 			PodAdditions: PodAdditions{
 				Volumes: []corev1.Volume{{
-					Name: saTokenVolumeName,
+					Name:         saTokenVolumeName,
 					VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
 				}},
 				AgentServiceAccountToken: true,
