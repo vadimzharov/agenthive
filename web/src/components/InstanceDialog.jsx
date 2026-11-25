@@ -899,6 +899,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
     return false;
   };
+  const hasChanges = STEPS.some((_, i) => stepChanged(i));
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -2024,7 +2025,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)} className="w-full sm:w-auto">Back</Button>}
             {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)} className="w-full sm:w-auto">Next: {STEPS[activeStep + 1].label}</Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError} className="w-full sm:w-auto">
+            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="w-full sm:w-auto">
               {submitting
                 ? editingName
                   ? applying
