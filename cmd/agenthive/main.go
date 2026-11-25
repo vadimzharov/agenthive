@@ -192,6 +192,9 @@ func run() error {
 	if err := capabilityseeds.SetupValidator(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentCapability validator: %w", err)
 	}
+	if err := capabilityseeds.SetupFinalizer(mgr, storeNamespace); err != nil {
+		return fmt.Errorf("setting up the AgentCapability finalizer: %w", err)
+	}
 	if err := provisioner.SetupController(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
 	}
