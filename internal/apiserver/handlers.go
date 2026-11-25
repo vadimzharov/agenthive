@@ -1886,6 +1886,17 @@ func (s *Server) handleGetCapabilityFleetSettings(w http.ResponseWriter, r *http
 
 	c := instances.FindCatalogCapability(id)
 	if c == nil {
+		// An extension: schema from its definition, values from
+		// capability.<id>.<key>.
+		if cap := s.lookupCapability(r.Context(), id); cap != nil {
+			resp, err := s.extensionFleetSettingsResponse(r.Context(), cap)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, resp)
+			return
+		}
 		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
 		return
 	}
@@ -1922,7 +1933,21 @@ func (s *Server) handleSetCapabilityFleetSettings(w http.ResponseWriter, r *http
 
 	c := instances.FindCatalogCapability(id)
 	if c == nil {
-		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		cap := s.lookupCapability(r.Context(), id)
+		if cap == nil {
+			writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+			return
+		}
+		if err := s.setExtensionFleetValues(r.Context(), cap, req.Values); err != nil {
+			var validationErr *capabilityFleetValidationError
+			if errors.As(err, &validationErr) {
+				writeError(w, http.StatusBadRequest, err)
+				return
+			}
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		s.handleGetCapabilityFleetSettings(w, r)
 		return
 	}
 
