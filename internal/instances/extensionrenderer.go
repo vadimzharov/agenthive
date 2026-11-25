@@ -121,6 +121,10 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		}
 
 		// Render the agent block.
+		capNS := ""
+		if cap.Spec.ShortName != "" {
+			capNS = capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+		}
 		result, err := capabilityrender.RenderAgentBlock(
 			cap,
 			id,
@@ -133,6 +137,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			fv,
 			secretMap,
 			surfaceContexts,
+			capNS,
 		)
 		if err != nil {
 			errors = append(errors, fmt.Sprintf("capability %s is invalid: render error: %v", id, err))
