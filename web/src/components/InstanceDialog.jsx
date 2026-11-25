@@ -269,12 +269,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Which surfaces the user wants a generated default hostname for
   // (only used on create when exposeByDefault is false).
   const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
-  // Which section of the left nav rail is showing in the content pane --
-  // replaces the old single long scrolling form. Always starts on
-  // "basics" when the dialog opens (see the reset effect below), same
-  // "fixed default, never stale" reasoning CollapsibleFieldset's own doc
-  // comment gives for always starting closed.
-  const [activeSection, setActiveSection] = useState("basics");
+  const [activeStep, setActiveStep] = useState(0);
   // The right-side help drawer -- on by default (per the product decision
   // behind adding it at all: an admin new to this form shouldn't have to
   // discover an affordance just to get the explanation), but a plain
@@ -326,7 +321,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false, codeServer: false, browser: false, terminal: false });
-    setActiveSection("basics");
+    setActiveStep(instance ? 5 : 0);
     setHelpOpen(true);
     setCredsLoaded(false);
     setSkillsLoaded(false);
@@ -668,7 +663,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setError("");
 
     if (opencodeJsonError) {
-      setActiveSection("opencodeJson");
+      setActiveStep(0);
       setError("opencode.json is not valid JSON -- fix it before saving.");
       return;
     }
@@ -886,25 +881,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "customSkills", label: "Custom skills", visible: !(editingName && form.mode === "task") },
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
+  const STEPS = [
+    { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"] },
+    { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"] },
+    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: ["ide", "browser", "terminal", "build", "sandbox"] },
+    { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"] },
+    { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
+    { id: "review", label: "Review", sub: "summary", sections: [] },
+  ];
+  const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
 
-  // A section can disappear out from under the active selection (e.g.
-  // switching agent type away from opencode while "Terminal" is open) --
-  // fall back to Basics rather than rendering an empty pane.
   useEffect(() => {
-    if (!visibleSections.some((s) => s.id === activeSection)) {
-      setActiveSection("basics");
+    if (activeStep !== 5 && !STEPS[activeStep].sections.some((id) => visibleSections.some((s) => s.id === id))) {
+      setActiveStep(0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSection, form.agentType, form.mode, editingName, cloneTargets.length]);
+  }, [activeStep, form.agentType, form.mode, editingName, cloneTargets.length]);
 
-  // The right-side help drawer's content -- one case per nav section,
-  // answering "what is this tab for" in more depth than the terse
-  // parenthetical `hint` prop most individual Fields carry. Kept as one
-  // switch here rather than inline in each section's own fields block
-  // (where this lived before splitting it into a separate drawer) so the
-  // fields and their explanation can scroll/resize independently.
-  function renderHelp() {
-    switch (activeSection) {
+  function renderSectionHelp(sectionId) {
+    switch (sectionId) {
       case "basics":
         return (
           <p>
@@ -1139,31 +1134,43 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         <form onSubmit={handleSubmit}>
           <DialogBody className="px-0 pb-0 flex flex-col">
             <div className="flex h-[480px] min-h-0 border-t border-border">
-              <nav className="w-52 shrink-0 border-r border-border overflow-y-auto py-3 px-2" aria-label="New instance sections">
-                {visibleSections.map((s) => (
+              <nav className="w-60 shrink-0 border-r border-border overflow-y-auto py-3 px-2 hidden sm:block" aria-label="New instance steps">
+                {STEPS.map((step, index) => (
                   <button
-                    key={s.id}
+                    key={step.id}
                     type="button"
-                    onClick={() => setActiveSection(s.id)}
-                    aria-current={activeSection === s.id}
+                    onClick={() => setActiveStep(index)}
+                    aria-current={activeStep === index ? "step" : undefined}
                     className={cn(
-                      "block w-full text-left rounded-md px-3 py-2 text-sm font-medium transition-colors mb-0.5",
-                      activeSection === s.id
-                        ? "bg-accent/10 text-accent"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      "block w-full rounded-md px-3 py-2 text-left transition-colors mb-1",
+                      activeStep === index ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
                     )}
                   >
-                    {s.label}
+                    <span className="flex items-center gap-2 text-sm font-medium">
+                      <span className="flex h-5 w-5 items-center justify-center rounded-full border text-xs">{index + 1}</span>
+                      {step.label}
+                    </span>
+                    <span className="ml-7 block text-xs opacity-75">{step.sub}</span>
                   </button>
                 ))}
               </nav>
 
               <div className="flex-1 overflow-y-auto px-6 py-5">
-                <h3 className="text-sm font-semibold text-foreground mb-4">
-                  {visibleSections.find((s) => s.id === activeSection)?.label}
-                </h3>
+                <div className="mb-4 sm:hidden">
+                  <p className="mb-1 text-xs text-muted-foreground">Step {activeStep + 1}/6</p>
+                  <select
+                    value={activeStep}
+                    onChange={(event) => setActiveStep(Number(event.target.value))}
+                    className="w-full rounded-md border border-border bg-background px-2 py-2 text-sm"
+                    aria-label="Choose setup step"
+                  >
+                    {STEPS.map((step, index) => <option key={step.id} value={index}>{step.label}</option>)}
+                  </select>
+                </div>
+                <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
 
-                {activeSection === "basics" && (
+                {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
+                {sectionShown("basics") && (
                   <>
                     <Field label="Name">
                       <Input
@@ -1295,7 +1302,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "image" && (
+                {sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
+                {sectionShown("image") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
                     <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
@@ -1375,7 +1383,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "storage" && (
+                {sectionShown("storage") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Storage &amp; exposure</h4>}
+                {sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
                     <Field label="Config PVC size">
@@ -1451,7 +1460,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "repo" &&
+                {sectionShown("repo") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Repository</h4>}
+                {sectionShown("repo") &&
                   (!editingName ? (
                     toolboxOff && form.repos.length === 0 ? (
                       <NeedsToolbox what="Cloning a repository (git)" />
@@ -1485,7 +1495,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </div>
                   ))}
 
-                {activeSection === "ide" && (
+                {sectionShown("ide") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">code-server IDE</h4>}
+                {sectionShown("ide") && (
                   <>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
@@ -1523,7 +1534,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "browser" && (
+                {sectionShown("browser") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Browser (Chromium)</h4>}
+                {sectionShown("browser") && (
                   <>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
@@ -1565,7 +1577,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "terminal" && (
+                {sectionShown("terminal") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Terminal (ttyd)</h4>}
+                {sectionShown("terminal") && (
                   <>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
@@ -1584,7 +1597,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "build" && (
+                {sectionShown("build") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Docker build</h4>}
+                {sectionShown("build") && (
                   <>
                     <label className={cn("flex items-center gap-2 text-sm my-2", isGated("buildkitEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
                       <Checkbox
@@ -1655,7 +1669,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "sandbox" && (
+                {sectionShown("sandbox") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kubernetes sandbox</h4>}
+                {sectionShown("sandbox") && (
                   <>
                     <label className={cn("flex items-center gap-2 text-sm my-2", isGated("k8sSandboxEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
                       <Checkbox
@@ -1695,7 +1710,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "llm" && (
+                {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
+                {sectionShown("llm") && (
                   <>
                     {llmEndpoints.length > 0 && (
                       <Field label="Endpoint" hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
@@ -1760,7 +1776,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "opencodeJson" && (
+                {sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
+                {sectionShown("opencodeJson") && (
                   <>
                     <Hint>
                       {editingName ? (
@@ -1787,7 +1804,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "secrets" && (
+                {sectionShown("secrets") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secrets</h4>}
+                {sectionShown("secrets") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
                     <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
@@ -1847,7 +1865,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {activeSection === "customSkills" && (
+                {sectionShown("customSkills") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom skills</h4>}
+                {sectionShown("customSkills") && (
                   <>
                     {/* Outdated warning for edit mode */}
                     {editingName && instance?.skillsOutdated && instance.skillsOutdated.length > 0 && (
@@ -1908,11 +1927,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <HelpCircle className="h-3 w-3" />
                     About this section
                   </p>
-                  <p className="text-sm font-semibold text-foreground mb-2.5">
-                    {visibleSections.find((s) => s.id === activeSection)?.label}
-                  </p>
-                  <div className="text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
-                    {renderHelp()}
+                  <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
+                    {STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id)).map((id) => (
+                      <section key={id}>
+                        <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
+                        {renderSectionHelp(id)}
+                      </section>
+                    ))}
                   </div>
                 </aside>
               )}
