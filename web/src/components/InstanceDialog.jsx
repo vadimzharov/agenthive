@@ -902,7 +902,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepChanged = (index) => {
     if (!instance) return false;
     const spec = instance.spec;
-    if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
+    if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
     if (index === 2) return form.codeServerEnabled !== (spec.codeServerEnabled === true) || form.browserEnabled !== (spec.browserEnabled === true) || form.opencodeTerminalEnabled !== (spec.opencodeTerminalEnabled === true) || form.buildkitEnabled !== (spec.buildkitEnabled === true) || form.registryEnabled !== (spec.registryEnabled === true) || form.k8sSandboxEnabled !== (spec.k8sSandboxEnabled === true) || form.k8sAwarenessEnabled !== (spec.k8sAwarenessEnabled === true) || form.toolboxEnabled === !!spec.toolboxDisabled;
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
@@ -1206,7 +1206,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       { label: "Name", value: form.name || "Not set", step: 0 },
                       { label: "Agent type", value: form.agentType, step: 0 },
                       { label: "Mode", value: form.mode, step: 0 },
-                      { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
+                      { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
                       { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
                       { label: "Capabilities", value: [form.codeServerEnabled && "code-server IDE", form.browserEnabled && "Browser", form.opencodeTerminalEnabled && "Terminal", form.buildkitEnabled && "Docker build", form.registryEnabled && "Registry", form.k8sSandboxEnabled && "Kubernetes sandbox", form.k8sAwarenessEnabled && "Kubernetes awareness", form.toolboxEnabled && "Toolbox"].filter(Boolean), step: 2 },
                       { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
@@ -1976,7 +1976,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               </div>
 
               {helpOpen && (
-                <aside className="w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
+                <aside className="hidden md:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
                   <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
                     <HelpCircle className="h-3 w-3" />
                     About this section
