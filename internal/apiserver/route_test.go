@@ -319,6 +319,8 @@ var goldenRoutes = []struct {
 	{"PUT /api/settings/user-field-gating", admin, false},
 	{"GET /api/capabilities", user, false},
 	{"GET /api/capabilities/{id}", user, false},
+	{"PUT /api/capabilities/{id}", admin, false},
+	{"POST /api/capabilities/{id}/validate", admin, false},
 	{"GET /api/capabilities/{id}/fleet-settings", admin, false},
 	{"PUT /api/capabilities/{id}/fleet-settings", admin, false},
 	{"GET /", public, false},

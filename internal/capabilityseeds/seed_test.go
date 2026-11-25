@@ -52,13 +52,13 @@ func TestSeedIdempotent(t *testing.T) {
 func TestSeedPreservesEdited(t *testing.T) {
 	// The validation function must NOT mark an edited seeded object as
 	// valid when the spec has been changed. We test this by calling
-	// validateCapability directly with an edited object.
+	// ValidateCapability directly with an edited object.
 	seed := Seeds()[0]
 	var seedCap v1alpha1.AgentCapability
 	_ = yaml.Unmarshal([]byte(seed.YAML), &seedCap)
 	seedCap.Name = "k8s-awareness"
 	seedCap.Spec.Summary = "Edited by admin"
-	condition := validateCapability(&seedCap, []v1alpha1.AgentCapability{seedCap})
+	condition := ValidateCapability(&seedCap, []v1alpha1.AgentCapability{seedCap})
 	// Even though the spec is edited, it's still a seeded object (name
 	// matches), so validation only checks schema, not edit status.
 	if condition.Status != metav1.ConditionTrue {
@@ -213,7 +213,7 @@ func TestValidateCapabilityCustomNotEnabled(t *testing.T) {
 			Summary:     "Custom",
 		},
 	}
-	condition := validateCapability(cap, []v1alpha1.AgentCapability{*cap})
+	condition := ValidateCapability(cap, []v1alpha1.AgentCapability{*cap})
 	if condition.Status != metav1.ConditionFalse {
 		t.Errorf("expected false status, got %s", condition.Status)
 	}
@@ -231,7 +231,7 @@ func TestValidateCapabilityValid(t *testing.T) {
 			Summary:     "Test",
 		},
 	}
-	condition := validateCapability(cap, []v1alpha1.AgentCapability{*cap})
+	condition := ValidateCapability(cap, []v1alpha1.AgentCapability{*cap})
 	if condition.Status != metav1.ConditionTrue {
 		t.Errorf("expected true status, got %s", condition.Status)
 	}

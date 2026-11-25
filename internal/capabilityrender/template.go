@@ -65,13 +65,23 @@ func RenderAgentBlock(
 	}
 
 	funcMap := template.FuncMap{
-		"quote":    func(s string) string { return fmt.Sprintf("%q", s) },
-		"default":  func(fallback, value any) any { if value == nil || value == "" { return fallback }; return value },
-		"b64enc":   func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
-		"toYaml":   func(v any) string { b, _ := yaml.Marshal(v); return strings.TrimSpace(string(b)) },
-		"trunc":    func(n int, s string) string { if len(s) > n { return s[:n] }; return s },
-		"lower":    strings.ToLower,
-		"upper":    strings.ToUpper,
+		"quote": func(s string) string { return fmt.Sprintf("%q", s) },
+		"default": func(fallback, value any) any {
+			if value == nil || value == "" {
+				return fallback
+			}
+			return value
+		},
+		"b64enc": func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
+		"toYaml": func(v any) string { b, _ := yaml.Marshal(v); return strings.TrimSpace(string(b)) },
+		"trunc": func(n int, s string) string {
+			if len(s) > n {
+				return s[:n]
+			}
+			return s
+		},
+		"lower": strings.ToLower,
+		"upper": strings.ToUpper,
 	}
 
 	tmpl, err := template.New("agent").Funcs(funcMap).Parse(string(agentYAML))
@@ -101,13 +111,13 @@ func RenderAgentBlock(
 	result.Env = buildEnvVars(rendered.Env, secretRefs, id)
 	for _, sc := range rendered.Sidecars {
 		c := corev1.Container{
-			Name:            sc.Name,
-			Image:           sc.Image,
-			Command:         sc.Command,
-			Args:            sc.Args,
-			Env:             buildEnvVars(sc.Env, secretRefs, id),
-			Ports:           buildContainerPorts(sc.Ports),
-			VolumeMounts:    buildVolumeMounts(sc.VolumeMounts),
+			Name:         sc.Name,
+			Image:        sc.Image,
+			Command:      sc.Command,
+			Args:         sc.Args,
+			Env:          buildEnvVars(sc.Env, secretRefs, id),
+			Ports:        buildContainerPorts(sc.Ports),
+			VolumeMounts: buildVolumeMounts(sc.VolumeMounts),
 		}
 		if sc.Resources != "" {
 			if res, err := parseResources(sc.Resources); err == nil {
@@ -125,13 +135,13 @@ func RenderAgentBlock(
 
 	for _, ic := range rendered.InitContainers {
 		c := corev1.Container{
-			Name:            ic.Name,
-			Image:           ic.Image,
-			Command:         ic.Command,
-			Args:            ic.Args,
-			Env:             buildEnvVars(ic.Env, secretRefs, id),
-			Ports:           buildContainerPorts(ic.Ports),
-			VolumeMounts:    buildVolumeMounts(ic.VolumeMounts),
+			Name:         ic.Name,
+			Image:        ic.Image,
+			Command:      ic.Command,
+			Args:         ic.Args,
+			Env:          buildEnvVars(ic.Env, secretRefs, id),
+			Ports:        buildContainerPorts(ic.Ports),
+			VolumeMounts: buildVolumeMounts(ic.VolumeMounts),
 		}
 		if len(ic.SecurityContext.Raw) > 0 {
 			var scCtx corev1.SecurityContext

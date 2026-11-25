@@ -171,7 +171,7 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		"toolbox": labels.ToolboxLabel, "terminal": labels.TerminalLabel,
 		"browser": labels.BrowserLabel, "buildkit": labels.BuildkitLabel,
 		"registry": labels.RegistryLabel, "code-server": labels.CodeServerLabel,
-		"k8s-awareness": labels.K8sAwarenessLabel, "k8s-sandbox": labels.K8sSandboxLabel,
+		"k8s-sandbox": labels.K8sSandboxLabel,
 	}
 	if label, ok := changes["label"].(string); ok {
 		labelValues[id] = label

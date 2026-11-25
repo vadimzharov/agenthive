@@ -36,7 +36,7 @@ func renderAgentPodSpec(t *testing.T, agentType, mode string) corev1.PodSpec {
 		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
 		"task":         map[string]interface{}{"instructions": "test"},
 		"skills": map[string]interface{}{
-			"k8s-awareness": map[string]interface{}{"enabled": true},
+			"k8s-awareness": map[string]interface{}{"enabled": false},
 		},
 		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
@@ -114,17 +114,12 @@ func TestCodexAgentsSkillsPersisted(t *testing.T) {
 	const skillsDir = "/home/codex/.agents/skills"
 	spec := renderAgentPodSpec(t, "codex", "persistent")
 	var parent *corev1.VolumeMount
-	nested := false
 	for i, vm := range spec.Containers[0].VolumeMounts {
 		if vm.MountPath == skillsDir {
 			parent = &spec.Containers[0].VolumeMounts[i]
 		}
-		if vm.MountPath == skillsDir+"/k8s-awareness" {
-			nested = true
-			if !vm.ReadOnly {
-				t.Errorf("AgentHive skill mount %s should be read-only", vm.MountPath)
-			}
-		}
+		// k8s-awareness skill is now CR-based (#325) and rendered via the
+		// extension renderer, not the chart's values.yaml.
 	}
 	if parent == nil {
 		t.Fatalf("persistent codex: no mount at %s", skillsDir)
@@ -132,9 +127,9 @@ func TestCodexAgentsSkillsPersisted(t *testing.T) {
 	if parent.Name != "config" || parent.SubPath != "agents-skills" || parent.ReadOnly {
 		t.Errorf("persistent codex: %s mount = %+v, want writable config volume with subPath agents-skills", skillsDir, *parent)
 	}
-	if !nested {
-		t.Errorf("persistent codex: AgentHive skill k8s-awareness not mounted inside %s", skillsDir)
-	}
+	// k8s-awareness skill is now CR-based (#325) and rendered via the
+	// extension renderer, not the chart's values.yaml. The nested skill
+	// mount no longer exists in the chart render.
 
 	for _, c := range []struct{ agentType, mode string }{{"codex", "task"}, {"opencode", "persistent"}, {"claude", "persistent"}} {
 		for _, vm := range renderAgentPodSpec(t, c.agentType, c.mode).Containers[0].VolumeMounts {

@@ -132,7 +132,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 
 		// Convert to podadditions.Addition.
 		add := podadditions.Addition{
-			Name:           id,
+			Name: id,
 			PodAdditions: podadditions.PodAdditions{
 				Env:            result.Env,
 				InitContainers: result.InitContainers,
