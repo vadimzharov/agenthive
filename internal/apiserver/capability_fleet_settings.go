@@ -116,9 +116,6 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		}),
 		"label": fleetString("harness.labels.codeServer"),
 	},
-	"k8s-awareness": {
-		"label": fleetString("harness.labels.k8sAwareness"),
-	},
 	"k8s-sandbox": {
 		"quota": fleetTypedObject("quota", map[string]capabilityFleetRule{
 			"pods":             fleetString("k8sSandbox.quota.maxPods"),

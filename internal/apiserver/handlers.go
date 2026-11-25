@@ -1994,9 +1994,6 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		}
 		values["label"] = labels.CodeServerLabel
 
-	case "k8s-awareness":
-		values["label"] = labels.K8sAwarenessLabel
-
 	case "k8s-sandbox":
 		sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
 		if err != nil {

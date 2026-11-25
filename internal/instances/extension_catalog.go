@@ -115,10 +115,7 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 
 	// Apply label override from fleet settings.
 	if capabilityseeds.IsSeed(cap.Name) {
-		switch cap.Name {
-		case "k8s-awareness":
-			info.HiveLabel = labels.K8sAwarenessLabel
-		}
+		// Seed capabilities can override the CR-defined label from fleet settings.
 	}
 
 	// Compute adminOnly from gating.
