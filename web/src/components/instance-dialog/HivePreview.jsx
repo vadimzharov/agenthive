@@ -1,5 +1,6 @@
 import React, { useMemo } from "react";
 import { cn } from "../../lib/utils";
+import { getHiveHexBounds, HIVE_PREVIEW_FRAME } from "./hivePreviewLayout.js";
 
 const RING1_AXIAL = [
   { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
@@ -45,8 +46,8 @@ export function HivePreview({
 }) {
   const catalogById = useMemo(() => new Map(catalog.map((c) => [c.id, c])), [catalog]);
 
-  const activeCapIds = useMemo(() => Object.keys(capabilities), [capabilities]);
-  const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline), [capabilitiesBaseline]);
+  const activeCapIds = useMemo(() => Object.keys(capabilities).filter((id) => id !== "toolbox"), [capabilities]);
+  const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline).filter((id) => id !== "toolbox"), [capabilitiesBaseline]);
 
   const addedCapIds = useMemo(() => activeCapIds.filter((id) => !baselineCapIds.includes(id)), [activeCapIds, baselineCapIds]);
   const removedCapIds = useMemo(() => baselineCapIds.filter((id) => !activeCapIds.includes(id)), [baselineCapIds, activeCapIds]);
@@ -113,14 +114,12 @@ export function HivePreview({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative flex items-center justify-center" style={{ width: 220, height: 200 }}>
-        <div className="relative" style={{ width: 220, height: 200 }}>
+      <div className="relative flex items-center justify-center" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
+        <div className="relative" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
           {slots.map((pos, i) => {
             const item = hiveItems[i];
             if (!item) return null;
-            const w = 48, h = 55;
-            const x = 110 + w * (pos.q + pos.r / 2) - w / 2;
-            const y = 100 + 0.75 * h * pos.r - h / 2;
+            const bounds = getHiveHexBounds(pos);
             return (
               <Hex
                 key={item.key}
@@ -132,10 +131,10 @@ export function HivePreview({
                   item.added ? "ring-2 ring-blue-400" : "",
                 )}
                 style={{
-                  left: x,
-                  top: y,
-                  width: w,
-                  height: h,
+                  left: bounds.left,
+                  top: bounds.top,
+                  width: bounds.width,
+                  height: bounds.height,
                 }}
               />
             );
@@ -143,8 +142,8 @@ export function HivePreview({
           <div
             className="absolute flex flex-col items-center justify-center gap-0.5"
             style={{
-              left: 110 - 32,
-              top: 100 - 37,
+              left: HIVE_PREVIEW_FRAME.width / 2 - 32,
+              top: HIVE_PREVIEW_FRAME.height / 2 - 37,
               width: 64,
               height: 74,
               clipPath: HEX_CLIP,
