@@ -233,3 +233,30 @@ func stringVal(v interface{}) string {
 	}
 	return fmt.Sprintf("%v", v)
 }
+
+// CapabilityUpdateRequest is the body for PUT /api/capabilities/{id}.
+type CapabilityUpdateRequest struct {
+	Spec *v1alpha1.AgentCapabilitySpec `json:"spec,omitempty"`
+}
+
+// CapabilityValidateRequest is the body for POST /api/capabilities/{id}/validate.
+type CapabilityValidateRequest struct {
+	// Spec is the spec to validate (optional; if omitted, validates the current CR).
+	Spec *v1alpha1.AgentCapabilitySpec `json:"spec,omitempty"`
+}
+
+// CapabilityValidateResult is the response for POST /api/capabilities/{id}/validate.
+type CapabilityValidateResult struct {
+	Valid  bool     `json:"valid"`
+	Errors []string `json:"errors,omitempty"`
+}
+
+// CapabilityValidationError is a validation error for capability updates.
+type CapabilityValidationError struct {
+	Reason  string
+	Message string
+}
+
+func (e *CapabilityValidationError) Error() string {
+	return e.Reason + ": " + e.Message
+}

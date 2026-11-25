@@ -1669,6 +1669,34 @@ endpoint's validation.
 {"values": {"image": {"repository": "moby/buildkit", "tag": "v0.12.0"}}}
 ```
 
+### `PUT /api/capabilities/{id}`
+
+Updates the definition of a built-in AgentCapability. Only seeded built-in
+capabilities can be updated (until custom capabilities are enabled in #192).
+Admin-only write. The request body contains the new `spec` to replace the
+current one. The definition is validated before saving; returns `400` if
+invalid.
+
+```json
+{"spec": {"shortName": "browser", "tier": "core", "displayName": "Browser", "category": "Dev tools", "hiveLabel": "WEB", "summary": "…", "description": "…", "settings": [], "requires": {}, "compatibility": {}, "adds": {}, "skill": {}, "definition": "…"}}
+```
+
+### `POST /api/capabilities/{id}/validate`
+
+Runs a dry-run validation of a capability definition. Checks schema rules
+and returns the result. Admin-only. If `spec` is provided in the request
+body, validates that spec; otherwise validates the current CR.
+
+```json
+{"spec": {"shortName": "browser", ...}}
+```
+
+Response:
+
+```json
+{"valid": true, "errors": []}
+```
+
 The fleet-settings endpoints read and write the same ConfigMap keys as the
 existing alias endpoints (`harness-capability-images`,
 `harness-capability-resources`, `harness-capability-labels`, `k8s-sandbox`,
@@ -1998,6 +2026,8 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET | `/api/runtime-classes` | [Agent defaults](#get-apiruntime-classes) |
 | GET | `/api/capabilities` | [Capability catalog](#get-apicapabilities) |
 | GET | `/api/capabilities/{id}` | [Capability catalog](#get-apicapabilitiesid) |
+| PUT | `/api/capabilities/{id}` | [Capability catalog](#put-apicapabilitiesid) |
+| POST | `/api/capabilities/{id}/validate` | [Capability catalog](#post-apicapabilitiesidvalidate) |
 | GET | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | PUT | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | GET, PUT | `/api/settings/harness-tool-images` | [Harness](#tool-images) |

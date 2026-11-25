@@ -146,7 +146,7 @@ func (v *Validator) Reconcile(ctx context.Context, req reconcile.Request) (recon
 	if err := v.List(ctx, &all, client.InNamespace(cap.Namespace)); err != nil {
 		return reconcile.Result{}, err
 	}
-	condition := validateCapability(&cap, all.Items)
+	condition := ValidateCapability(&cap, all.Items)
 	condition.ObservedGeneration = cap.Generation
 	if previous := apiMeta.FindStatusCondition(cap.Status.Conditions, validConditionType); previous != nil && previous.Status == condition.Status && previous.Reason == condition.Reason && previous.Message == condition.Message && previous.ObservedGeneration == condition.ObservedGeneration {
 		return reconcile.Result{}, nil
@@ -166,7 +166,9 @@ func SetupValidator(mgr ctrl.Manager) error {
 		Complete(&Validator{Client: mgr.GetClient()})
 }
 
-func validateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapability) metav1.Condition {
+// ValidateCapability validates the given AgentCapability against schema
+// rules and returns a Valid condition. Exported for the admin API.
+func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapability) metav1.Condition {
 	condition := metav1.Condition{Type: validConditionType, Status: metav1.ConditionTrue, Reason: "Valid", Message: "Capability definition is valid"}
 	if !IsSeed(cap.Name) {
 		condition.Status = metav1.ConditionFalse

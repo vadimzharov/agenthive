@@ -10,8 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // mutatingHandlerTimeout bounds how long a mutating operation (Create,
@@ -1795,6 +1799,72 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+// handleUpdateCapability updates a built-in AgentCapability definition.
+// Only seeded built-in capabilities can be updated (until #192).
+// Admin-only. Validates the definition before saving.
+func (s *Server) handleUpdateCapability(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	cap := s.lookupCapability(r.Context(), id)
+	if cap == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	var req instances.CapabilityUpdateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := s.validateAndPatchCapability(r.Context(), cap, req); err != nil {
+		var validationErr *instances.CapabilityValidationError
+		if errors.As(err, &validationErr) {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	s.handleGetCapability(w, r)
+}
+
+// handleValidateCapability runs a dry-run validation against a sample
+// instance. Checks schema, template rendering, and podadditions.
+// Admin-only.
+func (s *Server) handleValidateCapability(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	cap := s.lookupCapability(r.Context(), id)
+	if cap == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	var req instances.CapabilityValidateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	result, err := s.validateCapabilityDryRun(r.Context(), cap, req)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
+}
+
 // handleGetCapabilityFleetSettings returns the fleet settings schema and
 // current values for one capability. Admin-only read.
 func (s *Server) handleGetCapabilityFleetSettings(w http.ResponseWriter, r *http.Request) {
@@ -1985,4 +2055,44 @@ func validateSubjectFormat(owner string) error {
 		return fmt.Errorf("unknown subject prefix %q", prefix+":")
 	}
 	return nil
+}
+
+func (s *Server) lookupCapability(ctx context.Context, id string) *v1alpha1.AgentCapability {
+	if s.capabilityClient == nil {
+		return nil
+	}
+	ns := s.agentSettings.Namespace()
+	var cap v1alpha1.AgentCapability
+	if err := s.capabilityClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: id}, &cap); err != nil {
+		return nil
+	}
+	return &cap
+}
+
+func (s *Server) validateAndPatchCapability(ctx context.Context, cap *v1alpha1.AgentCapability, req instances.CapabilityUpdateRequest) error {
+	if req.Spec != nil {
+		cap.Spec = *req.Spec
+	}
+	var all v1alpha1.AgentCapabilityList
+	if err := s.capabilityClient.List(ctx, &all, client.InNamespace(cap.Namespace)); err != nil {
+		return err
+	}
+	condition := capabilityseeds.ValidateCapability(cap, all.Items)
+	if condition.Status == metav1.ConditionFalse {
+		return &instances.CapabilityValidationError{Reason: condition.Reason, Message: condition.Message}
+	}
+	return s.capabilityClient.Update(ctx, cap)
+}
+
+func (s *Server) validateCapabilityDryRun(ctx context.Context, cap *v1alpha1.AgentCapability, req instances.CapabilityValidateRequest) (*instances.CapabilityValidateResult, error) {
+	var all v1alpha1.AgentCapabilityList
+	if err := s.capabilityClient.List(ctx, &all, client.InNamespace(cap.Namespace)); err != nil {
+		return nil, err
+	}
+	condition := capabilityseeds.ValidateCapability(cap, all.Items)
+	result := &instances.CapabilityValidateResult{Valid: condition.Status == metav1.ConditionTrue}
+	if !result.Valid {
+		result.Errors = append(result.Errors, fmt.Sprintf("%s: %s", condition.Reason, condition.Message))
+	}
+	return result, nil
 }
