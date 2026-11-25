@@ -299,6 +299,16 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getCapabilities: () => request("/api/capabilities"),
+  getCapability: (id) => request(`/api/capabilities/${encodeURIComponent(id)}`),
+  getCapabilityFleetSettings: (id) => request(`/api/capabilities/${encodeURIComponent(id)}/fleet-settings`),
+  setCapabilityFleetSettings: (id, payload) =>
+    request(`/api/capabilities/${encodeURIComponent(id)}/fleet-settings`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   getHarnessCapabilityLabels: () => request("/api/settings/harness-capability-labels"),
   setHarnessCapabilityLabels: (payload) =>
     request("/api/settings/harness-capability-labels", {
