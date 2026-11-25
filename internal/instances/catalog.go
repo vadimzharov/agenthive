@@ -20,9 +20,6 @@ var buildkitDescription string
 //go:embed catalogdocs/registry.md
 var registryDescription string
 
-//go:embed catalogdocs/code-server.md
-var codeServerDescription string
-
 //go:embed catalogdocs/k8s-sandbox.md
 var k8sSandboxDescription string
 
@@ -179,16 +176,6 @@ func AllCatalogCapabilities() []CatalogCapability {
 			description: registryDescription,
 		},
 		{
-			cap:         codeServerCapability{},
-			catalogID:   "code-server",
-			tier:        "extension",
-			displayName: "Code Server",
-			category:    "Dev tools",
-			hiveLabel:   defaultCodeServerLabel,
-			summary:     "A code-server IDE sidecar sharing the agent's workspace",
-			description: codeServerDescription,
-		},
-		{
 			cap:         k8sSandboxCapability{},
 			catalogID:   "k8s-sandbox",
 			tier:        "extension",
@@ -292,20 +279,6 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultRegistryRepository + `","tag":"` + defaultRegistryTag + `"}`)},
 			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultRegistryRequestsCPU + `","memory":"` + defaultRegistryRequestsMemory + `"},"limits":{"memory":"` + defaultRegistryLimitsMemory + `"}}`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultRegistryLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
-		}
-
-	case "code-server":
-		info.HiveLabel = labels.CodeServerLabel
-		info.Requires = &CapabilityRequires{Toolbox: false}
-		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent"}}
-		info.Adds = &CapabilityAdds{Sidecars: []string{"code-server"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
-		info.Settings = []SettingSchema{
-			{Key: "ide", Type: "surface", Label: "IDE web UI", Password: true, HostSuffix: "code"},
-		}
-		info.FleetSettings = []SettingSchema{
-			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultCodeServerRepository + `","tag":"` + defaultCodeServerTag + `"}`)},
-			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultCodeServerRequestsCPU + `","memory":"` + defaultCodeServerRequestsMemory + `"},"limits":{"memory":"` + defaultCodeServerLimitsMemory + `"}}`)},
-			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultCodeServerLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
 
 	case "k8s-sandbox":

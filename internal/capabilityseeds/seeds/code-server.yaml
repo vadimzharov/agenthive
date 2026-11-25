@@ -1,0 +1,72 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: code-server
+  namespace: agenthive
+spec:
+  displayName: code-server IDE
+  shortName: ide
+  category: Dev tools
+  hiveLabel: IDE
+  summary: "A code-server IDE sidecar sharing the agent's workspace"
+  description: |
+    A code-server IDE sidecar sharing the agent's workspace. Provides a
+    browser-based VS Code-like interface to the same filesystem the agent
+    is working on. Useful for humans who want to inspect or edit files
+    while the agent works.
+  compatibility:
+    agentTypes: ["*"]
+    modes: ["persistent"]
+  requires:
+    toolbox: false
+    adminOnly: false
+  settings:
+    - key: ide
+      type: surface
+      label: "IDE web UI"
+      password: true
+      hostSuffix: code
+  fleetSettings:
+    - key: image
+      type: image
+      default: '{"repository":"codercom/code-server","tag":"4.140.0"}'
+    - key: resources
+      type: resources
+      default: '{"requests":{"cpu":"100m","memory":"256Mi"},"limits":{"memory":"1Gi"}}'
+    - key: label
+      type: string
+      default: "IDE"
+      label: "Hive label"
+      max: 6
+  agent:
+    sidecars:
+      - name: code-server
+        image: "{{ .fleet.image }}"
+        args: ["--bind-addr", "0.0.0.0:8080", "/workspace"]
+        ports:
+          - name: http
+            containerPort: 8080
+        env:
+          - name: PASSWORD
+            value: "{{ .surfaces.ide.password }}"
+          - name: TZ
+            value: "{{ .instance.timezone }}"
+        volumeMounts:
+          - name: workspace
+            mountPath: /workspace
+          - name: code-server-data
+            mountPath: /home/coder/.local/share/code-server
+        resources: "{{ .fleet.resources | toYaml }}"
+        securityContext:
+          allowPrivilegeEscalation: false
+          runAsNonRoot: true
+          capabilities:
+            drop: ["ALL"]
+    volumes:
+      - name: data
+        persistent:
+          size: 2Gi
+    surfaces:
+      - key: ide
+        port: 8080
+    podSecurity: restricted

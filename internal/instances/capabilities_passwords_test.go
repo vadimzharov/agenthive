@@ -25,7 +25,9 @@ func TestCreateRoutesMapPasswordsToWriteOnlyFields(t *testing.T) {
 		},
 	}
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}
-	if _, _, err := translateCreateFlatToCapabilities(&req, &spec); err != nil {
+	// code-server is now an extension, not a hard-coded capability.
+	extensions := []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}}
+	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		t.Fatal(err)
 	}
 	normalizeCapabilities(&spec)
@@ -59,8 +61,8 @@ func TestExtensionSurfacePasswordAcceptedAndReturned(t *testing.T) {
 	req := CreateRequest{
 		Name: "x", AgentType: "opencode",
 		Capabilities: map[string]json.RawMessage{
-			"toolbox":  json.RawMessage(`{}`),
-			"myext":    json.RawMessage(`{"web":{"external":true,"password":"ext-secret"}}`),
+			"toolbox": json.RawMessage(`{}`),
+			"myext":   json.RawMessage(`{"web":{"external":true,"password":"ext-secret"}}`),
 		},
 	}
 	spec := StoredSpec{AgentType: AgentOpenCode, Mode: "persistent"}

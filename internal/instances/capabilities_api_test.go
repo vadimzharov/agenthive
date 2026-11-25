@@ -330,7 +330,7 @@ func TestUpdateMergeNullAndNestedObjects(t *testing.T) {
 		},
 	}
 
-	usedFlat, _, err := translateUpdateFlatToCapabilities(&req, &existing)
+	usedFlat, _, err := translateUpdateFlatToCapabilities(&req, &existing, []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}, {ID: "registry", Tier: "extension"}})
 	if err != nil {
 		t.Fatalf("translateUpdateFlatToCapabilities: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestConflictDetection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := buildTestCreateSpec(AgentOpenCode, "persistent")
-			_, _, err := translateCreateFlatToCapabilities(&tt.req, &spec)
+			_, _, err := translateCreateFlatToCapabilities(&tt.req, &spec, []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}})
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)
@@ -772,7 +772,7 @@ func TestCompatibilityValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateCapabilitiesMap(&tt.spec, tt.spec.AgentType, tt.mode)
+			err := validateCapabilitiesMap(&tt.spec, tt.spec.AgentType, tt.mode, []CapabilityInfo{{ID: "code-server", Tier: "extension", Compatibility: &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent"}}}})
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)

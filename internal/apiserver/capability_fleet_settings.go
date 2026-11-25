@@ -177,7 +177,11 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		labelValues[id] = label
 	}
 	for capability, label := range labelValues {
-		for _, setting := range instances.FindCatalogCapability(capability).FleetSettingsSchema() {
+		c := instances.FindCatalogCapability(capability)
+		if c == nil {
+			continue
+		}
+		for _, setting := range c.FleetSettingsSchema() {
 			if setting.Key == "label" && setting.Max != nil && len(label) > *setting.Max {
 				return fleetValidationError(capability, "label", fmt.Sprintf("must be at most %d characters", *setting.Max))
 			}
