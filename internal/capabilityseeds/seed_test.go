@@ -2,6 +2,7 @@ package capabilityseeds
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -281,3 +282,34 @@ func contains(slice []string, item string) bool {
 }
 
 var _ = fakeclient.NewClientBuilder
+
+func TestSeedSkipsTerminating(t *testing.T) {
+	// Create a CR that is already terminating (has a deletionTimestamp).
+	seed := Seeds()[0]
+	var cap v1alpha1.AgentCapability
+	_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
+	cap.Namespace = "agenthive"
+	cap.Name = "k8s-awareness"
+	cap.Status.SeededHash = hash(seed.YAML)
+	now := metav1.Now()
+	cap.DeletionTimestamp = &now
+	cap.Finalizers = []string{"test-finalizer"}
+	c := newTestClient(&cap)
+	// Re-seed: should skip the terminating CR without error.
+	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
+		t.Fatal(err)
+	}
+	var updated v1alpha1.AgentCapability
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &updated); err != nil {
+		t.Fatal(err)
+	}
+	// The CR should still be terminating and unchanged.
+	if updated.DeletionTimestamp.IsZero() {
+		t.Error("CR should still have deletionTimestamp")
+	}
+	originalSpecHash, _ := json.Marshal(cap.Spec)
+	updatedSpecHash, _ := json.Marshal(updated.Spec)
+	if string(originalSpecHash) != string(updatedSpecHash) {
+		t.Error("terminating CR spec should not be modified by seeding")
+	}
+}

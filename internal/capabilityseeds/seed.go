@@ -75,6 +75,12 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 		return err
 	}
 
+	// Skip CRs that are being deleted — they will be re-created after
+	// the deletion completes on the next startup.
+	if !existing.DeletionTimestamp.IsZero() {
+		return nil
+	}
+
 	liveSpecHash, err := specHash(existing.Spec)
 	if err != nil {
 		return fmt.Errorf("hashing existing spec: %w", err)
