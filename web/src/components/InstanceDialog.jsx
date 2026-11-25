@@ -11,6 +11,10 @@ import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
+import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
+import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
+import { SkillView } from "./instance-dialog/SkillView";
+import { HintButton } from "./instance-dialog/HintButton";
 import { RepoPicker } from "./RepoPicker";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
@@ -208,6 +212,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // form.toolsImageRepository/Tag in sync), since there's no separate
   // free-text fallback to type into anymore.
   const [selectedHarnessImage, setSelectedHarnessImage] = useState("");
+  // Picker/view state for toolbox image, skills, env secrets
+  const [toolboxPickerOpen, setToolboxPickerOpen] = useState(false);
+  const [toolboxViewOpen, setToolboxViewOpen] = useState(false);
+  const [envPickerOpen, setEnvPickerOpen] = useState(false);
+  const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+  const [viewSkill, setViewSkill] = useState(null);
   // Which saved endpoint (if any) last auto-filled llmBaseUrl/
   // llmModels -- purely a UI convenience, never sent to the API:
   // those two form fields remain the actual source of truth, editable
@@ -1397,23 +1407,35 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
                     <Field label="Image">
-                      <Select value={selectedHarnessImage} onValueChange={handleHarnessImageSelect} disabled={toolboxOff}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select an agent tools image" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {selectedHarnessImage === CUSTOM_HARNESS_IMAGE && (
-                            <SelectItem value={CUSTOM_HARNESS_IMAGE}>
-                              {form.toolsImageRepository}:{form.toolsImageTag} (current, not in catalog)
-                            </SelectItem>
-                          )}
-                          {harnessToolImages.map((img) => (
-                            <SelectItem key={img.name} value={img.name}>
-                              {img.name} ({img.repository}:{img.tag}){img.isDefault ? " -- default" : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      {(() => {
+                        const currentImg = harnessToolImages.find((img) => img.name === selectedHarnessImage)
+                          || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
+                            ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
+                            : null);
+                        if (!currentImg) return <p className="text-xs text-muted-foreground">No agent tools image selected.</p>;
+                        return (
+                          <div className="flex items-center gap-3 rounded-md border border-border p-3">
+                            <span
+                              className="flex h-9 w-8 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
+                              style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                            >
+                              TOOLS
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-sm">{currentImg.name}</span>
+                                {currentImg.isDefault && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">default</span>}
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">{currentImg.description}</p>
+                              <code className="text-xs text-muted-foreground">{currentImg.repository}:{currentImg.tag}</code>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Button type="button" variant="ghost" size="sm" onClick={() => setToolboxViewOpen(true)} disabled={toolboxOff}>View</Button>
+                              <Button type="button" variant="secondary" size="sm" onClick={() => setToolboxPickerOpen(true)} disabled={toolboxOff}>Change</Button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                       {harnessToolImages.length === 0 && (
                         <p className="text-xs text-muted-foreground mt-1">
                           No agent tools images configured -- add one on the Harness page.
@@ -1678,27 +1700,54 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
 
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Env secrets</p>
-                    <Hint>Attach any number of saved env bundles.</Hint>
-                    {envCreds.length === 0 && missingEnv.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No env credentials saved yet.</p>
-                    ) : (
-                      <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 mt-5">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Env secrets</p>
+                          <HintButton key="env" />
+                        </div>
+                        <Hint>Attach any number of saved env bundles.</Hint>
+                      </div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setEnvPickerOpen(true)}>
+                        Add env secret
+                      </Button>
+                    </div>
+                    {missingEnv.length > 0 && (
+                      <div className="rounded-md border border-border p-2 space-y-1.5">
                         {missingEnv.map((id) => (
                           <MissingRefRow credential key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
                             const index = f.envCredentialIds.indexOf(id);
                             return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
                           })} />
                         ))}
-                        {envCreds.map((c) => (
-                          <label key={c.id} className="flex items-center gap-2 text-sm">
-                            <Checkbox
-                              checked={form.envCredentialIds.includes(c.id)}
-                              onCheckedChange={(v) => toggleEnvCred(c, v === true)}
-                            />
-                            {c.name} ({(c.envKeys || []).join(", ")}){c.shared ? " · Shared" : ""}
-                          </label>
-                        ))}
+                      </div>
+                    )}
+                    {form.envCredentialIds.length === 0 && missingEnv.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No environment secrets attached yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {form.envCredentialIds.map((id) => {
+                          const cred = envCreds.find((c) => c.id === id);
+                          const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
+                          return (
+                            <div key={id} className="flex items-center gap-3 rounded-md border border-border p-3">
+                              <span
+                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-muted text-[9px] font-bold text-muted-foreground"
+                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                              >
+                                ENV
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-medium text-sm">{name}</span>
+                                  {cred?.shared && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">shared · {cred.owner}</span>}
+                                </div>
+                                <p className="text-xs text-muted-foreground font-mono">{(cred?.envKeys || []).join(" ")}</p>
+                              </div>
+                              <Button type="button" variant="ghost" size="sm" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </>
@@ -1714,12 +1763,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
 
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Attach custom skills</p>
-                    <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
-                    {customSkills.length === 0 && missingSkills.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No custom skills in the library yet. Create one on the Harness page, Skills tab.</p>
-                    ) : (
-                      <div className="rounded-md border border-border p-2 max-h-48 overflow-y-auto space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Attach custom skills</p>
+                          <HintButton key="skills" />
+                        </div>
+                        <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
+                      </div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setSkillPickerOpen(true)}>
+                        Add skill
+                      </Button>
+                    </div>
+                    {missingSkills.length > 0 && (
+                      <div className="rounded-md border border-border p-2 space-y-1.5">
                         {missingSkills.map((n) => (
                           <MissingRefRow
                             key={n}
@@ -1727,31 +1784,38 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
                           />
                         ))}
-                        {customSkills.map((skill) => {
-                          const isOutdated = editingName && instance?.skillsOutdated?.includes(skill.name);
+                      </div>
+                    )}
+                    {form.customSkills.length === 0 && missingSkills.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No skills attached yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {form.customSkills.map((name) => {
+                          const skill = customSkills.find((s) => s.name === name);
+                          const isOutdated = editingName && instance?.skillsOutdated?.includes(name);
                           return (
-                            <label key={skill.name} className="flex items-start gap-2 text-sm">
-                              <Checkbox
-                                checked={form.customSkills.includes(skill.name)}
-                                onCheckedChange={(v) => {
-                                  setForm((f) => ({
-                                    ...f,
-                                    customSkills: v
-                                      ? [...f.customSkills, skill.name]
-                                      : f.customSkills.filter((n) => n !== skill.name),
-                                  }));
-                                }}
-                              />
-                              <div>
+                            <div key={name} className="flex items-center gap-3 rounded-md border border-border p-3">
+                              <span
+                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
+                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                              >
+                                {skill?.hive || "MD"}
+                              </span>
+                              <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-medium">{skill.name}</span>
+                                  <span className="font-medium text-sm">{name}</span>
+                                  {skill?.hive && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">on Hive</span>}
                                   {isOutdated && (
                                     <span className="rounded-full px-1.5 py-0 text-[9px] font-semibold" style={{ background: "#2e1065", color: "#c084fc" }}>changed</span>
                                   )}
                                 </div>
-                                <div className="text-xs text-muted-foreground">{skill.description}</div>
+                                <p className="text-xs text-muted-foreground">{skill?.description}</p>
                               </div>
-                            </label>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button type="button" variant="ghost" size="sm" onClick={() => setViewSkill(skill || { name, description: "(not in library)" })}>View</Button>
+                                <Button type="button" variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}>Remove</Button>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
@@ -1867,6 +1931,42 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           </DialogFooter>
         </form>
       </DialogContent>
+      <ToolboxImagePicker
+        open={toolboxPickerOpen}
+        onOpenChange={setToolboxPickerOpen}
+        images={harnessToolImages}
+        currentId={selectedHarnessImage}
+        onSelect={(img) => handleHarnessImageSelect(img.name)}
+      />
+      <ToolboxImageView
+        open={toolboxViewOpen}
+        onOpenChange={setToolboxViewOpen}
+        image={harnessToolImages.find((img) => img.name === selectedHarnessImage) || null}
+      />
+      <EnvSecretPicker
+        open={envPickerOpen}
+        onOpenChange={setEnvPickerOpen}
+        credentials={envCreds}
+        selectedIds={form.envCredentialIds}
+        onToggle={(cred) => toggleEnvCred(cred, !form.envCredentialIds.includes(cred.id))}
+      />
+      <SkillPicker
+        open={skillPickerOpen}
+        onOpenChange={setSkillPickerOpen}
+        skills={customSkills}
+        selectedNames={form.customSkills}
+        onToggle={(skill) => setForm((f) => ({
+          ...f,
+          customSkills: f.customSkills.includes(skill.name)
+            ? f.customSkills.filter((n) => n !== skill.name)
+            : [...f.customSkills, skill.name],
+        }))}
+      />
+      <SkillView
+        open={!!viewSkill}
+        onOpenChange={(open) => !open && setViewSkill(null)}
+        skill={viewSkill}
+      />
     </Dialog>
   );
 }
