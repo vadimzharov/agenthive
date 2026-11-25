@@ -25,7 +25,8 @@ import (
 
 // RenderAgentBlock renders the entire spec.agent block of an AgentCapability
 // into an AdditionResult. The agent spec is first marshalled to YAML, then
-// templated with the provided context, then decoded into typed structs.
+// templated with the provided context (lowercase map per design), then
+// decoded into typed structs.
 func RenderAgentBlock(
 	cap *v1alpha1.AgentCapability,
 	id string,
@@ -48,21 +49,30 @@ func RenderAgentBlock(
 		return nil, fmt.Errorf("marshalling agent spec: %w", err)
 	}
 
-	ctx := TemplateContext{
-		Instance: InstanceContext{
-			ID:        id,
-			Name:      instanceName,
-			AgentType: agentType,
-			Mode:      mode,
-			Timezone:  timezone,
+	// Build lowercase map context per docs/design/capabilities.md.
+	surfacesMap := make(map[string]interface{}, len(surfaces))
+	for k, sc := range surfaces {
+		surfacesMap[k] = map[string]interface{}{
+			"host":     sc.Host,
+			"url":      sc.URL,
+			"password": sc.Password,
+		}
+	}
+	ctx := map[string]interface{}{
+		"instance": map[string]interface{}{
+			"id":        id,
+			"name":      instanceName,
+			"agentType": agentType,
+			"mode":      mode,
+			"timezone":  timezone,
 		},
-		Release:        namespace,
-		AgentNamespace: namespace,
-		Namespace:      namespace,
-		Settings:       settings,
-		Fleet:          fleet,
-		Secrets:        secrets,
-		Surfaces:       surfaces,
+		"release":         namespace,
+		"agentNamespace":  namespace,
+		"namespace":       namespace,
+		"settings":        settings,
+		"fleet":           fleet,
+		"secrets":         secrets,
+		"surfaces":        surfacesMap,
 	}
 
 	funcMap := template.FuncMap{
@@ -161,7 +171,10 @@ func RenderAgentBlock(
 			vol.VolumeSource.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
 				ClaimName: claimName,
 			}
-			resource, _ := resource.ParseQuantity(vs.Persistent.Size)
+			qty, err := resource.ParseQuantity(vs.Persistent.Size)
+			if err != nil {
+				return nil, fmt.Errorf("invalid persistent volume size %q for volume %q: %w", vs.Persistent.Size, vs.Name, err)
+			}
 			claim := corev1.PersistentVolumeClaim{
 				ObjectMeta: metav1.ObjectMeta{
 					Name:      claimName,
@@ -174,7 +187,7 @@ func RenderAgentBlock(
 					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
 					Resources: corev1.VolumeResourceRequirements{
 						Requests: corev1.ResourceList{
-							corev1.ResourceStorage: resource,
+							corev1.ResourceStorage: qty,
 						},
 					},
 				},
@@ -297,26 +310,7 @@ type AdditionResult struct {
 	PodSecurity    string
 }
 
-// TemplateContext is the context passed to the Go template engine.
-type TemplateContext struct {
-	Instance       InstanceContext
-	Release        string
-	AgentNamespace string
-	Namespace      string
-	Settings       map[string]interface{}
-	Fleet          map[string]interface{}
-	Secrets        map[string]string
-	Surfaces       map[string]SurfaceContext
-}
 
-// InstanceContext holds instance-specific values.
-type InstanceContext struct {
-	ID        string
-	Name      string
-	AgentType string
-	Mode      string
-	Timezone  string
-}
 
 // RenderedAgentSpec is the YAML-decoded form of the rendered agent block.
 type RenderedAgentSpec struct {
@@ -404,12 +398,12 @@ func walkNode(node parse.Node, refs map[string]struct{}) {
 
 	switch n := node.(type) {
 	case *parse.FieldNode:
-		// Check for .Secrets.<key> or .Surfaces.<key>.Password
+		// Only lowercase field names are valid (design: .secrets.*, .surfaces.*.password).
 		ident := n.Ident
-		if len(ident) >= 2 && (ident[0] == "Secrets" || ident[0] == "secrets") {
+		if len(ident) >= 2 && ident[0] == "secrets" {
 			refs[ident[1]] = struct{}{}
 		}
-		if len(ident) >= 3 && (ident[0] == "Surfaces" || ident[0] == "surfaces") && (ident[2] == "Password" || ident[2] == "password") {
+		if len(ident) >= 3 && ident[0] == "surfaces" && ident[2] == "password" {
 			refs["surface."+ident[1]] = struct{}{}
 		}
 		// FieldNode is a leaf node; no children to walk.
@@ -492,14 +486,10 @@ func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID
 
 func findSecretRef(value string, refs map[string]struct{}) string {
 	for ref := range refs {
-		// ref is either a secrets key (e.g. "mykey") or a surface key (e.g. "surface.ide")
+		// Only lowercase template field names are valid.
 		if strings.HasPrefix(ref, "surface.") {
 			surfaceKey := strings.TrimPrefix(ref, "surface.")
 			patterns := []string{
-				"{{ .Surfaces." + surfaceKey + ".Password }}",
-				"{{.Surfaces." + surfaceKey + ".Password}}",
-				"{{ .Surfaces." + surfaceKey + ".password }}",
-				"{{.Surfaces." + surfaceKey + ".password}}",
 				"{{ .surfaces." + surfaceKey + ".password }}",
 				"{{.surfaces." + surfaceKey + ".password}}",
 			}
@@ -510,8 +500,6 @@ func findSecretRef(value string, refs map[string]struct{}) string {
 			}
 		} else {
 			patterns := []string{
-				"{{ .Secrets." + ref + " }}",
-				"{{.Secrets." + ref + "}}",
 				"{{ .secrets." + ref + " }}",
 				"{{.secrets." + ref + "}}",
 			}

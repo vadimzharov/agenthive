@@ -262,7 +262,7 @@ func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]int
 		// reference and emit a secretKeyRef instead of an inline value.
 		password := ""
 		if secretMap != nil && secretMap["surface-"+s.Key+"-password"] != "" {
-			password = fmt.Sprintf("{{ .Surfaces.%s.Password }}", s.Key)
+			password = fmt.Sprintf("{{ .surfaces.%s.password }}", s.Key)
 		}
 		ctxs[s.Key] = capabilityrender.SurfaceContext{
 			Host:     host,

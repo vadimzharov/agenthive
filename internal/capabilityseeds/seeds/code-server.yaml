@@ -41,22 +41,22 @@ spec:
   agent:
     sidecars:
       - name: code-server
-        image: "{{ .Fleet.image.repository }}:{{ .Fleet.image.tag }}"
+        image: "{{ .fleet.image.repository }}:{{ .fleet.image.tag }}"
         args: ["--bind-addr", "0.0.0.0:8080", "/workspace"]
         ports:
           - name: http
             containerPort: 8080
         env:
           - name: PASSWORD
-            value: "{{ .Surfaces.ide.Password }}"
+            value: "{{ .surfaces.ide.password }}"
           - name: TZ
-            value: "{{ .Instance.Timezone }}"
+            value: "{{ .instance.timezone }}"
         volumeMounts:
           - name: workspace
             mountPath: /workspace
           - name: data
             mountPath: /home/coder/.local/share/code-server
-        resources: "{{ .Fleet.resources | toYaml }}"
+        resources: "{{ .fleet.resources | toYaml }}"
         securityContext:
           allowPrivilegeEscalation: false
           runAsNonRoot: true
