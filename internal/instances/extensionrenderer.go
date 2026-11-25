@@ -151,12 +151,13 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		add := podadditions.Addition{
 			Name: id,
 			PodAdditions: podadditions.PodAdditions{
-				Env:            result.Env,
-				InitContainers: result.InitContainers,
-				Sidecars:       result.Sidecars,
-				Volumes:        result.Volumes,
-				AgentMounts:    result.AgentMounts,
-				Objects:        result.Objects,
+				Env:                      result.Env,
+				InitContainers:           result.InitContainers,
+				Sidecars:                 result.Sidecars,
+				Volumes:                  result.Volumes,
+				AgentMounts:              result.AgentMounts,
+				Objects:                  result.Objects,
+				AgentServiceAccountToken: cap.Spec.Agent.ServiceAccountToken,
 			},
 		}
 		additions = append(additions, add)

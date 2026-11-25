@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -661,6 +662,10 @@ func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, for
 		if err := p.teardownBuildNamespace(ctx, spec.buildNamespace()); err != nil {
 			return err
 		}
+	}
+	// Tear down capability namespaces (#326).
+	if err := p.teardownCapabilityNamespaces(ctx, spec); err != nil {
+		return err
 	}
 	return nil
 }
@@ -2236,4 +2241,116 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 		hashes[id] = hash
 	}
 	return hashes
+}
+
+// teardownCapabilityNamespaces removes the namespace, access policies, and
+// RBAC for each extension capability in spec.Capabilities that has a shortName.
+func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+	if p.extensionRenderer == nil || spec.Capabilities == nil {
+		return nil
+	}
+
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id := range spec.Capabilities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		capRaw := spec.Capabilities[id]
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		if cap.Spec.ShortName == "" {
+			continue
+		}
+
+		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+		deletePolicy := "delete"
+		if cap.Spec.Namespace != nil && cap.Spec.Namespace.DeletePolicy == "retain" {
+			deletePolicy = "retain"
+		}
+
+		// Remove RBAC.
+		_ = p.teardownCapabilityRBAC(ctx, capNS)
+		// Remove access policies.
+		p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
+		// Remove namespace.
+		if err := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+	}
+
+	return nil
+}
+
+// applyCapabilityNamespaces creates or updates the namespace, access
+// NetworkPolicies, and RoleBinding for each extension capability in
+// spec.Capabilities that has a shortName (meaning it has its own namespace).
+// requireAbsent is true during create (refuses if namespace belongs to
+// another instance), false during update (updates in place).
+func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
+	if p.extensionRenderer == nil || spec.Capabilities == nil {
+		return nil
+	}
+
+	// Get sandbox settings for default quota values.
+	sandboxSettings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
+
+	// Sort capability IDs for deterministic output.
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id := range spec.Capabilities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		capRaw := spec.Capabilities[id]
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		if !isCapabilityValid(cap) {
+			continue
+		}
+
+		// Only process capabilities with a shortName (they have a namespace).
+		if cap.Spec.ShortName == "" {
+			continue
+		}
+
+		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+
+		// Create/update namespace.
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, requireAbsent); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+
+		// Create access NetworkPolicies.
+		if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, capNS); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+
+		// Create RoleBinding.
+		if err := p.ensureCapabilityRBAC(ctx, spec, cap, capNS); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+	}
+
+	return nil
 }

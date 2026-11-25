@@ -304,7 +304,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepSandbox, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -328,6 +328,13 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 	} else {
 		steps.skip(stepSandbox)
+	}
+	// Capability namespaces: create namespaces, access policies, and RBAC
+	// for each extension capability with a shortName (#326).
+	if err := steps.run(ctx, stepCapabilityNamespaces, func() error {
+		return p.applyCapabilityNamespaces(ctx, spec, true)
+	}); err != nil {
+		return applyResult{}, err
 	}
 	var buildkitCertExpires time.Time
 	var appliedIsolation string
@@ -425,6 +432,15 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
 		}
+		// Add the sandbox SA token as a trusted addition (#326).
+		if spec.K8sSandboxEnabled {
+			extAdditions = append([]podadditions.Addition{{
+				Name: "k8s-sandbox",
+				PodAdditions: podadditions.PodAdditions{
+					AgentServiceAccountToken: true,
+				},
+			}}, extAdditions...)
+		}
 		// Merge extension skills into the chart values' skills map.
 		if len(extSkills) > 0 {
 			if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
@@ -464,7 +480,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepSandbox, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
 
 	var sandboxSettings K8sSandboxSettings
 	if spec.K8sSandboxEnabled || recorded {
@@ -490,7 +506,13 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	} else {
 		steps.skip(stepSandbox)
 	}
-
+	// Capability namespaces: create/update namespaces, access policies, and RBAC
+	// for each extension capability with a shortName (#326).
+	if err := steps.run(ctx, stepCapabilityNamespaces, func() error {
+		return p.applyCapabilityNamespaces(ctx, spec, false)
+	}); err != nil {
+		return applyResult{}, err
+	}
 	// Build namespace: create when buildkit is enabled, tear down when
 	// disabled. The namespace name is deterministic (hive-<id>-build),
 	// so we don't need a separate status field to track it.
@@ -581,6 +603,15 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, spec)
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		// Add the sandbox SA token as a trusted addition (#326).
+		if spec.K8sSandboxEnabled {
+			extAdditions = append([]podadditions.Addition{{
+				Name: "k8s-sandbox",
+				PodAdditions: podadditions.PodAdditions{
+					AgentServiceAccountToken: true,
+				},
+			}}, extAdditions...)
 		}
 		// Merge extension skills into the chart values' skills map.
 		if len(extSkills) > 0 {

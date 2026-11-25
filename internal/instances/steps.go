@@ -14,20 +14,21 @@ import (
 // `kubectl describe agi` show how far a create or edit got, and which step
 // failed.
 const (
-	stepCleanup     = "Clean up earlier attempt"
-	stepNamespace   = "Namespace"
-	stepSandbox     = "Kubernetes sandbox"
-	stepBuildNS     = "Build namespace"
-	stepBuildTLS    = "Buildkit TLS"
-	stepPolicies    = "Quota and network policies"
-	stepCredentials = "Credentials"
-	stepRestore     = "Restore saved config"
-	stepRelease     = "Helm release"
-	stepStuckPods   = "Replace stuck pods"
-	stepSandboxOff  = "Remove sandbox access"
-	stepBuildOff    = "Remove build namespace"
-	stepPodReady    = "Agent pod ready"
-	stepTaskRunning = "Task running"
+	stepCleanup              = "Clean up earlier attempt"
+	stepNamespace            = "Namespace"
+	stepSandbox              = "Kubernetes sandbox"
+	stepBuildNS              = "Build namespace"
+	stepBuildTLS             = "Buildkit TLS"
+	stepCapabilityNamespaces = "Capability namespaces"
+	stepPolicies             = "Quota and network policies"
+	stepCredentials          = "Credentials"
+	stepRestore              = "Restore saved config"
+	stepRelease              = "Helm release"
+	stepStuckPods            = "Replace stuck pods"
+	stepSandboxOff           = "Remove sandbox access"
+	stepBuildOff             = "Remove build namespace"
+	stepPodReady             = "Agent pod ready"
+	stepTaskRunning          = "Task running"
 )
 
 // stepRecorder tracks one apply's steps and writes them to status as each
