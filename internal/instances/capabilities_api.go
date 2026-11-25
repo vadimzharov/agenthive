@@ -64,6 +64,19 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec) (bo
 		return usedFlat, err
 	}
 
+	// Passwords are write-only: route them to the instance Secret path and
+	// never keep them in the map (#339).
+	pws, err := takeSurfacePasswords(req.Capabilities)
+	if err != nil {
+		return usedFlat, err
+	}
+	if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]); err != nil {
+		return usedFlat, err
+	}
+	if err := routeSurfacePassword(&req.CodeServerPassword, "codeServerPassword", "capabilities.code-server.ide.password", pws["code-server"]); err != nil {
+		return usedFlat, err
+	}
+
 	// Start with the map from the request.
 	capMap := make(map[string]json.RawMessage)
 	for k, v := range req.Capabilities {
@@ -325,6 +338,21 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec) (bo
 		}
 	}
 
+	// Passwords are write-only: route them to the instance Secret path and
+	// never merge them into the stored map (#339).
+	if req.Capabilities != nil {
+		pws, err := takeSurfacePasswords(req.Capabilities)
+		if err != nil {
+			return usedFlat, err
+		}
+		if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]); err != nil {
+			return usedFlat, err
+		}
+		if err := routeSurfacePassword(&req.CodeServerPassword, "codeServerPassword", "capabilities.code-server.ide.password", pws["code-server"]); err != nil {
+			return usedFlat, err
+		}
+	}
+
 	// Process the capabilities map first (merge or remove).
 	if req.Capabilities != nil {
 		for id, raw := range req.Capabilities {
@@ -494,19 +522,42 @@ func mergeCapabilitySettings(capMap map[string]json.RawMessage, id string, newRa
 		capMap[id] = newRaw
 		return nil
 	}
-	var existing, incoming map[string]json.RawMessage
+	var existing, incoming map[string]any
 	if err := json.Unmarshal(existingRaw, &existing); err != nil {
 		return fmt.Errorf("capabilities.%s: invalid existing JSON", id)
 	}
 	if err := json.Unmarshal(newRaw, &incoming); err != nil {
 		return fmt.Errorf("capabilities.%s: invalid JSON", id)
 	}
-	for k, v := range incoming {
-		existing[k] = v
+	if existing == nil {
+		existing = map[string]any{}
 	}
-	merged, _ := json.Marshal(existing)
+	deepMergeSettings(existing, incoming)
+	merged, err := json.Marshal(existing)
+	if err != nil {
+		return fmt.Errorf("capabilities.%s: %w", id, err)
+	}
 	capMap[id] = merged
 	return nil
+}
+
+// deepMergeSettings merges incoming into existing (#324 update semantics):
+// nested objects merge key by key, so {"web":{"external":false}} keeps the
+// stored host; a null value deletes that key; anything else replaces it.
+func deepMergeSettings(existing, incoming map[string]any) {
+	for k, v := range incoming {
+		if v == nil {
+			delete(existing, k)
+			continue
+		}
+		in, inIsObj := v.(map[string]any)
+		cur, curIsObj := existing[k].(map[string]any)
+		if inIsObj && curIsObj {
+			deepMergeSettings(cur, in)
+			continue
+		}
+		existing[k] = v
+	}
 }
 
 // validateCapabilitiesMapTypes validates that every entry in the capabilities
