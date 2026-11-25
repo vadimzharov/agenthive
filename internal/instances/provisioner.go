@@ -2161,16 +2161,16 @@ func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredS
 
 // buildExtensionAdditions builds podadditions.Addition objects for all
 // attached extension capabilities from AgentCapability CRs (#325).
-// Returns the additions and any validation errors.
-func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, []string) {
+// Returns the additions, extension skills map, and any validation errors.
+func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, map[string]string, []string) {
 	if p.extensionRenderer == nil {
-		return nil, nil
+		return nil, nil, nil
 	}
 	// Fleet values come from the settings ConfigMap under capability.<id>.<key>.
 	fleetValues := make(map[string]map[string]interface{})
 	secrets := make(map[string]map[string]string)
-	additions, _, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
-	return additions, errors
+	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
+	return additions, skills, errors
 }
 
 // computeCapabilityHashes returns a map of capability ID to the hash of

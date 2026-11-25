@@ -421,9 +421,20 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
-		extAdditions, extErrors := p.buildExtensionAdditions(ctx, spec)
+		extAdditions, extSkills, extErrors := p.buildExtensionAdditions(ctx, spec)
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		// Merge extension skills into the chart values' skills map.
+		if len(extSkills) > 0 {
+			if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
+				for name, content := range extSkills {
+					skillsMap[name] = map[string]interface{}{
+						"enabled": true,
+						"content": content,
+					}
+				}
+			}
 		}
 		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
@@ -567,9 +578,20 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
-		extAdditions, extErrors := p.buildExtensionAdditions(ctx, spec)
+		extAdditions, extSkills, extErrors := p.buildExtensionAdditions(ctx, spec)
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		// Merge extension skills into the chart values' skills map.
+		if len(extSkills) > 0 {
+			if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
+				for name, content := range extSkills {
+					skillsMap[name] = map[string]interface{}{
+						"enabled": true,
+						"content": content,
+					}
+				}
+			}
 		}
 		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {

@@ -14,13 +14,70 @@ import (
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 )
 
-// renderAgentPodSpec renders the instance chart for agentType/mode and
-// returns the agent's pod spec: the StatefulSet's for persistent, the
-// task Job's for task mode.
-func renderAgentPodSpec(t *testing.T, agentType, mode string) corev1.PodSpec {
+// oldK8SAwarenessSkillContent is the skill content from main's values.yaml
+// before k8s-awareness was moved to an AgentCapability CR (#325). Used for
+// the equivalence test.
+const oldK8SAwarenessSkillContent = `---
+name: Kubernetes awareness
+description: What this environment's own hosting actually is -- use this whenever you need to reason about your own runtime (logs, restarts, networking, disk persistence), not a separate cluster you deploy into.
+---
+
+This instance runs as a single container in a Kubernetes Pod (a
+StatefulSet, or in task mode a one-shot Job) -- not Docker Compose,
+not a plain VM, and not (by itself) access to the Kubernetes API.
+
+## What this means in practice
+
+- **Logs**: stdout/stderr are captured by the kubelet, not a local
+  log file you control the rotation of.
+- **Restarts**: if this container crashes or its node is replaced,
+  Kubernetes restarts it from the same image -- anything not
+  written to a mounted PersistentVolumeClaim (config/data/workspace)
+  is lost.
+- **Networking**: this pod reaches any other bundled service (e.g.
+  buildkitd, the registry) by Kubernetes Service DNS name, read
+  from an env var -- never by guessing an IP.
+- **No cluster access by default**: this is informational only. If
+  the Kubernetes sandbox capability is also enabled, it grants
+  admin access to one separate namespace for deploying/testing
+  manifests -- see that skill for how to use it; it is not the
+  same thing as this pod's own hosting.
+
+## Working principles
+
+1. **Don't assume Docker.** No Docker socket, no ` + "`" + `docker` + "`" + ` CLI
+   access to the host, no local image store.
+2. **Don't assume host filesystem persistence.** Only mounted
+   PersistentVolumeClaims survive a restart.
+`
+
+// k8sAwarenessSkillContent is the skill content from the seeded k8s-awareness
+// AgentCapability CR, used for rendering tests and equivalence checks.
+func k8sAwarenessSkillContent() string {
+	seeds := capabilityseeds.Seeds()
+	for _, s := range seeds {
+		if s.ID == "k8s-awareness" {
+			var cap v1alpha1.AgentCapability
+			if err := yaml.Unmarshal([]byte(s.YAML), &cap); err != nil {
+				return ""
+			}
+			if cap.Spec.Skill != nil {
+				return cap.Spec.Skill.Content
+			}
+		}
+	}
+	return ""
+}
+
+// renderAgentPodSpecWithSkills renders the instance chart for agentType/mode
+// with the given skills map and returns the agent's pod spec: the StatefulSet's
+// for persistent, the task Job's for task mode.
+func renderAgentPodSpecWithSkills(t *testing.T, agentType, mode string, skills map[string]interface{}) corev1.PodSpec {
 	t.Helper()
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
@@ -35,10 +92,8 @@ func renderAgentPodSpec(t *testing.T, agentType, mode string) corev1.PodSpec {
 		"mode":         mode,
 		"runtimeImage": map[string]interface{}{"repository": "example/runtime", "tag": "test"},
 		"task":         map[string]interface{}{"instructions": "test"},
-		"skills": map[string]interface{}{
-			"k8s-awareness": map[string]interface{}{"enabled": false},
-		},
-		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
+		"skills":       skills,
+		"buildkit":     map[string]interface{}{"enabled": true, "namespace": "test-build"},
 	}
 	values, err := chartutil.ToRenderValues(chart, raw, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
 	if err != nil {
@@ -66,6 +121,15 @@ func renderAgentPodSpec(t *testing.T, agentType, mode string) corev1.PodSpec {
 	}
 	t.Fatalf("no agent workload rendered for %s/%s", agentType, mode)
 	return corev1.PodSpec{}
+}
+
+// renderAgentPodSpec renders the instance chart for agentType/mode and
+// returns the agent's pod spec: the StatefulSet's for persistent, the
+// task Job's for task mode.
+func renderAgentPodSpec(t *testing.T, agentType, mode string) corev1.PodSpec {
+	return renderAgentPodSpecWithSkills(t, agentType, mode, map[string]interface{}{
+		"k8s-awareness": map[string]interface{}{"enabled": false},
+	})
 }
 
 // TestGitConfigGlobalOnConfigVolume: every agent container, persistent and
@@ -109,17 +173,26 @@ func TestGitConfigGlobalOnConfigVolume(t *testing.T) {
 // TestCodexAgentsSkillsPersisted: persistent Codex mounts the config PVC a
 // second time at ~/.agents/skills (subPath agents-skills), with AgentHive's
 // read-only skill mounts nested inside it; task mode and the other agent
-// types get no such mount.
+// types get no such mount. The k8s-awareness skill is rendered with the
+// extension renderer (#325) and appears as a nested read-only mount.
 func TestCodexAgentsSkillsPersisted(t *testing.T) {
 	const skillsDir = "/home/codex/.agents/skills"
-	spec := renderAgentPodSpec(t, "codex", "persistent")
+	skillContent := k8sAwarenessSkillContent()
+	if skillContent == "" {
+		t.Fatal("k8s-awareness seed skill content not found")
+	}
+	spec := renderAgentPodSpecWithSkills(t, "codex", "persistent", map[string]interface{}{
+		"k8s-awareness": map[string]interface{}{"enabled": true, "content": skillContent},
+	})
 	var parent *corev1.VolumeMount
+	var nestedSkillMount *corev1.VolumeMount
 	for i, vm := range spec.Containers[0].VolumeMounts {
 		if vm.MountPath == skillsDir {
 			parent = &spec.Containers[0].VolumeMounts[i]
 		}
-		// k8s-awareness skill is now CR-based (#325) and rendered via the
-		// extension renderer, not the chart's values.yaml.
+		if vm.Name == "skill-k8s-awareness" && strings.HasSuffix(vm.MountPath, "k8s-awareness") {
+			nestedSkillMount = &spec.Containers[0].VolumeMounts[i]
+		}
 	}
 	if parent == nil {
 		t.Fatalf("persistent codex: no mount at %s", skillsDir)
@@ -127,9 +200,11 @@ func TestCodexAgentsSkillsPersisted(t *testing.T) {
 	if parent.Name != "config" || parent.SubPath != "agents-skills" || parent.ReadOnly {
 		t.Errorf("persistent codex: %s mount = %+v, want writable config volume with subPath agents-skills", skillsDir, *parent)
 	}
-	// k8s-awareness skill is now CR-based (#325) and rendered via the
-	// extension renderer, not the chart's values.yaml. The nested skill
-	// mount no longer exists in the chart render.
+	if nestedSkillMount == nil {
+		t.Errorf("persistent codex: missing nested read-only skill mount for k8s-awareness")
+	} else if !nestedSkillMount.ReadOnly {
+		t.Errorf("persistent codex: k8s-awareness skill mount should be read-only")
+	}
 
 	for _, c := range []struct{ agentType, mode string }{{"codex", "task"}, {"opencode", "persistent"}, {"claude", "persistent"}} {
 		for _, vm := range renderAgentPodSpec(t, c.agentType, c.mode).Containers[0].VolumeMounts {
@@ -137,5 +212,18 @@ func TestCodexAgentsSkillsPersisted(t *testing.T) {
 				t.Errorf("%s/%s should not mount subPath agents-skills (at %s)", c.agentType, c.mode, vm.MountPath)
 			}
 		}
+	}
+}
+
+// TestK8SAwarenessSkillEquivalence verifies that the k8s-awareness skill
+// content from the AgentCapability CR seed (#325) matches the content that
+// main's values.yaml delivered before the migration.
+func TestK8SAwarenessSkillEquivalence(t *testing.T) {
+	seedContent := k8sAwarenessSkillContent()
+	if seedContent == "" {
+		t.Fatal("k8s-awareness seed skill content not found")
+	}
+	if seedContent != oldK8SAwarenessSkillContent {
+		t.Errorf("seed skill content differs from main's values.yaml content\n--- seed ---\n%s\n--- old ---\n%s", seedContent, oldK8SAwarenessSkillContent)
 	}
 }
