@@ -2100,6 +2100,12 @@ func (s *Server) validateCapabilityDryRun(ctx context.Context, cap *v1alpha1.Age
 	if err := s.capabilityClient.List(ctx, &all, client.InNamespace(cap.Namespace)); err != nil {
 		return nil, err
 	}
+	// If a spec is provided in the request, validate that instead of the current CR.
+	if req.Spec != nil {
+		dryCap := cap.DeepCopy()
+		dryCap.Spec = *req.Spec
+		cap = dryCap
+	}
 	condition := capabilityseeds.ValidateCapability(cap, all.Items)
 	result := &instances.CapabilityValidateResult{Valid: condition.Status == metav1.ConditionTrue}
 	if !result.Valid {
