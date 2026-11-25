@@ -214,7 +214,7 @@ func TestCodeServerEquivalence(t *testing.T) {
 	}
 
 	// --- Objects: Service, Secret, Ingress, and no PVC ---
-	var foundService, foundSecret, foundIngress bool
+	var foundService, foundIngress bool
 	for _, obj := range add.Objects {
 		switch obj.GetKind() {
 		case "PersistentVolumeClaim":
@@ -225,7 +225,12 @@ func TestCodeServerEquivalence(t *testing.T) {
 				t.Errorf("Service name = %q, want code-server", obj.GetName())
 			}
 		case "Secret":
-			foundSecret = true
+			// code-server-auth is written by AgentHive outside the Helm
+			// release (it already exists, unmanaged by Helm, on agents
+			// created before #325); a Helm-owned copy blocks their upgrade.
+			if obj.GetName() == "code-server-auth" {
+				t.Error("code-server-auth must not be rendered into the Helm release")
+			}
 		case "Ingress":
 			foundIngress = true
 			if obj.GetName() != "code-server" {
@@ -235,9 +240,6 @@ func TestCodeServerEquivalence(t *testing.T) {
 	}
 	if !foundService {
 		t.Error("missing Service object")
-	}
-	if !foundSecret {
-		t.Error("missing Secret object")
 	}
 	if !foundIngress {
 		t.Error("missing Ingress object")
@@ -680,19 +682,22 @@ func TestCodeServerOldVsNew(t *testing.T) {
 		}
 	}
 
-	// --- Secret comparison ---
-	var newSecretObj *unstructured.Unstructured
+	// --- The password Secret: as on main, code-server reads code-server-auth,
+	// which AgentHive writes outside the Helm release. It must not be in the
+	// rendered objects, and the extension may reference it (ManagedSecrets).
 	for _, obj := range additions[0].Objects {
-		if obj.GetKind() == "Secret" {
-			newSecretObj = obj
-			break
+		if obj.GetKind() == "Secret" && obj.GetName() == "code-server-auth" {
+			t.Error("code-server-auth must not be rendered into the Helm release")
 		}
 	}
-	if newSecretObj == nil {
-		t.Fatal("new path has no Secret object")
+	managed := false
+	for _, name := range additions[0].ManagedSecrets {
+		if name == "code-server-auth" {
+			managed = true
+		}
 	}
-	if newSecretObj.GetName() != "code-server-auth" {
-		t.Errorf("Secret name: golden=%q new=%q", "code-server-auth", newSecretObj.GetName())
+	if !managed {
+		t.Error("code-server-auth must be in the extension's ManagedSecrets")
 	}
 }
 

@@ -53,6 +53,12 @@ type PodAdditions struct {
 	// addition: the extension-volume allowlist does not permit extensions
 	// to create this volume themselves (#326, correction 1).
 	AgentServiceAccountToken bool
+	// ManagedSecrets names Secrets AgentHive itself writes for this
+	// extension outside the Helm release (its generated-secrets Secret, and
+	// code-server's legacy code-server-auth). The extension's containers may
+	// reference them like their own. Set only by AgentHive's renderer, never
+	// from a capability definition.
+	ManagedSecrets []string
 }
 
 // Addition associates pod additions with the extension that contributed them.
@@ -194,6 +200,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			owner = "unknown"
 		}
 		ownSecrets := make(map[string]struct{})
+		for _, name := range add.ManagedSecrets {
+			ownSecrets[name] = struct{}{}
+		}
 		ownConfigMaps := make(map[string]struct{})
 		ownClaims := make(map[string]struct{})
 		for _, obj := range add.Objects {

@@ -284,62 +284,11 @@ func RenderAgentBlock(
 		}
 	}
 
-	// Collect all envFrom Secret references from sidecars and init containers,
-	// so the post-renderer knows they are owned by this extension.
-	envFromSecrets := make(map[string]struct{})
-	for _, sc := range rendered.Sidecars {
-		for _, ef := range sc.EnvFrom {
-			if ef.SecretRef != nil {
-				envFromSecrets[ef.SecretRef.Name] = struct{}{}
-			}
-		}
-	}
-	for _, ic := range rendered.InitContainers {
-		for _, ef := range ic.EnvFrom {
-			if ef.SecretRef != nil {
-				envFromSecrets[ef.SecretRef.Name] = struct{}{}
-			}
-		}
-	}
-	// Create envFrom Secrets that the extension owns. For code-server, the
-	// seed references code-server-auth; create it with the surface password
-	// mapped to the PASSWORD key.
-	for secretName := range envFromSecrets {
-		// Check if this Secret is already in Objects.
-		alreadyExists := false
-		for _, obj := range result.Objects {
-			if obj.GetKind() == "Secret" && obj.GetName() == secretName {
-				alreadyExists = true
-				break
-			}
-		}
-		if alreadyExists {
-			continue
-		}
-		// Build the Secret data from surface passwords.
-		secretData := make(map[string]interface{})
-		for surfaceKey, sc := range surfaces {
-			if sc.Password != "" {
-				// Map surface password to PASSWORD key for compatibility with
-				// code-server's expectation (code-server reads PASSWORD env var).
-				secretData["PASSWORD"] = base64.StdEncoding.EncodeToString([]byte(sc.Password))
-				_ = surfaceKey
-			}
-		}
-		if len(secretData) == 0 {
-			continue
-		}
-		secret := &unstructured.Unstructured{Object: map[string]interface{}{
-			"apiVersion": "v1",
-			"kind":       "Secret",
-			"metadata": map[string]interface{}{
-				"name":      secretName,
-				"namespace": namespace,
-			},
-			"data": secretData,
-		}}
-		result.Objects = append(result.Objects, secret)
-	}
+	// envFrom Secrets are never rendered into the Helm release. AgentHive
+	// writes them itself, outside Helm: code-server's code-server-auth is
+	// written by the provisioner (managed-by agenthive) and already exists
+	// on agents created before #325, so a Helm-owned copy can't be adopted
+	// and blocks their upgrade.
 
 	result.PodSecurity = rendered.PodSecurity
 

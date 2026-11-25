@@ -183,6 +183,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				AgentMounts:              result.AgentMounts,
 				Objects:                  objects,
 				AgentServiceAccountToken: cap.Spec.Agent.ServiceAccountToken,
+				ManagedSecrets:           managedSecretsFor(id, spec.Namespace),
 			},
 		}
 		additions = append(additions, add)
@@ -370,4 +371,17 @@ type CapabilityValidationError struct {
 
 func (e *CapabilityValidationError) Error() string {
 	return e.Reason + ": " + e.Message
+}
+
+// managedSecretsFor lists the Secrets AgentHive writes for an extension
+// outside the Helm release, which the extension's containers may reference:
+// its generated-secrets Secret, and for code-server the legacy
+// code-server-auth (the one password store code-server has always read,
+// kept through the deprecation window; #328 removes the alias).
+func managedSecretsFor(capID, namespace string) []string {
+	names := []string{extensionSecretName(namespace, capID)}
+	if capID == "code-server" {
+		names = append(names, "code-server-auth")
+	}
+	return names
 }
