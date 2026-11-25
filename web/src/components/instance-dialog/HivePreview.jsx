@@ -13,23 +13,30 @@ const RING2_AXIAL = [
 ];
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
-function Hex({ label, kind, className, badge, title, style }) {
+function Hex({ label, kind, className, badge, title, style, added, removed }) {
   const isSkill = kind === "skill";
   const isSlot = kind === "slot";
+  const outerBg = added ? "bg-sky-400" : removed ? "bg-red-400" : isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white";
+  const innerBg = isSkill || isSlot ? "bg-background text-muted-foreground" : "bg-accent text-accent-foreground";
+  const innerColor = removed ? "text-red-400 line-through" : innerBg;
   return (
-    <div className={cn("absolute", className)} title={title || label} style={style}>
-      <div className={cn("absolute inset-0", isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white")} style={{ clipPath: HEX_CLIP }} />
+    <div className={cn("absolute focus-visible:outline-none", className)} title={title || label} style={style} tabIndex={0}>
+      <div className={cn("absolute inset-0", outerBg)} style={{ clipPath: HEX_CLIP }} />
       <div
         className={cn(
           "absolute inset-[2px] flex items-center justify-center font-bold text-[9px]",
-          isSkill || isSlot ? "bg-background text-muted-foreground" : "bg-accent text-accent-foreground",
+          innerColor,
+          removed ? "line-through" : "",
         )}
         style={{ clipPath: HEX_CLIP }}
       >
         {label}
       </div>
       {badge && (
-        <span className="absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground z-10">
+        <span className={cn(
+          "absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] font-bold z-10",
+          added ? "bg-sky-400 text-accent-foreground" : "bg-red-400 text-white",
+        )}>
           {badge}
         </span>
       )}
@@ -128,11 +135,10 @@ export function HivePreview({
                 label={item?.label || ""}
                 kind={item?.kind || "slot"}
                 title={item?.label}
-                badge={item?.added ? "+" : item?.removed ? "−" : undefined}
-                className={cn(
-                  item?.removed ? "opacity-40" : "",
-                  item?.added ? "ring-2 ring-blue-400" : "",
-                )}
+                badge={editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
+                added={!!item?.added}
+                removed={!!item?.removed}
+                className={item?.removed ? "opacity-40" : ""}
                 style={{
                   left: bounds.left,
                   top: bounds.top,
