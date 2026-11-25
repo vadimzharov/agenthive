@@ -97,7 +97,6 @@ var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	registryCapability{},
 	k8sSandboxCapability{},
-	k8sAwarenessCapability{},
 	codeServerCapability{},
 	browserCapability{},
 	opencodeTerminalCapability{},
@@ -254,21 +253,6 @@ func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[stri
 	}
 }
 func (k8sSandboxCapability) isSkillProvider() {}
-
-// k8sAwarenessCapability: a pure skill, no infrastructure at all -- unlike
-// every other capability here, ApplyValues contributes nothing to the
-// values map beyond what the shared skills-loop in buildValues already
-// adds for any SkillProvider (enabled/content). Tells the agent what its
-// own hosting actually is (a pod, not Compose/a VM) -- see
-// charts/agenthive-instance/values.yaml's skills.k8s-awareness content.
-type k8sAwarenessCapability struct{}
-
-func (k8sAwarenessCapability) RequiresToolbox() bool                                 { return false } // a pure skill, no binaries
-func (k8sAwarenessCapability) Name() string                                          { return "k8s-awareness" }
-func (k8sAwarenessCapability) Enabled(spec StoredSpec) bool                          { return spec.K8sAwarenessEnabled }
-func (k8sAwarenessCapability) Validate(StoredSpec, AgentType) error                  { return nil }
-func (k8sAwarenessCapability) ApplyValues(capabilityContext, map[string]interface{}) {}
-func (k8sAwarenessCapability) isSkillProvider()                                      {}
 
 // codeServerCapability: code-server as a second, browser-based IDE sidecar
 // -- see templates/code-server-service.yaml and the codeServer container

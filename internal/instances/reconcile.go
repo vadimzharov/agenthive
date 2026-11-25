@@ -416,9 +416,27 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err != nil {
 			return err
 		}
+		// Compute capability definition hashes for update detection (#325).
+		inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
-		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, nil)
+		// Build extension additions from AgentCapability CRs (#325).
+		extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, spec)
+		if len(extErrors) > 0 {
+			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		// Merge extension skills into the chart values' skills map.
+		if len(extSkills) > 0 {
+			if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
+				for name, content := range extSkills {
+					skillsMap[name] = map[string]interface{}{
+						"enabled": true,
+						"content": content,
+					}
+				}
+			}
+		}
+		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
@@ -555,9 +573,27 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err != nil {
 			return err
 		}
+		// Compute capability definition hashes for update detection (#325).
+		inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
-		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, nil)
+		// Build extension additions from AgentCapability CRs (#325).
+		extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, spec)
+		if len(extErrors) > 0 {
+			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		// Merge extension skills into the chart values' skills map.
+		if len(extSkills) > 0 {
+			if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
+				for name, content := range extSkills {
+					skillsMap[name] = map[string]interface{}{
+						"enabled": true,
+						"content": content,
+					}
+				}
+			}
+		}
+		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
 		}

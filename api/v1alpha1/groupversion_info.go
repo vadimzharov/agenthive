@@ -32,7 +32,7 @@ var (
 )
 
 func addKnownTypes(scheme *runtime.Scheme) error {
-	scheme.AddKnownTypes(GroupVersion, &AgentInstance{}, &AgentInstanceList{})
+	scheme.AddKnownTypes(GroupVersion, &AgentInstance{}, &AgentInstanceList{}, &AgentCapability{}, &AgentCapabilityList{})
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 	return nil
 }
