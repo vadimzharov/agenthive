@@ -54,13 +54,11 @@ export function CapabilityView({ open, onOpenChange, capability, onAdd }) {
               {c.addsToPod || "sidecar"}
             </KVRow>
             <KVRow label="Requires">
-              {c.requires?.toolbox && "the toolbox"}
-              {c.requires?.adminOnly && " admin access"}
-              {!c.requires?.toolbox && !c.requires?.adminOnly && "nothing special"}
+              {[c.requires?.toolbox && "the toolbox", c.requires?.adminOnly && "an admin to add it"].filter(Boolean).join(", ") || "nothing special"}
             </KVRow>
             <KVRow label="Works with">
               {(c.compatibility?.agentTypes || []).length > 0
-                ? (c.compatibility.agentTypes || []).join(", ")
+                ? (c.compatibility.agentTypes.includes("*") ? "all agents" : c.compatibility.agentTypes.join(", "))
                 : "all agents"}
               {" · "}
               {(c.compatibility?.modes || []).length > 0
