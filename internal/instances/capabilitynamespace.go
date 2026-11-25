@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log"
 	"text/template"
 	"time"
 
@@ -74,6 +75,7 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 			psaEnforce = "restricted"
 		}
 	}
+	log.Printf("DEBUG ensureCapabilityNamespace: cap=%s psaEnforce=%q fleetValues=%v", cap.Name, psaEnforce, fleetValues)
 
 	labels := map[string]string{
 		managedByLabel:                       managedByValue,
