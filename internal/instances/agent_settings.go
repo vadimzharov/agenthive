@@ -1500,6 +1500,8 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 
 // GetExtensionFleetSettings returns the fleet settings for an extension
 // capability stored under capability.<id>.<key> in the ConfigMap.
+// For k8s-sandbox, also reads legacy k8sSandbox.* keys and maps them
+// to the capability schema keys (dual-read alias).
 func (s *AgentSettingsStore) GetExtensionFleetSettings(ctx context.Context, id string) (map[string]string, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
@@ -1513,7 +1515,33 @@ func (s *AgentSettingsStore) GetExtensionFleetSettings(ctx context.Context, id s
 			result[key] = v
 		}
 	}
+	// Dual-read alias for k8s-sandbox: also check legacy k8sSandbox.* keys.
+	if id == "k8s-sandbox" {
+		legacyMap := map[string]string{
+			k8sSandboxPodSecurityLevelKey:    "podSecurity",
+			k8sSandboxAutoDeleteNamespaceKey: "deletePolicy",
+		}
+		for legacyKey, schemaKey := range legacyMap {
+			if v, ok := data[legacyKey]; ok && v != "" {
+				if _, exists := result[schemaKey]; !exists {
+					// Map deletePolicy: "true"/"false" -> "delete"/"retain"
+					if schemaKey == "deletePolicy" {
+						result[schemaKey] = mapDeletePolicy(v)
+					} else {
+						result[schemaKey] = v
+					}
+				}
+			}
+		}
+	}
 	return result, nil
+}
+
+func mapDeletePolicy(v string) string {
+	if v == "false" {
+		return "retain"
+	}
+	return "delete"
 }
 
 // SetExtensionFleetSettings writes fleet settings for an extension
