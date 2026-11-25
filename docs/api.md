@@ -1578,6 +1578,11 @@ The capability catalog exposes the 8 built-in capabilities (toolbox, terminal,
 browser, buildkit, registry, code-server, k8s-awareness, k8s-sandbox) with
 their schema, defaults, and per-caller availability.
 
+Built-in extension capabilities (e.g. `k8s-awareness`) are seeded as
+`AgentCapability` CRs at startup. If deleted, they are re-created on the
+next AgentHive restart. To stop offering a built-in, disable it with gating
+rather than deleting the CR.
+
 ### `GET /api/capabilities`
 
 Returns the ordered list of all capabilities. The list response omits
