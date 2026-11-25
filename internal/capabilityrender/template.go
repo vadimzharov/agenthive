@@ -37,6 +37,7 @@ func RenderAgentBlock(
 	fleet map[string]interface{},
 	secrets map[string]string,
 	surfaces map[string]SurfaceContext,
+	capabilityNamespace string,
 ) (*AdditionResult, error) {
 	if cap.Spec.Agent == nil {
 		return nil, nil
@@ -55,13 +56,14 @@ func RenderAgentBlock(
 			Mode:      mode,
 			Timezone:  timezone,
 		},
-		Release:        namespace,
-		AgentNamespace: namespace,
-		Namespace:      namespace,
-		Settings:       settings,
-		Fleet:          fleet,
-		Secrets:        secrets,
-		Surfaces:       surfaces,
+		Release:             namespace,
+		AgentNamespace:      namespace,
+		Namespace:           namespace,
+		CapabilityNamespace: capabilityNamespace,
+		Settings:            settings,
+		Fleet:               fleet,
+		Secrets:             secrets,
+		Surfaces:            surfaces,
 	}
 
 	funcMap := template.FuncMap{
@@ -272,14 +274,15 @@ type AdditionResult struct {
 
 // TemplateContext is the context passed to the Go template engine.
 type TemplateContext struct {
-	Instance       InstanceContext
-	Release        string
-	AgentNamespace string
-	Namespace      string
-	Settings       map[string]interface{}
-	Fleet          map[string]interface{}
-	Secrets        map[string]string
-	Surfaces       map[string]SurfaceContext
+	Instance            InstanceContext
+	Release             string
+	AgentNamespace      string
+	Namespace           string
+	CapabilityNamespace string
+	Settings            map[string]interface{}
+	Fleet               map[string]interface{}
+	Secrets             map[string]string
+	Surfaces            map[string]SurfaceContext
 }
 
 // InstanceContext holds instance-specific values.

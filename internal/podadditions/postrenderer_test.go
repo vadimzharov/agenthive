@@ -498,6 +498,148 @@ func TestVolumeAllowlist(t *testing.T) {
 	}
 }
 
+func TestServiceAccountToken(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent", nil)
+
+	t.Run("token volume and mount added on agent only", func(t *testing.T) {
+		output, err := NewPostRenderer("hive-test", "restricted", []Addition{{
+			Name:         "sandbox",
+			PodAdditions: PodAdditions{AgentServiceAccountToken: true},
+		}}).Run(bytes.NewBuffer(base))
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects := parseObjects(t, output.Bytes())
+		for _, object := range objects {
+			if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
+				var ss appsv1.StatefulSet
+				decodeObject(t, object, &ss)
+				pod := ss.Spec.Template.Spec
+				// Volume exists.
+				foundVol := false
+				for _, v := range pod.Volumes {
+					if v.Name == saTokenVolumeName {
+						foundVol = true
+						if v.VolumeSource.Projected == nil {
+							t.Fatal("expected projected volume")
+						}
+						sources := v.VolumeSource.Projected.Sources
+						if len(sources) != 3 {
+							t.Fatalf("expected 3 projected sources, got %d", len(sources))
+						}
+						// Check serviceAccountToken source has no audience.
+						if sources[0].ServiceAccountToken == nil {
+							t.Fatal("expected serviceAccountToken source")
+						}
+						if sources[0].ServiceAccountToken.Audience != "" {
+							t.Fatalf("expected empty audience, got %q", sources[0].ServiceAccountToken.Audience)
+						}
+						// Check kube-root-ca.crt configmap source.
+						if sources[1].ConfigMap == nil || sources[1].ConfigMap.Name != "kube-root-ca.crt" {
+							t.Fatal("expected kube-root-ca.crt configmap source")
+						}
+						// Check downwardAPI source.
+						if sources[2].DownwardAPI == nil {
+							t.Fatal("expected downwardAPI source")
+						}
+					}
+				}
+				if !foundVol {
+					t.Fatal("agent-sa-token volume not found")
+				}
+				// Agent container has the mount, read-only.
+				agent := pod.Containers[0]
+				foundMount := false
+				for _, m := range agent.VolumeMounts {
+					if m.Name == saTokenVolumeName {
+						foundMount = true
+						if m.MountPath != saTokenMountPath {
+							t.Fatalf("mount path = %q, want %q", m.MountPath, saTokenMountPath)
+						}
+						if !m.ReadOnly {
+							t.Fatal("token mount must be read-only")
+						}
+					}
+				}
+				if !foundMount {
+					t.Fatal("agent container missing token mount")
+				}
+				// Sidecars do NOT have the mount.
+				for i, c := range pod.Containers {
+					if c.Name == "agent" {
+						continue
+					}
+					for _, m := range c.VolumeMounts {
+						if m.Name == saTokenVolumeName {
+							t.Fatalf("sidecar %q (index %d) must not have token mount", c.Name, i)
+						}
+					}
+				}
+			}
+		}
+	})
+
+	t.Run("sidecar mounting agent-sa-token is rejected", func(t *testing.T) {
+		add := Addition{
+			Name: "bad",
+			PodAdditions: PodAdditions{
+				Sidecars: []corev1.Container{{
+					Name:            "sidecar",
+					Image:           "busybox",
+					SecurityContext: restrictedSecurityContext(),
+					VolumeMounts:    []corev1.VolumeMount{{Name: saTokenVolumeName, MountPath: "/token"}},
+				}},
+			},
+		}
+		_, err := NewPostRenderer("ns", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
+		if err == nil || !bytes.Contains([]byte(err.Error()), []byte("must not mount")) {
+			t.Fatalf("error = %v, want 'must not mount'", err)
+		}
+	})
+
+	t.Run("existing agent-sa-token volume is an error", func(t *testing.T) {
+		add := Addition{
+			Name: "sandbox",
+			PodAdditions: PodAdditions{
+				Volumes: []corev1.Volume{{
+					Name:         saTokenVolumeName,
+					VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
+				}},
+				AgentServiceAccountToken: true,
+			},
+		}
+		_, err := NewPostRenderer("ns", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
+		if err == nil || !bytes.Contains([]byte(err.Error()), []byte("already exists")) {
+			t.Fatalf("error = %v, want 'already exists'", err)
+		}
+	})
+
+	t.Run("no extension requesting token means no volume", func(t *testing.T) {
+		add := Addition{
+			Name: "other",
+			PodAdditions: PodAdditions{
+				Env: []corev1.EnvVar{{Name: "FOO", Value: "bar"}},
+			},
+		}
+		output, err := NewPostRenderer("ns", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
+		if err != nil {
+			t.Fatal(err)
+		}
+		objects := parseObjects(t, output.Bytes())
+		for _, object := range objects {
+			if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
+				var ss appsv1.StatefulSet
+				decodeObject(t, object, &ss)
+				for _, v := range ss.Spec.Template.Spec.Volumes {
+					if v.Name == saTokenVolumeName {
+						t.Fatal("token volume should not exist when no extension requests it")
+					}
+				}
+			}
+		}
+	})
+}
+
 func TestProjectedOwnSecretPlusDownwardAPI(t *testing.T) {
 	base := renderChart(t, "opencode", "persistent", nil)
 	cm := &unstructured.Unstructured{Object: map[string]interface{}{

@@ -77,15 +77,10 @@ spec:
         # runs as root with added caps. Setting runAsNonRoot here would
         # reject the browser container. Agent containers set runAsUser,
         # runAsGroup, runAsNonRoot explicitly on their own securityContext.
-      # Token automount: only k8s-sandbox needs the auto-mounted token;
-      # all other capabilities work without it. The SA object itself
-      # also has automountServiceAccountToken: false (see
-      # agent-serviceaccount.yaml) for defence-in-depth.
-      {{- if .Values.k8sSandbox.enabled }}
-      automountServiceAccountToken: true
-      {{- else }}
+      # Token automount: always false. When the agent needs a SA token
+      # (e.g. k8s-sandbox), the post-renderer adds an explicit projected
+      # volume mounted only on the agent container (#326).
       automountServiceAccountToken: false
-      {{- end }}
       # passwd-init: generates /etc/passwd and /etc/group with the correct
       # user entry for UID 1000, so `whoami`, SSH, and other tools resolve
       # the agent's identity. Uses the agent image itself (to read its own
@@ -225,14 +220,6 @@ spec:
             # another container in this same pod.
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            # See the skills/k8s-sandbox skill -- this, not a kubeconfig,
-            # is what tells the agent which namespace it has admin access
-            # to; the token itself is already mounted automatically by
-            # the serviceAccountName above, nothing to wire up here.
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
             {{- if .Values.llm.enabled }}
             # Claude Code itself reads ANTHROPIC_BASE_URL -- no config
@@ -380,10 +367,6 @@ spec:
             # another container in this same pod.
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
             # No ANTHROPIC_BASE_URL-style env block here, unlike the claude
             # branch above: Codex has no plain-env-var way to point at a
@@ -563,10 +546,6 @@ spec:
             # another container in this same pod.
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
           securityContext:
             runAsUser: 1000

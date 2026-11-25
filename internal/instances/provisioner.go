@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,6 +23,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
@@ -642,25 +644,16 @@ func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, for
 	if err := p.k8s.CoreV1().Namespaces().Delete(ctx, spec.Namespace, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("deleting namespace: %w", err)
 	}
-	if spec.K8sSandboxEnabled {
-		deleteNamespace := forceSandboxDelete
-		if !deleteNamespace {
-			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-			if err != nil {
-				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
-			}
-			deleteNamespace = settings.AutoDeleteNamespace
-		}
-		if err := p.teardownK8sSandbox(ctx, spec.sandboxNamespace(), deleteNamespace); err != nil {
-			return err
-		}
-	}
 	// Tear down build namespace when buildkit is enabled (always delete on
 	// instance delete).
 	if spec.BuildkitEnabled {
 		if err := p.teardownBuildNamespace(ctx, spec.buildNamespace()); err != nil {
 			return err
 		}
+	}
+	// Tear down capability namespaces (includes sandbox via generic path, #326).
+	if err := p.teardownCapabilityNamespaces(ctx, spec); err != nil {
+		return err
 	}
 	return nil
 }
@@ -2236,4 +2229,199 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 		hashes[id] = hash
 	}
 	return hashes
+}
+
+// teardownCapabilityNamespaces removes the namespace, access policies, and
+// RBAC for each extension capability in spec.Capabilities that has a shortName.
+func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+	// Handle the sandbox capability through the generic path (#326).
+	if spec.K8sSandboxEnabled {
+		cap, err := p.getSandboxCapability(ctx)
+		if err == nil {
+			capNS := spec.sandboxNamespace()
+			_ = p.teardownCapabilityRBAC(ctx, capNS)
+			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
+			settings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
+			deletePolicy := "delete"
+			if !settings.AutoDeleteNamespace {
+				deletePolicy = "retain"
+			}
+			if delErr := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); delErr != nil {
+				return fmt.Errorf("k8s-sandbox: %w", delErr)
+			}
+		}
+	}
+
+	if p.extensionRenderer == nil || spec.Capabilities == nil {
+		return nil
+	}
+
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id := range spec.Capabilities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		capRaw := spec.Capabilities[id]
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		if cap.Spec.ShortName == "" {
+			continue
+		}
+
+		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+		deletePolicy := "delete"
+		if cap.Spec.Namespace != nil && cap.Spec.Namespace.DeletePolicy == "retain" {
+			deletePolicy = "retain"
+		}
+
+		// Remove RBAC.
+		_ = p.teardownCapabilityRBAC(ctx, capNS)
+		// Remove access policies.
+		p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
+		// Remove namespace.
+		if err := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+	}
+
+	return nil
+}
+
+// applyCapabilityNamespaces creates or updates the namespace, access
+// NetworkPolicies, and RoleBinding for each extension capability in
+// spec.Capabilities that has a shortName (meaning it has its own namespace).
+// Also handles the sandbox capability (k8s-sandbox) when enabled, using
+// the same generic path as extension capabilities.
+// requireAbsent is true during create (refuses if namespace belongs to
+// another instance), false during update (updates in place).
+func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
+	sandboxSettings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
+
+	// Handle the sandbox capability through the generic path (#326).
+	if spec.K8sSandboxEnabled {
+		cap, err := p.getSandboxCapability(ctx)
+		if err != nil {
+			return fmt.Errorf("resolving k8s-sandbox capability: %w", err)
+		}
+		capNS := spec.sandboxNamespace()
+		sandboxFleetValues, _ := p.agentSettings.GetExtensionFleetSettings(ctx, "k8s-sandbox")
+		sandboxFV := make(map[string]interface{})
+		for k, v := range sandboxFleetValues {
+			sandboxFV[k] = v
+		}
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent); err != nil {
+			return fmt.Errorf("k8s-sandbox: %w", err)
+		}
+		if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, capNS); err != nil {
+			return fmt.Errorf("k8s-sandbox: %w", err)
+		}
+		if err := p.ensureCapabilityRBAC(ctx, spec, cap, capNS); err != nil {
+			return fmt.Errorf("k8s-sandbox: %w", err)
+		}
+	}
+
+	if p.extensionRenderer == nil || spec.Capabilities == nil {
+		return nil
+	}
+
+	// Sort capability IDs for deterministic output.
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id := range spec.Capabilities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	for _, id := range ids {
+		capRaw := spec.Capabilities[id]
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		if !isCapabilityValid(cap) {
+			continue
+		}
+
+		// Only process capabilities with a shortName (they have a namespace).
+		if cap.Spec.ShortName == "" {
+			continue
+		}
+
+		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+
+		// Create/update namespace.
+		capFleetValues, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+		capFV := make(map[string]interface{})
+		for k, v := range capFleetValues {
+			capFV[k] = v
+		}
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, capFV, requireAbsent); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+
+		// Create access NetworkPolicies.
+		if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, capNS); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+
+		// Create RoleBinding.
+		if err := p.ensureCapabilityRBAC(ctx, spec, cap, capNS); err != nil {
+			return fmt.Errorf("capability %s: %w", id, err)
+		}
+	}
+
+	return nil
+}
+
+// getSandboxCapability returns the AgentCapability CR for k8s-sandbox.
+// Falls back to a synthetic capability from the seed when the extension
+// renderer is not available (e.g. tests).
+func (p *Provisioner) getSandboxCapability(ctx context.Context) (*v1alpha1.AgentCapability, error) {
+	if p.extensionRenderer != nil {
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, "k8s-sandbox")
+		if err == nil {
+			return cap, nil
+		}
+	}
+	// Fallback: synthetic capability matching the seed.
+	return &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity:           "restricted",
+				ReachAgent:            true,
+				IngressFromFleetPeers: true,
+				DeletePolicy:          "delete",
+			},
+			Agent: &v1alpha1.AgentSpec{
+				Role: &v1alpha1.RoleSpec{
+					ClusterRole: "agenthive-sandbox",
+				},
+				Access: []v1alpha1.AccessEntry{
+					{From: []string{"agent"}},
+				},
+			},
+			Skill: &v1alpha1.SkillSpec{
+				Name: "k8s-sandbox",
+			},
+		},
+	}, nil
 }

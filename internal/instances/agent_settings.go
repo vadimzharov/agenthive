@@ -1209,6 +1209,24 @@ const (
 	k8sSandboxPodSecurityLevelKey     = "k8sSandbox.podSecurityLevel"
 )
 
+// Legacy sandbox.* keys (alias for backward compatibility).
+// Dual-write: new writes go to both k8sSandbox.* and sandbox.*.
+// Startup migration: if sandbox.* exists but k8sSandbox.* doesn't,
+// copy sandbox.* → k8sSandbox.*.
+var k8sSandboxAliasPairs = []struct {
+	legacy    string
+	canonical string
+}{
+	{"sandbox.quota.maxPods", k8sSandboxQuotaMaxPodsKey},
+	{"sandbox.quota.cpuRequests", k8sSandboxQuotaCPURequestsKey},
+	{"sandbox.quota.memoryRequests", k8sSandboxQuotaMemoryRequestsKey},
+	{"sandbox.quota.memoryLimits", k8sSandboxQuotaMemoryLimitsKey},
+	{"sandbox.quota.storageRequests", k8sSandboxQuotaStorageRequestsKey},
+	{"sandbox.quota.maxPvcs", k8sSandboxQuotaMaxPVCsKey},
+	{"sandbox.autoDeleteNamespace", k8sSandboxAutoDeleteNamespaceKey},
+	{"sandbox.podSecurityLevel", k8sSandboxPodSecurityLevelKey},
+}
+
 // BuildkitIsolationSettings is the fleet-wide configuration for buildkitd
 // isolation mode — see plan v2, correction 6.
 type BuildkitIsolationSettings struct {
@@ -1308,35 +1326,46 @@ func (s *AgentSettingsStore) SetUserFieldGatingSettings(ctx context.Context, set
 // GetK8sSandboxSettings returns the fleet-wide k8s-sandbox configuration,
 // falling back to defaultK8sSandboxSettings field by field for anything
 // never saved -- callers never need a separate "is there an override"
-// branch, same as GetAll/GetStorageClassName.
+// branch, same as GetAll/GetStorageClassName. Also checks the legacy
+// sandbox.* keys for backward compatibility.
 func (s *AgentSettingsStore) GetK8sSandboxSettings(ctx context.Context) (K8sSandboxSettings, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
 		return K8sSandboxSettings{}, err
 	}
 	out := defaultK8sSandboxSettings
-	if v, ok := data[k8sSandboxQuotaMaxPodsKey]; ok && v != "" {
+	// Helper: read from canonical key first, fall back to legacy alias.
+	read := func(canonical, legacy string) (string, bool) {
+		if v, ok := data[canonical]; ok && v != "" {
+			return v, true
+		}
+		if v, ok := data[legacy]; ok && v != "" {
+			return v, true
+		}
+		return "", false
+	}
+	if v, ok := read(k8sSandboxQuotaMaxPodsKey, "sandbox.quota.maxPods"); ok {
 		out.QuotaMaxPods = v
 	}
-	if v, ok := data[k8sSandboxQuotaCPURequestsKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxQuotaCPURequestsKey, "sandbox.quota.cpuRequests"); ok {
 		out.QuotaCPURequests = v
 	}
-	if v, ok := data[k8sSandboxQuotaMemoryRequestsKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxQuotaMemoryRequestsKey, "sandbox.quota.memoryRequests"); ok {
 		out.QuotaMemoryRequests = v
 	}
-	if v, ok := data[k8sSandboxQuotaMemoryLimitsKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxQuotaMemoryLimitsKey, "sandbox.quota.memoryLimits"); ok {
 		out.QuotaMemoryLimits = v
 	}
-	if v, ok := data[k8sSandboxQuotaStorageRequestsKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxQuotaStorageRequestsKey, "sandbox.quota.storageRequests"); ok {
 		out.QuotaStorageRequests = v
 	}
-	if v, ok := data[k8sSandboxQuotaMaxPVCsKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxQuotaMaxPVCsKey, "sandbox.quota.maxPvcs"); ok {
 		out.QuotaMaxPVCs = v
 	}
-	if v, ok := data[k8sSandboxAutoDeleteNamespaceKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxAutoDeleteNamespaceKey, "sandbox.autoDeleteNamespace"); ok {
 		out.AutoDeleteNamespace = v == "true"
 	}
-	if v, ok := data[k8sSandboxPodSecurityLevelKey]; ok && v != "" {
+	if v, ok := read(k8sSandboxPodSecurityLevelKey, "sandbox.podSecurityLevel"); ok {
 		out.PodSecurityLevel = v
 	}
 	return out, nil
@@ -1344,9 +1373,11 @@ func (s *AgentSettingsStore) GetK8sSandboxSettings(ctx context.Context) (K8sSand
 
 // SetK8sSandboxSettings saves the fleet-wide k8s-sandbox configuration in
 // one call -- the Settings panel always sends back every field, same
-// pattern as SetAgentDefaults.
+// pattern as SetAgentDefaults. Dual-write: writes to both k8sSandbox.*
+// and sandbox.* keys for backward compatibility.
 func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings K8sSandboxSettings) error {
 	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		// Canonical keys.
 		data[k8sSandboxQuotaMaxPodsKey] = settings.QuotaMaxPods
 		data[k8sSandboxQuotaCPURequestsKey] = settings.QuotaCPURequests
 		data[k8sSandboxQuotaMemoryRequestsKey] = settings.QuotaMemoryRequests
@@ -1355,6 +1386,48 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 		data[k8sSandboxQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
 		data[k8sSandboxAutoDeleteNamespaceKey] = strconv.FormatBool(settings.AutoDeleteNamespace)
 		data[k8sSandboxPodSecurityLevelKey] = settings.PodSecurityLevel
+		// Legacy aliases (dual-write for backward compatibility).
+		data["sandbox.quota.maxPods"] = settings.QuotaMaxPods
+		data["sandbox.quota.cpuRequests"] = settings.QuotaCPURequests
+		data["sandbox.quota.memoryRequests"] = settings.QuotaMemoryRequests
+		data["sandbox.quota.memoryLimits"] = settings.QuotaMemoryLimits
+		data["sandbox.quota.storageRequests"] = settings.QuotaStorageRequests
+		data["sandbox.quota.maxPvcs"] = settings.QuotaMaxPVCs
+		data["sandbox.autoDeleteNamespace"] = strconv.FormatBool(settings.AutoDeleteNamespace)
+		data["sandbox.podSecurityLevel"] = settings.PodSecurityLevel
+	})
+}
+
+// MigrateSandboxSettingsAliases copies sandbox.* keys to k8sSandbox.*
+// if the canonical key doesn't exist yet. Called once at startup.
+// Idempotent: safe to call every time.
+func (s *AgentSettingsStore) MigrateSandboxSettingsAliases(ctx context.Context) error {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return err
+	}
+	needsUpdate := false
+	for _, pair := range k8sSandboxAliasPairs {
+		if _, hasCanonical := data[pair.canonical]; hasCanonical {
+			continue
+		}
+		if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
+			needsUpdate = true
+			break
+		}
+	}
+	if !needsUpdate {
+		return nil
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		for _, pair := range k8sSandboxAliasPairs {
+			if _, hasCanonical := data[pair.canonical]; hasCanonical {
+				continue
+			}
+			if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
+				data[pair.canonical] = v
+			}
+		}
 	})
 }
 
@@ -1427,6 +1500,8 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 
 // GetExtensionFleetSettings returns the fleet settings for an extension
 // capability stored under capability.<id>.<key> in the ConfigMap.
+// For k8s-sandbox, also reads legacy k8sSandbox.* keys and maps them
+// to the capability schema keys (dual-read alias).
 func (s *AgentSettingsStore) GetExtensionFleetSettings(ctx context.Context, id string) (map[string]string, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
@@ -1440,7 +1515,33 @@ func (s *AgentSettingsStore) GetExtensionFleetSettings(ctx context.Context, id s
 			result[key] = v
 		}
 	}
+	// Dual-read alias for k8s-sandbox: also check legacy k8sSandbox.* keys.
+	if id == "k8s-sandbox" {
+		legacyMap := map[string]string{
+			k8sSandboxPodSecurityLevelKey:    "podSecurity",
+			k8sSandboxAutoDeleteNamespaceKey: "deletePolicy",
+		}
+		for legacyKey, schemaKey := range legacyMap {
+			if v, ok := data[legacyKey]; ok && v != "" {
+				if _, exists := result[schemaKey]; !exists {
+					// Map deletePolicy: "true"/"false" -> "delete"/"retain"
+					if schemaKey == "deletePolicy" {
+						result[schemaKey] = mapDeletePolicy(v)
+					} else {
+						result[schemaKey] = v
+					}
+				}
+			}
+		}
+	}
 	return result, nil
+}
+
+func mapDeletePolicy(v string) string {
+	if v == "false" {
+		return "retain"
+	}
+	return "delete"
 }
 
 // SetExtensionFleetSettings writes fleet settings for an extension

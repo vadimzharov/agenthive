@@ -332,67 +332,57 @@ func TestSandboxNetworkPolicies(t *testing.T) {
 	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
 	ctx := context.Background()
 
-	if err := p.ensureSandboxNetworkPolicies(ctx, "hive-test-sandbox", "hive-test"); err != nil {
+	// The sandbox network policies are now created via the generic
+	// capability namespace path (ensureCapabilityAccessPolicies).
+	// Test that the same-namespace policy is created.
+	cap := sandboxCapability()
+	if err := p.ensureCapabilityAccessPolicies(ctx, "hive-test", cap, "hive-test-sandbox"); err != nil {
 		t.Fatal(err)
 	}
 
-	// default-deny-ingress
-	np, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "default-deny-ingress", metav1.GetOptions{})
+	// default-deny-ingress is created by ensureCapabilityNamespace, not here.
+	// The same-namespace policy should exist.
+	allow, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-same-namespace", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if np.Labels[managedByLabel] != managedByValue {
-		t.Errorf("managed-by = %q, want %q", np.Labels[managedByLabel], managedByValue)
+	if allow.Labels[managedByLabel] != managedByValue {
+		t.Errorf("managed-by = %q, want %q", allow.Labels[managedByLabel], managedByValue)
 	}
 
-	// allow-sandbox-ingress
-	allow, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-ingress", metav1.GetOptions{})
+	// allow-sandbox-from-agent should also exist (from the access entry).
+	allow2, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-from-agent", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(allow.Spec.Ingress) < 2 {
-		t.Fatalf("sandbox ingress rules = %d, want at least 2", len(allow.Spec.Ingress))
-	}
-
-	// Rule 0: from parent instance namespace
-	if allow.Spec.Ingress[0].From[0].NamespaceSelector == nil {
-		t.Fatal("rule 0 should have namespaceSelector for parent ns")
-	}
-	if allow.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-test" {
-		t.Errorf("rule 0 ns = %q, want hive-test", allow.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
-	}
-
-	// Rule 1: same namespace
-	if allow.Spec.Ingress[1].From[0].PodSelector == nil {
-		t.Fatal("rule 1 should have podSelector for same ns")
+	if len(allow2.Spec.Ingress) < 1 {
+		t.Fatalf("sandbox ingress rules = %d, want at least 1", len(allow2.Spec.Ingress))
 	}
 }
 
 func TestModeSwitchOpenRemovesSandboxPolicies(t *testing.T) {
-	// Create sandbox policies in restricted mode.
+	// Create sandbox policies via the generic capability path.
 	p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
 	ctx := context.Background()
 
-	if err := p.ensureSandboxNetworkPolicies(ctx, "hive-test-sandbox", "hive-test"); err != nil {
+	cap := sandboxCapability()
+	if err := p.ensureCapabilityAccessPolicies(ctx, "hive-test", cap, "hive-test-sandbox"); err != nil {
 		t.Fatal(err)
 	}
 
 	// Verify they exist.
-	_, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-ingress", metav1.GetOptions{})
+	_, err := client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-same-namespace", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// Switch to open mode.
-	p.cfg.AuthMode = "none"
-	p.cfg.ExposedPorts = "open"
-
-	p.cleanupSandboxNetworkPolicies(ctx, "hive-test-sandbox")
+	// Cleanup via generic path.
+	p.cleanupCapabilityAccessPolicies(ctx, "hive-test-sandbox", cap)
 
 	// Should be gone.
-	_, err = client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-sandbox-ingress", metav1.GetOptions{})
+	_, err = client.NetworkingV1().NetworkPolicies("hive-test-sandbox").Get(ctx, "allow-same-namespace", metav1.GetOptions{})
 	if !apierrors.IsNotFound(err) {
-		t.Errorf("expected allow-sandbox-ingress to be deleted, got %v", err)
+		t.Errorf("expected allow-same-namespace to be deleted, got %v", err)
 	}
 }
 
@@ -773,7 +763,9 @@ func TestCiliumPolicyReappliedAndForeignLeftAlone(t *testing.T) {
 
 func TestSandboxCiliumPolicyNotPortScoped(t *testing.T) {
 	p, _ := newTestProvisionerNP(t, "local", "restricted", "auto", true)
-	if err := p.ensureSandboxNetworkPolicies(context.Background(), "hive-a-sandbox", "hive-a"); err != nil {
+	// The sandbox Cilium policy is now created via ensureCiliumGatewayPolicy
+	// which is called from ensureCapabilityAccessPolicies.
+	if err := p.ensureCiliumGatewayPolicy(context.Background(), "hive-a-sandbox", nil); err != nil {
 		t.Fatal(err)
 	}
 	cnp := cnpFor(t, p, "hive-a-sandbox")
