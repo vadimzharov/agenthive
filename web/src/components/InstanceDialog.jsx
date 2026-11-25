@@ -16,6 +16,7 @@ import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
 import { RepoPicker } from "./RepoPicker";
+import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn, describeUpdate } from "../lib/utils";
@@ -218,6 +219,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [envPickerOpen, setEnvPickerOpen] = useState(false);
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [viewSkill, setViewSkill] = useState(null);
+  const [repoPickerOpen, setRepoPickerOpen] = useState(false);
   // Which saved endpoint (if any) last auto-filled llmBaseUrl/
   // llmModels -- purely a UI convenience, never sent to the API:
   // those two form fields remain the actual source of truth, editable
@@ -1526,10 +1528,23 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("repo") &&
                   (!editingName ? (
                     toolboxOff && form.repos.length === 0 ? (
-                      <NeedsToolbox what="Cloning a repository (git)" />
+                      <>
+                        <NeedsToolbox what="Cloning a repository (git)" />
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> when the agent is created.</p>
+                          <HintButton key="repos" />
+                        </div>
+                      </>
                     ) : (
                     <>
                     {toolboxOff && <NeedsToolbox what="Cloning a repository (git)" />}
+                    <div className="flex items-center justify-between gap-3 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> at creation.</p>
+                        <HintButton key="repos" />
+                      </div>
+                      {!toolboxOff && <Button type="button" variant="secondary" size="sm" onClick={() => setRepoPickerOpen(true)}>Add repository</Button>}
+                    </div>
                     <RepoPicker
                       savedRepos={savedRepos}
                       value={form.repos}
@@ -1966,6 +1981,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         open={!!viewSkill}
         onOpenChange={(open) => !open && setViewSkill(null)}
         skill={viewSkill}
+      />
+      <RepoPickerDialog
+        open={repoPickerOpen}
+        onOpenChange={setRepoPickerOpen}
+        savedRepos={savedRepos}
+        selectedRepos={form.repos}
+        onAdd={(repo) => setForm((f) => ({ ...f, repos: [...f.repos, repo] }))}
       />
     </Dialog>
   );
