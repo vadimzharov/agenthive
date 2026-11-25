@@ -33,7 +33,7 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 // that does not have a corresponding AgentCapability CR.
 func isHardcodedCatalogID(id string) bool {
 	switch id {
-	case "toolbox", "terminal", "browser", "buildkit", "registry", "code-server", "k8s-sandbox":
+	case "toolbox", "terminal", "browser", "buildkit", "registry", "code-server":
 		return true
 	}
 	return false

@@ -432,15 +432,6 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
 		}
-		// Add the sandbox SA token as a trusted addition (#326).
-		if spec.K8sSandboxEnabled {
-			extAdditions = append([]podadditions.Addition{{
-				Name: "k8s-sandbox",
-				PodAdditions: podadditions.PodAdditions{
-					AgentServiceAccountToken: true,
-				},
-			}}, extAdditions...)
-		}
 		// Merge extension skills into the chart values' skills map.
 		if len(extSkills) > 0 {
 			if skillsMap, ok := values["skills"].(map[string]interface{}); ok {
@@ -603,15 +594,6 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, spec)
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
-		}
-		// Add the sandbox SA token as a trusted addition (#326).
-		if spec.K8sSandboxEnabled {
-			extAdditions = append([]podadditions.Addition{{
-				Name: "k8s-sandbox",
-				PodAdditions: podadditions.PodAdditions{
-					AgentServiceAccountToken: true,
-				},
-			}}, extAdditions...)
 		}
 		// Merge extension skills into the chart values' skills map.
 		if len(extSkills) > 0 {

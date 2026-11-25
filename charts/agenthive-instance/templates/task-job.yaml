@@ -208,10 +208,6 @@ spec:
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
-            {{- end }}
             {{- if .Values.llm.enabled }}
             - name: ANTHROPIC_BASE_URL
               value: {{ .Values.llm.baseUrl | quote }}
@@ -315,10 +311,6 @@ spec:
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
             {{- if .Values.browser.enabled }}
             - name: BROWSER_CDP_URL
@@ -430,10 +422,6 @@ spec:
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
             {{- if .Values.browser.enabled }}
             - name: BROWSER_CDP_URL
