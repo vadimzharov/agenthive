@@ -1,0 +1,770 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func newCapabilityTestProvisioner(t *testing.T, objects ...metav1.Object) (*Provisioner, *fake.Clientset) {
+	t.Helper()
+	client := fake.NewSimpleClientset()
+	for _, o := range objects {
+		switch obj := o.(type) {
+		case *corev1.Namespace:
+			if _, err := client.CoreV1().Namespaces().Create(context.Background(), obj, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
+				t.Fatal(err)
+			}
+		case *rbacv1.RoleBinding:
+			if _, err := client.RbacV1().RoleBindings(obj.Namespace).Create(context.Background(), obj, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		case *networkingv1.NetworkPolicy:
+			if _, err := client.NetworkingV1().NetworkPolicies(obj.Namespace).Create(context.Background(), obj, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	store := NewStore(client, newFakeDynamic(), "agenthive")
+	settings := NewAgentSettingsStore(client, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	p := &Provisioner{
+		k8s:           client,
+		store:         store,
+		agentSettings: settings,
+		cfg:           DefaultConfig(),
+	}
+	return p, client
+}
+
+func sandboxCapability() *v1alpha1.AgentCapability {
+	return &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "restricted",
+				ReachAgent:  true,
+			},
+			Agent: &v1alpha1.AgentSpec{
+				Role: &v1alpha1.RoleSpec{
+					ClusterRole: "agenthive-sandbox",
+				},
+				Access: []v1alpha1.AccessEntry{
+					{From: []string{"agent"}},
+				},
+			},
+		},
+	}
+}
+
+// TestCapabilityNamespaceCreated: ensureCapabilityNamespace creates the
+// namespace with PSA labels, ResourceQuota, LimitRange, and default-deny
+// NetworkPolicy.
+func TestCapabilityNamespaceCreated(t *testing.T) {
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	cap := sandboxCapability()
+	quota := defaultK8sSandboxSettings
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Check namespace.
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatalf("PSA enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+	if ns.Labels["pod-security.kubernetes.io/audit"] != "restricted" {
+		t.Fatalf("PSA audit = %q, want restricted", ns.Labels["pod-security.kubernetes.io/audit"])
+	}
+	if ns.Labels["pod-security.kubernetes.io/warn"] != "restricted" {
+		t.Fatalf("PSA warn = %q, want restricted", ns.Labels["pod-security.kubernetes.io/warn"])
+	}
+	if ns.Labels[instanceIDLabel] != "aaaaaaaa" {
+		t.Fatalf("instance ID label = %q", ns.Labels[instanceIDLabel])
+	}
+	if ns.Labels["agenthive.io/capability"] != "k8s-sandbox" {
+		t.Fatalf("capability label = %q", ns.Labels["agenthive.io/capability"])
+	}
+
+	// Check ResourceQuota.
+	rq, err := client.CoreV1().ResourceQuotas("hive-aaaaaaaa-sandbox").Get(ctx, "sandbox-quota", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rq.Labels[managedByLabel] != managedByValue {
+		t.Fatalf("quota label = %q", rq.Labels[managedByLabel])
+	}
+
+	// Check LimitRange.
+	lr, err := client.CoreV1().LimitRanges("hive-aaaaaaaa-sandbox").Get(ctx, "sandbox-limits", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lr.Labels[managedByLabel] != managedByValue {
+		t.Fatalf("limitRange label = %q", lr.Labels[managedByLabel])
+	}
+
+	// Check default-deny NetworkPolicy.
+	np, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "default-deny-ingress", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if np.Labels[managedByLabel] != managedByValue {
+		t.Fatalf("NP label = %q", np.Labels[managedByLabel])
+	}
+	if len(np.Spec.PolicyTypes) != 1 || np.Spec.PolicyTypes[0] != networkingv1.PolicyTypeIngress {
+		t.Fatalf("unexpected policy types: %v", np.Spec.PolicyTypes)
+	}
+	if len(np.Spec.Ingress) != 0 {
+		t.Fatal("default-deny should have no ingress rules")
+	}
+}
+
+// TestCapabilityNamespaceOwnershipCollision: namespace exists with a
+// different instance ID -> ErrCapabilityNamespaceExists.
+func TestCapabilityNamespaceOwnershipCollision(t *testing.T) {
+	foreignNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "hive-aaaaaaaa-sandbox",
+			Labels: map[string]string{instanceIDLabel: "bbbbbbbb"},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, foreignNS)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	cap := sandboxCapability()
+	quota := defaultK8sSandboxSettings
+
+	// requireAbsent=true -> checkCapabilityNamespaceFree is called.
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, true)
+	if !errors.Is(err, ErrCapabilityNamespaceExists) {
+		t.Fatalf("error = %v, want ErrCapabilityNamespaceExists", err)
+	}
+
+	// Namespace should be unchanged.
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels[instanceIDLabel] != "bbbbbbbb" {
+		t.Fatal("foreign namespace was modified")
+	}
+}
+
+// TestCapabilityNamespaceOwnLeftover: namespace exists with same instance
+// ID (leftover from a previous run) -> updated in place.
+func TestCapabilityNamespaceOwnLeftover(t *testing.T) {
+	ownNS := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "hive-aaaaaaaa-sandbox",
+			Labels: map[string]string{instanceIDLabel: "aaaaaaaa"},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, ownNS)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	cap := sandboxCapability()
+	quota := defaultK8sSandboxSettings
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatal("PSA labels not applied to own leftover namespace")
+	}
+}
+
+// TestCapabilityNamespaceTeardownDelete: delete policy removes namespace.
+func TestCapabilityNamespaceTeardownDelete(t *testing.T) {
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "hive-aaaaaaaa-sandbox",
+			Labels: map[string]string{instanceIDLabel: "aaaaaaaa"},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, ns)
+	ctx := context.Background()
+
+	err := p.teardownCapabilityNamespace(ctx, "hive-aaaaaaaa-sandbox", "delete")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("namespace should be deleted")
+	}
+}
+
+// TestCapabilityNamespaceTeardownRetain: retain policy keeps namespace
+// but removes RoleBinding and NetworkPolicies.
+func TestCapabilityNamespaceTeardownRetain(t *testing.T) {
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   "hive-aaaaaaaa-sandbox",
+			Labels: map[string]string{instanceIDLabel: "aaaaaaaa"},
+		},
+	}
+	rb := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "agent-sa-sandbox",
+			Namespace: "hive-aaaaaaaa-sandbox",
+		},
+	}
+	np := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "default-deny-ingress",
+			Namespace: "hive-aaaaaaaa-sandbox",
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, ns, rb, np)
+	ctx := context.Background()
+
+	err := p.teardownCapabilityNamespace(ctx, "hive-aaaaaaaa-sandbox", "retain")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Namespace should still exist.
+	nsOut, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nsOut.Name != "hive-aaaaaaaa-sandbox" {
+		t.Fatal("namespace deleted but policy is retain")
+	}
+
+	// RoleBinding should be gone.
+	_, err = client.RbacV1().RoleBindings("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sa-sandbox", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("RoleBinding should be removed on retain")
+	}
+
+	// NetworkPolicy should be gone.
+	_, err = client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "default-deny-ingress", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("NetworkPolicy should be removed on retain")
+	}
+}
+
+// TestResolveAccessPeer tests resolveAccessPeer for each peer type.
+func TestResolveAccessPeer(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{}
+
+	t.Run("agent peer", func(t *testing.T) {
+		peer, err := resolveAccessPeer("agent", "hive-aaaaaaaa", cap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if peer.NamespaceSelector == nil {
+			t.Fatal("expected namespace selector")
+		}
+		if peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa" {
+			t.Fatalf("unexpected namespace label: %v", peer.NamespaceSelector.MatchLabels)
+		}
+	})
+
+	t.Run("buildkit peer", func(t *testing.T) {
+		peer, err := resolveAccessPeer("buildkit", "hive-aaaaaaaa", cap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if peer.NamespaceSelector == nil {
+			t.Fatal("expected namespace selector for buildkit")
+		}
+		if peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa-build" {
+			t.Fatalf("unexpected buildkit namespace: %v", peer.NamespaceSelector.MatchLabels)
+		}
+		// buildkit also has a pod selector.
+		if peer.PodSelector == nil {
+			t.Fatal("expected pod selector for buildkit")
+		}
+	})
+
+	t.Run("extension peer", func(t *testing.T) {
+		peer, err := resolveAccessPeer("registry", "hive-aaaaaaaa", cap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if peer.NamespaceSelector == nil {
+			t.Fatal("expected namespace selector")
+		}
+		if peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa-registry" {
+			t.Fatalf("unexpected extension namespace: %v", peer.NamespaceSelector.MatchLabels)
+		}
+	})
+}
+
+// TestEnsureCapabilityAccessPolicies creates the correct NetworkPolicies.
+func TestEnsureCapabilityAccessPolicies(t *testing.T) {
+	p, client := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	})
+	ctx := context.Background()
+	cap := sandboxCapability()
+
+	err := p.ensureCapabilityAccessPolicies(ctx, "hive-aaaaaaaa", cap, "hive-aaaaaaaa-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Check allow-sandbox-from-agent policy.
+	np, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "allow-sandbox-from-agent", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress) != 1 {
+		t.Fatalf("expected 1 ingress rule, got %d", len(np.Spec.Ingress))
+	}
+	rule := np.Spec.Ingress[0]
+	if len(rule.From) != 1 {
+		t.Fatalf("expected 1 from peer, got %d", len(rule.From))
+	}
+	if rule.From[0].NamespaceSelector == nil {
+		t.Fatal("expected namespace selector")
+	}
+	if rule.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa" {
+		t.Fatalf("unexpected agent namespace: %v", rule.From[0].NamespaceSelector.MatchLabels)
+	}
+	// No port specified (sandbox uses all ports).
+	if len(rule.Ports) != 0 {
+		t.Fatalf("expected no ports, got %d", len(rule.Ports))
+	}
+}
+
+// TestEnsureCapabilityAccessPoliciesWithPort creates a policy with a port.
+func TestEnsureCapabilityAccessPoliciesWithPort(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "registry",
+			Agent: &v1alpha1.AgentSpec{
+				Access: []v1alpha1.AccessEntry{
+					{Port: 5000, From: []string{"agent", "buildkit"}},
+				},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-registry"},
+	})
+	ctx := context.Background()
+
+	err := p.ensureCapabilityAccessPolicies(ctx, "hive-aaaaaaaa", cap, "hive-aaaaaaaa-registry")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Check agent policy has port.
+	np1, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-registry").Get(ctx, "allow-registry-from-agent", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np1.Spec.Ingress[0].Ports) != 1 {
+		t.Fatal("expected 1 port")
+	}
+	port := np1.Spec.Ingress[0].Ports[0].Port.IntVal
+	if port != 5000 {
+		t.Fatalf("port = %d, want 5000", port)
+	}
+
+	// Check buildkit policy exists.
+	np2, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-registry").Get(ctx, "allow-registry-from-buildkit", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if np2.Spec.Ingress[0].From[0].PodSelector == nil {
+		t.Fatal("buildkit peer should have pod selector")
+	}
+}
+
+// TestEnsureCapabilityRBAC creates a RoleBinding for the allowed ClusterRole.
+func TestEnsureCapabilityRBAC(t *testing.T) {
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	p, client := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	})
+	ctx := context.Background()
+	cap := sandboxCapability()
+
+	err := p.ensureCapabilityRBAC(ctx, spec, cap, "hive-aaaaaaaa-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rb, err := client.RbacV1().RoleBindings("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rb.RoleRef.Name != "agenthive-sandbox" {
+		t.Fatalf("RoleBinding references %q, want agenthive-sandbox", rb.RoleRef.Name)
+	}
+	if rb.RoleRef.Kind != "ClusterRole" {
+		t.Fatalf("RoleRef.Kind = %q, want ClusterRole", rb.RoleRef.Kind)
+	}
+	if len(rb.Subjects) != 1 {
+		t.Fatalf("expected 1 subject, got %d", len(rb.Subjects))
+	}
+	if rb.Subjects[0].Name != agentServiceAccountName {
+		t.Fatalf("Subject.Name = %q, want agent-sa", rb.Subjects[0].Name)
+	}
+	if rb.Subjects[0].Namespace != "hive-aaaaaaaa" {
+		t.Fatalf("Subject.Namespace = %q, want hive-aaaaaaaa", rb.Subjects[0].Namespace)
+	}
+}
+
+// TestEnsureCapabilityRBACDisallowedClusterRole rejects unknown ClusterRole.
+func TestEnsureCapabilityRBACDisallowedClusterRole(t *testing.T) {
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	p, _ := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	})
+	ctx := context.Background()
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "bad-cap"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Agent: &v1alpha1.AgentSpec{
+				Role: &v1alpha1.RoleSpec{
+					ClusterRole: "cluster-admin",
+				},
+			},
+		},
+	}
+
+	err := p.ensureCapabilityRBAC(ctx, spec, cap, "hive-aaaaaaaa-sandbox")
+	if err == nil {
+		t.Fatal("expected error for disallowed ClusterRole")
+	}
+	if !strings.Contains(err.Error(), "not in the allowed list") {
+		t.Fatalf("error = %v, want 'not in the allowed list'", err)
+	}
+}
+
+// TestEnsureCapabilityRBACInlineRules rejects inline rules.
+func TestEnsureCapabilityRBACInlineRules(t *testing.T) {
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	p, _ := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	})
+	ctx := context.Background()
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "bad-cap"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Agent: &v1alpha1.AgentSpec{
+				Role: &v1alpha1.RoleSpec{
+					Rules: []v1alpha1.RoleRuleSpec{
+						{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get"}},
+					},
+				},
+			},
+		},
+	}
+
+	err := p.ensureCapabilityRBAC(ctx, spec, cap, "hive-aaaaaaaa-sandbox")
+	if err == nil {
+		t.Fatal("expected error for inline rules")
+	}
+}
+
+// TestEnsureCapabilityRBACNoRole skips when no role is defined.
+func TestEnsureCapabilityRBACNoRole(t *testing.T) {
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	p, client := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	})
+	ctx := context.Background()
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Agent:     &v1alpha1.AgentSpec{},
+		},
+	}
+
+	err := p.ensureCapabilityRBAC(ctx, spec, cap, "hive-aaaaaaaa-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// No RoleBinding should be created.
+	_, err = client.RbacV1().RoleBindings("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sa-sandbox", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("RoleBinding should not exist when no role is defined")
+	}
+}
+
+// TestTeardownCapabilityRBAC removes the RoleBinding.
+func TestTeardownCapabilityRBAC(t *testing.T) {
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	}
+	rb := &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "agent-sa-sandbox",
+			Namespace: "hive-aaaaaaaa-sandbox",
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, ns, rb)
+	ctx := context.Background()
+
+	err := p.teardownCapabilityRBAC(ctx, "hive-aaaaaaaa-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.RbacV1().RoleBindings("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sa-sandbox", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("RoleBinding should be deleted")
+	}
+}
+
+// TestCapabilityNamespaceName verifies the namespace naming convention.
+func TestCapabilityNamespaceName(t *testing.T) {
+	name := capabilityNamespaceName("hive-aaaaaaaa", "sandbox")
+	if name != "hive-aaaaaaaa-sandbox" {
+		t.Fatalf("capabilityNamespaceName = %q, want hive-aaaaaaaa-sandbox", name)
+	}
+}
+
+// TestCheckCapabilityNamespaceFree tests the ownership check.
+func TestCheckCapabilityNamespaceFree(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("namespace does not exist", func(t *testing.T) {
+		p, _ := newCapabilityTestProvisioner(t)
+		err := p.checkCapabilityNamespaceFree(ctx, "aaaaaaaa", "hive-aaaaaaaa-sandbox")
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("namespace belongs to same instance", func(t *testing.T) {
+		ns := &corev1.Namespace{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "hive-aaaaaaaa-sandbox",
+				Labels: map[string]string{instanceIDLabel: "aaaaaaaa"},
+			},
+		}
+		p, _ := newCapabilityTestProvisioner(t, ns)
+		err := p.checkCapabilityNamespaceFree(ctx, "aaaaaaaa", "hive-aaaaaaaa-sandbox")
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("namespace belongs to different instance", func(t *testing.T) {
+		ns := &corev1.Namespace{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:   "hive-aaaaaaaa-sandbox",
+				Labels: map[string]string{instanceIDLabel: "bbbbbbbb"},
+			},
+		}
+		p, _ := newCapabilityTestProvisioner(t, ns)
+		err := p.checkCapabilityNamespaceFree(ctx, "aaaaaaaa", "hive-aaaaaaaa-sandbox")
+		if !errors.Is(err, ErrCapabilityNamespaceExists) {
+			t.Fatalf("error = %v, want ErrCapabilityNamespaceExists", err)
+		}
+	})
+}
+
+// TestAccessPolicyPortZero verifies that a port of 0 means all ports.
+func TestAccessPolicyPortZero(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Agent: &v1alpha1.AgentSpec{
+				Access: []v1alpha1.AccessEntry{
+					{From: []string{"agent"}}, // no port = all ports
+				},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	})
+	ctx := context.Background()
+
+	err := p.ensureCapabilityAccessPolicies(ctx, "hive-aaaaaaaa", cap, "hive-aaaaaaaa-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	np, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "allow-sandbox-from-agent", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// No ports should mean all ports are allowed.
+	if len(np.Spec.Ingress[0].Ports) != 0 {
+		t.Fatalf("expected no ports (all ports), got %d", len(np.Spec.Ingress[0].Ports))
+	}
+}
+
+// TestAccessPolicyWithPort verifies that a non-zero port restricts access.
+func TestAccessPolicyWithPort(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "registry",
+			Agent: &v1alpha1.AgentSpec{
+				Access: []v1alpha1.AccessEntry{
+					{Port: 5000, From: []string{"agent"}},
+				},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-registry"},
+	})
+	ctx := context.Background()
+
+	err := p.ensureCapabilityAccessPolicies(ctx, "hive-aaaaaaaa", cap, "hive-aaaaaaaa-registry")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	np, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-registry").Get(ctx, "allow-registry-from-agent", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress[0].Ports) != 1 {
+		t.Fatalf("expected 1 port, got %d", len(np.Spec.Ingress[0].Ports))
+	}
+	if np.Spec.Ingress[0].Ports[0].Port.IntVal != 5000 {
+		t.Fatalf("port = %d, want 5000", np.Spec.Ingress[0].Ports[0].Port.IntVal)
+	}
+}
+
+// TestCleanupCapabilityAccessPolicies removes the access policies.
+func TestCleanupCapabilityAccessPolicies(t *testing.T) {
+	cap := sandboxCapability()
+	ns := &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-sandbox"},
+	}
+	np := &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "allow-sandbox-from-agent",
+			Namespace: "hive-aaaaaaaa-sandbox",
+			Labels:    map[string]string{managedByLabel: managedByValue},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t, ns, np)
+	ctx := context.Background()
+
+	p.cleanupCapabilityAccessPolicies(ctx, "hive-aaaaaaaa-sandbox", cap)
+
+	_, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "allow-sandbox-from-agent", metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatal("access policy should be removed")
+	}
+}
+
+// TestEnsureCapabilityReachAgentPolicy is a no-op placeholder.
+func TestEnsureCapabilityReachAgentPolicy(t *testing.T) {
+	cap := sandboxCapability()
+	p, _ := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+
+	err := p.ensureCapabilityReachAgentPolicy(ctx, "hive-aaaaaaaa", cap, "hive-aaaaaaaa-sandbox")
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStepCapabilityNamespaces verifies the step name constant.
+func TestStepCapabilityNamespaces(t *testing.T) {
+	if stepCapabilityNamespaces != "Capability namespaces" {
+		t.Fatalf("stepCapabilityNamespaces = %q, want 'Capability namespaces'", stepCapabilityNamespaces)
+	}
+}
+
+// TestCapabilityNamespacePSABaseline tests that baseline PSA is applied
+// when the capability definition specifies it.
+func TestCapabilityNamespacePSABaseline(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "test-cap"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "test",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "baseline",
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	quota := defaultK8sSandboxSettings
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "test", "hive-aaaaaaaa-test", quota, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-test", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "baseline" {
+		t.Fatalf("PSA enforce = %q, want baseline", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+}
+
+// _ is used to suppress unused import errors for intstr.
+var _ = intstr.FromInt(0)
