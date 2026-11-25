@@ -2194,7 +2194,13 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		if len(rawSettings) > 0 {
 			fv := make(map[string]interface{})
 			for k, v := range rawSettings {
-				fv[k] = v
+				// Try to parse JSON values (e.g., image: {"repository":"...","tag":"..."})
+				var parsed interface{}
+				if err := json.Unmarshal([]byte(v), &parsed); err == nil {
+					fv[k] = parsed
+				} else {
+					fv[k] = v
+				}
 			}
 			fleetValues[id] = fv
 		}

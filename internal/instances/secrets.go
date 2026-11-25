@@ -580,12 +580,9 @@ func (p *Provisioner) GenerateExtensionSecretsWithPasswords(ctx context.Context,
 			for surfaceKey, pw := range surfacePasswords[capID] {
 				expectedName := "surface-" + surfaceKey + "-password"
 				if s.Name == expectedName && pw != "" {
-					// User-provided password takes precedence.
-					if result[s.Name] == "" {
-						result[s.Name] = pw
-						data[s.Name] = pw
-						changed = true
-					}
+					result[s.Name] = pw
+					data[s.Name] = pw
+					changed = true
 					continue
 				}
 			}
@@ -598,6 +595,17 @@ func (p *Provisioner) GenerateExtensionSecretsWithPasswords(ctx context.Context,
 		if val, ok := result[s.Name]; ok {
 			data[s.Name] = val
 		} else {
+			// Legacy code-server password fallback: read from code-server-auth
+			// when upgrading an existing agent to the extension path.
+			if capID == "code-server" && s.Name == "surface-ide-password" {
+				legacy, ok := p.existingCodeServerPassword(ctx, namespace)
+				if ok {
+					result[s.Name] = legacy
+					data[s.Name] = legacy
+					changed = true
+					continue
+				}
+			}
 			val := make([]byte, length)
 			if _, err := rand.Read(val); err != nil {
 				return nil, fmt.Errorf("generating secret %q: %w", s.Name, err)
@@ -636,9 +644,45 @@ func (p *Provisioner) GenerateExtensionSecretsWithPasswords(ctx context.Context,
 		if err != nil {
 			return nil, fmt.Errorf("writing extension secret: %w", err)
 		}
+
+		// Dual-write code-server password to legacy code-server-auth Secret
+		// for backward compatibility with /api/instances/<id>/passwords and
+		// restart detection.
+		if capID == "code-server" {
+			if pw, ok := data["surface-ide-password"]; ok {
+				_ = p.writeCodeServerAuth(ctx, namespace, pw)
+			}
+		}
 	}
 
 	return result, nil
+}
+
+// writeCodeServerAuth updates or creates the legacy code-server-auth Secret.
+func (p *Provisioner) writeCodeServerAuth(ctx context.Context, namespace, password string) error {
+	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, "code-server-auth", metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		sec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "code-server-auth",
+				Namespace: namespace,
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+			Type: corev1.SecretTypeOpaque,
+			Data: map[string][]byte{"PASSWORD": []byte(password)},
+		}
+		_, err = p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if existing.Data == nil {
+		existing.Data = make(map[string][]byte)
+	}
+	existing.Data["PASSWORD"] = []byte(password)
+	_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
+	return err
 }
 
 // GetExtensionSecrets reads the generated secrets for an extension
