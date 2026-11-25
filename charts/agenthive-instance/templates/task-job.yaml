@@ -56,15 +56,10 @@ spec:
         {{- with .Values.supplementalGroupsPolicy }}
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
-      # Token automount: only k8s-sandbox needs the auto-mounted token;
-      # all other capabilities work without it. The SA object itself
-      # also has automountServiceAccountToken: false (see
-      # agent-serviceaccount.yaml) for defence-in-depth.
-      {{- if .Values.k8sSandbox.enabled }}
-      automountServiceAccountToken: true
-      {{- else }}
+      # Token automount: always false. When the agent needs a SA token
+      # (e.g. k8s-sandbox), the post-renderer adds an explicit projected
+      # volume mounted only on the agent container (#326).
       automountServiceAccountToken: false
-      {{- end }}
       # passwd-init: generates /etc/passwd and /etc/group with the correct
       # user entry for UID 1000, so `whoami`, SSH, and other tools resolve
       # the agent's identity. Uses the agent image itself (to read its own
