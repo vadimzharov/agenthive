@@ -68,7 +68,7 @@ func TestBuildAdditionsMixedSpec(t *testing.T) {
 		},
 	}
 
-	additions, skills, errors := r.BuildAdditions(ctx, spec, nil, nil)
+	additions, skills, errors := r.BuildAdditions(ctx, spec, nil, nil, RoutingSettings{})
 	if len(errors) > 0 {
 		t.Fatalf("unexpected errors: %v", errors)
 	}
@@ -94,7 +94,7 @@ func TestBuildAdditionsInvalidCR(t *testing.T) {
 		},
 	}
 
-	_, _, errors := r.BuildAdditions(ctx, spec, nil, nil)
+	_, _, errors := r.BuildAdditions(ctx, spec, nil, nil, RoutingSettings{})
 	if len(errors) == 0 {
 		t.Fatal("expected error for invalid k8s-awareness CR")
 	}
@@ -127,7 +127,7 @@ func TestBuildAdditionsCoreOnly(t *testing.T) {
 		},
 	}
 
-	_, _, errors := r.BuildAdditions(ctx, spec, nil, nil)
+	_, _, errors := r.BuildAdditions(ctx, spec, nil, nil, RoutingSettings{})
 	if len(errors) > 0 {
 		t.Fatalf("unexpected errors: %v", errors)
 	}
@@ -274,7 +274,7 @@ func TestComputeCapabilityHashesFleetValueChange(t *testing.T) {
 	fleetValues := map[string]map[string]interface{}{
 		"k8s-awareness": {"label": "K8S2"},
 	}
-	_, _, errors := r.BuildAdditions(ctx, spec, fleetValues, nil)
+	_, _, errors := r.BuildAdditions(ctx, spec, fleetValues, nil, RoutingSettings{})
 	if len(errors) > 0 {
 		t.Fatalf("unexpected errors with fleet values: %v", errors)
 	}

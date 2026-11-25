@@ -1,0 +1,220 @@
+package instances
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+)
+
+// BuildSurfaceObjects generates the Service + Ingress/HTTPRoute objects
+// for each surface declared in an extension's AgentCapability. Returns
+// the list of unstructured objects to add to Addition.Objects, and the
+// surface name -> sidecar port mapping (for the Service targetPort).
+func BuildSurfaceObjects(
+	cap *v1alpha1.AgentCapability,
+	capID string,
+	namespace string,
+	settings map[string]interface{},
+	routeType RouteType,
+	parentRefs []map[string]interface{},
+	ingressClassName string,
+	labels map[string]interface{},
+	annotations map[string]interface{},
+) ([]*unstructured.Unstructured, error) {
+	if cap.Spec.Agent == nil {
+		return nil, nil
+	}
+
+	var objects []*unstructured.Unstructured
+
+	for _, surface := range cap.Spec.Agent.Surfaces {
+		name := surfaceName(capID, surface)
+		host, enabled := getSurfaceHost(settings, surface.Key)
+		if !enabled || host == "" {
+			continue
+		}
+
+		// Build the Service.
+		svc := buildSurfaceService(name, namespace, surface.Port)
+		objects = append(objects, svc)
+
+		// Build the route (Ingress or HTTPRoute).
+		route := buildSurfaceRoute(name, namespace, routeType, host, parentRefs, ingressClassName, labels, annotations)
+		objects = append(objects, route)
+	}
+
+	return objects, nil
+}
+
+// surfaceName returns the surface's object name. Uses the surface's Key
+// field; for code-server compatibility, the capability ID is used when
+// the key matches the convention (e.g. "ide" → "code-server").
+func surfaceName(capID string, surface v1alpha1.SurfaceSpec) string {
+	// For code-server compatibility: the surface key "ide" maps to
+	// the capability ID "code-server" as the object name.
+	// In general, the object name is the capability ID.
+	return capID
+}
+
+// getSurfaceHost returns the host and enabled status for a surface
+// from the instance settings.
+func getSurfaceHost(settings map[string]interface{}, key string) (string, bool) {
+	if settings == nil {
+		return "", false
+	}
+	sv, ok := settings[key]
+	if !ok {
+		return "", false
+	}
+	sm, ok := sv.(map[string]interface{})
+	if !ok {
+		return "", false
+	}
+	// Check explicit host.
+	if h, ok := sm["host"]; ok && h != nil {
+		if s, ok := h.(string); ok && s != "" {
+			return s, true
+		}
+	}
+	// Check external flag.
+	if ext, ok := sm["external"]; ok {
+		if b, ok := ext.(bool); ok && b {
+			// External but no explicit host — caller must resolve
+			// the default host. Return empty host with enabled=true.
+			return "", true
+		}
+	}
+	return "", false
+}
+
+// buildSurfaceService creates a ClusterIP Service for the surface.
+func buildSurfaceService(name, namespace string, targetPort int32) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "v1",
+		"kind":       "Service",
+		"metadata": map[string]interface{}{
+			"name":      name,
+			"namespace": namespace,
+		},
+		"spec": map[string]interface{}{
+			"selector": map[string]interface{}{
+				"app": name,
+			},
+			"ports": []interface{}{
+				map[string]interface{}{
+					"name":       "http",
+					"port":       80,
+					"targetPort": targetPort,
+				},
+			},
+		},
+	}}
+}
+
+// buildSurfaceRoute creates an Ingress or HTTPRoute for the surface.
+func buildSurfaceRoute(
+	name, namespace string,
+	routeType RouteType,
+	host string,
+	parentRefs []map[string]interface{},
+	ingressClassName string,
+	labels map[string]interface{},
+	annotations map[string]interface{},
+) *unstructured.Unstructured {
+	if routeType == RouteTypeHTTPRoute && len(parentRefs) > 0 {
+		return buildHTTPRoute(name, namespace, host, parentRefs, labels, annotations)
+	}
+	return buildIngress(name, namespace, host, ingressClassName, labels, annotations)
+}
+
+func buildIngress(name, namespace, host, ingressClassName string, labels, annotations map[string]interface{}) *unstructured.Unstructured {
+	meta := map[string]interface{}{
+		"name":      name,
+		"namespace": namespace,
+	}
+	if len(labels) > 0 {
+		meta["labels"] = labels
+	}
+	if len(annotations) > 0 {
+		meta["annotations"] = annotations
+	}
+
+	spec := map[string]interface{}{
+		"rules": []interface{}{
+			map[string]interface{}{
+				"host": host,
+				"http": map[string]interface{}{
+					"paths": []interface{}{
+						map[string]interface{}{
+							"path":     "/",
+							"pathType": "Prefix",
+							"backend": map[string]interface{}{
+								"service": map[string]interface{}{
+									"name": name,
+									"port": map[string]interface{}{
+										"name": "http",
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+	}
+	if ingressClassName != "" {
+		spec["ingressClassName"] = ingressClassName
+	}
+
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "networking.k8s.io/v1",
+		"kind":       "Ingress",
+		"metadata":   meta,
+		"spec":       spec,
+	}}
+}
+
+func buildHTTPRoute(name, namespace, host string, parentRefs []map[string]interface{}, labels, annotations map[string]interface{}) *unstructured.Unstructured {
+	meta := map[string]interface{}{
+		"name":      name,
+		"namespace": namespace,
+	}
+	if len(labels) > 0 {
+		meta["labels"] = labels
+	}
+	if len(annotations) > 0 {
+		meta["annotations"] = annotations
+	}
+
+	return &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "gateway.networking.k8s.io/v1",
+		"kind":       "HTTPRoute",
+		"metadata":   meta,
+		"spec": map[string]interface{}{
+			"parentRefs": parentRefs,
+			"hostnames":  []interface{}{host},
+			"rules": []interface{}{
+				map[string]interface{}{
+					"backendRefs": []interface{}{
+						map[string]interface{}{
+							"name": name,
+							"port": int64(80),
+						},
+					},
+				},
+			},
+		},
+	}}
+}
+
+// ResolveDefaultHost computes the default host for a surface when no
+// explicit host is set. Uses the same convention as core capabilities:
+// hive-<id>-<suffix>.<domain>.
+func ResolveDefaultHost(instanceID, suffix, domain string) string {
+	if domain == "" {
+		return ""
+	}
+	return fmt.Sprintf("hive-%s-%s.%s", instanceID, strings.ToLower(suffix), domain)
+}

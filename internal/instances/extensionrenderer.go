@@ -12,6 +12,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -45,7 +46,9 @@ func isHardcodedCatalogID(id string) bool {
 // map), and any validation errors (missing or invalid capabilities).
 // When errors are returned, the additions are still returned for
 // capabilities that rendered successfully.
-func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec, fleetValues map[string]map[string]interface{}, secrets map[string]map[string]string) ([]podadditions.Addition, map[string]string, []string) {
+// routingSettings provides the fleet-wide routing configuration for
+// surface rendering (Ingress vs HTTPRoute, labels, annotations).
+func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec, fleetValues map[string]map[string]interface{}, secrets map[string]map[string]string, routingSettings RoutingSettings) ([]podadditions.Addition, map[string]string, []string) {
 	if r.capClient == nil || spec.Capabilities == nil {
 		return nil, nil, nil
 	}
@@ -148,6 +151,16 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		}
 
 		// Convert to podadditions.Addition.
+		objects := result.Objects
+
+		// Build surface objects (Service + Ingress/HTTPRoute).
+		surfaceObjects, err := buildSurfaceObjectsForCap(cap, id, spec.Namespace, instanceSettings, routingSettings)
+		if err != nil {
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: surface error: %v", id, err))
+			continue
+		}
+		objects = append(objects, surfaceObjects...)
+
 		add := podadditions.Addition{
 			Name: id,
 			PodAdditions: podadditions.PodAdditions{
@@ -156,7 +169,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				Sidecars:       result.Sidecars,
 				Volumes:        result.Volumes,
 				AgentMounts:    result.AgentMounts,
-				Objects:        result.Objects,
+				Objects:        objects,
 			},
 		}
 		additions = append(additions, add)
@@ -255,6 +268,55 @@ func stringVal(v interface{}) string {
 		return s
 	}
 	return fmt.Sprintf("%v", v)
+}
+
+// buildSurfaceObjectsForCap generates Service + Ingress/HTTPRoute objects
+// for each surface in an extension's AgentCapability.
+func buildSurfaceObjectsForCap(
+	cap *v1alpha1.AgentCapability,
+	capID string,
+	namespace string,
+	settings map[string]interface{},
+	rs RoutingSettings,
+) ([]*unstructured.Unstructured, error) {
+	return BuildSurfaceObjects(cap, capID, namespace, settings, rs.Type, buildParentRefs(rs), rs.IngressClassName, buildLabels(rs), buildAnnotations(rs))
+}
+
+func buildParentRefs(rs RoutingSettings) []map[string]interface{} {
+	var refs []map[string]interface{}
+	for _, ref := range rs.ParentRefs {
+		m := map[string]interface{}{"name": ref.Name}
+		if ref.Namespace != "" {
+			m["namespace"] = ref.Namespace
+		}
+		if ref.SectionName != "" {
+			m["sectionName"] = ref.SectionName
+		}
+		refs = append(refs, m)
+	}
+	return refs
+}
+
+func buildLabels(rs RoutingSettings) map[string]interface{} {
+	if len(rs.Labels) == 0 {
+		return nil
+	}
+	m := make(map[string]interface{})
+	for _, e := range rs.Labels {
+		m[e.Key] = e.Value
+	}
+	return m
+}
+
+func buildAnnotations(rs RoutingSettings) map[string]interface{} {
+	if len(rs.Annotations) == 0 {
+		return nil
+	}
+	m := make(map[string]interface{})
+	for _, e := range rs.Annotations {
+		m[e.Key] = e.Value
+	}
+	return m
 }
 
 // CapabilityUpdateRequest is the body for PUT /api/capabilities/{id}.

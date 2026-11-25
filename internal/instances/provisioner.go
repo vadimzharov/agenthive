@@ -2215,7 +2215,8 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 			secrets[id] = secretMap
 		}
 	}
-	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
+	routingSettings, _ := p.RoutingSettings(ctx)
+	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets, routingSettings)
 	return additions, skills, fleetValues, errors
 }
 
