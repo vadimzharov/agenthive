@@ -899,7 +899,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   };
 
   useEffect(() => {
-    if (activeStep !== 5 && !STEPS[activeStep].sections.some((id) => visibleSections.some((s) => s.id === id))) {
+    // Steps rendered by their own component (Capabilities, Review) have no
+    // sections; only a step whose sections are all hidden falls back.
+    const sections = STEPS[activeStep].sections;
+    if (sections.length > 0 && !sections.some((id) => visibleSections.some((s) => s.id === id))) {
       setActiveStep(0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
