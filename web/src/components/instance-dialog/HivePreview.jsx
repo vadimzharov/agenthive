@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
 import { cn } from "../../lib/utils";
-import { getHiveHexBounds, HIVE_PREVIEW_FRAME } from "./hivePreviewLayout.js";
+import { getHiveHexBounds, HIVE_PREVIEW_FRAME, HIVE_HEX_SIZE } from "./hivePreviewLayout.js";
 
 const RING1_AXIAL = [
   { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
@@ -13,12 +13,17 @@ const RING2_AXIAL = [
 ];
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
-function Hex({ label, className, badge, title, style }) {
+function Hex({ label, kind, className, badge, title, style }) {
+  const isSkill = kind === "skill";
+  const isSlot = kind === "slot";
   return (
     <div className={cn("absolute", className)} title={title || label} style={style}>
-      <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
+      <div className={cn("absolute inset-0", isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white")} style={{ clipPath: HEX_CLIP }} />
       <div
-        className="absolute inset-[2px] flex items-center justify-center font-bold text-[9px] text-accent-foreground"
+        className={cn(
+          "absolute inset-[2px] flex items-center justify-center font-bold text-[9px]",
+          isSkill || isSlot ? "bg-background text-muted-foreground" : "bg-accent text-accent-foreground",
+        )}
         style={{ clipPath: HEX_CLIP }}
       >
         {label}
@@ -100,9 +105,7 @@ export function HivePreview({
     return items;
   }, [activeCapIds, removedCapIds, activeSkillNames, removedSkillNames, addedCapIds, addedSkillNames, catalogById]);
 
-  const useRing2 = hiveItems.length > 6;
-  const totalHexes = useRing2 ? 12 : 6;
-  const slots = [...RING1_AXIAL, ...RING2_AXIAL.slice(0, Math.max(0, totalHexes - 6))];
+  const slots = [...RING1_AXIAL, ...RING2_AXIAL.slice(0, Math.max(0, hiveItems.length - 6))];
 
   const nameDisplay = agentName || "Draft";
   const statusDisplay = editing ? "Running" : "Draft";
@@ -118,17 +121,17 @@ export function HivePreview({
         <div className="relative" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
           {slots.map((pos, i) => {
             const item = hiveItems[i];
-            if (!item) return null;
             const bounds = getHiveHexBounds(pos);
             return (
               <Hex
-                key={item.key}
-                label={item.label}
-                title={item.label}
-                badge={item.added ? "+" : item.removed ? "−" : undefined}
+                key={item?.key || `slot-${i}`}
+                label={item?.label || ""}
+                kind={item?.kind || "slot"}
+                title={item?.label}
+                badge={item?.added ? "+" : item?.removed ? "−" : undefined}
                 className={cn(
-                  item.removed ? "opacity-40" : "",
-                  item.added ? "ring-2 ring-blue-400" : "",
+                  item?.removed ? "opacity-40" : "",
+                  item?.added ? "ring-2 ring-blue-400" : "",
                 )}
                 style={{
                   left: bounds.left,
@@ -140,20 +143,23 @@ export function HivePreview({
             );
           })}
           <div
-            className="absolute flex flex-col items-center justify-center gap-0.5"
+            className="absolute z-10 flex flex-col items-center justify-center gap-0.5"
             style={{
-              left: HIVE_PREVIEW_FRAME.width / 2 - 32,
-              top: HIVE_PREVIEW_FRAME.height / 2 - 37,
-              width: 64,
-              height: 74,
+              left: HIVE_PREVIEW_FRAME.width / 2 - HIVE_HEX_SIZE.width / 2,
+              top: HIVE_PREVIEW_FRAME.height / 2 - HIVE_HEX_SIZE.height / 2,
+              width: HIVE_HEX_SIZE.width,
+              height: HIVE_HEX_SIZE.height,
               clipPath: HEX_CLIP,
-              background: "hsl(var(--accent))",
+              background: "hsl(var(--background))",
               boxShadow: "0 0 8px hsl(var(--accent) / .4)",
             }}
           >
-            <span className="text-[10px] font-bold text-accent-foreground truncate px-1">{nameDisplay}</span>
-            <span className="text-[7px] text-accent-foreground/80 uppercase tracking-wider px-1 truncate">{agentType || ""}</span>
-            <span className="text-[8px] font-semibold text-accent-foreground/70">{statusDisplay}</span>
+            <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
+            <div className="absolute inset-[2px] flex flex-col items-center justify-center gap-0.5 bg-background" style={{ clipPath: HEX_CLIP }}>
+              <span className="max-w-full text-[7px] font-bold text-foreground truncate px-1">{nameDisplay}</span>
+              <span className="max-w-full text-[6px] text-muted-foreground uppercase tracking-wider px-1 truncate">{agentType || ""}</span>
+              <span className="text-[6px] font-semibold text-muted-foreground">{statusDisplay}</span>
+            </div>
           </div>
         </div>
       </div>
