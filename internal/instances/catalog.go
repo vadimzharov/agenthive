@@ -23,9 +23,6 @@ var registryDescription string
 //go:embed catalogdocs/code-server.md
 var codeServerDescription string
 
-//go:embed catalogdocs/k8s-awareness.md
-var k8sAwarenessDescription string
-
 //go:embed catalogdocs/k8s-sandbox.md
 var k8sSandboxDescription string
 
@@ -192,16 +189,6 @@ func AllCatalogCapabilities() []CatalogCapability {
 			description: codeServerDescription,
 		},
 		{
-			cap:         k8sAwarenessCapability{},
-			catalogID:   "k8s-awareness",
-			tier:        "extension",
-			displayName: "K8s Awareness",
-			category:    "Kubernetes",
-			hiveLabel:   defaultK8sAwarenessLabel,
-			summary:     "Informational skill: tells the agent it runs in a Kubernetes pod",
-			description: k8sAwarenessDescription,
-		},
-		{
 			cap:         k8sSandboxCapability{},
 			catalogID:   "k8s-sandbox",
 			tier:        "extension",
@@ -319,17 +306,6 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultCodeServerRepository + `","tag":"` + defaultCodeServerTag + `"}`)},
 			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultCodeServerRequestsCPU + `","memory":"` + defaultCodeServerRequestsMemory + `"},"limits":{"memory":"` + defaultCodeServerLimitsMemory + `"}}`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultCodeServerLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
-		}
-
-	case "k8s-awareness":
-		info.HiveLabel = labels.K8sAwarenessLabel
-		info.Requires = &CapabilityRequires{Toolbox: false}
-		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
-		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
-		info.Skill = &SkillInfo{Name: "k8s-awareness"}
-		info.Settings = []SettingSchema{}
-		info.FleetSettings = []SettingSchema{
-			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultK8sAwarenessLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
 
 	case "k8s-sandbox":

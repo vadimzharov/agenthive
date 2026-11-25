@@ -30,9 +30,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	crtlClient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/apiserver"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -182,6 +184,27 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Seed built-in AgentCapability objects before the controller starts.
+	// Must run after MigrateCapabilitiesMap so that any migrated instances
+	// can reference the seeded capabilities. Uses a non-caching client
+	// since the manager's cache hasn't started yet.
+	seedClient, err := crtlClient.New(restConfig, crtlClient.Options{Scheme: mgr.GetScheme()})
+	if err != nil {
+		return fmt.Errorf("creating seed client: %w", err)
+	}
+	if err := capabilityseeds.SeedCapabilities(context.Background(), seedClient, storeNamespace); err != nil {
+		return fmt.Errorf("seeding capabilities: %w", err)
+	}
+	// Migrate any saved Harness skill overrides into the AgentCapability CRs.
+	if err := capabilityseeds.MigrateHarnessSkillOverrides(context.Background(), seedClient, storeNamespace, agentSettings); err != nil {
+		return fmt.Errorf("migrating harness skill overrides: %w", err)
+	}
+	if err := capabilityseeds.SetupValidator(mgr); err != nil {
+		return fmt.Errorf("setting up the AgentCapability validator: %w", err)
+	}
+	if err := capabilityseeds.SetupFinalizer(mgr, storeNamespace); err != nil {
+		return fmt.Errorf("setting up the AgentCapability finalizer: %w", err)
+	}
 	if err := provisioner.SetupController(mgr); err != nil {
 		return fmt.Errorf("setting up the AgentInstance controller: %w", err)
 	}
@@ -194,6 +217,8 @@ func run() error {
 	}
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
+	srv.SetCapabilityClient(mgr.GetClient())
+	provisioner.SetCapabilityClient(mgr.GetClient(), storeNamespace)
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server

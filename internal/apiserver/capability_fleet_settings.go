@@ -116,9 +116,6 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 		}),
 		"label": fleetString("harness.labels.codeServer"),
 	},
-	"k8s-awareness": {
-		"label": fleetString("harness.labels.k8sAwareness"),
-	},
 	"k8s-sandbox": {
 		"quota": fleetTypedObject("quota", map[string]capabilityFleetRule{
 			"pods":             fleetString("k8sSandbox.quota.maxPods"),
@@ -174,7 +171,7 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 		"toolbox": labels.ToolboxLabel, "terminal": labels.TerminalLabel,
 		"browser": labels.BrowserLabel, "buildkit": labels.BuildkitLabel,
 		"registry": labels.RegistryLabel, "code-server": labels.CodeServerLabel,
-		"k8s-awareness": labels.K8sAwarenessLabel, "k8s-sandbox": labels.K8sSandboxLabel,
+		"k8s-sandbox": labels.K8sSandboxLabel,
 	}
 	if label, ok := changes["label"].(string); ok {
 		labelValues[id] = label

@@ -10,8 +10,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // mutatingHandlerTimeout bounds how long a mutating operation (Create,
@@ -1727,6 +1731,34 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		}
 		entries = append(entries, info)
 	}
+
+	// Extension entries from AgentCapability CRs (issue #325).
+	// Only valid seeded built-ins are included; registry/code-server stay hard-coded
+	// until their seed and generic-surface implementation (#326 / #325 PR 2).
+	if s.capabilityClient != nil {
+		extensionEntries, err := instances.ExtensionCatalogEntries(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), isAdmin, gating, labels, nil)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err)
+			return
+		}
+		// Deduplicate: skip entries whose ID already exists in the hard-coded list.
+		seen := make(map[string]bool, len(entries))
+		for _, e := range entries {
+			seen[e.ID] = true
+		}
+		for _, e := range extensionEntries {
+			if seen[e.ID] {
+				continue
+			}
+			// List endpoint: strip description and skill content.
+			e.Description = ""
+			if e.Skill != nil {
+				e.Skill.Content = ""
+			}
+			entries = append(entries, e)
+		}
+	}
+
 	writeJSON(w, http.StatusOK, entries)
 }
 
@@ -1759,12 +1791,92 @@ func (s *Server) handleGetCapability(w http.ResponseWriter, r *http.Request) {
 
 	c := instances.FindCatalogCapability(id)
 	if c == nil {
+		// Check extension entries from AgentCapability CRs.
+		if s.capabilityClient != nil {
+			extensionEntries, err := instances.ExtensionCatalogEntries(r.Context(), s.capabilityClient, s.agentSettings.Namespace(), isAdmin, gating, labels, skills)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, err)
+				return
+			}
+			for _, e := range extensionEntries {
+				if e.ID == id {
+					writeJSON(w, http.StatusOK, e)
+					return
+				}
+			}
+		}
 		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
 		return
 	}
 
 	info := c.DescribeForCatalog(isAdmin, gating, labels, skills)
 	writeJSON(w, http.StatusOK, info)
+}
+
+// handleUpdateCapability updates a built-in AgentCapability definition.
+// Only seeded built-in capabilities can be updated (until #192).
+// Admin-only. Validates the definition before saving.
+func (s *Server) handleUpdateCapability(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	cap := s.lookupCapability(r.Context(), id)
+	if cap == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	var req instances.CapabilityUpdateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	if err := s.validateAndPatchCapability(r.Context(), cap, req); err != nil {
+		var validationErr *instances.CapabilityValidationError
+		if errors.As(err, &validationErr) {
+			writeError(w, http.StatusBadRequest, err)
+			return
+		}
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	s.handleGetCapability(w, r)
+}
+
+// handleValidateCapability runs a dry-run validation against a sample
+// instance. Checks schema, template rendering, and podadditions.
+// Admin-only.
+func (s *Server) handleValidateCapability(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeError(w, http.StatusBadRequest, errors.New("capability id is required"))
+		return
+	}
+
+	cap := s.lookupCapability(r.Context(), id)
+	if cap == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		return
+	}
+
+	var req instances.CapabilityValidateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+
+	result, err := s.validateCapabilityDryRun(r.Context(), cap, req)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, result)
 }
 
 // handleGetCapabilityFleetSettings returns the fleet settings schema and
@@ -1896,9 +2008,6 @@ func (s *Server) buildCapabilityFleetValues(ctx context.Context, c *instances.Ca
 		}
 		values["label"] = labels.CodeServerLabel
 
-	case "k8s-awareness":
-		values["label"] = labels.K8sAwarenessLabel
-
 	case "k8s-sandbox":
 		sandbox, err := s.agentSettings.GetK8sSandboxSettings(ctx)
 		if err != nil {
@@ -1957,4 +2066,50 @@ func validateSubjectFormat(owner string) error {
 		return fmt.Errorf("unknown subject prefix %q", prefix+":")
 	}
 	return nil
+}
+
+func (s *Server) lookupCapability(ctx context.Context, id string) *v1alpha1.AgentCapability {
+	if s.capabilityClient == nil {
+		return nil
+	}
+	ns := s.agentSettings.Namespace()
+	var cap v1alpha1.AgentCapability
+	if err := s.capabilityClient.Get(ctx, client.ObjectKey{Namespace: ns, Name: id}, &cap); err != nil {
+		return nil
+	}
+	return &cap
+}
+
+func (s *Server) validateAndPatchCapability(ctx context.Context, cap *v1alpha1.AgentCapability, req instances.CapabilityUpdateRequest) error {
+	if req.Spec != nil {
+		cap.Spec = *req.Spec
+	}
+	var all v1alpha1.AgentCapabilityList
+	if err := s.capabilityClient.List(ctx, &all, client.InNamespace(cap.Namespace)); err != nil {
+		return err
+	}
+	condition := capabilityseeds.ValidateCapability(cap, all.Items)
+	if condition.Status == metav1.ConditionFalse {
+		return &instances.CapabilityValidationError{Reason: condition.Reason, Message: condition.Message}
+	}
+	return s.capabilityClient.Update(ctx, cap)
+}
+
+func (s *Server) validateCapabilityDryRun(ctx context.Context, cap *v1alpha1.AgentCapability, req instances.CapabilityValidateRequest) (*instances.CapabilityValidateResult, error) {
+	var all v1alpha1.AgentCapabilityList
+	if err := s.capabilityClient.List(ctx, &all, client.InNamespace(cap.Namespace)); err != nil {
+		return nil, err
+	}
+	// If a spec is provided in the request, validate that instead of the current CR.
+	if req.Spec != nil {
+		dryCap := cap.DeepCopy()
+		dryCap.Spec = *req.Spec
+		cap = dryCap
+	}
+	condition := capabilityseeds.ValidateCapability(cap, all.Items)
+	result := &instances.CapabilityValidateResult{Valid: condition.Status == metav1.ConditionTrue}
+	if !result.Valid {
+		result.Errors = append(result.Errors, fmt.Sprintf("%s: %s", condition.Reason, condition.Message))
+	}
+	return result, nil
 }

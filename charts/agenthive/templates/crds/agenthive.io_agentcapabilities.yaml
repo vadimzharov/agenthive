@@ -1,0 +1,804 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: agentcapabilities.agenthive.io
+spec:
+  group: agenthive.io
+  names:
+    categories:
+    - agenthive
+    kind: AgentCapability
+    listKind: AgentCapabilityList
+    plural: agentcapabilities
+    shortNames:
+    - agc
+    singular: agentcapability
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.displayName
+      name: Display
+      type: string
+    - jsonPath: .spec.category
+      name: Category
+      priority: 1
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Valid")].status
+      name: Valid
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          AgentCapability is a user-defined capability that can be attached to
+          instances. Built-in capabilities (k8s-awareness, code-server, etc.)
+          are seeded as AgentCapability objects at startup; custom ones can be
+          created by an admin.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: AgentCapabilitySpec is the desired state of a capability.
+            properties:
+              agent:
+                description: Agent describes what reaches the agent pod.
+                properties:
+                  access:
+                    description: Access describes network policy rules.
+                    items:
+                      description: AccessEntry describes a network policy rule.
+                      properties:
+                        from:
+                          description: From is the list of sources allowed to access
+                            this port.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        port:
+                          description: Port is the target port.
+                          format: int32
+                          type: integer
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  env:
+                    description: Env are environment variables for the agent container.
+                    items:
+                      description: EnvEntry is an environment variable for the agent
+                        container.
+                      properties:
+                        name:
+                          description: Name is the environment variable name.
+                          minLength: 1
+                          type: string
+                        value:
+                          description: Value is the template value for the environment
+                            variable.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  envFromCredential:
+                    description: EnvFromCredential are environment variables from
+                      credentials.
+                    items:
+                      description: EnvFromCredentialEntry is an environment variable
+                        from a credential.
+                      properties:
+                        keys:
+                          description: Keys are the credential keys to expose.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        type:
+                          description: Type is the credential type.
+                          type: string
+                      required:
+                      - type
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  files:
+                    description: Files are files to mount into the agent container.
+                    items:
+                      description: FileSpec describes a file to mount into the agent
+                        container.
+                      properties:
+                        content:
+                          description: Content is the file content (template string).
+                          type: string
+                        path:
+                          description: Path is the mount path in the container.
+                          minLength: 1
+                          type: string
+                        secret:
+                          description: Secret is the secret name to mount.
+                          type: string
+                      required:
+                      - path
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  initContainers:
+                    description: InitContainers are init containers for the agent
+                      pod.
+                    items:
+                      description: ContainerSpec describes a container in the agent
+                        pod.
+                      properties:
+                        args:
+                          description: Args are the container arguments.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        command:
+                          description: Command is the container command.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        env:
+                          description: Env are the container environment variables.
+                          items:
+                            description: EnvEntry is an environment variable for the
+                              agent container.
+                            properties:
+                              name:
+                                description: Name is the environment variable name.
+                                minLength: 1
+                                type: string
+                              value:
+                                description: Value is the template value for the environment
+                                  variable.
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        image:
+                          description: Image is the container image (template string).
+                          minLength: 1
+                          type: string
+                        name:
+                          description: Name is the container name.
+                          minLength: 1
+                          type: string
+                        ports:
+                          description: Ports are the container ports.
+                          items:
+                            description: ContainerPortSpec describes a container port.
+                            properties:
+                              containerPort:
+                                description: ContainerPort is the port number.
+                                format: int32
+                                type: integer
+                              name:
+                                description: Name is the port name.
+                                type: string
+                            required:
+                            - containerPort
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        resources:
+                          description: Resources is the resource limits/requests template.
+                          type: string
+                        securityContext:
+                          description: SecurityContext is the container security context.
+                          x-kubernetes-preserve-unknown-fields: true
+                        volumeMounts:
+                          description: VolumeMounts are the container volume mounts.
+                          items:
+                            description: VolumeMountSpec describes a volume mount.
+                            properties:
+                              mountPath:
+                                description: MountPath is the mount path in the container.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name is the volume name.
+                                minLength: 1
+                                type: string
+                            required:
+                            - mountPath
+                            - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - image
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  podSecurity:
+                    description: PodSecurity is the pod security level for init containers
+                      and sidecars.
+                    type: string
+                  role:
+                    description: Role is the RBAC role for the agent in the capability's
+                      namespace.
+                    properties:
+                      rules:
+                        description: Rules are the RBAC rules.
+                        items:
+                          description: RoleRuleSpec is a single RBAC rule.
+                          properties:
+                            apiGroups:
+                              description: APIGroups are the API groups.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            resources:
+                              description: Resources are the resource types.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            verbs:
+                              description: Verbs are the allowed verbs.
+                              items:
+                                type: string
+                              type: array
+                              x-kubernetes-list-type: atomic
+                          type: object
+                        type: array
+                        x-kubernetes-list-type: atomic
+                    type: object
+                  serviceAccountToken:
+                    description: ServiceAccountToken mounts the agent's SA token.
+                    type: boolean
+                  sidecars:
+                    description: Sidecars are additional containers in the agent pod.
+                    items:
+                      description: ContainerSpec describes a container in the agent
+                        pod.
+                      properties:
+                        args:
+                          description: Args are the container arguments.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        command:
+                          description: Command is the container command.
+                          items:
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        env:
+                          description: Env are the container environment variables.
+                          items:
+                            description: EnvEntry is an environment variable for the
+                              agent container.
+                            properties:
+                              name:
+                                description: Name is the environment variable name.
+                                minLength: 1
+                                type: string
+                              value:
+                                description: Value is the template value for the environment
+                                  variable.
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        image:
+                          description: Image is the container image (template string).
+                          minLength: 1
+                          type: string
+                        name:
+                          description: Name is the container name.
+                          minLength: 1
+                          type: string
+                        ports:
+                          description: Ports are the container ports.
+                          items:
+                            description: ContainerPortSpec describes a container port.
+                            properties:
+                              containerPort:
+                                description: ContainerPort is the port number.
+                                format: int32
+                                type: integer
+                              name:
+                                description: Name is the port name.
+                                type: string
+                            required:
+                            - containerPort
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        resources:
+                          description: Resources is the resource limits/requests template.
+                          type: string
+                        securityContext:
+                          description: SecurityContext is the container security context.
+                          x-kubernetes-preserve-unknown-fields: true
+                        volumeMounts:
+                          description: VolumeMounts are the container volume mounts.
+                          items:
+                            description: VolumeMountSpec describes a volume mount.
+                            properties:
+                              mountPath:
+                                description: MountPath is the mount path in the container.
+                                minLength: 1
+                                type: string
+                              name:
+                                description: Name is the volume name.
+                                minLength: 1
+                                type: string
+                            required:
+                            - mountPath
+                            - name
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      required:
+                      - image
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  surfaces:
+                    description: Surfaces are web UIs exposed through AgentHive's
+                      routing.
+                    items:
+                      description: SurfaceSpec describes a web UI surface.
+                      properties:
+                        key:
+                          description: Key is the surface identifier.
+                          minLength: 1
+                          type: string
+                        port:
+                          description: Port is the container port.
+                          format: int32
+                          type: integer
+                      required:
+                      - key
+                      - port
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  volumes:
+                    description: Volumes are volumes for the agent pod.
+                    items:
+                      description: VolumeSpec describes a volume for the agent pod.
+                      properties:
+                        name:
+                          description: Name is the volume name.
+                          minLength: 1
+                          type: string
+                        persistent:
+                          description: Persistent is the persistent volume config.
+                          properties:
+                            size:
+                              description: Size is the PVC size.
+                              type: string
+                          type: object
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
+              backend:
+                description: Backend is reserved for future use.
+                type: object
+              category:
+                description: |-
+                  Category groups capabilities in the catalog (e.g. "Dev tools",
+                  "Kubernetes", "Data").
+                minLength: 1
+                type: string
+              chart:
+                description: Chart describes the capability's Helm chart (unused in
+                  PR 1).
+                properties:
+                  credentialRef:
+                    description: CredentialRef is the registry credential reference.
+                    type: string
+                  digest:
+                    description: Digest is the chart image digest.
+                    type: string
+                  oci:
+                    description: Oci is the OCI registry path for the chart.
+                    type: string
+                  readiness:
+                    description: Readiness is the readiness check config.
+                    properties:
+                      timeout:
+                        description: Timeout is the readiness timeout duration.
+                        type: string
+                    type: object
+                  values:
+                    description: Values is the Helm values YAML template.
+                    type: string
+                  version:
+                    description: Version is the chart version.
+                    type: string
+                type: object
+              compatibility:
+                description: |-
+                  Compatibility describes which agent types and modes this capability
+                  supports.
+                properties:
+                  agentTypes:
+                    description: AgentTypes is the list of supported agent types.
+                      "*" means all.
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                  modes:
+                    description: Modes is the list of supported modes (persistent,
+                      task).
+                    items:
+                      type: string
+                    type: array
+                    x-kubernetes-list-type: atomic
+                type: object
+              description:
+                description: |-
+                  Description is the full markdown description shown by the View
+                  button.
+                type: string
+              displayName:
+                description: DisplayName is the human-readable name shown in the catalog.
+                minLength: 1
+                type: string
+              fleetSettings:
+                description: FleetSettings is the fleet-wide settings schema.
+                items:
+                  description: SettingSpec describes one fleet or per-instance setting.
+                  properties:
+                    adminOnly:
+                      description: AdminOnly restricts the setting to admins.
+                      type: boolean
+                    createOnly:
+                      description: CreateOnly means the setting can only be set at
+                        create time.
+                      type: boolean
+                    credentialType:
+                      description: CredentialType is the credential type (for credentialRefs).
+                      type: string
+                    default:
+                      description: Default is the default value (JSON-encoded).
+                      x-kubernetes-preserve-unknown-fields: true
+                    help:
+                      description: Help is the tooltip text.
+                      type: string
+                    hostAdminOnly:
+                      description: HostAdminOnly restricts host overrides to admins.
+                      type: boolean
+                    hostSuffix:
+                      description: HostSuffix is the host suffix for surface settings.
+                      type: string
+                    key:
+                      description: Key is the setting identifier.
+                      minLength: 1
+                      type: string
+                    label:
+                      description: Label is the human-readable label.
+                      type: string
+                    max:
+                      description: Max is the maximum length for string settings.
+                      type: integer
+                    min:
+                      description: Min is the maximum length for string settings.
+                      type: integer
+                    password:
+                      description: Password marks the setting as a password field.
+                      type: boolean
+                    pattern:
+                      description: Pattern is the regex pattern for string settings.
+                      type: string
+                    required:
+                      description: Required means the setting must have a non-default
+                        value.
+                      type: boolean
+                    type:
+                      description: |-
+                        Type is the setting type: string, bool, int, enum, image,
+                        resources, surface, quantity, credentialRefs, quota.
+                      minLength: 1
+                      type: string
+                    ui:
+                      description: UI is the custom frontend component.
+                      properties:
+                        component:
+                          description: Component is the frontend component name.
+                          type: string
+                      required:
+                      - component
+                      type: object
+                    values:
+                      description: Values is the list of allowed values (for enum
+                        type).
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: atomic
+                  required:
+                  - key
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              hiveLabel:
+                description: HiveLabel is the short label shown in the instance list
+                  (≤6 chars).
+                maxLength: 6
+                type: string
+              namespace:
+                description: Namespace describes the capability's own namespace (unused
+                  in PR 1).
+                properties:
+                  deletePolicy:
+                    description: DeletePolicy is the namespace deletion policy (delete,
+                      retain).
+                    type: string
+                  podSecurity:
+                    description: PodSecurity is the pod security standard (restricted,
+                      baseline).
+                    type: string
+                  quota:
+                    additionalProperties:
+                      type: string
+                    description: Quota is the ResourceQuota for the namespace.
+                    type: object
+                type: object
+              requires:
+                description: Requires describes dependencies (toolbox, admin-only).
+                properties:
+                  adminOnly:
+                    description: AdminOnly means only admins can attach this capability.
+                    type: boolean
+                  toolbox:
+                    description: Toolbox means this capability requires the agent-tools
+                      toolbox.
+                    type: boolean
+                type: object
+              secrets:
+                description: Secrets are generated secrets per instance.
+                items:
+                  description: SecretSpec describes a generated secret per instance.
+                  properties:
+                    length:
+                      description: Length is the number of random characters to generate.
+                      type: integer
+                    name:
+                      description: Name is the secret identifier.
+                      minLength: 1
+                      type: string
+                  required:
+                  - name
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              settings:
+                description: Settings is the per-instance settings schema.
+                items:
+                  description: SettingSpec describes one fleet or per-instance setting.
+                  properties:
+                    adminOnly:
+                      description: AdminOnly restricts the setting to admins.
+                      type: boolean
+                    createOnly:
+                      description: CreateOnly means the setting can only be set at
+                        create time.
+                      type: boolean
+                    credentialType:
+                      description: CredentialType is the credential type (for credentialRefs).
+                      type: string
+                    default:
+                      description: Default is the default value (JSON-encoded).
+                      x-kubernetes-preserve-unknown-fields: true
+                    help:
+                      description: Help is the tooltip text.
+                      type: string
+                    hostAdminOnly:
+                      description: HostAdminOnly restricts host overrides to admins.
+                      type: boolean
+                    hostSuffix:
+                      description: HostSuffix is the host suffix for surface settings.
+                      type: string
+                    key:
+                      description: Key is the setting identifier.
+                      minLength: 1
+                      type: string
+                    label:
+                      description: Label is the human-readable label.
+                      type: string
+                    max:
+                      description: Max is the maximum length for string settings.
+                      type: integer
+                    min:
+                      description: Min is the maximum length for string settings.
+                      type: integer
+                    password:
+                      description: Password marks the setting as a password field.
+                      type: boolean
+                    pattern:
+                      description: Pattern is the regex pattern for string settings.
+                      type: string
+                    required:
+                      description: Required means the setting must have a non-default
+                        value.
+                      type: boolean
+                    type:
+                      description: |-
+                        Type is the setting type: string, bool, int, enum, image,
+                        resources, surface, quantity, credentialRefs, quota.
+                      minLength: 1
+                      type: string
+                    ui:
+                      description: UI is the custom frontend component.
+                      properties:
+                        component:
+                          description: Component is the frontend component name.
+                          type: string
+                      required:
+                      - component
+                      type: object
+                    values:
+                      description: Values is the list of allowed values (for enum
+                        type).
+                      items:
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: atomic
+                  required:
+                  - key
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              shortName:
+                description: |-
+                  ShortName is a DNS label (≤20 chars) used as a namespace suffix
+                  (e.g. hive-<id>-pg). "build" is reserved for core buildkit.
+                  Empty means the capability has no namespace of its own.
+                maxLength: 20
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                type: string
+              skill:
+                description: Skill is the SKILL.md content for the agent.
+                properties:
+                  content:
+                    description: Content is the SKILL.md content.
+                    type: string
+                  name:
+                    description: Name is the skill identifier.
+                    minLength: 1
+                    type: string
+                required:
+                - name
+                type: object
+              summary:
+                description: Summary is the one-line description shown in the catalog
+                  list.
+                minLength: 1
+                type: string
+            required:
+            - category
+            - displayName
+            - summary
+            type: object
+          status:
+            description: AgentCapabilityStatus is the observed state of an AgentCapability.
+            properties:
+              builtInGeneration:
+                description: |-
+                  BuiltInGeneration is the generation of the built-in definition
+                  that was current when this object was last seeded or updated.
+                format: int64
+                type: integer
+              conditions:
+                description: Conditions are the detailed state (Valid condition).
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              newerBuiltInAvailable:
+                description: |-
+                  NewerBuiltInAvailable is true when the binary's built-in version
+                  differs from the live object (admin-edited, not yet reset).
+                type: boolean
+              seededHash:
+                description: |-
+                  SeededHash is the SHA-256 of the built-in YAML at the time this
+                  object was seeded. Empty for custom objects.
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

@@ -23,7 +23,9 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/vadimzharov/agenthive/internal/helmutil"
+	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Provisioner is AgentHive's whole domain layer: given a request from
@@ -47,6 +49,9 @@ type Provisioner struct {
 	restConfig    *rest.Config
 	configEditors configEditors
 	customSkills  *CustomSkillManager
+	// extensionRenderer builds podadditions for extension capabilities
+	// from AgentCapability CRs (issue #325). Nil if not set.
+	extensionRenderer *ExtensionRenderer
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
 	// results are cached so a transient discovery error at startup
@@ -65,6 +70,23 @@ func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig 
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
+}
+
+// SetCapabilityClient sets the controller-runtime client used to read
+// AgentCapability CRs for extension rendering. Only needed for extension
+// capabilities from AgentCapability objects (#325).
+func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
+	p.extensionRenderer = NewExtensionRenderer(c, namespace)
+}
+
+// loadExtensionEntries returns the list of valid AgentCapability CRs as
+// CapabilityInfo entries, for use in capability validation and lookup.
+func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo {
+	if p.extensionRenderer == nil {
+		return nil
+	}
+	entries, _ := ExtensionCatalogEntries(ctx, p.extensionRenderer.capClient, p.extensionRenderer.capNamespace, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+	return entries
 }
 
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
@@ -310,12 +332,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
-	_, err = translateCreateFlatToCapabilities(&req, &spec)
+	extensions := p.loadExtensionEntries(ctx)
+	_, err = translateCreateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
 	normalizeCapabilities(&spec)
-	if err := validateCapabilitiesMap(&spec, agentType, mode); err != nil {
+	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
 
@@ -1096,12 +1119,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
-	_, err = translateUpdateFlatToCapabilities(&req, &spec)
+	extensions := p.loadExtensionEntries(ctx)
+	_, err = translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
 	normalizeCapabilities(&spec)
-	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode); err != nil {
+	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
 
@@ -1460,7 +1484,7 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 // against the catalog. It builds a test spec from the request's flat fields
 // and capabilities, translates flat fields into the map, normalizes, and
 // validates.
-func (p *Provisioner) validateCreateCapabilities(_ context.Context, req CreateRequest) error {
+func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req CreateRequest) error {
 	if req.Capabilities == nil && !HasFlatCapabilityFields(&req) {
 		return nil
 	}
@@ -1474,26 +1498,28 @@ func (p *Provisioner) validateCreateCapabilities(_ context.Context, req CreateRe
 	spec.ToolboxDisabled = toolboxDisabled
 	// Report conflicts and type errors here too, so the dialog's precheck
 	// (POST /api/instances/check) catches them before it closes.
-	if _, err := translateCreateFlatToCapabilities(&req, &spec); err != nil {
+	extensions := p.loadExtensionEntries(ctx)
+	if _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&spec)
-	return validateCapabilitiesMap(&spec, agentType, mode)
+	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
 // against the catalog. It merges the request over the existing spec and
 // validates the result.
-func (p *Provisioner) validateUpdateCapabilities(_ context.Context, existing *StoredSpec, req UpdateRequest) error {
+func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil && !HasFlatCapabilityFieldsUpdate(&req) {
 		return nil
 	}
 	proposed := *existing
-	if _, err := translateUpdateFlatToCapabilities(&req, &proposed); err != nil {
+	extensions := p.loadExtensionEntries(ctx)
+	if _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)
-	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode)
+	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
@@ -1501,6 +1527,7 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if err != nil {
 		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
 	}
+	inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, err, ChartHash())
 }
 
@@ -1647,6 +1674,12 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		}
 	}
 	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+	// Include capability definition hashes for extension capabilities (#325).
+	if inputs.capabilityHashes != nil {
+		for id, hash := range inputs.capabilityHashes {
+			currentHarnessHashes["capability."+id+".definition"] = hash
+		}
+	}
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
 	// Buildkit cert expiry check (stored in status, no Secret reads).
 	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
@@ -2131,4 +2164,76 @@ func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredS
 		return isolation
 	}
 	return "privileged"
+}
+
+// buildExtensionAdditions builds podadditions.Addition objects for all
+// attached extension capabilities from AgentCapability CRs (#325).
+// Returns the additions, extension skills map, fleet values map, and any
+// validation errors.
+func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, map[string]string, map[string]map[string]interface{}, []string) {
+	if p.extensionRenderer == nil {
+		return nil, nil, nil, nil
+	}
+	// Fleet values come from the settings ConfigMap under capability.<id>.<key>.
+	fleetValues := make(map[string]map[string]interface{})
+	for id := range spec.Capabilities {
+		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		rawSettings, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+		if len(rawSettings) > 0 {
+			fv := make(map[string]interface{})
+			for k, v := range rawSettings {
+				fv[k] = v
+			}
+			fleetValues[id] = fv
+		}
+	}
+	secrets := make(map[string]map[string]string)
+	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
+	return additions, skills, fleetValues, errors
+}
+
+// computeCapabilityHashes returns a map of capability ID to the hash of
+// its definition spec plus fleet values, for update detection (#325).
+func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSpec) map[string]string {
+	if p.extensionRenderer == nil || spec.Capabilities == nil {
+		return nil
+	}
+	hashes := make(map[string]string)
+	for id := range spec.Capabilities {
+		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		// Hash the spec JSON plus fleet values.
+		specData, err := json.Marshal(cap.Spec)
+		if err != nil {
+			continue
+		}
+		fleetSettings, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+		hashInput := json.RawMessage(specData)
+		if len(fleetSettings) > 0 {
+			envelope := map[string]interface{}{
+				"spec":        json.RawMessage(specData),
+				"fleetValues": fleetSettings,
+			}
+			envelopeData, err := json.Marshal(envelope)
+			if err == nil {
+				hashInput = envelopeData
+			}
+		}
+		hash := harnessHashOf([]byte(hashInput))
+		hashes[id] = hash
+	}
+	return hashes
 }

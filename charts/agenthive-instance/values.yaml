@@ -833,49 +833,6 @@ skills:
       3. **A Forbidden response outside this namespace is expected, not a
          bug** -- don't retry with different flags or try to escalate.
 
-  # A pure-skill capability -- Enabled tracks StoredSpec.K8sAwarenessEnabled
-  # directly (see internal/instances/capabilities.go's k8sAwarenessCapability),
-  # same as the other skills here, but unlike buildkitd/registry/k8s-sandbox
-  # it has no Deployment/container/RBAC of its own at all: ApplyValues is a
-  # genuine no-op, this entry's enabled/content is the entirety of what the
-  # capability contributes. Key is "k8s-awareness" (kebab-case), same
-  # naming-convention reasoning as k8s-sandbox above.
-  k8s-awareness:
-    enabled: false
-    content: |
-      ---
-      name: Kubernetes awareness
-      description: What this environment's own hosting actually is -- use this whenever you need to reason about your own runtime (logs, restarts, networking, disk persistence), not a separate cluster you deploy into.
-      ---
-
-      This instance runs as a single container in a Kubernetes Pod (a
-      StatefulSet, or in task mode a one-shot Job) -- not Docker Compose,
-      not a plain VM, and not (by itself) access to the Kubernetes API.
-
-      ## What this means in practice
-
-      - **Logs**: stdout/stderr are captured by the kubelet, not a local
-        log file you control the rotation of.
-      - **Restarts**: if this container crashes or its node is replaced,
-        Kubernetes restarts it from the same image -- anything not
-        written to a mounted PersistentVolumeClaim (config/data/workspace)
-        is lost.
-      - **Networking**: this pod reaches any other bundled service (e.g.
-        buildkitd, the registry) by Kubernetes Service DNS name, read
-        from an env var -- never by guessing an IP.
-      - **No cluster access by default**: this is informational only. If
-        the Kubernetes sandbox capability is also enabled, it grants
-        admin access to one separate namespace for deploying/testing
-        manifests -- see that skill for how to use it; it is not the
-        same thing as this pod's own hosting.
-
-      ## Working principles
-
-      1. **Don't assume Docker.** No Docker socket, no `docker` CLI
-         access to the host, no local image store.
-      2. **Don't assume host filesystem persistence.** Only mounted
-         PersistentVolumeClaims survive a restart.
-
   # Tracks browser.enabled the same way skills.buildkitd tracks
   # buildkit.enabled -- not a separate form field. Unlike codeServer/
   # opencodeTerminal (alternate UIs for a human only), the browser IS

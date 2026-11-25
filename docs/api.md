@@ -1578,6 +1578,11 @@ The capability catalog exposes the 8 built-in capabilities (toolbox, terminal,
 browser, buildkit, registry, code-server, k8s-awareness, k8s-sandbox) with
 their schema, defaults, and per-caller availability.
 
+Built-in extension capabilities (e.g. `k8s-awareness`) are seeded as
+`AgentCapability` CRs at startup. If deleted, they are re-created on the
+next AgentHive restart. To stop offering a built-in, disable it with gating
+rather than deleting the CR.
+
 ### `GET /api/capabilities`
 
 Returns the ordered list of all capabilities. The list response omits
@@ -1667,6 +1672,34 @@ endpoint's validation.
 
 ```json
 {"values": {"image": {"repository": "moby/buildkit", "tag": "v0.12.0"}}}
+```
+
+### `PUT /api/capabilities/{id}`
+
+Updates the definition of a built-in AgentCapability. Only seeded built-in
+capabilities can be updated (until custom capabilities are enabled in #192).
+Admin-only write. The request body contains the new `spec` to replace the
+current one. The definition is validated before saving; returns `400` if
+invalid.
+
+```json
+{"spec": {"shortName": "browser", "tier": "core", "displayName": "Browser", "category": "Dev tools", "hiveLabel": "WEB", "summary": "…", "description": "…", "settings": [], "requires": {}, "compatibility": {}, "adds": {}, "skill": {}, "definition": "…"}}
+```
+
+### `POST /api/capabilities/{id}/validate`
+
+Runs a dry-run validation of a capability definition. Checks schema rules
+and returns the result. Admin-only. If `spec` is provided in the request
+body, validates that spec; otherwise validates the current CR.
+
+```json
+{"spec": {"shortName": "browser", ...}}
+```
+
+Response:
+
+```json
+{"valid": true, "errors": []}
 ```
 
 The fleet-settings endpoints read and write the same ConfigMap keys as the
@@ -1998,6 +2031,8 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET | `/api/runtime-classes` | [Agent defaults](#get-apiruntime-classes) |
 | GET | `/api/capabilities` | [Capability catalog](#get-apicapabilities) |
 | GET | `/api/capabilities/{id}` | [Capability catalog](#get-apicapabilitiesid) |
+| PUT | `/api/capabilities/{id}` | [Capability catalog](#put-apicapabilitiesid) |
+| POST | `/api/capabilities/{id}/validate` | [Capability catalog](#post-apicapabilitiesidvalidate) |
 | GET | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | PUT | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | GET, PUT | `/api/settings/harness-tool-images` | [Harness](#tool-images) |

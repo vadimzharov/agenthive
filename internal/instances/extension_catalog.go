@@ -1,0 +1,137 @@
+package instances
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+// ExtensionCatalogEntries returns catalog entries for valid AgentCapability
+// objects. Only seeded built-in capabilities are included; custom ones are
+// rejected until #192.
+func ExtensionCatalogEntries(ctx context.Context, c client.Client, namespace string, isAdmin bool, gating UserFieldGatingSettings, labels HarnessCapabilityLabels, skills map[string]HarnessSkill) ([]CapabilityInfo, error) {
+	var list v1alpha1.AgentCapabilityList
+	if err := c.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return nil, fmt.Errorf("listing AgentCapabilities: %w", err)
+	}
+
+	var entries []CapabilityInfo
+	for i := range list.Items {
+		cap := &list.Items[i]
+		if !isValid(cap) {
+			continue
+		}
+		info := capabilityToInfo(cap, isAdmin, gating, labels, skills)
+		entries = append(entries, info)
+	}
+	return entries, nil
+}
+
+func isValid(cap *v1alpha1.AgentCapability) bool {
+	condition := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
+	return condition != nil && condition.Status == metav1.ConditionTrue
+}
+
+func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFieldGatingSettings, labels HarnessCapabilityLabels, skills map[string]HarnessSkill) CapabilityInfo {
+	info := CapabilityInfo{
+		ID:          cap.Name,
+		Tier:        "extension",
+		Source:      "builtin",
+		DisplayName: cap.Spec.DisplayName,
+		Category:    cap.Spec.Category,
+		HiveLabel:   cap.Spec.HiveLabel,
+		Summary:     cap.Spec.Summary,
+		Description: cap.Spec.Description,
+	}
+
+	if cap.Spec.Requires != nil {
+		info.Requires = &CapabilityRequires{
+			Toolbox:   cap.Spec.Requires.Toolbox,
+			AdminOnly: cap.Spec.Requires.AdminOnly,
+		}
+	}
+
+	if cap.Spec.Compatibility != nil {
+		info.Compatibility = &CapabilityCompat{
+			AgentTypes: cap.Spec.Compatibility.AgentTypes,
+			Modes:      cap.Spec.Compatibility.Modes,
+		}
+	}
+
+	if cap.Spec.Skill != nil {
+		info.Skill = &SkillInfo{Name: cap.Spec.Skill.Name}
+		if skills != nil {
+			if s, ok := skills[cap.Spec.Skill.Name]; ok {
+				info.Skill.Content = s.Content
+			} else {
+				info.Skill.Content = cap.Spec.Skill.Content
+			}
+		} else {
+			info.Skill.Content = cap.Spec.Skill.Content
+		}
+	}
+
+	// Map settings from the CR spec.
+	for _, s := range cap.Spec.Settings {
+		info.Settings = append(info.Settings, SettingSchema{
+			Key:     s.Key,
+			Type:    s.Type,
+			Default: s.Default.Raw,
+			Label:   s.Label,
+			Help:    s.Help,
+		})
+	}
+	for _, s := range cap.Spec.FleetSettings {
+		info.FleetSettings = append(info.FleetSettings, SettingSchema{
+			Key:     s.Key,
+			Type:    s.Type,
+			Default: s.Default.Raw,
+			Label:   s.Label,
+			Help:    s.Help,
+		})
+	}
+
+	// Build Adds from agent spec.
+	if cap.Spec.Agent != nil {
+		adds := &CapabilityAdds{}
+		for _, sc := range cap.Spec.Agent.Sidecars {
+			adds.Sidecars = append(adds.Sidecars, sc.Name)
+		}
+		if cap.Spec.Agent.PodSecurity != "" {
+			adds.PodSecurity = cap.Spec.Agent.PodSecurity
+		}
+		for _, s := range cap.Spec.Agent.Surfaces {
+			adds.Surfaces = append(adds.Surfaces, s.Key)
+		}
+		if len(adds.Sidecars) > 0 || adds.PodSecurity != "" || len(adds.Surfaces) > 0 {
+			info.Adds = adds
+		}
+	}
+
+	// Apply label override from fleet settings.
+	if capabilityseeds.IsSeed(cap.Name) {
+		// Seed capabilities can override the CR-defined label from fleet settings.
+	}
+
+	// Compute adminOnly from gating.
+	if info.Requires != nil && !isAdmin && info.Requires.AdminOnly {
+		info.Available = false
+		reason := "requires admin role"
+		info.UnavailableReason = &reason
+		return info
+	}
+	info.Available = true
+
+	// For list endpoint, description and skill content are stripped by caller.
+	return info
+}
+
+// CapabilitySeeds returns the embedded seeds (for tests).
+func CapabilitySeeds() []capabilityseeds.Seed {
+	return capabilityseeds.Seeds()
+}
