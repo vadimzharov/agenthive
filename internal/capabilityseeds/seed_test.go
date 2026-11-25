@@ -283,6 +283,71 @@ func contains(slice []string, item string) bool {
 
 var _ = fakeclient.NewClientBuilder
 
+type testMigrator struct {
+	overrides map[string]string
+}
+
+func (m *testMigrator) GetHarnessSkillOverride(_ context.Context, name string) (string, bool) {
+	if v, ok := m.overrides[name]; ok && v != "" {
+		return v, true
+	}
+	return "", false
+}
+
+func (m *testMigrator) RemoveHarnessSkillOverride(_ context.Context, name string) error {
+	delete(m.overrides, name)
+	return nil
+}
+
+func TestMigrateHarnessSkillOverrides(t *testing.T) {
+	seed := Seeds()[0]
+	var cap v1alpha1.AgentCapability
+	_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
+	cap.Namespace = "agenthive"
+	cap.Name = "k8s-awareness"
+	cap.Status.SeededHash = hash(seed.YAML)
+	c := newTestClient(&cap)
+	migrator := &testMigrator{
+		overrides: map[string]string{"k8s-awareness": "# test override content"},
+	}
+	if err := MigrateHarnessSkillOverrides(context.Background(), c, "agenthive", migrator); err != nil {
+		t.Fatal(err)
+	}
+	var updated v1alpha1.AgentCapability
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &updated); err != nil {
+		t.Fatal(err)
+	}
+	if updated.Spec.Skill == nil || updated.Spec.Skill.Content != "# test override content" {
+		t.Errorf("skill content not migrated: %q", updated.Spec.Skill.Content)
+	}
+	if _, ok := migrator.overrides["k8s-awareness"]; ok {
+		t.Error("override should have been removed")
+	}
+}
+
+func TestMigrateHarnessSkillOverridesNoOverride(t *testing.T) {
+	seed := Seeds()[0]
+	var cap v1alpha1.AgentCapability
+	_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
+	cap.Namespace = "agenthive"
+	cap.Name = "k8s-awareness"
+	cap.Status.SeededHash = hash(seed.YAML)
+	originalSpecHash, _ := json.Marshal(cap.Spec)
+	c := newTestClient(&cap)
+	migrator := &testMigrator{overrides: map[string]string{}}
+	if err := MigrateHarnessSkillOverrides(context.Background(), c, "agenthive", migrator); err != nil {
+		t.Fatal(err)
+	}
+	var updated v1alpha1.AgentCapability
+	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &updated); err != nil {
+		t.Fatal(err)
+	}
+	updatedSpecHash, _ := json.Marshal(updated.Spec)
+	if string(originalSpecHash) != string(updatedSpecHash) {
+		t.Error("CR should not be modified when no override exists")
+	}
+}
+
 func TestSeedSkipsTerminating(t *testing.T) {
 	// Create a CR that is already terminating (has a deletionTimestamp).
 	seed := Seeds()[0]

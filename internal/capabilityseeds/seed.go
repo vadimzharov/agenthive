@@ -139,6 +139,62 @@ func IsSeed(name string) bool {
 	return false
 }
 
+// HarnessSkillOverrideMigrator migrates a saved Harness skill override into
+// the AgentCapability CR's spec.skill.content and removes the override from
+// the settings store. Call once after SeedCapabilities.
+type HarnessSkillOverrideMigrator interface {
+	// GetHarnessSkillOverride returns the saved override content for the
+	// given skill name, or ("", false) if there is none.
+	GetHarnessSkillOverride(context.Context, string) (string, bool)
+	// RemoveHarnessSkillOverride removes the saved override for the given
+	// skill name from the settings store.
+	RemoveHarnessSkillOverride(context.Context, string) error
+}
+
+// MigrateHarnessSkillOverrides iterates seeded capabilities that have a
+// skill, checks for a saved Harness override, and if found, copies the
+// override content into the CR's spec.skill.content (marking it as edited
+// so future built-in upgrades preserve it), then removes the override.
+func MigrateHarnessSkillOverrides(ctx context.Context, c client.Client, namespace string, migrator HarnessSkillOverrideMigrator) error {
+	for _, seed := range Seeds() {
+		var cap v1alpha1.AgentCapability
+		_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
+		if cap.Spec.Skill == nil {
+			continue
+		}
+		skillName := cap.Spec.Skill.Name
+		override, ok := migrator.GetHarnessSkillOverride(ctx, skillName)
+		if !ok || override == "" {
+			continue
+		}
+		// Read the live CR.
+		key := types.NamespacedName{Namespace: namespace, Name: seed.ID}
+		var live v1alpha1.AgentCapability
+		if err := c.Get(ctx, key, &live); err != nil {
+			if apierrors.IsNotFound(err) {
+				continue
+			}
+			return fmt.Errorf("getting %s for harness migration: %w", seed.ID, err)
+		}
+		// Copy override into spec.skill.content and mark as edited.
+		if live.Spec.Skill == nil {
+			live.Spec.Skill = &v1alpha1.SkillSpec{Name: skillName}
+		}
+		live.Spec.Skill.Content = override
+		if live.Annotations == nil {
+			live.Annotations = map[string]string{}
+		}
+		live.Annotations[seededSpecHashAnnotation] = ""
+		if err := c.Update(ctx, &live); err != nil {
+			return fmt.Errorf("updating %s with harness override: %w", seed.ID, err)
+		}
+		if err := migrator.RemoveHarnessSkillOverride(ctx, skillName); err != nil {
+			return fmt.Errorf("removing harness override for %s: %w", skillName, err)
+		}
+	}
+	return nil
+}
+
 type Validator struct {
 	client.Client
 }

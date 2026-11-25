@@ -1634,6 +1634,7 @@ func (s *AgentSettingsStore) GetHarnessSkills(ctx context.Context) (map[string]H
 // SetHarnessToolImages. A value equal to (or blank, meaning cleared to)
 // that skill's own default is dropped rather than stored, so "revert to
 // default" is just saving with the field reset, not a separate code path.
+// Extension skills (from AgentCapability CRs) are rejected with a 400.
 func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[string]string) error {
 	defaults, err := defaultSkillContent()
 	if err != nil {
@@ -1643,7 +1644,7 @@ func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[st
 	for name, content := range skills {
 		def, known := defaults[name]
 		if !known {
-			return fmt.Errorf("unknown skill %q", name)
+			return fmt.Errorf("unknown skill %q — edit it through the capability definition (PUT /api/capabilities/<id>)", name)
 		}
 		if strings.TrimRight(content, "\n") != strings.TrimRight(def, "\n") && strings.TrimSpace(content) != "" {
 			overrides[name] = content
@@ -1654,6 +1655,46 @@ func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[st
 		return fmt.Errorf("encoding harness skills: %w", err)
 	}
 	return s.setJSONKey(ctx, harnessSkillsKey, string(raw))
+}
+
+// GetHarnessSkillOverride returns the saved override content for the given
+// skill name, or ("", false) if there is none. Used by the seeding migration.
+func (s *AgentSettingsStore) GetHarnessSkillOverride(ctx context.Context, skillName string) (string, bool) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return "", false
+	}
+	var overrides map[string]string
+	if raw, ok := data[harnessSkillsKey]; ok && raw != "" {
+		if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
+			return "", false
+		}
+	}
+	if content, ok := overrides[skillName]; ok && content != "" {
+		return content, true
+	}
+	return "", false
+}
+
+// RemoveHarnessSkillOverride removes the saved override for the given skill
+// name from the settings store. Used by the seeding migration.
+func (s *AgentSettingsStore) RemoveHarnessSkillOverride(ctx context.Context, skillName string) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		var overrides map[string]string
+		if raw, ok := data[harnessSkillsKey]; ok && raw != "" {
+			_ = json.Unmarshal([]byte(raw), &overrides)
+		}
+		if overrides == nil {
+			overrides = map[string]string{}
+		}
+		delete(overrides, skillName)
+		if len(overrides) == 0 {
+			delete(data, harnessSkillsKey)
+			return
+		}
+		raw, _ := json.Marshal(overrides)
+		data[harnessSkillsKey] = string(raw)
+	})
 }
 
 // API key expiry settings (issue #268).
