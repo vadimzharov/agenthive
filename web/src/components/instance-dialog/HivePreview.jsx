@@ -55,6 +55,8 @@ export function HivePreview({
   agentName,
   agentType,
   mode,
+  credentialsCount = 0,
+  compact,
 }) {
   const catalogById = useMemo(() => new Map(catalog.map((c) => [c.id, c])), [catalog]);
 
@@ -119,73 +121,98 @@ export function HivePreview({
 
   const capCount = activeCapIds.length;
   const capLabel = capCount === 1 ? "1 capability" : `${capCount} capabilities`;
-  const skillCount = activeSkillNames.length;
+  const skillCount = activeSkillNames.length + activeCapIds.filter((id) => catalogById.get(id)?.skill).length;
   const skillLabel = skillCount === 1 ? "1 skill" : `${skillCount} skills`;
+  const credsLabel = credentialsCount === 1 ? "1 attached" : `${credentialsCount} attached`;
+
+  const hiveArea = (
+    <div className="relative flex items-center justify-center" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
+      <div className="relative" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
+        {slots.map((pos, i) => {
+          const item = hiveItems[i];
+          const bounds = getHiveHexBounds(pos);
+          return (
+            <Hex
+              key={item?.key || `slot-${i}`}
+              label={item?.label || ""}
+              kind={item?.kind || "slot"}
+              title={item?.label}
+              badge={editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
+              added={!!item?.added}
+              removed={!!item?.removed}
+              className={item?.removed ? "opacity-40" : ""}
+              style={{
+                left: bounds.left,
+                top: bounds.top,
+                width: bounds.width,
+                height: bounds.height,
+              }}
+            />
+          );
+        })}
+        <div
+          className="absolute z-10 flex flex-col items-center justify-center gap-0.5"
+          style={{
+            left: HIVE_PREVIEW_FRAME.width / 2 - HIVE_HEX_SIZE.width / 2,
+            top: HIVE_PREVIEW_FRAME.height / 2 - HIVE_HEX_SIZE.height / 2,
+            width: HIVE_HEX_SIZE.width,
+            height: HIVE_HEX_SIZE.height,
+            clipPath: HEX_CLIP,
+            background: "hsl(var(--background))",
+            boxShadow: "0 0 8px hsl(var(--accent) / .4)",
+          }}
+        >
+          <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
+          <div className="absolute inset-[2px] flex flex-col items-center justify-center gap-0.5 bg-background" style={{ clipPath: HEX_CLIP }}>
+            <span className="max-w-full text-[7px] font-bold text-foreground truncate px-1">{nameDisplay}</span>
+            <span className="max-w-full text-[6px] text-muted-foreground uppercase tracking-wider px-1 truncate">{agentType || ""}</span>
+            <span className="text-[6px] font-semibold text-muted-foreground">{statusDisplay}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const summaryRows = (
+    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+      <div className="flex items-center justify-between">
+        <span>{capLabel}</span>
+        <span>{skillLabel}</span>
+      </div>
+      {podSecurity && (
+        <div className="flex items-center justify-between border-t border-border pt-1">
+          <span>Pod security</span>
+          <span className={cn(
+            "rounded-full px-2 py-0.5 text-[10px] font-medium",
+            podSecurity.level === "restricted" ? "border border-emerald-500/50 text-emerald-500" : "border border-amber-500/50 text-amber-500",
+          )}>
+            {podSecurity.level}
+          </span>
+        </div>
+      )}
+      <div className="flex items-center justify-between border-t border-border pt-1">
+        <span>Credentials</span>
+        <span>{credsLabel}</span>
+      </div>
+    </div>
+  );
+
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-2">
+        {hiveArea}
+        {summaryRows}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative flex items-center justify-center" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
-        <div className="relative" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
-          {slots.map((pos, i) => {
-            const item = hiveItems[i];
-            const bounds = getHiveHexBounds(pos);
-            return (
-              <Hex
-                key={item?.key || `slot-${i}`}
-                label={item?.label || ""}
-                kind={item?.kind || "slot"}
-                title={item?.label}
-                badge={editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
-                added={!!item?.added}
-                removed={!!item?.removed}
-                className={item?.removed ? "opacity-40" : ""}
-                style={{
-                  left: bounds.left,
-                  top: bounds.top,
-                  width: bounds.width,
-                  height: bounds.height,
-                }}
-              />
-            );
-          })}
-          <div
-            className="absolute z-10 flex flex-col items-center justify-center gap-0.5"
-            style={{
-              left: HIVE_PREVIEW_FRAME.width / 2 - HIVE_HEX_SIZE.width / 2,
-              top: HIVE_PREVIEW_FRAME.height / 2 - HIVE_HEX_SIZE.height / 2,
-              width: HIVE_HEX_SIZE.width,
-              height: HIVE_HEX_SIZE.height,
-              clipPath: HEX_CLIP,
-              background: "hsl(var(--background))",
-              boxShadow: "0 0 8px hsl(var(--accent) / .4)",
-            }}
-          >
-            <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
-            <div className="absolute inset-[2px] flex flex-col items-center justify-center gap-0.5 bg-background" style={{ clipPath: HEX_CLIP }}>
-              <span className="max-w-full text-[7px] font-bold text-foreground truncate px-1">{nameDisplay}</span>
-              <span className="max-w-full text-[6px] text-muted-foreground uppercase tracking-wider px-1 truncate">{agentType || ""}</span>
-              <span className="text-[6px] font-semibold text-muted-foreground">{statusDisplay}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-        <div className="flex items-center justify-between">
-          <span>{capLabel}</span>
-          <span>{skillLabel}</span>
-        </div>
-        {podSecurity && (
-          <div className="flex items-center justify-between border-t border-border pt-1">
-            <span>Pod security</span>
-            <span className={cn(
-              "rounded-full px-2 py-0.5 text-[10px] font-medium",
-              podSecurity.level === "restricted" ? "border border-emerald-500/50 text-emerald-500" : "border border-amber-500/50 text-amber-500",
-            )}>
-              {podSecurity.level}
-            </span>
-          </div>
-        )}
-      </div>
+      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
+        Live Hive preview
+      </p>
+      {hiveArea}
+      {summaryRows}
     </div>
   );
 }

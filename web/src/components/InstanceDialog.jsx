@@ -1130,7 +1130,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className={helpOpen ? "max-w-[1180px]" : undefined}>
+      <DialogContent size="xl" className="max-w-[1180px]">
         <button
           type="button"
           onClick={() => setHelpOpen((v) => !v)}
@@ -1648,35 +1648,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   ))}
 
                 {activeStep === 2 && (
-                  <div className="flex gap-4 flex-col xl:flex-row">
-                    <div className="flex-1 min-w-[320px]">
-                      <CapabilitiesStep
-                        catalog={catalog}
-                        selected={capabilities}
-                        onChange={setCapabilities}
-                        agentType={form.agentType}
-                        mode={form.mode}
-                        isAdmin={isAdmin}
-                        toolboxEnabled={!toolboxOff}
-                        credentials={creds}
-                        buildkitIsolation={buildkitIsolationSetting}
-                      />
-                    </div>
-                    <div className="w-full lg:w-56 shrink-0 self-start">
-                      <HivePreview
-                        capabilities={capabilities}
-                        catalog={catalog}
-                        customSkills={form.customSkills}
-                        editing={!!editingName}
-                        capabilitiesBaseline={capabilitiesBaseline}
-                        skillsBaseline={instance?.spec?.customSkills || []}
-                        podSecurity={form.podSecurity}
-                        agentName={form.name}
-                        agentType={form.agentType}
-                        mode={form.mode}
-                      />
-                    </div>
-                  </div>
+                  <CapabilitiesStep
+                    catalog={catalog}
+                    selected={capabilities}
+                    onChange={setCapabilities}
+                    agentType={form.agentType}
+                    mode={form.mode}
+                    isAdmin={isAdmin}
+                    toolboxEnabled={!toolboxOff}
+                    credentials={creds}
+                    buildkitIsolation={buildkitIsolationSetting}
+                  />
                 )}
 
                 {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
@@ -1935,22 +1917,42 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 )}
               </div>
 
-              {helpOpen && (
-                <aside className="hidden md:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
-                  <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
-                    <HelpCircle className="h-3 w-3" />
-                    About this section
-                  </p>
-                  <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
-                    {STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id)).map((id) => (
-                      <section key={id}>
-                        <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
-                        {renderSectionHelp(id)}
-                      </section>
-                    ))}
-                  </div>
-                </aside>
-              )}
+              <aside className="hidden lg:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
+                {helpOpen ? (
+                  <>
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
+                      <HelpCircle className="h-3 w-3" />
+                      About this section
+                    </p>
+                    <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
+                      {STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id)).map((id) => (
+                        <section key={id}>
+                          <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
+                          {renderSectionHelp(id)}
+                        </section>
+                      ))}
+                    </div>
+                  </>
+                ) : (
+                  <HivePreview
+                    capabilities={capabilities}
+                    catalog={catalog}
+                    customSkills={form.customSkills}
+                    editing={!!editingName}
+                    capabilitiesBaseline={capabilitiesBaseline}
+                    skillsBaseline={instance?.spec?.customSkills || []}
+                    podSecurity={podSecurity}
+                    agentName={form.name}
+                    agentType={form.agentType}
+                    mode={form.mode}
+                    credentialsCount={
+                      (form.sshCredentialId !== NONE ? 1 : 0) +
+                      form.envCredentialIds.length +
+                      form.dockerConfigCredentialIds.length
+                    }
+                  />
+                )}
+              </aside>
             </div>
 
             {applying && progress?.length > 0 && (
