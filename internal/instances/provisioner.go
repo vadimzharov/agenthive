@@ -23,7 +23,9 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/vadimzharov/agenthive/internal/helmutil"
+	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // Provisioner is AgentHive's whole domain layer: given a request from
@@ -47,6 +49,9 @@ type Provisioner struct {
 	restConfig    *rest.Config
 	configEditors configEditors
 	customSkills  *CustomSkillManager
+	// extensionRenderer builds podadditions for extension capabilities
+	// from AgentCapability CRs (issue #325). Nil if not set.
+	extensionRenderer *ExtensionRenderer
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
 	// results are cached so a transient discovery error at startup
@@ -65,6 +70,13 @@ func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig 
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
+}
+
+// SetCapabilityClient sets the controller-runtime client used to read
+// AgentCapability CRs for extension rendering. Only needed for extension
+// capabilities from AgentCapability objects (#325).
+func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
+	p.extensionRenderer = NewExtensionRenderer(c, namespace)
 }
 
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
@@ -2131,4 +2143,18 @@ func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredS
 		return isolation
 	}
 	return "privileged"
+}
+
+// buildExtensionAdditions builds podadditions.Addition objects for all
+// attached extension capabilities from AgentCapability CRs (#325).
+// Returns the additions and any validation errors.
+func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, []string) {
+	if p.extensionRenderer == nil {
+		return nil, nil
+	}
+	// Fleet values come from the settings ConfigMap under capability.<id>.<key>.
+	fleetValues := make(map[string]map[string]interface{})
+	secrets := make(map[string]map[string]string)
+	additions, _, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
+	return additions, errors
 }

@@ -1,0 +1,229 @@
+// Package instances (extension renderer for AgentCapability CRs, issue #325).
+package instances
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sort"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityrender"
+	"github.com/vadimzharov/agenthive/internal/podadditions"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+// ExtensionRenderer builds podadditions.Addition objects for each
+// attached extension capability in spec.Capabilities that has an
+// AgentCapability CR.
+type ExtensionRenderer struct {
+	capClient    client.Client
+	capNamespace string
+}
+
+// NewExtensionRenderer creates a new ExtensionRenderer.
+func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer {
+	return &ExtensionRenderer{capClient: c, capNamespace: namespace}
+}
+
+// BuildAdditions builds the list of podadditions.Addition for all
+// attached extension capabilities in the given spec. Returns the
+// additions, a map of capability ID to skill content (for the skills
+// map), and any validation errors (missing or invalid capabilities).
+// When errors are returned, the additions are still returned for
+// capabilities that rendered successfully.
+func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec, fleetValues map[string]map[string]interface{}, secrets map[string]map[string]string) ([]podadditions.Addition, map[string]string, []string) {
+	if r.capClient == nil || spec.Capabilities == nil {
+		return nil, nil, nil
+	}
+
+	// Sort capability IDs for deterministic output.
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id := range spec.Capabilities {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+
+	var additions []podadditions.Addition
+	skills := make(map[string]string)
+	var errors []string
+
+	for _, id := range ids {
+		capRaw := spec.Capabilities[id]
+		// Skip if explicitly disabled.
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+
+		cap, err := r.getCapability(ctx, id)
+		if err != nil {
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: %v", id, err))
+			continue
+		}
+
+		if !isCapabilityValid(cap) {
+			cond := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
+			reason := "unknown"
+			if cond != nil {
+				reason = cond.Message
+			}
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: %s", id, reason))
+			continue
+		}
+
+		// Build fleet values for this capability.
+		fv := make(map[string]interface{})
+		if fleetValues[id] != nil {
+			fv = fleetValues[id]
+		}
+		// Apply defaults from the capability schema.
+		for _, s := range cap.Spec.FleetSettings {
+			if _, ok := fv[s.Key]; !ok && s.Default.Raw != nil {
+				var v interface{}
+				if err := json.Unmarshal(s.Default.Raw, &v); err == nil {
+					fv[s.Key] = v
+				}
+			}
+		}
+
+		// Build instance settings.
+		instanceSettings := make(map[string]interface{})
+		if len(capRaw) > 0 && string(capRaw) != "null" {
+			_ = json.Unmarshal(capRaw, &instanceSettings)
+		}
+
+		// Build surface contexts from instance settings.
+		surfaceContexts := buildSurfaceContexts(cap, instanceSettings)
+
+		// Build secrets map.
+		secretMap := make(map[string]string)
+		if secrets[id] != nil {
+			secretMap = secrets[id]
+		}
+
+		// Render the agent block.
+		result, err := capabilityrender.RenderAgentBlock(
+			cap,
+			id,
+			spec.Namespace,
+			spec.Name,
+			string(spec.AgentType),
+			spec.Mode,
+			"", // timezone (not yet wired)
+			instanceSettings,
+			fv,
+			secretMap,
+			surfaceContexts,
+		)
+		if err != nil {
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: render error: %v", id, err))
+			continue
+		}
+
+		if result == nil {
+			// No agent block, but may have a skill.
+			if cap.Spec.Skill != nil {
+				skills[cap.Spec.Skill.Name] = cap.Spec.Skill.Content
+			}
+			continue
+		}
+
+		// Convert to podadditions.Addition.
+		add := podadditions.Addition{
+			Name:           id,
+			PodAdditions: podadditions.PodAdditions{
+				Env:            result.Env,
+				InitContainers: result.InitContainers,
+				Sidecars:       result.Sidecars,
+				Volumes:        result.Volumes,
+				AgentMounts:    result.AgentMounts,
+				Objects:        result.Objects,
+			},
+		}
+		additions = append(additions, add)
+
+		// Add skill if present.
+		if cap.Spec.Skill != nil {
+			skills[cap.Spec.Skill.Name] = cap.Spec.Skill.Content
+		}
+	}
+
+	return additions, skills, errors
+}
+
+// ValidateCapabilities checks that all attached extension capabilities
+// exist and are valid. Returns a list of errors, or nil if all are valid.
+// This is called during the apply step; when errors are returned, the
+// apply fails but the agent keeps running as-is.
+func (r *ExtensionRenderer) ValidateCapabilities(ctx context.Context, spec StoredSpec) []string {
+	if r.capClient == nil || spec.Capabilities == nil {
+		return nil
+	}
+
+	var errors []string
+	for id := range spec.Capabilities {
+		capRaw := spec.Capabilities[id]
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+
+		cap, err := r.getCapability(ctx, id)
+		if err != nil {
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: %v", id, err))
+			continue
+		}
+
+		if !isCapabilityValid(cap) {
+			cond := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
+			reason := "unknown"
+			if cond != nil {
+				reason = cond.Message
+			}
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: %s", id, reason))
+		}
+	}
+	return errors
+}
+
+func (r *ExtensionRenderer) getCapability(ctx context.Context, id string) (*v1alpha1.AgentCapability, error) {
+	var cap v1alpha1.AgentCapability
+	if err := r.capClient.Get(ctx, client.ObjectKey{Namespace: r.capNamespace, Name: id}, &cap); err != nil {
+		return nil, fmt.Errorf("not found: %w", err)
+	}
+	return &cap, nil
+}
+
+func isCapabilityValid(cap *v1alpha1.AgentCapability) bool {
+	condition := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
+	return condition != nil && condition.Status == metav1.ConditionTrue
+}
+
+func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]interface{}) map[string]capabilityrender.SurfaceContext {
+	if cap.Spec.Agent == nil {
+		return nil
+	}
+	ctxs := make(map[string]capabilityrender.SurfaceContext)
+	for _, s := range cap.Spec.Agent.Surfaces {
+		if sv, ok := settings[s.Key]; ok {
+			if sm, ok := sv.(map[string]interface{}); ok {
+				ctxs[s.Key] = capabilityrender.SurfaceContext{
+					Host: stringVal(sm["host"]),
+					URL:  stringVal(sm["url"]),
+				}
+			}
+		}
+	}
+	return ctxs
+}
+
+func stringVal(v interface{}) string {
+	if v == nil {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprintf("%v", v)
+}

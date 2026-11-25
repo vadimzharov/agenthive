@@ -418,7 +418,12 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
-		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, nil)
+		// Build extension additions from AgentCapability CRs (#325).
+		extAdditions, extErrors := p.buildExtensionAdditions(ctx, spec)
+		if len(extErrors) > 0 {
+			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			// A clone that failed fails the install (it's a pre-install
 			// hook); say which repository, with git's own error (#42).
@@ -557,7 +562,12 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		}
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
-		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, nil)
+		// Build extension additions from AgentCapability CRs (#325).
+		extAdditions, extErrors := p.buildExtensionAdditions(ctx, spec)
+		if len(extErrors) > 0 {
+			return fmt.Errorf("extension capability error: %s", extErrors[0])
+		}
+		renderer := podadditions.NewPostRenderer(spec.Namespace, psaLevel, extAdditions)
 		if _, err := p.helm.InstallOrUpgrade(ctx, spec.Namespace, spec.releaseName(), values, renderer); err != nil {
 			return fmt.Errorf("upgrading agenthive-instance release: %w", err)
 		}

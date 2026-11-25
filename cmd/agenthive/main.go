@@ -205,6 +205,7 @@ func run() error {
 
 	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
 	srv.SetCapabilityClient(mgr.GetClient())
+	provisioner.SetCapabilityClient(mgr.GetClient(), storeNamespace)
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server
