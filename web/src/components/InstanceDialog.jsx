@@ -1214,7 +1214,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
                   <>
-                    <Field label="Name">
+                    <Field label={<span className="flex items-center gap-1">Name <HintButton key="name" /></span>}>
                       <Input
                         required
                         disabled={!!editingName}
@@ -1226,7 +1226,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
 
-                    <Field label="Agent" hint="(create-time only -- can't be changed after)">
+                    <Field label={<span className="flex items-center gap-1">Agent <HintButton key="agent" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={AGENT_TYPE_OPTIONS}
                         value={form.agentType}
@@ -1240,7 +1240,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
 
-                    <Field label="Mode" hint="(create-time only -- can't be changed after)">
+                    <Field label={<span className="flex items-center gap-1">Mode <HintButton key="mode" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={MODE_OPTIONS}
                         value={form.mode}
@@ -1264,7 +1264,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
                       <Field
-                        label="Restore saved config"
+                        label={<span className="flex items-center gap-1">Restore saved config <HintButton key="restore" /></span>}
                         hint={form.agentType === "opencode"
                           ? "Optional -- restores a previously saved config (agents, commands, plugins, themes) into this brand-new instance instead of starting it empty. Does not include login or session history. Create-only, can't be changed after."
                           : "Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."}
@@ -1290,7 +1290,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Field>
                     )}
                     <Field
-                      label="Runtime class"
+                      label={<span className="flex items-center gap-1">Runtime class <HintButton key="runtime" /></span>}
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
                       className={isGated("runtimeClassName") ? "rounded-md border-2 border-destructive/50 p-2 -m-2" : undefined}
                     >
@@ -1323,7 +1323,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     {form.mode === "task" && (
                       <Field
-                        label="Task instructions"
+                        label={<span className="flex items-center gap-1">Task instructions <HintButton key="task" /></span>}
                         hint={
                           editingName
                             ? "Set at creation -- not editable."
@@ -1398,7 +1398,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
                     <Field
-                      label="Delivery mode"
+                      label={<span className="flex items-center gap-1">Delivery mode <HintButton key="delivery" /></span>}
                       hint="How the agent runtime and the toolbox reach this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
                     >
                       <TileSelect
@@ -1408,7 +1408,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         disabled={toolboxOff}
                       />
                     </Field>
-                    <Field label="Image">
+                    <Field label={<span className="flex items-center gap-1">Image <HintButton key="toolImage" /></span>}>
                       {(() => {
                         const currentImg = harnessToolImages.find((img) => img.name === selectedHarnessImage)
                           || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
@@ -1451,7 +1451,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
-                    <Field label="Config PVC size">
+                    <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton key="storage" /></span>}>
                       <Input
                         placeholder="1Gi"
                         value={form.storageConfigSize}
@@ -1473,7 +1473,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
                     <Field
-                      label="Volume retention"
+                      label={<span className="flex items-center gap-1">Volume retention <HintButton key="retention" /></span>}
                       hint="On instance delete: Delete removes all data permanently. Retain keeps the PVs (config, data, workspace, code-server-data) so they can be recovered later via kubectl. The k8s sandbox's own PVCs follow autoDeleteNamespace, not this policy."
                     >
                       <Select
@@ -1590,7 +1590,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("llm") && (
                   <>
                     {llmEndpoints.length > 0 && (
-                      <Field label="Endpoint" hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
+                      <Field label={<span className="flex items-center gap-1">Endpoint <HintButton key="llm" /></span>} hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
                         <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
                           <SelectTrigger>
                             <SelectValue />
@@ -1683,7 +1683,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("secrets") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secrets</h4>}
                 {sectionShown("secrets") && (
                   <>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
+                      <HintButton key="ssh" />
+                    </div>
                     <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
                     {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
                     <Select
