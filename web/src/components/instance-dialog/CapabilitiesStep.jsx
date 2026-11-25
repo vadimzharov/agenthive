@@ -63,6 +63,15 @@ export function CapabilitiesStep({
     return [...cats].sort();
   }, [catalog]);
 
+  // Why a capability can't be added right now, or "" if it can: the
+  // catalog's own availability, then this form's toolbox and role.
+  const blockedReason = (c) => {
+    if (c.available === false) return c.unavailableReason || "Unavailable";
+    if (c.requires?.toolbox && !toolboxEnabled) return "Requires the Toolbox (turned off on the Agent step)";
+    if (c.requires?.adminOnly && !isAdmin) return "Only an admin can add this";
+    return "";
+  };
+
   const pickerItems = useMemo(() => {
     const items = notAdded.map((c) => ({
       id: c.id,
@@ -72,8 +81,8 @@ export function CapabilitiesStep({
       category: c.category,
       hiveLabel: c.hiveLabel,
       abbr: c.abbr,
-      available: c.available !== false,
-      unavailableReason: c.unavailableReason,
+      available: !blockedReason(c),
+      unavailableReason: blockedReason(c),
       tier: c.tier,
       source: c.source,
     }));
@@ -93,7 +102,8 @@ export function CapabilitiesStep({
       })));
     }
     return items;
-  }, [notAdded, unavailable]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notAdded, unavailable, toolboxEnabled, isAdmin]);
 
   function handleAdd(item) {
     if (!item.available) return;

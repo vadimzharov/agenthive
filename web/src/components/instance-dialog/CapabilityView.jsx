@@ -79,7 +79,7 @@ export function CapabilityView({ open, onOpenChange, capability, onAdd }) {
             )}
             {c.skill && (
               <KVRow label="Skill">
-                <span className="text-sm">{c.skill}</span>
+                <span className="text-sm">{typeof c.skill === "string" ? c.skill : c.skill.name}</span>
               </KVRow>
             )}
             {c.docs && (
