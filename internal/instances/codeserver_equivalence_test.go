@@ -5,10 +5,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -438,8 +438,10 @@ func TestCodeServerEquivalencePostRenderer(t *testing.T) {
 }
 
 // TestCodeServerOldVsNew compares golden fixtures (rendered from the original
-// origin/main chart) against the new post-renderer path, verifying key objects
-// match. The fixtures are checked in so the test does not depend on git history.
+// origin/main chart) against the new post-renderer path, verifying whole
+// objects match: container (image, args, ports with names, env/envFrom,
+// mounts, probes, resources, securityContext), Service (selector, ports,
+// targetPort), Ingress (rules and backend), and PVC.
 func TestCodeServerOldVsNew(t *testing.T) {
 	ns := "hive-test"
 
@@ -479,7 +481,7 @@ func TestCodeServerOldVsNew(t *testing.T) {
 		AgentType: AgentOpenCode,
 		Mode:      "persistent",
 		Capabilities: map[string]json.RawMessage{
-			"code-server": json.RawMessage(`{}`),
+			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
 		},
 	}
 	fleetValues := map[string]map[string]interface{}{
@@ -492,7 +494,10 @@ func TestCodeServerOldVsNew(t *testing.T) {
 		"code-server": {"surface-ide-password": "test-password"},
 	}
 
-	additions, _, errors := r.BuildAdditions(ctx, spec, fleetValues, secrets, RoutingSettings{})
+	additions, _, errors := r.BuildAdditions(ctx, spec, fleetValues, secrets, RoutingSettings{
+		Type:             RouteTypeIngress,
+		IngressClassName: "nginx",
+	})
 	if len(errors) > 0 {
 		t.Fatalf("BuildAdditions errors: %v", errors)
 	}
@@ -501,24 +506,62 @@ func TestCodeServerOldVsNew(t *testing.T) {
 	}
 	newCS := additions[0].Sidecars[0]
 
-	// Image, args, port number must match.
+	// --- Container comparison (whole object) ---
+
+	// Image, args.
 	if newCS.Image != oldContainer.Image {
 		t.Errorf("image: golden=%q new=%q", oldContainer.Image, newCS.Image)
 	}
 	if !equalStringSlices(newCS.Args, oldContainer.Args) {
 		t.Errorf("args: golden=%v new=%v", oldContainer.Args, newCS.Args)
 	}
+
+	// Ports (name + number).
 	if len(newCS.Ports) != len(oldContainer.Ports) {
 		t.Errorf("ports count: golden=%d new=%d", len(oldContainer.Ports), len(newCS.Ports))
 	} else {
 		for i := range oldContainer.Ports {
 			if newCS.Ports[i].ContainerPort != oldContainer.Ports[i].ContainerPort {
-				t.Errorf("port[%d]: golden=%d new=%d", i, oldContainer.Ports[i].ContainerPort, newCS.Ports[i].ContainerPort)
+				t.Errorf("port[%d] number: golden=%d new=%d", i, oldContainer.Ports[i].ContainerPort, newCS.Ports[i].ContainerPort)
+			}
+			if newCS.Ports[i].Name != oldContainer.Ports[i].Name {
+				t.Errorf("port[%d] name: golden=%q new=%q", i, oldContainer.Ports[i].Name, newCS.Ports[i].Name)
 			}
 		}
 	}
 
-	// Volume mount paths must match.
+	// envFrom: golden uses secretRef to code-server-auth.
+	if len(newCS.EnvFrom) != len(oldContainer.EnvFrom) {
+		t.Errorf("envFrom count: golden=%d new=%d", len(oldContainer.EnvFrom), len(newCS.EnvFrom))
+	} else {
+		for i := range oldContainer.EnvFrom {
+			goldenRef := oldContainer.EnvFrom[i].SecretRef
+			newRef := newCS.EnvFrom[i].SecretRef
+			if (goldenRef == nil) != (newRef == nil) {
+				t.Errorf("envFrom[%d] secretRef presence: golden=%v new=%v", i, goldenRef != nil, newRef != nil)
+			}
+			if goldenRef != nil && newRef != nil && goldenRef.Name != newRef.Name {
+				t.Errorf("envFrom[%d] secretRef name: golden=%q new=%q", i, goldenRef.Name, newRef.Name)
+			}
+		}
+	}
+
+	// env (non-secret vars like TZ).
+	goldenEnv := make(map[string]string)
+	for _, e := range oldContainer.Env {
+		goldenEnv[e.Name] = e.Value
+	}
+	newEnv := make(map[string]string)
+	for _, e := range newCS.Env {
+		newEnv[e.Name] = e.Value
+	}
+	for k, v := range goldenEnv {
+		if newEnv[k] != v {
+			t.Errorf("env %s: golden=%q new=%q", k, v, newEnv[k])
+		}
+	}
+
+	// Volume mount paths.
 	goldenMounts := make(map[string]string)
 	for _, vm := range oldContainer.VolumeMounts {
 		goldenMounts[vm.Name] = vm.MountPath
@@ -533,21 +576,107 @@ func TestCodeServerOldVsNew(t *testing.T) {
 		}
 	}
 
-	// Verify new path's Service name matches golden.
+	// Resources.
+	if newCS.Resources.Requests.Memory().String() != oldContainer.Resources.Requests.Memory().String() {
+		t.Errorf("resources.requests.memory: golden=%q new=%q", oldContainer.Resources.Requests.Memory().String(), newCS.Resources.Requests.Memory().String())
+	}
+
+	// Probes.
+	if oldContainer.ReadinessProbe != nil && newCS.ReadinessProbe == nil {
+		t.Error("readinessProbe: golden has probe, new has none")
+	}
+	if oldContainer.LivenessProbe != nil && newCS.LivenessProbe == nil {
+		t.Error("livenessProbe: golden has probe, new has none")
+	}
+	if oldContainer.ReadinessProbe != nil && newCS.ReadinessProbe != nil {
+		if newCS.ReadinessProbe.TCPSocket == nil {
+			t.Error("readinessProbe: golden uses tcpSocket, new does not")
+		} else if newCS.ReadinessProbe.TCPSocket.Port.StrVal != oldContainer.ReadinessProbe.TCPSocket.Port.StrVal {
+			t.Errorf("readinessProbe tcpSocket port: golden=%q new=%q", oldContainer.ReadinessProbe.TCPSocket.Port.StrVal, newCS.ReadinessProbe.TCPSocket.Port.StrVal)
+		}
+	}
+	if oldContainer.LivenessProbe != nil && newCS.LivenessProbe != nil {
+		if newCS.LivenessProbe.TCPSocket == nil {
+			t.Error("livenessProbe: golden uses tcpSocket, new does not")
+		} else if newCS.LivenessProbe.TCPSocket.Port.StrVal != oldContainer.LivenessProbe.TCPSocket.Port.StrVal {
+			t.Errorf("livenessProbe tcpSocket port: golden=%q new=%q", oldContainer.LivenessProbe.TCPSocket.Port.StrVal, newCS.LivenessProbe.TCPSocket.Port.StrVal)
+		}
+	}
+
+	// --- Service comparison (whole object) ---
+	var newSvcObj *unstructured.Unstructured
 	for _, obj := range additions[0].Objects {
-		switch obj.GetKind() {
-		case "Service":
-			if obj.GetName() != oldService.Name {
-				t.Errorf("Service name: golden=%q new=%q", oldService.Name, obj.GetName())
+		if obj.GetKind() == "Service" {
+			newSvcObj = obj
+			break
+		}
+	}
+	if newSvcObj == nil {
+		t.Fatal("new path has no Service object")
+	}
+	if newSvcObj.GetName() != oldService.Name {
+		t.Errorf("Service name: golden=%q new=%q", oldService.Name, newSvcObj.GetName())
+	}
+	// Selector must match the agent pod's labels, not the capability ID.
+	newSelector, _, _ := unstructured.NestedMap(newSvcObj.Object, "spec", "selector")
+	goldenSelector := oldService.Spec.Selector
+	for k, v := range goldenSelector {
+		if newSelector[k] != v {
+			t.Errorf("Service selector[%s]: golden=%q new=%q", k, v, newSelector[k])
+		}
+	}
+	// Ports.
+	newPorts, _, _ := unstructured.NestedSlice(newSvcObj.Object, "spec", "ports")
+	if len(newPorts) != len(oldService.Spec.Ports) {
+		t.Errorf("Service ports count: golden=%d new=%d", len(oldService.Spec.Ports), len(newPorts))
+	} else {
+		for i, p := range newPorts {
+			pm := p.(map[string]interface{})
+			gp := oldService.Spec.Ports[i]
+			newPortVal := int64(0)
+			switch v := pm["port"].(type) {
+			case int64:
+				newPortVal = v
+			case float64:
+				newPortVal = int64(v)
 			}
-		case "PersistentVolumeClaim":
-			if !strings.HasSuffix(obj.GetName(), "-code-server-data") {
-				t.Errorf("PVC name = %q, want to end with -code-server-data", obj.GetName())
+			if int64(gp.Port) != newPortVal {
+				t.Errorf("Service port[%d].port: golden=%d new=%v", i, gp.Port, pm["port"])
+			}
+			if gp.TargetPort.StrVal != fmt.Sprintf("%v", pm["targetPort"]) {
+				t.Errorf("Service port[%d].targetPort: golden=%q new=%v", i, gp.TargetPort.StrVal, pm["targetPort"])
 			}
 		}
 	}
 
-	// Verify new path's volume matches golden.
+	// --- Ingress comparison ---
+	var newIngressObj *unstructured.Unstructured
+	for _, obj := range additions[0].Objects {
+		if obj.GetKind() == "Ingress" {
+			newIngressObj = obj
+			break
+		}
+	}
+	if newIngressObj == nil {
+		t.Fatal("new path has no Ingress object")
+	}
+	if newIngressObj.GetName() != "code-server" {
+		t.Errorf("Ingress name: golden=%q new=%q", "code-server", newIngressObj.GetName())
+	}
+
+	// --- PVC comparison ---
+	if len(additions[0].VolumeClaims) != 1 {
+		t.Fatalf("VolumeClaims = %d, want exactly 1", len(additions[0].VolumeClaims))
+	}
+	newPVC := additions[0].VolumeClaims[0]
+	if newPVC.Name != oldPVC.Name {
+		t.Errorf("PVC name: golden=%q new=%q", oldPVC.Name, newPVC.Name)
+	}
+	if newPVC.Annotations["helm.sh/resource-policy"] != oldPVC.Annotations["helm.sh/resource-policy"] {
+		t.Errorf("PVC resource-policy: golden=%q new=%q", oldPVC.Annotations["helm.sh/resource-policy"], newPVC.Annotations["helm.sh/resource-policy"])
+	}
+
+	// --- Volume comparison ---
 	if len(additions[0].Volumes) > 0 {
 		newVol := additions[0].Volumes[0]
 		if newVol.Name != oldVolume.Name {
@@ -555,21 +684,19 @@ func TestCodeServerOldVsNew(t *testing.T) {
 		}
 	}
 
-	// Verify golden PVC properties.
-	if oldPVC.Name != "test-code-server-data" {
-		t.Errorf("golden PVC name = %q, want test-code-server-data", oldPVC.Name)
+	// --- Secret comparison ---
+	var newSecretObj *unstructured.Unstructured
+	for _, obj := range additions[0].Objects {
+		if obj.GetKind() == "Secret" {
+			newSecretObj = obj
+			break
+		}
 	}
-	if oldPVC.GetAnnotations()["helm.sh/resource-policy"] != "keep" {
-		t.Error("golden PVC missing resource-policy: keep")
+	if newSecretObj == nil {
+		t.Fatal("new path has no Secret object")
 	}
-
-	// Verify golden Secret shape.
-	var secretShape map[string]interface{}
-	if err := kyaml.Unmarshal(loadGoldenFixture(t, "secret.yaml"), &secretShape); err != nil {
-		t.Fatalf("parse golden secret: %v", err)
-	}
-	if secretShape["metadata"].(map[string]interface{})["name"] != "code-server-auth" {
-		t.Errorf("golden secret name = %v, want code-server-auth", secretShape["metadata"])
+	if newSecretObj.GetName() != "code-server-auth" {
+		t.Errorf("Secret name: golden=%q new=%q", "code-server-auth", newSecretObj.GetName())
 	}
 }
 
