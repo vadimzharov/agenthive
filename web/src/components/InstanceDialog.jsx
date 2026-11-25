@@ -876,6 +876,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
     { id: "review", label: "Review", sub: "summary", sections: [] },
   ];
+  // Help shown in the right-hand column under the preview for this step.
+  const helpSections = STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id));
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
@@ -1918,22 +1920,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               </div>
 
               <aside className="hidden lg:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
-                {helpOpen ? (
-                  <>
-                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
-                      <HelpCircle className="h-3 w-3" />
-                      About this section
-                    </p>
-                    <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
-                      {STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id)).map((id) => (
-                        <section key={id}>
-                          <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
-                          {renderSectionHelp(id)}
-                        </section>
-                      ))}
-                    </div>
-                  </>
-                ) : (
+                {/* The live preview is always shown (as in the mockup); with help on,
+                    the step's help follows it, when the step has any. */}
                   <HivePreview
                     capabilities={capabilities}
                     catalog={catalog}
@@ -1951,6 +1939,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       form.dockerConfigCredentialIds.length
                     }
                   />
+                {helpOpen && helpSections.length > 0 && (
+                  <div className="mt-6 border-t border-border pt-5">
+                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
+                      <HelpCircle className="h-3 w-3" />
+                      About this section
+                    </p>
+                    <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
+                      {helpSections.map((id) => (
+                        <section key={id}>
+                          <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
+                          {renderSectionHelp(id)}
+                        </section>
+                      ))}
+                    </div>
+                  </div>
                 )}
               </aside>
             </div>
