@@ -41,9 +41,9 @@ func resolveFleetTemplate(raw string, fleetValues map[string]interface{}) string
 		return raw
 	}
 	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, struct {
-		Fleet map[string]interface{}
-	}{Fleet: fleetValues}); err != nil {
+	if err := tmpl.Execute(&buf, map[string]interface{}{
+		"fleet": fleetValues,
+	}); err != nil {
 		return raw
 	}
 	return buf.String()
