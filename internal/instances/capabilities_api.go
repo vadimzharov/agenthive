@@ -46,7 +46,11 @@ func (e *CapabilityConflictError) Error() string {
 // nil so normalizeCapabilities builds the map from the defaulted flat spec.
 // When req.Capabilities is non-nil, flat fields are merged strictly with
 // conflict detection.
-func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec) (bool, error) {
+func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, error) {
+	var extensions []CapabilityInfo
+	if len(extensionSets) > 0 {
+		extensions = extensionSets[0]
+	}
 	usedFlat := HasFlatCapabilityFields(req)
 
 	if req.Capabilities == nil && !usedFlat {
@@ -60,7 +64,7 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec) (bo
 	}
 
 	// Validate the map's types before any merging.
-	if err := validateCapabilitiesMapTypes(req.Capabilities); err != nil {
+	if err := validateCapabilitiesMapTypes(req.Capabilities, extensions); err != nil {
 		return usedFlat, err
 	}
 
@@ -306,7 +310,11 @@ func flatFieldForSurface(capID, surfaceKey, field string) string {
 // translateUpdateFlatToCapabilities translates flat capability fields in an
 // UpdateRequest into map operations on spec.Capabilities. It merges with the
 // existing map and detects conflicts.
-func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec) (bool, error) {
+func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, error) {
+	var extensions []CapabilityInfo
+	if len(extensionSets) > 0 {
+		extensions = extensionSets[0]
+	}
 	usedFlat := HasFlatCapabilityFieldsUpdate(req)
 
 	if req.Capabilities == nil && !usedFlat {
@@ -320,7 +328,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec) (bo
 
 	// Validate the map's types before any merging.
 	if req.Capabilities != nil {
-		if err := validateCapabilitiesMapTypes(req.Capabilities); err != nil {
+		if err := validateCapabilitiesMapTypes(req.Capabilities, extensions); err != nil {
 			return usedFlat, err
 		}
 	}
@@ -509,13 +517,32 @@ func mergeCapabilitySettings(capMap map[string]json.RawMessage, id string, newRa
 	return nil
 }
 
+// findCapabilityInfo looks up a capability by id in the hard-coded catalog
+// first, then in the provided extension entries. Returns nil if not found.
+func findCapabilityInfo(id string, extensions []CapabilityInfo) *CapabilityInfo {
+	if cap := FindCatalogCapability(id); cap != nil {
+		info := cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+		return &info
+	}
+	for i := range extensions {
+		if extensions[i].ID == id {
+			return &extensions[i]
+		}
+	}
+	return nil
+}
+
 // validateCapabilitiesMapTypes validates that every entry in the capabilities
 // map is valid JSON and references a known capability ID. null values are
 // allowed (used in updates to remove a capability).
-func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage) error {
+func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSets ...[]CapabilityInfo) error {
+	var extensions []CapabilityInfo
+	if len(extensionSets) > 0 {
+		extensions = extensionSets[0]
+	}
 	for id, raw := range capMap {
-		cap := FindCatalogCapability(id)
-		if cap == nil {
+		info := findCapabilityInfo(id, extensions)
+		if info == nil {
 			return fmt.Errorf("capabilities.%s: unknown capability id", id)
 		}
 		var v interface{}
@@ -532,7 +559,7 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage) error {
 		}
 		// Validate settings keys against schema.
 		schemaByKey := make(map[string]SettingSchema)
-		for _, s := range cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil).Settings {
+		for _, s := range info.Settings {
 			schemaByKey[s.Key] = s
 		}
 		for key := range obj {
@@ -552,24 +579,27 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage) error {
 // - compatibility (agent type/mode)
 // - requires.toolbox
 // - terminal on claude/codex
-func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string) error {
+func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string, extensionSets ...[]CapabilityInfo) error {
+	var extensions []CapabilityInfo
+	if len(extensionSets) > 0 {
+		extensions = extensionSets[0]
+	}
 	if spec.Capabilities == nil {
 		return nil
 	}
 
 	for id, raw := range spec.Capabilities {
-		cap := FindCatalogCapability(id)
-		if cap == nil {
+		info := findCapabilityInfo(id, extensions)
+		if info == nil {
 			return fmt.Errorf("capabilities.%s: unknown capability id", id)
 		}
 
-		// Validate settings against catalog schema.
-		if err := validateCapabilitySettings(id, raw, cap); err != nil {
+		// Validate settings against schema.
+		if err := validateCapabilitySettingsFromInfo(id, raw, info); err != nil {
 			return err
 		}
 
 		// Check compatibility from catalog info.
-		info := cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
 		if info.Compatibility != nil {
 			if !containsSlice(info.Compatibility.AgentTypes, "*") && !containsSlice(info.Compatibility.AgentTypes, string(agentType)) {
 				return fmt.Errorf("capabilities.%s: not compatible with agent type %s", id, agentType)
@@ -599,15 +629,22 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string)
 }
 
 // validateCapabilitySettings validates the settings in a capability entry
-// against its catalog schema.
+// against its catalog schema (hard-coded catalog only).
 func validateCapabilitySettings(id string, raw json.RawMessage, cap *CatalogCapability) error {
+	info := cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+	return validateCapabilitySettingsFromInfo(id, raw, &info)
+}
+
+// validateCapabilitySettingsFromInfo validates the settings in a capability
+// entry against a CapabilityInfo (works for both hard-coded and extension entries).
+func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *CapabilityInfo) error {
 	var settings map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &settings); err != nil {
 		return fmt.Errorf("capabilities.%s: invalid JSON", id)
 	}
 
 	schemaByKey := make(map[string]SettingSchema)
-	for _, s := range cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil).Settings {
+	for _, s := range info.Settings {
 		schemaByKey[s.Key] = s
 	}
 

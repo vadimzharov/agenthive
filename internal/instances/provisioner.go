@@ -79,6 +79,16 @@ func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
 	p.extensionRenderer = NewExtensionRenderer(c, namespace)
 }
 
+// loadExtensionEntries returns the list of valid AgentCapability CRs as
+// CapabilityInfo entries, for use in capability validation and lookup.
+func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo {
+	if p.extensionRenderer == nil {
+		return nil
+	}
+	entries, _ := ExtensionCatalogEntries(ctx, p.extensionRenderer.capClient, p.extensionRenderer.capNamespace, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+	return entries
+}
+
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
 
@@ -322,12 +332,13 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
-	_, err = translateCreateFlatToCapabilities(&req, &spec)
+	extensions := p.loadExtensionEntries(ctx)
+	_, err = translateCreateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
 	normalizeCapabilities(&spec)
-	if err := validateCapabilitiesMap(&spec, agentType, mode); err != nil {
+	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
 		return nil, err
 	}
 
@@ -1108,12 +1119,13 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
-	_, err = translateUpdateFlatToCapabilities(&req, &spec)
+	extensions := p.loadExtensionEntries(ctx)
+	_, err = translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
 	normalizeCapabilities(&spec)
-	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode); err != nil {
+	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
 		return nil, err
 	}
 
@@ -1472,7 +1484,7 @@ func (p *Provisioner) toInstance(ctx context.Context, spec StoredSpec) *Instance
 // against the catalog. It builds a test spec from the request's flat fields
 // and capabilities, translates flat fields into the map, normalizes, and
 // validates.
-func (p *Provisioner) validateCreateCapabilities(_ context.Context, req CreateRequest) error {
+func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req CreateRequest) error {
 	if req.Capabilities == nil && !HasFlatCapabilityFields(&req) {
 		return nil
 	}
@@ -1486,26 +1498,28 @@ func (p *Provisioner) validateCreateCapabilities(_ context.Context, req CreateRe
 	spec.ToolboxDisabled = toolboxDisabled
 	// Report conflicts and type errors here too, so the dialog's precheck
 	// (POST /api/instances/check) catches them before it closes.
-	if _, err := translateCreateFlatToCapabilities(&req, &spec); err != nil {
+	extensions := p.loadExtensionEntries(ctx)
+	if _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&spec)
-	return validateCapabilitiesMap(&spec, agentType, mode)
+	return validateCapabilitiesMap(&spec, agentType, mode, extensions)
 }
 
 // validateUpdateCapabilities validates the capabilities map in an UpdateRequest
 // against the catalog. It merges the request over the existing spec and
 // validates the result.
-func (p *Provisioner) validateUpdateCapabilities(_ context.Context, existing *StoredSpec, req UpdateRequest) error {
+func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *StoredSpec, req UpdateRequest) error {
 	if req.Capabilities == nil && !HasFlatCapabilityFieldsUpdate(&req) {
 		return nil
 	}
 	proposed := *existing
-	if _, err := translateUpdateFlatToCapabilities(&req, &proposed); err != nil {
+	extensions := p.loadExtensionEntries(ctx)
+	if _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)
-	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode)
+	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode, extensions)
 }
 
 func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec, library map[string]string) *Instance {
