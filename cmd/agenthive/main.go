@@ -125,6 +125,9 @@ func run() error {
 	if err := store.MigrateCredentialReferences(context.Background(), credsManager); err != nil {
 		log.Printf("warning: credential reference migration errors: %v", err)
 	}
+	if err := store.MigrateCapabilitiesMap(context.Background()); err != nil {
+		log.Printf("warning: capabilities map migration errors: %v", err)
+	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
 		log.Printf("warning: repository owner migration errors: %v", err)

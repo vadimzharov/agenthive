@@ -607,6 +607,48 @@ afterwards; recreate the instance instead.
 | `sshCredentialName`, `envCredentialNames`, `dockerConfigCredentialNames` | string, string[] | Deprecated name-based compatibility fields. Names resolve only among credentials the caller may attach; use IDs to avoid ambiguity. Responses include both IDs and names. |
 | `customSkills` | string[] | [Custom skills](#custom-skills) to mount. Unknown names are a `400`. |
 | `serverPassword`, `codeServerPassword`, `browserPassword` | string | **Write-only.** Basic-auth passwords for the agent UI/terminal, code-server and the browser UI. Generated when empty. |
+| `capabilities` | object | Capabilities map keyed by capability id. Each value is a JSON object of settings for that capability, or `null` to remove it on update. This is the primary way to manage capabilities; the flat fields (`browserEnabled`, `browserHost`, etc.) are deprecated aliases that translate to the map. See [Capabilities map](#capabilities-map). |
+
+#### Capabilities map
+
+The `capabilities` object replaces the flat per-capability fields as the source
+of truth for which capabilities are enabled and how they're configured. It's
+keyed by the capability id from the [catalog](#capability-catalog):
+
+```json
+{
+  "capabilities": {
+    "browser": { "web": { "external": true, "host": "demo-web.agents.example.com" } },
+    "code-server": {},
+    "buildkit": { "registryCredentialIds": ["bcdfghjklmnp"] }
+  }
+}
+```
+
+Each key is a capability id. The value is a JSON object with capability-specific
+settings, or `null` (update only) to disable it. An absent key means "keep
+the current value" on update, or "disabled" on create.
+
+The flat fields (`browserEnabled`, `browserHost`, `toolboxEnabled`, etc.) are
+deprecated aliases. They still work and translate to the map. A request
+using them sends a `Deprecation` response header. A request that sets both
+a flat field and the equivalent map entry to different values is rejected
+with `400` naming the conflict.
+
+| Flat field | Map equivalent |
+|---|---|
+| `toolboxEnabled: false` | no `toolbox` key (or remove with `null` on update) |
+| `toolsDeliveryMode` | `capabilities.toolbox.delivery` |
+| `browserEnabled`, `browserHost` | `capabilities.browser.web.{external, host}` |
+| `codeServerEnabled`, `codeServerHost` | `capabilities.code-server.ide.{external, host}` |
+| `opencodeTerminalEnabled`, `opencodeTerminalHost` | `capabilities.terminal.tty.{external, host}` |
+| `buildkitEnabled` | `capabilities.buildkit` (presence = enabled) |
+| `registryEnabled` | `capabilities.registry` |
+| `k8sSandboxEnabled` | `capabilities.k8s-sandbox` |
+| `k8sAwarenessEnabled` | `capabilities.k8s-awareness` |
+
+The flat fields are preserved in the response for backward compatibility.
+They will be removed in a future release.
 
 #### Toolbox
 

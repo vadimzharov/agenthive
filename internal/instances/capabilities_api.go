@@ -75,9 +75,7 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec) (bo
 		return usedFlat, err
 	}
 
-	if len(capMap) > 0 {
-		spec.Capabilities = capMap
-	}
+	spec.Capabilities = capMap
 	return usedFlat, nil
 }
 
