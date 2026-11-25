@@ -123,10 +123,10 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
           return (
             <div key={setting.key} className="rounded-md border border-border p-3">
               <label className="flex items-center gap-2 text-sm font-medium">
-                <Checkbox checked={surface.enabled === true} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, { ...surface, enabled: checked === true })} />
+                <Checkbox checked={surface.external === true} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, { ...surface, external: checked === true })} />
                 {label}{flags}
               </label>
-              {surface.enabled && <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {surface.external && <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Field label="Host" hint={setting.hostAdminOnly ? "Host overrides are restricted by admin settings." : hint}><Input value={surface.host || ""} disabled={fieldDisabled || setting.hostAdminOnly} onChange={(event) => update(setting.key, { ...surface, host: event.target.value })} /></Field>
                 {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value="" disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
               </div>}

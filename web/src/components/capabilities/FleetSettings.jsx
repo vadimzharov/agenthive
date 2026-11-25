@@ -12,6 +12,7 @@ export function FleetSettings({ id, instances = [], onSaved }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [runtimeClasses, setRuntimeClasses] = useState([]);
   const [runtimeClassesLoading, setRuntimeClassesLoading] = useState(true);
 
@@ -23,7 +24,7 @@ export function FleetSettings({ id, instances = [], onSaved }) {
         setDirty({});
         setRuntimeClasses(rc);
       })
-      .catch((err) => setError(err.message))
+      .catch((err) => setLoadError(err.message))
       .finally(() => { setLoading(false); setRuntimeClassesLoading(false); });
   }, [id]);
 
@@ -38,7 +39,9 @@ export function FleetSettings({ id, instances = [], onSaved }) {
     setSaving(true);
     setSaved(false);
     try {
-      await api.setCapabilityFleetSettings(id, { values });
+      // Send only what changed: the endpoint merges (#323), so untouched keys keep their stored values.
+      const changed = Object.fromEntries(Object.keys(dirty).map((key) => [key, values[key]]));
+      await api.setCapabilityFleetSettings(id, { values: changed });
       setSaved(true);
       setDirty({});
       onSaved?.();
@@ -52,7 +55,7 @@ export function FleetSettings({ id, instances = [], onSaved }) {
   const hasChanges = Object.keys(dirty).length > 0;
 
   if (loading) return <p className="py-5 text-sm text-muted-foreground">Loading…</p>;
-  if (error && !loading) return <p className="text-sm text-destructive">Failed to load: {error}</p>;
+  if (loadError) return <p className="text-sm text-destructive">Failed to load: {loadError}</p>;
 
   const isBuildkit = id === "buildkit";
   const isolation = values.isolation;
@@ -64,7 +67,18 @@ export function FleetSettings({ id, instances = [], onSaved }) {
         <p className="mb-4 text-xs text-muted-foreground">
           These settings apply fleet-wide. Changes take effect when agents are next created or updated.
         </p>
-        <SchemaRenderer schema={schema} values={values} onChange={update} />
+        {/* Core-specific UI (allowed for core capabilities): buildkit's runtime class is a dropdown of the cluster's RuntimeClasses. */}
+        <SchemaRenderer schema={isBuildkit ? schema.filter((s) => s.key !== "runtimeClassName") : schema} values={values} onChange={update} />
+        {isBuildkit && (
+          <div className="mt-3">
+            <label className="text-sm font-medium" htmlFor="buildkit-runtime-class">Runtime class (kata)</label>
+            <select id="buildkit-runtime-class" className="mt-1 h-9 w-full rounded-md border border-border bg-background px-3 text-sm" value={values.runtimeClassName || ""} onChange={(event) => update("runtimeClassName", event.target.value)}>
+              <option value="">— none —</option>
+              {runtimeClasses.map((rc) => { const name = rc.name || rc; return <option key={name} value={name}>{name}</option>; })}
+              {values.runtimeClassName && !runtimeClasses.some((rc) => (rc.name || rc) === values.runtimeClassName) && <option value={values.runtimeClassName}>{values.runtimeClassName} (not on this cluster)</option>}
+            </select>
+          </div>
+        )}
         {isBuildkit && (
           <div className="mt-4 space-y-3">
             {isolation === "privileged" && (

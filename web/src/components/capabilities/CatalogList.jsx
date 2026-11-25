@@ -17,7 +17,8 @@ const CATEGORIES = ["Dev tools", "Build & ship", "Kubernetes"];
 export function capabilityIdsOf(instance) {
   const spec = instance?.spec || {};
   if (spec.capabilities && typeof spec.capabilities === "object") {
-    return Object.entries(spec.capabilities).filter(([, enabled]) => enabled === true).map(([id]) => id);
+    // #324: presence in the map means enabled; values are settings objects.
+    return Object.entries(spec.capabilities).filter(([, settings]) => settings != null).map(([id]) => id);
   }
   const ids = Object.entries(LEGACY_FLAGS).filter(([, flag]) => spec[flag] === true).map(([id]) => id);
   if (instance?.terminalEnabled === true || spec.opencodeTerminalEnabled === true) ids.push("terminal");
