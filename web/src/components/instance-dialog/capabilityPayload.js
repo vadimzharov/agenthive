@@ -36,6 +36,27 @@ export function createCapabilitiesPayload(selected) {
   );
 }
 
+function deepDiff(previous, next) {
+  const changes = {};
+  for (const [key, value] of Object.entries(next)) {
+    if (value && typeof value === "object" && !Array.isArray(value)
+      && previous[key] && typeof previous[key] === "object" && !Array.isArray(previous[key])) {
+      const nested = deepDiff(previous[key], value);
+      if (Object.keys(nested).length > 0) {
+        // Surface turned off: only send {external: false}
+        if (value.external === false && previous[key]?.external === true) {
+          changes[key] = { external: false };
+        } else {
+          changes[key] = nested;
+        }
+      }
+    } else if (!equal(previous[key], value)) {
+      changes[key] = value;
+    }
+  }
+  return changes;
+}
+
 export function updateCapabilitiesPayload(baseline, current) {
   const before = baseline || {};
   const after = current || {};
@@ -51,15 +72,7 @@ export function updateCapabilitiesPayload(baseline, current) {
     }
     const previous = cleanSettings(before[id]);
     const next = cleanSettings(after[id]);
-    const changes = {};
-    for (const [key, value] of Object.entries(next)) {
-      if (!equal(previous[key], value)) changes[key] = value;
-    }
-    for (const [key, value] of Object.entries(changes)) {
-      if (value && typeof value === "object" && !Array.isArray(value) && value.external === false && previous[key]?.external === true) {
-        changes[key] = { external: false };
-      }
-    }
+    const changes = deepDiff(previous, next);
     if (Object.keys(changes).length > 0) result[id] = changes;
   }
   return result;
