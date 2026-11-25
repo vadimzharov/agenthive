@@ -113,6 +113,8 @@ func harnessHashOf(data []byte) string {
 // rendered objects are hashed. Returns map keyed by stable category name.
 func HarnessHashesFromSpec(spec StoredSpec, harness HarnessCapabilityImages, capResources HarnessCapabilityResources, runtime RuntimeImage, routing RoutingSettings, builtinSkills map[string]HarnessSkill, buildkitIsolation BuildkitIsolationSettings) map[string]string {
 	hashes := make(map[string]string)
+	// Note: capability definition hashes are added separately by
+	// computeRenderedWithFromInputs which has access to renderInputs.
 
 	// Runtime image — always rendered.
 	hashes["runtimeImage"] = hashRuntimeImage(runtime)
@@ -326,6 +328,9 @@ func hashKeyToReason(key string) string {
 	case strings.HasPrefix(key, "capability."):
 		parts := strings.SplitN(key, ".", 3)
 		if len(parts) == 3 {
+			if parts[2] == "definition" {
+				return "capability " + parts[1] + " changed"
+			}
 			return parts[1] + " " + parts[2]
 		}
 		return key
@@ -360,6 +365,9 @@ type renderInputs struct {
 	routing           RoutingSettings
 	builtinSkills     map[string]HarnessSkill
 	buildkitIsolation BuildkitIsolationSettings
+	// capabilityHashes is a map of capability ID to the hash of its
+	// definition spec plus fleet values, used for update detection (#325).
+	capabilityHashes map[string]string
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -395,9 +403,16 @@ func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
 	if spec.Mode == "task" {
 		return nil
 	}
+	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+	// Add capability definition hashes for extension capabilities (#325).
+	if inputs.capabilityHashes != nil {
+		for id, hash := range inputs.capabilityHashes {
+			hashes["capability."+id+".definition"] = hash
+		}
+	}
 	return &RenderedWith{
 		AgentHiveVersion: version.Version,
 		ChartHash:        ChartHash(),
-		HarnessHashes:    HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation),
+		HarnessHashes:    hashes,
 	}
 }

@@ -2158,3 +2158,29 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 	additions, _, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
 	return additions, errors
 }
+
+// computeCapabilityHashes returns a map of capability ID to the hash of
+// its definition spec plus fleet values, for update detection (#325).
+func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSpec) map[string]string {
+	if p.extensionRenderer == nil || spec.Capabilities == nil {
+		return nil
+	}
+	hashes := make(map[string]string)
+	for id := range spec.Capabilities {
+		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		// Hash the spec JSON.
+		specData, err := json.Marshal(cap.Spec)
+		if err != nil {
+			continue
+		}
+		hash := harnessHashOf(specData)
+		hashes[id] = hash
+	}
+	return hashes
+}

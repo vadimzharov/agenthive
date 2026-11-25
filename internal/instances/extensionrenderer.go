@@ -195,6 +195,12 @@ func (r *ExtensionRenderer) getCapability(ctx context.Context, id string) (*v1al
 	return &cap, nil
 }
 
+// GetCapabilityCR returns the AgentCapability CR by ID. Exported for
+// fingerprint computation.
+func (r *ExtensionRenderer) GetCapabilityCR(ctx context.Context, id string) (*v1alpha1.AgentCapability, error) {
+	return r.getCapability(ctx, id)
+}
+
 func isCapabilityValid(cap *v1alpha1.AgentCapability) bool {
 	condition := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
 	return condition != nil && condition.Status == metav1.ConditionTrue
