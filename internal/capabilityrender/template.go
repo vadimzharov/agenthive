@@ -285,10 +285,7 @@ func RenderAgentBlock(
 	}
 
 	// envFrom Secrets are never rendered into the Helm release. AgentHive
-	// writes them itself, outside Helm: code-server's code-server-auth is
-	// written by the provisioner (managed-by agenthive) and already exists
-	// on agents created before #325, so a Helm-owned copy can't be adopted
-	// and blocks their upgrade.
+	// writes them itself, outside Helm.
 
 	result.PodSecurity = rendered.PodSecurity
 

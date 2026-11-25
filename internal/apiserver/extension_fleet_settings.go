@@ -3,7 +3,6 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -83,9 +82,6 @@ func (s *Server) setExtensionFleetValues(ctx context.Context, cap *v1alpha1.Agen
 	if err := s.agentSettings.SetExtensionFleetSettings(ctx, cap.Name, flat); err != nil {
 		return err
 	}
-	if cap.Name == "code-server" {
-		return s.dualWriteCodeServerFleet(ctx, flat)
-	}
 	return nil
 }
 
@@ -103,52 +99,6 @@ func flattenFleetValue(out map[string]string, prefix string, value interface{}) 
 		b, _ := json.Marshal(v)
 		out[prefix] = string(b)
 	}
-}
-
-// dualWriteCodeServerFleet keeps the pre-#325 harness.codeServer.* settings in
-// step with capability.code-server.* during the deprecation window, so a
-// rollback still sees the admin's values (#325 correction 4; #328 removes it).
-func (s *Server) dualWriteCodeServerFleet(ctx context.Context, flat map[string]string) error {
-	images, err := s.agentSettings.GetHarnessCapabilityImages(ctx)
-	if err != nil {
-		return err
-	}
-	if v, ok := flat["image.repository"]; ok {
-		images.CodeServerRepository = v
-	}
-	if v, ok := flat["image.tag"]; ok {
-		images.CodeServerTag = v
-	}
-	if err := s.agentSettings.SetHarnessCapabilityImages(ctx, images); err != nil {
-		return fmt.Errorf("dual-writing code-server image: %w", err)
-	}
-	resources, err := s.agentSettings.GetHarnessCapabilityResources(ctx)
-	if err != nil {
-		return err
-	}
-	if v, ok := flat["resources.requests.cpu"]; ok {
-		resources.CodeServerRequestsCPU = v
-	}
-	if v, ok := flat["resources.requests.memory"]; ok {
-		resources.CodeServerRequestsMemory = v
-	}
-	if v, ok := flat["resources.limits.memory"]; ok {
-		resources.CodeServerLimitsMemory = v
-	}
-	if err := s.agentSettings.SetHarnessCapabilityResources(ctx, resources); err != nil {
-		return fmt.Errorf("dual-writing code-server resources: %w", err)
-	}
-	if v, ok := flat["label"]; ok {
-		labels, err := s.agentSettings.GetHarnessCapabilityLabels(ctx)
-		if err != nil {
-			return err
-		}
-		labels.CodeServerLabel = v
-		if err := s.agentSettings.SetHarnessCapabilityLabels(ctx, labels); err != nil {
-			return fmt.Errorf("dual-writing code-server label: %w", err)
-		}
-	}
-	return nil
 }
 
 // extensionFleetSettingsResponse is GET /api/capabilities/{id}/fleet-settings

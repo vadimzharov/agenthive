@@ -75,9 +75,6 @@ func TestChartContractWithAllFeatures(t *testing.T) {
 					"k8sSandbox": map[string]interface{}{"enabled": true},
 					"cloneRepo":  map[string]interface{}{"enabled": true, "repos": []interface{}{map[string]interface{}{"url": "git@example.com:repo.git"}}},
 				}
-				if mode == "persistent" {
-					extras["codeServer"] = map[string]interface{}{"enabled": true, "persistence": map[string]interface{}{"inTemplate": true}}
-				}
 				input := renderChart(t, agentType, mode, extras)
 				output, err := NewPostRenderer("hive-test", "restricted", nil).Run(bytes.NewBuffer(input))
 				if err != nil {

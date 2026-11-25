@@ -357,7 +357,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// Passwords go to a pending Secret, never into the record. It's
 	// written before the record so the controller never starts without
 	// them, and linked to the record (for GC) once that exists.
-	pw := pendingPasswords{Server: req.ServerPassword, CodeServer: req.CodeServerPassword, Browser: req.BrowserPassword}
+	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, nil); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
 	}
@@ -1151,7 +1151,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
-	pw := pendingPasswords{Server: req.ServerPassword, CodeServer: req.CodeServerPassword, Browser: req.BrowserPassword}
+	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, cr); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
 	}
@@ -1800,48 +1800,13 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 	return randomPassword()
 }
 
-// codeServerDataInTemplate reports whether the instance's live agent
-// StatefulSet has code-server-data as a volumeClaimTemplate. Instances
-// created before issue #40 do (whenever they were created with
-// code-server on); newer ones use the standalone
-// <release>-code-server-data PVC. volumeClaimTemplates are immutable, so
-// the chart has to keep rendering exactly what the live object has --
-// read from the cluster rather than stored, so existing instances need no
-// migration. No StatefulSet yet (Create, task mode) means false. A failed
-// lookup is an error, not a guess: guessing wrong fails the upgrade on
-// the immutable field.
-func (p *Provisioner) codeServerDataInTemplate(ctx context.Context, spec StoredSpec) (bool, error) {
-	if spec.Namespace == "" {
-		return false, nil
-	}
-	list, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).List(ctx, metav1.ListOptions{})
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	} else if err != nil {
-		return false, fmt.Errorf("checking the StatefulSet's volumeClaimTemplates: %w", err)
-	}
-	for _, sts := range list.Items {
-		for _, vct := range sts.Spec.VolumeClaimTemplates {
-			if vct.Name == "code-server-data" {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
-}
-
 // buildValues produces the Helm values map for one install/upgrade. Only
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
 	harness := inputs.harness
 	capResources := inputs.capResources
-	var err error
-	codeServerInTemplate, err := p.codeServerDataInTemplate(ctx, spec)
-	if err != nil {
-		return nil, err
-	}
 	runtimeImage := inputs.runtimeImage
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
@@ -2002,7 +1967,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// another hand-written block here.
 	skillContent := inputs.builtinSkills
 	bkitSettings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate, buildkitIsolation: bkitSettings}
+	capCtx := capabilityContext{spec: spec, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, buildkitIsolation: bkitSettings}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)

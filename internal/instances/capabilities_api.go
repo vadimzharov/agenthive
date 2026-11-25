@@ -78,9 +78,6 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 	if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]["web"]); err != nil {
 		return usedFlat, nil, err
 	}
-	if err := routeSurfacePassword(&req.CodeServerPassword, "codeServerPassword", "capabilities.code-server.ide.password", pws["code-server"]["ide"]); err != nil {
-		return usedFlat, nil, err
-	}
 
 	// Collect extension surface passwords (non-hardcoded capabilities).
 	extPasswords := make(map[string]map[string]string)
@@ -91,6 +88,17 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 		if len(surfaces) > 0 {
 			extPasswords[id] = surfaces
 		}
+	}
+	// The flat codeServerPassword field routes into the generic extension
+	// surface password store (deprecated, removed in #328).
+	if req.CodeServerPassword != "" {
+		if pws["code-server"]["ide"] != "" && req.CodeServerPassword != pws["code-server"]["ide"] {
+			return usedFlat, nil, &CapabilityConflictError{FlatField: "codeServerPassword", MapPath: "capabilities.code-server.ide.password"}
+		}
+		if extPasswords["code-server"] == nil {
+			extPasswords["code-server"] = map[string]string{}
+		}
+		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
 	// Start with the map from the request.
@@ -371,9 +379,6 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]["web"]); err != nil {
 			return usedFlat, nil, err
 		}
-		if err := routeSurfacePassword(&req.CodeServerPassword, "codeServerPassword", "capabilities.code-server.ide.password", pws["code-server"]["ide"]); err != nil {
-			return usedFlat, nil, err
-		}
 	}
 
 	// Collect extension surface passwords (non-hardcoded capabilities).
@@ -385,6 +390,17 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		if len(surfaces) > 0 {
 			extPasswords[id] = surfaces
 		}
+	}
+	// The flat codeServerPassword field routes into the generic extension
+	// surface password store (deprecated, removed in #328).
+	if req.CodeServerPassword != "" {
+		if pws != nil && pws["code-server"]["ide"] != "" && req.CodeServerPassword != pws["code-server"]["ide"] {
+			return usedFlat, nil, &CapabilityConflictError{FlatField: "codeServerPassword", MapPath: "capabilities.code-server.ide.password"}
+		}
+		if extPasswords["code-server"] == nil {
+			extPasswords["code-server"] = map[string]string{}
+		}
+		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
 	// Process the capabilities map first (merge or remove).

@@ -54,10 +54,9 @@ type PodAdditions struct {
 	// to create this volume themselves (#326, correction 1).
 	AgentServiceAccountToken bool
 	// ManagedSecrets names Secrets AgentHive itself writes for this
-	// extension outside the Helm release (its generated-secrets Secret, and
-	// code-server's legacy code-server-auth). The extension's containers may
-	// reference them like their own. Set only by AgentHive's renderer, never
-	// from a capability definition.
+	// extension outside the Helm release (its generated-secrets Secret).
+	// The extension's containers may reference them like their own. Set
+	// only by AgentHive's renderer, never from a capability definition.
 	ManagedSecrets []string
 }
 
@@ -293,14 +292,6 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			agent.VolumeMounts = append(agent.VolumeMounts, mount)
 		}
 		for _, claim := range add.VolumeClaims {
-			// Legacy: if the live StatefulSet already has a claim template
-			// with this name (e.g. pre-#40 code-server), use it instead of
-			// creating a PVC object and pod volume (correction 1).
-			if stateful != nil && hasClaimTemplate(stateful, claim.Name) {
-				volumeOwners[claim.Name] = owner
-				ownClaims[claim.Name] = struct{}{}
-				continue
-			}
 			// Standalone PVC object + persistentVolumeClaim pod volume,
 			// for both StatefulSet and Job (correction 1).
 			claimCopy := claim.DeepCopy()
@@ -605,17 +596,6 @@ func additionMountsClaim(volumes []corev1.Volume, claimName string) bool {
 
 func volNameFromClaim(claimName, owner string) string {
 	return owner + "-" + claimName
-}
-
-// hasClaimTemplate returns true if the StatefulSet already has a
-// volumeClaimTemplate with the given name (legacy pre-#40 instances).
-func hasClaimTemplate(sts *appsv1.StatefulSet, name string) bool {
-	for _, t := range sts.Spec.VolumeClaimTemplates {
-		if t.Name == name {
-			return true
-		}
-	}
-	return false
 }
 
 func toUnstructured(value interface{}) (*unstructured.Unstructured, error) {

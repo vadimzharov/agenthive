@@ -6,14 +6,6 @@ import (
 	"sort"
 )
 
-// surfacePasswordTargets maps each hard-coded capability to the surface key
-// that carries a password. Used by routeSurfacePassword to validate that a
-// password is only sent on the expected surface.
-var surfacePasswordTargets = map[string]string{
-	"browser":     "web",
-	"code-server": "ide",
-}
-
 // surfacePasswordResult holds a single extracted surface password.
 type surfacePasswordResult struct {
 	SurfaceKey string // e.g. "web", "ide"

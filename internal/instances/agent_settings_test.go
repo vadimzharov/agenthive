@@ -65,24 +65,33 @@ func TestTerminalLabelLegacyMigration(t *testing.T) {
 	}
 }
 
-func TestCodeServerFleetSettingsMigration(t *testing.T) {
+func TestCodeServerFleetSettingsNewKeysOnly(t *testing.T) {
 	ctx := context.Background()
 	client := fake.NewSimpleClientset(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
-		Data: map[string]string{
-			harnessCodeServerRepositoryKey:     "myrepo/code-server",
-			harnessCodeServerTagKey:            "4.99.0",
-			harnessCodeServerRequestsCPUKey:    "200m",
-			harnessCodeServerRequestsMemoryKey: "512Mi",
-			harnessCodeServerLimitsMemoryKey:   "2Gi",
-			harnessCodeServerLabelKey:          "EDT",
-		},
+		Data:       map[string]string{},
 	})
 	s := NewAgentSettingsStore(client, "ns")
-	if err := s.MigrateCodeServerFleetSettings(ctx); err != nil {
+	// Write code-server fleet settings.
+	if err := s.SetHarnessCapabilityImages(ctx, HarnessCapabilityImages{
+		CodeServerRepository: "myrepo/code-server",
+		CodeServerTag:        "4.99.0",
+	}); err != nil {
 		t.Fatal(err)
 	}
-	// New keys should exist.
+	if err := s.SetHarnessCapabilityResources(ctx, HarnessCapabilityResources{
+		CodeServerRequestsCPU:    "200m",
+		CodeServerRequestsMemory: "512Mi",
+		CodeServerLimitsMemory:   "2Gi",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHarnessCapabilityLabels(ctx, HarnessCapabilityLabels{
+		CodeServerLabel: "EDT",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Verify values are read back correctly.
 	img, _ := s.GetHarnessCapabilityImages(ctx)
 	if img.CodeServerRepository != "myrepo/code-server" {
 		t.Errorf("repo = %q, want myrepo/code-server", img.CodeServerRepository)
@@ -98,33 +107,15 @@ func TestCodeServerFleetSettingsMigration(t *testing.T) {
 	if lab.CodeServerLabel != "EDT" {
 		t.Errorf("label = %q, want EDT", lab.CodeServerLabel)
 	}
-	// Idempotent: running again should not error.
-	if err := s.MigrateCodeServerFleetSettings(ctx); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestCodeServerDualWrite(t *testing.T) {
-	ctx := context.Background()
-	client := fake.NewSimpleClientset(&corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
-		Data:       map[string]string{},
-	})
-	s := NewAgentSettingsStore(client, "ns")
-	if err := s.SetHarnessCapabilityImages(ctx, HarnessCapabilityImages{
-		CodeServerRepository: "newrepo/code-server",
-		CodeServerTag:        "4.99.0",
-	}); err != nil {
-		t.Fatal(err)
-	}
+	// Verify only new keys are written (no dual-write to old keys).
 	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cm.Data[harnessCodeServerRepositoryKey] != "newrepo/code-server" {
-		t.Error("old key not written")
+	if _, ok := cm.Data[harnessCodeServerRepositoryKey]; ok {
+		t.Error("old harness.codeServer.repository key should not be written")
 	}
-	if cm.Data["capability.code-server.image.repository"] != "newrepo/code-server" {
+	if cm.Data["capability.code-server.image.repository"] != "myrepo/code-server" {
 		t.Error("new key not written")
 	}
 }

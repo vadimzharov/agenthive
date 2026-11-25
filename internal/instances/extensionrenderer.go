@@ -374,14 +374,7 @@ func (e *CapabilityValidationError) Error() string {
 }
 
 // managedSecretsFor lists the Secrets AgentHive writes for an extension
-// outside the Helm release, which the extension's containers may reference:
-// its generated-secrets Secret, and for code-server the legacy
-// code-server-auth (the one password store code-server has always read,
-// kept through the deprecation window; #328 removes the alias).
+// outside the Helm release, which the extension's containers may reference.
 func managedSecretsFor(capID, namespace string) []string {
-	names := []string{extensionSecretName(namespace, capID)}
-	if capID == "code-server" {
-		names = append(names, "code-server-auth")
-	}
-	return names
+	return []string{extensionSecretName(namespace, capID)}
 }

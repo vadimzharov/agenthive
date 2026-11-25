@@ -134,9 +134,6 @@ func run() error {
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
 		log.Printf("warning: repository owner migration errors: %v", err)
 	}
-	if err := agentSettings.MigrateCodeServerFleetSettings(context.Background()); err != nil {
-		log.Printf("warning: code-server fleet settings migration errors: %v", err)
-	}
 	if err := agentSettings.MigrateSandboxSettingsAliases(context.Background()); err != nil {
 		log.Printf("warning: sandbox settings alias migration errors: %v", err)
 	}

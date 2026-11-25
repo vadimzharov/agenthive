@@ -39,7 +39,6 @@ const (
 	pendingCredentialsMaxAge = 10 * time.Minute
 
 	pwKeyServer        = "serverPassword"
-	pwKeyCodeServer    = "codeServerPassword"
 	pwKeyBrowser       = "browserPassword"
 	pwKeySurfacePrefix = "surface." // surface.<capID>.<surfaceKey>.password
 
@@ -183,11 +182,11 @@ func (s *Store) SaveTaskResult(ctx context.Context, spec StoredSpec) error {
 // pendingPasswords are the passwords one API request set. Empty means
 // "keep the current one (or generate one, on create)".
 type pendingPasswords struct {
-	Server, CodeServer, Browser string
+	Server, Browser string
 }
 
 func (pw pendingPasswords) empty() bool {
-	return pw.Server == "" && pw.CodeServer == "" && pw.Browser == ""
+	return pw.Server == "" && pw.Browser == ""
 }
 
 // WritePendingCredentials stores the passwords a request set, for the
@@ -198,7 +197,7 @@ func (s *Store) WritePendingCredentials(ctx context.Context, id string, pw pendi
 		return nil
 	}
 	data := map[string][]byte{}
-	for k, v := range map[string]string{pwKeyServer: pw.Server, pwKeyCodeServer: pw.CodeServer, pwKeyBrowser: pw.Browser} {
+	for k, v := range map[string]string{pwKeyServer: pw.Server, pwKeyBrowser: pw.Browser} {
 		if v != "" {
 			data[k] = []byte(v)
 		}
@@ -267,9 +266,8 @@ func (s *Store) ReadPendingCredentials(ctx context.Context, id string) (pendingP
 		return pendingPasswords{}, fmt.Errorf("reading pending credentials: %w", err)
 	}
 	return pendingPasswords{
-		Server:     string(sec.Data[pwKeyServer]),
-		CodeServer: string(sec.Data[pwKeyCodeServer]),
-		Browser:    string(sec.Data[pwKeyBrowser]),
+		Server:  string(sec.Data[pwKeyServer]),
+		Browser: string(sec.Data[pwKeyBrowser]),
 	}, nil
 }
 

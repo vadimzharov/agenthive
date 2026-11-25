@@ -43,9 +43,8 @@ type Capability interface {
 // capabilityContext carries the handful of things some capabilities'
 // ApplyValues need beyond spec itself -- built once per buildValues call.
 type capabilityContext struct {
-	spec               StoredSpec
-	codeServerPassword string
-	browserPassword    string
+	spec            StoredSpec
+	browserPassword string
 	// routes is the fleet-wide Ingress-vs-HTTPRoute choice plus extra
 	// labels/annotations (see routing.go) -- every capability that
 	// exposes a host calls routes.apply rather than building its own
@@ -60,11 +59,6 @@ type capabilityContext struct {
 	// sizing (see AgentSettingsStore.GetHarnessCapabilityResources) --
 	// resolved once per buildValues call alongside harness, same reasoning.
 	resources HarnessCapabilityResources
-	// codeServerDataInTemplate: the live StatefulSet already has
-	// code-server-data as a volumeClaimTemplate (an instance created
-	// before #40), so the chart has to keep it there -- see
-	// codeServerDataInTemplate in provisioner.go.
-	codeServerDataInTemplate bool
 	// buildkitIsolation is the fleet-wide buildkit isolation settings
 	// (isolation mode, userNamespace, runtimeClassName).
 	buildkitIsolation BuildkitIsolationSettings
