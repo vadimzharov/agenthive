@@ -209,6 +209,9 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
+	if len(spec.Secrets) > 0 {
+		errs = append(errs, "secrets are not supported yet")
+	}
 	if strings.TrimSpace(spec.DisplayName) == "" {
 		errs = append(errs, "displayName is required")
 	}

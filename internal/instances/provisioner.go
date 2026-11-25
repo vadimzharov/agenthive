@@ -2161,16 +2161,33 @@ func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredS
 
 // buildExtensionAdditions builds podadditions.Addition objects for all
 // attached extension capabilities from AgentCapability CRs (#325).
-// Returns the additions, extension skills map, and any validation errors.
-func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, map[string]string, []string) {
+// Returns the additions, extension skills map, fleet values map, and any
+// validation errors.
+func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, map[string]string, map[string]map[string]interface{}, []string) {
 	if p.extensionRenderer == nil {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	// Fleet values come from the settings ConfigMap under capability.<id>.<key>.
 	fleetValues := make(map[string]map[string]interface{})
+	for id := range spec.Capabilities {
+		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		rawSettings, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+		if len(rawSettings) > 0 {
+			fv := make(map[string]interface{})
+			for k, v := range rawSettings {
+				fv[k] = v
+			}
+			fleetValues[id] = fv
+		}
+	}
 	secrets := make(map[string]map[string]string)
 	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
-	return additions, skills, errors
+	return additions, skills, fleetValues, errors
 }
 
 // computeCapabilityHashes returns a map of capability ID to the hash of
@@ -2184,16 +2201,31 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
 			continue
 		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
 		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
 		if err != nil {
 			continue
 		}
-		// Hash the spec JSON.
+		// Hash the spec JSON plus fleet values.
 		specData, err := json.Marshal(cap.Spec)
 		if err != nil {
 			continue
 		}
-		hash := harnessHashOf(specData)
+		fleetSettings, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+		hashInput := json.RawMessage(specData)
+		if len(fleetSettings) > 0 {
+			envelope := map[string]interface{}{
+				"spec":          json.RawMessage(specData),
+				"fleetValues":   fleetSettings,
+			}
+			envelopeData, err := json.Marshal(envelope)
+			if err == nil {
+				hashInput = envelopeData
+			}
+		}
+		hash := harnessHashOf([]byte(hashInput))
 		hashes[id] = hash
 	}
 	return hashes

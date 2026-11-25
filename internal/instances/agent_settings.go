@@ -1425,6 +1425,35 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 	})
 }
 
+// GetExtensionFleetSettings returns the fleet settings for an extension
+// capability stored under capability.<id>.<key> in the ConfigMap.
+func (s *AgentSettingsStore) GetExtensionFleetSettings(ctx context.Context, id string) (map[string]string, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return nil, err
+	}
+	prefix := "capability." + id + "."
+	result := make(map[string]string)
+	for k, v := range data {
+		if strings.HasPrefix(k, prefix) {
+			key := strings.TrimPrefix(k, prefix)
+			result[key] = v
+		}
+	}
+	return result, nil
+}
+
+// SetExtensionFleetSettings writes fleet settings for an extension
+// capability under capability.<id>.<key> in the ConfigMap.
+func (s *AgentSettingsStore) SetExtensionFleetSettings(ctx context.Context, id string, settings map[string]string) error {
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		prefix := "capability." + id + "."
+		for k, v := range settings {
+			data[prefix+k] = v
+		}
+	})
+}
+
 // LLMEndpoint is one platform-level LLM gateway (LiteLLM, or any
 // OpenAI-/Anthropic-API-compatible proxy) an admin has pre-configured,
 // selectable in the create/edit-instance form instead of typing a Base

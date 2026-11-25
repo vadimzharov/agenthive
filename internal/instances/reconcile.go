@@ -421,7 +421,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
-		extAdditions, extSkills, extErrors := p.buildExtensionAdditions(ctx, spec)
+		extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, spec)
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
 		}
@@ -578,7 +578,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
-		extAdditions, extSkills, extErrors := p.buildExtensionAdditions(ctx, spec)
+		extAdditions, extSkills, _, extErrors := p.buildExtensionAdditions(ctx, spec)
 		if len(extErrors) > 0 {
 			return fmt.Errorf("extension capability error: %s", extErrors[0])
 		}
