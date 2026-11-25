@@ -12,6 +12,9 @@ import (
 // for each surface declared in an extension's AgentCapability. Returns
 // the list of unstructured objects to add to Addition.Objects, and the
 // surface name -> sidecar port mapping (for the Service targetPort).
+// workloadSelectorLabels are the pod labels of the agent workload (e.g.
+// {app: "opencode-01"}); the Service selects the agent pod, not a
+// separate workload.
 func BuildSurfaceObjects(
 	cap *v1alpha1.AgentCapability,
 	capID string,
@@ -22,6 +25,7 @@ func BuildSurfaceObjects(
 	ingressClassName string,
 	labels map[string]interface{},
 	annotations map[string]interface{},
+	workloadSelectorLabels map[string]string,
 ) ([]*unstructured.Unstructured, error) {
 	if cap.Spec.Agent == nil {
 		return nil, nil
@@ -37,7 +41,7 @@ func BuildSurfaceObjects(
 		}
 
 		// Build the Service.
-		svc := buildSurfaceService(name, namespace, surface.Port)
+		svc := buildSurfaceService(name, namespace, surface, workloadSelectorLabels)
 		objects = append(objects, svc)
 
 		// Build the route (Ingress or HTTPRoute).
@@ -90,7 +94,11 @@ func getSurfaceHost(settings map[string]interface{}, key string) (string, bool) 
 }
 
 // buildSurfaceService creates a ClusterIP Service for the surface.
-func buildSurfaceService(name, namespace string, targetPort int32) *unstructured.Unstructured {
+func buildSurfaceService(name, namespace string, surface v1alpha1.SurfaceSpec, selector map[string]string) *unstructured.Unstructured {
+	serviceSelector := make(map[string]interface{}, len(selector))
+	for k, v := range selector {
+		serviceSelector[k] = v
+	}
 	return &unstructured.Unstructured{Object: map[string]interface{}{
 		"apiVersion": "v1",
 		"kind":       "Service",
@@ -99,14 +107,12 @@ func buildSurfaceService(name, namespace string, targetPort int32) *unstructured
 			"namespace": namespace,
 		},
 		"spec": map[string]interface{}{
-			"selector": map[string]interface{}{
-				"app": name,
-			},
+			"selector": serviceSelector,
 			"ports": []interface{}{
 				map[string]interface{}{
 					"name":       "http",
 					"port":       int64(80),
-					"targetPort": int64(targetPort),
+					"targetPort": int64(surface.Port),
 				},
 			},
 		},

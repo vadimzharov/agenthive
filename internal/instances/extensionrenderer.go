@@ -159,7 +159,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		objects := result.Objects
 
 		// Build surface objects (Service + Ingress/HTTPRoute).
-		surfaceObjects, err := buildSurfaceObjectsForCap(cap, id, spec.Namespace, instanceSettings, routingSettings)
+		surfaceObjects, err := buildSurfaceObjectsForCap(cap, id, spec.Namespace, instanceSettings, routingSettings, spec.workloadName())
 		if err != nil {
 			errors = append(errors, fmt.Sprintf("capability %s is invalid: surface error: %v", id, err))
 			continue
@@ -297,8 +297,9 @@ func buildSurfaceObjectsForCap(
 	namespace string,
 	settings map[string]interface{},
 	rs RoutingSettings,
+	workloadName string,
 ) ([]*unstructured.Unstructured, error) {
-	return BuildSurfaceObjects(cap, capID, namespace, settings, rs.Type, buildParentRefs(rs), rs.IngressClassName, buildLabels(rs), buildAnnotations(rs))
+	return BuildSurfaceObjects(cap, capID, namespace, settings, rs.Type, buildParentRefs(rs), rs.IngressClassName, buildLabels(rs), buildAnnotations(rs), map[string]string{"app": workloadName})
 }
 
 func buildParentRefs(rs RoutingSettings) []map[string]interface{} {
