@@ -1472,7 +1472,11 @@ func (p *Provisioner) validateCreateCapabilities(_ context.Context, req CreateRe
 	}
 	toolboxDisabled := req.ToolboxEnabled != nil && !*req.ToolboxEnabled
 	spec.ToolboxDisabled = toolboxDisabled
-	_, _ = translateCreateFlatToCapabilities(&req, &spec)
+	// Report conflicts and type errors here too, so the dialog's precheck
+	// (POST /api/instances/check) catches them before it closes.
+	if _, err := translateCreateFlatToCapabilities(&req, &spec); err != nil {
+		return err
+	}
 	normalizeCapabilities(&spec)
 	return validateCapabilitiesMap(&spec, agentType, mode)
 }
@@ -1485,7 +1489,9 @@ func (p *Provisioner) validateUpdateCapabilities(_ context.Context, existing *St
 		return nil
 	}
 	proposed := *existing
-	_, _ = translateUpdateFlatToCapabilities(&req, &proposed)
+	if _, err := translateUpdateFlatToCapabilities(&req, &proposed); err != nil {
+		return err
+	}
 	normalizeCapabilities(&proposed)
 	return validateCapabilitiesMap(&proposed, existing.AgentType, existing.Mode)
 }

@@ -1,6 +1,7 @@
 package instances
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -845,5 +846,23 @@ func TestSurfaceHostNewCapability(t *testing.T) {
 	}
 	if web["host"] != host {
 		t.Errorf("host = %v, want %s", web["host"], host)
+	}
+}
+
+// The precheck (validateCreateCapabilities, used by POST /api/instances/check)
+// must report flat/map conflicts instead of swallowing them, so the dialog
+// stays open on an error the real Create would return.
+func TestValidateCreateCapabilitiesReportsConflict(t *testing.T) {
+	p := &Provisioner{}
+	f := false
+	req := CreateRequest{
+		Name:           "x",
+		AgentType:      "opencode",
+		BrowserEnabled: &f,
+		Capabilities:   map[string]json.RawMessage{"toolbox": json.RawMessage(`{}`), "browser": json.RawMessage(`{}`)},
+	}
+	err := p.validateCreateCapabilities(context.Background(), req)
+	if err == nil || !strings.Contains(err.Error(), "browserEnabled") {
+		t.Fatalf("expected a browserEnabled conflict error, got %v", err)
 	}
 }
