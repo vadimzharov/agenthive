@@ -392,6 +392,107 @@ func validateAgentTemplates(agent *v1alpha1.AgentSpec, errs *[]string) {
 	// Validate that secret references only appear in env values,
 	// not in other fields (image, args, files, etc.).
 	validateSecretRefPlacement(agent, errs)
+	// Validate that template field names are lowercase (design requirement).
+	validateTemplateFieldCase(agent, errs)
+}
+
+// validTemplateFields is the set of allowed top-level lowercase template fields.
+var validTemplateFields = map[string]struct{}{
+	"instance": {}, "release": {}, "agentNamespace": {}, "namespace": {},
+	"settings": {}, "fleet": {}, "secrets": {}, "surfaces": {},
+}
+
+func validateTemplateFieldCase(agent *v1alpha1.AgentSpec, errs *[]string) {
+	checkTemplate := func(path, value string) {
+		if value == "" {
+			return
+		}
+		tmpl, err := template.New(path).Parse(value)
+		if err != nil {
+			return
+		}
+		for _, t := range tmpl.Templates() {
+			checkFieldNode(t.Tree.Root, path, errs)
+		}
+	}
+	for i, env := range agent.Env {
+		checkTemplate(fmt.Sprintf("agent.env[%d].value", i), env.Value)
+	}
+	for i, sidecar := range agent.Sidecars {
+		checkTemplate(fmt.Sprintf("agent.sidecars[%d].image", i), sidecar.Image)
+		for j, env := range sidecar.Env {
+			checkTemplate(fmt.Sprintf("agent.sidecars[%d].env[%d].value", i, j), env.Value)
+		}
+		for j, arg := range sidecar.Args {
+			checkTemplate(fmt.Sprintf("agent.sidecars[%d].args[%d]", i, j), arg)
+		}
+		for j, cmd := range sidecar.Command {
+			checkTemplate(fmt.Sprintf("agent.sidecars[%d].command[%d]", i, j), cmd)
+		}
+	}
+	for i, initC := range agent.InitContainers {
+		checkTemplate(fmt.Sprintf("agent.initContainers[%d].image", i), initC.Image)
+		for j, env := range initC.Env {
+			checkTemplate(fmt.Sprintf("agent.initContainers[%d].env[%d].value", i, j), env.Value)
+		}
+	}
+	for i, file := range agent.Files {
+		checkTemplate(fmt.Sprintf("agent.files[%d].content", i), file.Content)
+	}
+}
+
+func checkFieldNode(node *parse.Node, path string, errs *[]string) {
+	if node == nil {
+		return
+	}
+	switch n := node.(type) {
+	case *parse.FieldNode:
+		// Check top-level field (first element of Ident after the dot).
+		if len(n.Ident) >= 1 {
+			field := n.Ident[0]
+			if _, ok := validTemplateFields[field]; !ok {
+				*errs = append(*errs, fmt.Sprintf("%s: invalid template field %q (template fields must be lowercase: instance, release, agentNamespace, namespace, settings, fleet, secrets, surfaces)", path, field))
+			}
+		}
+	case *parse.ListNode:
+		for _, child := range n.Nodes {
+			checkFieldNode(child, path, errs)
+		}
+	case *parse.ActionNode:
+		checkFieldNode(n.Pipe, path, errs)
+	case *parse.BranchNode:
+		checkFieldNode(n.Pipe, path, errs)
+		checkFieldNode(n.List, path, errs)
+		if n.ElseList != nil {
+			checkFieldNode(n.ElseList, path, errs)
+		}
+	case *parse.IfNode:
+		checkFieldNode(n.Pipe, path, errs)
+		checkFieldNode(n.List, path, errs)
+		if n.ElseList != nil {
+			checkFieldNode(n.ElseList, path, errs)
+		}
+	case *parse.WithNode:
+		checkFieldNode(n.Pipe, path, errs)
+		checkFieldNode(n.List, path, errs)
+		if n.ElseList != nil {
+			checkFieldNode(n.ElseList, path, errs)
+		}
+	case *parse.RangeNode:
+		checkFieldNode(n.Pipe, path, errs)
+		checkFieldNode(n.List, path, errs)
+		if n.ElseList != nil {
+			checkFieldNode(n.ElseList, path, errs)
+		}
+	case *parse.CommandNode:
+		for _, arg := range n.Args {
+			checkFieldNode(arg, path, errs)
+		}
+	case *parse.PipeNode:
+		for _, cmd := range n.Cmds {
+			checkFieldNode(cmd, path, errs)
+		}
+	}
 }
 
 func validateSecretRefPlacement(agent *v1alpha1.AgentSpec, errs *[]string) {

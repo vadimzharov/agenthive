@@ -488,6 +488,38 @@ func TestValidateSecretRefInNonEnvField(t *testing.T) {
 			},
 			wantErr: false,
 		},
+		{
+			name: "capitalized template field fails",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "code-server"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Sidecars: []v1alpha1.ContainerSpec{
+							{Name: "sidecar", Image: "{{ .Fleet.image }}"},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: true,
+		},
+		{
+			name: "lowercase template field passes",
+			cap: &v1alpha1.AgentCapability{
+				ObjectMeta: metav1.ObjectMeta{Name: "code-server"},
+				Spec: func() v1alpha1.AgentCapabilitySpec {
+					s := baseSpec()
+					s.Agent = &v1alpha1.AgentSpec{
+						Sidecars: []v1alpha1.ContainerSpec{
+							{Name: "sidecar", Image: "{{ .fleet.image }}"},
+						},
+					}
+					return s
+				}(),
+			},
+			wantErr: false,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
