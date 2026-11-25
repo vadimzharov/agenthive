@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef } from "react";
 import { Info, Lock, RotateCw, Shield, Globe, Key } from "lucide-react";
+import * as Popover from "@radix-ui/react-popover";
 import { cn } from "../../lib/utils";
 
 const ICON_MAP = {
@@ -46,90 +47,85 @@ function renderHTML(str) {
   return { __html: str };
 }
 
-export function HintButton({ key, className }) {
-  const tip = TIPS[key];
-  if (!tip) return null;
-
-  const [open, setOpen] = useState(false);
-  const btnRef = useRef(null);
-  const popRef = useRef(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e) => {
-      if (popRef.current && !popRef.current.contains(e.target) && btnRef.current && !btnRef.current.contains(e.target)) {
-        setOpen(false);
-      }
-    };
-    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", handler);
-    document.addEventListener("keydown", esc);
-    window.addEventListener("scroll", handler, true);
-    return () => {
-      document.removeEventListener("mousedown", handler);
-      document.removeEventListener("keydown", esc);
-      window.removeEventListener("scroll", handler, true);
-    };
-  }, [open]);
-
-  useEffect(() => {
-    if (!open || !popRef.current || !btnRef.current) return;
-    const rect = btnRef.current.getBoundingClientRect();
-    const pop = popRef.current;
-    const pw = pop.offsetWidth;
-    const ph = pop.offsetHeight;
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - pw - 8));
-    let top = rect.bottom + 6;
-    if (top + ph > window.innerHeight - 8) {
-      top = Math.max(8, rect.top - ph - 6);
-    }
-    pop.style.left = left + "px";
-    pop.style.top = top + "px";
-  }, [open]);
+export function HintButton({ tip, className }) {
+  const tipData = TIPS[tip];
 
   return (
-    <>
-      <button
-        ref={btnRef}
-        type="button"
-        className={cn(
-          "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent",
-          open && "border-accent text-accent",
-          className
-        )}
-        aria-label={`About ${tip.t}`}
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <Info className="h-3 w-3" />
-      </button>
-      {open && (
-        <div
-          ref={popRef}
-          className="fixed z-[70] w-[310px] max-w-[calc(100vw-16px)] rounded-lg border border-accent/50 bg-card p-3 shadow-xl"
-          role="dialog"
-          aria-label={tip.t}
-        >
-          <p className="mb-1 text-sm font-semibold">{tip.t}</p>
-          <p
-            className="mb-2 text-xs leading-relaxed text-muted-foreground"
-            dangerouslySetInnerHTML={renderHTML(tip.what)}
-          />
-          {tip.impact && tip.impact.length > 0 && (
-            <ul className="space-y-1.5 border-t border-border pt-2">
-              {tip.impact.map(([icon, text], i) => {
-                const Icon = ICON_MAP[icon] || Info;
-                return (
-                  <li key={i} className="flex items-start gap-2 text-xs">
-                    <Icon className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
-                    <span dangerouslySetInnerHTML={renderHTML(text)} />
-                  </li>
-                );
-              })}
-            </ul>
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className={cn(
+            "inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent",
+            className
           )}
-        </div>
-      )}
-    </>
+          aria-label={`About ${tipData?.t || tip}`}
+        >
+          <Info className="h-3 w-3" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="z-[70] w-[310px] max-w-[calc(100vw-16px)] rounded-lg border border-accent/50 bg-card p-3 shadow-xl"
+          sideOffset={6}
+          align="start"
+          side="bottom"
+          avoidCollisions
+          aria-label={tipData?.t}
+        >
+          {tipData && (
+            <>
+              <p className="mb-1 text-sm font-semibold">{tipData.t}</p>
+              <p
+                className="mb-2 text-xs leading-relaxed text-muted-foreground"
+                dangerouslySetInnerHTML={renderHTML(tipData.what)}
+              />
+              {tipData.impact && tipData.impact.length > 0 && (
+                <ul className="space-y-1.5 border-t border-border pt-2">
+                  {tipData.impact.map(([icon, text], i) => {
+                    const Icon = ICON_MAP[icon] || Info;
+                    return (
+                      <li key={i} className="flex items-start gap-2 text-xs">
+                        <Icon className="mt-0.5 h-3 w-3 shrink-0 text-accent" />
+                        <span dangerouslySetInnerHTML={renderHTML(text)} />
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+export function SchemaHint({ description }) {
+  if (!description) return null;
+
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-border text-muted-foreground transition-colors hover:border-accent hover:text-accent"
+          aria-label="Field description"
+        >
+          <Info className="h-3 w-3" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          className="z-[70] w-[280px] max-w-[calc(100vw-16px)] rounded-lg border border-accent/50 bg-card p-3 shadow-xl"
+          sideOffset={6}
+          align="start"
+          side="bottom"
+          avoidCollisions
+        >
+          <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

@@ -1214,7 +1214,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
                   <>
-                    <Field label={<span className="flex items-center gap-1">Name <HintButton key="name" /></span>}>
+                    <Field label={<span className="flex items-center gap-1">Name <HintButton tip="name" /></span>}>
                       <Input
                         required
                         disabled={!!editingName}
@@ -1226,7 +1226,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
 
-                    <Field label={<span className="flex items-center gap-1">Agent <HintButton key="agent" /></span>} hint="(create-time only -- can't be changed after)">
+                    <Field label={<span className="flex items-center gap-1">Agent <HintButton tip="agent" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={AGENT_TYPE_OPTIONS}
                         value={form.agentType}
@@ -1240,7 +1240,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
 
-                    <Field label={<span className="flex items-center gap-1">Mode <HintButton key="mode" /></span>} hint="(create-time only -- can't be changed after)">
+                    <Field label={<span className="flex items-center gap-1">Mode <HintButton tip="mode" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={MODE_OPTIONS}
                         value={form.mode}
@@ -1264,7 +1264,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
                       <Field
-                        label={<span className="flex items-center gap-1">Restore saved config <HintButton key="restore" /></span>}
+                        label={<span className="flex items-center gap-1">Restore saved config <HintButton tip="restore" /></span>}
                         hint={form.agentType === "opencode"
                           ? "Optional -- restores a previously saved config (agents, commands, plugins, themes) into this brand-new instance instead of starting it empty. Does not include login or session history. Create-only, can't be changed after."
                           : "Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."}
@@ -1290,7 +1290,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Field>
                     )}
                     <Field
-                      label={<span className="flex items-center gap-1">Runtime class <HintButton key="runtime" /></span>}
+                      label={<span className="flex items-center gap-1">Runtime class <HintButton tip="runtime" /></span>}
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
                       className={isGated("runtimeClassName") ? "rounded-md border-2 border-destructive/50 p-2 -m-2" : undefined}
                     >
@@ -1323,7 +1323,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     {form.mode === "task" && (
                       <Field
-                        label={<span className="flex items-center gap-1">Task instructions <HintButton key="task" /></span>}
+                        label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
                         hint={
                           editingName
                             ? "Set at creation -- not editable."
@@ -1398,7 +1398,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
                     <Field
-                      label={<span className="flex items-center gap-1">Delivery mode <HintButton key="delivery" /></span>}
+                      label={<span className="flex items-center gap-1">Delivery mode <HintButton tip="delivery" /></span>}
                       hint="How the agent runtime and the toolbox reach this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
                     >
                       <TileSelect
@@ -1408,7 +1408,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         disabled={toolboxOff}
                       />
                     </Field>
-                    <Field label={<span className="flex items-center gap-1">Image <HintButton key="toolImage" /></span>}>
+                    <Field label={<span className="flex items-center gap-1">Image <HintButton tip="toolImage" /></span>}>
                       {(() => {
                         const currentImg = harnessToolImages.find((img) => img.name === selectedHarnessImage)
                           || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
@@ -1451,7 +1451,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
-                    <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton key="storage" /></span>}>
+                    <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
                       <Input
                         placeholder="1Gi"
                         value={form.storageConfigSize}
@@ -1473,7 +1473,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
                     <Field
-                      label={<span className="flex items-center gap-1">Volume retention <HintButton key="retention" /></span>}
+                      label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
                       hint="On instance delete: Delete removes all data permanently. Retain keeps the PVs (config, data, workspace, code-server-data) so they can be recovered later via kubectl. The k8s sandbox's own PVCs follow autoDeleteNamespace, not this policy."
                     >
                       <Select
@@ -1532,7 +1532,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <NeedsToolbox what="Cloning a repository (git)" />
                         <div className="flex items-center gap-1.5">
                           <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> when the agent is created.</p>
-                          <HintButton key="repos" />
+<HintButton tip="repos" />
+
                         </div>
                       </>
                     ) : (
@@ -1541,7 +1542,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <div className="flex items-center justify-between gap-3 mb-2">
                       <div className="flex items-center gap-1.5">
                         <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> at creation.</p>
-                        <HintButton key="repos" />
+                        <HintButton tip="repos" />
                       </div>
                       {!toolboxOff && <Button type="button" variant="secondary" size="sm" onClick={() => setRepoPickerOpen(true)}>Add repository</Button>}
                     </div>
@@ -1590,7 +1591,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("llm") && (
                   <>
                     {llmEndpoints.length > 0 && (
-                      <Field label={<span className="flex items-center gap-1">Endpoint <HintButton key="llm" /></span>} hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
+                      <Field label={<span className="flex items-center gap-1">Endpoint <HintButton tip="llm" /></span>} hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
                         <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
                           <SelectTrigger>
                             <SelectValue />
@@ -1685,7 +1686,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     <div className="flex items-center gap-1.5">
                       <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
-                      <HintButton key="ssh" />
+                      <HintButton tip="ssh" />
                     </div>
                     <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
                     {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
@@ -1722,7 +1723,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <div>
                         <div className="flex items-center gap-1.5">
                           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Env secrets</p>
-                          <HintButton key="env" />
+                          <HintButton tip="env" />
                         </div>
                         <Hint>Attach any number of saved env bundles.</Hint>
                       </div>
@@ -1785,7 +1786,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <div>
                         <div className="flex items-center gap-1.5">
                           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Attach custom skills</p>
-                          <HintButton key="skills" />
+                          <HintButton tip="skills" />
                         </div>
                         <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
                       </div>

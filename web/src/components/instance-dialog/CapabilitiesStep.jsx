@@ -117,7 +117,7 @@ export function CapabilitiesStep({
         <div>
           <div className="flex items-center gap-1.5">
             <p className="text-sm font-semibold">Capabilities</p>
-            <HintButton key="caps" />
+            <HintButton tip="caps" />
           </div>
           <p className="text-sm text-muted-foreground">Capabilities run alongside the agent. Add one to enable it and configure its settings.</p>
         </div>
