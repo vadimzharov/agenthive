@@ -403,7 +403,6 @@ func (r *PostRenderer) applyServiceAccountToken(podSpec *corev1.PodSpec, agentIn
 								ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
 									Path:              "token",
 									ExpirationSeconds: &expirationSeconds,
-									Audience:          "api",
 								},
 							},
 							{
@@ -437,6 +436,7 @@ func (r *PostRenderer) applyServiceAccountToken(podSpec *corev1.PodSpec, agentIn
 			agent.VolumeMounts = append(agent.VolumeMounts, corev1.VolumeMount{
 				Name:      saTokenVolumeName,
 				MountPath: saTokenMountPath,
+				ReadOnly:  true,
 			})
 			return nil
 		}
