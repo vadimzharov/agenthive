@@ -84,9 +84,12 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 	}
 
 	// ResourceQuota from definition or defaults.
+	// Name is agent-<shortName>-quota so the sandbox's quota is
+	// agent-sandbox-quota, matching today's ensureK8sSandbox names
+	// and allowing existing agents to update in place.
 	rq := &corev1.ResourceQuota{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      shortName + "-quota",
+			Name:      "agent-" + shortName + "-quota",
 			Namespace: namespace,
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},
@@ -114,7 +117,7 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 	// LimitRange with defaults.
 	limitRange := &corev1.LimitRange{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      shortName + "-limits",
+			Name:      "agent-" + shortName + "-limits",
 			Namespace: namespace,
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},

@@ -110,7 +110,7 @@ func TestCapabilityNamespaceCreated(t *testing.T) {
 	}
 
 	// Check ResourceQuota.
-	rq, err := client.CoreV1().ResourceQuotas("hive-aaaaaaaa-sandbox").Get(ctx, "sandbox-quota", metav1.GetOptions{})
+	rq, err := client.CoreV1().ResourceQuotas("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sandbox-quota", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestCapabilityNamespaceCreated(t *testing.T) {
 	}
 
 	// Check LimitRange.
-	lr, err := client.CoreV1().LimitRanges("hive-aaaaaaaa-sandbox").Get(ctx, "sandbox-limits", metav1.GetOptions{})
+	lr, err := client.CoreV1().LimitRanges("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sandbox-limits", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
