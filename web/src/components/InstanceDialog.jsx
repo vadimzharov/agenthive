@@ -9,7 +9,14 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
+import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
+import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
+import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
+import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
+import { SkillView } from "./instance-dialog/SkillView";
+import { HintButton } from "./instance-dialog/HintButton";
 import { RepoPicker } from "./RepoPicker";
+import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn, describeUpdate } from "../lib/utils";
@@ -43,7 +50,7 @@ function NeedsToolbox({ what }) {
       <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
       <span>
         {what} needs the full toolbox, which is off for this instance. Turn it on under{" "}
-        <strong>Image &amp; tools</strong> to use this.
+        <strong>Agent</strong> to use this.
       </span>
     </p>
   );
@@ -71,18 +78,16 @@ function MissingRefRow({ name, onDetach, credential = false }) {
 }
 
 // [request field, hostTouched key, defaultHosts surface name] for the
-// four public hostnames. On Create, a field the user never edited is
+// agent's own public hostname. On Create, a field the user never edited is
 // omitted from the request so the server assigns hive-<id>-<suffix>.
 // <domain> (issue #110); see HostField. The third value is the surface
 // name sent to CreateRequest.defaultHosts when "Generate default" is
-// toggled on.
+// toggled on. Capability surface hosts (code-server, browser, terminal)
+// are now managed through the capabilities map, not flat form fields.
 const HOST_FIELDS = [
   ["ingressHost", "ingress", "ingress"],
-  ["codeServerHost", "codeServer", "codeServer"],
-  ["browserHost", "browser", "browser"],
-  ["opencodeTerminalHost", "terminal", "opencodeTerminal"],
 ];
-const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, terminal: false };
+const NO_HOSTS_TOUCHED = { ingress: false };
 
 // HostField is one public-hostname input. Editing an existing instance it
 // is a plain text field. Creating one, an untouched field shows the
@@ -160,8 +165,6 @@ const EMPTY_FORM = {
   imageTag: "",
   toolsImageRepository: "",
   toolsImageTag: "",
-  toolsDeliveryMode: "copy",
-  toolboxEnabled: true,
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
@@ -171,19 +174,6 @@ const EMPTY_FORM = {
   cloneIntoSubdir: false,
   ingressHost: "",
   serverPassword: "",
-  codeServerEnabled: false,
-  codeServerHost: "",
-  codeServerPassword: "",
-  browserEnabled: false,
-  browserHost: "",
-  browserPassword: "",
-  opencodeTerminalEnabled: true,
-  opencodeTerminalHost: "",
-  buildkitEnabled: false,
-  buildkitIsolation: "",
-  registryEnabled: false,
-  k8sSandboxEnabled: false,
-  k8sAwarenessEnabled: false,
   llmBaseUrl: "",
   llmModels: "",
   llmSetDefault: false,
@@ -223,6 +213,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // form.toolsImageRepository/Tag in sync), since there's no separate
   // free-text fallback to type into anymore.
   const [selectedHarnessImage, setSelectedHarnessImage] = useState("");
+  // Picker/view state for toolbox image, skills, env secrets
+  const [toolboxPickerOpen, setToolboxPickerOpen] = useState(false);
+  const [toolboxViewOpen, setToolboxViewOpen] = useState(false);
+  const [envPickerOpen, setEnvPickerOpen] = useState(false);
+  const [skillPickerOpen, setSkillPickerOpen] = useState(false);
+  const [viewSkill, setViewSkill] = useState(null);
+  const [repoPickerOpen, setRepoPickerOpen] = useState(false);
   // Which saved endpoint (if any) last auto-filled llmBaseUrl/
   // llmModels -- purely a UI convenience, never sent to the API:
   // those two form fields remain the actual source of truth, editable
@@ -247,6 +244,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Fleet-wide buildkit isolation setting — used to show the privileged
   // warning in the dialog even when the instance hasn't been saved yet.
   const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
+  const [catalog, setCatalog] = useState([]);
+  const [capabilities, setCapabilities] = useState({});
+  const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
@@ -320,7 +320,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
-    setHostExposed({ ingress: false, codeServer: false, browser: false, terminal: false });
+    setHostExposed({ ingress: false });
     setActiveStep(instance ? 5 : 0);
     setHelpOpen(true);
     setCredsLoaded(false);
@@ -408,6 +408,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         }
       })
       .catch((err) => setError(`Failed to load agent tools images: ${err.message}`));
+    api
+      .getCapabilities()
+      .then((catalog) => {
+        setCatalog(catalog || []);
+        if (instance) {
+          const baseline = capabilitiesFromInstance(instance);
+          setCapabilitiesBaseline(baseline);
+          setCapabilities(baseline);
+        } else {
+          setCapabilitiesBaseline({});
+          setCapabilities({ toolbox: { delivery: "copy" } });
+        }
+      })
+      .catch(() => setCatalog([]));
 
     if (instance) {
       const s = instance.spec;
@@ -422,8 +436,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         imageTag: s.imageTag || "",
         toolsImageRepository: s.toolsImageRepository || "",
         toolsImageTag: s.toolsImageTag || "",
-        toolsDeliveryMode: s.toolsDeliveryMode || "copy",
-        toolboxEnabled: !s.toolboxDisabled,
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
@@ -433,17 +445,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         llmBaseUrl: s.llmBaseUrl || "",
         llmModels: (s.llmModels || []).join("\n"),
         llmSetDefault: s.llmSetDefault === true,
-        codeServerEnabled: s.codeServerEnabled === true,
-        codeServerHost: s.codeServerHost || "",
-        browserEnabled: s.browserEnabled === true,
-        browserHost: s.browserHost || "",
-        opencodeTerminalEnabled: s.opencodeTerminalEnabled === true,
-        opencodeTerminalHost: s.opencodeTerminalHost || "",
-        buildkitEnabled: s.buildkitEnabled === true,
-        buildkitIsolation: instance.buildkitIsolation || "",
-        registryEnabled: s.registryEnabled === true,
-        k8sSandboxEnabled: s.k8sSandboxEnabled === true,
-        k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
         sshCredentialId: s.sshCredentialId || s.sshCredentialName || NONE,
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
@@ -482,7 +483,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       ...f,
       agentType: value,
       restoreConfigFrom: NONE,
-      opencodeTerminalEnabled: value === "opencode" && f.mode !== "task",
     }));
     if (!editingName) autoFillImage(value);
   }
@@ -581,8 +581,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       imageTag: form.imageTag,
       toolsImageRepository: form.toolsImageRepository,
       toolsImageTag: form.toolsImageTag,
-      toolsDeliveryMode: form.toolsDeliveryMode,
-      toolboxEnabled: form.toolboxEnabled,
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
@@ -592,18 +590,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       opencodeConfigJson: form.opencodeConfigJson,
       llmBaseUrl: form.llmBaseUrl,
       llmModels: form.llmModels.split("\n").map((l) => l.trim()).filter(Boolean),
-      codeServerEnabled: form.codeServerEnabled,
-      codeServerHost: form.codeServerHost,
-      codeServerPassword: form.codeServerPassword,
-      browserEnabled: form.browserEnabled,
-      browserHost: form.browserHost,
-      browserPassword: form.browserPassword,
-      opencodeTerminalEnabled: form.opencodeTerminalEnabled,
-      opencodeTerminalHost: form.opencodeTerminalHost,
-      buildkitEnabled: form.buildkitEnabled,
-      registryEnabled: form.registryEnabled,
-      k8sSandboxEnabled: form.k8sSandboxEnabled,
-      k8sAwarenessEnabled: form.k8sAwarenessEnabled,
       sshCredentialId: form.sshCredentialId === NONE ? "" : form.sshCredentialId,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
@@ -612,6 +598,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       dockerConfigCredentialNames: form.dockerConfigCredentialNames,
       customSkills: form.customSkills,
     };
+    if (forCreate) {
+      payload.capabilities = createCapabilitiesPayload(capabilities);
+    } else {
+      payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, capabilities);
+    }
     if (forCreate) {
       payload.name = form.name;
       payload.agentType = form.agentType;
@@ -633,9 +624,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       if (form.mode === "task") {
         payload.taskInstructions = form.taskInstructions;
         payload.ingressHost = "";
-        payload.codeServerEnabled = false;
-        payload.browserHost = "";
-        payload.opencodeTerminalEnabled = false;
       }
     } else {
       // Update: send host fields as pointers (nil=keep, ""=remove).
@@ -797,17 +785,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
-  const toolboxOff = !form.toolboxEnabled;
+  const toolboxOff = !Object.hasOwn(capabilities, "toolbox");
   // Things turned on that the minimal runtime can't serve -- the backend
   // rejects saving with any of these while the toolbox is off.
   const toolboxConflicts = toolboxOff
     ? [
         form.repos.length > 0 && !editingName && "repositories",
         form.sshCredentialId !== NONE && "the SSH deploy key",
-        form.buildkitEnabled && "Docker build (buildkitd)",
-        form.registryEnabled && "the container registry",
-        form.k8sSandboxEnabled && "the Kubernetes sandbox",
-        form.browserEnabled && "the browser",
+        ...Object.keys(capabilities).filter((id) => {
+          const cap = catalog.find((c) => c.id === id);
+          return cap?.requires?.toolbox;
+        }).map((id) => catalog.find((c) => c.id === id)?.displayName || id),
       ].filter(Boolean)
     : [];
   // Helper: check if a field was flagged by a 403 (issue #228).
@@ -829,12 +817,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (exposeByDefault && !hostTouched[key])
     )
   );
-  const willExposeServer = willExposeHost("ingressHost", "ingress") || (
-    form.opencodeTerminalEnabled && willExposeHost("opencodeTerminalHost", "terminal")
-  );
-  const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
-  const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
-  const podSecurity = form.browserEnabled
+  const willExposeServer = willExposeHost("ingressHost", "ingress");
+  const hasBrowser = Object.hasOwn(capabilities, "browser");
+  const podSecurity = hasBrowser
     ? { level: "baseline", reason: "browser runs as root with added capabilities" }
     : { level: "restricted", reason: "" };
 
@@ -884,7 +869,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const STEPS = [
     { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"] },
     { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"] },
-    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: ["ide", "browser", "terminal", "build", "sandbox"] },
+    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [] },
     { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"] },
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
     { id: "review", label: "Review", sub: "summary", sections: [] },
@@ -896,7 +881,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
     if (step.id === "skills") return missingSkills.length > 0;
     if (step.id === "repos") return toolboxOff && form.repos.length > 0;
-    if (step.id === "caps") return toolboxOff && (form.browserEnabled || form.buildkitEnabled || form.registryEnabled || form.k8sSandboxEnabled);
+    if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
+      const cap = catalog.find((c) => c.id === id);
+      return cap?.requires?.toolbox;
+    });
     return false;
   };
   const stepChanged = (index) => {
@@ -904,14 +892,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const spec = instance.spec;
     if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
-    if (index === 2) return form.codeServerEnabled !== (spec.codeServerEnabled === true) || form.browserEnabled !== (spec.browserEnabled === true) || form.opencodeTerminalEnabled !== (spec.opencodeTerminalEnabled === true) || form.buildkitEnabled !== (spec.buildkitEnabled === true) || form.registryEnabled !== (spec.registryEnabled === true) || form.k8sSandboxEnabled !== (spec.k8sSandboxEnabled === true) || form.k8sAwarenessEnabled !== (spec.k8sAwarenessEnabled === true) || form.toolboxEnabled === !!spec.toolboxDisabled;
+    if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
     if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
     return false;
   };
 
   useEffect(() => {
-    if (activeStep !== 5 && !STEPS[activeStep].sections.some((id) => visibleSections.some((s) => s.id === id))) {
+    // Steps rendered by their own component (Capabilities, Review) have no
+    // sections; only a step whose sections are all hidden falls back.
+    const sections = STEPS[activeStep].sections;
+    if (sections.length > 0 && !sections.some((id) => visibleSections.some((s) => s.id === id))) {
       setActiveStep(0);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1208,7 +1199,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       { label: "Mode", value: form.mode, step: 0 },
                       { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
                       { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
-                      { label: "Capabilities", value: [form.codeServerEnabled && "code-server IDE", form.browserEnabled && "Browser", form.opencodeTerminalEnabled && "Terminal", form.buildkitEnabled && "Docker build", form.registryEnabled && "Registry", form.k8sSandboxEnabled && "Kubernetes sandbox", form.k8sAwarenessEnabled && "Kubernetes awareness", form.toolboxEnabled && "Toolbox"].filter(Boolean), step: 2 },
+                      { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
                       { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
                       { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
                     ].map((row) => (
@@ -1226,7 +1217,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
                   <>
-                    <Field label="Name">
+                    <Field label={<span className="flex items-center gap-1">Name <HintButton tip="name" /></span>}>
                       <Input
                         required
                         disabled={!!editingName}
@@ -1238,7 +1229,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
 
-                    <Field label="Agent" hint="(create-time only -- can't be changed after)">
+                    <Field label={<span className="flex items-center gap-1">Agent <HintButton tip="agent" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={AGENT_TYPE_OPTIONS}
                         value={form.agentType}
@@ -1252,7 +1243,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
 
-                    <Field label="Mode" hint="(create-time only -- can't be changed after)">
+                    <Field label={<span className="flex items-center gap-1">Mode <HintButton tip="mode" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={MODE_OPTIONS}
                         value={form.mode}
@@ -1260,7 +1251,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           ...f,
                           mode: v,
                           restoreConfigFrom: NONE,
-                          opencodeTerminalEnabled: v !== "task" && f.agentType === "opencode",
                         }))}
                         disabled={!!editingName}
                       />
@@ -1277,7 +1267,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
                       <Field
-                        label="Restore saved config"
+                        label={<span className="flex items-center gap-1">Restore saved config <HintButton tip="restore" /></span>}
                         hint={form.agentType === "opencode"
                           ? "Optional -- restores a previously saved config (agents, commands, plugins, themes) into this brand-new instance instead of starting it empty. Does not include login or session history. Create-only, can't be changed after."
                           : "Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."}
@@ -1303,7 +1293,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Field>
                     )}
                     <Field
-                      label="Runtime class"
+                      label={<span className="flex items-center gap-1">Runtime class <HintButton tip="runtime" /></span>}
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
                       className={isGated("runtimeClassName") ? "rounded-md border-2 border-destructive/50 p-2 -m-2" : undefined}
                     >
@@ -1336,7 +1326,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
                     {form.mode === "task" && (
                       <Field
-                        label="Task instructions"
+                        label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
                         hint={
                           editingName
                             ? "Set at creation -- not editable."
@@ -1382,8 +1372,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <Hint>Optional tools on top of the agent runtime (kubectl, helm, git, compilers, ...) -- pick one of the images configured on the Harness page.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
-                        checked={form.toolboxEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, toolboxEnabled: v === true }))}
+                        checked={!toolboxOff}
+                        onCheckedChange={(v) => {
+                          if (v === true) {
+                            setCapabilities((prev) => ({ ...prev, toolbox: { delivery: capabilities.toolbox?.delivery || "copy" } }));
+                          } else {
+                            setCapabilities((prev) => {
+                              const next = { ...prev };
+                              delete next.toolbox;
+                              return next;
+                            });
+                          }
+                        }}
                       />
                       Toolbox
                     </label>
@@ -1401,33 +1401,46 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
                     <Field
-                      label="Delivery mode"
+                      label={<span className="flex items-center gap-1">Delivery mode <HintButton tip="delivery" /></span>}
                       hint="How the agent runtime and the toolbox reach this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
                     >
                       <TileSelect
                         options={TOOLS_DELIVERY_MODE_OPTIONS}
-                        value={form.toolsDeliveryMode}
-                        onValueChange={(v) => setForm((f) => ({ ...f, toolsDeliveryMode: v }))}
+                        value={capabilities.toolbox?.delivery || "copy"}
+                        onValueChange={(v) => setCapabilities((prev) => ({ ...prev, toolbox: { delivery: v } }))}
+                        disabled={toolboxOff}
                       />
                     </Field>
-                    <Field label="Image">
-                      <Select value={selectedHarnessImage} onValueChange={handleHarnessImageSelect} disabled={toolboxOff}>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select an agent tools image" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {selectedHarnessImage === CUSTOM_HARNESS_IMAGE && (
-                            <SelectItem value={CUSTOM_HARNESS_IMAGE}>
-                              {form.toolsImageRepository}:{form.toolsImageTag} (current, not in catalog)
-                            </SelectItem>
-                          )}
-                          {harnessToolImages.map((img) => (
-                            <SelectItem key={img.name} value={img.name}>
-                              {img.name} ({img.repository}:{img.tag}){img.isDefault ? " -- default" : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                    <Field label={<span className="flex items-center gap-1">Image <HintButton tip="toolImage" /></span>}>
+                      {(() => {
+                        const currentImg = harnessToolImages.find((img) => img.name === selectedHarnessImage)
+                          || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
+                            ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
+                            : null);
+                        if (!currentImg) return <p className="text-xs text-muted-foreground">No agent tools image selected.</p>;
+                        return (
+                          <div className="flex items-center gap-3 rounded-md border border-border p-3">
+                            <span
+                              className="flex h-9 w-8 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
+                              style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                            >
+                              TOOLS
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-sm">{currentImg.name}</span>
+                                {currentImg.isDefault && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">default</span>}
+                              </div>
+                              <p className="mt-0.5 text-xs text-muted-foreground">{currentImg.description}</p>
+                              <code className="text-xs text-muted-foreground">{currentImg.repository}:{currentImg.tag}</code>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Button type="button" variant="ghost" size="sm" onClick={() => setToolboxViewOpen(true)} disabled={toolboxOff}>View</Button>
+                              <Button type="button" variant="secondary" size="sm" onClick={() => setToolboxPickerOpen(true)} disabled={toolboxOff}>Change</Button>
+                            </div>
+                          </div>
+                        );
+                      })()}
                       {harnessToolImages.length === 0 && (
                         <p className="text-xs text-muted-foreground mt-1">
                           No agent tools images configured -- add one on the Harness page.
@@ -1441,7 +1454,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
-                    <Field label="Config PVC size">
+                    <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
                       <Input
                         placeholder="1Gi"
                         value={form.storageConfigSize}
@@ -1463,7 +1476,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
                     <Field
-                      label="Volume retention"
+                      label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
                       hint="On instance delete: Delete removes all data permanently. Retain keeps the PVs (config, data, workspace, code-server-data) so they can be recovered later via kubectl. The k8s sandbox's own PVCs follow autoDeleteNamespace, not this policy."
                     >
                       <Select
@@ -1518,10 +1531,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("repo") &&
                   (!editingName ? (
                     toolboxOff && form.repos.length === 0 ? (
-                      <NeedsToolbox what="Cloning a repository (git)" />
+                      <>
+                        <NeedsToolbox what="Cloning a repository (git)" />
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> when the agent is created.</p>
+<HintButton tip="repos" />
+
+                        </div>
+                      </>
                     ) : (
                     <>
                     {toolboxOff && <NeedsToolbox what="Cloning a repository (git)" />}
+                    <div className="flex items-center justify-between gap-3 mb-2">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> at creation.</p>
+                        <HintButton tip="repos" />
+                      </div>
+                      {!toolboxOff && <Button type="button" variant="secondary" size="sm" onClick={() => setRepoPickerOpen(true)}>Add repository</Button>}
+                    </div>
                     <RepoPicker
                       savedRepos={savedRepos}
                       value={form.repos}
@@ -1549,226 +1576,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </div>
                   ))}
 
-                {sectionShown("ide") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">code-server IDE</h4>}
-                {sectionShown("ide") && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.codeServerEnabled}
-                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, codeServerEnabled: v === true })); }}
-                      />
-                      Enable code-server
-                    </label>
-                    {allowHostnames ? (
-                      <HostField
-                        label="IDE host"
-                        suffix="code"
-                        {...hostFieldProps("codeServerHost", "codeServer")}
-                      />
-                    ) : (
-                      <Field label="IDE host" hint="Set by an admin; the default hostname is used.">
-                        <Input disabled value={form.codeServerHost || "(auto-assigned)"} />
-                      </Field>
-                    )}
-                    {!willExposeCodeServer && (
-                      <p className="text-xs text-muted-foreground -mt-2 mb-2">
-                        code-server has no embedded tab: without an external URL it can't be opened.
-                      </p>
-                    )}
-                    {willExposeCodeServer && (
-                      <Field label="IDE password" hint="(leave empty to auto-generate)">
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          value={form.codeServerPassword}
-                          onChange={(e) => setForm((f) => ({ ...f, codeServerPassword: e.target.value }))}
-                        />
-                      </Field>
-                    )}
-                  </>
-                )}
-
-                {sectionShown("browser") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Browser (Chromium)</h4>}
-                {sectionShown("browser") && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.browserEnabled}
-                        disabled={toolboxOff && !form.browserEnabled}
-                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, browserEnabled: v === true })); }}
-                      />
-                      Enable in-pod browser
-                    </label>
-                    {toolboxOff && <NeedsToolbox what="The browser skill (node, for the agent's CDP access)" />}
-                    {showPersistentOnly && (allowHostnames ? (
-                      <HostField
-                        label="Browser host"
-                        suffix="browser"
-                        note="(the human-facing web view; the agent's CDP access needs no host)"
-                        {...hostFieldProps("browserHost", "browser")}
-                      />
-                    ) : (
-                      <Field label="Browser host" hint="Set by an admin; the default hostname is used.">
-                        <Input disabled value={form.browserHost || "(auto-assigned)"} />
-                      </Field>
-                    ))}
-                    {form.mode === "task" && (
-                      <p className="text-xs text-muted-foreground mt-1">
-                        In task mode the browser is CDP-only -- the agent has exclusive programmatic control,
-                        and the host field is not available.
-                      </p>
-                    )}
-                    {showPersistentOnly && willExposeBrowser && (
-                      <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          value={form.browserPassword}
-                          onChange={(e) => setForm((f) => ({ ...f, browserPassword: e.target.value }))}
-                        />
-                      </Field>
-                    )}
-                  </>
-                )}
-
-                {sectionShown("terminal") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Terminal (ttyd)</h4>}
-                {sectionShown("terminal") && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.opencodeTerminalEnabled}
-                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, opencodeTerminalEnabled: v === true })); }}
-                      />
-                      Enable terminal
-                    </label>
-                    {allowHostnames ? (
-                      <HostField label="Terminal host" suffix="tty" {...hostFieldProps("opencodeTerminalHost", "terminal")} />
-                    ) : (
-                      <Field label="Terminal host" hint="Set by an admin; the default hostname is used.">
-                        <Input disabled value={form.opencodeTerminalHost || "(auto-assigned)"} />
-                      </Field>
-                    )}
-                  </>
-                )}
-
-                {sectionShown("build") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Docker build</h4>}
-                {sectionShown("build") && (
-                  <>
-                    <label className={cn("flex items-center gap-2 text-sm my-2", isGated("buildkitEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
-                      <Checkbox
-                        checked={form.buildkitEnabled}
-                        disabled={(toolboxOff && !form.buildkitEnabled) || (!allowBuildkit && !form.buildkitEnabled)}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, buildkitEnabled: v === true }))}
-                      />
-                      Enable Docker build (buildkitd)
-                      {!allowBuildkit && !form.buildkitEnabled && (
-                        <span className="text-xs text-muted-foreground ml-1">(admin-only)</span>
-                      )}
-                    </label>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.registryEnabled}
-                        disabled={toolboxOff && !form.registryEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, registryEnabled: v === true }))}
-                      />
-                      Deploy container registry
-                    </label>
-                    {/* The fleet setting is what Create/Save applies; fall back to the
-                        agent's rendered mode only if the setting couldn't be read. */}
-                    {form.buildkitEnabled && (buildkitIsolationSetting || form.buildkitIsolation) === "privileged" && (
-                      <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
-                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
-                        <span>
-                          buildkitd runs privileged (fleet buildkit isolation setting): anyone controlling this agent&apos;s builds can gain root on the node
-                        </span>
-                      </p>
-                    )}
-                    {form.buildkitEnabled && editingName && form.buildkitIsolation !== buildkitIsolationSetting && buildkitIsolationSetting && (
-                      <p className="text-xs text-muted-foreground my-2">
-                        Saving applies buildkit isolation: {buildkitIsolationSetting}
-                      </p>
-                    )}
-                    {toolboxOff && <NeedsToolbox what="Building and pushing images (buildctl, crane)" />}
-                    <p className="text-xs text-muted-foreground mt-1">
-                      A plain, unauthenticated registry in this instance's own namespace (no public endpoint) --
-                      a default push target for buildkitd when no other registry is configured. Safe to toggle
-                      independently of buildkitd above, though only useful alongside it.
-                    </p>
-                    <Field
-                      label="Registry credentials"
-                      hint="Optional -- lets buildctl push to an authenticated registry (e.g. ghcr.io) instead of only the unauthenticated one above. Attach more than one to pull from one registry and push to another; their logins are merged into a single config.json. Manage saved logins from the Credentials page."
-                    >
-                      {registryCreds.length === 0 && missingRegistry.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No registry credentials saved yet.</p>
-                      ) : (
-                        <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
-                          {missingRegistry.map((id) => (
-                            <MissingRefRow credential key={id} name={form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
-                              const index = f.dockerConfigCredentialIds.indexOf(id);
-                              return { ...f, dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((x) => x !== id), dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index) };
-                            })} />
-                          ))}
-                          {registryCreds.map((c) => (
-                            <label key={c.id} className="flex items-center gap-2 text-sm">
-                              <Checkbox
-                                checked={form.dockerConfigCredentialIds.includes(c.id)}
-                                onCheckedChange={(v) => toggleDockerConfigCred(c, v === true)}
-                              />
-                              {c.name} ({c.registryServer}){c.shared ? " · Shared" : ""}
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </Field>
-                  </>
-                )}
-
-                {sectionShown("sandbox") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kubernetes sandbox</h4>}
-                {sectionShown("sandbox") && (
-                  <>
-                    <label className={cn("flex items-center gap-2 text-sm my-2", isGated("k8sSandboxEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
-                      <Checkbox
-                        checked={form.k8sSandboxEnabled}
-                        disabled={(toolboxOff && !form.k8sSandboxEnabled) || (!allowSandbox && !form.k8sSandboxEnabled)}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, k8sSandboxEnabled: v === true }))}
-                      />
-                      Enable Kubernetes sandbox
-                      {!allowSandbox && !form.k8sSandboxEnabled && (
-                        <span className="text-xs text-muted-foreground ml-1">(admin-only)</span>
-                      )}
-                    </label>
-                    {toolboxOff && <NeedsToolbox what="The Kubernetes sandbox (kubectl, helm)" />}
-                    {form.k8sSandboxEnabled && (
-                      <Field label="Namespace" hint="(assigned automatically -- one per instance)">
-                        <Input
-                          disabled
-                          value={(editingName && instance?.spec?.namespace ? instance.spec.namespace : "hive-<id>") + "-sandbox"}
-                        />
-                      </Field>
-                    )}
-                    <div className="mt-5 pt-4 border-t border-border">
-                      <label className="flex items-center gap-2 text-sm my-2">
-                        <Checkbox
-                          checked={form.k8sAwarenessEnabled}
-                          onCheckedChange={(v) => setForm((f) => ({ ...f, k8sAwarenessEnabled: v === true }))}
-                        />
-                        Enable Kubernetes awareness
-                      </label>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Unrelated to the sandbox above -- purely informational. Mounts a skill telling the agent its
-                        own hosting is a Kubernetes pod (not Compose/a VM): logs via the kubelet, only
-                        PersistentVolumeClaims survive a restart, no Docker socket. Doesn't grant any cluster access
-                        by itself.
-                      </p>
-                    </div>
-                  </>
+                {activeStep === 2 && (
+                  <CapabilitiesStep
+                    catalog={catalog}
+                    selected={capabilities}
+                    onChange={setCapabilities}
+                    agentType={form.agentType}
+                    mode={form.mode}
+                    isAdmin={isAdmin}
+                    toolboxEnabled={!toolboxOff}
+                    credentials={creds}
+                    buildkitIsolation={buildkitIsolationSetting}
+                  />
                 )}
 
                 {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
                 {sectionShown("llm") && (
                   <>
                     {llmEndpoints.length > 0 && (
-                      <Field label="Endpoint" hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
+                      <Field label={<span className="flex items-center gap-1">Endpoint <HintButton tip="llm" /></span>} hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
                         <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
                           <SelectTrigger>
                             <SelectValue />
@@ -1861,7 +1687,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("secrets") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secrets</h4>}
                 {sectionShown("secrets") && (
                   <>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
+                      <HintButton tip="ssh" />
+                    </div>
                     <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
                     {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
                     <Select
@@ -1893,27 +1722,54 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
 
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Env secrets</p>
-                    <Hint>Attach any number of saved env bundles.</Hint>
-                    {envCreds.length === 0 && missingEnv.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No env credentials saved yet.</p>
-                    ) : (
-                      <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 mt-5">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Env secrets</p>
+                          <HintButton tip="env" />
+                        </div>
+                        <Hint>Attach any number of saved env bundles.</Hint>
+                      </div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setEnvPickerOpen(true)}>
+                        Add env secret
+                      </Button>
+                    </div>
+                    {missingEnv.length > 0 && (
+                      <div className="rounded-md border border-border p-2 space-y-1.5">
                         {missingEnv.map((id) => (
                           <MissingRefRow credential key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
                             const index = f.envCredentialIds.indexOf(id);
                             return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
                           })} />
                         ))}
-                        {envCreds.map((c) => (
-                          <label key={c.id} className="flex items-center gap-2 text-sm">
-                            <Checkbox
-                              checked={form.envCredentialIds.includes(c.id)}
-                              onCheckedChange={(v) => toggleEnvCred(c, v === true)}
-                            />
-                            {c.name} ({(c.envKeys || []).join(", ")}){c.shared ? " · Shared" : ""}
-                          </label>
-                        ))}
+                      </div>
+                    )}
+                    {form.envCredentialIds.length === 0 && missingEnv.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No environment secrets attached yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {form.envCredentialIds.map((id) => {
+                          const cred = envCreds.find((c) => c.id === id);
+                          const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
+                          return (
+                            <div key={id} className="flex items-center gap-3 rounded-md border border-border p-3">
+                              <span
+                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-muted text-[9px] font-bold text-muted-foreground"
+                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                              >
+                                ENV
+                              </span>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="font-medium text-sm">{name}</span>
+                                  {cred?.shared && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">shared · {cred.owner}</span>}
+                                </div>
+                                <p className="text-xs text-muted-foreground font-mono">{(cred?.envKeys || []).join(" ")}</p>
+                              </div>
+                              <Button type="button" variant="ghost" size="sm" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </>
@@ -1929,12 +1785,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
 
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Attach custom skills</p>
-                    <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
-                    {customSkills.length === 0 && missingSkills.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No custom skills in the library yet. Create one on the Harness page, Skills tab.</p>
-                    ) : (
-                      <div className="rounded-md border border-border p-2 max-h-48 overflow-y-auto space-y-1.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Attach custom skills</p>
+                          <HintButton tip="skills" />
+                        </div>
+                        <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
+                      </div>
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setSkillPickerOpen(true)}>
+                        Add skill
+                      </Button>
+                    </div>
+                    {missingSkills.length > 0 && (
+                      <div className="rounded-md border border-border p-2 space-y-1.5">
                         {missingSkills.map((n) => (
                           <MissingRefRow
                             key={n}
@@ -1942,31 +1806,38 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
                           />
                         ))}
-                        {customSkills.map((skill) => {
-                          const isOutdated = editingName && instance?.skillsOutdated?.includes(skill.name);
+                      </div>
+                    )}
+                    {form.customSkills.length === 0 && missingSkills.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">No skills attached yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {form.customSkills.map((name) => {
+                          const skill = customSkills.find((s) => s.name === name);
+                          const isOutdated = editingName && instance?.skillsOutdated?.includes(name);
                           return (
-                            <label key={skill.name} className="flex items-start gap-2 text-sm">
-                              <Checkbox
-                                checked={form.customSkills.includes(skill.name)}
-                                onCheckedChange={(v) => {
-                                  setForm((f) => ({
-                                    ...f,
-                                    customSkills: v
-                                      ? [...f.customSkills, skill.name]
-                                      : f.customSkills.filter((n) => n !== skill.name),
-                                  }));
-                                }}
-                              />
-                              <div>
+                            <div key={name} className="flex items-center gap-3 rounded-md border border-border p-3">
+                              <span
+                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
+                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                              >
+                                {skill?.hive || "MD"}
+                              </span>
+                              <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-medium">{skill.name}</span>
+                                  <span className="font-medium text-sm">{name}</span>
+                                  {skill?.hive && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">on Hive</span>}
                                   {isOutdated && (
                                     <span className="rounded-full px-1.5 py-0 text-[9px] font-semibold" style={{ background: "#2e1065", color: "#c084fc" }}>changed</span>
                                   )}
                                 </div>
-                                <div className="text-xs text-muted-foreground">{skill.description}</div>
+                                <p className="text-xs text-muted-foreground">{skill?.description}</p>
                               </div>
-                            </label>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <Button type="button" variant="ghost" size="sm" onClick={() => setViewSkill(skill || { name, description: "(not in library)" })}>View</Button>
+                                <Button type="button" variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}>Remove</Button>
+                              </div>
+                            </div>
                           );
                         })}
                       </div>
@@ -2082,6 +1953,49 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           </DialogFooter>
         </form>
       </DialogContent>
+      <ToolboxImagePicker
+        open={toolboxPickerOpen}
+        onOpenChange={setToolboxPickerOpen}
+        images={harnessToolImages}
+        currentId={selectedHarnessImage}
+        onSelect={(img) => handleHarnessImageSelect(img.name)}
+      />
+      <ToolboxImageView
+        open={toolboxViewOpen}
+        onOpenChange={setToolboxViewOpen}
+        image={harnessToolImages.find((img) => img.name === selectedHarnessImage) || null}
+      />
+      <EnvSecretPicker
+        open={envPickerOpen}
+        onOpenChange={setEnvPickerOpen}
+        credentials={envCreds}
+        selectedIds={form.envCredentialIds}
+        onToggle={(cred) => toggleEnvCred(cred, !form.envCredentialIds.includes(cred.id))}
+      />
+      <SkillPicker
+        open={skillPickerOpen}
+        onOpenChange={setSkillPickerOpen}
+        skills={customSkills}
+        selectedNames={form.customSkills}
+        onToggle={(skill) => setForm((f) => ({
+          ...f,
+          customSkills: f.customSkills.includes(skill.name)
+            ? f.customSkills.filter((n) => n !== skill.name)
+            : [...f.customSkills, skill.name],
+        }))}
+      />
+      <SkillView
+        open={!!viewSkill}
+        onOpenChange={(open) => !open && setViewSkill(null)}
+        skill={viewSkill}
+      />
+      <RepoPickerDialog
+        open={repoPickerOpen}
+        onOpenChange={setRepoPickerOpen}
+        savedRepos={savedRepos}
+        selectedRepos={form.repos}
+        onAdd={(repo) => setForm((f) => ({ ...f, repos: [...f.repos, repo] }))}
+      />
     </Dialog>
   );
 }
