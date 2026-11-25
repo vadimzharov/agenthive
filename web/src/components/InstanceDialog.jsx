@@ -895,6 +895,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "agent") return !form.name.trim() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) || !!opencodeJsonError;
     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
     if (step.id === "skills") return missingSkills.length > 0;
+    if (step.id === "repos") return toolboxOff && form.repos.length > 0;
+    if (step.id === "caps") return toolboxOff && (form.browserEnabled || form.buildkitEnabled || form.registryEnabled || form.k8sSandboxEnabled);
     return false;
   };
   const stepChanged = (index) => {
