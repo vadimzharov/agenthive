@@ -1527,6 +1527,7 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if err != nil {
 		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
 	}
+	inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
 	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, err, ChartHash())
 }
 
@@ -1673,6 +1674,12 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		}
 	}
 	currentHarnessHashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+	// Include capability definition hashes for extension capabilities (#325).
+	if inputs.capabilityHashes != nil {
+		for id, hash := range inputs.capabilityHashes {
+			currentHarnessHashes["capability."+id+".definition"] = hash
+		}
+	}
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
 	// Buildkit cert expiry check (stored in status, no Secret reads).
 	if spec.BuildkitEnabled && spec.BuildkitCertExpiresCR != nil {
