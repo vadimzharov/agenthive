@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
@@ -231,6 +232,7 @@ func (p *Provisioner) listHTTPRoutes(ctx context.Context, idx *claimedHostIndex)
 //   - codeServerHost iff CodeServerEnabled
 //   - browserHost iff BrowserEnabled AND persistent
 //   - opencodeTerminalHost iff agentType == opencode AND OpencodeTerminalEnabled
+//   - extension surface hosts from spec.Capabilities
 type exposedHostEntry struct {
 	host  string
 	field string
@@ -254,7 +256,51 @@ func exposedHosts(spec StoredSpec) []exposedHostEntry {
 	if spec.AgentType == "opencode" && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
 		hosts = append(hosts, exposedHostEntry{spec.OpencodeTerminalHost, "opencodeTerminalHost"})
 	}
+	// Extension surface hosts from spec.Capabilities.
+	for id, capRaw := range spec.Capabilities {
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		var settings map[string]interface{}
+		_ = json.Unmarshal(capRaw, &settings)
+		if err := extractSurfaceHostsFromSettings(id, settings, &hosts); err != nil {
+			log.Printf("exposedHosts: capability %s: %v", id, err)
+		}
+	}
 	return hosts
+}
+
+// extractSurfaceHostsFromSettings extracts surface hosts from the
+// capability settings map. Reads all top-level keys that have a
+// "host" or "url" field (indicating a surface), and adds the host
+// to the exposed list.
+func extractSurfaceHostsFromSettings(capID string, settings map[string]interface{}, hosts *[]exposedHostEntry) error {
+	if settings == nil {
+		return nil
+	}
+	for key, val := range settings {
+		sm, ok := val.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		host, _ := sm["host"].(string)
+		if host == "" {
+			continue
+		}
+		// Only add if the surface is enabled (has a host or external flag).
+		external, _ := sm["external"].(bool)
+		if host == "" && !external {
+			continue
+		}
+		*hosts = append(*hosts, exposedHostEntry{
+			host:  host,
+			field: fmt.Sprintf("capability.%s.%s", capID, key),
+		})
+	}
+	return nil
 }
 
 // checkHostConflicts checks only the exposed hostname fields on spec
