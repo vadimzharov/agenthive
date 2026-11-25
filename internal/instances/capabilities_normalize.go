@@ -12,6 +12,9 @@ import (
 // The flat fields are kept in sync for backward compatibility with clients
 // and code paths that still read them directly.
 func normalizeCapabilities(spec *StoredSpec) {
+	// Persistence guard (#339): a surface password is write-only and is
+	// never stored in spec.capabilities, whatever path built the map.
+	stripSurfacePasswords(spec.Capabilities)
 	if spec.Capabilities == nil {
 		spec.Capabilities = buildCapabilitiesMap(spec)
 		return

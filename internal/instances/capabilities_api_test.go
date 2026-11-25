@@ -338,11 +338,16 @@ func TestUpdateMergeNullAndNestedObjects(t *testing.T) {
 		t.Error("expected usedFlat=false")
 	}
 
-	// browser merged: the web surface object replaces the existing one
-	// (merge is at the capability settings level, not deep).
+	// browser merged deeply (#324 approval, #339): nested objects merge key
+	// by key, so turning the surface off keeps the stored host for later...
 	checkCapability(t, existing.Capabilities, "browser", map[string]interface{}{
-		"web": map[string]interface{}{"external": false},
+		"web": map[string]interface{}{"external": false, "host": "old.example.com"},
 	})
+	// ...while the derived flat host is empty: the surface isn't exposed.
+	normalizeCapabilities(&existing)
+	if existing.BrowserHost != "" {
+		t.Errorf("BrowserHost = %q, want empty while web.external is false", existing.BrowserHost)
+	}
 	// code-server removed.
 	if _, ok := existing.Capabilities["code-server"]; ok {
 		t.Error("code-server should be removed")
