@@ -2217,8 +2217,8 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 		hashInput := json.RawMessage(specData)
 		if len(fleetSettings) > 0 {
 			envelope := map[string]interface{}{
-				"spec":          json.RawMessage(specData),
-				"fleetValues":   fleetSettings,
+				"spec":        json.RawMessage(specData),
+				"fleetValues": fleetSettings,
 			}
 			envelopeData, err := json.Marshal(envelope)
 			if err == nil {

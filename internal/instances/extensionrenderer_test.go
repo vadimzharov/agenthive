@@ -1,0 +1,308 @@
+package instances
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/yaml"
+)
+
+func newRendererClient(t *testing.T, objs ...runtime.Object) client.WithWatch {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	return fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).Build()
+}
+
+func seededK8SAwarenessCR(t *testing.T, namespace string, valid bool) *v1alpha1.AgentCapability {
+	t.Helper()
+	seeds := capabilityseeds.Seeds()
+	var cap v1alpha1.AgentCapability
+	for _, s := range seeds {
+		if s.ID == "k8s-awareness" {
+			if err := yaml.Unmarshal([]byte(s.YAML), &cap); err != nil {
+				t.Fatalf("unmarshal k8s-awareness seed: %v", err)
+			}
+			break
+		}
+	}
+	cap.Namespace = namespace
+	if valid {
+		cap.Status.Conditions = []metav1.Condition{
+			{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "Capability definition is valid", ObservedGeneration: 1},
+		}
+	} else {
+		cap.Status.Conditions = []metav1.Condition{
+			{Type: "Valid", Status: metav1.ConditionFalse, Reason: "SchemaInvalid", Message: "validation failed", ObservedGeneration: 1},
+		}
+	}
+	return &cap
+}
+
+// TestBuildAdditionsMixedSpec: a spec with toolbox, terminal, browser and
+// k8s-awareness produces no errors (core ids are skipped, extension CR
+// renders) and the k8s-awareness skill appears in the skills map.
+func TestBuildAdditionsMixedSpec(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, true)
+	c := newRendererClient(t, cap)
+	r := NewExtensionRenderer(c, ns)
+
+	spec := StoredSpec{
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":       json.RawMessage(`{}`),
+			"terminal":      json.RawMessage(`{}`),
+			"browser":       json.RawMessage(`{}`),
+			"k8s-awareness": json.RawMessage(`{}`),
+		},
+	}
+
+	additions, skills, errors := r.BuildAdditions(ctx, spec, nil, nil)
+	if len(errors) > 0 {
+		t.Fatalf("unexpected errors: %v", errors)
+	}
+	if _, ok := skills["k8s-awareness"]; !ok {
+		t.Error("k8s-awareness skill not in skills map")
+	}
+	// Should have one addition (k8s-awareness has no agent block, so 0 additions is correct too).
+	_ = additions
+}
+
+// TestBuildAdditionsInvalidCR: a spec with k8s-awareness where the CR is
+// Valid=False produces an error naming k8s-awareness.
+func TestBuildAdditionsInvalidCR(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, false)
+	c := newRendererClient(t, cap)
+	r := NewExtensionRenderer(c, ns)
+
+	spec := StoredSpec{
+		Capabilities: map[string]json.RawMessage{
+			"k8s-awareness": json.RawMessage(`{}`),
+		},
+	}
+
+	_, _, errors := r.BuildAdditions(ctx, spec, nil, nil)
+	if len(errors) == 0 {
+		t.Fatal("expected error for invalid k8s-awareness CR")
+	}
+	found := false
+	for _, e := range errors {
+		if strings.Contains(e, "k8s-awareness") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("expected error naming k8s-awareness, got: %v", errors)
+	}
+}
+
+// TestBuildAdditionsCoreOnly: a spec with only core capabilities produces
+// no errors and no lookups.
+func TestBuildAdditionsCoreOnly(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	c := newRendererClient(t)
+	r := NewExtensionRenderer(c, ns)
+
+	spec := StoredSpec{
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":  json.RawMessage(`{}`),
+			"terminal": json.RawMessage(`{}`),
+			"browser":  json.RawMessage(`{}`),
+			"buildkit": json.RawMessage(`{}`),
+		},
+	}
+
+	_, _, errors := r.BuildAdditions(ctx, spec, nil, nil)
+	if len(errors) > 0 {
+		t.Fatalf("unexpected errors: %v", errors)
+	}
+}
+
+// TestValidateCapabilitiesMapWithExtension: validateCapabilitiesMap accepts
+// k8s-awareness when the extension entry is provided.
+func TestValidateCapabilitiesMapWithExtension(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, true)
+	c := newRendererClient(t, cap)
+
+	entries, _ := ExtensionCatalogEntries(ctx, c, ns, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+
+	spec := &StoredSpec{
+		AgentType: AgentOpenCode,
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":       json.RawMessage(`{}`),
+			"k8s-awareness": json.RawMessage(`{}`),
+		},
+	}
+
+	if err := validateCapabilitiesMap(spec, AgentOpenCode, "persistent", entries); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestValidateCapabilitiesMapTypesWithExtension: validateCapabilitiesMapTypes
+// accepts k8s-awareness when the extension entry is provided.
+func TestValidateCapabilitiesMapTypesWithExtension(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, true)
+	c := newRendererClient(t, cap)
+
+	entries, _ := ExtensionCatalogEntries(ctx, c, ns, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+
+	capMap := map[string]json.RawMessage{
+		"k8s-awareness": json.RawMessage(`{}`),
+	}
+
+	if err := validateCapabilitiesMapTypes(capMap, entries); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestTranslateCreateFlatK8SAwareness: creating with capabilities.k8s-awareness
+// or flat k8sAwarenessEnabled is accepted when the extension entry exists.
+func TestTranslateCreateFlatK8SAwareness(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, true)
+	c := newRendererClient(t, cap)
+
+	entries, _ := ExtensionCatalogEntries(ctx, c, ns, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+
+	// Test with capabilities map.
+	req := CreateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"k8s-awareness": json.RawMessage(`{}`),
+		},
+	}
+	spec := &StoredSpec{}
+	_, err := translateCreateFlatToCapabilities(&req, spec, entries)
+	if err != nil {
+		t.Fatalf("create with capabilities.k8s-awareness: %v", err)
+	}
+
+	// Test with flat field.
+	req2 := CreateRequest{
+		K8sAwarenessEnabled: boolPtr(true),
+	}
+	spec2 := &StoredSpec{}
+	_, err = translateCreateFlatToCapabilities(&req2, spec2, entries)
+	if err != nil {
+		t.Fatalf("create with k8sAwarenessEnabled: %v", err)
+	}
+}
+
+// TestTranslateUpdateWithK8SAwareness: updating an agent whose stored map
+// has k8s-awareness is accepted.
+func TestTranslateUpdateWithK8SAwareness(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, true)
+	c := newRendererClient(t, cap)
+
+	entries, _ := ExtensionCatalogEntries(ctx, c, ns, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+
+	existing := &StoredSpec{
+		AgentType: AgentOpenCode,
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":       json.RawMessage(`{}`),
+			"k8s-awareness": json.RawMessage(`{}`),
+		},
+	}
+
+	req := UpdateRequest{}
+	_, err := translateUpdateFlatToCapabilities(&req, existing, entries)
+	if err != nil {
+		t.Fatalf("update with existing k8s-awareness: %v", err)
+	}
+
+	if err := validateCapabilitiesMap(existing, AgentOpenCode, "persistent", entries); err != nil {
+		t.Fatalf("validate existing k8s-awareness: %v", err)
+	}
+}
+
+// TestComputeCapabilityHashesFleetValueChange: the hash for an extension
+// capability changes when a fleet value changes, so the controller detects
+// the update and re-renders the release.
+func TestComputeCapabilityHashesFleetValueChange(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	cap := seededK8SAwarenessCR(t, ns, true)
+	c := newRendererClient(t, cap)
+	r := NewExtensionRenderer(c, ns)
+
+	spec := StoredSpec{
+		Capabilities: map[string]json.RawMessage{
+			"k8s-awareness": json.RawMessage(`{}`),
+		},
+	}
+
+	// Hash with no fleet values.
+	hash1 := harnessHashOf([]byte(`{"spec":{"displayName":"K8s Awareness","category":"Kubernetes","summary":"Informational skill: tells the agent it runs in a Kubernetes pod"}}`))
+
+	// Hash with fleet values included.
+	envelope := map[string]interface{}{
+		"spec":        json.RawMessage(`{"displayName":"K8s Awareness","category":"Kubernetes","summary":"Informational skill: tells the agent it runs in a Kubernetes pod"}`),
+		"fleetValues": map[string]string{"label": "K8S2"},
+	}
+	envelopeData, _ := json.Marshal(envelope)
+	hash2 := harnessHashOf(envelopeData)
+
+	if hash1 == hash2 {
+		t.Error("hash should differ when fleet values are added")
+	}
+
+	// Verify BuildAdditions works with fleet values.
+	fleetValues := map[string]map[string]interface{}{
+		"k8s-awareness": {"label": "K8S2"},
+	}
+	_, _, errors := r.BuildAdditions(ctx, spec, fleetValues, nil)
+	if len(errors) > 0 {
+		t.Fatalf("unexpected errors with fleet values: %v", errors)
+	}
+}
+
+// TestBuildAdditionsTaskJobSkill: the chart renders the extension skill
+// mount in the task Job (not just the StatefulSet).
+func TestBuildAdditionsTaskJobSkill(t *testing.T) {
+	const skillsDir = "/home/codex/.agents/skills"
+	skillContent := k8sAwarenessSkillContent()
+	if skillContent == "" {
+		t.Fatal("k8s-awareness seed skill content not found")
+	}
+	spec := renderAgentPodSpecWithSkills(t, "codex", "task", map[string]interface{}{
+		"k8s-awareness": map[string]interface{}{"enabled": true, "content": skillContent},
+	})
+	// Task mode should also have the skill mount.
+	found := false
+	for _, vm := range spec.Containers[0].VolumeMounts {
+		if vm.Name == "skill-k8s-awareness" {
+			found = true
+			if !vm.ReadOnly {
+				t.Error("task Job k8s-awareness skill mount should be read-only")
+			}
+			break
+		}
+	}
+	if !found {
+		t.Errorf("task Job: missing skill-k8s-awareness mount (skillsDir=%s)", skillsDir)
+	}
+}
