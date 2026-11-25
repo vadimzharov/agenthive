@@ -270,27 +270,45 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			agent.VolumeMounts = append(agent.VolumeMounts, mount)
 		}
 		for _, claim := range add.VolumeClaims {
-			if targetKind == "StatefulSet" {
-				if previous, ok := volumeOwners[claim.Name]; ok {
-					return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), claim.Name)
-				}
-				stateful.Spec.VolumeClaimTemplates = append(stateful.Spec.VolumeClaimTemplates, claim)
+			// Legacy: if the live StatefulSet already has a claim template
+			// with this name (e.g. pre-#40 code-server), use it instead of
+			// creating a PVC object and pod volume (correction 1).
+			if stateful != nil && hasClaimTemplate(stateful, claim.Name) {
 				volumeOwners[claim.Name] = owner
-			} else {
-				claim.Namespace = r.namespace
-				claim.APIVersion = "v1"
-				claim.Kind = "PersistentVolumeClaim"
-				key := claim.Kind + "/" + claim.Name
-				if previous, ok := objectNames[key]; ok {
-					return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
-				}
-				objectNames[key] = owner
-				claimObj, err := toUnstructured(&claim)
-				if err != nil {
-					return nil, fmt.Errorf("encoding extension %q PVC %q: %w", owner, claim.Name, err)
-				}
-				generatedPVCs = append(generatedPVCs, claimObj)
+				ownClaims[claim.Name] = struct{}{}
+				continue
 			}
+			// Standalone PVC object + persistentVolumeClaim pod volume,
+			// for both StatefulSet and Job (correction 1).
+			claimCopy := claim.DeepCopy()
+			claimCopy.Namespace = r.namespace
+			claimCopy.APIVersion = "v1"
+			claimCopy.Kind = "PersistentVolumeClaim"
+			key := claimCopy.Kind + "/" + claimCopy.Name
+			if previous, ok := objectNames[key]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
+			}
+			objectNames[key] = owner
+			claimObj, err := toUnstructured(claimCopy)
+			if err != nil {
+				return nil, fmt.Errorf("encoding extension %q PVC %q: %w", owner, claim.Name, err)
+			}
+			generatedPVCs = append(generatedPVCs, claimObj)
+			// Add persistentVolumeClaim pod volume.
+			volName := volNameFromClaim(claim.Name, owner)
+			if previous, ok := volumeOwners[volName]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), volName)
+			}
+			volumeOwners[volName] = owner
+			podSpec.Volumes = append(podSpec.Volumes, corev1.Volume{
+				Name: volName,
+				VolumeSource: corev1.VolumeSource{
+					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+						ClaimName: claim.Name,
+					},
+				},
+			})
+			ownClaims[claim.Name] = struct{}{}
 		}
 		for _, obj := range add.Objects {
 			if obj == nil {
@@ -456,6 +474,23 @@ func ownerName(owner string) string {
 		return "the chart"
 	}
 	return fmt.Sprintf("extension %q", owner)
+}
+
+// volNameFromClaim generates the pod volume name for a PVC claim.
+// Uses <owner>-<claimName> to match the naming convention in capabilityrender.
+func volNameFromClaim(claimName, owner string) string {
+	return owner + "-" + claimName
+}
+
+// hasClaimTemplate returns true if the StatefulSet already has a
+// volumeClaimTemplate with the given name (legacy pre-#40 instances).
+func hasClaimTemplate(sts *appsv1.StatefulSet, name string) bool {
+	for _, t := range sts.Spec.VolumeClaimTemplates {
+		if t.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 func toUnstructured(value interface{}) (*unstructured.Unstructured, error) {

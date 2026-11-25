@@ -117,7 +117,7 @@ func RenderAgentBlock(
 			Args:         sc.Args,
 			Env:          buildEnvVars(sc.Env, secretRefs, id),
 			Ports:        buildContainerPorts(sc.Ports),
-			VolumeMounts: buildVolumeMounts(sc.VolumeMounts),
+			VolumeMounts: buildVolumeMounts(sc.VolumeMounts, id),
 		}
 		if sc.Resources != "" {
 			if res, err := parseResources(sc.Resources); err == nil {
@@ -141,7 +141,7 @@ func RenderAgentBlock(
 			Args:         ic.Args,
 			Env:          buildEnvVars(ic.Env, secretRefs, id),
 			Ports:        buildContainerPorts(ic.Ports),
-			VolumeMounts: buildVolumeMounts(ic.VolumeMounts),
+			VolumeMounts: buildVolumeMounts(ic.VolumeMounts, id),
 		}
 		if len(ic.SecurityContext.Raw) > 0 {
 			var scCtx corev1.SecurityContext
@@ -491,11 +491,15 @@ func buildContainerPorts(ports []ContainerPort) []corev1.ContainerPort {
 	return result
 }
 
-func buildVolumeMounts(mounts []VolumeMount) []corev1.VolumeMount {
+func buildVolumeMounts(mounts []VolumeMount, capID string) []corev1.VolumeMount {
 	var result []corev1.VolumeMount
 	for _, m := range mounts {
+		name := m.Name
+		if name != "workspace" {
+			name = volName(capID, name)
+		}
 		result = append(result, corev1.VolumeMount{
-			Name:      m.Name,
+			Name:      name,
 			MountPath: m.MountPath,
 		})
 	}
