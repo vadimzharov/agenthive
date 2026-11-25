@@ -1,0 +1,160 @@
+package instances
+
+import (
+	"encoding/json"
+)
+
+// normalizeCapabilities makes the flat capability fields on spec derived
+// from the capabilities map. If spec.Capabilities is nil it builds the map
+// from the existing flat fields (legacy instances). Otherwise it recomputes
+// the flat aliases from the map so the two views always agree.
+//
+// The flat fields are kept in sync for backward compatibility with clients
+// and code paths that still read them directly.
+func normalizeCapabilities(spec *StoredSpec) {
+	if spec.Capabilities == nil {
+		spec.Capabilities = buildCapabilitiesMap(spec)
+		return
+	}
+	specFromMap(spec)
+}
+
+// buildCapabilitiesMap creates a capabilities map from the flat fields.
+func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
+	m := make(map[string]json.RawMessage)
+
+	if !spec.ToolboxDisabled {
+		delivery := spec.ToolsDeliveryMode
+		if delivery == "" {
+			delivery = "copy"
+		}
+		v, _ := json.Marshal(map[string]string{"delivery": delivery})
+		m["toolbox"] = v
+	}
+
+	if spec.OpencodeTerminalEnabled {
+		m["terminal"] = marshalSurfaceCapability("tty", spec.OpencodeTerminalHost)
+	}
+
+	if spec.BrowserEnabled {
+		m["browser"] = marshalSurfaceCapability("web", spec.BrowserHost)
+	}
+
+	if spec.CodeServerEnabled {
+		m["code-server"] = marshalSurfaceCapability("ide", spec.CodeServerHost)
+	}
+
+	if spec.BuildkitEnabled {
+		creds := spec.DockerConfigCredentialIDs
+		obj := map[string]json.RawMessage{}
+		if len(creds) > 0 {
+			raw, _ := json.Marshal(creds)
+			obj["registryCredentialIds"] = raw
+		}
+		v, _ := json.Marshal(obj)
+		m["buildkit"] = v
+	}
+
+	if spec.RegistryEnabled {
+		m["registry"] = json.RawMessage("{}")
+	}
+
+	if spec.K8sSandboxEnabled {
+		m["k8s-sandbox"] = json.RawMessage("{}")
+	}
+
+	if spec.K8sAwarenessEnabled {
+		m["k8s-awareness"] = json.RawMessage("{}")
+	}
+
+	if len(m) == 0 {
+		return nil
+	}
+	return m
+}
+
+// specFromMap recomputes flat aliases from the capabilities map.
+func specFromMap(spec *StoredSpec) {
+	spec.ToolboxDisabled = true
+	if spec.ToolsDeliveryMode == "" {
+		spec.ToolsDeliveryMode = "copy"
+	}
+	spec.OpencodeTerminalEnabled = false
+	spec.OpencodeTerminalHost = ""
+	spec.BrowserEnabled = false
+	spec.BrowserHost = ""
+	spec.CodeServerEnabled = false
+	spec.CodeServerHost = ""
+	spec.BuildkitEnabled = false
+	spec.RegistryEnabled = false
+	spec.K8sSandboxEnabled = false
+	spec.K8sAwarenessEnabled = false
+
+	for id, raw := range spec.Capabilities {
+		var obj map[string]json.RawMessage
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &obj)
+		}
+
+		switch id {
+		case "toolbox":
+			spec.ToolboxDisabled = false
+			if d, ok := obj["delivery"]; ok {
+				var s string
+				_ = json.Unmarshal(d, &s)
+				if s != "" {
+					spec.ToolsDeliveryMode = s
+				}
+			}
+		case "terminal":
+			spec.OpencodeTerminalEnabled = true
+			if surface, ok := obj["tty"]; ok {
+				spec.OpencodeTerminalHost = surfaceHostFromCapability(surface)
+			}
+		case "browser":
+			spec.BrowserEnabled = true
+			if surface, ok := obj["web"]; ok {
+				spec.BrowserHost = surfaceHostFromCapability(surface)
+			}
+		case "code-server":
+			spec.CodeServerEnabled = true
+			if surface, ok := obj["ide"]; ok {
+				spec.CodeServerHost = surfaceHostFromCapability(surface)
+			}
+		case "buildkit":
+			spec.BuildkitEnabled = true
+			if c, ok := obj["registryCredentialIds"]; ok {
+				_ = json.Unmarshal(c, &spec.DockerConfigCredentialIDs)
+			}
+		case "registry":
+			spec.RegistryEnabled = true
+		case "k8s-sandbox":
+			spec.K8sSandboxEnabled = true
+		case "k8s-awareness":
+			spec.K8sAwarenessEnabled = true
+		}
+	}
+}
+
+func marshalSurfaceCapability(key, host string) json.RawMessage {
+	surface := map[string]interface{}{"external": host != ""}
+	if host != "" {
+		surface["host"] = host
+	}
+	value, _ := json.Marshal(map[string]interface{}{key: surface})
+	return value
+}
+
+func surfaceHostFromCapability(raw json.RawMessage) string {
+	var surface struct {
+		External bool   `json:"external"`
+		Host     string `json:"host"`
+	}
+	if err := json.Unmarshal(raw, &surface); err != nil {
+		return ""
+	}
+	if !surface.External {
+		return ""
+	}
+	return surface.Host
+}

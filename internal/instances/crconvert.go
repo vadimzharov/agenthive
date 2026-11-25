@@ -1,8 +1,10 @@
 package instances
 
 import (
+	"encoding/json"
 	"time"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -15,7 +17,11 @@ import (
 //
 // The legacy single-repo fields (RepoURL/RepoRef) are folded into Repos,
 // the same normalization Create already applies to new requests.
+// The capabilities map and flat fields are both written (dual-write).
 func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
+	// Normalize so the map and flat fields agree before writing.
+	normalizeCapabilities(&spec)
+
 	repos := make([]v1alpha1.RepoSpec, 0, len(spec.Repos))
 	for _, r := range spec.cloneRepos() {
 		repos = append(repos, v1alpha1.RepoSpec{URL: r.URL, Ref: r.Ref})
@@ -23,6 +29,9 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 	if len(repos) == 0 {
 		repos = nil
 	}
+
+	capabilities := storedSpecCapabilitiesToCR(spec.Capabilities)
+
 	cr := &v1alpha1.AgentInstance{
 		TypeMeta: metav1.TypeMeta{APIVersion: v1alpha1.GroupVersion.String(), Kind: "AgentInstance"},
 		ObjectMeta: metav1.ObjectMeta{
@@ -65,6 +74,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			RegistryEnabled:             spec.RegistryEnabled,
 			K8sSandboxEnabled:           spec.K8sSandboxEnabled,
 			K8sAwarenessEnabled:         spec.K8sAwarenessEnabled,
+			Capabilities:                capabilities,
 			Repos:                       repos,
 			CloneIntoSubdir:             spec.CloneIntoSubdir,
 			RestoredConfigFrom:          spec.RestoredConfigFrom,
@@ -85,6 +95,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			Provisioning:        spec.Provisioning,
 			SandboxNamespace:    spec.K8sSandboxNamespace,
 			AppliedCustomSkills: spec.AppliedCustomSkills,
+			Capabilities:        spec.CapabilitiesStatus,
 			CreatedAt:           metaTime(spec.CreatedAt),
 			UpdatedAt:           metaTime(spec.UpdatedAt),
 			TaskStatus:          spec.TaskStatus,
@@ -96,6 +107,17 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 	return cr
 }
 
+func storedSpecCapabilitiesToCR(m map[string]json.RawMessage) map[string]apiextensionsv1.JSON {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]apiextensionsv1.JSON, len(m))
+	for k, v := range m {
+		out[k] = apiextensionsv1.JSON{Raw: append([]byte(nil), v...)}
+	}
+	return out
+}
+
 // crToSpec is specToCR's inverse. TaskOutput is filled in separately by
 // the Store from the task-output ConfigMap.
 func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
@@ -105,6 +127,9 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	for _, r := range s.Repos {
 		repos = append(repos, RepoSpec{URL: r.URL, Ref: r.Ref})
 	}
+
+	capabilities := crCapabilitiesToStoredSpec(s.Capabilities)
+
 	spec := StoredSpec{
 		Name:                        s.Name,
 		ID:                          s.ID,
@@ -141,6 +166,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		K8sSandboxEnabled:           s.K8sSandboxEnabled,
 		K8sSandboxNamespace:         st.SandboxNamespace,
 		K8sAwarenessEnabled:         s.K8sAwarenessEnabled,
+		Capabilities:                capabilities,
+		CapabilitiesStatus:          st.Capabilities,
 		Repos:                       repos,
 		CloneIntoSubdir:             s.CloneIntoSubdir,
 		RestoredConfigFrom:          s.RestoredConfigFrom,
@@ -173,6 +200,8 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		BuildkitCertExpiresCR:       st.BuildkitCertExpires,
 		BuildkitIsolationCR:         st.BuildkitIsolation,
 	}
+	// Normalize so flat fields agree with the map.
+	normalizeCapabilities(&spec)
 	for _, r := range st.ReplacedStuckPods {
 		spec.ReplacedStuckPods = append(spec.ReplacedStuckPods, StuckPodReplacement{Pod: r.Pod, Reason: r.Reason})
 	}
@@ -193,6 +222,17 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		spec.TaskCompletedAt = &t
 	}
 	return spec
+}
+
+func crCapabilitiesToStoredSpec(m map[string]apiextensionsv1.JSON) map[string]json.RawMessage {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]json.RawMessage, len(m))
+	for k, v := range m {
+		out[k] = append([]byte(nil), v.Raw...)
+	}
+	return out
 }
 
 func metaTime(t time.Time) *metav1.Time {

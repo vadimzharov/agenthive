@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -186,6 +187,13 @@ type AgentInstanceSpec struct {
 	// +optional
 	K8sAwarenessEnabled bool `json:"k8sAwarenessEnabled,omitempty"`
 
+	// Capabilities is the per-capability settings map keyed by capability
+	// id (e.g. "browser", "toolbox", "buildkit"). Each value is a free-form
+	// JSON object: unknown fields are preserved for forward-compatibility
+	// (#324). The flat *Enabled/*Host fields remain as deprecated aliases.
+	// +optional
+	Capabilities map[string]apiextensionsv1.JSON `json:"capabilities,omitempty"`
+
 	// ---- Workspace (create-only) ----
 
 	// Repos are cloned into the workspace once, at create. Immutable.
@@ -339,6 +347,12 @@ type AgentInstanceStatus struct {
 	// +optional
 	BuildkitIsolation string `json:"buildkitIsolation,omitempty"`
 
+	// Capabilities is the per-capability observed state keyed by
+	// capability id (#324). Only capabilities with a chart or namespace
+	// of their own (e.g. k8s-sandbox, registry) have a status entry.
+	// +optional
+	Capabilities map[string]InstanceCapabilityStatus `json:"capabilities,omitempty"`
+
 	// CreatedAt is when the instance was first created. Kept separately
 	// from metadata.creationTimestamp so records migrated from ConfigMaps
 	// keep their original time.
@@ -463,4 +477,20 @@ type RenderedWithStatus struct {
 	// rendered objects are included.
 	// +optional
 	HarnessHashes map[string]string `json:"harnessHashes,omitempty"`
+}
+
+// InstanceCapabilityStatus is the observed state of one capability on an
+// instance (#324). Only written by the controller for capabilities with
+// a chart or namespace of their own.
+type InstanceCapabilityStatus struct {
+	// Phase is Ready, Installing, Failed, Removing, Unknown.
+	// +optional
+	Phase string `json:"phase,omitempty"`
+	// Message explains Phase, when there's something to say.
+	// +optional
+	Message string `json:"message,omitempty"`
+	// Namespace is the capability's own namespace (e.g.
+	// hive-<id>-sandbox, hive-<id>-pg) when it has one.
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 }

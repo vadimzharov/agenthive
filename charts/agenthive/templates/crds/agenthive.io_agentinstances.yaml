@@ -97,6 +97,15 @@ spec:
                 type: string
               buildkitEnabled:
                 type: boolean
+              capabilities:
+                additionalProperties:
+                  x-kubernetes-preserve-unknown-fields: true
+                description: |-
+                  Capabilities is the per-capability settings map keyed by capability
+                  id (e.g. "browser", "toolbox", "buildkit"). Each value is a free-form
+                  JSON object: unknown fields are preserved for forward-compatibility
+                  (#324). The flat *Enabled/*Host fields remain as deprecated aliases.
+                type: object
               cloneIntoSubdir:
                 description: |-
                   CloneIntoSubdir clones a single repo into its own subdirectory.
@@ -323,35 +332,6 @@ spec:
                   AppliedCustomSkills maps each custom skill to the content hash the
                   pod last got, to flag outdated skills.
                 type: object
-              renderedWith:
-                description: |-
-                  RenderedWith is the fingerprint of the chart and global settings
-                  that were used to render this instance's last successful apply.
-                  Written by the controller after a successful Helm upgrade,
-                  alongside AppliedCustomSkills. Agents that predate this field are
-                  reported as outdated — rendered by an older AgentHive (#240).
-                properties:
-                  agentHiveVersion:
-                    description: AgentHiveVersion is the AgentHive version that rendered
-                      the instance.
-                    type: string
-                  chartHash:
-                    description: |-
-                      ChartHash is the normalized content hash of the embedded
-                      agenthive-instance chart (Chart.yaml version/appVersion stripped).
-                    type: string
-                  harnessHashes:
-                    additionalProperties:
-                      type: string
-                    description: |-
-                      HarnessHashes is per-category hashes of global settings that feed
-                      rendering: capability images/resources, runtime image, routing,
-                      built-in skills. Keyed by stable category name (e.g.
-                      "capability.browser.image", "runtimeImage", "routing",
-                      "skills.builtin"). Only categories that affect this agent's
-                      rendered objects are included.
-                    type: object
-                type: object
               buildkitCertExpires:
                 description: |-
                   BuildkitCertExpires is the NotAfter time of the buildkitd server
@@ -366,6 +346,31 @@ spec:
                   when buildkit is off or the instance was last applied by an
                   AgentHive from before #281.
                 type: string
+              capabilities:
+                additionalProperties:
+                  description: |-
+                    InstanceCapabilityStatus is the observed state of one capability on an
+                    instance (#324). Only written by the controller for capabilities with
+                    a chart or namespace of their own.
+                  properties:
+                    message:
+                      description: Message explains Phase, when there's something
+                        to say.
+                      type: string
+                    namespace:
+                      description: |-
+                        Namespace is the capability's own namespace (e.g.
+                        hive-<id>-sandbox, hive-<id>-pg) when it has one.
+                      type: string
+                    phase:
+                      description: Phase is Ready, Installing, Failed, Removing, Unknown.
+                      type: string
+                  type: object
+                description: |-
+                  Capabilities is the per-capability observed state keyed by
+                  capability id (#324). Only capabilities with a chart or namespace
+                  of their own (e.g. k8s-sandbox, registry) have a status entry.
+                type: object
               conditions:
                 description: |-
                   Conditions are the detailed state: Applied (the spec is applied) and
@@ -519,6 +524,35 @@ spec:
                   ReconcileError is why the last attempt to apply the spec failed.
                   Empty once an attempt succeeds. The controller keeps retrying.
                 type: string
+              renderedWith:
+                description: |-
+                  RenderedWith is the fingerprint of the chart and global settings
+                  that were used to render this instance's last successful apply.
+                  Written by the controller after a successful Helm upgrade,
+                  alongside AppliedCustomSkills. Agents that predate this field are
+                  reported as outdated — rendered by an older AgentHive (#240).
+                properties:
+                  agentHiveVersion:
+                    description: AgentHiveVersion is the AgentHive version that rendered
+                      the instance.
+                    type: string
+                  chartHash:
+                    description: |-
+                      ChartHash is the normalized content hash of the embedded
+                      agenthive-instance chart (Chart.yaml version/appVersion stripped).
+                    type: string
+                  harnessHashes:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      HarnessHashes is per-category hashes of global settings that feed
+                      rendering: capability images/resources, runtime image, routing,
+                      built-in skills. Keyed by stable category name (e.g.
+                      "capability.browser.image", "runtimeImage", "routing",
+                      "skills.builtin"). Only categories that affect this agent's
+                      rendered objects are included.
+                    type: object
+                type: object
               replacedStuckPods:
                 description: |-
                   ReplacedStuckPods are the agent pods the last applied change

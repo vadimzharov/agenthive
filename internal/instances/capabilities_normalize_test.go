@@ -1,0 +1,497 @@
+package instances
+
+import (
+	"encoding/json"
+	"reflect"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+)
+
+func TestNormalizeCapabilitiesLegacyFlatFields(t *testing.T) {
+	spec := &StoredSpec{
+		ToolboxDisabled:           false,
+		ToolsDeliveryMode:         "image-volume",
+		BrowserEnabled:            true,
+		BrowserHost:               "browser.example.com",
+		CodeServerEnabled:         true,
+		CodeServerHost:            "code.example.com",
+		OpencodeTerminalEnabled:   true,
+		OpencodeTerminalHost:      "tty.example.com",
+		BuildkitEnabled:           true,
+		DockerConfigCredentialIDs: []string{"cred-1", "cred-2"},
+		RegistryEnabled:           true,
+		K8sSandboxEnabled:         true,
+		K8sAwarenessEnabled:       true,
+	}
+
+	normalizeCapabilities(spec)
+
+	if spec.Capabilities == nil {
+		t.Fatal("Capabilities map is nil after normalization")
+	}
+
+	checkCapability(t, spec.Capabilities, "toolbox", map[string]interface{}{"delivery": "image-volume"})
+	checkCapability(t, spec.Capabilities, "browser", map[string]interface{}{"web": map[string]interface{}{"external": true, "host": "browser.example.com"}})
+	checkCapability(t, spec.Capabilities, "code-server", map[string]interface{}{"ide": map[string]interface{}{"external": true, "host": "code.example.com"}})
+	checkCapability(t, spec.Capabilities, "terminal", map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": "tty.example.com"}})
+	checkCapability(t, spec.Capabilities, "buildkit", map[string]interface{}{"registryCredentialIds": []string{"cred-1", "cred-2"}})
+	checkCapability(t, spec.Capabilities, "registry", map[string]interface{}{})
+	checkCapability(t, spec.Capabilities, "k8s-sandbox", map[string]interface{}{})
+	checkCapability(t, spec.Capabilities, "k8s-awareness", map[string]interface{}{})
+
+	if _, ok := spec.Capabilities["toolbox"]; !ok {
+		t.Error("missing toolbox capability")
+	}
+}
+
+func TestNormalizeCapabilitiesMapToFlat(t *testing.T) {
+	spec := &StoredSpec{
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":     mustRaw(t, map[string]string{"delivery": "copy"}),
+			"browser":     mustRaw(t, map[string]interface{}{"web": map[string]interface{}{"external": true, "host": "br.example.com"}}),
+			"code-server": mustRaw(t, map[string]interface{}{"ide": map[string]interface{}{"external": true, "host": "cs.example.com"}}),
+			"terminal":    mustRaw(t, map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": "tt.example.com"}}),
+			"buildkit": mustRaw(t, map[string]json.RawMessage{
+				"registryCredentialIds": mustRaw(t, []string{"id-1"}),
+			}),
+			"registry":      json.RawMessage("{}"),
+			"k8s-sandbox":   json.RawMessage("{}"),
+			"k8s-awareness": json.RawMessage("{}"),
+		},
+	}
+
+	normalizeCapabilities(spec)
+
+	if spec.ToolboxDisabled {
+		t.Error("ToolboxDisabled should be false")
+	}
+	if spec.ToolsDeliveryMode != "copy" {
+		t.Errorf("ToolsDeliveryMode = %q, want copy", spec.ToolsDeliveryMode)
+	}
+	if !spec.BrowserEnabled || spec.BrowserHost != "br.example.com" {
+		t.Errorf("browser: enabled=%v host=%q", spec.BrowserEnabled, spec.BrowserHost)
+	}
+	if !spec.CodeServerEnabled || spec.CodeServerHost != "cs.example.com" {
+		t.Errorf("code-server: enabled=%v host=%q", spec.CodeServerEnabled, spec.CodeServerHost)
+	}
+	if !spec.OpencodeTerminalEnabled || spec.OpencodeTerminalHost != "tt.example.com" {
+		t.Errorf("terminal: enabled=%v host=%q", spec.OpencodeTerminalEnabled, spec.OpencodeTerminalHost)
+	}
+	if !spec.BuildkitEnabled {
+		t.Error("BuildkitEnabled should be true")
+	}
+	if !reflect.DeepEqual(spec.DockerConfigCredentialIDs, []string{"id-1"}) {
+		t.Errorf("DockerConfigCredentialIDs = %v", spec.DockerConfigCredentialIDs)
+	}
+	if !spec.RegistryEnabled {
+		t.Error("RegistryEnabled should be true")
+	}
+	if !spec.K8sSandboxEnabled {
+		t.Error("K8sSandboxEnabled should be true")
+	}
+	if !spec.K8sAwarenessEnabled {
+		t.Error("K8sAwarenessEnabled should be true")
+	}
+}
+
+func TestNormalizeCapabilitiesEmptyMap(t *testing.T) {
+	spec := &StoredSpec{
+		Capabilities: map[string]json.RawMessage{},
+	}
+	normalizeCapabilities(spec)
+	if !spec.ToolboxDisabled {
+		t.Error("all flat fields should be off when map is empty")
+	}
+}
+
+func TestNormalizeCapabilitiesNilMapNoFlat(t *testing.T) {
+	// ToolboxDisabled defaults to false (toolbox is on by default), so
+	// buildCapabilitiesMap will add a toolbox entry. Use ToolboxDisabled=true
+	// to verify an empty map is returned.
+	spec := &StoredSpec{ToolboxDisabled: true}
+	normalizeCapabilities(spec)
+	if spec.Capabilities != nil {
+		t.Error("map should stay nil when all flat fields are zero")
+	}
+}
+
+func TestSpecToCRCapabilitiesDualWrite(t *testing.T) {
+	spec := StoredSpec{
+		Name: "test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		BrowserEnabled: true, BrowserHost: "browser.example.com",
+		BuildkitEnabled:           true,
+		DockerConfigCredentialIDs: []string{"cred-id"},
+		K8sSandboxEnabled:         true,
+	}
+	cr := specToCR(spec, "agenthive")
+
+	// Flat fields are written.
+	if !cr.Spec.BrowserEnabled || cr.Spec.BrowserHost != "browser.example.com" {
+		t.Errorf("flat fields: %+v", cr.Spec)
+	}
+
+	// Capabilities map is also written.
+	caps := cr.Spec.Capabilities
+	if caps == nil {
+		t.Fatal("CR spec.capabilities is nil")
+	}
+	if _, ok := caps["browser"]; !ok {
+		t.Error("missing browser in capabilities map")
+	}
+	if _, ok := caps["buildkit"]; !ok {
+		t.Error("missing buildkit in capabilities map")
+	}
+	if _, ok := caps["k8s-sandbox"]; !ok {
+		t.Error("missing k8s-sandbox in capabilities map")
+	}
+}
+
+func TestCRToSpecOldCRWithoutMap(t *testing.T) {
+	cr := &v1alpha1.AgentInstance{
+		Spec: v1alpha1.AgentInstanceSpec{
+			Name:                      "old",
+			ID:                        "bcdfghjklmnp",
+			Namespace:                 "hive-bcdfghjklmnp",
+			BrowserEnabled:            true,
+			BrowserHost:               "browser.example.com",
+			CodeServerEnabled:         true,
+			CodeServerHost:            "code.example.com",
+			OpencodeTerminalEnabled:   true,
+			BuildkitEnabled:           true,
+			DockerConfigCredentialIDs: []string{"cred-1"},
+			RegistryEnabled:           true,
+			K8sSandboxEnabled:         true,
+			K8sAwarenessEnabled:       true,
+		},
+		Status: v1alpha1.AgentInstanceStatus{
+			SandboxNamespace: "hive-bcdfghjklmnp-sandbox",
+		},
+	}
+
+	spec := crToSpec(cr)
+
+	// Flat fields preserved from CR.
+	if !spec.BrowserEnabled || spec.BrowserHost != "browser.example.com" {
+		t.Errorf("browser: enabled=%v host=%q", spec.BrowserEnabled, spec.BrowserHost)
+	}
+	if !spec.CodeServerEnabled || spec.CodeServerHost != "code.example.com" {
+		t.Errorf("code-server: enabled=%v host=%q", spec.CodeServerEnabled, spec.CodeServerHost)
+	}
+	if !spec.BuildkitEnabled {
+		t.Error("BuildkitEnabled should be true")
+	}
+	if !spec.RegistryEnabled {
+		t.Error("RegistryEnabled should be true")
+	}
+	if !spec.K8sSandboxEnabled {
+		t.Error("K8sSandboxEnabled should be true")
+	}
+
+	// Map built from flat fields.
+	if spec.Capabilities == nil {
+		t.Fatal("Capabilities map is nil")
+	}
+	if _, ok := spec.Capabilities["browser"]; !ok {
+		t.Error("missing browser in capabilities map")
+	}
+	if _, ok := spec.Capabilities["k8s-sandbox"]; !ok {
+		t.Error("missing k8s-sandbox in capabilities map")
+	}
+}
+
+func TestCRToSpecNewCRWithMap(t *testing.T) {
+	cr := &v1alpha1.AgentInstance{
+		Spec: v1alpha1.AgentInstanceSpec{
+			Name:      "new",
+			ID:        "bcdfghjklmnp",
+			Namespace: "hive-bcdfghjklmnp",
+			Capabilities: map[string]apiextensionsv1.JSON{
+				"browser": {Raw: mustRaw(t, map[string]interface{}{"web": map[string]interface{}{"external": true, "host": "br.example.com"}})},
+				"buildkit": {Raw: mustRaw(t, map[string]json.RawMessage{
+					"registryCredentialIds": mustRaw(t, []string{"new-cred"}),
+				})},
+				"registry":    {Raw: json.RawMessage("{}")},
+				"k8s-sandbox": {Raw: json.RawMessage("{}")},
+			},
+		},
+		Status: v1alpha1.AgentInstanceStatus{
+			SandboxNamespace: "hive-bcdfghjklmnp-sandbox",
+			Capabilities: map[string]v1alpha1.InstanceCapabilityStatus{
+				"k8s-sandbox": {Phase: "Ready", Namespace: "hive-bcdfghjklmnp-sandbox"},
+				"buildkit":    {Phase: "Ready", Namespace: "hive-bcdfghjklmnp-build"},
+			},
+		},
+	}
+
+	spec := crToSpec(cr)
+
+	// Flat fields derived from map.
+	if !spec.BrowserEnabled || spec.BrowserHost != "br.example.com" {
+		t.Errorf("browser: enabled=%v host=%q", spec.BrowserEnabled, spec.BrowserHost)
+	}
+	if !spec.BuildkitEnabled {
+		t.Error("BuildkitEnabled should be true")
+	}
+	if !reflect.DeepEqual(spec.DockerConfigCredentialIDs, []string{"new-cred"}) {
+		t.Errorf("DockerConfigCredentialIDs = %v", spec.DockerConfigCredentialIDs)
+	}
+	if !spec.RegistryEnabled {
+		t.Error("RegistryEnabled should be true")
+	}
+	if !spec.K8sSandboxEnabled {
+		t.Error("K8sSandboxEnabled should be true")
+	}
+
+	// Status capabilities preserved.
+	if spec.CapabilitiesStatus == nil {
+		t.Fatal("CapabilitiesStatus is nil")
+	}
+	sandboxStatus := spec.CapabilitiesStatus["k8s-sandbox"]
+	if sandboxStatus.Phase != "Ready" || sandboxStatus.Namespace != "hive-bcdfghjklmnp-sandbox" {
+		t.Errorf("k8s-sandbox status = %+v", sandboxStatus)
+	}
+	buildkitStatus := spec.CapabilitiesStatus["buildkit"]
+	if buildkitStatus.Phase != "Ready" || buildkitStatus.Namespace != "hive-bcdfghjklmnp-build" {
+		t.Errorf("buildkit status = %+v", buildkitStatus)
+	}
+}
+
+func TestSpecToCRCapabilitiesStatusRoundTrip(t *testing.T) {
+	spec := StoredSpec{
+		Name: "test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		BrowserEnabled: true,
+		CapabilitiesStatus: map[string]v1alpha1.InstanceCapabilityStatus{
+			"k8s-sandbox": {Phase: "Ready", Message: "all good", Namespace: "hive-bcdfghjklmnp-sandbox"},
+			"registry":    {Phase: "Failed", Message: "some error"},
+		},
+	}
+	cr := specToCR(spec, "agenthive")
+	restored := crToSpec(cr)
+
+	if !reflect.DeepEqual(restored.CapabilitiesStatus, spec.CapabilitiesStatus) {
+		t.Errorf("status round trip differs:\ngot  %+v\nwant %+v", restored.CapabilitiesStatus, spec.CapabilitiesStatus)
+	}
+}
+
+func TestAliasRoundtripIdempotent(t *testing.T) {
+	spec := &StoredSpec{
+		Name: "idempotent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		BrowserEnabled: true, BrowserHost: "b.example.com",
+		BuildkitEnabled:           true,
+		DockerConfigCredentialIDs: []string{"id-1"},
+		RegistryEnabled:           true,
+	}
+
+	// First normalization: builds map from flat fields.
+	normalizeCapabilities(spec)
+	cap1 := deepCopyMap(spec.Capabilities)
+
+	// Second normalization: should be a no-op since map is already set.
+	normalizeCapabilities(spec)
+	cap2 := deepCopyMap(spec.Capabilities)
+
+	if !mapsEqual(cap1, cap2) {
+		t.Error("normalizeCapabilities is not idempotent")
+	}
+}
+
+func TestRoundTripLegacyToNewAndBack(t *testing.T) {
+	// Start with a legacy spec (only flat fields, no map).
+	legacy := StoredSpec{
+		Name: "legacy", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		BrowserEnabled: true, BrowserHost: "b.example.com",
+		CodeServerEnabled: true, CodeServerHost: "c.example.com",
+		BuildkitEnabled:           true,
+		DockerConfigCredentialIDs: []string{"cred-1"},
+		RegistryEnabled:           true,
+		K8sSandboxEnabled:         true,
+		K8sAwarenessEnabled:       true,
+	}
+
+	// spec -> CR -> spec: should produce map + flat fields.
+	cr := specToCR(legacy, "agenthive")
+	restored := crToSpec(cr)
+
+	// Flat fields must agree.
+	if restored.BrowserEnabled != legacy.BrowserEnabled || restored.BrowserHost != legacy.BrowserHost {
+		t.Errorf("browser mismatch: %+v vs %+v", restored, legacy)
+	}
+	if restored.CodeServerEnabled != legacy.CodeServerEnabled {
+		t.Error("code-server mismatch")
+	}
+	if restored.BuildkitEnabled != legacy.BuildkitEnabled {
+		t.Error("buildkit mismatch")
+	}
+	if !reflect.DeepEqual(restored.DockerConfigCredentialIDs, legacy.DockerConfigCredentialIDs) {
+		t.Errorf("dockerConfigCredentialIDs mismatch: %+v vs %+v", restored.DockerConfigCredentialIDs, legacy.DockerConfigCredentialIDs)
+	}
+
+	// Map must exist.
+	if restored.Capabilities == nil {
+		t.Fatal("map is nil")
+	}
+
+	// Round-trip again: should be stable.
+	cr2 := specToCR(restored, "agenthive")
+	restored2 := crToSpec(cr2)
+
+	if !reflect.DeepEqual(restored.Capabilities, restored2.Capabilities) {
+		t.Error("capabilities map not stable across round trips")
+	}
+	if restored.BrowserEnabled != restored2.BrowserEnabled {
+		t.Error("flat fields changed on second round trip")
+	}
+}
+
+func TestNormalizeCapabilitiesAliasRowsRoundTrip(t *testing.T) {
+	rows := []struct {
+		name string
+		spec StoredSpec
+	}{
+		{"toolbox", StoredSpec{ToolsDeliveryMode: "image-volume"}},
+		{"browser", StoredSpec{ToolboxDisabled: true, BrowserEnabled: true, BrowserHost: "browser.example.com"}},
+		{"code-server", StoredSpec{ToolboxDisabled: true, CodeServerEnabled: true, CodeServerHost: "code.example.com"}},
+		{"terminal", StoredSpec{ToolboxDisabled: true, OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com"}},
+		{"buildkit", StoredSpec{ToolboxDisabled: true, BuildkitEnabled: true, DockerConfigCredentialIDs: []string{"cred-1"}}},
+		{"registry", StoredSpec{ToolboxDisabled: true, RegistryEnabled: true}},
+		{"k8s-sandbox", StoredSpec{ToolboxDisabled: true, K8sSandboxEnabled: true}},
+		{"k8s-awareness", StoredSpec{ToolboxDisabled: true, K8sAwarenessEnabled: true}},
+	}
+
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			want := row.spec
+			normalizeCapabilities(&row.spec)
+			got := StoredSpec{Capabilities: row.spec.Capabilities}
+			normalizeCapabilities(&got)
+
+			if !sameCapabilityAliases(got, want) {
+				t.Errorf("round trip aliases differ:\ngot  %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+func TestNormalizeCapabilitiesAbsentClearsDerivedValues(t *testing.T) {
+	spec := &StoredSpec{
+		Capabilities:              map[string]json.RawMessage{"registry": json.RawMessage("{}")},
+		ToolsDeliveryMode:         "image-volume",
+		OpencodeTerminalEnabled:   true,
+		OpencodeTerminalHost:      "old-tty.example.com",
+		BrowserEnabled:            true,
+		BrowserHost:               "old-browser.example.com",
+		CodeServerEnabled:         true,
+		CodeServerHost:            "old-code.example.com",
+		BuildkitEnabled:           true,
+		DockerConfigCredentialIDs: []string{"old-credential"},
+		K8sSandboxEnabled:         true,
+		K8sAwarenessEnabled:       true,
+	}
+
+	normalizeCapabilities(spec)
+
+	if spec.ToolboxDisabled != true {
+		t.Errorf("toolbox disabled should be true when absent from map")
+	}
+	if spec.ToolsDeliveryMode != "image-volume" {
+		t.Errorf("toolsDeliveryMode should be preserved when toolbox absent from map: got %q", spec.ToolsDeliveryMode)
+	}
+	if spec.OpencodeTerminalEnabled || spec.OpencodeTerminalHost != "" || spec.BrowserEnabled || spec.BrowserHost != "" || spec.CodeServerEnabled || spec.CodeServerHost != "" {
+		t.Errorf("surface aliases not reset: %+v", spec)
+	}
+	if spec.BuildkitEnabled || spec.K8sSandboxEnabled || spec.K8sAwarenessEnabled {
+		t.Errorf("capability aliases not reset: %+v", spec)
+	}
+	if spec.DockerConfigCredentialIDs == nil || len(spec.DockerConfigCredentialIDs) != 1 {
+		t.Errorf("dockerConfigCredentialIDs should be preserved when buildkit absent from map: %+v", spec.DockerConfigCredentialIDs)
+	}
+	if !spec.RegistryEnabled {
+		t.Error("present registry capability should remain enabled")
+	}
+}
+
+func sameCapabilityAliases(got, want StoredSpec) bool {
+	gotDelivery := got.ToolsDeliveryMode
+	wantDelivery := want.ToolsDeliveryMode
+	if gotDelivery == "" {
+		gotDelivery = "copy"
+	}
+	if wantDelivery == "" {
+		wantDelivery = "copy"
+	}
+	return got.ToolboxDisabled == want.ToolboxDisabled &&
+		gotDelivery == wantDelivery &&
+		got.BrowserEnabled == want.BrowserEnabled && got.BrowserHost == want.BrowserHost &&
+		got.CodeServerEnabled == want.CodeServerEnabled && got.CodeServerHost == want.CodeServerHost &&
+		got.OpencodeTerminalEnabled == want.OpencodeTerminalEnabled && got.OpencodeTerminalHost == want.OpencodeTerminalHost &&
+		got.BuildkitEnabled == want.BuildkitEnabled && reflect.DeepEqual(got.DockerConfigCredentialIDs, want.DockerConfigCredentialIDs) &&
+		got.RegistryEnabled == want.RegistryEnabled && got.K8sSandboxEnabled == want.K8sSandboxEnabled && got.K8sAwarenessEnabled == want.K8sAwarenessEnabled
+}
+
+func checkCapability(t *testing.T, m map[string]json.RawMessage, key string, want map[string]interface{}) {
+	t.Helper()
+	raw, ok := m[key]
+	if !ok {
+		t.Errorf("missing capability %q", key)
+		return
+	}
+	var got map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal %q: %v", key, err)
+	}
+	for k, wantValue := range want {
+		gotValue, ok := got[k]
+		if !ok {
+			t.Errorf("%s: missing key %q", key, k)
+			continue
+		}
+		wantRaw, err := json.Marshal(wantValue)
+		if err != nil {
+			t.Fatalf("marshal expected value for %s.%s: %v", key, k, err)
+		}
+		var gotDecoded, wantDecoded interface{}
+		if err := json.Unmarshal(gotValue, &gotDecoded); err != nil {
+			t.Fatalf("unmarshal %s.%s: %v", key, k, err)
+		}
+		if err := json.Unmarshal(wantRaw, &wantDecoded); err != nil {
+			t.Fatalf("unmarshal expected %s.%s: %v", key, k, err)
+		}
+		if !reflect.DeepEqual(gotDecoded, wantDecoded) {
+			t.Errorf("%s.%s = %v, want %v", key, k, gotDecoded, wantDecoded)
+		}
+	}
+}
+
+func mustRaw(t *testing.T, v interface{}) json.RawMessage {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	return b
+}
+
+func deepCopyMap(m map[string]json.RawMessage) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(m))
+	for k, v := range m {
+		out[k] = append([]byte(nil), v...)
+	}
+	return out
+}
+
+func mapsEqual(a, b map[string]json.RawMessage) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		vb, ok := b[k]
+		if !ok {
+			return false
+		}
+		if !reflect.DeepEqual(v, vb) {
+			return false
+		}
+	}
+	return true
+}

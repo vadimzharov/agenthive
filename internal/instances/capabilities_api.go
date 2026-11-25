@@ -1,0 +1,680 @@
+package instances
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// HasFlatCapabilityFields returns true when any of the deprecated flat
+// capability fields in the request are present.
+func HasFlatCapabilityFields(req *CreateRequest) bool {
+	return req.ToolboxEnabled != nil || req.ToolsDeliveryMode != "" ||
+		req.BrowserEnabled != nil || req.BrowserHost != nil ||
+		req.CodeServerEnabled != nil || req.CodeServerHost != nil ||
+		req.OpencodeTerminalEnabled != nil || req.OpencodeTerminalHost != nil ||
+		req.BuildkitEnabled != nil ||
+		req.RegistryEnabled != nil ||
+		req.K8sSandboxEnabled != nil ||
+		req.K8sAwarenessEnabled != nil
+}
+
+func HasFlatCapabilityFieldsUpdate(req *UpdateRequest) bool {
+	return req.ToolboxEnabled != nil || req.ToolsDeliveryMode != "" ||
+		req.BrowserEnabled != nil || req.BrowserHost != nil ||
+		req.CodeServerEnabled != nil || req.CodeServerHost != nil ||
+		req.OpencodeTerminalEnabled != nil || req.OpencodeTerminalHost != nil ||
+		req.BuildkitEnabled != nil ||
+		req.RegistryEnabled != nil ||
+		req.K8sSandboxEnabled != nil ||
+		req.K8sAwarenessEnabled != nil
+}
+
+// CapabilityConflictError is returned when a request sets both a flat
+// capability field and the equivalent map entry to different values.
+type CapabilityConflictError struct {
+	FlatField, MapPath string
+}
+
+func (e *CapabilityConflictError) Error() string {
+	return fmt.Sprintf("%s conflicts with %s", e.FlatField, e.MapPath)
+}
+
+// translateCreateFlatToCapabilities translates flat capability fields in a
+// CreateRequest into map operations on spec.Capabilities.
+//
+// When req.Capabilities is nil (flat fields only), spec.Capabilities is left
+// nil so normalizeCapabilities builds the map from the defaulted flat spec.
+// When req.Capabilities is non-nil, flat fields are merged strictly with
+// conflict detection.
+func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec) (bool, error) {
+	usedFlat := HasFlatCapabilityFields(req)
+
+	if req.Capabilities == nil && !usedFlat {
+		return false, nil
+	}
+
+	// No map in request: leave spec.Capabilities nil so normalizeCapabilities
+	// builds the map from the defaulted flat fields.
+	if req.Capabilities == nil {
+		return usedFlat, nil
+	}
+
+	// Validate the map's types before any merging.
+	if err := validateCapabilitiesMapTypes(req.Capabilities); err != nil {
+		return usedFlat, err
+	}
+
+	// Start with the map from the request.
+	capMap := make(map[string]json.RawMessage)
+	for k, v := range req.Capabilities {
+		capMap[k] = v
+	}
+
+	// Apply flat fields strictly against the map.
+	if err := applyCreateFlatFieldsStrict(req, capMap); err != nil {
+		return usedFlat, err
+	}
+
+	spec.Capabilities = capMap
+	return usedFlat, nil
+}
+
+// applyCreateFlatFieldsStrict applies flat fields to a capabilities map with
+// strict conflict detection.
+func applyCreateFlatFieldsStrict(req *CreateRequest, capMap map[string]json.RawMessage) error {
+	// Toolbox
+	if req.ToolboxEnabled != nil {
+		if *req.ToolboxEnabled {
+			if _, ok := capMap["toolbox"]; !ok {
+				capMap["toolbox"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["toolbox"]; ok {
+				return &CapabilityConflictError{FlatField: "toolboxEnabled", MapPath: "capabilities.toolbox"}
+			}
+			delete(capMap, "toolbox")
+		}
+	}
+	if req.ToolsDeliveryMode != "" {
+		if raw, ok := capMap["toolbox"]; ok {
+			var obj map[string]json.RawMessage
+			if err := json.Unmarshal(raw, &obj); err != nil {
+				return fmt.Errorf("capabilities.toolbox: invalid JSON")
+			}
+			if d, exists := obj["delivery"]; exists {
+				var s string
+				if err := json.Unmarshal(d, &s); err == nil && s != req.ToolsDeliveryMode {
+					return &CapabilityConflictError{FlatField: "toolsDeliveryMode", MapPath: "capabilities.toolbox.delivery"}
+				}
+			}
+			obj["delivery"] = json.RawMessage(fmt.Sprintf(`"%s"`, req.ToolsDeliveryMode))
+			newRaw, _ := json.Marshal(obj)
+			capMap["toolbox"] = newRaw
+		} else {
+			capMap["toolbox"] = json.RawMessage(fmt.Sprintf(`{"delivery":"%s"}`, req.ToolsDeliveryMode))
+		}
+	}
+
+	// Browser
+	if req.BrowserEnabled != nil {
+		if *req.BrowserEnabled {
+			if _, ok := capMap["browser"]; !ok {
+				capMap["browser"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["browser"]; ok {
+				return &CapabilityConflictError{FlatField: "browserEnabled", MapPath: "capabilities.browser"}
+			}
+			delete(capMap, "browser")
+		}
+	}
+	if req.BrowserHost != nil {
+		host := *req.BrowserHost
+		if err := mergeSurfaceHostStrict(capMap, "browser", "web", host); err != nil {
+			return err
+		}
+	}
+
+	// Code-server
+	if req.CodeServerEnabled != nil {
+		if *req.CodeServerEnabled {
+			if _, ok := capMap["code-server"]; !ok {
+				capMap["code-server"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["code-server"]; ok {
+				return &CapabilityConflictError{FlatField: "codeServerEnabled", MapPath: "capabilities.code-server"}
+			}
+			delete(capMap, "code-server")
+		}
+	}
+	if req.CodeServerHost != nil {
+		host := *req.CodeServerHost
+		if err := mergeSurfaceHostStrict(capMap, "code-server", "ide", host); err != nil {
+			return err
+		}
+	}
+
+	// Terminal
+	if req.OpencodeTerminalEnabled != nil {
+		if *req.OpencodeTerminalEnabled {
+			if _, ok := capMap["terminal"]; !ok {
+				capMap["terminal"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["terminal"]; ok {
+				return &CapabilityConflictError{FlatField: "opencodeTerminalEnabled", MapPath: "capabilities.terminal"}
+			}
+			delete(capMap, "terminal")
+		}
+	}
+	if req.OpencodeTerminalHost != nil {
+		host := *req.OpencodeTerminalHost
+		if err := mergeSurfaceHostStrict(capMap, "terminal", "tty", host); err != nil {
+			return err
+		}
+	}
+
+	// Buildkit
+	if req.BuildkitEnabled != nil {
+		if *req.BuildkitEnabled {
+			if _, ok := capMap["buildkit"]; !ok {
+				capMap["buildkit"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["buildkit"]; ok {
+				return &CapabilityConflictError{FlatField: "buildkitEnabled", MapPath: "capabilities.buildkit"}
+			}
+			delete(capMap, "buildkit")
+		}
+	}
+
+	// Registry
+	if req.RegistryEnabled != nil {
+		if *req.RegistryEnabled {
+			if _, ok := capMap["registry"]; !ok {
+				capMap["registry"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["registry"]; ok {
+				return &CapabilityConflictError{FlatField: "registryEnabled", MapPath: "capabilities.registry"}
+			}
+			delete(capMap, "registry")
+		}
+	}
+
+	// K8s sandbox
+	if req.K8sSandboxEnabled != nil {
+		if *req.K8sSandboxEnabled {
+			if _, ok := capMap["k8s-sandbox"]; !ok {
+				capMap["k8s-sandbox"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["k8s-sandbox"]; ok {
+				return &CapabilityConflictError{FlatField: "k8sSandboxEnabled", MapPath: "capabilities.k8s-sandbox"}
+			}
+			delete(capMap, "k8s-sandbox")
+		}
+	}
+
+	// K8s awareness
+	if req.K8sAwarenessEnabled != nil {
+		if *req.K8sAwarenessEnabled {
+			if _, ok := capMap["k8s-awareness"]; !ok {
+				capMap["k8s-awareness"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["k8s-awareness"]; ok {
+				return &CapabilityConflictError{FlatField: "k8sAwarenessEnabled", MapPath: "capabilities.k8s-awareness"}
+			}
+			delete(capMap, "k8s-awareness")
+		}
+	}
+
+	return nil
+}
+
+// mergeSurfaceHostStrict merges a host value into a surface capability entry
+// with strict conflict detection. Returns 400 on conflict.
+func mergeSurfaceHostStrict(capMap map[string]json.RawMessage, capID, surfaceKey, host string) error {
+	if raw, ok := capMap[capID]; ok {
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			return fmt.Errorf("capabilities.%s: invalid JSON", capID)
+		}
+		if surfaceRaw, exists := obj[surfaceKey]; exists {
+			var surface map[string]interface{}
+			if err := json.Unmarshal(surfaceRaw, &surface); err != nil {
+				return fmt.Errorf("capabilities.%s.%s: invalid JSON", capID, surfaceKey)
+			}
+			if existingHost, ok := surface["host"].(string); ok && existingHost != "" && existingHost != host {
+				return &CapabilityConflictError{
+					FlatField: flatFieldForSurface(capID, surfaceKey, "host"),
+					MapPath:   fmt.Sprintf("capabilities.%s.%s.host", capID, surfaceKey),
+				}
+			}
+			if host != "" {
+				surface["external"] = true
+				surface["host"] = host
+			} else {
+				if existingExternal, ok := surface["external"].(bool); ok && existingExternal {
+					return &CapabilityConflictError{
+						FlatField: flatFieldForSurface(capID, surfaceKey, "host"),
+						MapPath:   fmt.Sprintf("capabilities.%s.%s.external", capID, surfaceKey),
+					}
+				}
+				surface["external"] = false
+				delete(surface, "host")
+			}
+			newSurface, _ := json.Marshal(surface)
+			obj[surfaceKey] = newSurface
+		} else {
+			surface := map[string]interface{}{"external": host != ""}
+			if host != "" {
+				surface["host"] = host
+			}
+			v, _ := json.Marshal(surface)
+			obj[surfaceKey] = v
+		}
+		newRaw, _ := json.Marshal(obj)
+		capMap[capID] = newRaw
+	} else {
+		capMap[capID] = json.RawMessage(`{}`)
+		surface := map[string]interface{}{"external": host != ""}
+		if host != "" {
+			surface["host"] = host
+		}
+		obj, _ := json.Marshal(map[string]interface{}{surfaceKey: surface})
+		capMap[capID] = obj
+	}
+	return nil
+}
+
+// flatFieldForSurface returns the flat field name for a surface host.
+func flatFieldForSurface(capID, surfaceKey, field string) string {
+	switch capID {
+	case "browser":
+		return "browserHost"
+	case "code-server":
+		return "codeServerHost"
+	case "terminal":
+		return "opencodeTerminalHost"
+	}
+	return field
+}
+
+// translateUpdateFlatToCapabilities translates flat capability fields in an
+// UpdateRequest into map operations on spec.Capabilities. It merges with the
+// existing map and detects conflicts.
+func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec) (bool, error) {
+	usedFlat := HasFlatCapabilityFieldsUpdate(req)
+
+	if req.Capabilities == nil && !usedFlat {
+		return false, nil
+	}
+
+	// Ensure spec has a map.
+	if spec.Capabilities == nil {
+		spec.Capabilities = make(map[string]json.RawMessage)
+	}
+
+	// Validate the map's types before any merging.
+	if req.Capabilities != nil {
+		if err := validateCapabilitiesMapTypes(req.Capabilities); err != nil {
+			return usedFlat, err
+		}
+	}
+
+	// Process the capabilities map first (merge or remove).
+	if req.Capabilities != nil {
+		for id, raw := range req.Capabilities {
+			var v interface{}
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return usedFlat, fmt.Errorf("capabilities.%s: invalid JSON", id)
+			}
+			if v == nil {
+				delete(spec.Capabilities, id)
+			} else {
+				if err := mergeCapabilitySettings(spec.Capabilities, id, raw); err != nil {
+					return usedFlat, err
+				}
+			}
+		}
+	}
+
+	// Apply flat fields strictly against the merged map.
+	if err := applyUpdateFlatFieldsStrict(req, spec.Capabilities); err != nil {
+		return usedFlat, err
+	}
+
+	return usedFlat, nil
+}
+
+// applyUpdateFlatFieldsStrict applies flat fields to a capabilities map with
+// strict conflict detection for updates.
+func applyUpdateFlatFieldsStrict(req *UpdateRequest, capMap map[string]json.RawMessage) error {
+	// Toolbox
+	if req.ToolboxEnabled != nil {
+		if *req.ToolboxEnabled {
+			if _, ok := capMap["toolbox"]; !ok {
+				capMap["toolbox"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["toolbox"]; ok {
+				return &CapabilityConflictError{FlatField: "toolboxEnabled", MapPath: "capabilities.toolbox"}
+			}
+			delete(capMap, "toolbox")
+		}
+	}
+
+	// Browser
+	if req.BrowserEnabled != nil {
+		if *req.BrowserEnabled {
+			if _, ok := capMap["browser"]; !ok {
+				capMap["browser"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["browser"]; ok {
+				return &CapabilityConflictError{FlatField: "browserEnabled", MapPath: "capabilities.browser"}
+			}
+			delete(capMap, "browser")
+		}
+	}
+	if req.BrowserHost != nil {
+		host := *req.BrowserHost
+		if err := mergeSurfaceHostStrict(capMap, "browser", "web", host); err != nil {
+			return err
+		}
+	}
+
+	// Code-server
+	if req.CodeServerEnabled != nil {
+		if *req.CodeServerEnabled {
+			if _, ok := capMap["code-server"]; !ok {
+				capMap["code-server"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["code-server"]; ok {
+				return &CapabilityConflictError{FlatField: "codeServerEnabled", MapPath: "capabilities.code-server"}
+			}
+			delete(capMap, "code-server")
+		}
+	}
+	if req.CodeServerHost != nil {
+		host := *req.CodeServerHost
+		if err := mergeSurfaceHostStrict(capMap, "code-server", "ide", host); err != nil {
+			return err
+		}
+	}
+
+	// Terminal
+	if req.OpencodeTerminalEnabled != nil {
+		if *req.OpencodeTerminalEnabled {
+			if _, ok := capMap["terminal"]; !ok {
+				capMap["terminal"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["terminal"]; ok {
+				return &CapabilityConflictError{FlatField: "opencodeTerminalEnabled", MapPath: "capabilities.terminal"}
+			}
+			delete(capMap, "terminal")
+		}
+	}
+	if req.OpencodeTerminalHost != nil {
+		host := *req.OpencodeTerminalHost
+		if err := mergeSurfaceHostStrict(capMap, "terminal", "tty", host); err != nil {
+			return err
+		}
+	}
+
+	// Buildkit
+	if req.BuildkitEnabled != nil {
+		if *req.BuildkitEnabled {
+			if _, ok := capMap["buildkit"]; !ok {
+				capMap["buildkit"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["buildkit"]; ok {
+				return &CapabilityConflictError{FlatField: "buildkitEnabled", MapPath: "capabilities.buildkit"}
+			}
+			delete(capMap, "buildkit")
+		}
+	}
+
+	// Registry
+	if req.RegistryEnabled != nil {
+		if *req.RegistryEnabled {
+			if _, ok := capMap["registry"]; !ok {
+				capMap["registry"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["registry"]; ok {
+				return &CapabilityConflictError{FlatField: "registryEnabled", MapPath: "capabilities.registry"}
+			}
+			delete(capMap, "registry")
+		}
+	}
+
+	// K8s sandbox
+	if req.K8sSandboxEnabled != nil {
+		if *req.K8sSandboxEnabled {
+			if _, ok := capMap["k8s-sandbox"]; !ok {
+				capMap["k8s-sandbox"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["k8s-sandbox"]; ok {
+				return &CapabilityConflictError{FlatField: "k8sSandboxEnabled", MapPath: "capabilities.k8s-sandbox"}
+			}
+			delete(capMap, "k8s-sandbox")
+		}
+	}
+
+	// K8s awareness
+	if req.K8sAwarenessEnabled != nil {
+		if *req.K8sAwarenessEnabled {
+			if _, ok := capMap["k8s-awareness"]; !ok {
+				capMap["k8s-awareness"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["k8s-awareness"]; ok {
+				return &CapabilityConflictError{FlatField: "k8sAwarenessEnabled", MapPath: "capabilities.k8s-awareness"}
+			}
+			delete(capMap, "k8s-awareness")
+		}
+	}
+
+	return nil
+}
+
+// mergeCapabilitySettings merges a JSON object into the existing capability
+// entry in capMap.
+func mergeCapabilitySettings(capMap map[string]json.RawMessage, id string, newRaw json.RawMessage) error {
+	existingRaw, ok := capMap[id]
+	if !ok {
+		capMap[id] = newRaw
+		return nil
+	}
+	var existing, incoming map[string]json.RawMessage
+	if err := json.Unmarshal(existingRaw, &existing); err != nil {
+		return fmt.Errorf("capabilities.%s: invalid existing JSON", id)
+	}
+	if err := json.Unmarshal(newRaw, &incoming); err != nil {
+		return fmt.Errorf("capabilities.%s: invalid JSON", id)
+	}
+	for k, v := range incoming {
+		existing[k] = v
+	}
+	merged, _ := json.Marshal(existing)
+	capMap[id] = merged
+	return nil
+}
+
+// validateCapabilitiesMapTypes validates that every entry in the capabilities
+// map is valid JSON and references a known capability ID. null values are
+// allowed (used in updates to remove a capability).
+func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage) error {
+	for id, raw := range capMap {
+		cap := FindCatalogCapability(id)
+		if cap == nil {
+			return fmt.Errorf("capabilities.%s: unknown capability id", id)
+		}
+		var v interface{}
+		if err := json.Unmarshal(raw, &v); err != nil {
+			return fmt.Errorf("capabilities.%s: invalid JSON", id)
+		}
+		if v == nil {
+			// null is allowed in updates to remove a capability.
+			continue
+		}
+		obj, ok := v.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("capabilities.%s: must be an object", id)
+		}
+		// Validate settings keys against schema.
+		schemaByKey := make(map[string]SettingSchema)
+		for _, s := range cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil).Settings {
+			schemaByKey[s.Key] = s
+		}
+		for key := range obj {
+			if _, known := schemaByKey[key]; !known {
+				return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
+			}
+		}
+	}
+	return nil
+}
+
+// validateCapabilitiesMap validates every entry in the capabilities map
+// against the catalog. It checks:
+// - unknown capability IDs
+// - unknown setting keys
+// - wrong types
+// - compatibility (agent type/mode)
+// - requires.toolbox
+// - terminal on claude/codex
+func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string) error {
+	if spec.Capabilities == nil {
+		return nil
+	}
+
+	for id, raw := range spec.Capabilities {
+		cap := FindCatalogCapability(id)
+		if cap == nil {
+			return fmt.Errorf("capabilities.%s: unknown capability id", id)
+		}
+
+		// Validate settings against catalog schema.
+		if err := validateCapabilitySettings(id, raw, cap); err != nil {
+			return err
+		}
+
+		// Check compatibility from catalog info.
+		info := cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+		if info.Compatibility != nil {
+			if !containsSlice(info.Compatibility.AgentTypes, "*") && !containsSlice(info.Compatibility.AgentTypes, string(agentType)) {
+				return fmt.Errorf("capabilities.%s: not compatible with agent type %s", id, agentType)
+			}
+			if mode != "" && len(info.Compatibility.Modes) > 0 && !containsSlice(info.Compatibility.Modes, mode) {
+				return fmt.Errorf("capabilities.%s: not compatible with mode %s", id, mode)
+			}
+			// Terminal is built-in for claude/codex.
+			if id == "terminal" && len(info.Compatibility.BuiltInFor) > 0 {
+				for _, bt := range info.Compatibility.BuiltInFor {
+					if string(agentType) == bt {
+						return fmt.Errorf("capabilities.terminal: terminal is built-in for %s", agentType)
+					}
+				}
+			}
+		}
+
+		// Check requires.toolbox on the map (not spec.ToolboxDisabled).
+		if info.Requires != nil && info.Requires.Toolbox {
+			if _, hasToolbox := spec.Capabilities["toolbox"]; !hasToolbox {
+				return fmt.Errorf("capabilities.%s: requires capabilities.toolbox", id)
+			}
+		}
+	}
+
+	return nil
+}
+
+// validateCapabilitySettings validates the settings in a capability entry
+// against its catalog schema.
+func validateCapabilitySettings(id string, raw json.RawMessage, cap *CatalogCapability) error {
+	var settings map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &settings); err != nil {
+		return fmt.Errorf("capabilities.%s: invalid JSON", id)
+	}
+
+	schemaByKey := make(map[string]SettingSchema)
+	for _, s := range cap.DescribeForCatalog(true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil).Settings {
+		schemaByKey[s.Key] = s
+	}
+
+	for key, val := range settings {
+		schema, ok := schemaByKey[key]
+		if !ok {
+			return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
+		}
+
+		if err := validateSettingValue(schema, val); err != nil {
+			return fmt.Errorf("capabilities.%s.%s: %s", id, key, err.Error())
+		}
+	}
+
+	return nil
+}
+
+// validateSettingValue validates a setting value against its schema type.
+func validateSettingValue(schema SettingSchema, raw json.RawMessage) error {
+	switch schema.Type {
+	case "string":
+		var s string
+		return json.Unmarshal(raw, &s)
+	case "bool":
+		var b bool
+		return json.Unmarshal(raw, &b)
+	case "enum":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return err
+		}
+		for _, v := range schema.Values {
+			if s == v {
+				return nil
+			}
+		}
+		return fmt.Errorf("value %q not in allowed values %v", s, schema.Values)
+	case "credentialRefs":
+		var ids []string
+		return json.Unmarshal(raw, &ids)
+	case "surface":
+		var surface map[string]interface{}
+		if err := json.Unmarshal(raw, &surface); err != nil {
+			return err
+		}
+		for k := range surface {
+			switch k {
+			case "external", "host", "password":
+			default:
+				return fmt.Errorf("unknown surface key %q", k)
+			}
+		}
+		return nil
+	case "int", "quantity", "image", "resources", "secret", "quota":
+		// These are validated more strictly in the API layer.
+		return nil
+	default:
+		return nil
+	}
+}
+
+// containsSlice returns true if s is in the slice.
+func containsSlice(slice []string, s string) bool {
+	for _, v := range slice {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
