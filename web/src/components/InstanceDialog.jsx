@@ -73,18 +73,16 @@ function MissingRefRow({ name, onDetach, credential = false }) {
 }
 
 // [request field, hostTouched key, defaultHosts surface name] for the
-// four public hostnames. On Create, a field the user never edited is
+// agent's own public hostname. On Create, a field the user never edited is
 // omitted from the request so the server assigns hive-<id>-<suffix>.
 // <domain> (issue #110); see HostField. The third value is the surface
 // name sent to CreateRequest.defaultHosts when "Generate default" is
-// toggled on.
+// toggled on. Capability surface hosts (code-server, browser, terminal)
+// are now managed through the capabilities map, not flat form fields.
 const HOST_FIELDS = [
   ["ingressHost", "ingress", "ingress"],
-  ["codeServerHost", "codeServer", "codeServer"],
-  ["browserHost", "browser", "browser"],
-  ["opencodeTerminalHost", "terminal", "opencodeTerminal"],
 ];
-const NO_HOSTS_TOUCHED = { ingress: false, codeServer: false, browser: false, terminal: false };
+const NO_HOSTS_TOUCHED = { ingress: false };
 
 // HostField is one public-hostname input. Editing an existing instance it
 // is a plain text field. Creating one, an untouched field shows the
@@ -162,8 +160,6 @@ const EMPTY_FORM = {
   imageTag: "",
   toolsImageRepository: "",
   toolsImageTag: "",
-  toolsDeliveryMode: "copy",
-  toolboxEnabled: true,
   storageConfigSize: "",
   storageDataSize: "",
   storageWorkspaceSize: "",
@@ -173,19 +169,6 @@ const EMPTY_FORM = {
   cloneIntoSubdir: false,
   ingressHost: "",
   serverPassword: "",
-  codeServerEnabled: false,
-  codeServerHost: "",
-  codeServerPassword: "",
-  browserEnabled: false,
-  browserHost: "",
-  browserPassword: "",
-  opencodeTerminalEnabled: true,
-  opencodeTerminalHost: "",
-  buildkitEnabled: false,
-  buildkitIsolation: "",
-  registryEnabled: false,
-  k8sSandboxEnabled: false,
-  k8sAwarenessEnabled: false,
   llmBaseUrl: "",
   llmModels: "",
   llmSetDefault: false,
@@ -325,7 +308,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setGatedFields([]);
     setSelectedEndpoint(CUSTOM_ENDPOINT);
     setHostTouched(NO_HOSTS_TOUCHED);
-    setHostExposed({ ingress: false, codeServer: false, browser: false, terminal: false });
+    setHostExposed({ ingress: false });
     setActiveStep(instance ? 5 : 0);
     setHelpOpen(true);
     setCredsLoaded(false);
@@ -423,7 +406,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           setCapabilities(baseline);
         } else {
           setCapabilitiesBaseline({});
-          setCapabilities({});
+          setCapabilities({ toolbox: { delivery: "copy" } });
         }
       })
       .catch(() => setCatalog([]));
@@ -441,8 +424,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         imageTag: s.imageTag || "",
         toolsImageRepository: s.toolsImageRepository || "",
         toolsImageTag: s.toolsImageTag || "",
-        toolsDeliveryMode: s.toolsDeliveryMode || "copy",
-        toolboxEnabled: !s.toolboxDisabled,
         storageConfigSize: s.storageConfigSize || "",
         storageDataSize: s.storageDataSize || "",
         storageWorkspaceSize: s.storageWorkspaceSize || "",
@@ -452,17 +433,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         llmBaseUrl: s.llmBaseUrl || "",
         llmModels: (s.llmModels || []).join("\n"),
         llmSetDefault: s.llmSetDefault === true,
-        codeServerEnabled: s.codeServerEnabled === true,
-        codeServerHost: s.codeServerHost || "",
-        browserEnabled: s.browserEnabled === true,
-        browserHost: s.browserHost || "",
-        opencodeTerminalEnabled: s.opencodeTerminalEnabled === true,
-        opencodeTerminalHost: s.opencodeTerminalHost || "",
-        buildkitEnabled: s.buildkitEnabled === true,
-        buildkitIsolation: instance.buildkitIsolation || "",
-        registryEnabled: s.registryEnabled === true,
-        k8sSandboxEnabled: s.k8sSandboxEnabled === true,
-        k8sAwarenessEnabled: s.k8sAwarenessEnabled === true,
         sshCredentialId: s.sshCredentialId || s.sshCredentialName || NONE,
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
@@ -501,7 +471,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       ...f,
       agentType: value,
       restoreConfigFrom: NONE,
-      opencodeTerminalEnabled: value === "opencode" && f.mode !== "task",
     }));
     if (!editingName) autoFillImage(value);
   }
@@ -600,8 +569,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       imageTag: form.imageTag,
       toolsImageRepository: form.toolsImageRepository,
       toolsImageTag: form.toolsImageTag,
-      toolsDeliveryMode: form.toolsDeliveryMode,
-      toolboxEnabled: form.toolboxEnabled,
       storageConfigSize: form.storageConfigSize,
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
@@ -806,7 +773,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
-  const toolboxOff = !form.toolboxEnabled;
+  const toolboxOff = !Object.hasOwn(capabilities, "toolbox");
   // Things turned on that the minimal runtime can't serve -- the backend
   // rejects saving with any of these while the toolbox is off.
   const toolboxConflicts = toolboxOff
@@ -1269,7 +1236,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           ...f,
                           mode: v,
                           restoreConfigFrom: NONE,
-                          opencodeTerminalEnabled: v !== "task" && f.agentType === "opencode",
                         }))}
                         disabled={!!editingName}
                       />
@@ -1391,8 +1357,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <Hint>Optional tools on top of the agent runtime (kubectl, helm, git, compilers, ...) -- pick one of the images configured on the Harness page.</Hint>
                     <label className="flex items-center gap-2 text-sm my-2">
                       <Checkbox
-                        checked={form.toolboxEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, toolboxEnabled: v === true }))}
+                        checked={!toolboxOff}
+                        onCheckedChange={(v) => {
+                          if (v === true) {
+                            setCapabilities((prev) => ({ ...prev, toolbox: { delivery: capabilities.toolbox?.delivery || "copy" } }));
+                          } else {
+                            setCapabilities((prev) => {
+                              const next = { ...prev };
+                              delete next.toolbox;
+                              return next;
+                            });
+                          }
+                        }}
                       />
                       Toolbox
                     </label>
@@ -1415,8 +1391,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     >
                       <TileSelect
                         options={TOOLS_DELIVERY_MODE_OPTIONS}
-                        value={form.toolsDeliveryMode}
-                        onValueChange={(v) => setForm((f) => ({ ...f, toolsDeliveryMode: v }))}
+                        value={capabilities.toolbox?.delivery || "copy"}
+                        onValueChange={(v) => setCapabilities((prev) => ({ ...prev, toolbox: { delivery: v } }))}
+                        disabled={toolboxOff}
                       />
                     </Field>
                     <Field label="Image">
@@ -1566,7 +1543,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     agentType={form.agentType}
                     mode={form.mode}
                     isAdmin={isAdmin}
-                    toolboxEnabled={form.toolboxEnabled}
+                    toolboxEnabled={!toolboxOff}
                     credentials={creds}
                     buildkitIsolation={buildkitIsolationSetting}
                   />

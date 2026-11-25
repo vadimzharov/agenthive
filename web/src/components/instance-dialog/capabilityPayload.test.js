@@ -115,3 +115,51 @@ test("updateCapabilitiesPayload: empty baseline and current", () => {
   assert.deepStrictEqual(updateCapabilitiesPayload(null, {}), {});
   assert.deepStrictEqual(updateCapabilitiesPayload({}, null), {});
 });
+
+// --- Toolbox tests (reviewer point 1) ---
+
+test("createCapabilitiesPayload includes toolbox", () => {
+  assert.deepStrictEqual(
+    createCapabilitiesPayload({ toolbox: { delivery: "copy" }, browser: {} }),
+    { toolbox: { delivery: "copy" }, browser: {} }
+  );
+});
+
+test("updateCapabilitiesPayload: turning toolbox off sends {toolbox: null}", () => {
+  const baseline = { toolbox: { delivery: "copy" }, browser: {} };
+  const current = { browser: {} };
+  assert.deepStrictEqual(
+    updateCapabilitiesPayload(baseline, current),
+    { toolbox: null }
+  );
+});
+
+test("updateCapabilitiesPayload: toolbox delivery change sends only delivery", () => {
+  const baseline = { toolbox: { delivery: "copy" } };
+  const current = { toolbox: { delivery: "image-volume" } };
+  assert.deepStrictEqual(
+    updateCapabilitiesPayload(baseline, current),
+    { toolbox: { delivery: "image-volume" } }
+  );
+});
+
+test("capabilitiesFromInstance backfills toolbox from flat field", () => {
+  const inst = { spec: { toolboxDisabled: false, toolsDeliveryMode: "image-volume" } };
+  assert.deepStrictEqual(
+    capabilitiesFromInstance(inst),
+    { toolbox: { delivery: "image-volume" } }
+  );
+});
+
+test("capabilitiesFromInstance does not backfill toolbox when disabled", () => {
+  const inst = { spec: { toolboxDisabled: true } };
+  assert.deepStrictEqual(capabilitiesFromInstance(inst), {});
+});
+
+test("capabilitiesFromInstance does not backfill toolbox from capabilities map", () => {
+  const inst = { spec: { capabilities: { toolbox: { delivery: "image-volume" } }, toolboxDisabled: false } };
+  assert.deepStrictEqual(
+    capabilitiesFromInstance(inst),
+    { toolbox: { delivery: "image-volume" } }
+  );
+});

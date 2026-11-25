@@ -22,12 +22,22 @@ function equal(left, right) {
 
 export function capabilitiesFromInstance(instance) {
   const capabilities = instance?.spec?.capabilities;
-  if (!capabilities || typeof capabilities !== "object") return {};
-  return Object.fromEntries(
-    Object.entries(capabilities)
-      .filter(([, settings]) => settings != null)
-      .map(([id, settings]) => [id, cloneSettings(settings)])
-  );
+  const result = {};
+  if (capabilities && typeof capabilities === "object") {
+    for (const [id, settings] of Object.entries(capabilities)) {
+      if (settings != null) {
+        result[id] = cloneSettings(settings);
+      }
+    }
+  }
+  // Backfill toolbox from flat field if not in capabilities map (legacy instances)
+  if (!Object.hasOwn(result, "toolbox")) {
+    const spec = instance?.spec;
+    if (spec && "toolboxDisabled" in spec && spec.toolboxDisabled !== true) {
+      result.toolbox = { delivery: spec.toolsDeliveryMode || "copy" };
+    }
+  }
+  return result;
 }
 
 export function createCapabilitiesPayload(selected) {

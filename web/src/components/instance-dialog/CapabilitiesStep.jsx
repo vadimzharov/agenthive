@@ -20,10 +20,10 @@ export function CapabilitiesStep({
   credentials = [],
   buildkitIsolation,
 }) {
-  const available = catalog.filter((capability) => compatible(capability, agentType, mode));
+  const available = catalog.filter((capability) => compatible(capability, agentType, mode) && capability.id !== "toolbox");
   const added = available.filter((capability) => Object.hasOwn(selected, capability.id));
   const notAdded = available.filter((capability) => !Object.hasOwn(selected, capability.id));
-  const unavailable = catalog.filter((capability) => !capability.available && !Object.hasOwn(selected, capability.id));
+  const unavailable = catalog.filter((capability) => !capability.available && !Object.hasOwn(selected, capability.id) && capability.id !== "toolbox");
 
   function updateSettings(id, key, value) {
     onChange({
