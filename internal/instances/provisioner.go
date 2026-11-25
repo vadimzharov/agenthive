@@ -2194,13 +2194,8 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		if len(rawSettings) > 0 {
 			fv := make(map[string]interface{})
 			for k, v := range rawSettings {
-				// Try to parse JSON values (e.g., image: {"repository":"...","tag":"..."})
-				var parsed interface{}
-				if err := json.Unmarshal([]byte(v), &parsed); err == nil {
-					fv[k] = parsed
-				} else {
-					fv[k] = v
-				}
+				// Nested dot-separated keys (e.g. "image.repository" → fleet.image.repository)
+				setNestedValue(fv, k, v)
 			}
 			fleetValues[id] = fv
 		}
@@ -2296,4 +2291,27 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 		hashes[id] = hash
 	}
 	return hashes
+}
+
+// setNestedValue sets a value in a map using a dot-separated key path.
+// e.g., setNestedValue(m, "image.repository", "codercom/code-server")
+// produces m["image"] = map[string]interface{}{"repository": "codercom/code-server"}.
+func setNestedValue(m map[string]interface{}, key, value string) {
+	parts := strings.Split(key, ".")
+	if len(parts) == 1 {
+		m[key] = value
+		return
+	}
+	current := m
+	for _, part := range parts[:len(parts)-1] {
+		if _, ok := current[part]; !ok {
+			current[part] = make(map[string]interface{})
+		}
+		next, ok := current[part].(map[string]interface{})
+		if !ok {
+			break
+		}
+		current = next
+	}
+	current[parts[len(parts)-1]] = value
 }
