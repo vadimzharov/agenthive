@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -215,59 +214,18 @@ func (p *Provisioner) waitForNamespaceNotTerminating(ctx context.Context, name s
 	}
 }
 
-// RelabelSandboxNamespaces finds every sandbox namespace AgentHive manages
-// (labeled with managedBy + ends in -sandbox) and updates its PSA enforce
-// label to match the given level. Returns an error listing any namespaces
-// that failed to update.
-func (p *Provisioner) RelabelSandboxNamespaces(ctx context.Context, psaLevel string) error {
-	nsList, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
-		LabelSelector: managedByLabel + "=" + managedByValue,
-	})
-	if err != nil {
-		return fmt.Errorf("listing sandbox namespaces: %w", err)
-	}
-	var failures []string
-	for i := range nsList.Items {
-		ns := &nsList.Items[i]
-		if !strings.HasSuffix(ns.Name, "-sandbox") {
-			continue
-		}
-		if ns.Labels["pod-security.kubernetes.io/enforce"] == psaLevel {
-			continue
-		}
-		if ns.Labels == nil {
-			ns.Labels = map[string]string{}
-		}
-		ns.Labels["pod-security.kubernetes.io/enforce"] = psaLevel
-		_, err := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{})
-		if err != nil {
-			failures = append(failures, ns.Name+": "+err.Error())
-			continue
-		}
-	}
-	if len(failures) > 0 {
-		return fmt.Errorf("failed to re-label %d sandbox namespace(s): %s", len(failures), strings.Join(failures, "; "))
-	}
-	return nil
-}
-
-// ReconcileSandboxes reconciles all sandbox namespaces at startup,
-// ensuring they have the correct PSA labels and RBAC. Uses the generic
-// capability namespace path (#326).
-func (p *Provisioner) ReconcileSandboxes(ctx context.Context) {
+// MigrateLegacySandboxBindings deletes the legacy agent-sa-admin
+// RoleBinding (→ ClusterRole admin) from every AgentHive-labelled
+// hive-<id>-sandbox namespace. This is a startup migration: on older
+// AgentHive versions the sandbox was bound to the admin ClusterRole,
+// which gave the agent far more permissions than the agenthive-sandbox
+// ClusterRole it should have. The migration is idempotent and never
+// touches a foreign namespace.
+func (p *Provisioner) MigrateLegacySandboxBindings(ctx context.Context) {
 	instances, err := p.store.List(ctx)
 	if err != nil {
-		log.Printf("sandbox reconcile: listing instances: %v", err)
+		log.Printf("legacy sandbox bindings migration: listing instances: %v", err)
 		return
-	}
-	settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
-	if err != nil {
-		log.Printf("sandbox reconcile: getting settings: %v", err)
-		return
-	}
-	psaLevel := settings.PodSecurityLevel
-	if psaLevel == "" {
-		psaLevel = "restricted"
 	}
 	for _, spec := range instances {
 		if !spec.K8sSandboxEnabled {
@@ -279,21 +237,18 @@ func (p *Provisioner) ReconcileSandboxes(ctx context.Context) {
 			continue
 		}
 		if err != nil {
-			log.Printf("sandbox reconcile: instance %q: getting namespace %s: %v", spec.Name, sandboxNS, err)
+			log.Printf("legacy sandbox bindings migration: instance %q: getting namespace %s: %v", spec.Name, sandboxNS, err)
 			continue
 		}
 		if ns.Labels[managedByLabel] != managedByValue {
 			continue
 		}
-		if ns.Labels["pod-security.kubernetes.io/enforce"] != psaLevel {
-			if ns.Labels == nil {
-				ns.Labels = map[string]string{}
-			}
-			ns.Labels["pod-security.kubernetes.io/enforce"] = psaLevel
-			if _, updErr := p.k8s.CoreV1().Namespaces().Update(ctx, ns, metav1.UpdateOptions{}); updErr != nil {
-				log.Printf("sandbox reconcile: instance %q: updating PSA label: %v", spec.Name, updErr)
-			}
+		if err := p.k8s.RbacV1().RoleBindings(sandboxNS).Delete(ctx, "agent-sa-admin", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			log.Printf("legacy sandbox bindings migration: instance %q: deleting old admin binding: %v", spec.Name, err)
+		} else if apierrors.IsNotFound(err) {
+			continue
 		}
+		log.Printf("legacy sandbox bindings migration: instance %q: deleted agent-sa-admin from %s", spec.Name, sandboxNS)
 	}
 }
 
