@@ -9,6 +9,8 @@ import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from ".
 import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
+import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
+import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
 import { RepoPicker } from "./RepoPicker";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
@@ -43,7 +45,7 @@ function NeedsToolbox({ what }) {
       <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
       <span>
         {what} needs the full toolbox, which is off for this instance. Turn it on under{" "}
-        <strong>Image &amp; tools</strong> to use this.
+        <strong>Agent</strong> to use this.
       </span>
     </p>
   );
@@ -247,6 +249,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Fleet-wide buildkit isolation setting — used to show the privileged
   // warning in the dialog even when the instance hasn't been saved yet.
   const [buildkitIsolationSetting, setBuildkitIsolationSetting] = useState("");
+  const [catalog, setCatalog] = useState([]);
+  const [capabilities, setCapabilities] = useState({});
+  const [capabilitiesBaseline, setCapabilitiesBaseline] = useState({});
   const waitAbort = useRef(null);
   useEffect(() => {
     if (!open) waitAbort.current?.abort();
@@ -408,6 +413,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         }
       })
       .catch((err) => setError(`Failed to load agent tools images: ${err.message}`));
+    api
+      .getCapabilities()
+      .then((catalog) => {
+        setCatalog(catalog || []);
+        if (instance) {
+          const baseline = capabilitiesFromInstance(instance);
+          setCapabilitiesBaseline(baseline);
+          setCapabilities(baseline);
+        } else {
+          setCapabilitiesBaseline({});
+          setCapabilities({});
+        }
+      })
+      .catch(() => setCatalog([]));
 
     if (instance) {
       const s = instance.spec;
@@ -592,18 +611,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       opencodeConfigJson: form.opencodeConfigJson,
       llmBaseUrl: form.llmBaseUrl,
       llmModels: form.llmModels.split("\n").map((l) => l.trim()).filter(Boolean),
-      codeServerEnabled: form.codeServerEnabled,
-      codeServerHost: form.codeServerHost,
-      codeServerPassword: form.codeServerPassword,
-      browserEnabled: form.browserEnabled,
-      browserHost: form.browserHost,
-      browserPassword: form.browserPassword,
-      opencodeTerminalEnabled: form.opencodeTerminalEnabled,
-      opencodeTerminalHost: form.opencodeTerminalHost,
-      buildkitEnabled: form.buildkitEnabled,
-      registryEnabled: form.registryEnabled,
-      k8sSandboxEnabled: form.k8sSandboxEnabled,
-      k8sAwarenessEnabled: form.k8sAwarenessEnabled,
       sshCredentialId: form.sshCredentialId === NONE ? "" : form.sshCredentialId,
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
@@ -612,6 +619,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       dockerConfigCredentialNames: form.dockerConfigCredentialNames,
       customSkills: form.customSkills,
     };
+    if (forCreate) {
+      payload.capabilities = createCapabilitiesPayload(capabilities);
+    } else {
+      payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, capabilities);
+    }
     if (forCreate) {
       payload.name = form.name;
       payload.agentType = form.agentType;
@@ -633,9 +645,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       if (form.mode === "task") {
         payload.taskInstructions = form.taskInstructions;
         payload.ingressHost = "";
-        payload.codeServerEnabled = false;
-        payload.browserHost = "";
-        payload.opencodeTerminalEnabled = false;
       }
     } else {
       // Update: send host fields as pointers (nil=keep, ""=remove).
@@ -804,10 +813,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     ? [
         form.repos.length > 0 && !editingName && "repositories",
         form.sshCredentialId !== NONE && "the SSH deploy key",
-        form.buildkitEnabled && "Docker build (buildkitd)",
-        form.registryEnabled && "the container registry",
-        form.k8sSandboxEnabled && "the Kubernetes sandbox",
-        form.browserEnabled && "the browser",
+        ...Object.keys(capabilities).filter((id) => {
+          const cap = catalog.find((c) => c.id === id);
+          return cap?.requires?.toolbox;
+        }).map((id) => catalog.find((c) => c.id === id)?.displayName || id),
       ].filter(Boolean)
     : [];
   // Helper: check if a field was flagged by a 403 (issue #228).
@@ -829,12 +838,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       (exposeByDefault && !hostTouched[key])
     )
   );
-  const willExposeServer = willExposeHost("ingressHost", "ingress") || (
-    form.opencodeTerminalEnabled && willExposeHost("opencodeTerminalHost", "terminal")
-  );
-  const willExposeCodeServer = form.codeServerEnabled && willExposeHost("codeServerHost", "codeServer");
-  const willExposeBrowser = form.browserEnabled && willExposeHost("browserHost", "browser");
-  const podSecurity = form.browserEnabled
+  const willExposeServer = willExposeHost("ingressHost", "ingress");
+  const hasBrowser = Object.hasOwn(capabilities, "browser");
+  const podSecurity = hasBrowser
     ? { level: "baseline", reason: "browser runs as root with added capabilities" }
     : { level: "restricted", reason: "" };
 
@@ -884,7 +890,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const STEPS = [
     { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"] },
     { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"] },
-    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: ["ide", "browser", "terminal", "build", "sandbox"] },
+    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [] },
     { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"] },
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
     { id: "review", label: "Review", sub: "summary", sections: [] },
@@ -896,7 +902,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
     if (step.id === "skills") return missingSkills.length > 0;
     if (step.id === "repos") return toolboxOff && form.repos.length > 0;
-    if (step.id === "caps") return toolboxOff && (form.browserEnabled || form.buildkitEnabled || form.registryEnabled || form.k8sSandboxEnabled);
+    if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
+      const cap = catalog.find((c) => c.id === id);
+      return cap?.requires?.toolbox;
+    });
     return false;
   };
   const stepChanged = (index) => {
@@ -904,7 +913,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const spec = instance.spec;
     if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
-    if (index === 2) return form.codeServerEnabled !== (spec.codeServerEnabled === true) || form.browserEnabled !== (spec.browserEnabled === true) || form.opencodeTerminalEnabled !== (spec.opencodeTerminalEnabled === true) || form.buildkitEnabled !== (spec.buildkitEnabled === true) || form.registryEnabled !== (spec.registryEnabled === true) || form.k8sSandboxEnabled !== (spec.k8sSandboxEnabled === true) || form.k8sAwarenessEnabled !== (spec.k8sAwarenessEnabled === true) || form.toolboxEnabled === !!spec.toolboxDisabled;
+    if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
     if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
     return false;
@@ -1208,7 +1217,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       { label: "Mode", value: form.mode, step: 0 },
                       { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
                       { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
-                      { label: "Capabilities", value: [form.codeServerEnabled && "code-server IDE", form.browserEnabled && "Browser", form.opencodeTerminalEnabled && "Terminal", form.buildkitEnabled && "Docker build", form.registryEnabled && "Registry", form.k8sSandboxEnabled && "Kubernetes sandbox", form.k8sAwarenessEnabled && "Kubernetes awareness", form.toolboxEnabled && "Toolbox"].filter(Boolean), step: 2 },
+                      { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
                       { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
                       { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
                     ].map((row) => (
@@ -1549,219 +1558,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </div>
                   ))}
 
-                {sectionShown("ide") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">code-server IDE</h4>}
-                {sectionShown("ide") && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.codeServerEnabled}
-                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, codeServerEnabled: v === true })); }}
-                      />
-                      Enable code-server
-                    </label>
-                    {allowHostnames ? (
-                      <HostField
-                        label="IDE host"
-                        suffix="code"
-                        {...hostFieldProps("codeServerHost", "codeServer")}
-                      />
-                    ) : (
-                      <Field label="IDE host" hint="Set by an admin; the default hostname is used.">
-                        <Input disabled value={form.codeServerHost || "(auto-assigned)"} />
-                      </Field>
-                    )}
-                    {!willExposeCodeServer && (
-                      <p className="text-xs text-muted-foreground -mt-2 mb-2">
-                        code-server has no embedded tab: without an external URL it can't be opened.
-                      </p>
-                    )}
-                    {willExposeCodeServer && (
-                      <Field label="IDE password" hint="(leave empty to auto-generate)">
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          value={form.codeServerPassword}
-                          onChange={(e) => setForm((f) => ({ ...f, codeServerPassword: e.target.value }))}
-                        />
-                      </Field>
-                    )}
-                  </>
-                )}
-
-                {sectionShown("browser") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Browser (Chromium)</h4>}
-                {sectionShown("browser") && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.browserEnabled}
-                        disabled={toolboxOff && !form.browserEnabled}
-                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, browserEnabled: v === true })); }}
-                      />
-                      Enable in-pod browser
-                    </label>
-                    {toolboxOff && <NeedsToolbox what="The browser skill (node, for the agent's CDP access)" />}
-                    {showPersistentOnly && (allowHostnames ? (
-                      <HostField
-                        label="Browser host"
-                        suffix="browser"
-                        note="(the human-facing web view; the agent's CDP access needs no host)"
-                        {...hostFieldProps("browserHost", "browser")}
-                      />
-                    ) : (
-                      <Field label="Browser host" hint="Set by an admin; the default hostname is used.">
-                        <Input disabled value={form.browserHost || "(auto-assigned)"} />
-                      </Field>
-                    ))}
-                    {form.mode === "task" && (
-                      <p className="text-xs text-muted-foreground mt-1">
-                        In task mode the browser is CDP-only -- the agent has exclusive programmatic control,
-                        and the host field is not available.
-                      </p>
-                    )}
-                    {showPersistentOnly && willExposeBrowser && (
-                      <Field label="Browser password" hint="(leave empty to auto-generate; username: admin)">
-                        <Input
-                          type="password"
-                          autoComplete="new-password"
-                          value={form.browserPassword}
-                          onChange={(e) => setForm((f) => ({ ...f, browserPassword: e.target.value }))}
-                        />
-                      </Field>
-                    )}
-                  </>
-                )}
-
-                {sectionShown("terminal") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Terminal (ttyd)</h4>}
-                {sectionShown("terminal") && (
-                  <>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.opencodeTerminalEnabled}
-                        onCheckedChange={(v) => { setHostWarnings([]); setForm((f) => ({ ...f, opencodeTerminalEnabled: v === true })); }}
-                      />
-                      Enable terminal
-                    </label>
-                    {allowHostnames ? (
-                      <HostField label="Terminal host" suffix="tty" {...hostFieldProps("opencodeTerminalHost", "terminal")} />
-                    ) : (
-                      <Field label="Terminal host" hint="Set by an admin; the default hostname is used.">
-                        <Input disabled value={form.opencodeTerminalHost || "(auto-assigned)"} />
-                      </Field>
-                    )}
-                  </>
-                )}
-
-                {sectionShown("build") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Docker build</h4>}
-                {sectionShown("build") && (
-                  <>
-                    <label className={cn("flex items-center gap-2 text-sm my-2", isGated("buildkitEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
-                      <Checkbox
-                        checked={form.buildkitEnabled}
-                        disabled={(toolboxOff && !form.buildkitEnabled) || (!allowBuildkit && !form.buildkitEnabled)}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, buildkitEnabled: v === true }))}
-                      />
-                      Enable Docker build (buildkitd)
-                      {!allowBuildkit && !form.buildkitEnabled && (
-                        <span className="text-xs text-muted-foreground ml-1">(admin-only)</span>
-                      )}
-                    </label>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={form.registryEnabled}
-                        disabled={toolboxOff && !form.registryEnabled}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, registryEnabled: v === true }))}
-                      />
-                      Deploy container registry
-                    </label>
-                    {/* The fleet setting is what Create/Save applies; fall back to the
-                        agent's rendered mode only if the setting couldn't be read. */}
-                    {form.buildkitEnabled && (buildkitIsolationSetting || form.buildkitIsolation) === "privileged" && (
-                      <p className="flex items-start gap-1.5 rounded-md border border-red-500/40 bg-red-500/10 px-2.5 py-2 text-xs text-red-300 my-2">
-                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
-                        <span>
-                          buildkitd runs privileged (fleet buildkit isolation setting): anyone controlling this agent&apos;s builds can gain root on the node
-                        </span>
-                      </p>
-                    )}
-                    {form.buildkitEnabled && editingName && form.buildkitIsolation !== buildkitIsolationSetting && buildkitIsolationSetting && (
-                      <p className="text-xs text-muted-foreground my-2">
-                        Saving applies buildkit isolation: {buildkitIsolationSetting}
-                      </p>
-                    )}
-                    {toolboxOff && <NeedsToolbox what="Building and pushing images (buildctl, crane)" />}
-                    <p className="text-xs text-muted-foreground mt-1">
-                      A plain, unauthenticated registry in this instance's own namespace (no public endpoint) --
-                      a default push target for buildkitd when no other registry is configured. Safe to toggle
-                      independently of buildkitd above, though only useful alongside it.
-                    </p>
-                    <Field
-                      label="Registry credentials"
-                      hint="Optional -- lets buildctl push to an authenticated registry (e.g. ghcr.io) instead of only the unauthenticated one above. Attach more than one to pull from one registry and push to another; their logins are merged into a single config.json. Manage saved logins from the Credentials page."
-                    >
-                      {registryCreds.length === 0 && missingRegistry.length === 0 ? (
-                        <p className="text-sm text-muted-foreground">No registry credentials saved yet.</p>
-                      ) : (
-                        <div className="rounded-md border border-border p-2 max-h-36 overflow-y-auto space-y-1.5">
-                          {missingRegistry.map((id) => (
-                            <MissingRefRow credential key={id} name={form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
-                              const index = f.dockerConfigCredentialIds.indexOf(id);
-                              return { ...f, dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((x) => x !== id), dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index) };
-                            })} />
-                          ))}
-                          {registryCreds.map((c) => (
-                            <label key={c.id} className="flex items-center gap-2 text-sm">
-                              <Checkbox
-                                checked={form.dockerConfigCredentialIds.includes(c.id)}
-                                onCheckedChange={(v) => toggleDockerConfigCred(c, v === true)}
-                              />
-                              {c.name} ({c.registryServer}){c.shared ? " · Shared" : ""}
-                            </label>
-                          ))}
-                        </div>
-                      )}
-                    </Field>
-                  </>
-                )}
-
-                {sectionShown("sandbox") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Kubernetes sandbox</h4>}
-                {sectionShown("sandbox") && (
-                  <>
-                    <label className={cn("flex items-center gap-2 text-sm my-2", isGated("k8sSandboxEnabled") && "rounded-md border-2 border-destructive/50 px-2 py-1 -mx-1 -my-1")}>
-                      <Checkbox
-                        checked={form.k8sSandboxEnabled}
-                        disabled={(toolboxOff && !form.k8sSandboxEnabled) || (!allowSandbox && !form.k8sSandboxEnabled)}
-                        onCheckedChange={(v) => setForm((f) => ({ ...f, k8sSandboxEnabled: v === true }))}
-                      />
-                      Enable Kubernetes sandbox
-                      {!allowSandbox && !form.k8sSandboxEnabled && (
-                        <span className="text-xs text-muted-foreground ml-1">(admin-only)</span>
-                      )}
-                    </label>
-                    {toolboxOff && <NeedsToolbox what="The Kubernetes sandbox (kubectl, helm)" />}
-                    {form.k8sSandboxEnabled && (
-                      <Field label="Namespace" hint="(assigned automatically -- one per instance)">
-                        <Input
-                          disabled
-                          value={(editingName && instance?.spec?.namespace ? instance.spec.namespace : "hive-<id>") + "-sandbox"}
-                        />
-                      </Field>
-                    )}
-                    <div className="mt-5 pt-4 border-t border-border">
-                      <label className="flex items-center gap-2 text-sm my-2">
-                        <Checkbox
-                          checked={form.k8sAwarenessEnabled}
-                          onCheckedChange={(v) => setForm((f) => ({ ...f, k8sAwarenessEnabled: v === true }))}
-                        />
-                        Enable Kubernetes awareness
-                      </label>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        Unrelated to the sandbox above -- purely informational. Mounts a skill telling the agent its
-                        own hosting is a Kubernetes pod (not Compose/a VM): logs via the kubelet, only
-                        PersistentVolumeClaims survive a restart, no Docker socket. Doesn't grant any cluster access
-                        by itself.
-                      </p>
-                    </div>
-                  </>
+                {activeStep === 2 && (
+                  <CapabilitiesStep
+                    catalog={catalog}
+                    selected={capabilities}
+                    onChange={setCapabilities}
+                    agentType={form.agentType}
+                    mode={form.mode}
+                    isAdmin={isAdmin}
+                    toolboxEnabled={form.toolboxEnabled}
+                    credentials={creds}
+                    buildkitIsolation={buildkitIsolationSetting}
+                  />
                 )}
 
                 {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
