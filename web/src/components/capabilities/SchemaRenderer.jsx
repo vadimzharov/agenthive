@@ -126,6 +126,8 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
           );
         }
 
+        // Password inputs show only what's being typed in this form: the API
+        // never returns a stored password (write-only), only passwordSet.
         if (setting.type === "surface") {
           const surface = value || {};
           return (
@@ -136,7 +138,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
               </label>
               {surface.external && <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Field label="Host" hint={setting.hostAdminOnly ? "Host overrides are restricted by admin settings." : hint}><Input value={surface.host || ""} disabled={fieldDisabled || setting.hostAdminOnly} onChange={(event) => update(setting.key, { ...surface, host: event.target.value })} /></Field>
-                {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value="" disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
+                {setting.password && <Field label="Password"><Input type="password" autoComplete="new-password" value={typeof surface.password === "string" ? surface.password : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, { ...surface, password: event.target.value })} /></Field>}
               </div>}
             </div>
           );
@@ -156,7 +158,7 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
         }
 
         if (setting.type === "secret") {
-          return <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={hint}><Input type="password" autoComplete="new-password" value="" disabled={fieldDisabled} onChange={(event) => update(setting.key, event.target.value)} /></Field>;
+          return <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={hint}><Input type="password" autoComplete="new-password" value={typeof value === "string" ? value : ""} disabled={fieldDisabled} onChange={(event) => update(setting.key, event.target.value)} /></Field>;
         }
 
         if (setting.type === "textarea") {
