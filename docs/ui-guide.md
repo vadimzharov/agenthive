@@ -279,24 +279,50 @@ dimmed slightly on the map; hovering them restores full opacity. The
 
 ![New instance dialog](images/new-instance.png)
 
-**New instance** opens a dialog with sections down the left side. Each has a
-help panel on the right.
+**New instance** opens a six-step dialog with a step navigator on the left
+and a scrollable content area on the right. Each step has **Back** / **Next**
+buttons (and the **Back** button lets you adjust an earlier step from the
+Review view). Narrow screens fold the navigator into a dropdown at the top
+of the content area.
 
-| Section | What you set |
+| Step | What you set |
 |---|---|
-| Basics | Name (a label; the instance gets its own `hive-<id>` namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
-| Image & tools | Agent image, whether to add the **Toolbox** and which agent-tools image (pre-filled from the defaults), and how they're delivered. |
-| Storage & exposure | PVC sizes, what happens to the volumes on delete (see [Volume retention](#volume-retention)), and the public hostname (see [Hostnames](#hostnames)). |
-| Repository | SSH repositories to clone into `/workspace` once, at creation. |
-| code-server IDE, Browser (Chromium), Terminal (ttyd) | Optional sidecars and their hostnames (same defaults as the main hostname). |
-| Docker build | buildkitd and an in-namespace registry, so the agent can build and push images. |
-| Kubernetes sandbox | Give the agent scoped rights on a separate namespace (`agenthive-sandbox` ClusterRole, not `admin`). Its name is assigned automatically, `hive-<id>-sandbox`, and shown read-only. |
-| LLM provider | Pick an LLM gateway endpoint from Settings, or type a base URL and models. |
-| opencode.json | Raw opencode config (opencode only). See [Editing opencode.json](#editing-opencodejson). |
-| Secrets | Attach SSH, env and registry credentials, and custom skills. |
+| 1. Basics | Name (a label; the instance gets its own `hive-<id>` namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
+| 2. Capabilities | Toolbox, Browser, Terminal, code-server, BuildKit, registry, K8s sandbox — pick any combination and configure hosts per sidecar. A **Hive preview** panel on the right shows a hex grid of the agent hub with enabled capabilities and skills around it, updating live as you toggle options. |
+| 3. Skills | Custom skills to attach (see [Skills](#skills)). |
+| 4. Credentials | SSH deploy key, environment secrets, and registry credentials. |
+| 5. LLM & config | LLM provider (gateway endpoint or manual), opencode.json editor (opencode only), and pod security level. |
+| 6. Review | Summary of every setting from steps 1–5. In **Edit** mode, a **Pending changes** section shows a per-field diff: added/removed capabilities are color-coded, changed values show the old → new transition, and passwords display only as "password changed" (never the actual value). If nothing has changed, the **Save** button stays disabled. |
 
 Name, agent type, mode, repositories and restored config can't be changed
 after creation. Everything else can be changed with **Edit**.
+
+### Hive preview
+
+The **Hive preview** panel (visible on the Capabilities step) renders the
+same hex-grid layout as the Hive view: a central amber hex for the agent
+(name, type, status), surrounded by smaller hexes for each enabled
+capability and custom skill. Hexes are labeled with the capability's
+`hiveLabel` (e.g. "BROW", "TERM", "REG") or the skill's abbreviation.
+Capability hexes fill ring 1 first (6 slots, clockwise from NE), then ring 2
+(12 slots) if more than 6 capabilities are enabled. In edit mode, newly
+added hexes show a **+** badge, and removed hexes appear faded with a **−**
+badge.
+
+### Editing an instance
+
+**Edit** opens the same six-step dialog, pre-filled with the instance's
+current configuration. On step 6 (**Review**), the **Pending changes**
+section lists every field that differs from the last-saved configuration,
+including which capability was added/removed/changed and which credential
+or skill was toggled.
+
+**Save** in the edit dialog keeps it open on **Applying…** and lists the
+steps as AgentHive applies the change. When it's done, the dialog closes. If
+applying fails, the dialog stays open with your changes and the error
+(*Saved, but applying it failed…*): the change is saved, the instance shows
+**Degraded**, and AgentHive keeps retrying, so fix it there and save again.
+**Close, keep applying in background** closes the dialog without waiting.
 
 **Create** checks the request first (name taken, an invalid repository,
 missing credentials, ...) and shows any problem in the dialog. Then the
@@ -308,13 +334,6 @@ cloned, it shows git's own error for that repository, with a hint for common
 causes (an SSH key the host doesn't accept, a repository that doesn't exist
 or isn't readable, a host that can't be reached, a missing branch). Use
 **Edit & retry** there to fix the cause, or **Delete**.
-
-**Save** in the edit dialog keeps it open on **Applying…** and lists the
-steps as AgentHive applies the change. When it's done, the dialog closes. If
-applying fails, the dialog stays open with your changes and the error
-(*Saved, but applying it failed…*): the change is saved, the instance shows
-**Degraded**, and AgentHive keeps retrying, so fix it there and save again.
-**Close, keep applying in background** closes the dialog without waiting.
 
 ### Editing opencode.json
 

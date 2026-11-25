@@ -1,11 +1,175 @@
-import React from "react";
-import { cn } from "../../../lib/utils";
+import React, { useMemo } from "react";
+import { cn } from "../../lib/utils";
 
-export function HivePreview({ podSecurity }) {
+const RING1_AXIAL = [
+  { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
+  { q: -1, r: 1 }, { q: -1, r: 0 }, { q: 0, r: -1 },
+];
+const RING2_AXIAL = [
+  { q: 1, r: -2 }, { q: 2, r: -2 }, { q: 2, r: -1 }, { q: 2, r: 0 },
+  { q: 1, r: 1 }, { q: 0, r: 2 }, { q: -1, r: 2 }, { q: -2, r: 2 },
+  { q: -2, r: 1 }, { q: -2, r: 0 }, { q: -1, r: -1 }, { q: 0, r: -2 },
+];
+const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
+
+function Hex({ label, className, badge, title }) {
   return (
-    <div className="flex items-center justify-center gap-2 rounded-md border border-border bg-muted/30 px-4 py-3">
-      <div className={cn("h-5 w-5 rounded-full border-2", podSecurity.level === "restricted" ? "border-emerald-500" : "border-amber-500")} />
-      <span className="text-xs text-muted-foreground">Pod security: {podSecurity.level}</span>
+    <div className={cn("absolute", className)} title={title || label}>
+      <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
+      <div
+        className="absolute inset-[2px] flex items-center justify-center font-bold text-[9px] text-accent-foreground"
+        style={{ clipPath: HEX_CLIP }}
+      >
+        {label}
+      </div>
+      {badge && (
+        <span className="absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-accent text-[9px] font-bold text-accent-foreground z-10">
+          {badge}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function HivePreview({
+  capabilities = {},
+  catalog = [],
+  customSkills = [],
+  editing = false,
+  capabilitiesBaseline = {},
+  skillsBaseline = [],
+  podSecurity,
+  agentName,
+  agentType,
+  mode,
+}) {
+  const catalogById = useMemo(() => new Map(catalog.map((c) => [c.id, c])), [catalog]);
+
+  const activeCapIds = useMemo(() => Object.keys(capabilities), [capabilities]);
+  const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline), [capabilitiesBaseline]);
+
+  const addedCapIds = useMemo(() => activeCapIds.filter((id) => !baselineCapIds.includes(id)), [activeCapIds, baselineCapIds]);
+  const removedCapIds = useMemo(() => baselineCapIds.filter((id) => !activeCapIds.includes(id)), [baselineCapIds, activeCapIds]);
+
+  const activeSkillNames = useMemo(() => customSkills, [customSkills]);
+  const addedSkillNames = useMemo(() => activeSkillNames.filter((n) => !skillsBaseline.includes(n)), [activeSkillNames, skillsBaseline]);
+  const removedSkillNames = useMemo(() => skillsBaseline.filter((n) => !activeSkillNames.includes(n)), [skillsBaseline, activeSkillNames]);
+
+  const hiveItems = useMemo(() => {
+    const items = [];
+    for (const id of activeCapIds) {
+      const cap = catalogById.get(id);
+      items.push({
+        key: id,
+        kind: "cap",
+        label: cap?.hiveLabel || cap?.abbr || id.toUpperCase().slice(0, 4),
+        added: addedCapIds.includes(id),
+        removed: false,
+      });
+    }
+    for (const id of removedCapIds) {
+      const cap = catalogById.get(id);
+      items.push({
+        key: "removed-" + id,
+        kind: "cap",
+        label: cap?.hiveLabel || cap?.abbr || id.toUpperCase().slice(0, 4),
+        added: false,
+        removed: true,
+      });
+    }
+    for (const name of activeSkillNames) {
+      const skill = catalogById.get(name);
+      items.push({
+        key: "skill-" + name,
+        kind: "skill",
+        label: skill?.hiveLabel || name.slice(0, 4).toUpperCase(),
+        added: addedSkillNames.includes(name),
+        removed: false,
+      });
+    }
+    for (const name of removedSkillNames) {
+      items.push({
+        key: "skill-removed-" + name,
+        kind: "skill",
+        label: name.slice(0, 4).toUpperCase(),
+        added: false,
+        removed: true,
+      });
+    }
+    return items;
+  }, [activeCapIds, removedCapIds, activeSkillNames, removedSkillNames, addedCapIds, addedSkillNames, catalogById]);
+
+  const useRing2 = hiveItems.length > 6;
+  const totalHexes = useRing2 ? 12 : 6;
+  const slots = [...RING1_AXIAL, ...RING2_AXIAL.slice(0, Math.max(0, totalHexes - 6))];
+
+  const nameDisplay = agentName || "Draft";
+  const statusDisplay = editing ? "Running" : "Draft";
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="relative flex items-center justify-center" style={{ width: 220, height: 200 }}>
+        <div className="relative" style={{ width: 220, height: 200 }}>
+          {slots.map((pos, i) => {
+            const item = hiveItems[i];
+            if (!item) return null;
+            const w = 48, h = 55;
+            const x = 110 + w * (pos.q + pos.r / 2) - w / 2;
+            const y = 100 + 0.75 * h * pos.r - h / 2;
+            return (
+              <Hex
+                key={item.key}
+                label={item.label}
+                title={item.label}
+                badge={item.added ? "+" : item.removed ? "−" : undefined}
+                className={cn(
+                  item.removed ? "opacity-40" : "",
+                  item.added ? "ring-2 ring-blue-400" : "",
+                )}
+                style={{
+                  left: x,
+                  top: y,
+                  width: w,
+                  height: h,
+                }}
+              />
+            );
+          })}
+          <div
+            className="absolute flex flex-col items-center justify-center gap-0.5"
+            style={{
+              left: 110 - 32,
+              top: 100 - 37,
+              width: 64,
+              height: 74,
+              clipPath: HEX_CLIP,
+              background: "hsl(var(--accent))",
+              boxShadow: "0 0 8px hsl(var(--accent) / .4)",
+            }}
+          >
+            <span className="text-[10px] font-bold text-accent-foreground truncate px-1">{nameDisplay}</span>
+            <span className="text-[7px] text-accent-foreground/80 uppercase tracking-wider px-1 truncate">{agentType || ""}</span>
+            <span className="text-[8px] font-semibold text-accent-foreground/70">{statusDisplay}</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <div className="flex items-center justify-between">
+          <span>{activeCapIds.length} capabilities</span>
+          <span>{activeSkillNames.length} skills</span>
+        </div>
+        {podSecurity && (
+          <div className="flex items-center justify-between border-t border-border pt-1">
+            <span>Pod security</span>
+            <span className={cn(
+              "rounded-full px-2 py-0.5 text-[10px] font-medium",
+              podSecurity.level === "restricted" ? "border border-emerald-500/50 text-emerald-500" : "border border-amber-500/50 text-amber-500",
+            )}>
+              {podSecurity.level}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

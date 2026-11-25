@@ -10,7 +10,9 @@ import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
+import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
+import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
@@ -1192,26 +1194,88 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 </div>
                 <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
                 {activeStep === 5 && (
-                  <div className="divide-y divide-border rounded-md border border-border">
-                    {[
-                      { label: "Name", value: form.name || "Not set", step: 0 },
-                      { label: "Agent type", value: form.agentType, step: 0 },
-                      { label: "Mode", value: form.mode, step: 0 },
-                      { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
-                      { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
-                      { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
-                      { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
-                      { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
-                    ].map((row) => (
-                      <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
-                        <span className="w-32 shrink-0 font-medium">{row.label}</span>
-                        <div className="min-w-0 flex-1 text-muted-foreground">
-                          {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                  <>
+                    <div className="divide-y divide-border rounded-md border border-border">
+                      {[
+                        { label: "Name", value: form.name || "Not set", step: 0 },
+                        { label: "Agent type", value: form.agentType, step: 0 },
+                        { label: "Mode", value: form.mode, step: 0 },
+                        { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
+                        { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
+                        { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
+                        { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
+                        { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
+                      ].map((row) => (
+                        <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
+                          <span className="w-32 shrink-0 font-medium">{row.label}</span>
+                          <div className="min-w-0 flex-1 text-muted-foreground">
+                            {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                          </div>
+                          <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
                         </div>
-                        <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                    {editingName && (() => {
+                      const diffRows = buildEditDiffRows({
+                        baseline: {
+                          agent: {
+                            runtimeClassName: instance.spec.runtimeClassName || NONE,
+                            llmBaseUrl: instance.spec.llmBaseUrl || "",
+                            llmModels: (instance.spec.llmModels || []).join("\n"),
+                            serverPassword: "",
+                          },
+                          capabilities: capabilitiesBaseline,
+                          skills: { customSkills: instance.spec.customSkills || [] },
+                          credentials: {
+                            sshCredentialId: instance.spec.sshCredentialId || instance.spec.sshCredentialName || NONE,
+                            envCredentialIds: instance.spec.envCredentialIds || instance.spec.envCredentialNames || [],
+                          },
+                        },
+                        current: {
+                          agent: {
+                            runtimeClassName: form.runtimeClassName,
+                            llmBaseUrl: form.llmBaseUrl,
+                            llmModels: form.llmModels,
+                            serverPassword: form.serverPassword,
+                          },
+                          capabilities: capabilities,
+                          skills: { customSkills: form.customSkills },
+                          credentials: {
+                            sshCredentialId: form.sshCredentialId,
+                            envCredentialIds: form.envCredentialIds,
+                          },
+                        },
+                        labels: {
+                          agent: { runtimeClassName: "Runtime class", llmBaseUrl: "LLM endpoint", llmModels: "Models", serverPassword: "Server password" },
+                          skills: { customSkills: "Custom skills" },
+                          credentials: { sshCredentialId: "SSH key", envCredentialIds: "Env secrets" },
+                        },
+                        capabilityCatalog: catalog,
+                      });
+                      if (diffRows.length === 0) {
+                        return <p className="mt-4 text-sm text-muted-foreground">No changes since the agent was created or last saved.</p>;
+                      }
+                      return (
+                        <div className="mt-4 space-y-3">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pending changes</p>
+                          {diffRows.map((row, i) => (
+                            <div key={i} className="flex items-start gap-3 text-sm">
+                              <span className="w-28 shrink-0 text-muted-foreground">{row.label}</span>
+                              <div className="flex-1 min-w-0">
+                                <span className="text-muted-foreground/60 line-through">{row.before}</span>
+                                <span className="mx-1 text-muted-foreground">→</span>
+                                <span className={cn(
+                                  row.kind === "added" ? "text-blue-400" :
+                                  row.kind === "removed" ? "text-red-400" :
+                                  "text-foreground",
+                                )}>{row.after}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
+                  </>
                 )}
 
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
@@ -1577,17 +1641,35 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   ))}
 
                 {activeStep === 2 && (
-                  <CapabilitiesStep
-                    catalog={catalog}
-                    selected={capabilities}
-                    onChange={setCapabilities}
-                    agentType={form.agentType}
-                    mode={form.mode}
-                    isAdmin={isAdmin}
-                    toolboxEnabled={!toolboxOff}
-                    credentials={creds}
-                    buildkitIsolation={buildkitIsolationSetting}
-                  />
+                  <div className="flex gap-4 flex-col lg:flex-row">
+                    <div className="flex-1 min-w-0">
+                      <CapabilitiesStep
+                        catalog={catalog}
+                        selected={capabilities}
+                        onChange={setCapabilities}
+                        agentType={form.agentType}
+                        mode={form.mode}
+                        isAdmin={isAdmin}
+                        toolboxEnabled={!toolboxOff}
+                        credentials={creds}
+                        buildkitIsolation={buildkitIsolationSetting}
+                      />
+                    </div>
+                    <div className="w-full lg:w-56 shrink-0">
+                      <HivePreview
+                        capabilities={capabilities}
+                        catalog={catalog}
+                        customSkills={form.customSkills}
+                        editing={!!editingName}
+                        capabilitiesBaseline={capabilitiesBaseline}
+                        skillsBaseline={instance?.spec?.customSkills || []}
+                        podSecurity={form.podSecurity}
+                        agentName={form.name}
+                        agentType={form.agentType}
+                        mode={form.mode}
+                      />
+                    </div>
+                  </div>
                 )}
 
                 {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
@@ -1916,7 +1998,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
-          <DialogFooter>
+          <DialogFooter className="flex-col sm:flex-row">
             {applying ? (
               <Button
                 type="button"
@@ -1925,17 +2007,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   onOpenChange(false);
                   onApplyingInBackground?.(editingName);
                 }}
+                className="w-full sm:w-auto"
               >
                 Close, keep applying in background
               </Button>
             ) : (
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)}>
+              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
                 Cancel
               </Button>
             )}
-            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)}>Back</Button>}
-            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)}>Next: {STEPS[activeStep + 1].label}</Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError}>
+            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)} className="w-full sm:w-auto">Back</Button>}
+            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)} className="w-full sm:w-auto">Next: {STEPS[activeStep + 1].label}</Button>}
+            <Button type="submit" disabled={submitting || !!opencodeJsonError} className="w-full sm:w-auto">
               {submitting
                 ? editingName
                   ? applying
