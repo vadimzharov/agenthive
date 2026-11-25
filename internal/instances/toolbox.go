@@ -97,6 +97,11 @@ func validateToolbox(spec StoredSpec) error {
 			return validationErrorf("%s needs tools that are only in the toolbox: turn the toolbox on, or turn %s off", cap.Name(), cap.Name())
 		}
 	}
+	// k8s-sandbox is handled by the generic capability namespace path,
+	// not the registered capability, but still requires the toolbox.
+	if spec.K8sSandboxEnabled {
+		return validationErrorf("k8s-sandbox needs tools that are only in the toolbox: turn the toolbox on, or turn k8s-sandbox off")
+	}
 	return nil
 }
 

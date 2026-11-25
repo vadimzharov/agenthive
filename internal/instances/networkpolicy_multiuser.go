@@ -339,78 +339,6 @@ func (p *Provisioner) upsertUnstructured(ctx context.Context, namespace string, 
 	return err
 }
 
-// ensureSandboxNetworkPolicies applies policies to the sandbox namespace in
-// restricted mode: default-deny-ingress + allow from parent instance namespace
-// + same namespace + ingressFrom peers.
-func (p *Provisioner) ensureSandboxNetworkPolicies(ctx context.Context, sandboxNS, instanceNS string) error {
-	// Default deny ingress.
-	denyAll := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "default-deny-ingress",
-			Namespace: sandboxNS,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-		},
-	}
-
-	// Allow from parent instance namespace, same namespace, and ingressFrom peers.
-	ingressRules := []networkingv1.NetworkPolicyIngressRule{
-		{
-			From: []networkingv1.NetworkPolicyPeer{{
-				NamespaceSelector: &metav1.LabelSelector{
-					MatchLabels: map[string]string{"kubernetes.io/metadata.name": instanceNS},
-				},
-			}},
-		},
-		{
-			From: []networkingv1.NetworkPolicyPeer{{PodSelector: &metav1.LabelSelector{}}},
-		},
-	}
-
-	for _, peer := range p.cfg.IngressFrom {
-		ingressRules = append(ingressRules, networkingv1.NetworkPolicyIngressRule{
-			From: []networkingv1.NetworkPolicyPeer{peer.toPeer()},
-		})
-	}
-
-	allowIngress := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-sandbox-ingress",
-			Namespace: sandboxNS,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress:     ingressRules,
-		},
-	}
-
-	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress} {
-		np := np
-		if err := upsert(ctx, func() error {
-			_, err := p.k8s.NetworkingV1().NetworkPolicies(sandboxNS).Create(ctx, np, metav1.CreateOptions{})
-			return err
-		}, func() error {
-			_, err := p.k8s.NetworkingV1().NetworkPolicies(sandboxNS).Update(ctx, np, metav1.UpdateOptions{})
-			return err
-		}); err != nil {
-			return fmt.Errorf("applying sandbox NetworkPolicy %q: %w", np.Name, err)
-		}
-	}
-
-	// Cilium Gateway add-on for sandbox: workloads the agent exposes there can
-	// listen on any port, so the rule isn't port-scoped.
-	if err := p.ensureCiliumGatewayPolicy(ctx, sandboxNS, nil); err != nil {
-		log.Printf("network policy: sandbox namespace %q: %v", sandboxNS, err)
-	}
-
-	return nil
-}
-
 // ReconcileNetworkPolicies iterates over all instances and ensures their
 // network policies match the current configuration. Called at startup.
 // Errors on one instance don't stop processing the rest.
@@ -434,34 +362,6 @@ func (p *Provisioner) ReconcileNetworkPolicies(ctx context.Context) {
 		if err := p.ensureNetworkPolicies(ctx, spec.Namespace, spec.workloadName()); err != nil {
 			log.Printf("network policy reconcile: instance %q: %v", spec.Name, err)
 			continue
-		}
-
-		// Sandbox policies.
-		if spec.K8sSandboxEnabled || spec.K8sSandboxNamespace != "" {
-			sandboxNS := spec.sandboxNamespace()
-			if mode == "restricted" {
-				if err := p.ensureSandboxNetworkPolicies(ctx, sandboxNS, spec.Namespace); err != nil {
-					log.Printf("network policy reconcile: sandbox %q: %v", spec.Name, err)
-				}
-			} else {
-				p.cleanupSandboxNetworkPolicies(ctx, sandboxNS)
-			}
-		}
-	}
-}
-
-// cleanupSandboxNetworkPolicies removes AgentHive-labelled sandbox policies
-// when switching from restricted to open mode.
-func (p *Provisioner) cleanupSandboxNetworkPolicies(ctx context.Context, sandboxNS string) {
-	for _, name := range []string{"default-deny-ingress", "allow-sandbox-ingress"} {
-		if err := p.deleteAgentHivePolicy(ctx, sandboxNS, name); err != nil {
-			log.Printf("network policy reconcile: sandbox namespace %q, policy %q: %v", sandboxNS, name, err)
-		}
-	}
-	// Cilium add-on.
-	if p.ciliumCRDExists.Load() {
-		if err := p.deleteCiliumGatewayPolicy(ctx, sandboxNS); err != nil {
-			log.Printf("network policy: sandbox namespace %q: %v", sandboxNS, err)
 		}
 	}
 }
@@ -515,14 +415,8 @@ func (p *Provisioner) deleteCiliumGatewayPolicies(ctx context.Context) {
 		return
 	}
 	for _, spec := range instances {
-		namespaces := []string{spec.Namespace}
-		if spec.K8sSandboxEnabled || spec.K8sSandboxNamespace != "" {
-			namespaces = append(namespaces, spec.sandboxNamespace())
-		}
-		for _, ns := range namespaces {
-			if err := p.deleteCiliumGatewayPolicy(ctx, ns); err != nil {
-				log.Printf("network policy reconcile: namespace %q: %v", ns, err)
-			}
+		if err := p.deleteCiliumGatewayPolicy(ctx, spec.Namespace); err != nil {
+			log.Printf("network policy reconcile: namespace %q: %v", spec.Namespace, err)
 		}
 	}
 }

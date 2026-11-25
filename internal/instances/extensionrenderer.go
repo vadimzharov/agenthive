@@ -34,7 +34,7 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 // that does not have a corresponding AgentCapability CR.
 func isHardcodedCatalogID(id string) bool {
 	switch id {
-	case "toolbox", "terminal", "browser", "buildkit", "registry", "k8s-sandbox":
+	case "toolbox", "terminal", "browser", "buildkit", "registry":
 		return true
 	}
 	return false
@@ -124,6 +124,10 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		}
 
 		// Render the agent block.
+		capNS := ""
+		if cap.Spec.ShortName != "" {
+			capNS = capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
+		}
 		result, err := capabilityrender.RenderAgentBlock(
 			cap,
 			id,
@@ -136,6 +140,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			fv,
 			secretMap,
 			surfaceContexts,
+			capNS,
 		)
 		if err != nil {
 			errors = append(errors, fmt.Sprintf("capability %s is invalid: render error: %v", id, err))
@@ -164,13 +169,14 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		add := podadditions.Addition{
 			Name: id,
 			PodAdditions: podadditions.PodAdditions{
-				Env:            result.Env,
-				InitContainers: result.InitContainers,
-				Sidecars:       result.Sidecars,
-				Volumes:        result.Volumes,
-				VolumeClaims:   result.VolumeClaims,
-				AgentMounts:    result.AgentMounts,
-				Objects:        objects,
+				Env:                      result.Env,
+				InitContainers:           result.InitContainers,
+				Sidecars:                 result.Sidecars,
+				Volumes:                  result.Volumes,
+				VolumeClaims:             result.VolumeClaims,
+				AgentMounts:              result.AgentMounts,
+				Objects:                  objects,
+				AgentServiceAccountToken: cap.Spec.Agent.ServiceAccountToken,
 			},
 		}
 		additions = append(additions, add)

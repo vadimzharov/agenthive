@@ -46,6 +46,13 @@ type PodAdditions struct {
 	VolumeClaims   []corev1.PersistentVolumeClaim
 	AgentMounts    []corev1.VolumeMount
 	Objects        []*unstructured.Unstructured
+	// AgentServiceAccountToken, when true, causes the post-renderer to
+	// add a projected volume (serviceAccountToken + kube-root-ca.crt +
+	// downwardAPI namespace) mounted only on the agent container at
+	// /var/run/secrets/kubernetes.io/serviceaccount. This is a trusted
+	// addition: the extension-volume allowlist does not permit extensions
+	// to create this volume themselves (#326, correction 1).
+	AgentServiceAccountToken bool
 }
 
 // Addition associates pod additions with the extension that contributed them.
@@ -232,7 +239,7 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			ownVolumes[volume.Name] = struct{}{}
 			podSpec.Volumes = append(podSpec.Volumes, volume)
 		}
-		// Pod-level SA token automount cannot be isolated from extension containers yet; #326 moves it to an agent-only mount.
+		// Sidecars and init containers may only mount workspace or their own volumes.
 		for _, container := range append(append([]corev1.Container{}, add.InitContainers...), add.Sidecars...) {
 			if previous, ok := containerOwners[container.Name]; ok {
 				return nil, fmt.Errorf("extension %q and %s both define container %s", owner, ownerName(previous), container.Name)
@@ -258,6 +265,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			for _, mount := range container.VolumeMounts {
 				if mount.Name == "workspace" {
 					continue
+				}
+				if mount.Name == saTokenVolumeName {
+					return nil, fmt.Errorf("extension %q container %q must not mount the agent service-account token volume %q", owner, container.Name, saTokenVolumeName)
 				}
 				if _, ok := ownVolumes[mount.Name]; !ok {
 					return nil, fmt.Errorf("extension %q container %q mounts volume %q not owned by the extension or workspace", owner, container.Name, mount.Name)
@@ -338,6 +348,10 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			generatedPVCs = append(generatedPVCs, copy)
 		}
 	}
+	if err := r.applyServiceAccountToken(podSpec, agentIndex); err != nil {
+		return nil, err
+	}
+	agent = &podSpec.Containers[agentIndex]
 	if err := validateAgentContainer(originalAgent, *agent, originalEnvLen, originalMountLen); err != nil {
 		return nil, err
 	}
@@ -377,6 +391,86 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 		output.WriteByte('\n')
 	}
 	return &output, nil
+}
+
+const saTokenVolumeName = "agent-sa-token"
+const saTokenMountPath = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+// applyServiceAccountToken adds the projected SA token volume and mount
+// to the agent container when any extension requests it. This is a trusted
+// addition: extensions cannot create this volume through the normal
+// extension-volume allowlist (#326, correction 1).
+func (r *PostRenderer) applyServiceAccountToken(podSpec *corev1.PodSpec, agentIndex int) error {
+	// Check if any extension requested the SA token.
+	for _, add := range r.adds {
+		if add.AgentServiceAccountToken {
+			// Check that the volume name is not already taken.
+			for _, vol := range podSpec.Volumes {
+				if vol.Name == saTokenVolumeName {
+					return fmt.Errorf("extension %q requested the agent service-account token, but a volume named %q already exists", add.Name, saTokenVolumeName)
+				}
+			}
+			// Check that no sidecar or init container mounts the SA token volume.
+			for _, c := range append(podSpec.InitContainers, podSpec.Containers...) {
+				if c.Name == "agent" {
+					continue
+				}
+				for _, m := range c.VolumeMounts {
+					if m.Name == saTokenVolumeName {
+						return fmt.Errorf("extension container %q must not mount the agent service-account token volume %q", c.Name, saTokenVolumeName)
+					}
+				}
+			}
+			// Add the projected volume.
+			expirationSeconds := int64(3600)
+			podSpec.Volumes = append(podSpec.Volumes, corev1.Volume{
+				Name: saTokenVolumeName,
+				VolumeSource: corev1.VolumeSource{
+					Projected: &corev1.ProjectedVolumeSource{
+						Sources: []corev1.VolumeProjection{
+							{
+								ServiceAccountToken: &corev1.ServiceAccountTokenProjection{
+									Path:              "token",
+									ExpirationSeconds: &expirationSeconds,
+								},
+							},
+							{
+								ConfigMap: &corev1.ConfigMapProjection{
+									LocalObjectReference: corev1.LocalObjectReference{
+										Name: "kube-root-ca.crt",
+									},
+									Items: []corev1.KeyToPath{
+										{Key: "ca.crt", Path: "ca.crt"},
+									},
+								},
+							},
+							{
+								DownwardAPI: &corev1.DownwardAPIProjection{
+									Items: []corev1.DownwardAPIVolumeFile{
+										{
+											Path: "namespace",
+											FieldRef: &corev1.ObjectFieldSelector{
+												FieldPath: "metadata.namespace",
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			})
+			// Add the mount to the agent container only.
+			agent := &podSpec.Containers[agentIndex]
+			agent.VolumeMounts = append(agent.VolumeMounts, corev1.VolumeMount{
+				Name:      saTokenVolumeName,
+				MountPath: saTokenMountPath,
+				ReadOnly:  true,
+			})
+			return nil
+		}
+	}
+	return nil
 }
 
 func validateExtensionObject(owner string, obj *unstructured.Unstructured) error {

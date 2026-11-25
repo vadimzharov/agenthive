@@ -222,12 +222,9 @@ func (s *Server) applyCapabilityFleetSettings(ctx context.Context, c *instances.
 	if err := s.agentSettings.PatchCapabilityFleetSettings(ctx, patches); err != nil {
 		return err
 	}
-	if _, changed := changes["podSecurity"]; changed {
-		podSecurity, _ := changes["podSecurity"].(string)
-		if err := s.provisioner.RelabelSandboxNamespaces(ctx, podSecurity); err != nil {
-			return fmt.Errorf("podSecurity saved but failed to re-label some sandbox namespaces: %w", err)
-		}
-	}
+	// podSecurity change no longer relabels existing namespaces immediately.
+	// Instead, affected sandbox agents show "Update available" and are
+	// re-rendered on their next Update (fleet setting hash change).
 	return nil
 }
 

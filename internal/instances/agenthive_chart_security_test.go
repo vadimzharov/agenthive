@@ -224,7 +224,9 @@ func TestSecurityTokenAutomountDefault(t *testing.T) {
 }
 
 // TestSecurityTokenAutomountWithK8sSandbox: with k8s-sandbox enabled,
-// automountServiceAccountToken is true on StatefulSet and task Job pod specs.
+// the chart sets automountServiceAccountToken: false (the token is
+// mounted via the post-renderer's AgentServiceAccountToken addition,
+// not through the chart -- #326).
 func TestSecurityTokenAutomountWithK8sSandbox(t *testing.T) {
 	values := baseValues()
 	values["k8sSandbox"] = map[string]interface{}{"enabled": true, "namespace": "test-sandbox"}
@@ -239,8 +241,8 @@ func TestSecurityTokenAutomountWithK8sSandbox(t *testing.T) {
 			t.Fatal(err)
 		}
 		amt := sts.Spec.Template.Spec.AutomountServiceAccountToken
-		if amt == nil || !*amt {
-			t.Error("StatefulSet should have automountServiceAccountToken: true with k8s-sandbox")
+		if amt == nil || *amt {
+			t.Error("StatefulSet should have automountServiceAccountToken: false (token is mounted via post-renderer, #326)")
 		}
 	}
 }

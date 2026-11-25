@@ -39,6 +39,7 @@ func RenderAgentBlock(
 	fleet map[string]interface{},
 	secrets map[string]string,
 	surfaces map[string]SurfaceContext,
+	capabilityNamespace string,
 ) (*AdditionResult, error) {
 	if cap.Spec.Agent == nil {
 		return nil, nil
@@ -58,6 +59,12 @@ func RenderAgentBlock(
 			"password": sc.Password,
 		}
 	}
+	// .namespace is this capability's own namespace (hive-<id>-<shortName>);
+	// a capability without one gets the agent's namespace (design note).
+	capNS := capabilityNamespace
+	if capNS == "" {
+		capNS = namespace
+	}
 	ctx := map[string]interface{}{
 		"instance": map[string]interface{}{
 			"id":        id,
@@ -68,7 +75,7 @@ func RenderAgentBlock(
 		},
 		"release":        namespace,
 		"agentNamespace": namespace,
-		"namespace":      namespace,
+		"namespace":      capNS,
 		"settings":       settings,
 		"fleet":          fleet,
 		"secrets":        secrets,

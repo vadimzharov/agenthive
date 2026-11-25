@@ -56,15 +56,10 @@ spec:
         {{- with .Values.supplementalGroupsPolicy }}
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
-      # Token automount: only k8s-sandbox needs the auto-mounted token;
-      # all other capabilities work without it. The SA object itself
-      # also has automountServiceAccountToken: false (see
-      # agent-serviceaccount.yaml) for defence-in-depth.
-      {{- if .Values.k8sSandbox.enabled }}
-      automountServiceAccountToken: true
-      {{- else }}
+      # Token automount: always false. When the agent needs a SA token
+      # (e.g. k8s-sandbox), the post-renderer adds an explicit projected
+      # volume mounted only on the agent container (#326).
       automountServiceAccountToken: false
-      {{- end }}
       # passwd-init: generates /etc/passwd and /etc/group with the correct
       # user entry for UID 1000, so `whoami`, SSH, and other tools resolve
       # the agent's identity. Uses the agent image itself (to read its own
@@ -213,10 +208,6 @@ spec:
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
             {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
-            {{- end }}
             {{- if .Values.llm.enabled }}
             - name: ANTHROPIC_BASE_URL
               value: {{ .Values.llm.baseUrl | quote }}
@@ -320,10 +311,6 @@ spec:
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
             {{- if .Values.browser.enabled }}
             - name: BROWSER_CDP_URL
@@ -435,10 +422,6 @@ spec:
             {{- if .Values.registry.enabled }}
             - name: REGISTRY_HOST
               value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
-            {{- if .Values.k8sSandbox.enabled }}
-            - name: K8S_SANDBOX_NAMESPACE
-              value: {{ .Values.k8sSandbox.namespace | quote }}
             {{- end }}
             {{- if .Values.browser.enabled }}
             - name: BROWSER_CDP_URL

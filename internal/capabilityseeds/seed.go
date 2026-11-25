@@ -37,10 +37,14 @@ var k8sAwarenessSeed string
 //go:embed seeds/code-server.yaml
 var codeServerSeed string
 
+//go:embed seeds/k8s-sandbox.yaml
+var k8sSandboxSeed string
+
 func Seeds() []Seed {
 	return []Seed{
 		{ID: "k8s-awareness", YAML: k8sAwarenessSeed},
 		{ID: "code-server", YAML: codeServerSeed},
+		{ID: "k8s-sandbox", YAML: k8sSandboxSeed},
 	}
 }
 

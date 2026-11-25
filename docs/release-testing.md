@@ -58,7 +58,7 @@ unless `--rows` selects a subset.
 | `create-codex-browser-off` | POST with `agentType:codex`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
 | `create-codex-browser-on` | Same, `browserEnabled:true`. | Same as opencode-browser-on | SSH credential | ~2 min |
 | `create-buildkit` | POST with `buildkitEnabled:true`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
-| `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists | — | ~2 min |
+| `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
 | `create-codeserver` | POST with `codeServerEnabled:true`. | `phase=Running`, code-server pod exists | — | ~2 min |
 | `create-terminal` | POST with `opencodeTerminalEnabled:true`. | `phase=Running`, `terminalEnabled:true` in response | — | ~2 min |
 | `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |

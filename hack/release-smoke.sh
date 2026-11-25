@@ -403,6 +403,25 @@ run_capability_row() {
                 cleanup_row_ids "$row"
                 return 0
             fi
+            # Token isolation: agent container has the token, browser sidecar does not.
+            local agent_pod
+            agent_pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+            if [[ -n "$agent_pod" ]]; then
+                local agent_token browser_token
+                agent_token=$(kubectl exec -n "hive-$id" "$agent_pod" -c agent -- test -f /var/run/secrets/kubernetes.io/serviceaccount/token && echo yes || echo no 2>/dev/null || echo no)
+                if [[ "$agent_token" != "yes" ]]; then
+                    fail_row "$row" "$((SECONDS-start))s" 'agent container missing SA token'
+                    cleanup_row_ids "$row"
+                    return 0
+                fi
+                # Check browser sidecar does NOT have the token.
+                browser_token=$(kubectl exec -n "hive-$id" "$agent_pod" -c browser -- test -f /var/run/secrets/kubernetes.io/serviceaccount/token && echo yes || echo no 2>/dev/null || echo no)
+                if [[ "$browser_token" == "yes" ]]; then
+                    fail_row "$row" "$((SECONDS-start))s" 'browser sidecar has SA token (should not)'
+                    cleanup_row_ids "$row"
+                    return 0
+                fi
+            fi
             ;;
         codeServerEnabled)
             # Check code-server pod exists.

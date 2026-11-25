@@ -96,7 +96,6 @@ type SkillProvider interface {
 var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	registryCapability{},
-	k8sSandboxCapability{},
 	browserCapability{},
 	opencodeTerminalCapability{},
 }
@@ -228,14 +227,10 @@ func (c registryCapability) ApplyValues(ctx capabilityContext, values map[string
 }
 func (registryCapability) isSkillProvider() {}
 
-// k8sSandboxCapability: a separate namespace the agent's ServiceAccount
-// gets `admin` RBAC in, to deploy its own workloads into. This capability
-// only covers the values-map contribution and (today, a no-op) agent-type
-// validation -- the actual namespace/RBAC provisioning is a genuinely
-// bespoke, multi-step lifecycle (create-time-only naming, idempotent
-// re-apply on Update, rollback-on-failure) that stays as explicit
-// ensureK8sSandbox/teardownK8sSandbox/validateK8sSandboxNamespace calls in
-// Create/Update/Delete -- see namespace.go.
+// k8sSandboxCapability: catalog-only stub for the k8s-sandbox capability.
+// The actual namespace/RBAC provisioning is handled by the generic
+// capability namespace path (applyCapabilityNamespaces/teardownCapabilityNamespaces).
+// This stub only provides catalog metadata and Helm values contribution.
 type k8sSandboxCapability struct{}
 
 func (k8sSandboxCapability) RequiresToolbox() bool                { return true } // kubectl/helm
@@ -243,9 +238,6 @@ func (k8sSandboxCapability) Name() string                         { return "k8s-
 func (k8sSandboxCapability) Enabled(spec StoredSpec) bool         { return spec.K8sSandboxEnabled }
 func (k8sSandboxCapability) Validate(StoredSpec, AgentType) error { return nil }
 func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
-	// Only tells the chart which namespace/whether to mention it --
-	// creating that namespace and its RBAC is ensureK8sSandbox's job
-	// (see Create/Update), not something this Helm release does.
 	values["k8sSandbox"] = map[string]interface{}{
 		"enabled":   c.Enabled(ctx.spec),
 		"namespace": ctx.spec.K8sSandboxNamespace,

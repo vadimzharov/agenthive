@@ -137,6 +137,9 @@ func run() error {
 	if err := agentSettings.MigrateCodeServerFleetSettings(context.Background()); err != nil {
 		log.Printf("warning: code-server fleet settings migration errors: %v", err)
 	}
+	if err := agentSettings.MigrateSandboxSettingsAliases(context.Background()); err != nil {
+		log.Printf("warning: sandbox settings alias migration errors: %v", err)
+	}
 	// Fleet-wide defaults that are inherently cluster-specific, so they
 	// come from the agenthive chart's instanceDefaults (see
 	// charts/agenthive/templates/deployment.yaml) rather than being baked
@@ -282,7 +285,7 @@ func run() error {
 	go func() {
 		provisioner.CheckCiliumCRD(ctx)
 		provisioner.ReconcileNetworkPolicies(ctx)
-		provisioner.ReconcileSandboxes(ctx)
+		provisioner.MigrateLegacySandboxBindings(ctx)
 	}()
 
 	errCh := make(chan error, 1)
