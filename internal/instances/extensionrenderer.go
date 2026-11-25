@@ -16,6 +16,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
+// instanceTimezone is the agent's timezone as extension templates see it
+// (.instance.timezone). It matches the agenthive-instance chart's own
+// `timezone` default (values.yaml), which code-server's TZ used before #325;
+// AgentHive doesn't set a per-agent timezone yet.
+const instanceTimezone = "UTC"
+
 // ExtensionRenderer builds podadditions.Addition objects for each
 // attached extension capability in spec.Capabilities that has an
 // AgentCapability CR.
@@ -135,7 +141,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			spec.Name,
 			string(spec.AgentType),
 			spec.Mode,
-			"", // timezone (not yet wired)
+			instanceTimezone, // .instance.timezone: the same value the chart uses
 			instanceSettings,
 			fv,
 			secretMap,

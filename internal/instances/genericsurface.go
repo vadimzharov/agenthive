@@ -112,7 +112,7 @@ func buildSurfaceService(name, namespace string, surface v1alpha1.SurfaceSpec, s
 				map[string]interface{}{
 					"name":       "http",
 					"port":       int64(80),
-					"targetPort": int64(surface.Port),
+					"targetPort": surfaceTargetPort(surface),
 				},
 			},
 		},
@@ -223,4 +223,14 @@ func ResolveDefaultHost(instanceID, suffix, domain string) string {
 		return ""
 	}
 	return fmt.Sprintf("hive-%s-%s.%s", instanceID, strings.ToLower(suffix), domain)
+}
+
+// surfaceTargetPort is the Service targetPort for a surface: the container's
+// named port when the definition gives one (code-server's "code-server", as
+// before #325), else the port number.
+func surfaceTargetPort(surface v1alpha1.SurfaceSpec) interface{} {
+	if surface.PortName != "" {
+		return surface.PortName
+	}
+	return int64(surface.Port)
 }

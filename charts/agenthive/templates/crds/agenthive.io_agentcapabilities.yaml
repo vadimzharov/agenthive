@@ -183,10 +183,65 @@ spec:
                             type: object
                           type: array
                           x-kubernetes-list-type: atomic
+                        envFrom:
+                          description: EnvFrom are the env-from sources (Secret or
+                            ConfigMap references).
+                          items:
+                            description: EnvFromSourceSpec describes an env-from source
+                              (Secret or ConfigMap ref).
+                            properties:
+                              configMapRef:
+                                description: ConfigMapRef is the ConfigMap to load
+                                  all env vars from.
+                                properties:
+                                  name:
+                                    description: Name is the ConfigMap name.
+                                    type: string
+                                required:
+                                - name
+                                type: object
+                              secretRef:
+                                description: SecretRef is the Secret to load all env
+                                  vars from.
+                                properties:
+                                  name:
+                                    description: Name is the Secret name.
+                                    type: string
+                                required:
+                                - name
+                                type: object
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
                         image:
                           description: Image is the container image (template string).
                           minLength: 1
                           type: string
+                        livenessProbe:
+                          description: LivenessProbe is the liveness probe for the
+                            container.
+                          properties:
+                            initialDelaySeconds:
+                              description: InitialDelaySeconds is the number of seconds
+                                after the container has started before the probe is
+                                initiated.
+                              format: int32
+                              type: integer
+                            periodSeconds:
+                              description: PeriodSeconds is how often (in seconds)
+                                to perform the probe.
+                              format: int32
+                              type: integer
+                            tcpSocket:
+                              description: TCPSocket is the TCP socket probe config.
+                              properties:
+                                port:
+                                  description: Port is the port number or name.
+                                  type: string
+                              required:
+                              - port
+                              type: object
+                          type: object
                         name:
                           description: Name is the container name.
                           minLength: 1
@@ -208,6 +263,31 @@ spec:
                             type: object
                           type: array
                           x-kubernetes-list-type: atomic
+                        readinessProbe:
+                          description: ReadinessProbe is the readiness probe for the
+                            container.
+                          properties:
+                            initialDelaySeconds:
+                              description: InitialDelaySeconds is the number of seconds
+                                after the container has started before the probe is
+                                initiated.
+                              format: int32
+                              type: integer
+                            periodSeconds:
+                              description: PeriodSeconds is how often (in seconds)
+                                to perform the probe.
+                              format: int32
+                              type: integer
+                            tcpSocket:
+                              description: TCPSocket is the TCP socket probe config.
+                              properties:
+                                port:
+                                  description: Port is the port number or name.
+                                  type: string
+                              required:
+                              - port
+                              type: object
+                          type: object
                         resources:
                           description: Resources is the resource limits/requests template.
                           type: string
@@ -321,10 +401,65 @@ spec:
                             type: object
                           type: array
                           x-kubernetes-list-type: atomic
+                        envFrom:
+                          description: EnvFrom are the env-from sources (Secret or
+                            ConfigMap references).
+                          items:
+                            description: EnvFromSourceSpec describes an env-from source
+                              (Secret or ConfigMap ref).
+                            properties:
+                              configMapRef:
+                                description: ConfigMapRef is the ConfigMap to load
+                                  all env vars from.
+                                properties:
+                                  name:
+                                    description: Name is the ConfigMap name.
+                                    type: string
+                                required:
+                                - name
+                                type: object
+                              secretRef:
+                                description: SecretRef is the Secret to load all env
+                                  vars from.
+                                properties:
+                                  name:
+                                    description: Name is the Secret name.
+                                    type: string
+                                required:
+                                - name
+                                type: object
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
                         image:
                           description: Image is the container image (template string).
                           minLength: 1
                           type: string
+                        livenessProbe:
+                          description: LivenessProbe is the liveness probe for the
+                            container.
+                          properties:
+                            initialDelaySeconds:
+                              description: InitialDelaySeconds is the number of seconds
+                                after the container has started before the probe is
+                                initiated.
+                              format: int32
+                              type: integer
+                            periodSeconds:
+                              description: PeriodSeconds is how often (in seconds)
+                                to perform the probe.
+                              format: int32
+                              type: integer
+                            tcpSocket:
+                              description: TCPSocket is the TCP socket probe config.
+                              properties:
+                                port:
+                                  description: Port is the port number or name.
+                                  type: string
+                              required:
+                              - port
+                              type: object
+                          type: object
                         name:
                           description: Name is the container name.
                           minLength: 1
@@ -346,6 +481,31 @@ spec:
                             type: object
                           type: array
                           x-kubernetes-list-type: atomic
+                        readinessProbe:
+                          description: ReadinessProbe is the readiness probe for the
+                            container.
+                          properties:
+                            initialDelaySeconds:
+                              description: InitialDelaySeconds is the number of seconds
+                                after the container has started before the probe is
+                                initiated.
+                              format: int32
+                              type: integer
+                            periodSeconds:
+                              description: PeriodSeconds is how often (in seconds)
+                                to perform the probe.
+                              format: int32
+                              type: integer
+                            tcpSocket:
+                              description: TCPSocket is the TCP socket probe config.
+                              properties:
+                                port:
+                                  description: Port is the port number or name.
+                                  type: string
+                              required:
+                              - port
+                              type: object
+                          type: object
                         resources:
                           description: Resources is the resource limits/requests template.
                           type: string
@@ -388,9 +548,15 @@ spec:
                           minLength: 1
                           type: string
                         port:
-                          description: Port is the container port.
+                          description: Port is the container port number.
                           format: int32
                           type: integer
+                        portName:
+                          description: |-
+                            PortName is the named port on the container (e.g. "code-server").
+                            Used as the Service targetPort. If empty, Port is used as a numeric
+                            targetPort instead.
+                          type: string
                       required:
                       - key
                       - port
