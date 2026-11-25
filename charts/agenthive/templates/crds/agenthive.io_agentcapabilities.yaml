@@ -247,8 +247,15 @@ spec:
                     description: Role is the RBAC role for the agent in the capability's
                       namespace.
                     properties:
+                      clusterRole:
+                        description: |-
+                          ClusterRole is the name of a ClusterRole to bind to the agent's
+                          ServiceAccount in the capability namespace. Mutually exclusive with
+                          Rules (inline rules are not supported until #192).
+                        type: string
                       rules:
-                        description: Rules are the RBAC rules.
+                        description: 'Rules are the RBAC rules (not supported until
+                          #192).'
                         items:
                           description: RoleRuleSpec is a single RBAC rule.
                           properties:
@@ -568,6 +575,13 @@ spec:
                     description: DeletePolicy is the namespace deletion policy (delete,
                       retain).
                     type: string
+                  ingressFromFleetPeers:
+                    description: |-
+                      IngressFromFleetPeers, when true, adds the fleet-wide
+                      ingressFrom peers (e.g. the ingress controller) to the
+                      capability namespace's ingress allow policy, so workloads
+                      deployed in the namespace can be exposed externally.
+                    type: boolean
                   podSecurity:
                     description: PodSecurity is the pod security standard (restricted,
                       baseline).
@@ -577,6 +591,12 @@ spec:
                       type: string
                     description: Quota is the ResourceQuota for the namespace.
                     type: object
+                  reachAgent:
+                    description: |-
+                      ReachAgent, when true, causes the agent namespace's exposed-ports
+                      NetworkPolicy (restricted mode) to admit traffic from this
+                      capability namespace.
+                    type: boolean
                 type: object
               requires:
                 description: Requires describes dependencies (toolbox, admin-only).
