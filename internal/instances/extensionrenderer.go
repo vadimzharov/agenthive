@@ -237,8 +237,9 @@ func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]int
 		if sv, ok := settings[s.Key]; ok {
 			if sm, ok := sv.(map[string]interface{}); ok {
 				ctxs[s.Key] = capabilityrender.SurfaceContext{
-					Host: stringVal(sm["host"]),
-					URL:  stringVal(sm["url"]),
+					Host:     stringVal(sm["host"]),
+					URL:      stringVal(sm["url"]),
+					Password: stringVal(sm["password"]),
 				}
 			}
 		}

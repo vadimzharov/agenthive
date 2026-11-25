@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 )
 
@@ -461,4 +462,97 @@ func (p *Provisioner) ResolveBrowserTargetByID(ctx context.Context, id string) (
 		return BrowserTarget{}, fmt.Errorf("no browser-auth secret found for %q -- the instance may still be provisioning", id)
 	}
 	return BrowserTarget{ID: spec.ID, InstanceName: spec.Name, Namespace: spec.Namespace, Username: "admin", Password: pw, Owner: spec.Owner}, nil
+}
+
+// extensionSecretName returns the deterministic Secret name for
+// an extension's generated secrets, stored in the instance namespace.
+func extensionSecretName(namespace, capID string) string {
+	return namespace + "-" + capID + "-ext"
+}
+
+// GenerateExtensionSecrets generates the declared spec.secrets values
+// for an extension capability and stores them in a per-instance Secret.
+// Returns the map of secret name -> value. Values are stable across
+// applies: if the Secret already exists, existing values are preserved.
+func (p *Provisioner) GenerateExtensionSecrets(ctx context.Context, namespace, capID string, secrets []v1alpha1.SecretSpec) (map[string]string, error) {
+	secretName := extensionSecretName(namespace, capID)
+	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("reading extension secret: %w", err)
+	}
+
+	result := make(map[string]string)
+	if existing != nil {
+		for _, s := range secrets {
+			if v, ok := existing.Data[s.Name]; ok {
+				result[s.Name] = string(v)
+			}
+		}
+	}
+
+	changed := false
+	data := make(map[string]string)
+	for _, s := range secrets {
+		length := s.Length
+		if length <= 0 {
+			length = 32
+		}
+		if val, ok := result[s.Name]; ok {
+			data[s.Name] = val
+		} else {
+			val := make([]byte, length)
+			if _, err := rand.Read(val); err != nil {
+				return nil, fmt.Errorf("generating secret %q: %w", s.Name, err)
+			}
+			result[s.Name] = base64.RawURLEncoding.EncodeToString(val)
+			data[s.Name] = result[s.Name]
+			changed = true
+		}
+	}
+
+	if changed {
+		sec := &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      secretName,
+				Namespace: namespace,
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+			Type:       corev1.SecretTypeOpaque,
+			StringData: data,
+		}
+		if existing != nil {
+			if existing.StringData == nil {
+				existing.StringData = make(map[string]string)
+			}
+			for k, v := range data {
+				existing.StringData[k] = v
+			}
+			_, err = p.k8s.CoreV1().Secrets(namespace).Update(ctx, existing, metav1.UpdateOptions{})
+		} else {
+			_, err = p.k8s.CoreV1().Secrets(namespace).Create(ctx, sec, metav1.CreateOptions{})
+		}
+		if err != nil {
+			return nil, fmt.Errorf("writing extension secret: %w", err)
+		}
+	}
+
+	return result, nil
+}
+
+// GetExtensionSecrets reads the generated secrets for an extension
+// capability from the per-instance Secret. Returns nil if not found.
+func (p *Provisioner) GetExtensionSecrets(ctx context.Context, namespace, capID string) (map[string]string, error) {
+	secretName := extensionSecretName(namespace, capID)
+	existing, err := p.k8s.CoreV1().Secrets(namespace).Get(ctx, secretName, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading extension secret: %w", err)
+	}
+	result := make(map[string]string)
+	for k, v := range existing.Data {
+		result[k] = string(v)
+	}
+	return result, nil
 }

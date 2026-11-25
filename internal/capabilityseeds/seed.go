@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
+	"text/template/parse"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -271,8 +272,19 @@ func ValidateCapability(cap *v1alpha1.AgentCapability, all []v1alpha1.AgentCapab
 
 func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	var errs []string
-	if len(spec.Secrets) > 0 {
-		errs = append(errs, "secrets are not supported yet")
+	// Validate secret names are unique.
+	secretNames := make(map[string]bool)
+	for _, s := range spec.Secrets {
+		if s.Name == "" {
+			errs = append(errs, "secret name is required")
+		} else if secretNames[s.Name] {
+			errs = append(errs, fmt.Sprintf("duplicate secret name: %s", s.Name))
+		} else {
+			secretNames[s.Name] = true
+		}
+		if s.Length <= 0 {
+			s.Length = 32
+		}
 	}
 	if strings.TrimSpace(spec.DisplayName) == "" {
 		errs = append(errs, "displayName is required")
@@ -370,5 +382,107 @@ func validateAgentTemplates(agent *v1alpha1.AgentSpec, errs *[]string) {
 	}
 	for i, file := range agent.Files {
 		parse(fmt.Sprintf("agent.files[%d].content", i), file.Content)
+	}
+	// Validate that secret references only appear in env values,
+	// not in other fields (image, args, files, etc.).
+	validateSecretRefPlacement(agent, errs)
+}
+
+func validateSecretRefPlacement(agent *v1alpha1.AgentSpec, errs *[]string) {
+	// Check non-env fields for secret references using AST parsing.
+	checkField := func(path, value string, isEnv bool) {
+		if value == "" {
+			return
+		}
+		if isEnv {
+			return
+		}
+		tmpl, err := template.New(path).Parse(value)
+		if err != nil {
+			return
+		}
+		refs := detectSecretRefsInTemplate(tmpl)
+		if len(refs) > 0 {
+			*errs = append(*errs, fmt.Sprintf("%s contains secret reference (%v) but is not an env field", path, refs))
+		}
+	}
+	for i, sidecar := range agent.Sidecars {
+		checkField(fmt.Sprintf("agent.sidecars[%d].image", i), sidecar.Image, false)
+		for j, arg := range sidecar.Args {
+			checkField(fmt.Sprintf("agent.sidecars[%d].args[%d]", i, j), arg, false)
+		}
+		for j, cmd := range sidecar.Command {
+			checkField(fmt.Sprintf("agent.sidecars[%d].command[%d]", i, j), cmd, false)
+		}
+	}
+	for i, initC := range agent.InitContainers {
+		checkField(fmt.Sprintf("agent.initContainers[%d].image", i), initC.Image, false)
+		for j, arg := range initC.Args {
+			checkField(fmt.Sprintf("agent.initContainers[%d].args[%d]", i, j), arg, false)
+		}
+		for j, cmd := range initC.Command {
+			checkField(fmt.Sprintf("agent.initContainers[%d].command[%d]", i, j), cmd, false)
+		}
+	}
+	for i, file := range agent.Files {
+		checkField(fmt.Sprintf("agent.files[%d].content", i), file.Content, false)
+	}
+}
+
+func detectSecretRefsInTemplate(tmpl *template.Template) []string {
+	var refs []string
+	for _, t := range tmpl.Templates() {
+		var buf []string
+		walkNodeForSecretRefs(t.Tree.Root, &buf)
+		refs = append(refs, buf...)
+	}
+	return refs
+}
+
+func walkNodeForSecretRefs(node parse.Node, refs *[]string) {
+	if node == nil {
+		return
+	}
+	switch n := node.(type) {
+	case *parse.FieldNode:
+		ident := n.Ident
+		if len(ident) >= 2 && ident[0] == "secrets" {
+			*refs = append(*refs, ident[1])
+		}
+		if len(ident) >= 3 && ident[0] == "surfaces" && ident[2] == "password" {
+			*refs = append(*refs, ident[1]+".password")
+		}
+	case *parse.ListNode:
+		for _, child := range n.Nodes {
+			walkNodeForSecretRefs(child, refs)
+		}
+	case *parse.ActionNode:
+		walkNodeForSecretRefs(n.Pipe, refs)
+	case *parse.BranchNode:
+		walkNodeForSecretRefs(n.Pipe, refs)
+		walkNodeForSecretRefs(n.List, refs)
+		if n.ElseList != nil {
+			walkNodeForSecretRefs(n.ElseList, refs)
+		}
+	case *parse.IfNode:
+		walkNodeForSecretRefs(n.Pipe, refs)
+		walkNodeForSecretRefs(n.List, refs)
+		if n.ElseList != nil {
+			walkNodeForSecretRefs(n.ElseList, refs)
+		}
+	case *parse.WithNode:
+		walkNodeForSecretRefs(n.Pipe, refs)
+		walkNodeForSecretRefs(n.List, refs)
+		if n.ElseList != nil {
+			walkNodeForSecretRefs(n.ElseList, refs)
+		}
+	case *parse.CommandNode:
+		for _, arg := range n.Args {
+			walkNodeForSecretRefs(arg, refs)
+		}
+	case *parse.PipeNode:
+		for _, cmd := range n.Cmds {
+			walkNodeForSecretRefs(cmd, refs)
+		}
 	}
 }

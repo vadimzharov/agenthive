@@ -2193,6 +2193,28 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		}
 	}
 	secrets := make(map[string]map[string]string)
+	for id := range spec.Capabilities {
+		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		if len(cap.Spec.Secrets) == 0 {
+			continue
+		}
+		secretMap, err := p.GenerateExtensionSecrets(ctx, spec.Namespace, id, cap.Spec.Secrets)
+		if err != nil {
+			continue
+		}
+		if len(secretMap) > 0 {
+			secrets[id] = secretMap
+		}
+	}
 	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
 	return additions, skills, fleetValues, errors
 }
