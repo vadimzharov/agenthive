@@ -897,6 +897,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "skills") return missingSkills.length > 0;
     return false;
   };
+  const stepChanged = (index) => {
+    if (!instance) return false;
+    const spec = instance.spec;
+    if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
+    if (index === 1) return false;
+    if (index === 2) return form.codeServerEnabled !== (spec.codeServerEnabled === true) || form.browserEnabled !== (spec.browserEnabled === true) || form.opencodeTerminalEnabled !== (spec.opencodeTerminalEnabled === true) || form.buildkitEnabled !== (spec.buildkitEnabled === true) || form.registryEnabled !== (spec.registryEnabled === true) || form.k8sSandboxEnabled !== (spec.k8sSandboxEnabled === true) || form.k8sAwarenessEnabled !== (spec.k8sAwarenessEnabled === true) || form.toolboxEnabled === !!spec.toolboxDisabled;
+    if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
+    if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
+    return false;
+  };
 
   useEffect(() => {
     if (activeStep !== 5 && !STEPS[activeStep].sections.some((id) => visibleSections.some((s) => s.id === id))) {
@@ -1157,6 +1167,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       <span className="flex h-5 w-5 items-center justify-center rounded-full border text-xs">{index + 1}</span>
                       {step.label}
                       {stepHasError(index) && <span aria-label="Blocking error" className="h-2 w-2 rounded-full bg-destructive" />}
+                      {!stepHasError(index) && stepChanged(index) && <span aria-label="Changed" className="h-2 w-2 rounded-full bg-blue-500" />}
                     </span>
                     <span className="ml-7 block text-xs opacity-75">{step.sub}</span>
                   </button>
@@ -1176,6 +1187,28 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </select>
                 </div>
                 <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
+                {activeStep === 5 && (
+                  <div className="divide-y divide-border rounded-md border border-border">
+                    {[
+                      { label: "Name", value: form.name || "Not set", step: 0 },
+                      { label: "Agent type", value: form.agentType, step: 0 },
+                      { label: "Mode", value: form.mode, step: 0 },
+                      { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
+                      { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
+                      { label: "Capabilities", value: [form.codeServerEnabled && "code-server IDE", form.browserEnabled && "Browser", form.opencodeTerminalEnabled && "Terminal", form.buildkitEnabled && "Docker build", form.registryEnabled && "Registry", form.k8sSandboxEnabled && "Kubernetes sandbox", form.k8sAwarenessEnabled && "Kubernetes awareness", form.toolboxEnabled && "Toolbox"].filter(Boolean), step: 2 },
+                      { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
+                      { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
+                    ].map((row) => (
+                      <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
+                        <span className="w-32 shrink-0 font-medium">{row.label}</span>
+                        <div className="min-w-0 flex-1 text-muted-foreground">
+                          {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                        </div>
+                        <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
