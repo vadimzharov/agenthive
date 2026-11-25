@@ -1,0 +1,141 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: k8s-sandbox
+  namespace: agenthive
+spec:
+  displayName: Kubernetes sandbox
+  shortName: sandbox
+  category: Kubernetes
+  hiveLabel: SBX
+  summary: A separate namespace the agent can deploy workloads into
+  description: |
+    Grants the agent admin-level access to a dedicated Kubernetes namespace
+    for deploying and testing manifests. Access is scoped to exactly one
+    namespace -- nothing outside it (other namespaces, cluster-scoped
+    resources) is reachable.
+  compatibility:
+    agentTypes: ["*"]
+    modes: ["persistent", "task"]
+  requires:
+    toolbox: true
+    adminOnly: true
+  fleetSettings:
+    - key: quota
+      type: quota
+      default:
+        pods: "10"
+        requests.cpu: "4"
+        requests.memory: 8Gi
+        limits.memory: 16Gi
+        requests.storage: 50Gi
+        pvcs: "10"
+      label: Resource quota
+    - key: deletePolicy
+      type: enum
+      values: ["delete", "retain"]
+      default: delete
+      label: Namespace delete policy
+      help: "delete removes the sandbox namespace when the agent is deleted; retain keeps it"
+    - key: podSecurity
+      type: enum
+      values: ["restricted", "baseline"]
+      default: restricted
+      label: Pod security standard
+      help: "PSA level enforced in the sandbox namespace"
+  namespace:
+    podSecurity: "{{ .fleet.podSecurity }}"
+    deletePolicy: "{{ .fleet.deletePolicy }}"
+    reachAgent: true
+  agent:
+    role:
+      clusterRole: agenthive-sandbox
+    serviceAccountToken: true
+    env:
+      - name: K8S_SANDBOX_NAMESPACE
+        value: "{{ .namespace }}"
+    access:
+      - from: ["agent"]
+  skill:
+    name: k8s-sandbox
+    content: |
+      ---
+      name: Using the Kubernetes sandbox namespace
+      description: How to deploy, inspect, and manage resources in this environment's own Kubernetes sandbox namespace -- use this whenever asked to deploy something to Kubernetes, write/test a Kubernetes manifest, or otherwise interact with a real cluster.
+      ---
+
+      This environment has access to one namespace on a real Kubernetes
+      cluster, for deploying and testing manifests -- not a local
+      kind/minikube, the actual cluster this environment itself runs on.
+      Access is admin-level, but scoped to exactly one namespace: nothing
+      outside it (other namespaces, cluster-scoped resources like Nodes
+      or StorageClasses, anything requiring `cluster-admin`) is reachable
+      with the identity available here.
+
+      ## 1. Find the namespace -- never guess it
+
+      Read `K8S_SANDBOX_NAMESPACE` with `printenv K8S_SANDBOX_NAMESPACE`.
+      If it's unset or empty, this feature isn't enabled here -- stop and
+      ask rather than assuming a namespace of your own.
+
+      ## 2. Authentication is already set up -- don't configure anything
+
+      There's no kubeconfig to write and no `kubectl config` to run. The
+      identity (a ServiceAccount token, auto-mounted at
+      `/var/run/secrets/kubernetes.io/serviceaccount/`) and the API
+      server address are both already in place via the standard
+      Kubernetes "in-cluster config" convention -- `kubectl` (if present:
+      `which kubectl`) detects and uses these automatically with zero
+      flags needed, same as from any real in-cluster workload:
+
+      ```
+      kubectl get pods -n "$K8S_SANDBOX_NAMESPACE"
+      ```
+
+      If `kubectl` isn't available, the same thing works directly against
+      the REST API with `curl` (confirmed working this exact way: a real
+      in-cluster `curl` call with these exact flags got a valid API
+      response, not a connection error):
+
+      ```
+      curl -s --cacert /var/run/secrets/kubernetes.io/serviceaccount/ca.crt \
+        -H "Authorization: Bearer $(cat /var/run/secrets/kubernetes.io/serviceaccount/token)" \
+        "https://kubernetes.default.svc/api/v1/namespaces/$K8S_SANDBOX_NAMESPACE/pods"
+      ```
+
+      Never pass `-k`/`--insecure` to skip the `--cacert` -- that cert is
+      already there specifically so you don't have to.
+
+      ## 3. What you can and can't do
+
+      Within `$K8S_SANDBOX_NAMESPACE`: full create/get/list/update/delete
+      on Deployments, Services, ConfigMaps, Secrets, PVCs,
+      ReplicationControllers, Roles/RoleBindings, Jobs, CronJobs,
+      Ingresses, NetworkPolicies, and more
+      (`kubectl auth can-i --list -n "$K8S_SANDBOX_NAMESPACE"` shows the
+      exact live list, don't assume from this doc alone). Outside it:
+      nothing -- `kubectl get pods -A` or `-n <other-namespace>` fails
+      with Forbidden, which means the sandbox is working correctly, not
+      that something is broken. Don't try to work around a Forbidden by
+      switching namespaces, creating a ClusterRoleBinding, or any other
+      privilege-escalation attempt -- report it as an expected boundary
+      instead.
+
+      The sandbox namespace enforces a Pod Security Standard (PSA) level
+      of "restricted" by default. This means every pod you deploy must
+      set `runAsNonRoot: true`, `allowPrivilegeEscalation: false`,
+      `capabilities.drop: ["ALL"]`, and
+      `seccompProfile.type: RuntimeDefault` (at the pod or container
+      level). If your manifest is rejected with "violates PodSecurity",
+      add these settings. The admin can relax this to "baseline" fleet-wide
+      if needed, but "restricted" is the default.
+
+      ## 4. Working principles
+
+      1. **Never guess `K8S_SANDBOX_NAMESPACE` or assume `default`.** Read
+         it, or ask.
+      2. **Always pass `-n "$K8S_SANDBOX_NAMESPACE"` explicitly** on every
+         `kubectl` call -- there's no namespace set in a kubeconfig
+         context to fall back on here.
+      3. **A Forbidden response outside this namespace is expected, not a
+         bug** -- don't retry with different flags or try to escalate.

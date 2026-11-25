@@ -33,8 +33,14 @@ const (
 //go:embed seeds/k8s-awareness.yaml
 var k8sAwarenessSeed string
 
+//go:embed seeds/k8s-sandbox.yaml
+var k8sSandboxSeed string
+
 func Seeds() []Seed {
-	return []Seed{{ID: "k8s-awareness", YAML: k8sAwarenessSeed}}
+	return []Seed{
+		{ID: "k8s-awareness", YAML: k8sAwarenessSeed},
+		{ID: "k8s-sandbox", YAML: k8sSandboxSeed},
+	}
 }
 
 type Seed struct {
