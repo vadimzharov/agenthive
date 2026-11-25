@@ -251,6 +251,12 @@ type CapabilityNamespaceSpec struct {
 	// DeletePolicy is the namespace deletion policy (delete, retain).
 	// +optional
 	DeletePolicy string `json:"deletePolicy,omitempty"`
+
+	// ReachAgent, when true, causes the agent namespace's exposed-ports
+	// NetworkPolicy (restricted mode) to admit traffic from this
+	// capability namespace.
+	// +optional
+	ReachAgent bool `json:"reachAgent,omitempty"`
 }
 
 // CapabilityChartSpec describes the capability's Helm chart.
@@ -380,7 +386,13 @@ type AccessEntry struct {
 
 // RoleSpec describes an RBAC role.
 type RoleSpec struct {
-	// Rules are the RBAC rules.
+	// ClusterRole is the name of a ClusterRole to bind to the agent's
+	// ServiceAccount in the capability namespace. Mutually exclusive with
+	// Rules (inline rules are not supported until #192).
+	// +optional
+	ClusterRole string `json:"clusterRole,omitempty"`
+
+	// Rules are the RBAC rules (not supported until #192).
 	// +optional
 	// +listType=atomic
 	Rules []RoleRuleSpec `json:"rules,omitempty"`
