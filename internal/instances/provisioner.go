@@ -2218,20 +2218,19 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		}
 
 		// Build the list of secret specs: declared secrets + surface passwords.
-		secretSpecs := make([]v1alpha1.SecretSpec, 0, len(cap.Spec.Secrets))
+		secretSpecs := make([]v1alpha1.SecretSpec, 0, len(cap.Spec.Secrets)+len(cap.Spec.Settings))
 		secretSpecs = append(secretSpecs, cap.Spec.Secrets...)
 
-		// Add surface passwords as secret entries.
-		if surfacePasswords != nil {
-			if surfaces, ok := surfacePasswords[id]; ok {
-				for surfaceKey, pw := range surfaces {
-					if pw != "" {
-						secretSpecs = append(secretSpecs, v1alpha1.SecretSpec{
-							Name:   "surface-" + surfaceKey + "-password",
-							Length: 0, // provided by user
-						})
-					}
-				}
+		// Add surface password specs from capability definition for ALL
+		// surface settings that have password: true. This ensures the
+		// extension secret is always generated, even when upgrading an
+		// existing agent with no pending password change.
+		for _, s := range cap.Spec.Settings {
+			if s.Type == "surface" && s.Password {
+				secretSpecs = append(secretSpecs, v1alpha1.SecretSpec{
+					Name:   "surface-" + s.Key + "-password",
+					Length: 0, // provided by user or legacy fallback
+				})
 			}
 		}
 
