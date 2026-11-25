@@ -28,6 +28,17 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 	return &ExtensionRenderer{capClient: c, capNamespace: namespace}
 }
 
+// isHardcodedCatalogID returns true if id is a built-in catalog entry
+// (toolbox, terminal, browser, buildkit, registry, code-server, k8s-sandbox)
+// that does not have a corresponding AgentCapability CR.
+func isHardcodedCatalogID(id string) bool {
+	switch id {
+	case "toolbox", "terminal", "browser", "buildkit", "registry", "code-server", "k8s-sandbox":
+		return true
+	}
+	return false
+}
+
 // BuildAdditions builds the list of podadditions.Addition for all
 // attached extension capabilities in the given spec. Returns the
 // additions, a map of capability ID to skill content (for the skills
@@ -54,6 +65,12 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		capRaw := spec.Capabilities[id]
 		// Skip if explicitly disabled.
 		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+
+		// Skip hard-coded catalog entries; they are handled by the
+		// registered Capability implementations, not AgentCapability CRs.
+		if isHardcodedCatalogID(id) {
 			continue
 		}
 
@@ -166,6 +183,11 @@ func (r *ExtensionRenderer) ValidateCapabilities(ctx context.Context, spec Store
 	for id := range spec.Capabilities {
 		capRaw := spec.Capabilities[id]
 		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+
+		// Skip hard-coded catalog entries.
+		if isHardcodedCatalogID(id) {
 			continue
 		}
 
