@@ -480,6 +480,9 @@ func (p *Provisioner) GenerateExtensionSecrets(ctx context.Context, namespace, c
 	if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("reading extension secret: %w", err)
 	}
+	if apierrors.IsNotFound(err) {
+		existing = nil
+	}
 
 	result := make(map[string]string)
 	if existing != nil {

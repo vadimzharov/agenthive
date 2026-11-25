@@ -207,3 +207,33 @@ func TestGetExtensionSecretsReturnsEmptyForMissing(t *testing.T) {
 		t.Errorf("got %d secrets, want 0", len(result))
 	}
 }
+
+func TestGenerateExtensionSecretsCreatesOnNotFoundWithNilExisting(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset()
+	store := NewStore(client, newFakeDynamic(), storeTestNS)
+	p := &Provisioner{k8s: client, store: store}
+
+	secrets := []v1alpha1.SecretSpec{
+		{Name: "password", Length: 32},
+	}
+
+	result, err := p.GenerateExtensionSecrets(ctx, "hive-test", "mydb", secrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result) != 1 {
+		t.Fatalf("got %d secrets, want 1", len(result))
+	}
+	if len(result["password"]) == 0 {
+		t.Error("password should not be empty")
+	}
+
+	secret, err := client.CoreV1().Secrets("hive-test").Get(ctx, "hive-test-mydb-ext", metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("secret not found: %v", err)
+	}
+	if string(secret.Data["password"]) != result["password"] {
+		t.Error("secret data mismatch for password")
+	}
+}
