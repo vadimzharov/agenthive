@@ -2315,7 +2315,12 @@ func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec Stored
 			return fmt.Errorf("resolving k8s-sandbox capability: %w", err)
 		}
 		capNS := spec.sandboxNamespace()
-		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, requireAbsent); err != nil {
+		sandboxFleetValues, _ := p.agentSettings.GetExtensionFleetSettings(ctx, "k8s-sandbox")
+		sandboxFV := make(map[string]interface{})
+		for k, v := range sandboxFleetValues {
+			sandboxFV[k] = v
+		}
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent); err != nil {
 			return fmt.Errorf("k8s-sandbox: %w", err)
 		}
 		if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, capNS); err != nil {
@@ -2362,7 +2367,12 @@ func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec Stored
 		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
 
 		// Create/update namespace.
-		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, requireAbsent); err != nil {
+		capFleetValues, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+		capFV := make(map[string]interface{})
+		for k, v := range capFleetValues {
+			capFV[k] = v
+		}
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, capFV, requireAbsent); err != nil {
 			return fmt.Errorf("capability %s: %w", id, err)
 		}
 

@@ -87,7 +87,7 @@ func TestCapabilityNamespaceCreated(t *testing.T) {
 	cap := sandboxCapability()
 	quota := defaultK8sSandboxSettings
 
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestCapabilityNamespaceOwnershipCollision(t *testing.T) {
 	quota := defaultK8sSandboxSettings
 
 	// requireAbsent=true -> checkCapabilityNamespaceFree is called.
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true)
 	if !errors.Is(err, ErrCapabilityNamespaceExists) {
 		t.Fatalf("error = %v, want ErrCapabilityNamespaceExists", err)
 	}
@@ -201,7 +201,7 @@ func TestCapabilityNamespaceOwnLeftover(t *testing.T) {
 	cap := sandboxCapability()
 	quota := defaultK8sSandboxSettings
 
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +768,7 @@ func TestCapabilityNamespacePSABaseline(t *testing.T) {
 	}
 	quota := defaultK8sSandboxSettings
 
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "test", "hive-aaaaaaaa-test", quota, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "test", "hive-aaaaaaaa-test", quota, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -800,7 +800,7 @@ func TestSandboxEquivalence(t *testing.T) {
 	quota := defaultK8sSandboxSettings
 
 	// Run the new generic path.
-	if err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", sandboxNS, quota, true); err != nil {
+	if err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", sandboxNS, quota, nil, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, sandboxNS); err != nil {

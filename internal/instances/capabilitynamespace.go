@@ -1,8 +1,10 @@
 package instances
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"text/template"
 	"time"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -26,11 +28,31 @@ func capabilityNamespaceName(instanceNS, shortName string) string {
 	return instanceNS + "-" + shortName
 }
 
+// resolveFleetTemplate resolves a Go template string against fleet values.
+// Handles simple "{{ .fleet.key }}" patterns. Returns the raw string if
+// the template doesn't use .fleet.* references.
+func resolveFleetTemplate(raw string, fleetValues map[string]interface{}) string {
+	if fleetValues == nil {
+		return raw
+	}
+	tmpl, err := template.New("fleet").Parse(raw)
+	if err != nil {
+		return raw
+	}
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, struct {
+		Fleet map[string]interface{}
+	}{Fleet: fleetValues}); err != nil {
+		return raw
+	}
+	return buf.String()
+}
+
 // ensureCapabilityNamespace creates or updates the capability namespace
 // with PSA labels, labels, ResourceQuota, LimitRange, and a default-deny
 // NetworkPolicy. This is the generic replacement for the bespoke logic in
 // ensureK8sSandbox and ensureBuildNamespace.
-func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec StoredSpec, cap *v1alpha1.AgentCapability, shortName, namespace string, quota K8sSandboxSettings, requireAbsent bool) error {
+func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec StoredSpec, cap *v1alpha1.AgentCapability, shortName, namespace string, quota K8sSandboxSettings, fleetValues map[string]interface{}, requireAbsent bool) error {
 	// Wait for a previous incarnation to finish terminating.
 	if err := p.waitForNamespaceNotTerminating(ctx, namespace, sandboxTerminatingWait); err != nil {
 		return err
@@ -44,9 +66,13 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 	}
 
 	// PSA level from the definition, defaulting to restricted.
+	// Resolves fleet templates like "{{ .fleet.podSecurity }}".
 	psaEnforce := "restricted"
 	if cap.Spec.Namespace != nil && cap.Spec.Namespace.PodSecurity != "" {
-		psaEnforce = cap.Spec.Namespace.PodSecurity
+		psaEnforce = resolveFleetTemplate(cap.Spec.Namespace.PodSecurity, fleetValues)
+		if psaEnforce == "" {
+			psaEnforce = "restricted"
+		}
 	}
 
 	labels := map[string]string{
