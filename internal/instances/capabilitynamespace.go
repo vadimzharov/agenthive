@@ -191,16 +191,12 @@ func (p *Provisioner) checkCapabilityNamespaceFree(ctx context.Context, instance
 func (p *Provisioner) teardownCapabilityNamespace(ctx context.Context, namespace string, deletePolicy string) error {
 	if deletePolicy == "retain" {
 		// Remove AgentHive's RoleBinding and NetworkPolicies.
-		for _, name := range []string{"agent-sa-sandbox", "default-deny-ingress"} {
-			if name == "agent-sa-sandbox" {
-				// Only remove if it exists (not all capabilities have RBAC).
-				if err := p.k8s.RbacV1().RoleBindings(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-					return fmt.Errorf("removing capability RoleBinding %s: %w", namespace, err)
-				}
-			} else {
-				if err := p.deleteAgentHivePolicy(ctx, namespace, name); err != nil {
-					return fmt.Errorf("removing capability NetworkPolicy %s: %w", namespace, err)
-				}
+		if err := p.k8s.RbacV1().RoleBindings(namespace).Delete(ctx, "agent-sa-sandbox", metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+			return fmt.Errorf("removing capability RoleBinding %s: %w", namespace, err)
+		}
+		for _, name := range []string{"default-deny-ingress", "allow-same-namespace"} {
+			if err := p.deleteAgentHivePolicy(ctx, namespace, name); err != nil {
+				return fmt.Errorf("removing capability NetworkPolicy %s: %w", namespace, err)
 			}
 		}
 		return nil

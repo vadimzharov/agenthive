@@ -54,8 +54,9 @@ func sandboxCapability() *v1alpha1.AgentCapability {
 		Spec: v1alpha1.AgentCapabilitySpec{
 			ShortName: "sandbox",
 			Namespace: &v1alpha1.CapabilityNamespaceSpec{
-				PodSecurity: "restricted",
-				ReachAgent:  true,
+				PodSecurity:           "restricted",
+				ReachAgent:            true,
+				IngressFromFleetPeers: true,
 			},
 			Agent: &v1alpha1.AgentSpec{
 				Role: &v1alpha1.RoleSpec{
@@ -346,8 +347,20 @@ func TestEnsureCapabilityAccessPolicies(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Check same-namespace policy.
+	np, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "allow-same-namespace", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress) != 1 {
+		t.Fatalf("expected 1 ingress rule, got %d", len(np.Spec.Ingress))
+	}
+	if np.Spec.Ingress[0].From[0].PodSelector == nil {
+		t.Fatal("expected pod selector for same-namespace")
+	}
+
 	// Check allow-sandbox-from-agent policy.
-	np, err := client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "allow-sandbox-from-agent", metav1.GetOptions{})
+	np, err = client.NetworkingV1().NetworkPolicies("hive-aaaaaaaa-sandbox").Get(ctx, "allow-sandbox-from-agent", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

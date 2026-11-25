@@ -47,6 +47,7 @@ spec:
     podSecurity: "{{ .fleet.podSecurity }}"
     deletePolicy: "{{ .fleet.deletePolicy }}"
     reachAgent: true
+    ingressFromFleetPeers: true
   agent:
     role:
       clusterRole: agenthive-sandbox

@@ -257,6 +257,13 @@ type CapabilityNamespaceSpec struct {
 	// capability namespace.
 	// +optional
 	ReachAgent bool `json:"reachAgent,omitempty"`
+
+	// IngressFromFleetPeers, when true, adds the fleet-wide
+	// ingressFrom peers (e.g. the ingress controller) to the
+	// capability namespace's ingress allow policy, so workloads
+	// deployed in the namespace can be exposed externally.
+	// +optional
+	IngressFromFleetPeers bool `json:"ingressFromFleetPeers,omitempty"`
 }
 
 // CapabilityChartSpec describes the capability's Helm chart.
