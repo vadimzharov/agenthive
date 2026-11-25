@@ -17,6 +17,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/yaml"
@@ -156,14 +157,34 @@ func RenderAgentBlock(
 	for _, vs := range rendered.Volumes {
 		vol := corev1.Volume{Name: volName(id, vs.Name)}
 		if vs.Persistent != nil && vs.Persistent.Size != "" {
+			claimName := pvcName(namespace, id, vs.Name)
 			vol.VolumeSource.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: pvcName(namespace, id, vs.Name),
+				ClaimName: claimName,
 			}
+			resource, _ := resource.ParseQuantity(vs.Persistent.Size)
+			claim := corev1.PersistentVolumeClaim{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      claimName,
+					Namespace: namespace,
+					Annotations: map[string]string{
+						"helm.sh/resource-policy": "keep",
+					},
+				},
+				Spec: corev1.PersistentVolumeClaimSpec{
+					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+					Resources: corev1.VolumeResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceStorage: resource,
+						},
+					},
+				},
+			}
+			result.VolumeClaims = append(result.VolumeClaims, claim)
 			pvc := &unstructured.Unstructured{Object: map[string]interface{}{
 				"apiVersion": "v1",
 				"kind":       "PersistentVolumeClaim",
 				"metadata": map[string]interface{}{
-					"name":      pvcName(namespace, id, vs.Name),
+					"name":      claimName,
 					"namespace": namespace,
 					"annotations": map[string]interface{}{
 						"helm.sh/resource-policy": "keep",
@@ -222,6 +243,11 @@ func RenderAgentBlock(
 		for ref := range secretRefs {
 			if val, ok := secrets[ref]; ok {
 				secretData[ref] = val
+			} else if strings.HasPrefix(ref, "surface.") {
+				surfaceKey := strings.TrimPrefix(ref, "surface.")
+				if sc, ok := surfaces[surfaceKey]; ok {
+					secretData[ref] = sc.Password
+				}
 			} else if parts := splitSurfaceRef(ref); len(parts) == 2 {
 				if sc, ok := surfaces[parts[0]]; ok && parts[1] == "password" {
 					secretData[ref] = sc.Password
@@ -264,6 +290,7 @@ type AdditionResult struct {
 	InitContainers []corev1.Container
 	Sidecars       []corev1.Container
 	Volumes        []corev1.Volume
+	VolumeClaims   []corev1.PersistentVolumeClaim
 	AgentMounts    []corev1.VolumeMount
 	Objects        []*unstructured.Unstructured
 	SecretRefs     map[string]struct{}
@@ -377,13 +404,13 @@ func walkNode(node parse.Node, refs map[string]struct{}) {
 
 	switch n := node.(type) {
 	case *parse.FieldNode:
-		// Check for .secrets.<key> or .surfaces.<key>.password
+		// Check for .Secrets.<key> or .Surfaces.<key>.Password
 		ident := n.Ident
-		if len(ident) >= 2 && ident[0] == "secrets" {
+		if len(ident) >= 2 && (ident[0] == "Secrets" || ident[0] == "secrets") {
 			refs[ident[1]] = struct{}{}
 		}
-		if len(ident) >= 3 && ident[0] == "surfaces" && ident[2] == "password" {
-			refs[ident[1]+".password"] = struct{}{}
+		if len(ident) >= 3 && (ident[0] == "Surfaces" || ident[0] == "surfaces") && (ident[2] == "Password" || ident[2] == "password") {
+			refs["surface."+ident[1]] = struct{}{}
 		}
 		// FieldNode is a leaf node; no children to walk.
 
@@ -465,15 +492,33 @@ func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID
 
 func findSecretRef(value string, refs map[string]struct{}) string {
 	for ref := range refs {
-		patterns := []string{
-			"{{ .secrets." + ref + " }}",
-			"{{.secrets." + ref + "}}",
-			"{{ .surfaces." + ref + ".password }}",
-			"{{.surfaces." + ref + ".password}}",
-		}
-		for _, p := range patterns {
-			if value == p {
-				return ref
+		// ref is either a secrets key (e.g. "mykey") or a surface key (e.g. "surface.ide")
+		if strings.HasPrefix(ref, "surface.") {
+			surfaceKey := strings.TrimPrefix(ref, "surface.")
+			patterns := []string{
+				"{{ .Surfaces." + surfaceKey + ".Password }}",
+				"{{.Surfaces." + surfaceKey + ".Password}}",
+				"{{ .Surfaces." + surfaceKey + ".password }}",
+				"{{.Surfaces." + surfaceKey + ".password}}",
+				"{{ .surfaces." + surfaceKey + ".password }}",
+				"{{.surfaces." + surfaceKey + ".password}}",
+			}
+			for _, p := range patterns {
+				if value == p {
+					return ref
+				}
+			}
+		} else {
+			patterns := []string{
+				"{{ .Secrets." + ref + " }}",
+				"{{.Secrets." + ref + "}}",
+				"{{ .secrets." + ref + " }}",
+				"{{.secrets." + ref + "}}",
+			}
+			for _, p := range patterns {
+				if value == p {
+					return ref
+				}
 			}
 		}
 	}

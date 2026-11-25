@@ -168,6 +168,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				InitContainers: result.InitContainers,
 				Sidecars:       result.Sidecars,
 				Volumes:        result.Volumes,
+				VolumeClaims:   result.VolumeClaims,
 				AgentMounts:    result.AgentMounts,
 				Objects:        objects,
 			},
@@ -256,10 +257,12 @@ func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]int
 			}
 		}
 		// Password comes from the extension Secret (surface-<key>-password),
-		// not from the stored settings (passwords are write-only).
+		// not from the stored settings (passwords are write-only). Pass the
+		// raw template placeholder so the renderer can detect it as a secret
+		// reference and emit a secretKeyRef instead of an inline value.
 		password := ""
-		if secretMap != nil {
-			password = secretMap["surface-"+s.Key+"-password"]
+		if secretMap != nil && secretMap["surface-"+s.Key+"-password"] != "" {
+			password = fmt.Sprintf("{{ .Surfaces.%s.Password }}", s.Key)
 		}
 		ctxs[s.Key] = capabilityrender.SurfaceContext{
 			Host:     host,
