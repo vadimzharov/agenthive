@@ -1,6 +1,13 @@
 package builtincharts
 
-import "testing"
+import (
+	"testing"
+
+	"helm.sh/helm/v3/pkg/action"
+	"helm.sh/helm/v3/pkg/release"
+
+	"github.com/vadimzharov/agenthive/internal/capabilitycharts"
+)
 
 func TestParseRef(t *testing.T) {
 	tests := []struct {
@@ -52,6 +59,41 @@ func TestLoadRegistry(t *testing.T) {
 	}
 	if len(ch.Templates) == 0 {
 		t.Error("registry chart has no templates")
+	}
+}
+
+func TestRegistryRendersAndValidates(t *testing.T) {
+	ch, err := Load("registry")
+	if err != nil {
+		t.Fatalf("Load(registry) error: %v", err)
+	}
+	install := action.NewInstall(new(action.Configuration))
+	install.DryRun = true
+	install.ClientOnly = true
+	install.Replace = true
+	install.ReleaseName = "hive-test-registry"
+	install.Namespace = "hive-test-registry"
+	rel, err := install.Run(ch, nil)
+	if err != nil {
+		t.Fatalf("dry-run render registry chart: %v", err)
+	}
+	if err := capabilitycharts.ValidateManifests("hive-test-registry", []byte(rel.Manifest), rel.Hooks); err != nil {
+		t.Fatalf("validate registry chart: %v", err)
+	}
+}
+
+func TestRegistryRejectsDisallowedHook(t *testing.T) {
+	err := capabilitycharts.ValidateManifests("hive-test-registry", nil, []*release.Hook{{
+		Name: "cluster-role",
+		Kind: "ClusterRole",
+		Manifest: `apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: rejected-hook
+`,
+	}})
+	if err == nil {
+		t.Fatal("expected disallowed hook manifest to fail validation")
 	}
 }
 
