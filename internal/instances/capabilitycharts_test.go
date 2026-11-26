@@ -459,3 +459,58 @@ func TestDeepMergeFleetDefaultsFullyStored(t *testing.T) {
 		t.Errorf("resources.limits.memory = %v, want 1Gi (stored)", limits["memory"])
 	}
 }
+
+// TestApplyCapabilityChartsSkipsHardcoded: an agent with the registry plus
+// hard-coded capabilities (toolbox, buildkit, browser) installs the
+// registry chart and doesn't look up definitions for the hard-coded ones,
+// which have none. Found live on k8s-03: Update failed with
+// "capability buildkit: loading definition: not found".
+func TestApplyCapabilityChartsSkipsHardcoded(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	installer := &recordingCapabilityCharts{manifest: "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: registry-data\n"}
+	p := &Provisioner{extensionRenderer: NewExtensionRenderer(ctrlClient, "agenthive"), capabilityCharts: installer, agentSettings: settings}
+
+	spec := StoredSpec{
+		ID:        "aaaaaaaa",
+		Name:      "agent",
+		Namespace: "hive-aaaaaaaa",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":  json.RawMessage(`{"delivery":"copy"}`),
+			"buildkit": json.RawMessage(`{}`),
+			"browser":  json.RawMessage(`{}`),
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+		t.Fatalf("applyCapabilityCharts: %v", err)
+	}
+	installed := 0
+	for _, c := range installer.calls {
+		if strings.HasPrefix(c, "install:") {
+			installed++
+			if !strings.Contains(c, "hive-aaaaaaaa-registry") {
+				t.Errorf("unexpected install %q", c)
+			}
+		}
+	}
+	if installed != 1 {
+		t.Errorf("installs = %d (calls %v), want 1 (the registry)", installed, installer.calls)
+	}
+}

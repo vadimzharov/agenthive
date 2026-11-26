@@ -84,7 +84,9 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 	}
 	ids := make([]string, 0, len(spec.Capabilities))
 	for id, raw := range spec.Capabilities {
-		if raw != nil && string(raw) != "null" {
+		// Hard-coded capabilities (toolbox, terminal, browser, buildkit)
+		// have no AgentCapability definition and no chart.
+		if raw != nil && string(raw) != "null" && !isHardcodedCatalogID(id) {
 			ids = append(ids, id)
 		}
 	}
