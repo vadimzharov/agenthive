@@ -304,12 +304,12 @@ right shows the agent as you build it.
 The Agent step shows agent type tiles, mode tiles, the LLM gateway selector
 (None, saved endpoints, or custom), and a collapsible **Advanced** section.
 
-![Advanced expanded — Runtime class, Image & tools, Storage](images/new-instance-advanced.png)
+![Advanced expanded: Runtime class, Agent image, Storage](images/new-instance-advanced.png)
 
 The Advanced section contains:
 
 - **Runtime class** — which container runtime the pod runs under.
-- **Image** — the agent image (repository/tag, auto-filled from the agent's default on the Settings page). The toolbox image isn't here: it's the Toolbox row on the Capabilities step.
+- **Agent image** — the agent image (repository/tag, auto-filled from the agent's default on the Settings page). The toolbox image isn't here: it's the Toolbox row on the Capabilities step.
 - **Storage** — PVC sizes for the config, data and workspace volumes, and [volume retention](#volume-retention).
 - **Exposure** — the agent UI's public hostname (see [Hostnames](#hostnames)) and, for opencode, its server password.
 - **opencode.json** (opencode only) — see [Editing opencode.json](#editing-opencodejson).
@@ -444,15 +444,15 @@ or isn't readable, a host that can't be reached, a missing branch). Use
 ![Warning under the opencode.json editor listing managed keys](images/opencode-json-managed-keys.png)
 
 On **Edit**, the opencode.json editor shows the whole file the agent gets,
-including the `provider.llm` block generated from the **LLM provider**
-section. You can change settings inside that block, such as a model's
+including the `provider.llm` block generated from the **LLM gateway** on
+the Agent step. You can change settings inside that block, such as a model's
 `name` or `limit`, or add an option like `timeout`, and they're kept.
 
-The LLM provider section owns `npm`, `name`, `options.baseURL`,
-`options.apiKey`, and which models exist. If you change one of these in the
-editor, or add a model that isn't in the LLM provider's model list, a
-warning under the editor lists each such key and what it becomes on save.
-Change those in the **LLM provider** section instead. The full rules are in
+The LLM gateway owns `npm`, `name`, `options.baseURL`, `options.apiKey`,
+and which models exist. If you change one of these in the editor, or add a
+model that isn't in the gateway's model list, a warning under the editor
+lists each such key and what it becomes on save. Change those in the **LLM
+gateway** instead. The full rules are in
 [the API reference](api.md#opencodejson-and-the-llm-gateway).
 
 Saving opencode.json doesn't restart the agent. The instance shows
@@ -469,19 +469,23 @@ from the UI, but it can still disappear: someone deletes its Secret or
 ConfigMap directly in Kubernetes, or it was deleted before AgentHive checked
 this. The running agent keeps working, because its pod has its own copy.
 
-When you open **Edit** on such an agent, the dialog:
+When you open **Edit** on such an agent, each missing item is a red row in
+the list where you'd normally see it, with **Remove**:
 
-- shows each missing env credential, registry credential (**Docker build**)
-  and custom skill as a checked red entry, "no longer exists; uncheck to
-  detach", and a missing SSH key as "(no longer exists)" in the SSH deploy
-  key list;
-- shows a banner at the bottom naming every missing item and the section
-  it's in.
+- an env credential under **Credentials → Environment secrets**: "Not in
+  your credentials: deleted, or no longer shared with you." The row shows
+  the credential's ID when its name is gone;
+- a registry credential under **Capabilities → Docker build → Configure**;
+- a library skill under **Skills**: "This skill no longer exists in the
+  library.";
+- a missing SSH key as a red line under the **SSH deploy key** list: pick
+  another key or none.
 
-**Save** is refused until each missing item is detached (unchecked, or the
-SSH key set to another key or "none") or recreated with the same name and
-kind on the Credentials page or the Harness → Skills tab. The error appears
-in the dialog, which stays open, so nothing you typed is lost. The create
+The step's tab gets a red dot, **Save** is disabled, and the footer says
+which step to fix ("Fix Credentials to save."). A credential that only isn't
+shared with you anymore still exists, so removing it detaches it from this
+agent. Instead of removing an item, you can recreate it with the same name
+and kind on the Credentials page or the Harness → Skills tab. The create
 dialog runs the same check before it closes.
 
 ### Toolbox on or off
