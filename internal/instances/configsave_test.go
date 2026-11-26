@@ -1,13 +1,21 @@
 package instances
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 func makePod(containerName string, mounts []string) *corev1.Pod {
@@ -293,5 +301,327 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func makePVC(ns, name, phase string, storageClass *string) *corev1.PersistentVolumeClaim {
+	return &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Status:     corev1.PersistentVolumeClaimStatus{Phase: corev1.PersistentVolumeClaimPhase(phase)},
+		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: storageClass},
+	}
+}
+
+func makeTestPod(ns, name, phase string, waitingReason, waitingMsg string) *corev1.Pod {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+		Status:     corev1.PodStatus{Phase: corev1.PodPhase(phase)},
+	}
+	if waitingReason != "" {
+		pod.Status.ContainerStatuses = []corev1.ContainerStatus{{
+			Name:  "restore",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: waitingReason, Message: waitingMsg}},
+		}}
+	}
+	return pod
+}
+
+func TestWaitForRestorePod_PVCSucceeds(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	client := fake.NewSimpleClientset(
+		makePVC(ns, pvcName, string(corev1.ClaimBound), nil),
+		makeTestPod(ns, podName, string(corev1.PodRunning), "", ""),
+	)
+	p := &Provisioner{k8s: client}
+
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout = 500 * time.Millisecond
+	waitForRestorePodRunningTo = 500 * time.Millisecond
+	defer func() {
+		waitForRestorePVCTimeout = origPVC
+		waitForRestorePodRunningTo = origPod
+	}()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err != nil {
+		t.Fatalf("waitForRestorePod: %v", err)
+	}
+}
+
+func TestWaitForRestorePod_PVCTimeout(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+	sc := "slow-class"
+
+	client := fake.NewSimpleClientset(makePVC(ns, pvcName, string(corev1.ClaimPending), &sc))
+	p := &Provisioner{k8s: client}
+
+	orig := waitForRestorePVCTimeout
+	waitForRestorePVCTimeout = 300 * time.Millisecond
+	defer func() { waitForRestorePVCTimeout = orig }()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil {
+		t.Fatal("waitForRestorePod: want error, got nil")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, pvcName) {
+		t.Errorf("error should name PVC: %s", msg)
+	}
+	if !strings.Contains(msg, sc) {
+		t.Errorf("error should name StorageClass: %s", msg)
+	}
+	if !strings.Contains(msg, "Pending") {
+		t.Errorf("error should mention Pending: %s", msg)
+	}
+}
+
+func TestWaitForRestorePod_PodTimeout(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	client := fake.NewSimpleClientset(
+		makePVC(ns, pvcName, string(corev1.ClaimBound), nil),
+		makeTestPod(ns, podName, string(corev1.PodPending), "ImagePullBackOff", "pull failed"),
+	)
+	p := &Provisioner{k8s: client}
+
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout = 200 * time.Millisecond
+	waitForRestorePodRunningTo = 300 * time.Millisecond
+	defer func() {
+		waitForRestorePVCTimeout = origPVC
+		waitForRestorePodRunningTo = origPod
+	}()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil {
+		t.Fatal("waitForRestorePod: want error, got nil")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "ImagePullBackOff") {
+		t.Errorf("error should mention waiting reason: %s", msg)
+	}
+}
+
+func TestWaitForRestorePod_PodFailsFast(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	client := fake.NewSimpleClientset(
+		makePVC(ns, pvcName, string(corev1.ClaimBound), nil),
+		makeTestPod(ns, podName, string(corev1.PodFailed), "Error", "exit 1"),
+	)
+	p := &Provisioner{k8s: client}
+
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout = 200 * time.Millisecond
+	waitForRestorePodRunningTo = 200 * time.Millisecond
+	defer func() {
+		waitForRestorePVCTimeout = origPVC
+		waitForRestorePodRunningTo = origPod
+	}()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil {
+		t.Fatal("waitForRestorePod: want error, got nil")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "Failed") {
+		t.Errorf("error should mention Failed: %s", msg)
+	}
+}
+
+func TestWaitForRestorePod_DelayedBindThenRunning(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	var pvcCalls atomic.Int32
+
+	client := fake.NewSimpleClientset()
+
+	client.PrependReactor("get", "persistentvolumeclaims", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		pvcCalls.Add(1)
+		if pvcCalls.Load() <= 3 {
+			return true, makePVC(ns, pvcName, string(corev1.ClaimPending), nil), nil
+		}
+		return true, makePVC(ns, pvcName, string(corev1.ClaimBound), nil), nil
+	})
+
+	client.PrependReactor("get", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		return true, makeTestPod(ns, podName, string(corev1.PodRunning), "", ""), nil
+	})
+
+	p := &Provisioner{k8s: client}
+
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout = 10 * time.Second
+	waitForRestorePodRunningTo = 5 * time.Second
+	defer func() {
+		waitForRestorePVCTimeout = origPVC
+		waitForRestorePodRunningTo = origPod
+	}()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err != nil {
+		t.Fatalf("waitForRestorePod: %v", err)
+	}
+}
+
+func TestDeleteLegacyHelperPod_NoLegacy(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+
+	client := fake.NewSimpleClientset()
+	p := &Provisioner{k8s: client}
+
+	err := p.deleteLegacyHelperPod(ctx, ns, "config-restore")
+	if err != nil {
+		t.Fatalf("deleteLegacyHelperPod: %v", err)
+	}
+}
+
+func TestDeleteLegacyHelperPod_RemovesLegacy(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	name := "config-restore"
+
+	client := fake.NewSimpleClientset(makeTestPod(ns, name, string(corev1.PodPending), "", ""))
+	p := &Provisioner{k8s: client}
+
+	err := p.deleteLegacyHelperPod(ctx, ns, name)
+	if err != nil {
+		t.Fatalf("deleteLegacyHelperPod: %v", err)
+	}
+
+	_, err = client.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("pod should be gone: %v", err)
+	}
+}
+
+func TestIsOursManaged_ExistsWithLabel(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	name := "test-config"
+
+	sc := "standard"
+	client := fake.NewSimpleClientset(&corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{managedByLabel: managedByValue}},
+		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &sc},
+	})
+
+	ok, err := isOursManaged(ctx, client, ns, name)
+	if err != nil {
+		t.Fatalf("isOursManaged: %v", err)
+	}
+	if !ok {
+		t.Error("isOursManaged: want true")
+	}
+}
+
+func TestIsOursManaged_ExistsWithoutLabel(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	name := "test-config"
+
+	client := fake.NewSimpleClientset(&corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"other": "label"}},
+	})
+
+	ok, err := isOursManaged(ctx, client, ns, name)
+	if err != nil {
+		t.Fatalf("isOursManaged: %v", err)
+	}
+	if ok {
+		t.Error("isOursManaged: want false")
+	}
+}
+
+func TestIsOursManaged_NotFound(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	name := "test-config"
+
+	client := fake.NewSimpleClientset()
+
+	ok, err := isOursManaged(ctx, client, ns, name)
+	if err != nil {
+		t.Fatalf("isOursManaged: %v", err)
+	}
+	if ok {
+		t.Error("isOursManaged: want false")
+	}
+}
+
+func TestPvcPendingDetail_WithConditions(t *testing.T) {
+	pvc := &corev1.PersistentVolumeClaim{
+		Status: corev1.PersistentVolumeClaimStatus{
+			Conditions: []corev1.PersistentVolumeClaimCondition{
+				{Type: corev1.PersistentVolumeClaimResizing, Status: corev1.ConditionTrue, Message: "provisioning slow"},
+			},
+		},
+	}
+	got := pvcPendingDetail(pvc)
+	if !strings.Contains(got, "provisioning slow") {
+		t.Errorf("pvcPendingDetail = %q, want to contain message", got)
+	}
+}
+
+func TestPvcPendingDetail_NoConditions(t *testing.T) {
+	pvc := &corev1.PersistentVolumeClaim{
+		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
+	}
+	got := pvcPendingDetail(pvc)
+	if !strings.Contains(got, "Pending") {
+		t.Errorf("pvcPendingDetail = %q, want to contain Pending", got)
+	}
+}
+
+func TestPodPhaseMessage_Waiting(t *testing.T) {
+	pod := makeTestPod("ns", "p", string(corev1.PodFailed), "CrashLoopBackOff", "back-off 10s")
+	got := podPhaseMessage(pod)
+	if !strings.Contains(got, "CrashLoopBackOff") {
+		t.Errorf("podPhaseMessage = %q, want CrashLoopBackOff", got)
+	}
+}
+
+func TestPodPhaseMessage_Terminated(t *testing.T) {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "ns"},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodFailed,
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "restore",
+				State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "OOMKilled", Message: "memory limit"}},
+			}},
+		},
+	}
+	got := podPhaseMessage(pod)
+	if !strings.Contains(got, "OOMKilled") {
+		t.Errorf("podPhaseMessage = %q, want OOMKilled", got)
+	}
+}
+
+func TestPodStatusEvidence(t *testing.T) {
+	pod := makeTestPod("ns", "p", string(corev1.PodPending), "ImagePullBackOff", "")
+	got := podStatusEvidence(pod)
+	if !strings.Contains(got, "Pending") {
+		t.Errorf("podStatusEvidence = %q, want Pending", got)
+	}
+	if !strings.Contains(got, "ImagePullBackOff") {
+		t.Errorf("podStatusEvidence = %q, want ImagePullBackOff", got)
 	}
 }
