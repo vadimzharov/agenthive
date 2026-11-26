@@ -1,6 +1,7 @@
 import React from "react";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "../ui/dialog";
 import { Button } from "../ui/button";
+import { cn } from "../../lib/utils";
 
 function Chip({ children }) {
   return <span className="inline-flex rounded-full border border-border px-2 py-0.5 text-[10px] font-medium capitalize text-muted-foreground">{children}</span>;
@@ -29,8 +30,8 @@ export function SkillView({ open, onOpenChange, skill, capability }) {
               <span>·</span>
               <span>mounted read-only at <code>~/.agents/skills/{skill.name}/SKILL.md</code></span>
             </div>
-            <pre className="max-h-[400px] overflow-y-auto p-4 text-xs leading-relaxed font-mono text-foreground whitespace-pre-wrap">
-              {skill.body || skill.description || "(no content)"}
+            <pre className={cn("max-h-[400px] overflow-y-auto p-4 text-xs leading-relaxed font-mono whitespace-pre-wrap", skill.error ? "text-destructive" : "text-foreground")}>
+              {skill.loading ? "Loading…" : skill.error || skill.body || skill.description || "(no content)"}
             </pre>
           </div>
         </DialogBody>

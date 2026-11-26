@@ -39,6 +39,7 @@ export function DialogStepper({
   onStepChange,
   name,
   onNameChange,
+  onNameBlur,
   editing,
   error,
   agentType,
@@ -78,6 +79,7 @@ export function DialogStepper({
                 placeholder="my-team-opencode"
                 value={name}
                 onChange={(event) => onNameChange(event.target.value)}
+                onBlur={onNameBlur}
                 className={cn(
                   "min-w-0 flex-1 rounded-[7px] border bg-background px-2.5 py-1.5 text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-accent/50",
                   error ? "border-destructive" : "border-border"
