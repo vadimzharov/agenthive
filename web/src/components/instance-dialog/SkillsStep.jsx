@@ -27,7 +27,7 @@ export function builtInSkills(capabilities, catalog) {
   return Object.keys(capabilities || {})
     .map((id) => catalog.find((c) => c.id === id))
     .filter((c) => c?.skill?.name)
-    .map((c) => ({ name: c.skill.name, capability: c.displayName, label: c.hiveLabel || c.abbr || "MD" }));
+    .map((c) => ({ name: c.skill.name, capability: c.displayName, capabilityId: c.id, label: c.hiveLabel || c.abbr || "MD" }));
 }
 
 // The Skills step (mockup 05-skills.png): one "Added" list with the
@@ -59,7 +59,10 @@ export function SkillsStep({ builtIn = [], names = [], library = [], outdated = 
               </div>
               <p className="truncate text-[11.5px] text-muted-foreground">Comes and goes with the capability</p>
             </div>
-            <span className="flex shrink-0 items-center gap-1 text-[11.5px] text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> automatic</span>
+            <div className="flex shrink-0 items-center gap-1">
+              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onView({ name: skill.name, capability: skill.capability, capabilityId: skill.capabilityId, _builtIn: true })}>View</Button>
+              <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> automatic</span>
+            </div>
           </div>
         ))}
         {names.map((name) => {
