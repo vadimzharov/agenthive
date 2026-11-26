@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -369,4 +370,64 @@ func seededRegistryCR(t *testing.T, namespace string, valid bool) *v1alpha1.Agen
 		}
 	}
 	return &cap
+}
+
+// TestBuildAdditionsScalarFleetDefault: a scalar fleet default (the
+// registry's label, "REG") reaches templates when nothing is stored, and a
+// stored value still wins. Object defaults are merged under partial stored
+// objects (see TestDeepMergeFleetDefaults*); scalars must not be dropped.
+func TestBuildAdditionsScalarFleetDefault(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-aaaaaaaa"
+	for _, tc := range []struct {
+		name   string
+		stored map[string]map[string]interface{}
+		want   string
+	}{
+		{"default", nil, "REG"},
+		{"stored", map[string]map[string]interface{}{"registry": {"label": "MINE"}}, "MINE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cap := seededRegistryCR(t, ns, true)
+			cap.Spec.Agent.Env = append(cap.Spec.Agent.Env, v1alpha1.EnvEntry{Name: "REG_LABEL", Value: "{{ .fleet.label }}"})
+			r := NewExtensionRenderer(newRendererClient(t, cap), ns)
+			spec := StoredSpec{Namespace: ns, Capabilities: map[string]json.RawMessage{"registry": json.RawMessage(`{}`)}}
+			additions, _, errs := r.BuildAdditions(ctx, spec, tc.stored, nil, RoutingSettings{})
+			if len(errs) > 0 {
+				t.Fatalf("unexpected errors: %v", errs)
+			}
+			got := ""
+			for _, a := range additions {
+				for _, env := range a.Env {
+					if env.Name == "REG_LABEL" {
+						got = env.Value
+					}
+				}
+			}
+			if got != tc.want {
+				t.Errorf("REG_LABEL = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseFleetDefault(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want interface{}
+	}{
+		{`"delete"`, "delete"},
+		{`3`, float64(3)},
+		{`true`, true},
+		{`{"repository":"r","tag":"2"}`, map[string]interface{}{"repository": "r", "tag": "2"}},
+		{`"{\"repository\":\"r\",\"tag\":\"2\"}"`, map[string]interface{}{"repository": "r", "tag": "2"}},
+	} {
+		got := parseFleetDefault(json.RawMessage(tc.raw))
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("parseFleetDefault(%s) = %#v, want %#v", tc.raw, got, tc.want)
+		}
+	}
+	if parseFleetDefault(nil) != nil {
+		t.Error("parseFleetDefault(nil) should be nil")
+	}
 }

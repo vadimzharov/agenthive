@@ -2302,43 +2302,46 @@ func deepMergeMaps(dst, src map[string]interface{}) map[string]interface{} {
 	return dst
 }
 
-// deepMergeFleetKey deep-merges a parsed default JSON map under the given
-// top-level key in fleet. Stored values win at any depth.
-func deepMergeFleetKey(fleet map[string]interface{}, key string, def map[string]interface{}) map[string]interface{} {
+// deepMergeFleetKey applies a fleet setting's default under key. A missing
+// key gets the default as is (object or scalar); when both the stored value
+// and the default are objects, the default is deep-merged under the stored
+// value. A stored value always wins.
+func deepMergeFleetKey(fleet map[string]interface{}, key string, def interface{}) map[string]interface{} {
 	if fleet == nil {
 		fleet = make(map[string]interface{})
 	}
-	if stored, ok := fleet[key]; ok {
-		if storedMap, ok := stored.(map[string]interface{}); ok {
-			fleet[key] = deepMergeMaps(storedMap, def)
-		}
+	stored, ok := fleet[key]
+	if !ok {
+		fleet[key] = def
 		return fleet
 	}
-	fleet[key] = def
+	storedMap, okS := stored.(map[string]interface{})
+	defMap, okD := def.(map[string]interface{})
+	if okS && okD {
+		fleet[key] = deepMergeMaps(storedMap, defMap)
+	}
 	return fleet
 }
 
-// parseFleetDefault parses a FleetSetting default value. The Raw field is
-// json.RawMessage that may be a JSON object or a JSON-encoded string
-// containing a JSON object. Returns nil on parse error.
-func parseFleetDefault(raw json.RawMessage) map[string]interface{} {
-	if raw == nil {
+// parseFleetDefault parses a FleetSetting default value: a JSON object, a
+// scalar (e.g. "delete", "REG"), or a JSON-encoded string that holds an
+// object (the seeds write image/resources defaults that way). Returns nil
+// when there is no default or it doesn't parse.
+func parseFleetDefault(raw json.RawMessage) interface{} {
+	if len(raw) == 0 {
 		return nil
 	}
-	// Try direct unmarshal first (object).
-	var m map[string]interface{}
-	if err := json.Unmarshal(raw, &m); err == nil {
-		return m
-	}
-	// Try as a JSON-encoded string containing an object.
-	var s string
-	if err := json.Unmarshal(raw, &s); err != nil {
+	var v interface{}
+	if err := json.Unmarshal(raw, &v); err != nil {
 		return nil
 	}
-	if err := json.Unmarshal([]byte(s), &m); err != nil {
-		return nil
+	if str, ok := v.(string); ok {
+		var m map[string]interface{}
+		if err := json.Unmarshal([]byte(str), &m); err == nil {
+			return m
+		}
 	}
-	return m
+	return v
 }
 
 // teardownCapabilityNamespaces removes the namespace, access policies, and
