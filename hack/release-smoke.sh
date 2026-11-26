@@ -16,6 +16,8 @@ SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
 LLM_KEY_ENV=LLM_API_KEY
 LOCAL_PORT=0
+RECOVER_TIMEOUT=600
+DELETE_RECORD_TIMEOUT=180
 PREFIX=""
 CURRENT_ROW=""
 AH=""
@@ -29,13 +31,15 @@ usage() {
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
         '  --rows LIST             Comma-separated row names or all (default: all)' \
-        '  --phase PHASE           all, pre-upgrade, or post-upgrade (default: all)' \
-        '  --state FILE            State file from pre-upgrade (required for post-upgrade)' \
+        '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
+        '  --state FILE            State file from pre-upgrade (required for post-upgrade/cleanup)' \
         '  --prev-tag TAG          Previous release chart tag (default: highest stable v* below running version)' \
         '  --local-port PORT       Port for port-forward (default: random, 0)' \
         '  --ssh-credential NAME   SSH credential name (default: github-deploy-key)' \
         '  --llm-credential NAME   Env credential name (default: homelab-creds)' \
         '  --llm-key-env NAME      Env key name for LLM API key (default: LLM_API_KEY)' \
+        '  --recover-timeout SECS  Timeout for post-upgrade recovery (default: 600)' \
+        '  --delete-record-timeout SECS  Timeout for delete row record wait (default: 180)' \
         '  --self-test             Run offline unit tests' \
         '  --help                  Show this help'
 }
@@ -183,6 +187,15 @@ register_id() {
     fi
 }
 
+# register_release_id marks an ID as having a Helm release (manifest saved).
+# Used in pre-upgrade to classify ids (has release) vs recoverIds (no release).
+register_release_id() {
+    local id=$1 tmp
+    tmp=$(mktemp)
+    jq --arg id "$id" '.releaseIds += [$id]' "$STATE_PATH" >"$tmp"
+    mv "$tmp" "$STATE_PATH"
+}
+
 # ---- Helpers ----
 
 credential_id() {
@@ -220,7 +233,7 @@ check_guards() {
 }
 
 make_state() {
-    if [[ "$PHASE" == post-upgrade ]]; then
+    if [[ "$PHASE" == post-upgrade || "$PHASE" == cleanup ]]; then
         [[ -n "$STATE_FILE" && -f "$STATE_FILE" ]] || die '--state must name the existing pre-upgrade state file'
         STATE_PATH=$STATE_FILE
         PREFIX=$(jq -r '.prefix // empty' "$STATE_PATH")
@@ -952,12 +965,20 @@ run_delete_row() {
     done
 
     # Also verify no instance record with the run prefix remains (review round 2, point 2).
+    # Poll GET /api/instances until none of the run's IDs is listed (timeout).
     if $all_gone; then
-        local leftover
-        leftover=$(curl -fsS "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
-            '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true)
+        local record_elapsed=0 leftover
+        while ((record_elapsed < DELETE_RECORD_TIMEOUT)); do
+            leftover=$(curl -fsS "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
+                '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true)
+            if [[ -z "$leftover" ]]; then
+                break
+            fi
+            sleep 2
+            record_elapsed=$((record_elapsed + 2))
+        done
         if [[ -n "$leftover" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "leftover instance records: $leftover"
+            fail_row "$row" "$((SECONDS-start))s" "leftover instance records after ${record_elapsed}s: $leftover"
             all_gone=false
         fi
     fi
@@ -1165,12 +1186,14 @@ parse_args() {
             --ssh-credential) (($# >= 2)) || die 'missing --ssh-credential value'; SSH_CREDENTIAL=$2; shift 2 ;;
             --llm-credential) (($# >= 2)) || die 'missing --llm-credential value'; LLM_CREDENTIAL=$2; shift 2 ;;
             --llm-key-env) (($# >= 2)) || die 'missing --llm-key-env value'; LLM_KEY_ENV=$2; shift 2 ;;
+            --recover-timeout) (($# >= 2)) || die 'missing --recover-timeout value'; RECOVER_TIMEOUT=$2; shift 2 ;;
+            --delete-record-timeout) (($# >= 2)) || die 'missing --delete-record-timeout value'; DELETE_RECORD_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit 0 ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
     done
-    [[ "$PHASE" == all || "$PHASE" == pre-upgrade || "$PHASE" == post-upgrade ]] || die "invalid phase: $PHASE"
+    [[ "$PHASE" == all || "$PHASE" == pre-upgrade || "$PHASE" == post-upgrade || "$PHASE" == cleanup ]] || die "invalid phase: $PHASE"
 }
 
 # ---- Main ----
@@ -1186,31 +1209,51 @@ main() {
     start_port_forward
 
     if [[ "$PHASE" == pre-upgrade ]]; then
-        # Review point 10: pre-upgrade creates agents, saves manifests, and exits.
-        # If it fails, the trap cleans up (don't leave half a lab behind).
+        # Pre-upgrade creates agents, saves manifests, and exits.
+        # Agents that failed (no Helm release) are kept for post-upgrade recovery.
+        # An aborted pre-upgrade (error before rows finish, Ctrl-C, die) still
+        # cleans up everything through the trap. Only the normal end disarms it.
 
         for agent in opencode claude codex; do
             create_repo_row "create-$agent-browser-off" "$agent" false || true
         done
         run_capability_row create-buildkit buildkitEnabled opencode || true
 
-        # Save helm manifests for each created instance (review point 10).
+        # Save helm manifests for each created instance, classifying by success.
         local id manifest_dir
         manifest_dir=$(mktemp -d "/tmp/release-smoke-manifests.XXXXXX")
         chmod 700 "$manifest_dir"
+        local all_ids=() release_ids=() recover_ids=()
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
+            all_ids+=("$id")
             local ns="hive-$id"
             local mf
             mf=$(mktemp "${manifest_dir}/${id}-manifest.XXXXXX")
             chmod 600 "$mf"
-            helm get manifest "hive-$id" -n "$ns" >"$mf" 2>/dev/null || true
+            if helm get manifest "hive-$id" -n "$ns" >"$mf" 2>/dev/null; then
+                release_ids+=("$id")
+            else
+                rm -f "$mf"
+                recover_ids+=("$id")
+            fi
         done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
-        # Store manifest dir path in state file.
+        # Write classified state file.
         local tmp
         tmp=$(mktemp)
-        jq --arg md "$manifest_dir" '.manifestDir = $md' "$STATE_PATH" >"$tmp"
+        jq --arg md "$manifest_dir" \
+            --argjson ids "$(printf '%s\n' "${release_ids[@]}" | jq -R . | jq -s .)" \
+            --argjson recoverIds "$(printf '%s\n' "${recover_ids[@]}" | jq -R . | jq -s .)" \
+            '.manifestDir = $md | .ids = $ids | .recoverIds = $recoverIds' "$STATE_PATH" >"$tmp"
         mv "$tmp" "$STATE_PATH"
+
+        # Print kept failed agents.
+        for id in "${recover_ids[@]}"; do
+            printf 'kept for post-upgrade recovery: %s\n' "$id"
+        done
+        if ((${#recover_ids[@]} > 0 || ${#release_ids[@]} > 0)); then
+            printf 'State file %s is needed for --phase post-upgrade or --phase cleanup\n' "$STATE_PATH"
+        fi
 
         trap - EXIT INT TERM
         stop_port_forward
@@ -1222,6 +1265,63 @@ main() {
     if [[ "$PHASE" == post-upgrade ]]; then
         local id instance manifest_dir start_row row_start
         manifest_dir=$(jq -r '.manifestDir // empty' "$STATE_PATH" 2>/dev/null || true)
+
+        # Recover rows: for IDs in recoverIds, poll until Running (controller retries).
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            row_start=$SECONDS
+            local phase elapsed=0 last_error=""
+            # Poll GET /api/instances/<id> until phase=Running.
+            while ((elapsed < RECOVER_TIMEOUT)); do
+                instance=$(curl -sS "$AH/api/instances/$id" 2>/dev/null) || { last_error="API error"; break; }
+                phase=$(jq -r '.phase // empty' <<<"$instance")
+                if [[ "$phase" == Running ]]; then
+                    break
+                fi
+                last_error="phase=$phase"
+                sleep 5
+                elapsed=$((elapsed + 5))
+            done
+            if [[ "$phase" != Running ]]; then
+                # Try one POST /update?wait=true as last resort.
+                local update_http
+                update_http=$(curl -sS -o /tmp/ah-recover-update-$$.json -w '%{http_code}' \
+                    -X POST "$AH/api/instances/$id/update?wait=true" \
+                    -H 'Content-Type: application/json') || true
+                if [[ "$update_http" == "200" ]]; then
+                    instance=$(cat /tmp/ah-recover-update-$$.json 2>/dev/null) || true
+                    rm -f /tmp/ah-recover-update-$$.json
+                    phase=$(jq -r '.phase // empty' <<<"${instance:-{}}")
+                fi
+                if [[ "$phase" == Running ]]; then
+                    fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered only after Update, ${elapsed}s elapsed"
+                else
+                    fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "timeout ${elapsed}s, last $last_error"
+                fi
+                continue
+            fi
+            # Running — run checks: PSA, clone.
+            local agent_psa_exp agent_psa_act agent_cloneOk
+            agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
+            local agent_browser
+            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            if [[ "$agent_browser" == "true" ]]; then
+                agent_psa_exp=baseline
+            else
+                agent_psa_exp=restricted
+            fi
+            agent_cloneOk=true
+            if [[ -n $(jq -r '.cloneTargets[0].path // empty' <<<"$instance") ]]; then
+                if ! check_clone "$id"; then
+                    agent_cloneOk=false
+                fi
+            fi
+            if [[ "$agent_psa_act" != "$agent_psa_exp" || "$agent_cloneOk" != true ]]; then
+                fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered in ${elapsed}s, PSA=$agent_psa_act (expected $agent_psa_exp), clone=${agent_cloneOk}"
+            else
+                pass_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered in ${elapsed}s, PSA=$agent_psa_act, clone clean"
+            fi
+        done < <(jq -r '.recoverIds[]?' "$STATE_PATH" 2>/dev/null || true)
 
         # Update each agent from the state file, then run full checks.
         while IFS= read -r id; do
@@ -1310,6 +1410,37 @@ main() {
 
         render_results
         return "$FAILURES"
+    fi
+
+    if [[ "$PHASE" == cleanup ]]; then
+        # Cleanup phase: delete every agent in ids + recoverIds, remove manifest dir.
+        local manifest_dir
+        manifest_dir=$(jq -r '.manifestDir // empty' "$STATE_PATH" 2>/dev/null || true)
+        local cleanup_ids=()
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            cleanup_ids+=("$id")
+        done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            cleanup_ids+=("$id")
+        done < <(jq -r '.recoverIds[]?' "$STATE_PATH" 2>/dev/null || true)
+        if ((${#cleanup_ids[@]} == 0)); then
+            printf 'No agents to clean up.\n'
+        else
+            for id in "${cleanup_ids[@]}"; do
+                printf 'deleting: %s\n' "$id"
+                delete_instance_via_api "$id" 120 || true
+            done
+        fi
+        # Remove manifest dir.
+        if [[ -n "$manifest_dir" && -d "$manifest_dir" ]]; then
+            rm -rf "$manifest_dir"
+            printf 'Removed manifest dir: %s\n' "$manifest_dir"
+        fi
+        stop_port_forward
+        printf 'State file: %s\n' "$STATE_PATH"
+        return 0
     fi
 
     # Full run (PHASE=all).
