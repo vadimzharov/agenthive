@@ -113,8 +113,11 @@ func validateObject(namespace string, obj *unstructured.Unstructured) error {
 	}
 
 	if groupKind == (schema.GroupKind{Group: "", Kind: "Service"}) {
-		serviceType, _, _ := unstructured.NestedString(obj.Object, "spec", "type")
-		if serviceType != "" && serviceType != "ClusterIP" {
+		serviceType, found, err := unstructured.NestedString(obj.Object, "spec", "type")
+		if err != nil {
+			return fmt.Errorf("Service/%s: invalid type: %w", name, err)
+		}
+		if found && serviceType != "ClusterIP" {
 			return fmt.Errorf("Service/%s: type %q is not allowed; only ClusterIP is permitted", name, serviceType)
 		}
 		if _, found, err := unstructured.NestedStringSlice(obj.Object, "spec", "externalIPs"); err != nil {
