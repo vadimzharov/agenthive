@@ -19,6 +19,7 @@ import { HintButton } from "./instance-dialog/HintButton";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
 import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
+import { useCapabilitySkillCache } from "./instance-dialog/capabilitySkill";
 import { clonePaths } from "../lib/clonePaths.js";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
@@ -278,6 +279,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [envPickerOpen, setEnvPickerOpen] = useState(false);
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [viewSkill, setViewSkill] = useState(null);
+  const { loadSkill: loadCapabilitySkill } = useCapabilitySkillCache(api.getCapability);
   const [repoPickerOpen, setRepoPickerOpen] = useState(false);
   // Which saved endpoint (if any) last auto-filled llmBaseUrl/
   // llmModels -- purely a UI convenience, never sent to the API:
@@ -2016,7 +2018,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       library={customSkills}
                       outdated={(editingName && instance?.skillsOutdated) || []}
                       onAdd={() => setSkillPickerOpen(true)}
-                      onView={setViewSkill}
+                      onView={(skill) => {
+                        if (skill?._builtIn) {
+                          const result = loadCapabilitySkill(skill.capabilityId);
+                          setViewSkill({ ...skill, body: result.body, error: result.error, loading: result.loading });
+                          if (result.loading) {
+                            result.then((resolved) => {
+                              setViewSkill((prev) => prev && prev.capabilityId === skill.capabilityId
+                                ? { ...prev, body: resolved.body, error: resolved.error, loading: false }
+                                : prev);
+                            });
+                          }
+                        } else {
+                          setViewSkill(skill);
+                        }
+                      }}
                       onRemove={(name) => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}
                     >
                       {missingSkills.length > 0 && (
@@ -2142,6 +2158,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         open={!!viewSkill}
         onOpenChange={(open) => !open && setViewSkill(null)}
         skill={viewSkill}
+        capability={viewSkill?._builtIn ? { id: viewSkill.capabilityId, displayName: viewSkill.capability } : undefined}
       />
       <RepoPickerDialog
         open={repoPickerOpen}
