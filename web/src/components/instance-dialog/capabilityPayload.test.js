@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   capabilitiesFromInstance,
+  capabilityIdsForDisplay,
   createCapabilitiesPayload,
   updateCapabilitiesPayload,
 } from "./capabilityPayload.js";
