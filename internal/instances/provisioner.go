@@ -2366,6 +2366,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 // another instance), false during update (updates in place).
 func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
 	sandboxSettings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
+	capNSDefaults, _ := p.agentSettings.GetCapabilityNamespaceDefaults(ctx)
 
 	// Handle the sandbox capability through the generic path (#326).
 	if spec.K8sSandboxEnabled {
@@ -2379,7 +2380,11 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		for k, v := range sandboxFleetValues {
 			sandboxFV[k] = v
 		}
-		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent); err != nil {
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent, CapabilityNamespaceDefaults{
+			DefaultRequestCPU:    p.cfg.DefaultResourceRequestsCPU,
+			DefaultRequestMemory: p.cfg.DefaultResourceRequestsMemory,
+			DefaultLimitMemory:   p.cfg.DefaultResourceLimitsMemory,
+		}); err != nil {
 			return fmt.Errorf("k8s-sandbox: %w", err)
 		}
 		if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, capNS); err != nil {
@@ -2432,7 +2437,14 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		for k, v := range capFleetValues {
 			capFV[k] = v
 		}
-		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, capFV, requireAbsent); err != nil {
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, K8sSandboxSettings{
+			QuotaMaxPods:         capNSDefaults.QuotaMaxPods,
+			QuotaCPURequests:     capNSDefaults.QuotaCPURequests,
+			QuotaMemoryRequests:  capNSDefaults.QuotaMemoryRequests,
+			QuotaMemoryLimits:    capNSDefaults.QuotaMemoryLimits,
+			QuotaStorageRequests: capNSDefaults.QuotaStorageRequests,
+			QuotaMaxPVCs:         capNSDefaults.QuotaMaxPVCs,
+		}, capFV, requireAbsent, capNSDefaults); err != nil {
 			return fmt.Errorf("capability %s: %w", id, err)
 		}
 

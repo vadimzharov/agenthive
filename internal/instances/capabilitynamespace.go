@@ -52,7 +52,7 @@ func resolveFleetTemplate(raw string, fleetValues map[string]interface{}) string
 // with PSA labels, labels, ResourceQuota, LimitRange, and a default-deny
 // NetworkPolicy. This is the generic replacement for the bespoke logic in
 // ensureK8sSandbox and ensureBuildNamespace.
-func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec StoredSpec, cap *v1alpha1.AgentCapability, shortName, namespace string, quota K8sSandboxSettings, fleetValues map[string]interface{}, requireAbsent bool) error {
+func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec StoredSpec, cap *v1alpha1.AgentCapability, shortName, namespace string, quota K8sSandboxSettings, fleetValues map[string]interface{}, requireAbsent bool, lrDefaults CapabilityNamespaceDefaults) error {
 	// Wait for a previous incarnation to finish terminating.
 	if err := p.waitForNamespaceNotTerminating(ctx, namespace, sandboxTerminatingWait); err != nil {
 		return err
@@ -151,11 +151,11 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 			Limits: []corev1.LimitRangeItem{{
 				Type: corev1.LimitTypeContainer,
 				DefaultRequest: corev1.ResourceList{
-					corev1.ResourceCPU:    quantity(p.cfg.DefaultResourceRequestsCPU),
-					corev1.ResourceMemory: quantity(p.cfg.DefaultResourceRequestsMemory),
+					corev1.ResourceCPU:    quantity(lrDefaults.DefaultRequestCPU),
+					corev1.ResourceMemory: quantity(lrDefaults.DefaultRequestMemory),
 				},
 				Default: corev1.ResourceList{
-					corev1.ResourceMemory: quantity(p.cfg.DefaultResourceLimitsMemory),
+					corev1.ResourceMemory: quantity(lrDefaults.DefaultLimitMemory),
 				},
 			}},
 		},
