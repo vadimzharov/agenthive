@@ -112,6 +112,25 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 		return fmt.Errorf("creating capability namespace %s: %w", namespace, err)
 	}
 
+	quotaHard := corev1.ResourceList{
+		corev1.ResourcePods:                   quantity(quota.QuotaMaxPods),
+		corev1.ResourceRequestsCPU:            quantity(quota.QuotaCPURequests),
+		corev1.ResourceRequestsMemory:         quantity(quota.QuotaMemoryRequests),
+		corev1.ResourceLimitsMemory:           quantity(quota.QuotaMemoryLimits),
+		corev1.ResourceRequestsStorage:        quantity(quota.QuotaStorageRequests),
+		corev1.ResourcePersistentVolumeClaims: quantity(quota.QuotaMaxPVCs),
+	}
+	if cap.Name != "k8s-sandbox" && cap.Spec.Namespace != nil && len(cap.Spec.Namespace.Quota) > 0 {
+		defaults := CapabilityNamespaceDefaults{
+			QuotaMaxPods:         quota.QuotaMaxPods,
+			QuotaCPURequests:     quota.QuotaCPURequests,
+			QuotaMemoryRequests:  quota.QuotaMemoryRequests,
+			QuotaMemoryLimits:    quota.QuotaMemoryLimits,
+			QuotaStorageRequests: quota.QuotaStorageRequests,
+			QuotaMaxPVCs:         quota.QuotaMaxPVCs,
+		}
+		quotaHard = quotaToResourceList(mergeQuota(cap.Spec.Namespace.Quota, defaults, fleetValues))
+	}
 	// ResourceQuota from definition or defaults.
 	// Name is agent-<shortName>-quota so the sandbox's quota is
 	// agent-sandbox-quota, matching today's ensureK8sSandbox names
@@ -123,14 +142,7 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},
 		Spec: corev1.ResourceQuotaSpec{
-			Hard: corev1.ResourceList{
-				corev1.ResourcePods:                   quantity(quota.QuotaMaxPods),
-				corev1.ResourceRequestsCPU:            quantity(quota.QuotaCPURequests),
-				corev1.ResourceRequestsMemory:         quantity(quota.QuotaMemoryRequests),
-				corev1.ResourceLimitsMemory:           quantity(quota.QuotaMemoryLimits),
-				corev1.ResourceRequestsStorage:        quantity(quota.QuotaStorageRequests),
-				corev1.ResourcePersistentVolumeClaims: quantity(quota.QuotaMaxPVCs),
-			},
+			Hard: quotaHard,
 		},
 	}
 	if err := upsert(ctx, func() error {
