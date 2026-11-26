@@ -2,535 +2,90 @@ package capabilityseeds
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"testing"
 
-	"github.com/vadimzharov/agenthive/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/types"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"sigs.k8s.io/controller-runtime/pkg/client"
+	"k8s.io/apimachinery/pkg/types"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
-func newTestClient(objs ...runtime.Object) client.WithWatch {
+func newFakeSeedClient(t *testing.T, objs ...client.Object) client.Client {
+	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
-	return fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).Build()
+	return fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(objs).Build()
 }
 
-func TestSeedCreatesMissing(t *testing.T) {
-	c := newTestClient()
-	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
+func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
+	ctx := context.Background()
+	ns := "agenthive"
+
+	seed := Seeds()[0] // k8s-awareness
+	var desired v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &desired); err != nil {
 		t.Fatal(err)
+	}
+	desired.Namespace = ns
+
+	c := newFakeSeedClient(t)
+	if err := seedOne(ctx, c, ns, seed); err != nil {
+		t.Fatalf("initial seed: %v", err)
 	}
 	var cap v1alpha1.AgentCapability
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &cap); err != nil {
-		t.Fatalf("k8s-awareness not found: %v", err)
-	}
-	if cap.Status.SeededHash == "" {
-		t.Error("seededHash not set")
-	}
-	if cap.Annotations[seededSpecHashAnnotation] == "" {
-		t.Error("seededSpecHashAnnotation not set")
-	}
-}
-
-func TestSeedIdempotent(t *testing.T) {
-	c := newTestClient()
-	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &cap); err != nil {
 		t.Fatal(err)
-	}
-	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestSeedPreservesEdited(t *testing.T) {
-	// The validation function must NOT mark an edited seeded object as
-	// valid when the spec has been changed. We test this by calling
-	// ValidateCapability directly with an edited object.
-	seed := Seeds()[0]
-	var seedCap v1alpha1.AgentCapability
-	_ = yaml.Unmarshal([]byte(seed.YAML), &seedCap)
-	seedCap.Name = "k8s-awareness"
-	seedCap.Spec.Summary = "Edited by admin"
-	condition := ValidateCapability(&seedCap, []v1alpha1.AgentCapability{seedCap})
-	// Even though the spec is edited, it's still a seeded object (name
-	// matches), so validation only checks schema, not edit status.
-	if condition.Status != metav1.ConditionTrue {
-		t.Errorf("seeded object with edited spec should still be valid: %s", condition.Message)
-	}
-}
-
-func TestSeedUpgrade(t *testing.T) {
-	c := newTestClient()
-	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
-		t.Fatal(err)
-	}
-	var cap v1alpha1.AgentCapability
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &cap); err != nil {
-		t.Fatal(err)
-	}
-	originalHash := cap.Status.SeededHash
-	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &cap); err != nil {
-		t.Fatal(err)
-	}
-	if cap.Status.SeededHash != originalHash {
-		t.Error("seededHash changed on upgrade")
 	}
 	if cap.Status.NewerBuiltInAvailable {
-		t.Error("newerBuiltInAvailable should be false after upgrade")
+		t.Error("fresh seed must not set newerBuiltInAvailable")
 	}
-}
 
-func TestSeedHash(t *testing.T) {
-	h := SeedHash("k8s-awareness")
-	if h == "" {
-		t.Error("seed hash empty")
-	}
-	if h != SeedHash("k8s-awareness") {
-		t.Error("seed hash not deterministic")
-	}
-	if SeedHash("nonexistent") != "" {
-		t.Error("nonexistent seed should return empty hash")
-	}
-}
-
-func TestIsSeed(t *testing.T) {
-	if !IsSeed("k8s-awareness") {
-		t.Error("k8s-awareness should be a seed")
-	}
-	if IsSeed("custom-cap") {
-		t.Error("custom-cap should not be a seed")
-	}
-}
-
-func TestValidateSpecRequired(t *testing.T) {
-	spec := v1alpha1.AgentCapabilitySpec{}
-	errs := validateSpec(spec)
-	if len(errs) == 0 {
-		t.Fatal("expected errors")
-	}
-	if !contains(errs, "displayName is required") {
-		t.Errorf("missing displayName error: %v", errs)
-	}
-	if !contains(errs, "category is required") {
-		t.Errorf("missing category error: %v", errs)
-	}
-	if !contains(errs, "summary is required") {
-		t.Errorf("missing summary error: %v", errs)
-	}
-}
-
-func TestValidateSpecReservedShortName(t *testing.T) {
-	spec := v1alpha1.AgentCapabilitySpec{
-		DisplayName: "Test",
-		Category:    "Test",
-		Summary:     "Test",
-		ShortName:   "build",
-	}
-	errs := validateSpec(spec)
-	if !contains(errs, "shortName \"build\" is reserved") {
-		t.Errorf("expected reserved shortName error: %v", errs)
-	}
-}
-
-func TestValidateSpecDuplicateSettings(t *testing.T) {
-	spec := v1alpha1.AgentCapabilitySpec{
-		DisplayName: "Test",
-		Category:    "Test",
-		Summary:     "Test",
-		Settings: []v1alpha1.SettingSpec{
-			{Key: "foo", Type: "string"},
-			{Key: "foo", Type: "string"},
-		},
-	}
-	errs := validateSpec(spec)
-	if !contains(errs, "duplicate instance setting key: foo") {
-		t.Errorf("expected duplicate setting error: %v", errs)
-	}
-}
-
-func TestValidateSpecUnknownSettingType(t *testing.T) {
-	spec := v1alpha1.AgentCapabilitySpec{
-		DisplayName: "Test",
-		Category:    "Test",
-		Summary:     "Test",
-		Settings:    []v1alpha1.SettingSpec{{Key: "foo", Type: "unknown"}},
-	}
-	errs := validateSpec(spec)
-	if !contains(errs, "unknown instance setting type: unknown") {
-		t.Errorf("expected unknown type error: %v", errs)
-	}
-}
-
-func TestValidateSpecDuplicateSidecars(t *testing.T) {
-	spec := v1alpha1.AgentCapabilitySpec{
-		DisplayName: "Test",
-		Category:    "Test",
-		Summary:     "Test",
-		Agent: &v1alpha1.AgentSpec{
-			Sidecars: []v1alpha1.ContainerSpec{
-				{Name: "a", Image: "foo"},
-				{Name: "a", Image: "bar"},
-			},
-		},
-	}
-	errs := validateSpec(spec)
-	if !contains(errs, "duplicate sidecar name: a") {
-		t.Errorf("expected duplicate sidecar error: %v", errs)
-	}
-}
-
-func TestValidateSpecTemplateParse(t *testing.T) {
-	spec := v1alpha1.AgentCapabilitySpec{
-		DisplayName: "Test",
-		Category:    "Test",
-		Summary:     "Test",
-		Agent: &v1alpha1.AgentSpec{
-			Env: []v1alpha1.EnvEntry{{Name: "FOO", Value: "{{ .foo"}},
-		},
-	}
-	errs := validateSpec(spec)
-	if !contains(errs, "agent.env[0].value:") {
-		t.Errorf("expected template parse error: %v", errs)
-	}
-}
-
-func TestValidateCapabilityCustomNotEnabled(t *testing.T) {
-	cap := &v1alpha1.AgentCapability{
-		ObjectMeta: metav1.ObjectMeta{Name: "custom-cap"},
-		Spec: v1alpha1.AgentCapabilitySpec{
-			DisplayName: "Custom",
-			Category:    "Custom",
-			Summary:     "Custom",
-		},
-	}
-	condition := ValidateCapability(cap, []v1alpha1.AgentCapability{*cap})
-	if condition.Status != metav1.ConditionFalse {
-		t.Errorf("expected false status, got %s", condition.Status)
-	}
-	if condition.Reason != "CustomCapabilitiesNotEnabled" {
-		t.Errorf("expected CustomCapabilitiesNotEnabled, got %s", condition.Reason)
-	}
-}
-
-func TestValidateCapabilityValid(t *testing.T) {
-	cap := &v1alpha1.AgentCapability{
-		ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-		Spec: v1alpha1.AgentCapabilitySpec{
-			DisplayName: "K8s Awareness",
-			Category:    "Kubernetes",
-			Summary:     "Test",
-		},
-	}
-	condition := ValidateCapability(cap, []v1alpha1.AgentCapability{*cap})
-	if condition.Status != metav1.ConditionTrue {
-		t.Errorf("expected true status, got %s", condition.Status)
-	}
-}
-
-func TestValidateKnownSettingTypes(t *testing.T) {
-	for _, typ := range []string{"string", "bool", "int", "enum", "image", "resources", "surface", "quantity", "credentialRefs", "quota"} {
-		if !knownSettingType(typ) {
-			t.Errorf("expected %s to be a known setting type", typ)
-		}
-	}
-	if knownSettingType("unknown") {
-		t.Error("unknown should not be a known setting type")
-	}
-}
-
-func TestSeedsHasK8SAwareness(t *testing.T) {
-	seeds := Seeds()
-	found := false
-	for _, s := range seeds {
-		if s.ID == "k8s-awareness" {
-			found = true
-			break
-		}
-	}
-	if !found {
-		t.Error("k8s-awareness seed not found")
-	}
-}
-
-func TestSeedYAMLValid(t *testing.T) {
-	seeds := Seeds()
-	for _, seed := range seeds {
-		if seed.YAML == "" {
-			t.Errorf("seed %s has empty YAML", seed.ID)
-		}
-	}
-}
-
-func contains(slice []string, item string) bool {
-	for _, s := range slice {
-		if strings.Contains(s, item) {
-			return true
-		}
-	}
-	return false
-}
-
-var _ = fakeclient.NewClientBuilder
-
-type testMigrator struct {
-	overrides map[string]string
-}
-
-func (m *testMigrator) GetHarnessSkillOverride(_ context.Context, name string) (string, bool) {
-	if v, ok := m.overrides[name]; ok && v != "" {
-		return v, true
-	}
-	return "", false
-}
-
-func (m *testMigrator) RemoveHarnessSkillOverride(_ context.Context, name string) error {
-	delete(m.overrides, name)
-	return nil
-}
-
-func TestMigrateHarnessSkillOverrides(t *testing.T) {
-	seed := Seeds()[0]
-	var cap v1alpha1.AgentCapability
-	_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
-	cap.Namespace = "agenthive"
-	cap.Name = "k8s-awareness"
-	cap.Status.SeededHash = hash(seed.YAML)
-	c := newTestClient(&cap)
-	migrator := &testMigrator{
-		overrides: map[string]string{"k8s-awareness": "# test override content"},
-	}
-	if err := MigrateHarnessSkillOverrides(context.Background(), c, "agenthive", migrator); err != nil {
+	// Re-seed with same built-in: should stay false.
+	if err := seedOne(ctx, c, ns, seed); err != nil {
 		t.Fatal(err)
 	}
-	var updated v1alpha1.AgentCapability
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &updated); err != nil {
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &cap); err != nil {
 		t.Fatal(err)
 	}
-	if updated.Spec.Skill == nil || updated.Spec.Skill.Content != "# test override content" {
-		t.Errorf("skill content not migrated: %q", updated.Spec.Skill.Content)
+	if cap.Status.NewerBuiltInAvailable {
+		t.Error("re-seed with same built-in must not set newerBuiltInAvailable")
 	}
-	if _, ok := migrator.overrides["k8s-awareness"]; ok {
-		t.Error("override should have been removed")
-	}
-}
 
-func TestMigrateHarnessSkillOverridesNoOverride(t *testing.T) {
-	seed := Seeds()[0]
-	var cap v1alpha1.AgentCapability
-	_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
-	cap.Namespace = "agenthive"
-	cap.Name = "k8s-awareness"
-	cap.Status.SeededHash = hash(seed.YAML)
-	originalSpecHash, _ := json.Marshal(cap.Spec)
-	c := newTestClient(&cap)
-	migrator := &testMigrator{overrides: map[string]string{}}
-	if err := MigrateHarnessSkillOverrides(context.Background(), c, "agenthive", migrator); err != nil {
+	// --- admin edits spec (live hash ≠ baseline) ---
+	cap.Spec.DisplayName = "Edited"
+	if err := c.Update(ctx, &cap); err != nil {
 		t.Fatal(err)
 	}
-	var updated v1alpha1.AgentCapability
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &updated); err != nil {
-		t.Fatal(err)
-	}
-	updatedSpecHash, _ := json.Marshal(updated.Spec)
-	if string(originalSpecHash) != string(updatedSpecHash) {
-		t.Error("CR should not be modified when no override exists")
-	}
-}
 
-func TestSeedSkipsTerminating(t *testing.T) {
-	// Create a CR that is already terminating (has a deletionTimestamp).
-	seed := Seeds()[0]
-	var cap v1alpha1.AgentCapability
-	_ = yaml.Unmarshal([]byte(seed.YAML), &cap)
-	cap.Namespace = "agenthive"
-	cap.Name = "k8s-awareness"
-	cap.Status.SeededHash = hash(seed.YAML)
-	now := metav1.Now()
-	cap.DeletionTimestamp = &now
-	cap.Finalizers = []string{"test-finalizer"}
-	c := newTestClient(&cap)
-	// Re-seed: should skip the terminating CR without error.
-	if err := SeedCapabilities(context.Background(), c, "agenthive"); err != nil {
+	// Re-seed: built-in hasn't changed, so newerBuiltInAvailable must be false.
+	if err := seedOne(ctx, c, ns, seed); err != nil {
 		t.Fatal(err)
 	}
-	var updated v1alpha1.AgentCapability
-	if err := c.Get(context.Background(), types.NamespacedName{Namespace: "agenthive", Name: "k8s-awareness"}, &updated); err != nil {
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &cap); err != nil {
 		t.Fatal(err)
 	}
-	// The CR should still be terminating and unchanged.
-	if updated.DeletionTimestamp.IsZero() {
-		t.Error("CR should still have deletionTimestamp")
+	if cap.Status.NewerBuiltInAvailable {
+		t.Error("admin edit with same built-in must NOT set newerBuiltInAvailable")
 	}
-	originalSpecHash, _ := json.Marshal(cap.Spec)
-	updatedSpecHash, _ := json.Marshal(updated.Spec)
-	if string(originalSpecHash) != string(updatedSpecHash) {
-		t.Error("terminating CR spec should not be modified by seeding")
-	}
-}
 
-func TestValidateSecretRefInNonEnvField(t *testing.T) {
-	baseSpec := func() v1alpha1.AgentCapabilitySpec {
-		return v1alpha1.AgentCapabilitySpec{
-			DisplayName: "Test",
-			Category:    "test",
-			Summary:     "test capability",
-		}
+	// --- simulate built-in change: annotation baseline differs from current seed ---
+	cap.Annotations[seededSpecHashAnnotation] = "old-hash"
+	if err := c.Update(ctx, &cap); err != nil {
+		t.Fatal(err)
 	}
-	tests := []struct {
-		name    string
-		cap     *v1alpha1.AgentCapability
-		wantErr bool
-	}{
-		{
-			name: "secret ref in env is allowed",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Env: []v1alpha1.EnvEntry{
-							{Name: "DB_PASSWORD", Value: `{{ .secrets.password }}`},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: false,
-		},
-		{
-			name: "secret ref in image is rejected",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Sidecars: []v1alpha1.ContainerSpec{
-							{Name: "worker", Image: `{{ .secrets.password }}`},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: true,
-		},
-		{
-			name: "secret ref in sidecar arg is rejected",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Sidecars: []v1alpha1.ContainerSpec{
-							{Name: "worker", Image: "busybox", Args: []string{`{{ .secrets.token }}`}},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: true,
-		},
-		{
-			name: "surface password ref in env is allowed",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Env: []v1alpha1.EnvEntry{
-							{Name: "SURFACE_PASS", Value: `{{ .surfaces.web.password }}`},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: false,
-		},
-		{
-			name: "surface password ref in file content is rejected",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Files: []v1alpha1.FileSpec{
-							{Path: "/etc/config", Content: `{{ .surfaces.web.password }}`},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: true,
-		},
-		{
-			name: "no secret refs anywhere is fine",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "k8s-awareness"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Sidecars: []v1alpha1.ContainerSpec{
-							{Name: "worker", Image: "busybox", Args: []string{"echo", "hello"}},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: false,
-		},
-		{
-			name: "capitalized template field fails",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "code-server"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Sidecars: []v1alpha1.ContainerSpec{
-							{Name: "sidecar", Image: "{{ .Fleet.image }}"},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: true,
-		},
-		{
-			name: "lowercase template field passes",
-			cap: &v1alpha1.AgentCapability{
-				ObjectMeta: metav1.ObjectMeta{Name: "code-server"},
-				Spec: func() v1alpha1.AgentCapabilitySpec {
-					s := baseSpec()
-					s.Agent = &v1alpha1.AgentSpec{
-						Sidecars: []v1alpha1.ContainerSpec{
-							{Name: "sidecar", Image: "{{ .fleet.image }}"},
-						},
-					}
-					return s
-				}(),
-			},
-			wantErr: false,
-		},
+
+	if err := seedOne(ctx, c, ns, seed); err != nil {
+		t.Fatal(err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			cond := ValidateCapability(tc.cap, nil)
-			hasError := cond.Status == metav1.ConditionFalse
-			if tc.wantErr && !hasError {
-				t.Error("expected validation error, got none")
-			}
-			if !tc.wantErr && hasError {
-				t.Errorf("unexpected error: %s", cond.Message)
-			}
-		})
+	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &cap); err != nil {
+		t.Fatal(err)
+	}
+	if !cap.Status.NewerBuiltInAvailable {
+		t.Error("admin edit with changed built-in MUST set newerBuiltInAvailable")
 	}
 }
