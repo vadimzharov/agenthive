@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"text/template"
 	"text/template/parse"
@@ -645,13 +646,19 @@ var validQuotaKeysSeed = map[string]bool{
 
 // validateNamespaceQuota validates the namespace.quota map in a definition.
 // Returns error messages for unknown keys or values that don't parse as
-// Kubernetes quantities.
+// Kubernetes quantities. Keys are sorted for deterministic output.
 func validateNamespaceQuota(quota map[string]string) []string {
 	if quota == nil {
 		return nil
 	}
+	keys := make([]string, 0, len(quota))
+	for k := range quota {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	var errs []string
-	for k, v := range quota {
+	for _, k := range keys {
+		v := quota[k]
 		canonical := quotaShortToCanonicalSeed[k]
 		if canonical == "" {
 			canonical = k

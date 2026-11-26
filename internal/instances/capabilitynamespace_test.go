@@ -1302,3 +1302,49 @@ func TestRegistryEquivalence(t *testing.T) {
 		t.Error("second instance's build namespace must not be a peer")
 	}
 }
+
+func TestMergeQuota(t *testing.T) {
+	defaults := CapabilityNamespaceDefaults{
+		QuotaMaxPods:         "10",
+		QuotaCPURequests:     "4",
+		QuotaMemoryRequests:  "8Gi",
+		QuotaMemoryLimits:    "16Gi",
+		QuotaStorageRequests: "20Gi",
+		QuotaMaxPVCs:         "5",
+	}
+
+	t.Run("defaults only", func(t *testing.T) {
+		got := mergeQuota(nil, defaults, nil)
+		if got[string(corev1.ResourcePods)] != "10" || got[string(corev1.ResourceRequestsCPU)] != "4" || got[string(corev1.ResourceRequestsMemory)] != "8Gi" || got[string(corev1.ResourceLimitsMemory)] != "16Gi" || got[string(corev1.ResourceRequestsStorage)] != "20Gi" || got[string(corev1.ResourcePersistentVolumeClaims)] != "5" {
+			t.Fatalf("unexpected defaults: %#v", got)
+		}
+	})
+
+	t.Run("short key overrides canonical default", func(t *testing.T) {
+		got := mergeQuota(map[string]string{"cpu": "2"}, defaults, nil)
+		if got[string(corev1.ResourceRequestsCPU)] != "2" {
+			t.Fatalf("requests.cpu = %q, want 2", got[string(corev1.ResourceRequestsCPU)])
+		}
+	})
+
+	t.Run("canonical key overrides default", func(t *testing.T) {
+		got := mergeQuota(map[string]string{"limits.memory": "4Gi"}, defaults, nil)
+		if got[string(corev1.ResourceLimitsMemory)] != "4Gi" {
+			t.Fatalf("limits.memory = %q, want 4Gi", got[string(corev1.ResourceLimitsMemory)])
+		}
+	})
+
+	t.Run("fleet template resolves", func(t *testing.T) {
+		got := mergeQuota(map[string]string{"cpu": "{{ .fleet.cpu }}"}, defaults, map[string]interface{}{"cpu": "6"})
+		if got[string(corev1.ResourceRequestsCPU)] != "6" {
+			t.Fatalf("requests.cpu = %q, want 6", got[string(corev1.ResourceRequestsCPU)])
+		}
+	})
+}
+
+func TestQuotaToResourceListInvalidQuantity(t *testing.T) {
+	_, err := quotaToResourceList(map[string]string{"requests.cpu": "lots"})
+	if err == nil || !strings.Contains(err.Error(), "namespace.quota[requests.cpu]") {
+		t.Fatalf("error = %v, want invalid quantity error naming requests.cpu", err)
+	}
+}
