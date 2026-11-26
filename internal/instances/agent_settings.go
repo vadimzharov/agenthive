@@ -666,6 +666,13 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessRegistryTagKey]; ok && v != "" {
 		out.RegistryTag = v
 	}
+	// Registry fleet settings moved to capability.registry.* (same pattern as code-server).
+	if v := data["capability.registry.image.repository"]; v != "" {
+		out.RegistryRepository = v
+	}
+	if v := data["capability.registry.image.tag"]; v != "" {
+		out.RegistryTag = v
+	}
 	if v := data["capability.code-server.image.repository"]; v != "" {
 		out.CodeServerRepository = v
 	}
@@ -692,6 +699,9 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessBuildkitTagKey] = images.BuildkitTag
 		data[harnessRegistryRepositoryKey] = images.RegistryRepository
 		data[harnessRegistryTagKey] = images.RegistryTag
+		// Registry fleet settings are stored under capability.registry.*
+		data["capability.registry.image.repository"] = images.RegistryRepository
+		data["capability.registry.image.tag"] = images.RegistryTag
 		// code-server fleet settings are stored under capability.code-server.*
 		data["capability.code-server.image.repository"] = images.CodeServerRepository
 		data["capability.code-server.image.tag"] = images.CodeServerTag
@@ -815,6 +825,16 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 	if v, ok := data[harnessRegistryLimitsMemoryKey]; ok && v != "" {
 		out.RegistryLimitsMemory = v
 	}
+	// Registry fleet settings moved to capability.registry.* (same pattern as code-server).
+	if v := data["capability.registry.resources.requests.cpu"]; v != "" {
+		out.RegistryRequestsCPU = v
+	}
+	if v := data["capability.registry.resources.requests.memory"]; v != "" {
+		out.RegistryRequestsMemory = v
+	}
+	if v := data["capability.registry.resources.limits.memory"]; v != "" {
+		out.RegistryLimitsMemory = v
+	}
 	if v := data["capability.code-server.resources.requests.cpu"]; v != "" {
 		out.CodeServerRequestsCPU = v
 	}
@@ -849,6 +869,10 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 		data[harnessRegistryRequestsCPUKey] = r.RegistryRequestsCPU
 		data[harnessRegistryRequestsMemoryKey] = r.RegistryRequestsMemory
 		data[harnessRegistryLimitsMemoryKey] = r.RegistryLimitsMemory
+		// Registry fleet settings are stored under capability.registry.*
+		data["capability.registry.resources.requests.cpu"] = r.RegistryRequestsCPU
+		data["capability.registry.resources.requests.memory"] = r.RegistryRequestsMemory
+		data["capability.registry.resources.limits.memory"] = r.RegistryLimitsMemory
 		// code-server fleet settings are stored under capability.code-server.*
 		data["capability.code-server.resources.requests.cpu"] = r.CodeServerRequestsCPU
 		data["capability.code-server.resources.requests.memory"] = r.CodeServerRequestsMemory
@@ -1550,6 +1574,7 @@ func (s *AgentSettingsStore) SetCapabilityNamespaceDefaults(ctx context.Context,
 // if the canonical key doesn't exist yet. Called once at startup.
 // Idempotent: safe to call every time.
 func (s *AgentSettingsStore) MigrateSandboxSettingsAliases(ctx context.Context) error {
+
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
 		return err
@@ -1577,6 +1602,50 @@ func (s *AgentSettingsStore) MigrateSandboxSettingsAliases(ctx context.Context) 
 			}
 		}
 	})
+}
+
+// MigrateRegistrySettingsAliases copies harness.registry.* keys to
+// capability.registry.* if the canonical key doesn't exist yet.
+// Called once at startup. Idempotent: safe to call every time.
+func (s *AgentSettingsStore) MigrateRegistrySettingsAliases(ctx context.Context) error {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return err
+	}
+	needsUpdate := false
+	for _, pair := range registryAliasPairs {
+		if _, hasCanonical := data[pair.canonical]; hasCanonical {
+			continue
+		}
+		if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
+			needsUpdate = true
+			break
+		}
+	}
+	if !needsUpdate {
+		return nil
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		for _, pair := range registryAliasPairs {
+			if _, hasCanonical := data[pair.canonical]; hasCanonical {
+				continue
+			}
+			if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
+				data[pair.canonical] = v
+			}
+		}
+	})
+}
+
+var registryAliasPairs = []struct {
+	legacy    string
+	canonical string
+}{
+	{harnessRegistryRepositoryKey, "capability.registry.image.repository"},
+	{harnessRegistryTagKey, "capability.registry.image.tag"},
+	{harnessRegistryRequestsCPUKey, "capability.registry.resources.requests.cpu"},
+	{harnessRegistryRequestsMemoryKey, "capability.registry.resources.requests.memory"},
+	{harnessRegistryLimitsMemoryKey, "capability.registry.resources.limits.memory"},
 }
 
 // GetBuildkitIsolationSettings returns the fleet-wide buildkit isolation
@@ -1633,6 +1702,10 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 		k8sSandboxQuotaMemoryRequestsKey: true, k8sSandboxQuotaMemoryLimitsKey: true,
 		k8sSandboxQuotaStorageRequestsKey: true, k8sSandboxQuotaMaxPVCsKey: true,
 		k8sSandboxAutoDeleteNamespaceKey: true, k8sSandboxPodSecurityLevelKey: true,
+		// New capability.registry.* keys.
+		"capability.registry.image.repository": true, "capability.registry.image.tag": true,
+		"capability.registry.resources.requests.cpu": true, "capability.registry.resources.requests.memory": true,
+		"capability.registry.resources.limits.memory": true,
 	}
 	for key := range patches {
 		if !allowed[key] {
