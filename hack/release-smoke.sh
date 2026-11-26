@@ -1301,9 +1301,20 @@ main() {
         # Write classified state file.
         local tmp
         tmp=$(mktemp)
+        local ids_json recover_json
+        if ((${#release_ids[@]} > 0)); then
+            ids_json=$(printf '%s\n' "${release_ids[@]}" | jq -R . | jq -s .)
+        else
+            ids_json="[]"
+        fi
+        if ((${#recover_ids[@]} > 0)); then
+            recover_json=$(printf '%s\n' "${recover_ids[@]}" | jq -R . | jq -s .)
+        else
+            recover_json="[]"
+        fi
         jq --arg md "$manifest_dir" \
-            --argjson ids "$(printf '%s\n' "${release_ids[@]}" | jq -R . | jq -s .)" \
-            --argjson recoverIds "$(printf '%s\n' "${recover_ids[@]}" | jq -R . | jq -s .)" \
+            --argjson ids "$ids_json" \
+            --argjson recoverIds "$recover_json" \
             '.manifestDir = $md | .ids = $ids | .recoverIds = $recoverIds' "$STATE_PATH" >"$tmp"
         mv "$tmp" "$STATE_PATH"
 
