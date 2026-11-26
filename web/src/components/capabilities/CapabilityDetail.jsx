@@ -14,6 +14,7 @@ export function CapabilityDetail({ capability, instances = [], onBack, activeTab
   const tabs = [
     { id: "overview", label: "Overview" },
     { id: "fleet-settings", label: "Fleet settings" },
+    ...(capability.tier === "extension" ? [{ id: "definition", label: "Definition" }] : []),
     ...(capability.skill ? [{ id: "skill", label: "Skill" }] : []),
     { id: "agents", label: "Agents" },
   ];
