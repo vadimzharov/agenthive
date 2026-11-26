@@ -266,6 +266,75 @@ func TestSeedsHasK8SAwareness(t *testing.T) {
 	}
 }
 
+func TestSeedsHasRegistry(t *testing.T) {
+	seeds := Seeds()
+	found := false
+	for _, s := range seeds {
+		if s.ID == "registry" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("registry seed not found")
+	}
+}
+
+func TestRegistrySeedParsesAndValidates(t *testing.T) {
+	seed := Seeds()[0]
+	for _, s := range Seeds() {
+		if s.ID == "registry" {
+			seed = s
+			break
+		}
+	}
+	var cap v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+		t.Fatalf("parse error: %v", err)
+	}
+	if cap.Spec.DisplayName != "Container registry" {
+		t.Errorf("DisplayName = %q", cap.Spec.DisplayName)
+	}
+	if cap.Spec.ShortName != "registry" {
+		t.Errorf("ShortName = %q", cap.Spec.ShortName)
+	}
+	if cap.Spec.Chart == nil || cap.Spec.Chart.OCI != "builtin://registry" {
+		t.Errorf("chart.oci = %q", cap.Spec.Chart.OCI)
+	}
+	if len(cap.Spec.FleetSettings) != 3 {
+		t.Errorf("expected 3 fleet settings, got %d", len(cap.Spec.FleetSettings))
+	}
+	// Check env var
+	if cap.Spec.Agent == nil || len(cap.Spec.Agent.Env) != 1 {
+		t.Fatal("expected 1 env var")
+	}
+	if cap.Spec.Agent.Env[0].Name != "REGISTRY_HOST" {
+		t.Errorf("env name = %q", cap.Spec.Agent.Env[0].Name)
+	}
+	if !strings.Contains(cap.Spec.Agent.Env[0].Value, "{{ .namespace }}") {
+		t.Error("REGISTRY_HOST value must reference .namespace")
+	}
+	// Check access
+	if cap.Spec.Agent.Access == nil || len(cap.Spec.Agent.Access) != 1 {
+		t.Fatal("expected 1 access entry")
+	}
+	if cap.Spec.Agent.Access[0].Port != 5000 {
+		t.Errorf("access port = %d", cap.Spec.Agent.Access[0].Port)
+	}
+	// Validate
+	cond := ValidateCapability(&cap, []v1alpha1.AgentCapability{cap})
+	if cond.Status != metav1.ConditionTrue {
+		t.Errorf("validation failed: %s", cond.Message)
+	}
+	// Check skill
+	if cap.Spec.Skill == nil || cap.Spec.Skill.Name != "registry" {
+		t.Error("skill missing or wrong name")
+	}
+	if cap.Spec.Skill != nil && cap.Spec.Skill.Content == "" {
+		t.Error("skill content is empty")
+	}
+}
+
 func TestSeedYAMLValid(t *testing.T) {
 	seeds := Seeds()
 	for _, seed := range seeds {
