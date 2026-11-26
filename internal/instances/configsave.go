@@ -3,7 +3,6 @@ package instances
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -382,11 +381,19 @@ func (p *Provisioner) waitForRestorePod(ctx context.Context, namespace, pvcName,
 		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: pod already exceeded phase-2 timeout", waitForRestorePodRunningTo.Round(time.Second))
 	}
 
-	err = wait.PollUntilContextTimeout(ctx, 2*time.Second, remaining, true, func(ctx context.Context) (bool, error) {
-		pod, err := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+	// A failed Get inside the poll is not fatal: keep polling until the
+	// deadline. Near the deadline client-go's rate limiter itself fails the
+	// call ("rate: Wait(n=1) would exceed context deadline"), which would
+	// otherwise abort the wait with a confusing error instead of the
+	// timeout message below. Only a terminal pod phase stops it early.
+	var lastGetErr error
+	err = wait.PollUntilContextTimeout(ctx, 2*time.Second, remaining, true, func(pollCtx context.Context) (bool, error) {
+		pod, err := p.k8s.CoreV1().Pods(namespace).Get(pollCtx, podName, metav1.GetOptions{})
 		if err != nil {
-			return false, err
+			lastGetErr = err
+			return false, nil
 		}
+		lastGetErr = nil
 		switch pod.Status.Phase {
 		case corev1.PodRunning:
 			return true, nil
@@ -395,36 +402,54 @@ func (p *Provisioner) waitForRestorePod(ctx context.Context, namespace, pvcName,
 		}
 		return false, nil
 	})
-	if err != nil {
-		// Only rewrite the message on a timeout; return other errors (e.g. pod Failed) as-is.
-		if errors.Is(err, context.DeadlineExceeded) {
-			pod, getErr := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
-			if getErr == nil {
-				return fmt.Errorf("config-restore pod not Running %s after its PVC bound: %s", waitForRestorePodRunningTo.Round(time.Second), podStatusEvidence(pod))
-			}
-		}
+	if err == nil || ctx.Err() != nil || !wait.Interrupted(err) {
+		// Success, the caller's own context ended, or a terminal pod
+		// phase: return as is.
+		return err
 	}
-	return err
+	// The poll's own deadline passed.
+	pod, getErr := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+	switch {
+	case getErr == nil:
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: %s", waitForRestorePodRunningTo.Round(time.Second), podStatusEvidence(pod))
+	case lastGetErr != nil:
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), lastGetErr)
+	default:
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), getErr)
+	}
 }
 
 // waitForPVCBound polls the PVC until it reaches Bound. Returns the time
 // it bound and an error if the timeout is exceeded.
 func (p *Provisioner) waitForPVCBound(ctx context.Context, namespace, name, podName string) (time.Time, error) {
 	var boundAt time.Time
-	err := wait.PollUntilContextTimeout(ctx, 2*time.Second, waitForRestorePVCTimeout, true, func(ctx context.Context) (bool, error) {
-		pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, name, metav1.GetOptions{})
+	// As in waitForRestorePod's phase 2: a failed Get (including client-go's
+	// rate limiter refusing a call near the deadline) keeps polling instead
+	// of aborting the wait.
+	var lastGetErr error
+	sawPVC := false
+	err := wait.PollUntilContextTimeout(ctx, 2*time.Second, waitForRestorePVCTimeout, true, func(pollCtx context.Context) (bool, error) {
+		pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(namespace).Get(pollCtx, name, metav1.GetOptions{})
 		if err != nil {
-			return false, err
+			lastGetErr = err
+			return false, nil
 		}
+		lastGetErr, sawPVC = nil, true
 		if pvc.Status.Phase == corev1.ClaimBound {
 			boundAt = time.Now()
 			return true, nil
 		}
 		return false, nil
 	})
+	if err != nil && ctx.Err() == nil && wait.Interrupted(err) && !sawPVC && lastGetErr != nil {
+		// Never managed to read the PVC at all: report the API error, not
+		// "still Pending".
+		return time.Time{}, fmt.Errorf("config PVC %q: no successful read in %s: %w", name, waitForRestorePVCTimeout.Round(time.Second), lastGetErr)
+	}
 	if err != nil {
-		// Only rewrite the message on a timeout; return other errors (e.g. Get failure) as-is.
-		if errors.Is(err, context.DeadlineExceeded) {
+		// Only rewrite the message on the poll's own timeout; return other
+		// errors (the caller's context ending) as is.
+		if ctx.Err() == nil && wait.Interrupted(err) {
 			pvc, getErr := p.k8s.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, name, metav1.GetOptions{})
 			sc := "<default>"
 			if pvc != nil && pvc.Spec.StorageClassName != nil {

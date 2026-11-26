@@ -759,3 +759,69 @@ func TestWaitForRestorePod_Phase2DeadlineExpiredUsesTimeout(t *testing.T) {
 		t.Errorf("error should not contain hard-coded '2m0s', got: %s", msg)
 	}
 }
+
+// Live on k8s-03, the wait for a PVC that never bound once ended with
+// "client rate limiter Wait returned an error: rate: Wait(n=1) would
+// exceed context deadline": client-go's rate limiter failed the poll's own
+// Get near the deadline, and the error aborted the wait. A failed Get must
+// keep polling.
+func TestWaitForRestorePod_TransientGetErrorsKeepPolling(t *testing.T) {
+	ctx := context.Background()
+	ns, pvcName, podName := "hive-test", "test-config", "config-restore"
+
+	var pvcCalls, podCalls atomic.Int32
+	client := fake.NewSimpleClientset()
+	client.PrependReactor("get", "persistentvolumeclaims", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if pvcCalls.Add(1) <= 2 {
+			return true, nil, fmt.Errorf("client rate limiter Wait returned an error: rate: Wait(n=1) would exceed context deadline")
+		}
+		return true, makePVC(ns, pvcName, string(corev1.ClaimBound), nil), nil
+	})
+	client.PrependReactor("get", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if podCalls.Add(1) <= 2 {
+			return true, nil, fmt.Errorf("connection reset by peer")
+		}
+		return true, makeTestPod(ns, podName, string(corev1.PodRunning), "", ""), nil
+	})
+	p := &Provisioner{k8s: client}
+
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout, waitForRestorePodRunningTo = 20*time.Second, 20*time.Second
+	defer func() { waitForRestorePVCTimeout, waitForRestorePodRunningTo = origPVC, origPod }()
+
+	if err := p.waitForRestorePod(ctx, ns, pvcName, podName); err != nil {
+		t.Fatalf("waitForRestorePod: transient Get errors should keep polling, got: %v", err)
+	}
+}
+
+// A PVC that was readable but stayed Pending gets the "still Pending"
+// message even when the last Get before the deadline failed.
+func TestWaitForRestorePod_PendingThenGetErrorStillReportsPending(t *testing.T) {
+	ctx := context.Background()
+	ns, pvcName, podName := "hive-test", "test-config", "config-restore"
+
+	var pvcCalls atomic.Int32
+	client := fake.NewSimpleClientset()
+	client.PrependReactor("get", "persistentvolumeclaims", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if pvcCalls.Add(1) == 1 {
+			return true, makePVC(ns, pvcName, string(corev1.ClaimPending), nil), nil
+		}
+		if pvcCalls.Load() == 2 {
+			return true, nil, fmt.Errorf("rate: Wait(n=1) would exceed context deadline")
+		}
+		return true, makePVC(ns, pvcName, string(corev1.ClaimPending), nil), nil
+	})
+	p := &Provisioner{k8s: client}
+
+	orig := waitForRestorePVCTimeout
+	waitForRestorePVCTimeout = 3 * time.Second
+	defer func() { waitForRestorePVCTimeout = orig }()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil || !strings.Contains(err.Error(), "still Pending") {
+		t.Fatalf("want the still-Pending timeout message, got: %v", err)
+	}
+	if strings.Contains(err.Error(), "rate limiter") || strings.Contains(err.Error(), "rate: Wait") {
+		t.Errorf("the rate-limiter error must not replace the timeout message: %v", err)
+	}
+}
