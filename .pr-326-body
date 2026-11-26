@@ -1,0 +1,19 @@
+Closes #326 (part 2 of 2; part 1 was #342)
+
+## Checklist
+- [ ] A1a: built-in registry chart and manifest validator
+- [ ] A1b: capability chart install, update, and uninstall lifecycle
+- [ ] A1c: capability namespace defaults API and documentation
+- [ ] A2: registry seed and removal of the hard-coded registry
+- [ ] B: live verification on a test cluster
+
+## Verified
+Pending. No cluster verification in this round.
+
+## Upgrade notes
+Pending (A2).
+
+## Deviations from the approved plan
+None.
+
+Docs: no update needed in A1a; this adds internal chart/validation infrastructure only.
