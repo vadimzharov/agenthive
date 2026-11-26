@@ -106,7 +106,11 @@ func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name strin
 	if err != nil {
 		return nil, fmt.Errorf("loading chart: %w", err)
 	}
+	return in.InstallOrUpgradeChart(ctx, namespace, name, chrt, values, postRenderer)
+}
 
+// InstallOrUpgradeChart installs or upgrades the supplied chart as release `name` in `namespace`.
+func (in *Installer) InstallOrUpgradeChart(ctx context.Context, namespace, name string, chrt *chart.Chart, values map[string]interface{}, postRenderer postrender.PostRenderer) (*release.Release, error) {
 	cfg, err := in.newConfiguration(namespace)
 	if err != nil {
 		return nil, fmt.Errorf("initializing helm: %w", err)
