@@ -985,11 +985,12 @@ run_auth_rows() {
 run_delete_row() {
     local start=$SECONDS row=delete ids_to_delete=() id ns suffix attempt
 
-    # Collect IDs from state file that have this prefix.
+    # Collect IDs from the state file: ids and, after a two-phase upgrade,
+    # the recoverIds kept from a failed pre-upgrade.
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
         ids_to_delete+=("$id")
-    done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+    done < <(jq -r '((.ids // []) + (.recoverIds // []))[]' "$STATE_PATH" 2>/dev/null || true)
 
     if ((${#ids_to_delete[@]} == 0)); then
         skip_row "$row" 'no instances to delete'
