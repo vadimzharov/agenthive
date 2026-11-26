@@ -32,6 +32,7 @@ export function HarnessPage({ instances = [] }) {
   const [detailTab, setDetailTab] = useState("overview");
   const [capabilityDetail, setCapabilityDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [definitionStatus, setDefinitionStatus] = useState(null);
 
   const harnessOutdatedCount = useMemo(() => instances.filter((inst) => {
     if (!inst.updateAvailable || !inst.updateAvailable.reasons) return false;
@@ -44,10 +45,27 @@ export function HarnessPage({ instances = [] }) {
   }, [instances, detailId]);
 
   useEffect(() => {
-    if (!detailId) { setCapabilityDetail(null); return; }
+    if (!detailId) { setCapabilityDetail(null); setDefinitionStatus(null); return; }
     setDetailLoading(true);
-    api.getCapability(detailId).then(setCapabilityDetail).catch(() => setCapabilityDetail(null)).finally(() => setDetailLoading(false));
+    setDefinitionStatus(null);
+    api.getCapability(detailId).then((detail) => {
+      setCapabilityDetail(detail);
+      if (detail.tier === "extension") {
+        api.getCapabilityDefinition(detailId).then((def) => {
+          setDefinitionStatus(def.status);
+        }).catch(() => {});
+      }
+    }).catch(() => setCapabilityDetail(null)).finally(() => setDetailLoading(false));
   }, [detailId]);
+
+  async function handleReset() {
+    try {
+      const data = await api.resetCapabilityDefinition(detailId);
+      setDefinitionStatus(data.status);
+    } catch (err) {
+      throw err;
+    }
+  }
 
   function handleCatalogSelect(id) { setDetailId(id); setDetailTab("overview"); }
   function handleCatalogBack() { setDetailId(null); setDetailTab("overview"); }
@@ -88,10 +106,10 @@ export function HarnessPage({ instances = [] }) {
 
       {tab === "catalog" && (
         detailId ? (
-          <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab}>
+          <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab} definitionStatus={definitionStatus} onReset={handleReset}>
             {detailTab === "overview" && <CoreOverview capability={capabilityDetail} instances={instances} agentCount={agentCount} />}
             {detailTab === "fleet-settings" && <FleetSettings id={detailId} instances={instances} />}
-            {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab id={detailId} />}
+            {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab id={detailId} onStatusChange={setDefinitionStatus} />}
             {detailTab === "skill" && <SkillEditor capability={capabilityDetail} />}
             {detailTab === "agents" && <AgentsTab id={detailId} instances={instances} />}
           </CapabilityDetail>

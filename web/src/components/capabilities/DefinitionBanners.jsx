@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertTriangle, AlertCircle, Info, GitCompare, RotateCcw, Eye } from "lucide-react";
+import { AlertTriangle, AlertCircle, Info, RotateCcw, Eye } from "lucide-react";
 import { Card } from "../ui/card";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "../ui/dialog";
@@ -20,7 +20,7 @@ function Banner({ icon: Icon, className, title, children, actions }) {
   );
 }
 
-export function DefinitionBanners({ status, spec, builtIn, onReset }) {
+export function DefinitionBanners({ status, spec, builtIn, onReset, onOpenTab }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
   const [resetError, setResetError] = useState("");
@@ -28,8 +28,9 @@ export function DefinitionBanners({ status, spec, builtIn, onReset }) {
   const isNewer = status.newerBuiltInAvailable;
   const isModified = status.modified && !isNewer;
   const isValid = status.valid;
+  const hasDiffData = !!(spec && builtIn);
 
-  const actions = (
+  const diffResetActions = (
     <>
       <Button type="button" size="sm" variant="ghost" onClick={() => setDiffOpen(true)}>
         <Eye className="mr-1 h-3 w-3" />View diff
@@ -40,37 +41,51 @@ export function DefinitionBanners({ status, spec, builtIn, onReset }) {
     </>
   );
 
+  const handleReset = async () => {
+    try {
+      await onReset();
+      setResetConfirm(false);
+    } catch (err) {
+      setResetError(err.message);
+    }
+  };
+
   return (
     <>
       <div className="space-y-2">
         {isNewer && (
-          <Banner icon={AlertTriangle} className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200" title="Newer built-in available">
+          <Banner icon={AlertTriangle} className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200" title="Newer built-in available" actions={hasDiffData ? diffResetActions : null}>
             <p className="mt-1 text-xs">This definition was edited here, so it was kept as you left it. Unchanged built-ins update on their own.</p>
           </Banner>
         )}
         {isModified && (
-          <Banner icon={Info} className="border-border bg-muted/40" title="Edited">
+          <Banner icon={Info} className="border-border bg-muted/40" title="Edited" actions={hasDiffData ? diffResetActions : null}>
             <p className="mt-1 text-xs text-muted-foreground">This definition has been edited from the built-in.</p>
           </Banner>
         )}
         {!isValid && (
-          <Banner icon={AlertCircle} className="border-destructive/40 bg-destructive/10 text-destructive" title="Invalid">
+          <Banner icon={AlertCircle} className="border-destructive/40 bg-destructive/10 text-destructive"
+            actions={onOpenTab ? (
+              <Button type="button" size="sm" variant="secondary" onClick={onOpenTab}>Open definition</Button>
+            ) : null}>
             <p className="mt-1 text-xs">{status.message || "Definition validation failed."}</p>
           </Banner>
         )}
       </div>
 
-      <Dialog open={diffOpen} onOpenChange={setDiffOpen}>
-        <DialogContent size="xl">
-          <DialogHeader title="Built-in vs. your version" description="Lines marked red are yours and would be lost on reset; green comes from the new built-in." />
-          <DialogBody>
-            <DiffView oldText={builtIn ? specToYaml(builtIn) : ""} newText={spec ? specToYaml(spec) : ""} />
-          </DialogBody>
-          <DialogFooter>
-            <Button type="button" variant="secondary" onClick={() => setDiffOpen(false)}>Close</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {hasDiffData && (
+        <Dialog open={diffOpen} onOpenChange={setDiffOpen}>
+          <DialogContent size="xl">
+            <DialogHeader title="Built-in vs. your version" description="Lines marked red are yours and would be lost on reset; green comes from the new built-in." />
+            <DialogBody>
+              <DiffView oldText={specToYaml(builtIn)} newText={specToYaml(spec)} />
+            </DialogBody>
+            <DialogFooter>
+              <Button type="button" variant="secondary" onClick={() => setDiffOpen(false)}>Close</Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
 
       <ConfirmDialog
         open={resetConfirm}
@@ -79,14 +94,7 @@ export function DefinitionBanners({ status, spec, builtIn, onReset }) {
         description="This replaces the whole definition with the built-in version. Your changes will be discarded. Agents using this capability will be marked Update available."
         confirmLabel="Reset to built-in"
         destructive
-        onConfirm={async () => {
-          try {
-            await onReset();
-            setResetConfirm(false);
-          } catch (err) {
-            setResetError(err.message);
-          }
-        }}
+        onConfirm={handleReset}
       />
       {resetError && (
         <p role="alert" className="text-sm text-destructive">Reset failed: {resetError}</p>
