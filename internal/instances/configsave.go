@@ -271,11 +271,32 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		storageClassName := spec.StorageClassName
 		pvc.Spec.StorageClassName = &storageClassName
 	}
-	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(ns).Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
-		return fmt.Errorf("creating config PVC: %w", err)
+	existingPVC, err := p.k8s.CoreV1().PersistentVolumeClaims(ns).Get(ctx, pvcName, metav1.GetOptions{})
+	if err == nil {
+		if existingPVC.Labels[managedByLabel] != managedByValue {
+			return fmt.Errorf("config PVC %q already exists without %s=%s; leaving it alone", pvcName, managedByLabel, managedByValue)
+		}
+	} else if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("checking config PVC %q: %w", pvcName, err)
+	} else if _, err := p.k8s.CoreV1().PersistentVolumeClaims(ns).Create(ctx, pvc, metav1.CreateOptions{}); err != nil {
+		if !apierrors.IsAlreadyExists(err) {
+			return fmt.Errorf("creating config PVC: %w", err)
+		}
+		existingPVC, getErr := p.k8s.CoreV1().PersistentVolumeClaims(ns).Get(ctx, pvcName, metav1.GetOptions{})
+		if getErr != nil {
+			return fmt.Errorf("checking config PVC %q after create race: %w", pvcName, getErr)
+		}
+		if existingPVC.Labels[managedByLabel] != managedByValue {
+			return fmt.Errorf("config PVC %q already exists without %s=%s; leaving it alone", pvcName, managedByLabel, managedByValue)
+		}
 	}
 
 	const podName = "config-restore"
+	// Delete any leftover helper pod from a previous (timed-out) attempt.
+	if err := p.deleteLegacyHelperPod(ctx, ns, podName); err != nil {
+		return fmt.Errorf("cleaning up previous config-restore pod: %w", err)
+	}
+
 	pod := restoreHelperPod(spec, ns, pvcName)
 	pod.Name = podName
 	if _, err := p.k8s.CoreV1().Pods(ns).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
@@ -287,8 +308,8 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		}
 	}()
 
-	if err := p.waitForPodRunning(ctx, ns, podName, 2*time.Minute); err != nil {
-		return fmt.Errorf("waiting for config-restore helper pod: %w", err)
+	if err := p.waitForRestorePod(ctx, ns, pvcName, podName); err != nil {
+		return fmt.Errorf("waiting for config-restore: %w", err)
 	}
 
 	tarball, err := p.savedConfigs.Open(ctx, savedConfigID)
@@ -301,6 +322,234 @@ func (p *Provisioner) restoreConfig(ctx context.Context, spec StoredSpec, savedC
 		return fmt.Errorf("restoring saved config %q: %w", savedConfigID, err)
 	}
 	return nil
+}
+
+// deleteLegacyHelperPod deletes a leftover config-restore pod from a
+// previous (timed-out) attempt and waits for it to be gone.
+func (p *Provisioner) deleteLegacyHelperPod(ctx context.Context, namespace, name string) error {
+	gracePeriod := int64(0)
+	err := p.k8s.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{GracePeriodSeconds: &gracePeriod})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Wait for it to actually disappear so the Create below doesn't fail.
+	return wait.PollUntilContextTimeout(ctx, 250*time.Millisecond, 60*time.Second, true, func(ctx context.Context) (bool, error) {
+		_, getErr := p.k8s.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(getErr) {
+			return true, nil
+		}
+		if getErr != nil {
+			return false, getErr
+		}
+		return false, nil
+	})
+}
+
+// waitForRestorePodTimeout is the maximum time to wait for the config PVC
+// to bind (phase 1) and for the helper pod to start (phase 2).
+var (
+	waitForRestorePVCTimeout   = 5 * time.Minute
+	waitForRestorePodRunningTo = 2 * time.Minute
+)
+
+// waitForRestorePod is a two-phase wait used by restoreConfig:
+//
+// Phase 1 (binding, ≤5 m): poll the config PVC until it reaches Bound.
+// The helper pod is created *before* this call so a WaitForFirstConsumer
+// StorageClass can schedule it. The phase ends when the PVC is Bound.
+//
+// Phase 2 (starting, ≤2 m from the moment the PVC bound): wait for the
+// helper pod to reach Running. Fails fast if the pod reaches Failed or
+// Succeeded.
+//
+// Timeouts are named package-level vars so tests can shorten them.
+func (p *Provisioner) waitForRestorePod(ctx context.Context, namespace, pvcName, podName string) error {
+	// Phase 1: wait for PVC to bind.
+	boundAt, err := p.waitForPVCBound(ctx, namespace, pvcName, podName)
+	if err != nil {
+		return err
+	}
+
+	// Phase 2: wait for pod to be Running, with the phase-2 timeout
+	// measured from the moment the PVC bound.
+	phase2Deadline := boundAt.Add(waitForRestorePodRunningTo)
+	remaining := time.Until(phase2Deadline)
+	if remaining <= 0 {
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: pod already exceeded phase-2 timeout", waitForRestorePodRunningTo.Round(time.Second))
+	}
+
+	// A failed Get inside the poll is not fatal: keep polling until the
+	// deadline. Near the deadline client-go's rate limiter itself fails the
+	// call ("rate: Wait(n=1) would exceed context deadline"), which would
+	// otherwise abort the wait with a confusing error instead of the
+	// timeout message below. Only a terminal pod phase stops it early.
+	var lastGetErr error
+	err = wait.PollUntilContextTimeout(ctx, 2*time.Second, remaining, true, func(pollCtx context.Context) (bool, error) {
+		pod, err := p.k8s.CoreV1().Pods(namespace).Get(pollCtx, podName, metav1.GetOptions{})
+		if err != nil {
+			lastGetErr = err
+			return false, nil
+		}
+		lastGetErr = nil
+		switch pod.Status.Phase {
+		case corev1.PodRunning:
+			return true, nil
+		case corev1.PodFailed, corev1.PodSucceeded:
+			return false, fmt.Errorf("config-restore pod reached %s: %s", pod.Status.Phase, podPhaseMessage(pod))
+		}
+		return false, nil
+	})
+	if err == nil || ctx.Err() != nil || !wait.Interrupted(err) {
+		// Success, the caller's own context ended, or a terminal pod
+		// phase: return as is.
+		return err
+	}
+	// The poll's own deadline passed.
+	pod, getErr := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+	switch {
+	case getErr == nil:
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: %s", waitForRestorePodRunningTo.Round(time.Second), podStatusEvidence(pod))
+	case lastGetErr != nil:
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), lastGetErr)
+	default:
+		return fmt.Errorf("config-restore pod not Running %s after its PVC bound: reading the pod failed: %w", waitForRestorePodRunningTo.Round(time.Second), getErr)
+	}
+}
+
+// waitForPVCBound polls the PVC until it reaches Bound. Returns the time
+// it bound and an error if the timeout is exceeded.
+func (p *Provisioner) waitForPVCBound(ctx context.Context, namespace, name, podName string) (time.Time, error) {
+	var boundAt time.Time
+	// As in waitForRestorePod's phase 2: a failed Get (including client-go's
+	// rate limiter refusing a call near the deadline) keeps polling instead
+	// of aborting the wait.
+	var lastGetErr error
+	sawPVC := false
+	err := wait.PollUntilContextTimeout(ctx, 2*time.Second, waitForRestorePVCTimeout, true, func(pollCtx context.Context) (bool, error) {
+		pvc, err := p.k8s.CoreV1().PersistentVolumeClaims(namespace).Get(pollCtx, name, metav1.GetOptions{})
+		if err != nil {
+			lastGetErr = err
+			return false, nil
+		}
+		lastGetErr, sawPVC = nil, true
+		if pvc.Status.Phase == corev1.ClaimBound {
+			boundAt = time.Now()
+			return true, nil
+		}
+		return false, nil
+	})
+	if err != nil && ctx.Err() == nil && wait.Interrupted(err) && !sawPVC && lastGetErr != nil {
+		// Never managed to read the PVC at all: report the API error, not
+		// "still Pending".
+		return time.Time{}, fmt.Errorf("config PVC %q: no successful read in %s: %w", name, waitForRestorePVCTimeout.Round(time.Second), lastGetErr)
+	}
+	if err != nil {
+		// Only rewrite the message on the poll's own timeout; return other
+		// errors (the caller's context ending) as is.
+		if ctx.Err() == nil && wait.Interrupted(err) {
+			pvc, getErr := p.k8s.CoreV1().PersistentVolumeClaims(namespace).Get(ctx, name, metav1.GetOptions{})
+			sc := "<default>"
+			if pvc != nil && pvc.Spec.StorageClassName != nil {
+				sc = *pvc.Spec.StorageClassName
+			}
+			detail := ""
+			if getErr == nil && pvc != nil {
+				// Fetch events for the PVC (failure to list events must not hide the main error).
+				events, _ := p.k8s.CoreV1().Events(namespace).List(ctx, metav1.ListOptions{
+					FieldSelector: fmt.Sprintf("involvedObject.kind=PersistentVolumeClaim,involvedObject.name=%s", name),
+				})
+				// Fetch the helper pod for PodScheduled condition.
+				pod, _ := p.k8s.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
+				detail = pvcPendingDetail(pvc, events, pod)
+			}
+			return time.Time{}, fmt.Errorf("config PVC %q still Pending after %s (StorageClass %q): %s", name, waitForRestorePVCTimeout.Round(time.Second), sc, detail)
+		}
+		return time.Time{}, err
+	}
+	return boundAt, nil
+}
+
+// pvcPendingDetail returns a human-readable detail string for a Pending PVC.
+// It uses, in order: the most recent Event for the PVC, the helper pod's
+// PodScheduled=False condition message, then the PVC phase.
+func pvcPendingDetail(pvc *corev1.PersistentVolumeClaim, events *corev1.EventList, pod *corev1.Pod) string {
+	// 1. Most recent event for the PVC.
+	if events != nil && len(events.Items) > 0 {
+		latest := events.Items[0]
+		for i := range events.Items {
+			e := &events.Items[i]
+			if e.LastTimestamp.After(latest.LastTimestamp.Time) {
+				latest = *e
+			} else if e.LastTimestamp.Equal(&latest.LastTimestamp) && e.EventTime.After(latest.EventTime.Time) {
+				latest = *e
+			}
+		}
+		if latest.Message != "" {
+			return fmt.Sprintf("%s: %s", latest.Reason, latest.Message)
+		}
+	}
+	// 2. Helper pod's PodScheduled=False condition.
+	if pod != nil {
+		for _, cond := range pod.Status.Conditions {
+			if cond.Type == corev1.PodScheduled && cond.Status == corev1.ConditionFalse {
+				if cond.Message != "" {
+					return cond.Message
+				}
+			}
+		}
+	}
+	// 3. PVC conditions.
+	for _, cond := range pvc.Status.Conditions {
+		if cond.Message != "" {
+			return fmt.Sprintf("condition %s=%s: %s", cond.Type, cond.Status, cond.Message)
+		}
+	}
+	if len(pvc.Status.Conditions) > 0 {
+		last := pvc.Status.Conditions[len(pvc.Status.Conditions)-1]
+		return fmt.Sprintf("condition %s=%s", last.Type, last.Status)
+	}
+	return fmt.Sprintf("phase %s", pvc.Status.Phase)
+}
+
+// podPhaseMessage returns a detail string for a terminal pod phase.
+func podPhaseMessage(pod *corev1.Pod) string {
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.State.Waiting != nil {
+			return fmt.Sprintf("container %s waiting: %s: %s", cs.Name, cs.State.Waiting.Reason, cs.State.Waiting.Message)
+		}
+		if cs.State.Terminated != nil {
+			return fmt.Sprintf("container %s terminated: %s: %s", cs.Name, cs.State.Terminated.Reason, cs.State.Terminated.Message)
+		}
+	}
+	for _, cs := range pod.Status.InitContainerStatuses {
+		if cs.State.Waiting != nil {
+			return fmt.Sprintf("init container %s waiting: %s: %s", cs.Name, cs.State.Waiting.Reason, cs.State.Waiting.Message)
+		}
+	}
+	return ""
+}
+
+// podStatusEvidence returns a comma-separated summary of the pod's
+// current status for timeout error messages.
+func podStatusEvidence(pod *corev1.Pod) string {
+	parts := []string{fmt.Sprintf("phase %s", pod.Status.Phase)}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.State.Waiting != nil {
+			parts = append(parts, fmt.Sprintf("container %s waiting: %s", cs.Name, cs.State.Waiting.Reason))
+		}
+		if cs.State.Terminated != nil {
+			parts = append(parts, fmt.Sprintf("container %s terminated: %s", cs.Name, cs.State.Terminated.Reason))
+		}
+	}
+	for _, cs := range pod.Status.InitContainerStatuses {
+		if cs.State.Waiting != nil {
+			parts = append(parts, fmt.Sprintf("init container %s waiting: %s", cs.Name, cs.State.Waiting.Reason))
+		}
+	}
+	return strings.Join(parts, "; ")
 }
 
 func restoreHelperPod(spec StoredSpec, namespace, pvcName string) *corev1.Pod {
