@@ -16,6 +16,10 @@ SSH_CREDENTIAL=github-deploy-key
 LLM_CREDENTIAL=homelab-creds
 LLM_KEY_ENV=LLM_API_KEY
 LOCAL_PORT=0
+RECOVER_TIMEOUT=600
+DELETE_RECORD_TIMEOUT=180
+REQUEST_TIMEOUT=900
+SHORT_TIMEOUT=30
 PREFIX=""
 CURRENT_ROW=""
 AH=""
@@ -29,13 +33,16 @@ usage() {
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
         '  --rows LIST             Comma-separated row names or all (default: all)' \
-        '  --phase PHASE           all, pre-upgrade, or post-upgrade (default: all)' \
-        '  --state FILE            State file from pre-upgrade (required for post-upgrade)' \
+        '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
+        '  --state FILE            State file from pre-upgrade (required for post-upgrade/cleanup)' \
         '  --prev-tag TAG          Previous release chart tag (default: highest stable v* below running version)' \
         '  --local-port PORT       Port for port-forward (default: random, 0)' \
         '  --ssh-credential NAME   SSH credential name (default: github-deploy-key)' \
         '  --llm-credential NAME   Env credential name (default: homelab-creds)' \
         '  --llm-key-env NAME      Env key name for LLM API key (default: LLM_API_KEY)' \
+        '  --recover-timeout SECS  Timeout for post-upgrade recovery (default: 600)' \
+        '  --delete-record-timeout SECS  Timeout for delete row record wait (default: 180)' \
+        '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
         '  --help                  Show this help'
 }
@@ -100,7 +107,7 @@ wait_namespaces_gone() {
 delete_instance_via_api() {
     local id=$1 timeout=${2:-120}
     local http_code
-    http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
         -X DELETE "$AH/api/instances/$id?confirm=true&wait=true") || true
     if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
         printf 'WARN: DELETE %s returned %s\n' "$id" "$http_code" >&2
@@ -111,7 +118,7 @@ delete_instance_via_api() {
         return 1
     fi
     local rc
-    rc=$(curl -sS -o /dev/null -w '%{http_code}' "$AH/api/instances/$id") || true
+    rc=$(ah_curl_short -o /dev/null -w '%{http_code}' "$AH/api/instances/$id") || true
     if [[ "$rc" != 404 ]]; then
         printf 'WARN: instance record %s still exists (HTTP %s)\n' "$id" "$rc" >&2
         return 1
@@ -123,17 +130,17 @@ cleanup_ids() {
     local id name instances
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
-        name=$(curl -sS "$AH/api/instances/$id" 2>/dev/null | jq -r '.spec.name // empty' || true)
+        name=$(ah_curl_short "$AH/api/instances/$id" 2>/dev/null | jq -r '.spec.name // empty' || true)
         if [[ -n "$name" && "$name" == "$PREFIX"-* ]]; then
             delete_instance_via_api "$id" 120 || true
         fi
     done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
-    instances=$(curl -fsS "$AH/api/instances" 2>/dev/null || true)
+    instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null || true)
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
         delete_instance_via_api "$id" 120 || true
     done < <(jq -r --arg prefix "$PREFIX-" '[.[] | select(.spec.name | startswith($prefix)) | .spec.id] | .[]' <<<"$instances" 2>/dev/null || true)
-    instances=$(curl -fsS "$AH/api/instances" 2>/dev/null || true)
+    instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null || true)
     local remaining
     remaining=$(jq -r --arg prefix "$PREFIX-" '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' <<<"$instances" 2>/dev/null || true)
     [[ -z "$remaining" ]] || printf 'WARN: run instance records remain after cleanup: %s\n' "$remaining" >&2
@@ -185,9 +192,78 @@ register_id() {
 
 # ---- Helpers ----
 
+# ah_curl_short — curl with a short timeout for non-blocking GETs/DELETEs.
+ah_curl_short() {
+    curl -sS --max-time "$SHORT_TIMEOUT" "$@"
+}
+
+# ah_curl_wait — curl with --max-time for calls that block (wait=true).
+ah_curl_wait() {
+    curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
+}
+
+# classify_state_ids writes ids and recoverIds into the state file.
+# Args: <state-file> <healthy-fn>
+#   healthy-fn <id> returns 0 when the agent came up on the previous release
+#   (pre-upgrade: its manifest was saved and its phase is Running/Succeeded).
+# Healthy IDs go into .ids (Updated after the upgrade); the others go into
+# .recoverIds (kept to see whether the new release recovers them). A failed
+# create can still leave a Helm release (e.g. pending-install on v0.5.4), so
+# "has a release" alone isn't enough.  .ids is replaced in-place.
+classify_state_ids() {
+    local state_file=$1 has_release_fn=$2
+    local all_ids=() release_ids=() recover_ids=()
+    while IFS= read -r id; do
+        [[ -n "$id" ]] || continue
+        all_ids+=("$id")
+    done < <(jq -r '.ids[]?' "$state_file" 2>/dev/null || true)
+    for id in "${all_ids[@]}"; do
+        if "$has_release_fn" "$id"; then
+            release_ids+=("$id")
+        else
+            recover_ids+=("$id")
+        fi
+    done
+    local tmp ids_json recover_json
+    tmp=$(mktemp)
+    if ((${#release_ids[@]} > 0)); then
+        ids_json=$(printf '%s\n' "${release_ids[@]}" | jq -R . | jq -s .)
+    else
+        ids_json="[]"
+    fi
+    if ((${#recover_ids[@]} > 0)); then
+        recover_json=$(printf '%s\n' "${recover_ids[@]}" | jq -R . | jq -s .)
+    else
+        recover_json="[]"
+    fi
+    jq --argjson ids "$ids_json" --argjson recoverIds "$recover_json" \
+        '.ids = $ids | .recoverIds = $recoverIds' "$state_file" >"$tmp"
+    mv "$tmp" "$state_file"
+}
+
+# wait_records_gone polls a lister function until it prints nothing.
+# Args: <lister-fn> <timeout> <interval>
+#   lister-fn prints remaining names (one per line), or nothing when empty.
+# Returns 0 when the lister prints nothing, 1 on timeout.
+# On timeout prints the leftover names to stderr.
+wait_records_gone() {
+    local lister_fn=$1 timeout=$2 interval=${3:-2}
+    local elapsed=0 leftover
+    while ((elapsed < timeout)); do
+        leftover=$("$lister_fn")
+        if [[ -z "$leftover" ]]; then
+            return 0
+        fi
+        sleep "$interval"
+        elapsed=$((elapsed + interval))
+    done
+    printf 'wait_records_gone timeout after %ds: %s\n' "$elapsed" "$leftover" >&2
+    return 1
+}
+
 credential_id() {
     local name=$1 kind=$2
-    curl -fsS "$AH/api/credentials" | jq -r --arg name "$name" --arg kind "$kind" \
+    ah_curl_short "$AH/api/credentials" | jq -r --arg name "$name" --arg kind "$kind" \
         '[.[] | select(.name == $name and .kind == $kind) | .id][0] // empty'
 }
 
@@ -207,7 +283,7 @@ start_port_forward() {
     sleep 3
     kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see /tmp/release-smoke-pf.log"
     AH="http://127.0.0.1:${port}"
-    curl -fsS "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
+    ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
 }
 
 check_guards() {
@@ -220,7 +296,7 @@ check_guards() {
 }
 
 make_state() {
-    if [[ "$PHASE" == post-upgrade ]]; then
+    if [[ "$PHASE" == post-upgrade || "$PHASE" == cleanup ]]; then
         [[ -n "$STATE_FILE" && -f "$STATE_FILE" ]] || die '--state must name the existing pre-upgrade state file'
         STATE_PATH=$STATE_FILE
         PREFIX=$(jq -r '.prefix // empty' "$STATE_PATH")
@@ -243,13 +319,14 @@ create_instance() {
     local http_code response id phase elapsed=0
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
-    http_code=$(curl -sS -o /tmp/ah-response-$$.json -w '%{http_code}' \
+    # --max-time from ah_curl_wait turns a stuck create into a timeout.
+    http_code=$(ah_curl_wait -o /tmp/ah-response-$$.json -w '%{http_code}' \
         -X POST "$AH/api/instances?wait=true" \
-        -H 'Content-Type: application/json' -d "$payload")
-    response=$(cat /tmp/ah-response-$$.json)
+        -H 'Content-Type: application/json' -d "$payload") || true
+    response=$(cat /tmp/ah-response-$$.json 2>/dev/null || true)
     rm -f /tmp/ah-response-$$.json
 
-    # Register the ID immediately, even on failure, so the trap can clean up.
+    # Register the ID immediately, even on failure/timeout, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
     if [[ -n "$id" ]]; then
         register_id "$id"
@@ -266,7 +343,7 @@ create_instance() {
 
     # Poll to Running / Succeeded.
     while ((elapsed < timeout)); do
-        response=$(curl -fsS "$AH/api/instances/$id") || return 1
+        response=$(ah_curl_short "$AH/api/instances/$id") || return 1
         phase=$(jq -r '.phase // empty' <<<"$response")
         if [[ "$phase" == Running || "$phase" == Succeeded ]]; then
             printf '%s\n' "$response"
@@ -311,7 +388,7 @@ check_psa() {
 # git status in the agent container (review point 5: use workloadName-0 pod).
 check_clone() {
     local id=$1 instance targets path pod container output
-    instance=$(curl -fsS "$AH/api/instances/$id") || return 1
+    instance=$(ah_curl_short "$AH/api/instances/$id") || return 1
     targets=$(jq '.cloneTargets | length' <<<"$instance")
     ((targets > 0)) || return 1
     path=$(jq -r '.cloneTargets[0].path // empty' <<<"$instance")
@@ -472,7 +549,7 @@ run_task_row() {
     fi
     # Check the credential has the required key (exact match, not substring).
     local env_keys has_key
-    env_keys=$(curl -fsS "$AH/api/credentials" | jq -r --arg id "$llm_id" \
+    env_keys=$(ah_curl_short "$AH/api/credentials" | jq -r --arg id "$llm_id" \
         '[.[] | select(.id == $id) | .envKeys[]?] | join(",")' 2>/dev/null || true)
     has_key=false
     IFS=',' read -ra _key_arr <<<"$env_keys"
@@ -488,7 +565,7 @@ run_task_row() {
     fi
     # Read LLM settings from the API and attach them.
     local llm_base_url llm_models llm_settings
-    llm_settings=$(curl -fsS "$AH/api/settings/llm-endpoints" 2>/dev/null) || true
+    llm_settings=$(ah_curl_short "$AH/api/settings/llm-endpoints" 2>/dev/null) || true
     if [[ -n "$llm_settings" && "$llm_settings" != "[]" && "$llm_settings" != "null" ]]; then
         llm_base_url=$(jq -r '.[0].baseUrl // empty' <<<"$llm_settings")
         llm_models=$(jq -c '.[0].models // []' <<<"$llm_settings")
@@ -517,10 +594,10 @@ run_task_row() {
     fi
     if ! instance=$(create_instance "$payload" 360); then
         local phase inst_id
-        phase=$(jq -r '.phase // empty' <<<"${instance:-{}}")
-        inst_id=$(jq -r '.spec.id // empty' <<<"${instance:-{}}")
+        phase=$(jq -r '.phase // empty' <<<"${instance:-"{}"}")
+        inst_id=$(jq -r '.spec.id // empty' <<<"${instance:-"{}"}")
         if [[ -n "$inst_id" ]]; then
-            task_output=$(curl -sS "$AH/api/instances/$inst_id" | jq -r '.spec.taskOutput // ""' 2>/dev/null || true)
+            task_output=$(ah_curl_short "$AH/api/instances/$inst_id" | jq -r '.spec.taskOutput // ""' 2>/dev/null || true)
         fi
         if [[ "$phase" == Failed || "$phase" == Degraded ]]; then
             # Check task output for LLM connection/auth error to decide SKIP vs FAIL.
@@ -541,7 +618,7 @@ run_task_row() {
     # For task mode, poll until Succeeded (create_instance may return on Running).
     local elapsed=0
     while ((elapsed < 300)); do
-        instance=$(curl -fsS "$AH/api/instances/$id") || break
+        instance=$(ah_curl_short "$AH/api/instances/$id") || break
         task_status=$(jq -r '.spec.taskStatus // empty' <<<"$instance")
         if [[ "$task_status" == Succeeded ]]; then
             break
@@ -586,7 +663,7 @@ run_edit_restart() {
 
     # Edit: set resourceLimitsMemory.
     local http_code
-    http_code=$(curl -sS -o /tmp/ah-edit-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o /tmp/ah-edit-$$.json -w '%{http_code}' \
         -X PUT "$AH/api/instances/$id?wait=true" \
         -H 'Content-Type: application/json' -d '{"resourceLimitsMemory":"3Gi"}')
     if [[ "$http_code" != 200 ]]; then
@@ -608,7 +685,7 @@ run_edit_restart() {
     fi
 
     # Restart.
-    http_code=$(curl -sS -o /tmp/ah-restart-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o /tmp/ah-restart-$$.json -w '%{http_code}' \
         -X POST "$AH/api/instances/$id/restart?wait=true" \
         -H 'Content-Type: application/json')
     if [[ "$http_code" != 200 ]]; then
@@ -621,7 +698,7 @@ run_edit_restart() {
     # Poll until Running and restartPending is false (review point 8).
     local elapsed=0 inst restart_pending
     while ((elapsed < 600)); do
-        inst=$(curl -fsS "$AH/api/instances/$id") || { fail_row "$row" "$((SECONDS-start))s" 'poll failed'; cleanup_row_ids "$row"; return 0; }
+        inst=$(ah_curl_short "$AH/api/instances/$id") || { fail_row "$row" "$((SECONDS-start))s" 'poll failed'; cleanup_row_ids "$row"; return 0; }
         restart_pending=$(jq -r '.restartPending | tostring' <<<"$inst")
         # restartPending drops to false as soon as the restart is accepted,
         # while the old pod may still be Running: also wait for the pod to be
@@ -702,7 +779,7 @@ run_upgrade_rerender() {
     if [[ -z "$prev" ]]; then
         # Review point 6: select highest stable v* below running version.
         local running_ver
-        running_ver=$(curl -fsS "$AH/api/version" | jq -r '.version // empty')
+        running_ver=$(ah_curl_short "$AH/api/version" | jq -r '.version // empty')
         prev=$(select_prev_tag "$running_ver")
     fi
     if [[ -z "$prev" ]]; then
@@ -791,7 +868,7 @@ run_upgrade_rerender() {
 
         # Trigger Update via API (re-renders with current chart).
         local update_http
-        update_http=$(curl -sS -o /dev/null -w '%{http_code}' \
+        update_http=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
             -X POST "$AH/api/instances/$id/update?wait=true" \
             -H 'Content-Type: application/json')
         if [[ "$update_http" != 200 ]]; then
@@ -803,7 +880,7 @@ run_upgrade_rerender() {
 
         # Verify status and phase.
         status=$(helm status "$release" -n "$ns" -o json | jq -r '.info.status')
-        instance=$(curl -fsS "$AH/api/instances/$id") || {
+        instance=$(ah_curl_short "$AH/api/instances/$id") || {
             fail_row "$row" "$((SECONDS-start))s" "could not GET instance after update"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
@@ -872,13 +949,13 @@ update_all_owned() {
 
 run_update_all() {
     local start=$SECONDS instances foreign response
-    instances=$(curl -fsS "$AH/api/instances") || { fail_row update-all "$((SECONDS-start))s" 'could not list instances'; return 0; }
+    instances=$(ah_curl_short "$AH/api/instances") || { fail_row update-all "$((SECONDS-start))s" 'could not list instances'; return 0; }
     if ! update_all_owned "$instances" "$PREFIX"; then
         foreign=$(jq -r --arg prefix "$PREFIX" '[.[] | select(.updateAvailable != null) | select(.spec.name | startswith($prefix + "-") | not) | .spec.name] | join(", ")' <<<"$instances")
         skip_row update-all "foreign outdated instances: $foreign"
         return 0
     fi
-    response=$(curl -fsS -X POST "$AH/api/instances/update-all" -H 'Content-Type: application/json') || { fail_row update-all "$((SECONDS-start))s" 'update-all request failed'; return 0; }
+    response=$(ah_curl_wait -X POST "$AH/api/instances/update-all" -H 'Content-Type: application/json') || { fail_row update-all "$((SECONDS-start))s" 'update-all request failed'; return 0; }
     if [[ $(jq -r '.errors // 0' <<<"$response") != 0 ]]; then
         fail_row update-all "$((SECONDS-start))s" 'one or more updates failed'
         return 0
@@ -888,13 +965,13 @@ run_update_all() {
 
 run_auth_rows() {
     local mode=$1 actual role start=$SECONDS
-    actual=$(curl -fsS "$AH/api/auth/config" | jq -r '.mode')
+    actual=$(ah_curl_short "$AH/api/auth/config" | jq -r '.mode')
     if [[ "$actual" != "$mode" ]]; then
         skip_row "auth-$mode" "auth mode is $actual"
         return 0
     fi
     if [[ "$mode" == none ]]; then
-        role=$(curl -fsS "$AH/api/auth/me" | jq -r '.role')
+        role=$(ah_curl_short "$AH/api/auth/me" | jq -r '.role')
         if [[ "$role" != admin ]]; then
             fail_row auth-none "$((SECONDS-start))s" "role is $role"
             return 0
@@ -908,11 +985,12 @@ run_auth_rows() {
 run_delete_row() {
     local start=$SECONDS row=delete ids_to_delete=() id ns suffix attempt
 
-    # Collect IDs from state file that have this prefix.
+    # Collect IDs from the state file: ids and, after a two-phase upgrade,
+    # the recoverIds kept from a failed pre-upgrade.
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
         ids_to_delete+=("$id")
-    done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+    done < <(jq -r '((.ids // []) + (.recoverIds // []))[]' "$STATE_PATH" 2>/dev/null || true)
 
     if ((${#ids_to_delete[@]} == 0)); then
         skip_row "$row" 'no instances to delete'
@@ -922,7 +1000,7 @@ run_delete_row() {
     # Delete each instance via API (never kubectl delete).
     for id in "${ids_to_delete[@]}"; do
         local http_code
-        http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
+        http_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
             -X DELETE "$AH/api/instances/$id?confirm=true&wait=true")
         if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
             fail_row "$row" "$((SECONDS-start))s" "DELETE $id returned $http_code"
@@ -952,12 +1030,14 @@ run_delete_row() {
     done
 
     # Also verify no instance record with the run prefix remains (review round 2, point 2).
+    # Poll GET /api/instances until none of the run's IDs is listed (timeout).
     if $all_gone; then
-        local leftover
-        leftover=$(curl -fsS "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
-            '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true)
-        if [[ -n "$leftover" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "leftover instance records: $leftover"
+        _delete_record_lister() {
+            ah_curl_short "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
+                '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true
+        }
+        if ! wait_records_gone _delete_record_lister "$DELETE_RECORD_TIMEOUT" 2; then
+            fail_row "$row" "$((SECONDS-start))s" 'leftover instance records after timeout'
             all_gone=false
         fi
     fi
@@ -1128,6 +1208,64 @@ v0.5.2")
     fi
     rm -f "$_row_ids_file" "$_test_state"
 
+    # Test (a): classify_state_ids splits IDs using the healthy function.
+    local _classify_state
+    _classify_state=$(mktemp /tmp/release-smoke-classify.XXXXXX)
+    printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"recoverIds":[]}\n' >"$_classify_state"
+    # Fake healthy: id-a and id-c came up, id-b did not.
+    _fake_has_release() {
+        [[ "$1" == "id-a" || "$1" == "id-c" ]]
+    }
+    classify_state_ids "$_classify_state" _fake_has_release
+    local _release_ids _recover_ids
+    _release_ids=$(jq -r '.ids[]?' "$_classify_state" 2>/dev/null | sort)
+    _recover_ids=$(jq -r '.recoverIds[]?' "$_classify_state" 2>/dev/null | sort)
+    assert_eq 'classify_state_ids: ids (healthy)' $'id-a\nid-c' "$_release_ids"
+    assert_eq 'classify_state_ids: recoverIds (not healthy)' 'id-b' "$_recover_ids"
+    rm -f "$_classify_state"
+
+    # Test (b): wait_records_gone — fake lister prints IDs twice then nothing.
+    local _wait_file
+    _wait_file=$(mktemp /tmp/release-smoke-wait.XXXXXX)
+    printf '2\n' >"$_wait_file"
+    _fake_lister_gone() {
+        local _n
+        _n=$(<$_wait_file)
+        if ((_n <= 0)); then
+            return 0
+        fi
+        printf '%s\n' $((_n - 1)) >"$_wait_file"
+        printf 'leftover\n'
+    }
+    if wait_records_gone _fake_lister_gone 10 1; then
+        printf 'PASS wait_records_gone empties\n'
+        count=$((count + 1))
+    else
+        printf 'FAIL wait_records_gone should succeed when lister empties\n'
+    fi
+    rm -f "$_wait_file"
+
+    # Test (b2): wait_records_gone — fake lister never empties, times out.
+    _fake_lister_never() {
+        printf 'still-there\n'
+    }
+    local _wrg_output
+    _wrg_output=$(wait_records_gone _fake_lister_never 2 1 2>&1) && {
+        printf 'FAIL wait_records_gone should time out on never-empty lister\n'
+    } || {
+        printf 'PASS wait_records_gone times out\n'
+        count=$((count + 1))
+    }
+
+    # Test (c): parse state file without recoverIds (old format → no recover rows).
+    local _old_state
+    _old_state=$(mktemp /tmp/release-smoke-old.XXXXXX)
+    printf '{"prefix":"old","ids":["id-x"]}\n' >"$_old_state"
+    local _old_recover
+    _old_recover=$(jq -r '.recoverIds[]?' "$_old_state" 2>/dev/null || true)
+    assert_eq 'old state file has no recoverIds' '' "$_old_recover"
+    rm -f "$_old_state"
+
     printf '\nSelf-tests: %s passed\n' "$count"
 }
 
@@ -1165,12 +1303,15 @@ parse_args() {
             --ssh-credential) (($# >= 2)) || die 'missing --ssh-credential value'; SSH_CREDENTIAL=$2; shift 2 ;;
             --llm-credential) (($# >= 2)) || die 'missing --llm-credential value'; LLM_CREDENTIAL=$2; shift 2 ;;
             --llm-key-env) (($# >= 2)) || die 'missing --llm-key-env value'; LLM_KEY_ENV=$2; shift 2 ;;
+            --recover-timeout) (($# >= 2)) || die 'missing --recover-timeout value'; RECOVER_TIMEOUT=$2; shift 2 ;;
+            --delete-record-timeout) (($# >= 2)) || die 'missing --delete-record-timeout value'; DELETE_RECORD_TIMEOUT=$2; shift 2 ;;
+            --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit 0 ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
     done
-    [[ "$PHASE" == all || "$PHASE" == pre-upgrade || "$PHASE" == post-upgrade ]] || die "invalid phase: $PHASE"
+    [[ "$PHASE" == all || "$PHASE" == pre-upgrade || "$PHASE" == post-upgrade || "$PHASE" == cleanup ]] || die "invalid phase: $PHASE"
 }
 
 # ---- Main ----
@@ -1186,31 +1327,58 @@ main() {
     start_port_forward
 
     if [[ "$PHASE" == pre-upgrade ]]; then
-        # Review point 10: pre-upgrade creates agents, saves manifests, and exits.
-        # If it fails, the trap cleans up (don't leave half a lab behind).
+        # Pre-upgrade creates agents, saves manifests, and exits.
+        # Agents that failed (no Helm release) are kept for post-upgrade recovery.
+        # An aborted pre-upgrade (error before rows finish, Ctrl-C, die) still
+        # cleans up everything through the trap. Only the normal end disarms it.
 
         for agent in opencode claude codex; do
             create_repo_row "create-$agent-browser-off" "$agent" false || true
         done
         run_capability_row create-buildkit buildkitEnabled opencode || true
 
-        # Save helm manifests for each created instance (review point 10).
+        # Save helm manifests and classify IDs into ids (has release) / recoverIds (no release).
         local id manifest_dir
         manifest_dir=$(mktemp -d "/tmp/release-smoke-manifests.XXXXXX")
         chmod 700 "$manifest_dir"
+        # Save manifest for each ID so post-upgrade can diff against it.
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
             local ns="hive-$id"
             local mf
             mf=$(mktemp "${manifest_dir}/${id}-manifest.XXXXXX")
             chmod 600 "$mf"
-            helm get manifest "hive-$id" -n "$ns" >"$mf" 2>/dev/null || true
+            if helm get manifest "hive-$id" -n "$ns" >"$mf" 2>/dev/null; then
+                : # manifest saved, will be classified below
+            else
+                rm -f "$mf"
+            fi
         done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
-        # Store manifest dir path in state file.
+        # Classify using the extracted function.
+        _pre_upgrade_healthy() {
+            local _id=$1 _phase
+            compgen -G "${manifest_dir}/${_id}-manifest.*" >/dev/null || return 1
+            _phase=$(ah_curl_short "$AH/api/instances/$_id" 2>/dev/null | jq -r '.phase // empty' 2>/dev/null || true)
+            [[ "$_phase" == Running || "$_phase" == Succeeded ]]
+        }
+        classify_state_ids "$STATE_PATH" _pre_upgrade_healthy
+        # Attach manifest dir to state.
         local tmp
         tmp=$(mktemp)
         jq --arg md "$manifest_dir" '.manifestDir = $md' "$STATE_PATH" >"$tmp"
         mv "$tmp" "$STATE_PATH"
+
+        # Print kept failed agents.
+        while IFS= read -r id; do
+            printf 'kept for post-upgrade recovery: %s\n' "$id"
+        done < <(jq -r '.recoverIds[]?' "$STATE_PATH" 2>/dev/null || true)
+        local _total_ids
+        _total_ids=$(jq '.ids | length' "$STATE_PATH")
+        local _total_recover
+        _total_recover=$(jq '.recoverIds | length' "$STATE_PATH")
+        if ((_total_recover > 0 || _total_ids > 0)); then
+            printf 'State file %s is needed for --phase post-upgrade or --phase cleanup\n' "$STATE_PATH"
+        fi
 
         trap - EXIT INT TERM
         stop_port_forward
@@ -1223,12 +1391,69 @@ main() {
         local id instance manifest_dir start_row row_start
         manifest_dir=$(jq -r '.manifestDir // empty' "$STATE_PATH" 2>/dev/null || true)
 
+        # Recover rows: for IDs in recoverIds, poll until Running (controller retries).
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            row_start=$SECONDS
+            local phase elapsed=0 last_error=""
+            # Poll GET /api/instances/<id> until phase=Running.
+            while ((elapsed < RECOVER_TIMEOUT)); do
+                instance=$(ah_curl_short "$AH/api/instances/$id" 2>/dev/null) || { last_error="API error"; break; }
+                phase=$(jq -r '.phase // empty' <<<"$instance")
+                if [[ "$phase" == Running ]]; then
+                    break
+                fi
+                last_error="phase=$phase"
+                sleep 5
+                elapsed=$((elapsed + 5))
+            done
+            if [[ "$phase" != Running ]]; then
+                # Try one POST /update?wait=true as last resort.
+                local update_http
+                update_http=$(ah_curl_wait -o /tmp/ah-recover-update-$$.json -w '%{http_code}' \
+                    -X POST "$AH/api/instances/$id/update?wait=true" \
+                    -H 'Content-Type: application/json') || true
+                if [[ "$update_http" == "200" ]]; then
+                    instance=$(cat /tmp/ah-recover-update-$$.json 2>/dev/null) || true
+                    rm -f /tmp/ah-recover-update-$$.json
+                    phase=$(jq -r '.phase // empty' <<<"${instance:-"{}"}")
+                fi
+                if [[ "$phase" == Running ]]; then
+                    fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered only after Update, ${elapsed}s elapsed"
+                else
+                    fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "timeout ${elapsed}s, last $last_error"
+                fi
+                continue
+            fi
+            # Running — run checks: PSA, clone.
+            local agent_psa_exp agent_psa_act agent_cloneOk
+            agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
+            local agent_browser
+            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            if [[ "$agent_browser" == "true" ]]; then
+                agent_psa_exp=baseline
+            else
+                agent_psa_exp=restricted
+            fi
+            agent_cloneOk=true
+            if [[ -n $(jq -r '.cloneTargets[0].path // empty' <<<"$instance") ]]; then
+                if ! check_clone "$id"; then
+                    agent_cloneOk=false
+                fi
+            fi
+            if [[ "$agent_psa_act" != "$agent_psa_exp" || "$agent_cloneOk" != true ]]; then
+                fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered in ${elapsed}s, PSA=$agent_psa_act (expected $agent_psa_exp), clone=${agent_cloneOk}"
+            else
+                pass_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered in ${elapsed}s, PSA=$agent_psa_act, clone clean"
+            fi
+        done < <(jq -r '.recoverIds[]?' "$STATE_PATH" 2>/dev/null || true)
+
         # Update each agent from the state file, then run full checks.
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
             row_start=$SECONDS
             local http_code
-            http_code=$(curl -sS -o /tmp/ah-update-$$.json -w '%{http_code}' \
+            http_code=$(ah_curl_wait -o /tmp/ah-update-$$.json -w '%{http_code}' \
                 -X POST "$AH/api/instances/$id/update?wait=true" \
                 -H 'Content-Type: application/json')
             if [[ "$http_code" != 200 ]]; then
@@ -1310,6 +1535,37 @@ main() {
 
         render_results
         return "$FAILURES"
+    fi
+
+    if [[ "$PHASE" == cleanup ]]; then
+        # Cleanup phase: delete every agent in ids + recoverIds, remove manifest dir.
+        local manifest_dir
+        manifest_dir=$(jq -r '.manifestDir // empty' "$STATE_PATH" 2>/dev/null || true)
+        local cleanup_ids=()
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            cleanup_ids+=("$id")
+        done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            cleanup_ids+=("$id")
+        done < <(jq -r '.recoverIds[]?' "$STATE_PATH" 2>/dev/null || true)
+        if ((${#cleanup_ids[@]} == 0)); then
+            printf 'No agents to clean up.\n'
+        else
+            for id in "${cleanup_ids[@]}"; do
+                printf 'deleting: %s\n' "$id"
+                delete_instance_via_api "$id" 120 || true
+            done
+        fi
+        # Remove manifest dir.
+        if [[ -n "$manifest_dir" && -d "$manifest_dir" ]]; then
+            rm -rf "$manifest_dir"
+            printf 'Removed manifest dir: %s\n' "$manifest_dir"
+        fi
+        stop_port_forward
+        printf 'State file: %s\n' "$STATE_PATH"
+        return 0
     fi
 
     # Full run (PHASE=all).

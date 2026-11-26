@@ -68,7 +68,7 @@ unless `--rows` selects a subset.
 | `update-all` | POST `/api/instances/update-all`. | `errors:0` if all outdated instances belong to this run; SKIP with reason otherwise | 2+ instances | ~1 min |
 | `auth-none` | GET `/api/auth/config`, verify `mode:none`, GET `/api/auth/me`. | `role:admin` | `auth.mode:none` | ~1 min |
 | `auth-local` | POST `/api/auth/login`, create with session cookie, verify non-admin isolation. | Login returns session, non-admin gets 404 on admin's instance | `auth.mode:local` | ~2 min |
-| `delete` | DELETE each instance this run created, wait for namespaces gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone | — | ~30s |
+| `delete` | DELETE each instance this run created, wait for namespaces gone, poll for instance records gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone, no leftover records (polled, timeout 180 s) | — | ~30s |
 
 ## Upgrade path: re-render row
 
@@ -100,7 +100,7 @@ charts render identically for these agents.
 ## Two-phase mode (release lab)
 
 For the release-lab cluster (home-vmo-02) the upgrade path spans a real
-version change. The script supports two phases:
+version change. The script supports three phases:
 
 **Pre-upgrade** — run on the cluster while it's still on the previous
 release:
@@ -112,10 +112,16 @@ hack/release-smoke.sh --kubeconfig /path/to/kubeconfig \
   --phase pre-upgrade
 ```
 
-This creates the upgrade-path agents, saves each agent's Helm manifest
-into a mode-600 state directory, and writes a state file. If pre-upgrade
-fails, the trap cleans up all created instances — no half-finished lab is
-left behind. Only a fully successful pre-upgrade keeps the agents.
+This creates the upgrade-path agents and writes a state file. Each agent
+ID is classified: agents that came up on the previous release (Helm
+manifest saved and phase `Running` or `Succeeded`) go into `ids`; every
+other registered agent goes into `recoverIds`, whether it never got a Helm
+release or got stuck in one (v0.5.4's failed repo creates left
+`pending-install` releases). The state file is needed for `--phase post-upgrade` or
+`--phase cleanup`. Failed agents are kept on purpose so the post-upgrade
+phase can test whether the new release recovers them. An aborted pre-upgrade
+(error before rows finish, Ctrl-C, `die`) still cleans up everything
+through the trap.
 
 **Post-upgrade** — run after the cluster has been upgraded to the rc:
 
@@ -127,9 +133,30 @@ hack/release-smoke.sh --kubeconfig /path/to/kubeconfig \
   --state /path/to/state.json
 ```
 
-This Updates each agent from the state file, runs the same checks as the
-full matrix (phase, clone, PSA), runs the prune check against the saved
-pre-upgrade manifests, runs Update-all, then the delete row, and cleans up.
+For each ID in `recoverIds`, the script polls `GET /api/instances/<id>`
+until `phase=Running` (timeout default 600 s, `--recover-timeout`), because
+the controller retries the install after the upgrade. Then runs the same
+checks as `post-upgrade-update` (PSA, clone via `check_clone` which
+includes `git status`). On timeout, tries one `POST /update?wait=true` and
+reports "recovered only after Update" as a FAIL. For each ID in `ids`,
+Updates each agent, runs full checks (phase, clone, PSA), and runs the
+prune check against the saved pre-upgrade manifests. Then runs Update-all,
+then the delete row, and cleans up.
+
+**Cleanup** — delete agents from a pre-upgrade state file (e.g., when you
+decide not to upgrade):
+
+```sh
+hack/release-smoke.sh --kubeconfig /path/to/kubeconfig \
+  --cluster-name home-vmo-02 \
+  --namespace agenthive-home-vmo-02 \
+  --phase cleanup \
+  --state /path/to/state.json
+```
+
+Deletes every agent in `ids` + `recoverIds` (same delete/wait helpers as
+the delete row), removes the manifest directory, and prints what it
+deleted.
 
 ## Release-lab procedure (home-vmo-02)
 
@@ -176,8 +203,11 @@ The release-lab cluster stays on releases only. At each rc:
 | `--cluster-name NAME` | Must match the marker ConfigMap (required). |
 | `--namespace NS` | AgentHive namespace (default: `agenthive`). |
 | `--rows LIST` | Comma-separated row names (default: all). |
-| `--phase PHASE` | `all`, `pre-upgrade`, or `post-upgrade`. |
-| `--state FILE` | State file from `pre-upgrade` (required for `post-upgrade`). |
+| `--phase PHASE` | `all`, `pre-upgrade`, `post-upgrade`, or `cleanup`. |
+| `--state FILE` | State file from `pre-upgrade` (required for `post-upgrade`/`cleanup`). |
+| `--recover-timeout SECS` | Timeout for post-upgrade recovery (default: 600). |
+| `--delete-record-timeout SECS` | Timeout for delete row record wait (default: 180). |
+| `--request-timeout SECS` | Timeout for waiting API calls (create, update, restart, DELETE with `?wait=true`; default: 900). Turns a stuck call into a FAIL row instead of hanging indefinitely. |
 | `--prev-tag TAG` | Previous release tag for `upgrade-rerender`. |
 | `--local-port PORT` | Port for port-forward (default: random). |
 | `--ssh-credential NAME` | SSH credential name (default: `github-deploy-key`). |
