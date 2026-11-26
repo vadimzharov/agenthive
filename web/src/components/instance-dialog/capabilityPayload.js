@@ -40,6 +40,10 @@ export function capabilitiesFromInstance(instance) {
   return result;
 }
 
+export function capabilityIdsForDisplay(selected) {
+  return Object.keys(selected || {});
+}
+
 export function createCapabilitiesPayload(selected) {
   return Object.fromEntries(
     Object.entries(selected || {}).map(([id, settings]) => [id, cleanSettings(settings)])
