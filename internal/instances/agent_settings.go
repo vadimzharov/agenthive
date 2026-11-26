@@ -12,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/retry"
@@ -1397,6 +1398,151 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 		data["sandbox.quota.maxPvcs"] = settings.QuotaMaxPVCs
 		data["sandbox.autoDeleteNamespace"] = strconv.FormatBool(settings.AutoDeleteNamespace)
 		data["sandbox.podSecurityLevel"] = settings.PodSecurityLevel
+	})
+}
+
+// CapabilityNamespaceDefaults holds the fleet-wide default ResourceQuota
+// and LimitRange values applied to every extension capability namespace
+// (k8s-sandbox uses K8sSandboxSettings instead). Defaults match what
+// ensureCapabilityNamespace applies today: the sandbox quota defaults
+// for the quota, and the ProvisionerConfig's LimitRange defaults for
+// the limitRange.
+type CapabilityNamespaceDefaults struct {
+	// Quota fields (same shape as K8sSandboxSettings quota).
+	QuotaMaxPods         string `json:"quotaMaxPods"`
+	QuotaCPURequests     string `json:"quotaCpuRequests"`
+	QuotaMemoryRequests  string `json:"quotaMemoryRequests"`
+	QuotaMemoryLimits    string `json:"quotaMemoryLimits"`
+	QuotaStorageRequests string `json:"quotaStorageRequests"`
+	QuotaMaxPVCs         string `json:"quotaMaxPvcs"`
+
+	// LimitRange defaults.
+	DefaultRequestCPU    string `json:"defaultRequestCpu"`
+	DefaultRequestMemory string `json:"defaultRequestMemory"`
+	DefaultLimitMemory   string `json:"defaultLimitMemory"`
+}
+
+// defaultCapabilityNamespaceDefaults — quota matches the sandbox defaults;
+// LimitRange matches ProvisionerConfig's own defaults (250m/512Mi/2Gi).
+var defaultCapabilityNamespaceDefaults = CapabilityNamespaceDefaults{
+	QuotaMaxPods:         "10",
+	QuotaCPURequests:     "4",
+	QuotaMemoryRequests:  "8Gi",
+	QuotaMemoryLimits:    "16Gi",
+	QuotaStorageRequests: "50Gi",
+	QuotaMaxPVCs:         "10",
+	DefaultRequestCPU:    "250m",
+	DefaultRequestMemory: "512Mi",
+	DefaultLimitMemory:   "2Gi",
+}
+
+const (
+	capNSQuotaMaxPodsKey         = "capabilityNS.quota.maxPods"
+	capNSQuotaCPURequestsKey     = "capabilityNS.quota.cpuRequests"
+	capNSQuotaMemoryRequestsKey  = "capabilityNS.quota.memoryRequests"
+	capNSQuotaMemoryLimitsKey    = "capabilityNS.quota.memoryLimits"
+	capNSQuotaStorageRequestsKey = "capabilityNS.quota.storageRequests"
+	capNSQuotaMaxPVCsKey         = "capabilityNS.quota.maxPvcs"
+	capNSLimitDefaultCPUKey      = "capabilityNS.limits.defaultRequestCpu"
+	capNSLimitDefaultMemReqKey   = "capabilityNS.limits.defaultRequestMemory"
+	capNSLimitDefaultMemLimKey   = "capabilityNS.limits.defaultLimitMemory"
+)
+
+// GetCapabilityNamespaceDefaults returns the fleet-wide default quota and
+// LimitRange for extension capability namespaces, falling back to the
+// hardcoded defaults field by field.
+func (s *AgentSettingsStore) GetCapabilityNamespaceDefaults(ctx context.Context) (CapabilityNamespaceDefaults, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return CapabilityNamespaceDefaults{}, err
+	}
+	out := defaultCapabilityNamespaceDefaults
+	if v, ok := data[capNSQuotaMaxPodsKey]; ok && v != "" {
+		out.QuotaMaxPods = v
+	}
+	if v, ok := data[capNSQuotaCPURequestsKey]; ok && v != "" {
+		out.QuotaCPURequests = v
+	}
+	if v, ok := data[capNSQuotaMemoryRequestsKey]; ok && v != "" {
+		out.QuotaMemoryRequests = v
+	}
+	if v, ok := data[capNSQuotaMemoryLimitsKey]; ok && v != "" {
+		out.QuotaMemoryLimits = v
+	}
+	if v, ok := data[capNSQuotaStorageRequestsKey]; ok && v != "" {
+		out.QuotaStorageRequests = v
+	}
+	if v, ok := data[capNSQuotaMaxPVCsKey]; ok && v != "" {
+		out.QuotaMaxPVCs = v
+	}
+	if v, ok := data[capNSLimitDefaultCPUKey]; ok && v != "" {
+		out.DefaultRequestCPU = v
+	}
+	if v, ok := data[capNSLimitDefaultMemReqKey]; ok && v != "" {
+		out.DefaultRequestMemory = v
+	}
+	if v, ok := data[capNSLimitDefaultMemLimKey]; ok && v != "" {
+		out.DefaultLimitMemory = v
+	}
+	return out, nil
+}
+
+// SetCapabilityNamespaceDefaults saves the fleet-wide capability namespace
+// defaults. Validates every value with resource.ParseQuantity (pods and
+// PVCs must be integers > 0) and returns an error naming the field.
+func (s *AgentSettingsStore) SetCapabilityNamespaceDefaults(ctx context.Context, settings CapabilityNamespaceDefaults) error {
+	// Validate quota fields.
+	quotaFields := map[string]string{
+		"quotaMaxPods":         settings.QuotaMaxPods,
+		"quotaCpuRequests":     settings.QuotaCPURequests,
+		"quotaMemoryRequests":  settings.QuotaMemoryRequests,
+		"quotaMemoryLimits":    settings.QuotaMemoryLimits,
+		"quotaStorageRequests": settings.QuotaStorageRequests,
+		"quotaMaxPvcs":         settings.QuotaMaxPVCs,
+	}
+	for name, v := range quotaFields {
+		if v == "" {
+			continue
+		}
+		qty, err := resource.ParseQuantity(v)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		// pods and pvcs must be positive integers
+		if name == "quotaMaxPods" || name == "quotaMaxPvcs" {
+			if qty.Sign() != 1 {
+				return fmt.Errorf("%s: must be a positive integer", name)
+			}
+			if qty.MilliValue()%(1000) != 0 {
+				return fmt.Errorf("%s: must be a positive integer", name)
+			}
+		}
+	}
+	// Validate LimitRange fields.
+	limitFields := map[string]string{
+		"defaultRequestCpu":    settings.DefaultRequestCPU,
+		"defaultRequestMemory": settings.DefaultRequestMemory,
+		"defaultLimitMemory":   settings.DefaultLimitMemory,
+	}
+	for name, v := range limitFields {
+		if v == "" {
+			continue
+		}
+		if _, err := resource.ParseQuantity(v); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[capNSQuotaMaxPodsKey] = settings.QuotaMaxPods
+		data[capNSQuotaCPURequestsKey] = settings.QuotaCPURequests
+		data[capNSQuotaMemoryRequestsKey] = settings.QuotaMemoryRequests
+		data[capNSQuotaMemoryLimitsKey] = settings.QuotaMemoryLimits
+		data[capNSQuotaStorageRequestsKey] = settings.QuotaStorageRequests
+		data[capNSQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
+		data[capNSLimitDefaultCPUKey] = settings.DefaultRequestCPU
+		data[capNSLimitDefaultMemReqKey] = settings.DefaultRequestMemory
+		data[capNSLimitDefaultMemLimKey] = settings.DefaultLimitMemory
 	})
 }
 
