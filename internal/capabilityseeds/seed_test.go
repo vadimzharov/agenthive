@@ -66,6 +66,9 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 	}
 
 	// --- simulate built-in change: annotation baseline differs from current seed ---
+	if cap.Annotations == nil {
+		cap.Annotations = map[string]string{}
+	}
 	cap.Annotations[seededSpecHashAnnotation] = "old-hash"
 	if err := c.Update(ctx, &cap); err != nil {
 		t.Fatal(err)
