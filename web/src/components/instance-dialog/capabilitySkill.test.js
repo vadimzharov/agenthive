@@ -1,85 +1,54 @@
-import { describe, it } from "node:test";
-import strict from "node:assert/strict";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { loadCapabilitySkill } from "./capabilitySkill.js";
 
-const fakeFetch = (responses) => {
-  let i = 0;
-  return () => {
-    const r = responses[i++];
-    if (r instanceof Error) return Promise.reject(r);
-    return Promise.resolve(r);
+const counting = (responses) => {
+  const calls = [];
+  const fetcher = (id) => {
+    calls.push(id);
+    const r = responses[calls.length - 1];
+    return r instanceof Error ? Promise.reject(r) : Promise.resolve(r);
   };
+  return { fetcher, calls };
 };
 
-describe("loadCapabilitySkill", () => {
-  it("caches successful fetch — fetcher called once for two loads", () => {
-    const cache = new Map();
-    const fetcher = fakeFetch([{ displayName: "Browser", skill: { content: "# Browser skill" } }]);
+test("a loaded skill is cached: two loads fetch once", async () => {
+  const cache = new Map();
+  const { fetcher, calls } = counting([{ skill: { name: "browser", content: "# Browser" } }]);
+  const a = await loadCapabilitySkill("browser", cache, fetcher);
+  const b = await loadCapabilitySkill("browser", cache, fetcher);
+  assert.deepEqual(a, { name: "browser", body: "# Browser", error: "" });
+  assert.deepEqual(b, a);
+  assert.deepEqual(calls, ["browser"]);
+});
 
-    const r1 = loadCapabilitySkill("browser", cache, fetcher);
-    strict.equal(r1.loading, true);
-    const r2 = loadCapabilitySkill("browser", cache, fetcher);
-    strict.equal(r2, r1, "same loading object returned from cache");
-  });
+test("concurrent loads share one request", async () => {
+  const cache = new Map();
+  const { fetcher, calls } = counting([{ skill: { name: "buildkitd", content: "k" } }]);
+  const [a, b] = await Promise.all([loadCapabilitySkill("buildkit", cache, fetcher), loadCapabilitySkill("buildkit", cache, fetcher)]);
+  assert.equal(a.body, "k");
+  assert.equal(b.body, "k");
+  assert.equal(calls.length, 1);
+});
 
-  it("resolves to body on success", async () => {
-    const cache = new Map();
-    const fetcher = fakeFetch([{ displayName: "Browser", skill: { content: "# Browser skill" } }]);
+test("empty or missing content is shown as an error", async () => {
+  const { fetcher } = counting([{ skill: { name: "x", content: "" } }, { displayName: "No skill" }]);
+  assert.equal((await loadCapabilitySkill("x", new Map(), fetcher)).error, "This capability's skill has no content.");
+  assert.equal((await loadCapabilitySkill("y", new Map(), fetcher)).error, "This capability's skill has no content.");
+});
 
-    const r = loadCapabilitySkill("browser", cache, fetcher);
-    strict.equal(r.loading, true);
-    const resolved = await r;
-    strict.equal(resolved.name, "Browser");
-    strict.equal(resolved.body, "# Browser skill");
-    strict.equal(resolved.error, null);
-  });
+test("a failure is not cached, so the next load retries", async () => {
+  const cache = new Map();
+  const { fetcher, calls } = counting([new Error("HTTP 500"), { skill: { name: "browser", content: "# ok" } }]);
+  const first = await loadCapabilitySkill("browser", cache, fetcher);
+  assert.equal(first.error, "Couldn't load the skill: HTTP 500");
+  assert.equal(cache.has("browser"), false);
+  const second = await loadCapabilitySkill("browser", cache, fetcher);
+  assert.equal(second.body, "# ok");
+  assert.equal(calls.length, 2);
+});
 
-  it("maps empty content to error", async () => {
-    const cache = new Map();
-    const fetcher = fakeFetch([{ displayName: "EmptyCap", skill: { content: "" } }]);
-
-    const r = loadCapabilitySkill("empty", cache, fetcher);
-    const resolved = await r;
-    strict.equal(resolved.error, "This capability's skill has no content.");
-    strict.equal(resolved.body, null);
-  });
-
-  it("maps missing skill.content to error", async () => {
-    const cache = new Map();
-    const fetcher = fakeFetch([{ displayName: "NoSkill" }]);
-
-    const r = loadCapabilitySkill("noskill", cache, fetcher);
-    const resolved = await r;
-    strict.equal(resolved.error, "This capability's skill has no content.");
-  });
-
-  it("failure is NOT cached — next call retries", async () => {
-    const cache = new Map();
-    const fetcher = fakeFetch([
-      new Error("network error"),
-      { displayName: "Recovered", skill: { content: "# recovered" } },
-    ]);
-
-    const r1 = loadCapabilitySkill("browser", cache, fetcher);
-    const err = await r1;
-    strict.ok(err.error.includes("Couldn't load the skill"));
-    strict.equal(cache.size, 0, "cache is empty after failure");
-
-    const r2 = loadCapabilitySkill("browser", cache, fetcher);
-    const recovered = await r2;
-    strict.equal(recovered.body, "# recovered");
-  });
-
-  it("second unique capability is not affected by first cache", () => {
-    const cache = new Map();
-    const fetcher = fakeFetch([
-      { displayName: "Browser", skill: { content: "b" } },
-      { displayName: "BuildKit", skill: { content: "k" } },
-    ]);
-
-    loadCapabilitySkill("browser", cache, fetcher);
-    const r2 = loadCapabilitySkill("buildkit", cache, fetcher);
-    strict.equal(r2.loading, true);
-    strict.notEqual(r2, cache.get("browser"));
-  });
+test("a fetcher that throws synchronously is a failure, not a crash", async () => {
+  const r = await loadCapabilitySkill("z", new Map(), () => { throw new Error("boom"); });
+  assert.equal(r.error, "Couldn't load the skill: boom");
 });

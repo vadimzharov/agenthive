@@ -60,7 +60,7 @@ export function SkillsStep({ builtIn = [], names = [], library = [], outdated = 
               <p className="truncate text-[11.5px] text-muted-foreground">Comes and goes with the capability</p>
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onView({ name: skill.name, capabilityId: skill.capabilityId, _builtIn: true })}>View</Button>
+              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onView({ name: skill.name, capability: skill.capability, capabilityId: skill.capabilityId, _builtIn: true })}>View</Button>
               <span className="flex items-center gap-1 text-[11.5px] text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> automatic</span>
             </div>
           </div>

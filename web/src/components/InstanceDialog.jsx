@@ -19,7 +19,7 @@ import { HintButton } from "./instance-dialog/HintButton";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
 import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
-import { useCapabilitySkillCache } from "./instance-dialog/capabilitySkill";
+import { loadCapabilitySkill } from "./instance-dialog/capabilitySkill.js";
 import { clonePaths } from "../lib/clonePaths.js";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
@@ -279,7 +279,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const [envPickerOpen, setEnvPickerOpen] = useState(false);
   const [skillPickerOpen, setSkillPickerOpen] = useState(false);
   const [viewSkill, setViewSkill] = useState(null);
-  const { loadSkill: loadCapabilitySkill } = useCapabilitySkillCache(api.getCapability);
+  // Built-in skills fetched by View, per capability id (#352).
+  const capabilitySkillCache = useRef(new Map());
   const [repoPickerOpen, setRepoPickerOpen] = useState(false);
   // Which saved endpoint (if any) last auto-filled llmBaseUrl/
   // llmModels -- purely a UI convenience, never sent to the API:
@@ -2019,19 +2020,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       outdated={(editingName && instance?.skillsOutdated) || []}
                       onAdd={() => setSkillPickerOpen(true)}
                       onView={(skill) => {
-                        if (skill?._builtIn) {
-                          const result = loadCapabilitySkill(skill.capabilityId);
-                          setViewSkill({ ...skill, body: result.body, error: result.error, loading: result.loading });
-                          if (result.loading) {
-                            result.then((resolved) => {
-                              setViewSkill((prev) => prev && prev.capabilityId === skill.capabilityId
-                                ? { ...prev, body: resolved.body, error: resolved.error, loading: false }
-                                : prev);
-                            });
-                          }
-                        } else {
+                        if (!skill?._builtIn) {
                           setViewSkill(skill);
+                          return;
                         }
+                        setViewSkill({ ...skill, body: "", error: "", loading: true });
+                        loadCapabilitySkill(skill.capabilityId, capabilitySkillCache.current, api.getCapability).then((loaded) => {
+                          // Ignore a late answer for a viewer that was closed or switched.
+                          setViewSkill((prev) => (prev && prev._builtIn && prev.capabilityId === skill.capabilityId
+                            ? { ...prev, body: loaded.body, error: loaded.error, loading: false }
+                            : prev));
+                        });
                       }}
                       onRemove={(name) => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}
                     >

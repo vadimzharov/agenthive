@@ -31,7 +31,7 @@ export function SkillView({ open, onOpenChange, skill, capability }) {
               <span>mounted read-only at <code>~/.agents/skills/{skill.name}/SKILL.md</code></span>
             </div>
             <pre className={cn("max-h-[400px] overflow-y-auto p-4 text-xs leading-relaxed font-mono whitespace-pre-wrap", skill.error ? "text-destructive" : "text-foreground")}>
-              {skill.error || skill.body || skill.description || "(no content)"}
+              {skill.loading ? "Loading…" : skill.error || skill.body || skill.description || "(no content)"}
             </pre>
           </div>
         </DialogBody>
