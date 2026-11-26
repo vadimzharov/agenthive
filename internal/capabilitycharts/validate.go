@@ -9,42 +9,31 @@ import (
 
 	"helm.sh/helm/v3/pkg/release"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/yaml"
 )
 
-// allowedKinds lists every namespaced Kubernetes kind a capability chart is
-// permitted to create.  Cluster-scoped kinds, DaemonSets, Ingress, and
+// allowedKinds lists every namespaced Kubernetes group-kind a capability chart
+// is permitted to create. Cluster-scoped kinds, DaemonSets, Ingress, and
 // Gateway API routes are deliberately excluded.
-var allowedKinds = map[string]struct{}{
-	"Deployment":                {},
-	"StatefulSet":               {},
-	"Job":                       {},
-	"CronJob":                   {},
-	"Pod":                       {},
-	"Service":                   {},
-	"ConfigMap":                 {},
-	"Secret":                    {},
-	"PersistentVolumeClaim":     {},
-	"ServiceAccount":            {},
-	"NetworkPolicy":             {},
-	"PodDisruptionBudget":       {},
-	"HorizontalPodAutoscaler":   {},
-	"EndpointSlice":             {},
-	"Lease":                     {},
-	"LimitRange":                {},
-	"ResourceQuota":             {},
-	"PodTemplate":               {},
-	"ReplicationController":     {},
-	"ReplicaSet":                {},
-	"Endpoints":                 {},
-	"Event":                     {},
-	"Binding":                   {},
-	"ReferenceGrant":            {},
+var allowedKinds = map[schema.GroupKind]struct{}{
+	{Group: "apps", Kind: "Deployment"}:                     {},
+	{Group: "apps", Kind: "StatefulSet"}:                    {},
+	{Group: "batch", Kind: "Job"}:                           {},
+	{Group: "batch", Kind: "CronJob"}:                       {},
+	{Group: "", Kind: "Pod"}:                                {},
+	{Group: "", Kind: "Service"}:                            {},
+	{Group: "", Kind: "ConfigMap"}:                          {},
+	{Group: "", Kind: "Secret"}:                             {},
+	{Group: "", Kind: "PersistentVolumeClaim"}:              {},
+	{Group: "", Kind: "ServiceAccount"}:                     {},
+	{Group: "policy", Kind: "PodDisruptionBudget"}:          {},
+	{Group: "autoscaling", Kind: "HorizontalPodAutoscaler"}: {},
 }
 
 // ValidateManifests validates rendered capability chart manifests and hooks.
-// It rejects cluster-scoped kinds, objects in the wrong namespace, DaemonSets,
-// Ingress/HTTPRoute, and RBAC resources.
+// It rejects disallowed group-kinds, objects in the wrong namespace, Services
+// exposed outside the cluster, and malformed objects.
 func ValidateManifests(namespace string, manifests []byte, hooks []*release.Hook) error {
 	var docs []*unstructured.Unstructured
 	reader := yaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(manifests)))
@@ -65,7 +54,7 @@ func ValidateManifests(namespace string, manifests []byte, hooks []*release.Hook
 			return err
 		}
 		if obj == nil {
-			continue
+			return fmt.Errorf("manifest is empty or invalid")
 		}
 		docs = append(docs, obj)
 	}
@@ -76,7 +65,7 @@ func ValidateManifests(namespace string, manifests []byte, hooks []*release.Hook
 			return err
 		}
 		if obj == nil {
-			continue
+			return fmt.Errorf("manifest is empty or invalid")
 		}
 		docs = append(docs, obj)
 	}
@@ -99,20 +88,40 @@ func parseDocument(doc []byte) (*unstructured.Unstructured, error) {
 }
 
 func validateObject(namespace string, obj *unstructured.Unstructured) error {
+	apiVersion := obj.GetAPIVersion()
 	kind := obj.GetKind()
 	name := obj.GetName()
-	if kind == "" || name == "" {
-		return nil
+	generateName := obj.GetGenerateName()
+	if apiVersion == "" || kind == "" {
+		return fmt.Errorf("manifest must specify apiVersion and kind")
+	}
+	if name == "" && generateName == "" {
+		return fmt.Errorf("%s/%s: name or generateName is required", kind, name)
 	}
 
-	// Allowed kinds check.
-	if _, ok := allowedKinds[kind]; !ok {
-		return fmt.Errorf("%s/%s: kind %q is not allowed in capability charts", kind, name, kind)
+	groupVersion, err := schema.ParseGroupVersion(apiVersion)
+	if err != nil {
+		return fmt.Errorf("%s/%s: invalid apiVersion %q: %w", kind, name, apiVersion, err)
+	}
+	groupKind := schema.GroupKind{Group: groupVersion.Group, Kind: kind}
+	if _, ok := allowedKinds[groupKind]; !ok {
+		return fmt.Errorf("%s/%s: group-kind %q is not allowed in capability charts", kind, name, groupKind.String())
 	}
 
-	// Namespace check: if the object has a namespace set, it must match.
 	if ns := obj.GetNamespace(); ns != "" && ns != namespace {
 		return fmt.Errorf("%s/%s: namespace %q does not match target namespace %q", kind, name, ns, namespace)
+	}
+
+	if groupKind == (schema.GroupKind{Group: "", Kind: "Service"}) {
+		serviceType, _, _ := unstructured.NestedString(obj.Object, "spec", "type")
+		if serviceType != "" && serviceType != "ClusterIP" {
+			return fmt.Errorf("Service/%s: type %q is not allowed; only ClusterIP is permitted", name, serviceType)
+		}
+		if externalIPs, found, err := unstructured.NestedStringSlice(obj.Object, "spec", "externalIPs"); err != nil {
+			return fmt.Errorf("Service/%s: invalid externalIPs: %w", name, err)
+		} else if found && len(externalIPs) > 0 {
+			return fmt.Errorf("Service/%s: externalIPs are not allowed", name)
+		}
 	}
 
 	return nil
