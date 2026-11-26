@@ -147,6 +147,22 @@ func (in *Installer) InstallOrUpgradeChart(ctx context.Context, namespace, name 
 	}
 }
 
+// RenderChart renders the supplied chart locally without contacting Kubernetes.
+func (in *Installer) RenderChart(ctx context.Context, namespace, name string, chrt *chart.Chart, values map[string]interface{}) (*release.Release, error) {
+	cfg, err := in.newConfiguration(namespace)
+	if err != nil {
+		return nil, fmt.Errorf("initializing helm: %w", err)
+	}
+	install := action.NewInstall(cfg)
+	install.DryRun = true
+	install.ClientOnly = true
+	install.Replace = true
+	install.Namespace = namespace
+	install.ReleaseName = name
+	install.IncludeCRDs = false
+	return install.RunWithContext(ctx, chrt, values)
+}
+
 // Uninstall removes the Helm release. It does not touch the namespace or
 // any Secrets AgentHive created outside the chart (sshSecretName/
 // envSecretName) -- instances.Provisioner.Delete handles those, typically
