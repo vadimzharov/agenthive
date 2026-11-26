@@ -780,3 +780,53 @@ func TestCiliumFalseSkipsDiscovery(t *testing.T) {
 		t.Fatal("ciliumGatewayIngress=false must leave the add-on off")
 	}
 }
+
+// TestStaleRegistryPolicyRemoved: ensureNetworkPolicies (open and restricted)
+// deletes the stale allow-registry-from-same-namespace policy that was created
+// by Go code before the registry moved to a capability namespace.
+func TestStaleRegistryPolicyRemoved(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("open", func(t *testing.T) {
+		p, client := newTestProvisionerNP(t, "none", "open", "auto", false)
+		// Pre-create the stale policy.
+		stale := &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "allow-registry-from-same-namespace",
+				Namespace: "hive-test",
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+		}
+		if _, err := client.NetworkingV1().NetworkPolicies("hive-test").Create(ctx, stale, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
+		if !apierrors.IsNotFound(err) {
+			t.Error("stale allow-registry-from-same-namespace should be removed in open mode")
+		}
+	})
+
+	t.Run("restricted", func(t *testing.T) {
+		p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+		stale := &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "allow-registry-from-same-namespace",
+				Namespace: "hive-test",
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+		}
+		if _, err := client.NetworkingV1().NetworkPolicies("hive-test").Create(ctx, stale, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
+		if !apierrors.IsNotFound(err) {
+			t.Error("stale allow-registry-from-same-namespace should be removed in restricted mode")
+		}
+	})
+}
