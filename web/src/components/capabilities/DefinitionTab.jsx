@@ -241,6 +241,23 @@ export function DefinitionTab({ id }) {
           })}
         </Card>
       )}
+      <Card className="space-y-3 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <h4 className="mr-auto text-sm font-semibold">Dry run</h4>
+          <Button type="button" variant="secondary" onClick={dryRun} disabled={!hasCompleteSpec || validating || (yamlMode && !!yamlError)}>
+            {validating ? "Validating…" : "Run validation"}
+          </Button>
+        </div>
+        {!hasCompleteSpec && <p className="text-xs text-muted-foreground">Validation is unavailable until the detail API returns the complete definition spec.</p>}
+        {validation && (
+          <div role={validation.valid ? "status" : "alert"} className={`rounded-md border p-3 text-sm ${validation.valid ? "border-emerald-500/30 bg-emerald-500/10" : "border-destructive/40 bg-destructive/10"}`}>
+            {validation.valid ? <p>Definition is valid.</p> : <>
+              <p className="font-medium">Validation failed</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">{(validation.errors || []).map((message, index) => <li key={`${message}-${index}`}>{message}</li>)}</ul>
+            </>}
+          </div>
+        )}
+      </Card>
     </div>
   );
 }
