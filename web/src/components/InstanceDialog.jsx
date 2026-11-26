@@ -1992,17 +1992,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
-                    {missingEnv.length > 0 && (
-                      <div className="rounded-md border border-border p-2 space-y-1.5">
-                        {missingEnv.map((id) => (
-                          <MissingRefRow credential key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
-                            const index = f.envCredentialIds.indexOf(id);
-                            return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
-                          })} />
-                        ))}
-                      </div>
-                    )}
-                    {form.envCredentialIds.length === 0 && missingEnv.length === 0 ? (
+                    {form.envCredentialIds.length === 0 ? (
                       <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
                         No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.
                       </p>
@@ -2011,8 +2001,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         {form.envCredentialIds.map((id) => {
                           const cred = envCreds.find((c) => c.id === id);
                           const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
+                          const isMissing = !cred;
                           return (
-                            <div key={id} className="flex items-center gap-2.5 rounded-[10px] border border-border bg-background px-2.5 py-2">
+                            <div key={id} className={cn("flex items-center gap-2.5 rounded-[10px] border bg-background px-2.5 py-2", isMissing ? "border-red-500/60" : "border-border")}>
                               <span
                                 className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
                                 style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
@@ -2024,11 +2015,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                                   <span className="text-[13px] font-semibold">{name}</span>
                                   {cred?.shared && <Pill>shared · {cred.owner}</Pill>}
                                 </div>
-                                <div className="mt-0.5 flex flex-wrap gap-1">
-                                  {(cred?.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}
-                                </div>
+                                {isMissing
+                                  ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Not in your credentials: deleted, or no longer shared with you. Remove it to save.</p>
+                                  : <div className="mt-0.5 flex flex-wrap gap-1">{(cred?.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
+                                }
                               </div>
-                              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
+                              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => {
+                                setForm((f) => {
+                                  const index = f.envCredentialIds.indexOf(id);
+                                  return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
+                                });
+                              }}>Remove</Button>
                             </div>
                           );
                         })}
