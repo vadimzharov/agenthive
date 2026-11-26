@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "../../lib/api";
 import { Card } from "../ui/card";
@@ -6,7 +6,28 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "../ui/table";
 import { Input, Textarea } from "../ui/input";
 import { Button } from "../ui/button";
 
-export function ToolboxImagesTable() {
+/* Count agents whose toolbox image equals repository:tag.
+   If the instance has no explicit image (empty repo/tag), it counts
+   for the row marked as the default. */
+function countAgentsWithToolboxImage(image, images, instances) {
+  const ref = `${image.repository}:${image.tag}`;
+  let count = 0;
+  for (const inst of instances) {
+    const spec = inst?.spec || {};
+    const repo = spec.toolsImageRepository || "";
+    const tag = spec.toolsImageTag || "";
+    const instRef = (repo && tag) ? `${repo}:${tag}` : "";
+    if (instRef === ref) {
+      count++;
+    } else if (!instRef && image.isDefault) {
+      /* No explicit image → uses the default row. */
+      count++;
+    }
+  }
+  return count;
+}
+
+export function ToolboxImagesTable({ instances = [] }) {
   const [images, setImages] = useState([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -64,15 +85,16 @@ export function ToolboxImagesTable() {
       {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : (
         <Card className="overflow-hidden">
           <Table>
-            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Description (shown to owners)</Th><Th>Default</Th><Th></Th></Tr></Thead>
+            <Thead><Tr><Th>Name</Th><Th>Repository</Th><Th>Tag</Th><Th>Description (shown to owners)</Th><Th>Used by</Th><Th>Default</Th><Th></Th></Tr></Thead>
             <Tbody>
-              {images.length === 0 ? <Tr><Td colSpan={6} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
+              {images.length === 0 ? <Tr><Td colSpan={7} className="text-muted-foreground">No agent tools images configured yet.</Td></Tr> : images.map((img, i) => (
                 <Tr key={i}>
                   <Td><Input value={img.name} onChange={(event) => update(i, "name", event.target.value)} placeholder="Default" /></Td>
                   <Td><Input value={img.repository} onChange={(event) => update(i, "repository", event.target.value)} placeholder="registry.example.com/agent-tools" /></Td>
                   <Td><Input value={img.tag} onChange={(event) => update(i, "tag", event.target.value)} placeholder="v0.1.2" /></Td>
-                  <Td><Textarea rows={2} className="min-w-[200px] resize-y" value={img.description ?? img.comment ?? ""} onChange={(event) => update(i, "description", event.target.value)} placeholder="What&apos;s different about this one" /></Td>
-                  <Td className="text-center"><input type="radio" name="default-harness-tool-image" checked={!!img.isDefault} onChange={() => setDefault(i)} title="Use as the default agent tools image" /></Td>
+                 <Td><Textarea rows={2} className="min-w-[200px] resize-y" value={img.description ?? img.comment ?? ""} onChange={(event) => update(i, "description", event.target.value)} placeholder="What&apos;s different about this one" /></Td>
+                    <Td className="text-center">{countAgentsWithToolboxImage(img, images, instances) || "—"}</Td>
+                    <Td className="text-center"><input type="radio" name="default-harness-tool-image" checked={!!img.isDefault} onChange={() => setDefault(i)} title="Use as the default agent tools image" /></Td>
                   <Td className="text-right"><Button variant="ghost" size="icon" onClick={() => removeRow(i)} title="Remove image"><Trash2 className="h-3.5 w-3.5" /></Button></Td>
                 </Tr>
               ))}

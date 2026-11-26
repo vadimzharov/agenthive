@@ -124,7 +124,7 @@ export function HarnessPage({ instances = [] }) {
       )}
       {tab === "toolbox" && (
         <>
-          <ToolboxImagesTable />
+          <ToolboxImagesTable instances={instances} />
           <HarnessRuntimeImageSection />
         </>
       )}
