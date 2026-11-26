@@ -106,7 +106,7 @@ export function regeneratedOpencodeKeys(text, original, llmBaseUrl, llmModels) {
         }
       }
       for (const id of Object.keys(block.models).sort()) {
-        if (!models.includes(id)) add(p("models", id), "not in the LLM provider's model list; removed");
+        if (!models.includes(id)) add(p("models", id), "not in the LLM gateway's model list; removed");
       }
     }
   }
