@@ -594,10 +594,10 @@ run_task_row() {
     fi
     if ! instance=$(create_instance "$payload" 360); then
         local phase inst_id
-        phase=$(jq -r '.phase // empty' <<<"${instance:-{}}")
-        inst_id=$(jq -r '.spec.id // empty' <<<"${instance:-{}}")
+        phase=$(jq -r '.phase // empty' <<<"${instance:-"{}"}")
+        inst_id=$(jq -r '.spec.id // empty' <<<"${instance:-"{}"}")
         if [[ -n "$inst_id" ]]; then
-            task_output=$(curl -sS "$AH/api/instances/$inst_id" | jq -r '.spec.taskOutput // ""' 2>/dev/null || true)
+            task_output=$(ah_curl_short "$AH/api/instances/$inst_id" | jq -r '.spec.taskOutput // ""' 2>/dev/null || true)
         fi
         if [[ "$phase" == Failed || "$phase" == Degraded ]]; then
             # Check task output for LLM connection/auth error to decide SKIP vs FAIL.
@@ -1415,7 +1415,7 @@ main() {
                 if [[ "$update_http" == "200" ]]; then
                     instance=$(cat /tmp/ah-recover-update-$$.json 2>/dev/null) || true
                     rm -f /tmp/ah-recover-update-$$.json
-                    phase=$(jq -r '.phase // empty' <<<"${instance:-{}}")
+                    phase=$(jq -r '.phase // empty' <<<"${instance:-"{}"}")
                 fi
                 if [[ "$phase" == Running ]]; then
                     fail_row "post-upgrade-recover" "$((SECONDS-row_start))s" "recovered only after Update, ${elapsed}s elapsed"
