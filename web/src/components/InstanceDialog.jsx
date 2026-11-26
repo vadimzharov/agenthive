@@ -943,9 +943,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
      if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
        const cap = catalog.find((c) => c.id === id);
-       return cap?.requires?.toolbox;
-     });
-    return false;
+        return cap?.requires?.toolbox;
+      }));
+     return false;
   };
   const stepChanged = (index) => {
     if (!instance) return false;
