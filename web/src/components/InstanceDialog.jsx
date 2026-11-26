@@ -15,6 +15,7 @@ import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
+import { envRows } from "./instance-dialog/envRows.js";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
@@ -73,27 +74,6 @@ function NeedsToolbox({ what }) {
         <strong>Agent</strong> to use this.
       </span>
     </p>
-  );
-}
-
-// A library item (credential or custom skill) this instance still refers
-// to but that no longer exists -- deleted by hand in Kubernetes, or before
-// the in-use delete checks existed (issue #101). Shown checked so the
-// admin can see it and uncheck it to detach; the backend rejects saving
-// while it's still attached.
-// credential: a credential reference missing from the caller's list may
-// also exist but be invisible to them -- unshared by an admin, or another
-// user's credential on an instance an admin is editing -- and the server
-// keeps those attached (#227), so don't claim it's gone.
-function MissingRefRow({ name, onDetach, credential = false }) {
-  return (
-    <label className="flex items-center gap-2 text-sm text-destructive">
-      <Checkbox checked onCheckedChange={(v) => v !== true && onDetach()} />
-      <span>
-        <span className="font-medium">{name}</span> --{" "}
-        {credential ? "not in your credentials (deleted, or no longer shared with you); uncheck to detach" : "no longer exists; uncheck to detach"}
-      </span>
-    </label>
   );
 }
 
@@ -243,8 +223,6 @@ const EMPTY_FORM = {
   sshCredentialName: NONE,
   envCredentialIds: [],
   envCredentialNames: [],
-  dockerConfigCredentialIds: [],
-  dockerConfigCredentialNames: [],
   customSkills: [],
 };
 
@@ -367,12 +345,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Attached names with no matching library item of the right kind.
   const missingSsh = credsLoaded && form.sshCredentialId !== NONE && !sshCreds.some((c) => c.id === form.sshCredentialId);
   const missingEnv = credsLoaded ? form.envCredentialIds.filter((id) => !envCreds.some((c) => c.id === id)) : [];
-  const missingRegistry = credsLoaded ? form.dockerConfigCredentialIds.filter((id) => !registryCreds.some((c) => c.id === id)) : [];
+  const registryCredentialIds = capabilities.buildkit?.registryCredentialIds || [];
+  const missingRegistry = credsLoaded ? registryCredentialIds.filter((id) => !registryCreds.some((c) => c.id === id)) : [];
   const missingSkills = skillsLoaded ? missingFrom(form.customSkills, customSkills) : [];
   const missingRefs = [
     missingSsh && `SSH key "${form.sshCredentialName}" (Secrets)`,
     ...missingEnv.map((id) => `env credential "${form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id}" (Secrets)`),
-    ...missingRegistry.map((id) => `registry credential "${form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id}" (Docker build)`),
+    ...missingRegistry.map((id) => `registry credential "${id}" (Docker build)`),
     ...missingSkills.map((n) => `custom skill "${n}" (Custom skills)`),
   ].filter(Boolean);
   useEffect(() => {
@@ -409,15 +388,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             };
           };
           const env = resolveMany(s.envCredentialIds, s.envCredentialNames, "env");
-          const registry = resolveMany(s.dockerConfigCredentialIds, s.dockerConfigCredentialNames, "registry");
           setForm((f) => ({
             ...f,
             sshCredentialId: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").id,
             sshCredentialName: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").name,
             envCredentialIds: env.ids,
             envCredentialNames: env.names,
-            dockerConfigCredentialIds: registry.ids,
-            dockerConfigCredentialNames: registry.names,
           }));
         }
       })
@@ -512,9 +488,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
         envCredentialNames: s.envCredentialNames || [],
-        dockerConfigCredentialIds: s.dockerConfigCredentialIds || s.dockerConfigCredentialNames || [],
-        dockerConfigCredentialNames: s.dockerConfigCredentialNames || [],
-        customSkills: s.customSkills || [],
+         customSkills: s.customSkills || [],
       });
       setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
     } else {
@@ -604,24 +578,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     });
   }
 
-  function toggleDockerConfigCred(credential, checked) {
-    setForm((f) => {
-      if (checked) {
-        return {
-          ...f,
-          dockerConfigCredentialIds: [...f.dockerConfigCredentialIds, credential.id],
-          dockerConfigCredentialNames: [...f.dockerConfigCredentialNames, credential.name],
-        };
-      }
-      const index = f.dockerConfigCredentialIds.indexOf(credential.id);
-      return {
-        ...f,
-        dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((id) => id !== credential.id),
-        dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index),
-      };
-    });
-  }
-
   function hostFieldProps(field, key) {
     return {
       value: form[field],
@@ -673,8 +629,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
       envCredentialNames: form.envCredentialNames,
-      dockerConfigCredentialIds: form.dockerConfigCredentialIds,
-      dockerConfigCredentialNames: form.dockerConfigCredentialNames,
       customSkills: form.customSkills,
     };
     if (forCreate) {
@@ -978,11 +932,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
-     if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
+     if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
        const cap = catalog.find((c) => c.id === id);
-       return cap?.requires?.toolbox;
-     });
-    return false;
+        return cap?.requires?.toolbox;
+      }));
+     return false;
   };
   const stepChanged = (index) => {
     if (!instance) return false;
@@ -991,7 +945,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
-    if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
+    if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.dockerConfigCredentialIds || spec.dockerConfigCredentialNames || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
@@ -1375,7 +1329,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     credentialsCount:
       (form.sshCredentialId !== NONE ? 1 : 0) +
       form.envCredentialIds.length +
-      form.dockerConfigCredentialIds.length,
+      registryCredentialIds.length,
   };
 
   return (
@@ -1981,7 +1935,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
-                        SSH credential "{form.sshCredentialName}" isn't in your credentials -- it was deleted, or is no longer shared with you. It stays attached if it still exists; pick another one or "none" to detach it.
+                        SSH key "{form.sshCredentialName}" isn't in your credentials -- deleted, or no longer shared with you. Pick another key or none to save.
                       </p>
                     )}
 
@@ -1992,46 +1946,38 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
-                    {missingEnv.length > 0 && (
-                      <div className="rounded-md border border-border p-2 space-y-1.5">
-                        {missingEnv.map((id) => (
-                          <MissingRefRow credential key={id} name={form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id} onDetach={() => setForm((f) => {
-                            const index = f.envCredentialIds.indexOf(id);
-                            return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
-                          })} />
-                        ))}
-                      </div>
-                    )}
-                    {form.envCredentialIds.length === 0 && missingEnv.length === 0 ? (
+                    {form.envCredentialIds.length === 0 ? (
                       <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
                         No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {form.envCredentialIds.map((id) => {
-                          const cred = envCreds.find((c) => c.id === id);
-                          const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
-                          return (
-                            <div key={id} className="flex items-center gap-2.5 rounded-[10px] border border-border bg-background px-2.5 py-2">
-                              <span
-                                className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
-                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-                              >
-                                ENV
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[13px] font-semibold">{name}</span>
-                                  {cred?.shared && <Pill>shared · {cred.owner}</Pill>}
-                                </div>
-                                <div className="mt-0.5 flex flex-wrap gap-1">
-                                  {(cred?.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}
-                                </div>
+                        {envRows(form.envCredentialIds, form.envCredentialNames, envCreds).map((row) => (
+                          <div key={row.id} className={cn("flex items-center gap-2.5 rounded-[10px] border bg-background px-2.5 py-2", row.missing ? "border-red-500/60" : "border-border")}>
+                            <span
+                              className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
+                              style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                            >
+                              ENV
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[13px] font-semibold">{row.name}</span>
+                                {row.shared && <Pill>shared · {row.owner}</Pill>}
                               </div>
-                              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
+                              {row.missing
+                                ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Not in your credentials: deleted, or no longer shared with you. Remove it to save.</p>
+                                : <div className="mt-0.5 flex flex-wrap gap-1">{row.envKeys.map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
+                              }
                             </div>
-                          );
-                        })}
+                            <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => {
+                              setForm((f) => {
+                                const index = f.envCredentialIds.indexOf(row.id);
+                                return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== row.id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
+                              });
+                            }}>Remove</Button>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </>
@@ -2050,6 +1996,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       names={form.customSkills}
                       library={customSkills}
                       outdated={(editingName && instance?.skillsOutdated) || []}
+                      missing={missingSkills}
                       onAdd={() => setSkillPickerOpen(true)}
                       onView={(skill) => {
                         if (!skill?._builtIn) {
@@ -2065,19 +2012,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         });
                       }}
                       onRemove={(name) => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}
-                    >
-                      {missingSkills.length > 0 && (
-                        <div className="mb-2 space-y-1.5 rounded-[10px] border border-red-500/55 p-2">
-                          {missingSkills.map((n) => (
-                            <MissingRefRow
-                              key={n}
-                              name={n}
-                              onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </SkillsStep>
+                    />
                   </>
                 )}
               </div>

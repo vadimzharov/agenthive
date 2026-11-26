@@ -1,5 +1,5 @@
 import React from "react";
-import { Plus, Lock } from "lucide-react";
+import { Plus, Lock, TriangleAlert } from "lucide-react";
 import { Button } from "../ui/button";
 import { HintButton } from "./HintButton";
 import { Pill } from "./DialogStepper";
@@ -32,7 +32,7 @@ export function builtInSkills(capabilities, catalog) {
 
 // The Skills step (mockup 05-skills.png): one "Added" list with the
 // skills capabilities bring (locked) and the library skills picked here.
-export function SkillsStep({ builtIn = [], names = [], library = [], outdated = [], onAdd, onView, onRemove, children }) {
+export function SkillsStep({ builtIn = [], names = [], library = [], outdated = [], missing = [], onAdd, onView, onRemove, children }) {
   return (
     <div>
       <div className="mb-2.5 mt-1.5 flex items-center gap-2.5">
@@ -65,7 +65,7 @@ export function SkillsStep({ builtIn = [], names = [], library = [], outdated = 
             </div>
           </div>
         ))}
-        {names.map((name) => {
+        {names.filter((name) => !missing.includes(name)).map((name) => {
           const skill = library.find((s) => s.name === name);
           return (
             <div key={name} className="flex items-center gap-2.5 rounded-[10px] border border-border bg-background px-2.5 py-2">
@@ -85,6 +85,18 @@ export function SkillsStep({ builtIn = [], names = [], library = [], outdated = 
             </div>
           );
         })}
+        {missing.map((name) => (
+          <div key={"missing-" + name} className="flex items-center gap-2.5 rounded-[10px] border border-red-500/60 bg-background px-2.5 py-2">
+            <SkillHex label="MD" />
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[13px] font-semibold">{name}</span>
+              </div>
+              <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> This skill no longer exists in the library. Remove it to save.</p>
+            </div>
+            <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => onRemove(name)}>Remove</Button>
+          </div>
+        ))}
       </div>
       <p className="text-xs text-muted-foreground">Manage the library on Harness › Skills. Adding or removing a skill restarts the pod.</p>
     </div>
