@@ -6,7 +6,6 @@ import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
-import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
@@ -21,7 +20,6 @@ import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepoPicker } from "./RepoPicker";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
-import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn, describeUpdate } from "../lib/utils";
 
 const NONE = "__none__";
@@ -156,16 +154,56 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
   );
 }
 
-const AGENT_TYPE_OPTIONS = [
-  { value: "opencode", label: "opencode", icon: AGENT_TYPE_ICON.opencode },
-  { value: "claude", label: "Claude Code", icon: AGENT_TYPE_ICON.claude },
-  { value: "codex", label: "Codex CLI", icon: AGENT_TYPE_ICON.codex },
+// Agent and mode tiles (mockup 01-agent.png): a name and one sub-line.
+const AGENT_TILES = [
+  { value: "opencode", label: "opencode", sub: "Web UI + terminal" },
+  { value: "claude", label: "Claude Code", sub: "Terminal UI" },
+  { value: "codex", label: "Codex CLI", sub: "Terminal UI" },
 ];
+const MODE_TILES = [
+  { value: "persistent", label: "Persistent", sub: "Runs until deleted" },
+  { value: "task", label: "Task", sub: "Runs once, then exits" },
+];
+const NATIVE_SELECT = "w-full rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[13px] disabled:opacity-60";
 
-const MODE_OPTIONS = [
-  { value: "persistent", label: "Persistent", description: "Always-on web UI" },
-  { value: "task", label: "One-time task", description: "Runs once, then exits" },
-];
+function ChoiceTiles({ options, value, onChange, disabled, className }) {
+  return (
+    <div className={cn("grid gap-2", className)} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((opt) => {
+        const selected = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={selected}
+            disabled={disabled && !selected}
+            onClick={() => !disabled && onChange(opt.value)}
+            className={cn(
+              "rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50",
+              selected ? "border-accent bg-accent/10" : "border-border hover:bg-muted/40",
+              disabled && "cursor-default"
+            )}
+          >
+            <span className="block text-[13px] font-semibold text-foreground">{opt.label}</span>
+            <span className="block text-[11.5px] text-muted-foreground">{opt.sub}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// A setting's label: name, hint, then "optional" or a lock (edit mode).
+function FieldLabel({ children, tip, optional, locked }) {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+      {children}
+      {tip && <HintButton tip={tip} />}
+      {optional && <span className="font-normal text-muted-foreground">optional</span>}
+      {locked && <span className="flex items-center gap-1 font-normal text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>}
+    </div>
+  );
+}
 
 const TOOLS_DELIVERY_MODE_OPTIONS = [
   { value: "copy", label: "Copy", description: "Init container -- works on any cluster" },
@@ -248,6 +286,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // endpoint supplied those values, by design (see LLMEndpoint's doc
   // comment in agent_settings.go).
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
+  // Custom gateway chosen with nothing typed yet (else "none" would show).
+  const [llmCustomOpen, setLlmCustomOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState("");
   const [gatedFields, setGatedFields] = useState([]);
   const [hostWarnings, setHostWarnings] = useState([]);
@@ -500,6 +541,22 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       restoreConfigFrom: NONE,
     }));
     if (!editingName) autoFillImage(value);
+  }
+
+  // The LLM gateway select (mockup 01-agent): none, a saved endpoint, or custom.
+  function handleLlmChoice(value) {
+    if (value === "none") {
+      setSelectedEndpoint(CUSTOM_ENDPOINT);
+      setLlmCustomOpen(false);
+      setForm((f) => ({ ...f, llmBaseUrl: "", llmModels: "" }));
+      return;
+    }
+    if (value === CUSTOM_ENDPOINT) {
+      setSelectedEndpoint(CUSTOM_ENDPOINT);
+      setLlmCustomOpen(true);
+      return;
+    }
+    handleEndpointSelect(value);
   }
 
   function handleEndpointSelect(value) {
@@ -800,6 +857,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
+  const llmChoice = selectedEndpoint !== CUSTOM_ENDPOINT
+    ? selectedEndpoint
+    : (llmCustomOpen || form.llmBaseUrl.trim() || form.llmModels.trim()) ? CUSTOM_ENDPOINT : "none";
   const toolboxOff = !Object.hasOwn(capabilities, "toolbox");
   // Things turned on that the minimal runtime can't serve -- the backend
   // rejects saving with any of these while the toolbox is off.
@@ -889,6 +949,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
     { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
+  // Advanced opens by itself when something in it needs fixing.
+  const showAdvanced = advancedOpen || !!opencodeJsonError;
+  const advancedSummary = ["image", "storage", "runtime class", "agent UI access", showOpencodeOnly && "opencode.json"].filter(Boolean).join(" · ");
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
@@ -1392,37 +1455,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
                   <>
-                    <Field label={<span className="flex items-center gap-1">Agent <HintButton tip="agent" /></span>} hint="(create-time only -- can't be changed after)">
-                      <TileSelect
-                        options={AGENT_TYPE_OPTIONS}
-                        value={form.agentType}
-                        onValueChange={handleAgentTypeChange}
-                        disabled={!!editingName}
-                      />
-                    </Field>
-                    {AGENT_TYPE_INFO[form.agentType] && (
-                      <p className="text-xs leading-relaxed text-muted-foreground -mt-1 mb-2">
-                        {AGENT_TYPE_INFO[form.agentType]}
-                      </p>
-                    )}
+                    <div className="mb-4">
+                      <FieldLabel tip="agent" locked={!!editingName}>Agent</FieldLabel>
+                      <ChoiceTiles options={AGENT_TILES} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
+                    </div>
 
-                    <Field label={<span className="flex items-center gap-1">Mode <HintButton tip="mode" /></span>} hint="(create-time only -- can't be changed after)">
-                      <TileSelect
-                        options={MODE_OPTIONS}
+                    <div className="mb-4">
+                      <FieldLabel tip="mode" locked={!!editingName}>Mode</FieldLabel>
+                      <ChoiceTiles
+                        className="max-w-[348px]"
+                        options={MODE_TILES}
                         value={form.mode}
-                        onValueChange={(v) => setForm((f) => ({
-                          ...f,
-                          mode: v,
-                          restoreConfigFrom: NONE,
-                        }))}
+                        onChange={(v) => setForm((f) => ({ ...f, mode: v, restoreConfigFrom: NONE }))}
                         disabled={!!editingName}
                       />
-                    </Field>
+                    </div>
                     {form.mode === "task" && (
-                      <p className="flex items-start gap-1.5 text-xs text-muted-foreground mt-1">
+                      <p className="-mt-2 mb-4 flex items-start gap-1.5 text-xs text-muted-foreground">
                         <Info className="h-3.5 w-3.5 mt-px shrink-0" />
                         <span>
                           Task mode runs once and exits. No persistent UI: code-server IDE, terminal, and
@@ -1432,32 +1483,136 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
                     {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
-                      <Field
-                        label={<span className="flex items-center gap-1">Restore saved config <HintButton tip="restore" /></span>}
-                        hint={form.agentType === "opencode"
-                          ? "Optional -- restores a previously saved config (agents, commands, plugins, themes) into this brand-new instance instead of starting it empty. Does not include login or session history. Create-only, can't be changed after."
-                          : "Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."}
-                      >
-                        <Select
+                      <div className="mb-4 max-w-[348px]">
+                        <FieldLabel tip="restore" optional>Start from a saved config</FieldLabel>
+                        <select
+                          aria-label="Start from a saved config"
+                          className={NATIVE_SELECT}
                           value={form.restoreConfigFrom}
-                          onValueChange={(v) => setForm((f) => ({ ...f, restoreConfigFrom: v }))}
+                          onChange={(e) => setForm((f) => ({ ...f, restoreConfigFrom: e.target.value }))}
                         >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={NONE}>— start empty —</SelectItem>
-                            {savedConfigs
-                               .filter((c) => c.agentType === form.agentType)
-                               .map((c) => (
-                                 <SelectItem key={c.id || c.name} value={c.id}>
-                                   {c.name} (from {c.sourceInstance})
-                                 </SelectItem>
-                               ))}
-                          </SelectContent>
-                        </Select>
+                          <option value={NONE}>— start empty —</option>
+                          {savedConfigs
+                            .filter((c) => c.agentType === form.agentType)
+                            .map((c) => (
+                              <option key={c.id || c.name} value={c.id}>{c.name} (from {c.sourceInstance})</option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {form.mode === "task" && (
+                      <Field
+                        label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
+                        hint={
+                          editingName
+                            ? "Set at creation -- not editable."
+                            : "Handed to the agent's own non-interactive CLI form once, right when this instance is created -- there's no later request that could change it."
+                        }
+                      >
+                        <Textarea
+                          required
+                          disabled={!!editingName}
+                          rows={4}
+                          placeholder="Add a health check endpoint to the Go server and open a PR."
+                          value={form.taskInstructions}
+                          onChange={(e) => setForm((f) => ({ ...f, taskInstructions: e.target.value }))}
+                        />
                       </Field>
                     )}
+                  </>
+                )}
+
+                {sectionShown("llm") && (
+                  <div className="mb-4">
+                    <div className="max-w-[348px]">
+                      <FieldLabel tip="llm" optional>LLM gateway</FieldLabel>
+                      <select
+                        aria-label="LLM gateway"
+                        className={NATIVE_SELECT}
+                        value={llmChoice}
+                        onChange={(e) => handleLlmChoice(e.target.value)}
+                      >
+                        <option value="none">None: the agent&apos;s own provider</option>
+                        {llmEndpoints.map((ep) => <option key={ep.name} value={ep.name}>{ep.name}</option>)}
+                        <option value={CUSTOM_ENDPOINT}>Custom: type a base URL and models</option>
+                      </select>
+                    </div>
+                    <div className="mt-2 rounded-lg border border-border bg-background px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                      {llmChoice === "none" ? (
+                        <>No gateway: the agent signs in to its provider itself: <b className="text-foreground">/login</b> in its terminal, or a provider API key added as an env secret in Credentials. You can add a gateway later by editing the agent.</>
+                      ) : (
+                        <>
+                          {llmChoice !== CUSTOM_ENDPOINT && <>Models: <b className="text-foreground">{form.llmModels.split("\n").filter(Boolean).join(", ") || "none listed"}</b>. </>}
+                          The gateway&apos;s key goes in an env secret named <code className="rounded bg-muted px-1">LLM_API_KEY</code> (Credentials step).
+                        </>
+                      )}
+                    </div>
+                    {llmChoice === CUSTOM_ENDPOINT && (
+                      <div className="mt-3">
+                    <Field label="Base URL">
+                      <Input
+                        placeholder="https://llm-gateway.example.com/v1"
+                        value={form.llmBaseUrl}
+                        onChange={(e) => {
+                          setSelectedEndpoint(CUSTOM_ENDPOINT);
+                          setForm((f) => ({ ...f, llmBaseUrl: e.target.value }));
+                        }}
+                      />
+                    </Field>
+                    <Field
+                      label="Models"
+                      hint={
+                        showOpencodeOnly
+                          ? "(one per line -- must match the model names your gateway exposes exactly)"
+                          : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
+                      }
+                    >
+                      <Textarea
+                        rows={3}
+                        placeholder={"gpt-4o\nclaude-sonnet-5"}
+                        value={form.llmModels}
+                        onChange={(e) => {
+                          setSelectedEndpoint(CUSTOM_ENDPOINT);
+                          setForm((f) => ({ ...f, llmModels: e.target.value }));
+                        }}
+                      />
+                    </Field>
+                    {showOpencodeOnly &&
+                      (!editingName ? (
+                        <label className="flex items-center gap-2 text-sm my-2">
+                          <Checkbox
+                            checked={form.llmSetDefault}
+                            onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
+                          />
+                          Make this the default model (create-time only -- can't be changed after)
+                        </label>
+                      ) : form.llmSetDefault ? (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
+                          key in the opencode.json section; a "model" set there always wins.
+                        </p>
+                      ) : null)}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeStep === 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={showAdvanced}
+                    onClick={() => setAdvancedOpen((v) => !v)}
+                    className="mb-4 flex w-full items-center gap-2 rounded-lg border border-border px-3.5 py-2.5 text-left hover:bg-muted/40"
+                  >
+                    <ArrowRight className={cn("h-3.5 w-3.5 transition-transform", showAdvanced && "rotate-90")} />
+                    <span className="text-[13px] font-semibold">Advanced</span>
+                    <span className="ml-auto truncate text-[11.5px] text-muted-foreground">{advancedSummary}</span>
+                  </button>
+                )}
+                {activeStep === 0 && showAdvanced && (
+                  <div className="mb-2">
+                    <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Runtime</h4>
                     <Field
                       label={<span className="flex items-center gap-1">Runtime class <HintButton tip="runtime" /></span>}
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
@@ -1489,31 +1644,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </p>
                       )}
                     </Field>
-
-                    {form.mode === "task" && (
-                      <Field
-                        label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
-                        hint={
-                          editingName
-                            ? "Set at creation -- not editable."
-                            : "Handed to the agent's own non-interactive CLI form once, right when this instance is created -- there's no later request that could change it."
-                        }
-                      >
-                        <Textarea
-                          required
-                          disabled={!!editingName}
-                          rows={4}
-                          placeholder="Add a health check endpoint to the Go server and open a PR."
-                          value={form.taskInstructions}
-                          onChange={(e) => setForm((f) => ({ ...f, taskInstructions: e.target.value }))}
-                        />
-                      </Field>
-                    )}
-                  </>
+                  </div>
                 )}
 
-                {sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
-                {sectionShown("image") && (
+                {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
+                {showAdvanced && sectionShown("image") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
                     <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
@@ -1537,8 +1672,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("storage") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Storage &amp; exposure</h4>}
-                {sectionShown("storage") && (
+                {showAdvanced && sectionShown("storage") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Storage &amp; exposure</h4>}
+                {showAdvanced && sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
                     <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
@@ -1679,74 +1814,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   />
                 )}
 
-                {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
-                {sectionShown("llm") && (
-                  <>
-                    {llmEndpoints.length > 0 && (
-                      <Field label={<span className="flex items-center gap-1">Endpoint <HintButton tip="llm" /></span>} hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
-                        <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={CUSTOM_ENDPOINT}>— type it myself —</SelectItem>
-                            {llmEndpoints.map((ep) => (
-                              <SelectItem key={ep.name} value={ep.name}>
-                                {ep.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                    )}
-                    <Field label="Base URL">
-                      <Input
-                        placeholder="https://llm-gateway.example.com/v1"
-                        value={form.llmBaseUrl}
-                        onChange={(e) => {
-                          setSelectedEndpoint(CUSTOM_ENDPOINT);
-                          setForm((f) => ({ ...f, llmBaseUrl: e.target.value }));
-                        }}
-                      />
-                    </Field>
-                    <Field
-                      label="Models"
-                      hint={
-                        showOpencodeOnly
-                          ? "(one per line -- must match the model names your gateway exposes exactly)"
-                          : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
-                      }
-                    >
-                      <Textarea
-                        rows={3}
-                        placeholder={"gpt-4o\nclaude-sonnet-5"}
-                        value={form.llmModels}
-                        onChange={(e) => {
-                          setSelectedEndpoint(CUSTOM_ENDPOINT);
-                          setForm((f) => ({ ...f, llmModels: e.target.value }));
-                        }}
-                      />
-                    </Field>
-                    {showOpencodeOnly &&
-                      (!editingName ? (
-                        <label className="flex items-center gap-2 text-sm my-2">
-                          <Checkbox
-                            checked={form.llmSetDefault}
-                            onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
-                          />
-                          Make this the default model (create-time only -- can't be changed after)
-                        </label>
-                      ) : form.llmSetDefault ? (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
-                          key in the opencode.json section; a "model" set there always wins.
-                        </p>
-                      ) : null)}
-                  </>
-                )}
 
-                {sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
-                {sectionShown("opencodeJson") && (
+                {showAdvanced && sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
+                {showAdvanced && sectionShown("opencodeJson") && (
                   <>
                     <Hint>
                       {editingName ? (
