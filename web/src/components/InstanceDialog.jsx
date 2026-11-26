@@ -15,6 +15,7 @@ import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
+import { envRows } from "./instance-dialog/envRows.js";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
@@ -1977,37 +1978,32 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     ) : (
                       <div className="space-y-2">
-                        {form.envCredentialIds.map((id) => {
-                          const cred = envCreds.find((c) => c.id === id);
-                          const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
-                          const isMissing = !cred;
-                          return (
-                            <div key={id} className={cn("flex items-center gap-2.5 rounded-[10px] border bg-background px-2.5 py-2", isMissing ? "border-red-500/60" : "border-border")}>
-                              <span
-                                className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
-                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-                              >
-                                ENV
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-[13px] font-semibold">{name}</span>
-                                  {cred?.shared && <Pill>shared · {cred.owner}</Pill>}
-                                </div>
-                                {isMissing
-                                  ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Not in your credentials: deleted, or no longer shared with you. Remove it to save.</p>
-                                  : <div className="mt-0.5 flex flex-wrap gap-1">{(cred?.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
-                                }
+                        {envRows(form.envCredentialIds, form.envCredentialNames, envCreds).map((row) => (
+                          <div key={row.id} className={cn("flex items-center gap-2.5 rounded-[10px] border bg-background px-2.5 py-2", row.missing ? "border-red-500/60" : "border-border")}>
+                            <span
+                              className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
+                              style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
+                            >
+                              ENV
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[13px] font-semibold">{row.name}</span>
+                                {row.shared && <Pill>shared · {row.owner}</Pill>}
                               </div>
-                              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => {
-                                setForm((f) => {
-                                  const index = f.envCredentialIds.indexOf(id);
-                                  return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
-                                });
-                              }}>Remove</Button>
+                              {row.missing
+                                ? <p className="mt-0.5 flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Not in your credentials: deleted, or no longer shared with you. Remove it to save.</p>
+                                : <div className="mt-0.5 flex flex-wrap gap-1">{row.envKeys.map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}</div>
+                              }
                             </div>
-                          );
-                        })}
+                            <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => {
+                              setForm((f) => {
+                                const index = f.envCredentialIds.indexOf(row.id);
+                                return { ...f, envCredentialIds: f.envCredentialIds.filter((x) => x !== row.id), envCredentialNames: f.envCredentialNames.filter((_, i) => i !== index) };
+                              });
+                            }}>Remove</Button>
+                          </div>
+                        ))}
                       </div>
                     )}
                   </>
