@@ -2279,6 +2279,43 @@ func setNestedValue(m map[string]interface{}, key, value string) {
 	current[parts[len(parts)-1]] = value
 }
 
+// deepMergeMaps merges src into dst at any depth. Values already present
+// in dst take precedence (dst wins). Returns the (possibly new) dst map.
+func deepMergeMaps(dst, src map[string]interface{}) map[string]interface{} {
+	if dst == nil {
+		dst = make(map[string]interface{})
+	}
+	for k, sv := range src {
+		if _, ok := dst[k]; ok {
+			continue
+		}
+		sm, okS := sv.(map[string]interface{})
+		dm, okD := dst[k].(map[string]interface{})
+		if okS && okD {
+			dst[k] = deepMergeMaps(dm, sm)
+			continue
+		}
+		dst[k] = sv
+	}
+	return dst
+}
+
+// deepMergeFleetKey deep-merges a parsed default JSON map under the given
+// top-level key in fleet. Stored values win at any depth.
+func deepMergeFleetKey(fleet map[string]interface{}, key string, def map[string]interface{}) map[string]interface{} {
+	if fleet == nil {
+		fleet = make(map[string]interface{})
+	}
+	if stored, ok := fleet[key]; ok {
+		if storedMap, ok := stored.(map[string]interface{}); ok {
+			fleet[key] = deepMergeMaps(storedMap, def)
+		}
+		return fleet
+	}
+	fleet[key] = def
+	return fleet
+}
+
 // teardownCapabilityNamespaces removes the namespace, access policies, and
 // RBAC for each extension capability in spec.Capabilities that has a shortName.
 func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {

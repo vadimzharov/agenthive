@@ -113,12 +113,14 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 			setNestedValue(fleet, key, value)
 		}
 		for _, setting := range cap.Spec.FleetSettings {
-			if _, ok := fleet[setting.Key]; !ok && setting.Default.Raw != nil {
-				var value interface{}
-				if err := json.Unmarshal(setting.Default.Raw, &value); err == nil {
-					fleet[setting.Key] = value
-				}
+			if setting.Default.Raw == nil {
+				continue
 			}
+			var def map[string]interface{}
+			if err := json.Unmarshal(setting.Default.Raw, &def); err != nil {
+				continue
+			}
+			fleet = deepMergeFleetKey(fleet, setting.Key, def)
 		}
 		instanceSettings := make(map[string]interface{})
 		_ = json.Unmarshal(raw, &instanceSettings)
