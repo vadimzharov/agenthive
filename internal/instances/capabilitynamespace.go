@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"sort"
+	"strings"
 	"text/template"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -236,3 +239,172 @@ func (p *Provisioner) teardownCapabilityNamespace(ctx context.Context, namespace
 
 // capabilityTerminatingWait bounds how long ensureCapabilityNamespace waits.
 var capabilityTerminatingWait = 2 * time.Minute
+
+// quotaShortToCanonical maps the short-form quota keys used in the design
+// note to the canonical ResourceQuota resource names.
+var quotaShortToCanonical = map[string]string{
+	"cpu":     string(corev1.ResourceRequestsCPU),
+	"memory":  string(corev1.ResourceRequestsMemory),
+	"storage": string(corev1.ResourceRequestsStorage),
+	"pvcs":    string(corev1.ResourcePersistentVolumeClaims),
+}
+
+// validQuotaKeys is the set of allowed quota resource names (canonical).
+var validQuotaKeys = map[string]bool{
+	string(corev1.ResourcePods):                   true,
+	string(corev1.ResourceRequestsCPU):            true,
+	string(corev1.ResourceRequestsMemory):         true,
+	string(corev1.ResourceLimitsMemory):           true,
+	string(corev1.ResourceRequestsStorage):        true,
+	string(corev1.ResourcePersistentVolumeClaims): true,
+}
+
+// mergeQuota merges the definition's namespace.quota on top of the defaults.
+// The defaults form the base; each key the definition sets overrides that
+// resource. Short-form keys (cpu, memory, storage, pvcs) are expanded to
+// canonical names before merging. Values may be templated; fleetValues is
+// used to resolve them. Returns the merged map.
+func mergeQuota(defQuota map[string]string, defaults CapabilityNamespaceDefaults, fleetValues map[string]interface{}) map[string]string {
+	out := map[string]string{
+		string(corev1.ResourcePods):                   defaults.QuotaMaxPods,
+		string(corev1.ResourceRequestsCPU):            defaults.QuotaCPURequests,
+		string(corev1.ResourceRequestsMemory):         defaults.QuotaMemoryRequests,
+		string(corev1.ResourceLimitsMemory):           defaults.QuotaMemoryLimits,
+		string(corev1.ResourceRequestsStorage):        defaults.QuotaStorageRequests,
+		string(corev1.ResourcePersistentVolumeClaims): defaults.QuotaMaxPVCs,
+	}
+	if defQuota == nil {
+		return out
+	}
+	for k, v := range defQuota {
+		canonical := quotaShortToCanonical[k]
+		if canonical == "" {
+			canonical = k
+		}
+		if !validQuotaKeys[canonical] {
+			continue
+		}
+		out[canonical] = resolveFleetTemplate(v, fleetValues)
+	}
+	return out
+}
+
+// quotaToResourceList converts a merged quota map to a corev1.ResourceList.
+func quotaToResourceList(quota map[string]string) corev1.ResourceList {
+	rl := make(corev1.ResourceList, len(quota))
+	for k, v := range quota {
+		if v == "" {
+			continue
+		}
+		qty, err := resource.ParseQuantity(v)
+		if err != nil {
+			qty = resource.MustParse("0")
+		}
+		rl[corev1.ResourceName(k)] = qty
+	}
+	return rl
+}
+
+// effectiveQuotaForCapability returns the effective quota map for a capability.
+// For k8s-sandbox, returns nil (uses K8sSandboxSettings directly).
+// For other extensions, merges definition quota on top of defaults.
+func effectiveQuotaForCapability(cap *v1alpha1.AgentCapability, defaults CapabilityNamespaceDefaults, fleetValues map[string]interface{}) map[string]string {
+	if cap.Name == "k8s-sandbox" {
+		return nil
+	}
+	if cap.Spec.Namespace == nil || cap.Spec.Namespace.Quota == nil {
+		return mergeQuota(nil, defaults, fleetValues)
+	}
+	return mergeQuota(cap.Spec.Namespace.Quota, defaults, fleetValues)
+}
+
+// effectiveLimitRangeDefaults returns the effective LimitRange defaults for a
+// capability. Currently always the passed-in defaults (no per-definition
+// override for LimitRange yet).
+func effectiveLimitRangeDefaults(defaults CapabilityNamespaceDefaults) CapabilityNamespaceDefaults {
+	return defaults
+}
+
+// quotaMapForHash returns a sorted, deterministic map of the effective quota
+// for hashing purposes. Returns nil if the quota equals the defaults (so that
+// agents with default settings don't show Update available on upgrade).
+func quotaMapForHash(cap *v1alpha1.AgentCapability, defaults, builtinDefaults CapabilityNamespaceDefaults, fleetValues map[string]interface{}) map[string]string {
+	if cap.Name == "k8s-sandbox" || cap.Spec.Namespace == nil || cap.Spec.Namespace.Quota == nil {
+		return nil
+	}
+	merged := mergeQuota(cap.Spec.Namespace.Quota, defaults, fleetValues)
+	// Compare against builtin defaults to see if anything differs.
+	for k, v := range merged {
+		if v != builtinDefaults.QuotaMaxPods && k == string(corev1.ResourcePods) {
+			return merged
+		}
+		if v != builtinDefaults.QuotaCPURequests && k == string(corev1.ResourceRequestsCPU) {
+			return merged
+		}
+		if v != builtinDefaults.QuotaMemoryRequests && k == string(corev1.ResourceRequestsMemory) {
+			return merged
+		}
+		if v != builtinDefaults.QuotaMemoryLimits && k == string(corev1.ResourceLimitsMemory) {
+			return merged
+		}
+		if v != builtinDefaults.QuotaStorageRequests && k == string(corev1.ResourceRequestsStorage) {
+			return merged
+		}
+		if v != builtinDefaults.QuotaMaxPVCs && k == string(corev1.ResourcePersistentVolumeClaims) {
+			return merged
+		}
+	}
+	return nil
+}
+
+// limitRangeMapForHash returns the effective LimitRange defaults for hashing,
+// but only when they differ from the builtin defaults.
+func limitRangeMapForHash(defaults, builtinDefaults CapabilityNamespaceDefaults) map[string]string {
+	if defaults.DefaultRequestCPU == builtinDefaults.DefaultRequestCPU &&
+		defaults.DefaultRequestMemory == builtinDefaults.DefaultRequestMemory &&
+		defaults.DefaultLimitMemory == builtinDefaults.DefaultLimitMemory {
+		return nil
+	}
+	return map[string]string{
+		"defaultRequestCpu":    defaults.DefaultRequestCPU,
+		"defaultRequestMemory": defaults.DefaultRequestMemory,
+		"defaultLimitMemory":   defaults.DefaultLimitMemory,
+	}
+}
+
+// validateQuotaKeys validates that all keys in a quota map are known
+// ResourceQuota resource names (including short forms), and that values
+// parse as Kubernetes quantities. Returns error messages.
+func validateQuotaKeys(quota map[string]string) []string {
+	if quota == nil {
+		return nil
+	}
+	var errs []string
+	keys := make([]string, 0, len(quota))
+	for k := range quota {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		canonical := quotaShortToCanonical[k]
+		if canonical == "" {
+			canonical = k
+		}
+		if !validQuotaKeys[canonical] {
+			errs = append(errs, fmt.Sprintf("namespace.quota: unknown key %q", k))
+			continue
+		}
+		v := quota[k]
+		if v == "" {
+			continue
+		}
+		// Try to parse as a quantity; templates like "{{ .fleet.x }}" are
+		// allowed (they'll validate at apply time).
+		if !strings.Contains(v, "{{") {
+			if _, err := resource.ParseQuantity(v); err != nil {
+				errs = append(errs, fmt.Sprintf("namespace.quota[%s]: %v", k, err))
+			}
+		}
+	}
+	return errs
+}
