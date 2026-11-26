@@ -65,7 +65,7 @@ export function SkillsStep({ builtIn = [], names = [], library = [], outdated = 
             </div>
           </div>
         ))}
-        {names.map((name) => {
+        {names.filter((name) => !missing.includes(name)).map((name) => {
           const skill = library.find((s) => s.name === name);
           return (
             <div key={name} className="flex items-center gap-2.5 rounded-[10px] border border-border bg-background px-2.5 py-2">
