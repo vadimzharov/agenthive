@@ -674,49 +674,117 @@ session (same as the TTY tab).
 
 ## Harness
 
-![Harness page](images/harness.png)
+![Harness — Capabilities catalog](images/harness.png)
 
-Everything AgentHive deploys alongside the agent itself:
+The Harness page has three tabs: **Capabilities**, **Toolbox**, and
+**Skills**.
 
-- **Toolbox**: the catalog of agent-tools images (git, kubectl, helm, ...).
-  One is the default; the create dialog can pick another. Your own toolbox
-  image only needs the `/opt/agent-tools` layout (see
-  [api.md](api.md#tool-images)). Below the catalog, **Agent runtime** sets the
-  image every agent pod runs from (tini, tmux, ttyd and the Claude/Codex
-  CLIs), toolbox or not, and the label of the Hive map's TOOLS hex. A new
-  runtime image reaches an instance when it's next edited and restarted.
-- **Capabilities**: images, CPU/memory and Hive labels for the optional
-  sidecars (buildkitd, registry, code-server, browser), and the Kubernetes
-  sandbox quota and auto-delete setting.
+### Capabilities catalog
 
-  ![Docker build (buildkitd) tile](images/harness-buildkit-tile.png)
+The **Capabilities** tab shows the capability catalog: a search bar, tier
+and source filters, a "Needs attention" count (defaults to 0 when all
+definitions are valid), and a **Namespace defaults** button (admins only).
+A disabled "New capability" button is a placeholder for a future feature
+(#192).
 
-  The **Docker build (buildkitd)** tile configures the fleet-wide isolation
-  mode for buildkitd. Changing the isolation mode marks all buildkit-enabled
-  agents as "Update available" — run Update (or Update all) to apply the new
-  mode. Options:
-  - **rootless** (recommended): UID 1000, non-privileged, no `hostPID`. A
-    **Pod user namespace** toggle (on by default) enables `hostUsers: false`
-    with subuid/subgid mapping — requires Kubernetes >= 1.33 and runtime
-    support. Turn it off if buildkitd pods fail with a user-namespace error.
-  - **kata**: runs buildkitd inside a lightweight VM. Requires a
-    RuntimeClass on the cluster; a dropdown lists available RuntimeClasses.
-    The container is `privileged: true` inside the VM, but the VM isolates
-    it from the node.
-  - **privileged** (escape hatch): a red warning panel reads "buildkitd
-    runs privileged: anyone controlling an agent's builds can gain root on
-    the node."
+Capabilities are grouped by category (DEV TOOLS, BUILD & SHIP, …). Each
+row shows the capability's hex label, display name, tier and source chips,
+summary, "Used by N agents", a status pill (Valid, Not In Use, Edited,
+Newer built-in, Invalid), and a chevron to open the detail view.
 
-  See [installation.md](installation.md#instance-namespaces-and-buildkit-isolation)
-  for the isolation modes in detail.
-- **Skills**: the built-in `SKILL.md` files each capability mounts into
-  agents (edit or revert to the default), and your own **custom skills**,
-  which you can attach to any instance. Check **Show on the Hive view** on
-  a custom skill and give it a label (up to 6 characters) to draw it as a
-  hex on every agent it's attached to. The label is shown next to the
-  skill's name in the list. Changing these two fields doesn't restart any
-  agent. The **Used by** column lists the agents a custom skill is attached
-  to. While it's attached anywhere, its delete button is disabled (hover it
+#### Capability detail
+
+![Browser — Overview tab](images/harness-capability-overview.png)
+
+Click a capability to open its detail page. The header shows the hex,
+display name, summary, and tier/source/status pills. A breadcrumb
+"Capabilities list" navigates back to the catalog. Tabs:
+
+- **Overview**: About (description), What owners set (per-instance settings), and Facts (ID, category, tier, source, hive label, agent types, modes, requires, sidecars, pod security, surfaces, skill, used by).
+- **Fleet settings**: image repository/tag, resources, hive label, and capability-specific settings (e.g. buildkit isolation mode).
+
+![Fleet settings tab](images/harness-capability-fleet.png)
+
+- **Skill**: the capability's built-in SKILL.md — name, description, and body (Markdown). Editing the skill tab on an extension marks its definition as Edited.
+
+![Skill tab](images/harness-capability-skill.png)
+
+- **Agents**: list of agents using this capability.
+- **Definition** (extensions only): the full capability definition editor.
+
+#### Definition tab (extensions)
+
+![Container registry — Definition tab, Form mode](images/harness-definition.png)
+
+Extensions have a **Definition** tab with a Form / YAML toggle. Form mode
+shows collapsible sections: Basics (displayName, shortName, category,
+hiveLabel, summary, description) and structured sections (requires,
+compatibility, settings, fleetSettings, secrets, chart, namespace, agent)
+each edited as JSON. YAML mode shows the full definition as editable YAML.
+Both modes edit the same draft.
+
+The **Dry run** section runs server-side validation and shows the result.
+**Save definition** persists the changes.
+
+![Edited definition — banner with View diff and Reset](images/harness-definition-edited.png)
+
+When an extension's definition has been edited, an "Edited" pill appears
+in the header and a banner reads "This definition has been edited from the
+built-in." with **View diff** and **Reset to built-in** buttons.
+
+![Built-in vs. your version diff dialog](images/harness-definition-diff.png)
+
+**View diff** opens the "Built-in vs. your version" dialog: red lines are
+your changes (lost on reset), green lines come from the new built-in.
+**Reset to built-in** replaces the definition with the built-in version
+after confirmation, marking affected agents as "Update available."
+
+Additional status banners:
+- **Newer built-in available** (amber): the built-in was updated but your
+  edits were kept. Shows View diff and Reset to built-in.
+- **Invalid definition** (red): validation failed. Shows "Open definition"
+  to jump to the Definition tab.
+
+Status pills in the catalog follow the same priority: Invalid > Newer
+built-in > Edited > Not in use > Valid. The "Needs attention" filter shows
+only extensions with Invalid or Newer built-in status.
+
+#### Namespace defaults (admins only)
+
+![Namespace defaults dialog](images/harness-namespace-defaults.png)
+
+The **Namespace defaults** button (visible to admins) opens a dialog with
+ResourceQuota fields (Pods, CPU requests, Memory requests, Memory limits,
+Storage, PVCs) and LimitRange fields (Default CPU request, Default memory
+request, Default memory limit). Fields matching the built-in default show
+as placeholders. Fixed constraints are noted: PSA baseline at most,
+default-deny NetworkPolicy, no LoadBalancer or NodePort Services. The
+dialog shows how many namespaces and capabilities are affected, and that
+the Kubernetes sandbox uses its own settings. The footer says "Changing
+these marks the affected agents Update available."
+
+### Toolbox
+
+![Toolbox tab — images table and Agent runtime](images/harness-toolbox.png)
+
+The **Toolbox** tab shows the agent-tools images table: Name, Repository,
+Tag, Description (shown to owners), Used by (number of agents, or "—" when
+none), Default (radio button), and a delete button. An **Add image** button
+adds a new row, and **Save** persists the table.
+
+Below the table, **Agent runtime** sets the image every agent pod runs
+from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of
+the Hive map's TOOLS hex. A new runtime image reaches an instance when it's
+next created or edited.
+
+### Skills
+
+The **Skills** tab manages custom skills: user-defined SKILL.md files
+attachable to individual instances. Each skill has a name, description,
+body (Markdown), and optional "Show on the Hive view" with a label (up to
+6 characters). The **Used by** column lists agents the skill is attached
+to. While attached, delete is disabled. Changing the Hive view settings
+doesn't restart any agent.
   to see why): detach it from those agents first.
 
 ## Credentials
