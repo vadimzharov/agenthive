@@ -282,16 +282,19 @@ dimmed slightly on the map; hovering them restores full opacity. The
 **New instance** opens a six-step dialog. The header shows the dialog title,
 the agent name field, and type/mode pills. Across the top, six tabs navigate
 the steps. Each tab has a numbered circle, the step label, and a subtitle.
-The footer shows **Cancel**, a **Next** button (or **Create** on the last
-step), and a status message.
+A dot on a tab marks a blocking error (red), a warning (amber) or, in edit
+mode, a pending change (blue). The footer has a status line and **Cancel**,
+**Back**, **Next** and **Create**. **Create** works from every step: with the
+defaults, every step after Agent is optional. The **Live hive preview** on the
+right shows the agent as you build it.
 
 | Step | What you set |
 |---|---|
-| 1. Agent | Name, agent type (opencode, Claude Code, Codex CLI), mode (persistent or task), LLM gateway, and — in the **Advanced** section — runtime class, image & tools, and storage. |
+| 1. Agent | Name, agent type (opencode, Claude Code, Codex CLI), mode (persistent or task), LLM gateway, and — in the collapsed **Advanced** section — runtime class, agent image, storage, volume retention, the agent UI hostname and opencode.json. |
 | 2. Repositories | Saved repositories to clone, or add by SSH URL. Branch, clone path, and "Clone into a subdirectory" options. |
-| 3. Capabilities | Add capabilities from the catalog (Toolbox, Browser, Container registry, …). Each shows View / Configure / Remove, image info, and dependency chips (NEEDS TOOLBOX, + SKILL). A Hive preview on the right updates live. |
+| 3. Capabilities | Add capabilities from the catalog (Toolbox, Browser, Docker build, Container registry, …). Each row has View / Configure / Remove and chips such as NEEDS TOOLBOX and + SKILL. The **Toolbox** is configured here too (image, delivery). |
 | 4. Skills | Built-in skills that come with capabilities (locked, "automatic"), plus library skills you add. A **View** button opens the read-only SKILL.md for built-in skills. |
-| 5. Credentials | SSH deploy key (with "NEEDED TO CLONE YOUR REPOSITORIES" chip), environment secrets, and registry credentials. Values are write-only. |
+| 5. Credentials | SSH deploy key (with "NEEDED TO CLONE YOUR REPOSITORIES" chip), and environment secrets. Values are write-only. Registry credentials for pushes are a setting of **Docker build** (Capabilities → Configure). |
 | 6. Review | One row per area with **Edit →** to jump back. Pod security level and reason. In edit mode, a **Pending changes** diff with added/removed indicators. |
 
 ### Step 1: Agent
@@ -306,8 +309,10 @@ The Agent step shows agent type tiles, mode tiles, the LLM gateway selector
 The Advanced section contains:
 
 - **Runtime class** — which container runtime the pod runs under.
-- **Image & tools** — the agent image (repository/tag, auto-filled from Settings defaults), the toolbox toggle with agent tools image picker, and delivery mode (Copy or Image volume).
-- **Storage** — PVC sizes for config, data, and workspace volumes, volume retention policy, and hostname settings.
+- **Image** — the agent image (repository/tag, auto-filled from the agent's default on the Settings page). The toolbox image isn't here: it's the Toolbox row on the Capabilities step.
+- **Storage** — PVC sizes for the config, data and workspace volumes, and [volume retention](#volume-retention).
+- **Exposure** — the agent UI's public hostname (see [Hostnames](#hostnames)) and, for opencode, its server password.
+- **opencode.json** (opencode only) — see [Editing opencode.json](#editing-opencodejson).
 
 The footer on the Agent step reads "Ready: every remaining step is optional."
 with **Cancel**, **Next: Repositories**, and **Create** buttons. The **Create**
@@ -385,13 +390,15 @@ link to jump back. Pod security level (BASELINE) with the reason
 The **Create** (and **Save** in edit mode) button is disabled while any
 step has a blocking (red) error — amber warnings still allow creation.
 The footer shows a message naming the first step to fix; clicking the step
-name jumps to it. An invalid name (bad characters, collision) blocks; a
-missing name does not (the button stays enabled so you can click Create
-and learn "Name is required"). The name field validates on blur.
+name jumps to it, and the button's tooltip repeats the message. An invalid
+name blocks. A name that's already taken is reported under the name when you
+click **Create** and blocks until you change the name. A missing name doesn't
+block: the button stays enabled, so clicking **Create** tells you "Name is
+required". The name field is checked when you leave it.
 
 ### Hive preview
 
-The **Hive preview** panel on the Capabilities step renders the same
+The **Hive preview** panel, on the right of every step, renders the same
 hex-grid layout as the Hive view: a central amber hex for the agent
 (name, type, status), surrounded by smaller hexes for each enabled
 capability and custom skill. Hexes are labeled with the capability's
@@ -399,8 +406,9 @@ capability and custom skill. Hexes are labeled with the capability's
 Capability hexes fill ring 1 first (6 slots, clockwise from NE), then ring 2
 (12 slots) if more than 6 capabilities are enabled. In edit mode, newly
 added hexes show a **+** badge, and removed hexes appear faded with a **−**
-badge. The preview also shows the pod security level (e.g. BASELINE) at
-the bottom.
+badge. Below the hexes are a legend, the capability and skill counts, the
+Pod security level the namespace will get (e.g. BASELINE) and the number of
+attached credentials.
 
 ### Editing an instance
 
@@ -682,10 +690,9 @@ The Harness page has three tabs: **Capabilities**, **Toolbox**, and
 ### Capabilities catalog
 
 The **Capabilities** tab shows the capability catalog: a search bar, tier
-and source filters, a "Needs attention" count (defaults to 0 when all
-definitions are valid), and a **Namespace defaults** button (admins only).
-A disabled "New capability" button is a placeholder for a future feature
-(#192).
+and source filters, a **Needs attention** toggle with a count, and a **Namespace defaults**
+button (admins only). **New capability** is disabled for now: custom
+capabilities aren't available yet.
 
 Capabilities are grouped by category (DEV TOOLS, BUILD & SHIP, …). Each
 row shows the capability's hex label, display name, tier and source chips,
@@ -701,9 +708,26 @@ display name, summary, and tier/source/status pills. A breadcrumb
 "Capabilities list" navigates back to the catalog. Tabs:
 
 - **Overview**: About (description), What owners set (per-instance settings), and Facts (ID, category, tier, source, hive label, agent types, modes, requires, sidecars, pod security, surfaces, skill, used by).
-- **Fleet settings**: image repository/tag, resources, hive label, and capability-specific settings (e.g. buildkit isolation mode).
+- **Fleet settings**: image repository/tag, resources, hive label, and capability-specific settings. They apply fleet-wide, when agents are next created or updated.
 
 ![Fleet settings tab](images/harness-capability-fleet.png)
+
+  For **Docker build**, the fleet settings include the buildkitd isolation
+  mode. Changing it marks every agent with Docker build "Update available";
+  run Update (or Update all) to apply it. The modes:
+  - **rootless** (recommended): UID 1000, non-privileged, no `hostPID`. A
+    **Pod user namespace** toggle (on by default) sets `hostUsers: false` with
+    subuid/subgid mapping; it needs Kubernetes >= 1.33 and runtime support.
+    Turn it off if buildkitd pods fail with a user-namespace error.
+  - **kata**: runs buildkitd in a lightweight VM. It needs a RuntimeClass on
+    the cluster, picked from a list. The container is privileged inside the
+    VM, but the VM isolates it from the node.
+  - **privileged** (escape hatch): a red warning says anyone controlling an
+    agent's builds can gain root on the node.
+
+  See [installation.md](installation.md#instance-namespaces-and-buildkit-isolation)
+  for the details. The **Kubernetes sandbox** keeps its quota and auto-delete
+  setting in its fleet settings too.
 
 - **Skill**: the capability's built-in SKILL.md — name, description, and body (Markdown). Editing the skill tab on an extension marks its definition as Edited.
 
@@ -756,8 +780,8 @@ only extensions with Invalid or Newer built-in status.
 The **Namespace defaults** button (visible to admins) opens a dialog with
 ResourceQuota fields (Pods, CPU requests, Memory requests, Memory limits,
 Storage, PVCs) and LimitRange fields (Default CPU request, Default memory
-request, Default memory limit). Fields matching the built-in default show
-as placeholders. Fixed constraints are noted: PSA baseline at most,
+request, Default memory limit). Leave a field empty to use the built-in value,
+shown as its placeholder. Fixed constraints are noted: PSA baseline at most,
 default-deny NetworkPolicy, no LoadBalancer or NodePort Services. The
 dialog shows how many namespaces and capabilities are affected, and that
 the Kubernetes sandbox uses its own settings. The footer says "Changing
@@ -770,7 +794,10 @@ these marks the affected agents Update available."
 The **Toolbox** tab shows the agent-tools images table: Name, Repository,
 Tag, Description (shown to owners), Used by (number of agents, or "—" when
 none), Default (radio button), and a delete button. An **Add image** button
-adds a new row, and **Save** persists the table.
+adds a new row, and **Save** persists the table. The default row is what new
+agents get; the New Instance dialog can pick another on the Toolbox row's
+**Configure**. Your own toolbox image only needs the `/opt/agent-tools`
+layout (see [api.md](api.md#tool-images)).
 
 Below the table, **Agent runtime** sets the image every agent pod runs
 from (tini, tmux, ttyd, and the CLIs), toolbox or not, and the label of
@@ -783,9 +810,12 @@ The **Skills** tab manages custom skills: user-defined SKILL.md files
 attachable to individual instances. Each skill has a name, description,
 body (Markdown), and optional "Show on the Hive view" with a label (up to
 6 characters). The **Used by** column lists agents the skill is attached
-to. While attached, delete is disabled. Changing the Hive view settings
+to. While it's attached anywhere, its delete button is disabled (hover it to
+see why): detach it from those agents first. Changing the Hive view settings
 doesn't restart any agent.
-  to see why): detach it from those agents first.
+
+The built-in skills that come with a capability aren't on this tab: edit one
+on that capability's **Skill** tab.
 
 ## Credentials
 
