@@ -277,25 +277,108 @@ dimmed slightly on the map; hovering them restores full opacity. The
 
 ## Creating an instance
 
-![New instance dialog](images/new-instance.png)
+![New instance — Agent step](images/new-instance.png)
 
-**New instance** opens a six-step dialog with a step navigator on the left
-and a scrollable content area on the right. Each step has **Back** / **Next**
-buttons (and the **Back** button lets you adjust an earlier step from the
-Review view). Narrow screens fold the navigator into a dropdown at the top
-of the content area.
+**New instance** opens a six-step dialog. The header shows the dialog title,
+the agent name field, and type/mode pills. Across the top, six tabs navigate
+the steps. Each tab has a numbered circle, the step label, and a subtitle.
+The footer shows **Cancel**, a **Next** button (or **Create** on the last
+step), and a status message.
 
 | Step | What you set |
 |---|---|
-| 1. Basics | Name (a label; the instance gets its own `hive-<id>` namespace), agent type (opencode, Claude Code, Codex CLI), mode (persistent or one-time task), runtime class. |
-| 2. Capabilities | Toolbox, Browser, Terminal, code-server, BuildKit, registry, K8s sandbox — pick any combination and configure hosts per sidecar. A **Hive preview** panel on the right shows a hex grid of the agent hub with enabled capabilities and skills around it, updating live as you toggle options. |
-| 3. Skills | Custom skills to attach (see [Skills](#skills)). |
-| 4. Credentials | SSH deploy key, environment secrets, and registry credentials. |
-| 5. LLM & config | LLM provider (gateway endpoint or manual), opencode.json editor (opencode only), and pod security level. |
-| 6. Review | Summary of every setting from steps 1–5. In **Edit** mode, a **Pending changes** section shows a per-field diff: added/removed capabilities are color-coded, changed values show the old → new transition, and passwords display only as "password changed" (never the actual value). If nothing has changed, the **Save** button stays disabled. |
+| 1. Agent | Name, agent type (opencode, Claude Code, Codex CLI), mode (persistent or task), LLM gateway, and — in the **Advanced** section — runtime class, image & tools, and storage. |
+| 2. Repositories | Saved repositories to clone, or add by SSH URL. Branch, clone path, and "Clone into a subdirectory" options. |
+| 3. Capabilities | Add capabilities from the catalog (Toolbox, Browser, Container registry, …). Each shows View / Configure / Remove, image info, and dependency chips (NEEDS TOOLBOX, + SKILL). A Hive preview on the right updates live. |
+| 4. Skills | Built-in skills that come with capabilities (locked, "automatic"), plus library skills you add. A **View** button opens the read-only SKILL.md for built-in skills. |
+| 5. Credentials | SSH deploy key (with "NEEDED TO CLONE YOUR REPOSITORIES" chip), environment secrets, and registry credentials. Values are write-only. |
+| 6. Review | One row per area with **Edit →** to jump back. Pod security level and reason. In edit mode, a **Pending changes** diff with added/removed indicators. |
+
+### Step 1: Agent
+
+![Agent step — LLM gateway "None", collapsed Advanced](images/new-instance.png)
+
+The Agent step shows agent type tiles, mode tiles, the LLM gateway selector
+(None, saved endpoints, or custom), and a collapsible **Advanced** section.
+
+![Advanced expanded — Runtime class, Image & tools, Storage](images/new-instance-advanced.png)
+
+The Advanced section contains:
+
+- **Runtime class** — which container runtime the pod runs under.
+- **Image & tools** — the agent image (repository/tag, auto-filled from Settings defaults), the toolbox toggle with agent tools image picker, and delivery mode (Copy or Image volume).
+- **Storage** — PVC sizes for config, data, and workspace volumes, volume retention policy, and hostname settings.
+
+The footer on the Agent step reads "Ready: every remaining step is optional."
+with **Cancel**, **Next: Repositories**, and **Create** buttons. The **Create**
+button is available from any step so you can skip remaining steps.
 
 Name, agent type, mode, repositories and restored config can't be changed
 after creation. Everything else can be changed with **Edit**.
+
+### Step 2: Repositories
+
+![Add repositories picker](images/new-instance-repo-picker.png)
+
+The Repositories step lets you add git repositories to clone at creation.
+The **Add repositories** picker shows saved repositories with search,
+All/Mine/Shared chips, and an **Add by SSH URL** option (used for this
+agent only, not saved to the Repositories page).
+
+![One repository added](images/new-instance-repositories.png)
+
+After adding a repository, you see the branch field, the clone path
+("clones into /workspace"), a **Clone into a subdirectory** checkbox with
+an "Inside the agent" file tree preview, and an amber callout about the
+SSH deploy key needing read access on the repository, with a "Pick one in
+Credentials →" link.
+
+### Step 3: Capabilities
+
+![Add a capability picker](images/new-instance-capability-picker.png)
+
+The Capabilities step starts with an **Add a capability** picker: search,
+category chips (All / Build & ship / Dev tools / Kubernetes), and rows
+with Core/Extension and Builtin chips and an **Add** button.
+
+![Added · 3 capabilities](images/new-instance-capabilities.png)
+
+Added capabilities show **View** / **Configure** / **Remove** buttons,
+image information, and dependency chips such as "NEEDS TOOLBOX" and
+"+ SKILL". The Hive preview on the right shows the agent hub with enabled
+capability hexes (TOOLS, WEB, REG, …) and the pod security level
+(BASELINE when the browser is on).
+
+### Step 4: Skills
+
+![Added · 2 built-in skills](images/new-instance-skills.png)
+
+The Skills step lists built-in skills that come with capabilities
+("WITH BROWSER", "WITH CONTAINER REGISTRY"), marked "Comes and goes with
+the capability" with a View button and an "automatic" lock. An **Add
+skill** button opens the library skill picker for custom skills.
+
+![Built-in skill viewer](images/new-instance-skill-view.png)
+
+The **View** button on a built-in skill opens a read-only viewer showing
+"Built-in skill · comes with <capability> · read-only" and the SKILL.md
+mount path (e.g. `~/.agents/skills/browser/SKILL.md`).
+
+### Step 5: Credentials
+
+![Credentials step — SSH deploy key and env secrets](images/new-instance-credentials.png)
+
+The Credentials step shows the SSH deploy key selector with a
+"NEEDED TO CLONE YOUR REPOSITORIES" chip, environment secrets count,
+an **Add env secret** button, and a "Values are write-only" note.
+
+### Step 6: Review
+
+![Review step — one row per area](images/new-instance-review.png)
+
+The Review step shows one row per configuration area with an **Edit →**
+link to jump back. Pod security level (BASELINE) with the reason
+("the browser runs as root with added capabilities") appears at the bottom.
 
 ### Hive preview
 
