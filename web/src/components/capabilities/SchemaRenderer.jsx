@@ -3,6 +3,8 @@ import { Input, Textarea } from "../ui/input";
 import { Checkbox } from "../ui/checkbox";
 import { Field } from "../ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Button } from "../ui/button";
+import { TriangleAlert } from "lucide-react";
 import { SchemaHint } from "../instance-dialog/HintButton";
 
 function defaultValue(setting) {
@@ -147,11 +149,21 @@ export function SchemaRenderer({ schema = [], values = {}, onChange, disabled = 
         if (setting.type === "credentialRefs") {
           const selected = Array.isArray(value) ? value : [];
           const options = credentials.filter((credential) => credential.kind === setting.credentialType);
+          const missing = selected.filter((id) => !options.some((credential) => credential.id === id));
           return (
             <Field key={setting.key} label={<>{label}{flags}{schemaHint && <span className="ml-1">{schemaHint}</span>}</>} hint={hint}>
               <div className="space-y-2">
                 {options.map((credential) => <label key={credential.id} className="flex items-center gap-2 text-sm"><Checkbox checked={selected.includes(credential.id)} disabled={fieldDisabled} onCheckedChange={(checked) => update(setting.key, checked ? [...selected, credential.id] : selected.filter((id) => id !== credential.id))} />{credential.name}</label>)}
-                {options.length === 0 && <p className="text-xs text-muted-foreground">No matching credentials.</p>}
+                {missing.map((id) => (
+                  <div key={id} className="flex items-start gap-2 rounded-md border border-red-500/60 bg-red-500/[0.06] p-2 text-xs text-red-300">
+                    <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <p>Not in your credentials: deleted, or no longer shared with you. Remove it to save.</p>
+                      <Button type="button" variant="secondary" size="sm" disabled={fieldDisabled} className="mt-1 h-7 px-2.5 text-xs" onClick={() => update(setting.key, selected.filter((selectedId) => selectedId !== id))}>Remove</Button>
+                    </div>
+                  </div>
+                ))}
+                {options.length === 0 && missing.length === 0 && <p className="text-xs text-muted-foreground">No matching credentials.</p>}
               </div>
             </Field>
           );
