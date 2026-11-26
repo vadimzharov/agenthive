@@ -1,0 +1,114 @@
+apiVersion: agenthive.io/v1alpha1
+kind: AgentCapability
+metadata:
+  name: registry
+  namespace: agenthive
+spec:
+  displayName: Container registry
+  shortName: registry
+  category: Build & ship
+  hiveLabel: REG
+  summary: An in-cluster container registry for push/pull
+  description: |
+    An in-cluster container registry for push/pull. Runs in a dedicated
+    capability namespace as a lightweight Deployment. The agent can push
+    images it builds with buildkitd to this registry, or pull images from
+    it. Isolated from other agents by NetworkPolicy.
+  compatibility:
+    agentTypes: ["*"]
+    modes: ["persistent", "task"]
+  requires:
+    toolbox: true
+    adminOnly: false
+  fleetSettings:
+    - key: image
+      type: image
+      default: '{"repository":"registry","tag":"2"}'
+    - key: resources
+      type: resources
+      default: '{"requests":{"cpu":"50m","memory":"64Mi"},"limits":{"memory":"512Mi"}}'
+    - key: label
+      type: string
+      default: "REG"
+      label: "Hive label"
+      max: 6
+  namespace:
+    podSecurity: restricted
+    deletePolicy: delete
+  chart:
+    oci: builtin://registry
+    version: 1.0.0
+    values: |
+      image:
+        repository: {{ .fleet.image.repository }}
+        tag: {{ .fleet.image.tag }}
+      resources: {{ .fleet.resources | toJson }}
+  agent:
+    env:
+      - name: REGISTRY_HOST
+        value: "registry.{{ .namespace }}.svc:5000"
+    access:
+      - port: 5000
+        from: ["agent", "buildkit"]
+  skill:
+    name: registry
+    content: |
+      ---
+      name: Pushing images to the bundled registry
+      description: Where to push a container image you just built with buildctl when no other registry has been configured for this environment -- use this whenever a build's push target isn't already established by the task, the repo's own convention, or an explicit instruction.
+      ---
+
+      This environment has a plain, unauthenticated container registry
+      (the official `registry:2` image) running in its own namespace,
+      reachable only from inside that namespace and from this environment's
+      own buildkitd -- no Ingress, no TLS, no login. It exists specifically as a default push target for
+      `buildctl` builds (see the buildkitd skill) when nothing else is
+      configured; it is NOT a general-purpose registry for anything
+      outside this environment.
+
+      ## Find the endpoint
+
+      Read `REGISTRY_HOST` with `printenv REGISTRY_HOST` (e.g.
+      `hive-<id>-registry.hive-<id>-registry.svc:5000`: the full name, because
+      buildkitd, which does the push, runs in another namespace). If it's unset, this feature isn't
+      enabled here -- don't assume a host/port of your own, ask instead.
+
+      ## Push
+
+      Since this registry has no TLS, the push needs the insecure flag on
+      buildctl's image exporter, not just a plain `type=image`:
+
+      ```
+      buildctl --addr "$BUILDKIT_HOST" build \
+        --frontend dockerfile.v0 \
+        --local context=<context-dir> \
+        --local dockerfile=<dockerfile-dir> \
+        --output type=image,name="$REGISTRY_HOST"/<repo>:<tag>,push=true,registry.insecure=true
+      ```
+
+      Omitting `registry.insecure=true` against this registry fails the
+      push outright (BuildKit refuses plain HTTP by default) -- confirmed
+      against a real `registry:2` instance before writing this. Pulling
+      the same image back (e.g. `crane pull`/`crane digest`, or another
+      instance's own `buildctl`/container runtime) needs the equivalent
+      "insecure/plain HTTP" opt-in on whatever's doing the pulling too --
+      this is a property of the registry, not something buildctl-specific.
+
+      ## Tag and repo naming
+
+      Same rule as the buildkitd skill: default to a tag traceable to a
+      specific commit, never a floating tag like `latest` unless
+      explicitly asked. There's no pre-existing convention to copy for the
+      repo name here (this registry only ever holds what gets pushed to
+      it this session) -- a short, descriptive name tied to what's being
+      built is fine.
+
+      ## Verify
+
+      ```
+      crane ls "$REGISTRY_HOST"/<repo> --insecure
+      ```
+
+      (`crane`'s own `--insecure` flag, same reasoning as buildctl's
+      `registry.insecure` above.) Don't report success on `buildctl
+      build`'s exit code alone.
