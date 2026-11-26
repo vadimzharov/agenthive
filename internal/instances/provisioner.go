@@ -2274,7 +2274,7 @@ func setNestedValue(m map[string]interface{}, key, value string) {
 
 // teardownCapabilityNamespaces removes the namespace, access policies, and
 // RBAC for each extension capability in spec.Capabilities that has a shortName.
-func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
 	// Handle the sandbox capability through the generic path (#326).
 	if spec.K8sSandboxEnabled {
 		cap, err := p.getSandboxCapability(ctx)
@@ -2316,7 +2316,7 @@ func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec Sto
 		if err != nil {
 			continue
 		}
-		if cap.Spec.ShortName == "" {
+		if cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
 			continue
 		}
 
@@ -2346,7 +2346,7 @@ func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec Sto
 // the same generic path as extension capabilities.
 // requireAbsent is true during create (refuses if namespace belongs to
 // another instance), false during update (updates in place).
-func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
+func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
 	sandboxSettings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
 
 	// Handle the sandbox capability through the generic path (#326).
@@ -2400,8 +2400,9 @@ func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec Stored
 			continue
 		}
 
-		// Only process capabilities with a shortName (they have a namespace).
-		if cap.Spec.ShortName == "" {
+		// Only definitions with a namespace block get a capability namespace
+		// (code-server, a sidecar with a shortName for its host, has none).
+		if cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
 			continue
 		}
 
@@ -2465,4 +2466,89 @@ func (p *Provisioner) getSandboxCapability(ctx context.Context) (*v1alpha1.Agent
 			},
 		},
 	}, nil
+}
+
+// applyCapabilityNamespaces ensures the capability namespaces this agent
+// should have, then tears down any other capability namespace labelled as
+// this agent's: an extension removed from the agent no longer leaves its
+// namespace (and whatever was deployed in it) behind.
+func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
+	if err := p.ensureDesiredCapabilityNamespaces(ctx, spec, requireAbsent); err != nil {
+		return err
+	}
+	return p.teardownOrphanCapabilityNamespaces(ctx, spec, p.desiredCapabilityNamespaces(ctx, spec))
+}
+
+// teardownCapabilityNamespaces removes every capability namespace of the
+// agent: those its spec still names, and any left from capabilities removed
+// earlier (found by label, not by the current spec).
+func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+	if err := p.teardownSpecCapabilityNamespaces(ctx, spec); err != nil {
+		return err
+	}
+	return p.teardownOrphanCapabilityNamespaces(ctx, spec, nil)
+}
+
+// desiredCapabilityNamespaces is the set of capability namespaces the agent's
+// current spec calls for.
+func (p *Provisioner) desiredCapabilityNamespaces(ctx context.Context, spec StoredSpec) map[string]bool {
+	desired := map[string]bool{}
+	if spec.K8sSandboxEnabled {
+		desired[spec.sandboxNamespace()] = true
+	}
+	if p.extensionRenderer == nil {
+		return desired
+	}
+	for id, raw := range spec.Capabilities {
+		if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil || cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
+			continue
+		}
+		desired[capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)] = true
+	}
+	return desired
+}
+
+// teardownOrphanCapabilityNamespaces tears down the agent's capability
+// namespaces (labelled with its instance ID and a capability) that aren't in
+// keep, honouring the capability's delete policy.
+func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, spec StoredSpec, keep map[string]bool) error {
+	list, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
+		LabelSelector: instanceIDLabel + "=" + spec.ID + ",agenthive.io/capability",
+	})
+	if err != nil {
+		return fmt.Errorf("listing capability namespaces: %w", err)
+	}
+	for _, ns := range list.Items {
+		if keep[ns.Name] || ns.DeletionTimestamp != nil {
+			continue
+		}
+		capID := ns.Labels["agenthive.io/capability"]
+		deletePolicy := "delete"
+		var cap *v1alpha1.AgentCapability
+		if p.extensionRenderer != nil {
+			if c, err := p.extensionRenderer.GetCapabilityCR(ctx, capID); err == nil {
+				cap = c
+				if c.Spec.Namespace != nil && c.Spec.Namespace.DeletePolicy == "retain" {
+					deletePolicy = "retain"
+				}
+			}
+		}
+		if capID == "k8s-sandbox" {
+			if settings, err := p.agentSettings.GetK8sSandboxSettings(ctx); err == nil && !settings.AutoDeleteNamespace {
+				deletePolicy = "retain"
+			}
+		}
+		_ = p.teardownCapabilityRBAC(ctx, ns.Name)
+		if cap != nil {
+			p.cleanupCapabilityAccessPolicies(ctx, ns.Name, cap)
+		}
+		if err := p.teardownCapabilityNamespace(ctx, ns.Name, deletePolicy); err != nil {
+			return fmt.Errorf("capability %s: %w", capID, err)
+		}
+	}
+	return nil
 }

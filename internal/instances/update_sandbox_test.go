@@ -407,3 +407,49 @@ func TestMigrateLegacySandboxBindingsIdempotent(t *testing.T) {
 		t.Fatal("agent-sa-admin should not exist")
 	}
 }
+
+// A capability namespace whose capability is no longer on the agent is torn
+// down on the next apply (found by label), and another agent's namespace is
+// never touched. Before this, removing an extension left its namespace behind
+// (found live on home-vmo-02).
+func TestApplyTearsDownOrphanCapabilityNamespaces(t *testing.T) {
+	spec := baseSandboxSpec()
+	spec.K8sSandboxEnabled = true
+	orphan := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+		Name: testInstanceNS + "-ide",
+		Labels: map[string]string{
+			managedByLabel: managedByValue, instanceIDLabel: testInstanceID,
+			"agenthive.io/capability": "code-server",
+		},
+	}}
+	otherAgent := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
+		Name: "hive-otheragent-ide",
+		Labels: map[string]string{
+			managedByLabel: managedByValue, instanceIDLabel: "otheragent",
+			"agenthive.io/capability": "code-server",
+		},
+	}}
+	p, client := newSandboxUpdateProvisioner(t, spec, orphan, otherAgent)
+	ctx := context.Background()
+
+	if err := p.applyCapabilityNamespaces(ctx, spec, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Get(ctx, orphan.Name, metav1.GetOptions{}); err == nil {
+		t.Errorf("orphan capability namespace %s still exists after apply", orphan.Name)
+	}
+	if _, err := client.CoreV1().Namespaces().Get(ctx, otherAgent.Name, metav1.GetOptions{}); err != nil {
+		t.Errorf("another agent's namespace %s was removed: %v", otherAgent.Name, err)
+	}
+	if _, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{}); err != nil {
+		t.Errorf("the sandbox namespace the agent still has was removed: %v", err)
+	}
+
+	// Deleting the agent removes every capability namespace it owns.
+	if err := p.teardownCapabilityNamespaces(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{}); err == nil {
+		t.Errorf("sandbox namespace %s still exists after teardown", testSandboxNS)
+	}
+}
