@@ -97,9 +97,10 @@ export function NamespaceDefaultsDialog({ open, onClose, capabilities = [], inst
   }
 
   // Which namespaces these defaults reach: extensions that declare a
-  // namespace (k8s-sandbox has its own settings), one per agent using each.
+  // namespace, one per agent using each. k8s-sandbox and BuildKit's build
+  // namespace (core) have their own settings.
   const reach = useMemo(() => {
-    const caps = capabilities.filter((c) => c.id !== "k8s-sandbox" && c.adds?.namespaces?.length > 0);
+    const caps = capabilities.filter((c) => c.tier === "extension" && c.id !== "k8s-sandbox" && c.adds?.namespaces?.length > 0);
     const namespaces = caps.reduce((n, c) => n + instances.filter((inst) => capabilityIdsOf(inst).includes(c.id)).length, 0);
     return { namespaces, caps: caps.map((c) => c.displayName || c.id) };
   }, [capabilities, instances]);

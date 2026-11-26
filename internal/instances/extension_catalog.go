@@ -88,22 +88,23 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 	}
 	info.FleetSettings = ExtensionFleetSchema(cap)
 
-	// Build Adds from agent spec.
+	// What the capability adds, from its definition: same shape as the
+	// hard-coded entries (empty lists, never null), including the capability
+	// namespace a namespace block creates (hive-<id>-<shortName>).
+	adds := &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, Surfaces: []string{}}
 	if cap.Spec.Agent != nil {
-		adds := &CapabilityAdds{}
 		for _, sc := range cap.Spec.Agent.Sidecars {
 			adds.Sidecars = append(adds.Sidecars, sc.Name)
 		}
-		if cap.Spec.Agent.PodSecurity != "" {
-			adds.PodSecurity = cap.Spec.Agent.PodSecurity
-		}
+		adds.PodSecurity = cap.Spec.Agent.PodSecurity
 		for _, s := range cap.Spec.Agent.Surfaces {
 			adds.Surfaces = append(adds.Surfaces, s.Key)
 		}
-		if len(adds.Sidecars) > 0 || adds.PodSecurity != "" || len(adds.Surfaces) > 0 {
-			info.Adds = adds
-		}
 	}
+	if cap.Spec.Namespace != nil && cap.Spec.ShortName != "" {
+		adds.Namespaces = append(adds.Namespaces, "hive-<id>-"+cap.Spec.ShortName)
+	}
+	info.Adds = adds
 
 	// Apply label override from fleet settings.
 	if capabilityseeds.IsSeed(cap.Name) {
