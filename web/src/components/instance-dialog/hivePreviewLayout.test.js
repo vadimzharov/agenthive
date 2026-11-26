@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { getHiveHexBounds, HIVE_PREVIEW_FRAME, HIVE_HEX_SIZE } from "./hivePreviewLayout.js";
+import { getHiveHexBounds, getHiveHexBoundsIn, hiveLayoutFor, HIVE_PREVIEW_FRAME, HIVE_HEX_SIZE, HIVE_PREVIEW_FRAME_LARGE, HIVE_HEX_SIZE_LARGE } from "./hivePreviewLayout.js";
 
 const RING1 = [
   { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
@@ -111,4 +111,25 @@ test("center hex (0,0) does not overlap ring-1 hexes", () => {
     const b = getHiveHexBounds(pos);
     assert.ok(!overlaps(center, b), `center overlaps ring1 ${pos.q},${pos.r}`);
   }
+});
+
+test("large layout: ring-1 hexes fit the large frame and don't overlap", () => {
+  const bounds = RING1.map((pos) => getHiveHexBoundsIn({ frame: HIVE_PREVIEW_FRAME_LARGE, hex: HIVE_HEX_SIZE_LARGE }, pos));
+  for (const b of bounds) {
+    assert.ok(b.left >= 0 && b.top >= 0 && b.left + b.width <= HIVE_PREVIEW_FRAME_LARGE.width && b.top + b.height <= HIVE_PREVIEW_FRAME_LARGE.height, `(${b.left}, ${b.top}) out of the large frame`);
+  }
+  for (let i = 0; i < bounds.length; i++) {
+    for (let j = i + 1; j < bounds.length; j++) {
+      const a = bounds[i], b = bounds[j];
+      const dx = (a.left + a.width / 2) - (b.left + b.width / 2), dy = (a.top + a.height / 2) - (b.top + b.height / 2);
+      assert.ok(Math.hypot(dx, dy) >= HIVE_HEX_SIZE_LARGE.width - 0.1, `hexes ${i} and ${j} overlap`);
+    }
+  }
+});
+
+test("hiveLayoutFor: large for one ring, compact once a second ring is needed", () => {
+  assert.deepStrictEqual(hiveLayoutFor(0).hex, HIVE_HEX_SIZE_LARGE);
+  assert.deepStrictEqual(hiveLayoutFor(6).hex, HIVE_HEX_SIZE_LARGE);
+  assert.deepStrictEqual(hiveLayoutFor(7).hex, HIVE_HEX_SIZE);
+  assert.deepStrictEqual(hiveLayoutFor(7).frame, HIVE_PREVIEW_FRAME);
 });

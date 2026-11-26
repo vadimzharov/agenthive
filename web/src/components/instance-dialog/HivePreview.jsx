@@ -1,6 +1,8 @@
 import React, { useMemo } from "react";
 import { cn } from "../../lib/utils";
-import { getHiveHexBounds, HIVE_PREVIEW_FRAME, HIVE_HEX_SIZE } from "./hivePreviewLayout.js";
+import { getHiveHexBoundsIn, hiveLayoutFor } from "./hivePreviewLayout.js";
+import { HintButton } from "./HintButton";
+import { Pill } from "./DialogStepper";
 
 const RING1_AXIAL = [
   { q: 1, r: -1 }, { q: 1, r: 0 }, { q: 0, r: 1 },
@@ -13,7 +15,7 @@ const RING2_AXIAL = [
 ];
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
-function Hex({ label, kind, className, badge, title, style, added, removed }) {
+function Hex({ label, kind, className, badge, title, style, added, removed, large }) {
   const isSkill = kind === "skill";
   const isSlot = kind === "slot";
   const outerBg = added ? "bg-sky-400" : removed ? "bg-red-400" : isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white";
@@ -24,7 +26,8 @@ function Hex({ label, kind, className, badge, title, style, added, removed }) {
       <div className={cn("absolute inset-0", outerBg)} style={{ clipPath: HEX_CLIP }} />
       <div
         className={cn(
-          "absolute inset-[2px] flex items-center justify-center font-bold text-[9px]",
+          "absolute inset-[2px] flex items-center justify-center font-bold",
+          large ? "text-[12px]" : "text-[9px]",
           innerColor,
           removed ? "line-through" : "",
         )}
@@ -115,6 +118,10 @@ export function HivePreview({
   }, [activeCapIds, removedCapIds, activeSkillNames, removedSkillNames, addedCapIds, addedSkillNames, catalogById]);
 
   const slots = [...RING1_AXIAL, ...RING2_AXIAL.slice(0, Math.max(0, hiveItems.length - 6))];
+  const layout = hiveLayoutFor(hiveItems.length);
+  const large = layout.hex.width > 60 && !compact;
+  const frame = compact ? hiveLayoutFor(99).frame : layout.frame;
+  const hexSize = compact ? hiveLayoutFor(99).hex : layout.hex;
 
   const nameDisplay = agentName || "Draft";
   const statusDisplay = editing ? "Running" : "Draft";
@@ -126,11 +133,11 @@ export function HivePreview({
   const credsLabel = credentialsCount === 1 ? "1 attached" : `${credentialsCount} attached`;
 
   const hiveArea = (
-    <div className="relative flex items-center justify-center" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
-      <div className="relative" style={{ width: HIVE_PREVIEW_FRAME.width, height: HIVE_PREVIEW_FRAME.height }}>
+    <div className="relative flex flex-1 items-center justify-center">
+      <div className="relative" style={{ width: frame.width, height: frame.height }}>
         {slots.map((pos, i) => {
           const item = hiveItems[i];
-          const bounds = getHiveHexBounds(pos);
+          const bounds = getHiveHexBoundsIn({ frame, hex: hexSize }, pos);
           return (
             <Hex
               key={item?.key || `slot-${i}`}
@@ -140,6 +147,7 @@ export function HivePreview({
               badge={editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
               added={!!item?.added}
               removed={!!item?.removed}
+              large={large}
               className={item?.removed ? "opacity-40" : ""}
               style={{
                 left: bounds.left,
@@ -153,10 +161,10 @@ export function HivePreview({
         <div
           className="absolute z-10 flex flex-col items-center justify-center gap-0.5"
           style={{
-            left: HIVE_PREVIEW_FRAME.width / 2 - HIVE_HEX_SIZE.width / 2,
-            top: HIVE_PREVIEW_FRAME.height / 2 - HIVE_HEX_SIZE.height / 2,
-            width: HIVE_HEX_SIZE.width,
-            height: HIVE_HEX_SIZE.height,
+            left: frame.width / 2 - hexSize.width / 2,
+            top: frame.height / 2 - hexSize.height / 2,
+            width: hexSize.width,
+            height: hexSize.height,
             clipPath: HEX_CLIP,
             background: "hsl(var(--background))",
             boxShadow: "0 0 8px hsl(var(--accent) / .4)",
@@ -164,33 +172,39 @@ export function HivePreview({
         >
           <div className="absolute inset-0 bg-white" style={{ clipPath: HEX_CLIP }} />
           <div className="absolute inset-[2px] flex flex-col items-center justify-center gap-0.5 bg-background" style={{ clipPath: HEX_CLIP }}>
-            <span className="max-w-full text-[7px] font-bold text-foreground truncate px-1">{nameDisplay}</span>
-            <span className="max-w-full text-[6px] text-muted-foreground uppercase tracking-wider px-1 truncate">{agentType || ""}</span>
-            <span className="text-[6px] font-semibold text-muted-foreground">{statusDisplay}</span>
+            <span className={cn("max-w-[80%] truncate font-bold text-foreground", large ? "text-[12px]" : "text-[7px]")}>{nameDisplay}</span>
+            {large && <span className="rounded-[3px] border border-border px-1 text-[7px] font-semibold uppercase tracking-wider text-muted-foreground">{agentType || ""}{mode === "task" ? " · task" : ""}</span>}
+            <span className={cn("flex items-center gap-1 font-semibold", large ? "text-[9px]" : "text-[6px]", editing ? "text-emerald-400" : "text-accent")}>
+              <span className={cn("inline-block rounded-full", large ? "h-[5px] w-[5px]" : "h-[3px] w-[3px]", editing ? "bg-emerald-400" : "bg-accent")} />
+              {statusDisplay}
+            </span>
           </div>
         </div>
       </div>
     </div>
   );
 
+  const psaPillClass = podSecurity?.level === "restricted"
+    ? "border-emerald-500/50 text-emerald-400"
+    : podSecurity?.level === "privileged"
+      ? "border-red-500/60 text-red-400"
+      : "border-accent/50 text-accent";
   const summaryRows = (
-    <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-      <div className="flex items-center justify-between">
-        <span>{capLabel}</span>
-        <span>{skillLabel}</span>
-      </div>
-      {podSecurity && (
-        <div className="flex items-center justify-between border-t border-border pt-1">
-          <span>Pod security</span>
-          <span className={cn(
-            "rounded-full px-2 py-0.5 text-[10px] font-medium",
-            podSecurity.level === "restricted" ? "border border-emerald-500/50 text-emerald-500" : "border border-amber-500/50 text-amber-500",
-          )}>
-            {podSecurity.level}
-          </span>
+    <div className="text-xs text-muted-foreground">
+      {!compact && (
+        <div className="flex items-center gap-3 pb-2 pt-1.5 text-[11px]">
+          <span className="flex items-center gap-1"><i className="inline-block h-3 w-[11px] bg-accent" style={{ clipPath: HEX_CLIP }} />capability</span>
+          <span className="flex items-center gap-1"><i className="relative inline-block h-3 w-[11px] bg-accent" style={{ clipPath: HEX_CLIP }}><i className="absolute inset-[2px] bg-card" style={{ clipPath: HEX_CLIP }} /></i>skill</span>
         </div>
       )}
-      <div className="flex items-center justify-between border-t border-border pt-1">
+      <div className="flex justify-between gap-2 border-t border-border py-1"><span>{capLabel} · {skillLabel}</span></div>
+      {podSecurity && (
+        <div className="flex items-center justify-between gap-2 border-t border-border py-1">
+          <span className="inline-flex items-center gap-1.5">Pod security <HintButton tip="psa" /></span>
+          <Pill className={psaPillClass}>{podSecurity.level}</Pill>
+        </div>
+      )}
+      <div className="flex justify-between gap-2 border-t border-border py-1">
         <span>Credentials</span>
         <span>{credsLabel}</span>
       </div>
@@ -207,12 +221,13 @@ export function HivePreview({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
-        Live Hive preview
-      </p>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex items-center gap-2 px-4 pt-3.5">
+        <b className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Live Hive preview</b>
+        {editing && <Pill className="border-sky-500/50 text-sky-400">pending changes</Pill>}
+      </div>
       {hiveArea}
-      {summaryRows}
+      <div className="px-4 pb-3.5">{summaryRows}</div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Info, TriangleAlert, ArrowDownCircle, Lock } from "lucide-react";
+import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -17,7 +17,7 @@ import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxI
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
-import { DialogStepper, DIALOG_STEPS as STEPPER_STEPS } from "./instance-dialog/DialogStepper";
+import { DialogStepper } from "./instance-dialog/DialogStepper";
 import { RepoPicker } from "./RepoPicker";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
@@ -899,20 +899,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
 
-  const stepStatuses = STEPS.map((step, i) => {
-    if (stepHasError(i)) return "error";
-    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
-    return "";
-  });
-  const stepperStatus = STEPPER_STEPS.map((step) => {
-    const index = STEPS.findIndex((candidate) => candidate.stepperId === step.id);
-    return stepStatuses[index];
-  });
   const nameErrors = [
     !form.name.trim() ? "Name is required" : !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) ? "Name: lowercase letters, digits and '-'" : "",
     error && error.toLowerCase().includes("name") ? error : "",
   ].filter(Boolean);
   const nameError = nameTouched || editingName ? nameErrors[0] : "";
+  const stepStatuses = STEPS.map((step, i) => {
+    if (stepHasError(i) || (step.id === "agent" && nameError)) return "error";
+    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
+    return "";
+  });
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -1168,20 +1164,36 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     });
   }
 
+  // Step titles' lead lines, worded as in docs/design/245/mockup.html.
   const stepIntros = {
-    agent: "The essentials. With the defaults below, you can create the agent right after this step.",
-    repos: "Git repositories cloned into the agent's workspace once, when it's created.",
-    caps: "What gets deployed next to the agent. Each one is a hex in the preview.",
-    skills: "Instructions the agent can read, one SKILL.md each.",
+    agent: editingName
+      ? "The essentials. The agent and mode were set at creation."
+      : "The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.",
+    repos: editingName
+      ? "Cloned when the agent was created. Editing the agent never re-clones."
+      : "Git repositories cloned into the agent's workspace once, when it's created. Optional: without one, the workspace starts empty.",
+    caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
+    skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
     creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
     review: editingName
-      ? "Everything this agent has. Jump to any part to change it."
-      : "Everything that will be created. Create runs the name/namespace precheck first.",
+      ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
+      : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",
   };
+  const stepTitle = activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
+  // The footer's status line (mockup: left of the buttons).
+  const footerMessage = editingName
+    ? ""
+    : !form.name.trim()
+      ? "Give it a name (top) to create; every other step is optional."
+      : nameErrors.length
+        ? "Fix the name (top) to create."
+        : stepStatuses.includes("error")
+          ? "Fix the marked steps to create."
+          : "Ready: every remaining step is optional.";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-w-[1180px]">
+      <DialogContent size="xl" className="max-w-[1120px] rounded-[14px] p-0">
         <form onSubmit={handleSubmit}>
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
@@ -1193,13 +1205,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             agentType={form.agentType}
             mode={form.mode}
             stepStatus={stepStatuses}
+            stepChanged={STEPS.map((_, i) => stepChanged(i))}
             visitedSteps={[...visitedSteps]}
           >
             <DialogBody className="px-0 pb-0 flex flex-col">
-              <div className="flex h-[480px] min-h-0">
-                <div className="flex-1 overflow-y-auto px-6 py-5">
-                  <h3 className="mb-1 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
-                  <p className="mb-4 text-xs text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
+              <div className="flex min-h-0 flex-col sm:h-[600px] sm:max-h-[calc(100vh-260px)] lg:flex-row">
+                <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:px-6">
+                  <h3 className="mb-1 text-[15px] font-semibold text-foreground">{stepTitle}</h3>
+                  <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
                 {activeStep === 5 && (
                   <>
                     <div className="divide-y divide-border rounded-md border border-border">
@@ -1911,7 +1924,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 )}
               </div>
 
-              <aside className="hidden lg:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
+              <aside className="hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-border bg-[hsl(240_4%_6.5%)] lg:flex">
                   <HivePreview
                     capabilities={capabilities}
                     catalog={catalog}
@@ -1984,7 +1997,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
-          <DialogFooter className="flex-col sm:flex-row">
+          <DialogFooter className="flex-col items-stretch gap-2 bg-transparent px-5 py-3 sm:flex-row sm:items-center sm:py-3">
+            {footerMessage && <span className="text-xs text-muted-foreground sm:mr-auto">{footerMessage}</span>}
+            {!footerMessage && <span className="hidden sm:mr-auto sm:block" />}
             {applying ? (
               <Button
                 type="button"
@@ -2002,8 +2017,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 Cancel
               </Button>
             )}
-            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)} className="w-full sm:w-auto">Back</Button>}
-            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)} className="w-full sm:w-auto">Next: {STEPS[activeStep + 1].label}</Button>}
+            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="w-full sm:w-auto"><ArrowLeft className="h-3 w-3" /> Back</Button>}
+            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="w-full sm:w-auto"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
             <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="w-full sm:w-auto">
               {submitting
                 ? editingName
