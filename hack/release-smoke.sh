@@ -18,6 +18,8 @@ LLM_KEY_ENV=LLM_API_KEY
 LOCAL_PORT=0
 RECOVER_TIMEOUT=600
 DELETE_RECORD_TIMEOUT=180
+REQUEST_TIMEOUT=900
+SHORT_TIMEOUT=30
 PREFIX=""
 CURRENT_ROW=""
 AH=""
@@ -40,6 +42,7 @@ usage() {
         '  --llm-key-env NAME      Env key name for LLM API key (default: LLM_API_KEY)' \
         '  --recover-timeout SECS  Timeout for post-upgrade recovery (default: 600)' \
         '  --delete-record-timeout SECS  Timeout for delete row record wait (default: 180)' \
+        '  --request-timeout SECS  Timeout for waiting API calls (default: 900)' \
         '  --self-test             Run offline unit tests' \
         '  --help                  Show this help'
 }
@@ -104,7 +107,7 @@ wait_namespaces_gone() {
 delete_instance_via_api() {
     local id=$1 timeout=${2:-120}
     local http_code
-    http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
         -X DELETE "$AH/api/instances/$id?confirm=true&wait=true") || true
     if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
         printf 'WARN: DELETE %s returned %s\n' "$id" "$http_code" >&2
@@ -115,7 +118,7 @@ delete_instance_via_api() {
         return 1
     fi
     local rc
-    rc=$(curl -sS -o /dev/null -w '%{http_code}' "$AH/api/instances/$id") || true
+    rc=$(ah_curl_short -o /dev/null -w '%{http_code}' "$AH/api/instances/$id") || true
     if [[ "$rc" != 404 ]]; then
         printf 'WARN: instance record %s still exists (HTTP %s)\n' "$id" "$rc" >&2
         return 1
@@ -127,17 +130,17 @@ cleanup_ids() {
     local id name instances
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
-        name=$(curl -sS "$AH/api/instances/$id" 2>/dev/null | jq -r '.spec.name // empty' || true)
+        name=$(ah_curl_short "$AH/api/instances/$id" 2>/dev/null | jq -r '.spec.name // empty' || true)
         if [[ -n "$name" && "$name" == "$PREFIX"-* ]]; then
             delete_instance_via_api "$id" 120 || true
         fi
     done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
-    instances=$(curl -fsS "$AH/api/instances" 2>/dev/null || true)
+    instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null || true)
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
         delete_instance_via_api "$id" 120 || true
     done < <(jq -r --arg prefix "$PREFIX-" '[.[] | select(.spec.name | startswith($prefix)) | .spec.id] | .[]' <<<"$instances" 2>/dev/null || true)
-    instances=$(curl -fsS "$AH/api/instances" 2>/dev/null || true)
+    instances=$(ah_curl_short "$AH/api/instances" 2>/dev/null || true)
     local remaining
     remaining=$(jq -r --arg prefix "$PREFIX-" '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' <<<"$instances" 2>/dev/null || true)
     [[ -z "$remaining" ]] || printf 'WARN: run instance records remain after cleanup: %s\n' "$remaining" >&2
@@ -188,6 +191,16 @@ register_id() {
 }
 
 # ---- Helpers ----
+
+# ah_curl_short — curl with a short timeout for non-blocking GETs/DELETEs.
+ah_curl_short() {
+    curl -sS --max-time "$SHORT_TIMEOUT" "$@"
+}
+
+# ah_curl_wait — curl with --max-time for calls that block (wait=true).
+ah_curl_wait() {
+    curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
+}
 
 # classify_state_ids writes releaseIds and recoverIds into the state file.
 # Args: <state-file> <has-release-fn>
@@ -247,7 +260,7 @@ wait_records_gone() {
 
 credential_id() {
     local name=$1 kind=$2
-    curl -fsS "$AH/api/credentials" | jq -r --arg name "$name" --arg kind "$kind" \
+    ah_curl_short "$AH/api/credentials" | jq -r --arg name "$name" --arg kind "$kind" \
         '[.[] | select(.name == $name and .kind == $kind) | .id][0] // empty'
 }
 
@@ -267,7 +280,7 @@ start_port_forward() {
     sleep 3
     kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see /tmp/release-smoke-pf.log"
     AH="http://127.0.0.1:${port}"
-    curl -fsS "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
+    ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
 }
 
 check_guards() {
@@ -303,13 +316,14 @@ create_instance() {
     local http_code response id phase elapsed=0
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
-    http_code=$(curl -sS -o /tmp/ah-response-$$.json -w '%{http_code}' \
+    # --max-time from ah_curl_wait turns a stuck create into a timeout.
+    http_code=$(ah_curl_wait -o /tmp/ah-response-$$.json -w '%{http_code}' \
         -X POST "$AH/api/instances?wait=true" \
-        -H 'Content-Type: application/json' -d "$payload")
-    response=$(cat /tmp/ah-response-$$.json)
+        -H 'Content-Type: application/json' -d "$payload") || true
+    response=$(cat /tmp/ah-response-$$.json 2>/dev/null || true)
     rm -f /tmp/ah-response-$$.json
 
-    # Register the ID immediately, even on failure, so the trap can clean up.
+    # Register the ID immediately, even on failure/timeout, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
     if [[ -n "$id" ]]; then
         register_id "$id"
@@ -326,7 +340,7 @@ create_instance() {
 
     # Poll to Running / Succeeded.
     while ((elapsed < timeout)); do
-        response=$(curl -fsS "$AH/api/instances/$id") || return 1
+        response=$(ah_curl_short "$AH/api/instances/$id") || return 1
         phase=$(jq -r '.phase // empty' <<<"$response")
         if [[ "$phase" == Running || "$phase" == Succeeded ]]; then
             printf '%s\n' "$response"
@@ -371,7 +385,7 @@ check_psa() {
 # git status in the agent container (review point 5: use workloadName-0 pod).
 check_clone() {
     local id=$1 instance targets path pod container output
-    instance=$(curl -fsS "$AH/api/instances/$id") || return 1
+    instance=$(ah_curl_short "$AH/api/instances/$id") || return 1
     targets=$(jq '.cloneTargets | length' <<<"$instance")
     ((targets > 0)) || return 1
     path=$(jq -r '.cloneTargets[0].path // empty' <<<"$instance")
@@ -532,7 +546,7 @@ run_task_row() {
     fi
     # Check the credential has the required key (exact match, not substring).
     local env_keys has_key
-    env_keys=$(curl -fsS "$AH/api/credentials" | jq -r --arg id "$llm_id" \
+    env_keys=$(ah_curl_short "$AH/api/credentials" | jq -r --arg id "$llm_id" \
         '[.[] | select(.id == $id) | .envKeys[]?] | join(",")' 2>/dev/null || true)
     has_key=false
     IFS=',' read -ra _key_arr <<<"$env_keys"
@@ -548,7 +562,7 @@ run_task_row() {
     fi
     # Read LLM settings from the API and attach them.
     local llm_base_url llm_models llm_settings
-    llm_settings=$(curl -fsS "$AH/api/settings/llm-endpoints" 2>/dev/null) || true
+    llm_settings=$(ah_curl_short "$AH/api/settings/llm-endpoints" 2>/dev/null) || true
     if [[ -n "$llm_settings" && "$llm_settings" != "[]" && "$llm_settings" != "null" ]]; then
         llm_base_url=$(jq -r '.[0].baseUrl // empty' <<<"$llm_settings")
         llm_models=$(jq -c '.[0].models // []' <<<"$llm_settings")
@@ -601,7 +615,7 @@ run_task_row() {
     # For task mode, poll until Succeeded (create_instance may return on Running).
     local elapsed=0
     while ((elapsed < 300)); do
-        instance=$(curl -fsS "$AH/api/instances/$id") || break
+        instance=$(ah_curl_short "$AH/api/instances/$id") || break
         task_status=$(jq -r '.spec.taskStatus // empty' <<<"$instance")
         if [[ "$task_status" == Succeeded ]]; then
             break
@@ -646,7 +660,7 @@ run_edit_restart() {
 
     # Edit: set resourceLimitsMemory.
     local http_code
-    http_code=$(curl -sS -o /tmp/ah-edit-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o /tmp/ah-edit-$$.json -w '%{http_code}' \
         -X PUT "$AH/api/instances/$id?wait=true" \
         -H 'Content-Type: application/json' -d '{"resourceLimitsMemory":"3Gi"}')
     if [[ "$http_code" != 200 ]]; then
@@ -668,7 +682,7 @@ run_edit_restart() {
     fi
 
     # Restart.
-    http_code=$(curl -sS -o /tmp/ah-restart-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o /tmp/ah-restart-$$.json -w '%{http_code}' \
         -X POST "$AH/api/instances/$id/restart?wait=true" \
         -H 'Content-Type: application/json')
     if [[ "$http_code" != 200 ]]; then
@@ -681,7 +695,7 @@ run_edit_restart() {
     # Poll until Running and restartPending is false (review point 8).
     local elapsed=0 inst restart_pending
     while ((elapsed < 600)); do
-        inst=$(curl -fsS "$AH/api/instances/$id") || { fail_row "$row" "$((SECONDS-start))s" 'poll failed'; cleanup_row_ids "$row"; return 0; }
+        inst=$(ah_curl_short "$AH/api/instances/$id") || { fail_row "$row" "$((SECONDS-start))s" 'poll failed'; cleanup_row_ids "$row"; return 0; }
         restart_pending=$(jq -r '.restartPending | tostring' <<<"$inst")
         # restartPending drops to false as soon as the restart is accepted,
         # while the old pod may still be Running: also wait for the pod to be
@@ -762,7 +776,7 @@ run_upgrade_rerender() {
     if [[ -z "$prev" ]]; then
         # Review point 6: select highest stable v* below running version.
         local running_ver
-        running_ver=$(curl -fsS "$AH/api/version" | jq -r '.version // empty')
+        running_ver=$(ah_curl_short "$AH/api/version" | jq -r '.version // empty')
         prev=$(select_prev_tag "$running_ver")
     fi
     if [[ -z "$prev" ]]; then
@@ -851,7 +865,7 @@ run_upgrade_rerender() {
 
         # Trigger Update via API (re-renders with current chart).
         local update_http
-        update_http=$(curl -sS -o /dev/null -w '%{http_code}' \
+        update_http=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
             -X POST "$AH/api/instances/$id/update?wait=true" \
             -H 'Content-Type: application/json')
         if [[ "$update_http" != 200 ]]; then
@@ -863,7 +877,7 @@ run_upgrade_rerender() {
 
         # Verify status and phase.
         status=$(helm status "$release" -n "$ns" -o json | jq -r '.info.status')
-        instance=$(curl -fsS "$AH/api/instances/$id") || {
+        instance=$(ah_curl_short "$AH/api/instances/$id") || {
             fail_row "$row" "$((SECONDS-start))s" "could not GET instance after update"
             rm -f "$old_manifest" "$old_values" "$new_manifest"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
@@ -932,13 +946,13 @@ update_all_owned() {
 
 run_update_all() {
     local start=$SECONDS instances foreign response
-    instances=$(curl -fsS "$AH/api/instances") || { fail_row update-all "$((SECONDS-start))s" 'could not list instances'; return 0; }
+    instances=$(ah_curl_short "$AH/api/instances") || { fail_row update-all "$((SECONDS-start))s" 'could not list instances'; return 0; }
     if ! update_all_owned "$instances" "$PREFIX"; then
         foreign=$(jq -r --arg prefix "$PREFIX" '[.[] | select(.updateAvailable != null) | select(.spec.name | startswith($prefix + "-") | not) | .spec.name] | join(", ")' <<<"$instances")
         skip_row update-all "foreign outdated instances: $foreign"
         return 0
     fi
-    response=$(curl -fsS -X POST "$AH/api/instances/update-all" -H 'Content-Type: application/json') || { fail_row update-all "$((SECONDS-start))s" 'update-all request failed'; return 0; }
+    response=$(ah_curl_wait -X POST "$AH/api/instances/update-all" -H 'Content-Type: application/json') || { fail_row update-all "$((SECONDS-start))s" 'update-all request failed'; return 0; }
     if [[ $(jq -r '.errors // 0' <<<"$response") != 0 ]]; then
         fail_row update-all "$((SECONDS-start))s" 'one or more updates failed'
         return 0
@@ -948,13 +962,13 @@ run_update_all() {
 
 run_auth_rows() {
     local mode=$1 actual role start=$SECONDS
-    actual=$(curl -fsS "$AH/api/auth/config" | jq -r '.mode')
+    actual=$(ah_curl_short "$AH/api/auth/config" | jq -r '.mode')
     if [[ "$actual" != "$mode" ]]; then
         skip_row "auth-$mode" "auth mode is $actual"
         return 0
     fi
     if [[ "$mode" == none ]]; then
-        role=$(curl -fsS "$AH/api/auth/me" | jq -r '.role')
+        role=$(ah_curl_short "$AH/api/auth/me" | jq -r '.role')
         if [[ "$role" != admin ]]; then
             fail_row auth-none "$((SECONDS-start))s" "role is $role"
             return 0
@@ -982,7 +996,7 @@ run_delete_row() {
     # Delete each instance via API (never kubectl delete).
     for id in "${ids_to_delete[@]}"; do
         local http_code
-        http_code=$(curl -sS -o /dev/null -w '%{http_code}' \
+        http_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
             -X DELETE "$AH/api/instances/$id?confirm=true&wait=true")
         if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
             fail_row "$row" "$((SECONDS-start))s" "DELETE $id returned $http_code"
@@ -1015,7 +1029,7 @@ run_delete_row() {
     # Poll GET /api/instances until none of the run's IDs is listed (timeout).
     if $all_gone; then
         _delete_record_lister() {
-            curl -fsS "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
+            ah_curl_short "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
                 '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true
         }
         if ! wait_records_gone _delete_record_lister "$DELETE_RECORD_TIMEOUT" 2; then
@@ -1287,6 +1301,7 @@ parse_args() {
             --llm-key-env) (($# >= 2)) || die 'missing --llm-key-env value'; LLM_KEY_ENV=$2; shift 2 ;;
             --recover-timeout) (($# >= 2)) || die 'missing --recover-timeout value'; RECOVER_TIMEOUT=$2; shift 2 ;;
             --delete-record-timeout) (($# >= 2)) || die 'missing --delete-record-timeout value'; DELETE_RECORD_TIMEOUT=$2; shift 2 ;;
+            --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
             --self-test) run_self_test; exit 0 ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
@@ -1377,7 +1392,7 @@ main() {
             local phase elapsed=0 last_error=""
             # Poll GET /api/instances/<id> until phase=Running.
             while ((elapsed < RECOVER_TIMEOUT)); do
-                instance=$(curl -sS "$AH/api/instances/$id" 2>/dev/null) || { last_error="API error"; break; }
+                instance=$(ah_curl_short "$AH/api/instances/$id" 2>/dev/null) || { last_error="API error"; break; }
                 phase=$(jq -r '.phase // empty' <<<"$instance")
                 if [[ "$phase" == Running ]]; then
                     break
@@ -1389,7 +1404,7 @@ main() {
             if [[ "$phase" != Running ]]; then
                 # Try one POST /update?wait=true as last resort.
                 local update_http
-                update_http=$(curl -sS -o /tmp/ah-recover-update-$$.json -w '%{http_code}' \
+                update_http=$(ah_curl_wait -o /tmp/ah-recover-update-$$.json -w '%{http_code}' \
                     -X POST "$AH/api/instances/$id/update?wait=true" \
                     -H 'Content-Type: application/json') || true
                 if [[ "$update_http" == "200" ]]; then
@@ -1432,7 +1447,7 @@ main() {
             [[ -n "$id" ]] || continue
             row_start=$SECONDS
             local http_code
-            http_code=$(curl -sS -o /tmp/ah-update-$$.json -w '%{http_code}' \
+            http_code=$(ah_curl_wait -o /tmp/ah-update-$$.json -w '%{http_code}' \
                 -X POST "$AH/api/instances/$id/update?wait=true" \
                 -H 'Content-Type: application/json')
             if [[ "$http_code" != 200 ]]; then
