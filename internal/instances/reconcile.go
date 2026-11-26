@@ -602,6 +602,9 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 
 	if !spec.K8sSandboxEnabled && recorded {
 		if err := steps.run(ctx, stepSandboxOff, func() error {
+			if err := p.uninstallCapabilityChart(ctx, spec.sandboxNamespace()); err != nil {
+				return fmt.Errorf("uninstalling sandbox chart: %w", err)
+			}
 			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
 			if err != nil {
 				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)

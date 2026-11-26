@@ -2281,6 +2281,11 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 		cap, err := p.getSandboxCapability(ctx)
 		if err == nil {
 			capNS := spec.sandboxNamespace()
+			if cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
+				if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
+					return fmt.Errorf("k8s-sandbox: uninstalling chart: %w", err)
+				}
+			}
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
 			settings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
@@ -2546,6 +2551,11 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		if capID == "k8s-sandbox" {
 			if settings, err := p.agentSettings.GetK8sSandboxSettings(ctx); err == nil && !settings.AutoDeleteNamespace {
 				deletePolicy = "retain"
+			}
+		}
+		if cap != nil && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
+			if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
+				return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
 			}
 		}
 		if cap != nil && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
