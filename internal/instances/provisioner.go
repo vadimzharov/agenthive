@@ -168,6 +168,16 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return nil, err
 	}
+	if err := validateQuantities(map[string]string{
+		"storageConfigSize":      req.StorageConfigSize,
+		"storageDataSize":        req.StorageDataSize,
+		"storageWorkspaceSize":   req.StorageWorkspaceSize,
+		"resourceRequestsCpu":    req.ResourceRequestsCPU,
+		"resourceRequestsMemory": req.ResourceRequestsMemory,
+		"resourceLimitsMemory":   req.ResourceLimitsMemory,
+	}); err != nil {
+		return nil, err
+	}
 	if mode == "task" {
 		if req.TaskInstructions == "" {
 			return nil, fmt.Errorf("taskInstructions is required when mode is \"task\"")
@@ -761,6 +771,16 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	if err := ValidateVolumeRetentionPolicy(req.VolumeRetentionPolicy); err != nil {
 		return checkCreateWarnings{}, err
 	}
+	if err := validateQuantities(map[string]string{
+		"storageConfigSize":      req.StorageConfigSize,
+		"storageDataSize":        req.StorageDataSize,
+		"storageWorkspaceSize":   req.StorageWorkspaceSize,
+		"resourceRequestsCpu":    req.ResourceRequestsCPU,
+		"resourceRequestsMemory": req.ResourceRequestsMemory,
+		"resourceLimitsMemory":   req.ResourceLimitsMemory,
+	}); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	toolsRepository, toolsTag, err := p.agentSettings.GetToolsImage(ctx)
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("resolving default tools image: %w", err)
@@ -865,6 +885,16 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if err != nil {
 		return checkCreateWarnings{}, fmt.Errorf("loading instance: %w", err)
 	}
+	if err := validateQuantities(map[string]string{
+		"storageConfigSize":      firstNonEmpty(req.StorageConfigSize, existing.StorageConfigSize),
+		"storageDataSize":        firstNonEmpty(req.StorageDataSize, existing.StorageDataSize),
+		"storageWorkspaceSize":   firstNonEmpty(req.StorageWorkspaceSize, existing.StorageWorkspaceSize),
+		"resourceRequestsCpu":    firstNonEmpty(req.ResourceRequestsCPU, existing.ResourceRequestsCPU),
+		"resourceRequestsMemory": firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory),
+		"resourceLimitsMemory":   firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory),
+	}); err != nil {
+		return checkCreateWarnings{}, err
+	}
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return checkCreateWarnings{}, err
 	}
@@ -956,6 +986,16 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 		if err := validateOpencodeConfigJSON(*req.OpencodeConfigJSON); err != nil {
 			return nil, err
 		}
+	}
+	if err := validateQuantities(map[string]string{
+		"storageConfigSize":      firstNonEmpty(req.StorageConfigSize, existing.StorageConfigSize),
+		"storageDataSize":        firstNonEmpty(req.StorageDataSize, existing.StorageDataSize),
+		"storageWorkspaceSize":   firstNonEmpty(req.StorageWorkspaceSize, existing.StorageWorkspaceSize),
+		"resourceRequestsCpu":    firstNonEmpty(req.ResourceRequestsCPU, existing.ResourceRequestsCPU),
+		"resourceRequestsMemory": firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory),
+		"resourceLimitsMemory":   firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory),
+	}); err != nil {
+		return nil, err
 	}
 
 	spec := *existing

@@ -3,6 +3,8 @@ package instances
 import (
 	"encoding/json"
 	"fmt"
+
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // HasFlatCapabilityFields returns true when any of the deprecated flat
@@ -791,7 +793,23 @@ func validateSettingValue(schema SettingSchema, raw json.RawMessage) error {
 			}
 		}
 		return nil
-	case "int", "quantity", "image", "resources", "secret", "quota":
+	case "quantity":
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil {
+			return err
+		}
+		if s == "" {
+			return nil
+		}
+		q, err := resource.ParseQuantity(s)
+		if err != nil {
+			return fmt.Errorf("must be a Kubernetes quantity like 5Gi")
+		}
+		if q.Sign() <= 0 {
+			return fmt.Errorf("must be greater than zero")
+		}
+		return nil
+	case "int", "image", "resources", "secret", "quota":
 		// These are validated more strictly in the API layer.
 		return nil
 	default:

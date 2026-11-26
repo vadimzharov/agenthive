@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
@@ -36,3 +37,24 @@ func normalizeRetention(policy string) string {
 	}
 	return policy
 }
+
+func validateQuantities(fields map[string]string, requiredFields ...string) error {
+	required := make(map[string]bool, len(requiredFields))
+	for _, field := range requiredFields {
+		required[field] = true
+	}
+	for field, value := range fields {
+		if value == "" && !required[field] {
+			continue
+		}
+		quantity, err := resource.ParseQuantity(value)
+		if err != nil {
+			return fmt.Errorf("%s %q: must be a Kubernetes quantity like 5Gi", field, value)
+		}
+		if quantity.Sign() <= 0 {
+			return fmt.Errorf("%s %q: must be greater than zero", field, value)
+		}
+	}
+	return nil
+}
+
