@@ -1473,7 +1473,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	currentChartHash := ChartHash()
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, settingsErr, currentChartHash))
+		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs), settingsErr, currentChartHash))
 	}
 	return out, nil
 }
@@ -1533,8 +1533,17 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if err != nil {
 		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
 	}
-	inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
-	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, err, ChartHash())
+	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs), err, ChartHash())
+}
+
+// specRenderInputs adds one spec's capability definition hashes (only the
+// capabilities it has) to the fleet-wide render inputs, as the render path
+// does. List and Get must both use it: without the hashes every agent with
+// an extension capability looks outdated ("capability <id> changed").
+func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs) renderInputs {
+	in := shared
+	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+	return in
 }
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {

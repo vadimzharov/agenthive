@@ -514,3 +514,61 @@ func TestApplyCapabilityChartsSkipsHardcoded(t *testing.T) {
 		t.Errorf("installs = %d (calls %v), want 1 (the registry)", installed, installer.calls)
 	}
 }
+
+// TestSpecRenderInputsNoFalseUpdate: an agent rendered with its
+// capability definition hashes must not look outdated when compared
+// through specRenderInputs (what List and Get use). Before the fix List
+// compared without the hashes, so every agent with the registry showed
+// "Update available: capability registry changed" right after an update
+// (found on k8s-03).
+func TestSpecRenderInputsNoFalseUpdate(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	p := &Provisioner{k8s: k8sClient, agentSettings: settings, cfg: DefaultConfig(), extensionRenderer: NewExtensionRenderer(ctrlClient, "agenthive")}
+
+	spec := StoredSpec{
+		ID:        "aaaaaaaa",
+		Name:      "agent",
+		Namespace: "hive-aaaaaaaa",
+		AgentType: AgentOpenCode,
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":  json.RawMessage(`{"delivery":"copy"}`),
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+	shared, err := p.loadRenderInputs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered := p.specRenderInputs(ctx, spec, shared)
+	if rendered.capabilityHashes["registry"] == "" {
+		t.Fatalf("no registry definition hash: %v", rendered.capabilityHashes)
+	}
+	spec.RenderedWithCR = computeRenderedWith(spec, rendered).toCR()
+
+	if got := computeUpdateAvailable(spec, p.specRenderInputs(ctx, spec, shared), nil, ChartHash()); got != nil {
+		t.Errorf("update available right after rendering: %v", got.Reasons)
+	}
+	// The old List behaviour (shared inputs, no per-spec hashes) reports a
+	// change: this is what the helper prevents.
+	if got := computeUpdateAvailable(spec, shared, nil, ChartHash()); got == nil || !contains(got.Reasons, "capability registry changed") {
+		t.Errorf("without per-spec hashes, want \"capability registry changed\", got %v", got)
+	}
+}
