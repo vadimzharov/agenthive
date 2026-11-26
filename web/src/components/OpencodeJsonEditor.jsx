@@ -220,7 +220,7 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys, reg
       )}
       {managedKeys.length > 0 && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          Managed by the <span className="font-medium">LLM provider</span> section:{" "}
+          Managed by the <span className="font-medium">LLM gateway (Agent step)</span>:{' '}
           {managedKeys.map((k, i) => (
             <React.Fragment key={k.key}>
               {i > 0 ? ", " : ""}
