@@ -38,6 +38,10 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	desired.Namespace = ns
+	seedHash := hash(seed.YAML)
+	baselineSpecHash, _ := specHash(desired.Spec)
+	desired.Status.SeededHash = seedHash
+	desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
 
 	// Pre-create with seeded status so status subresource is registered.
 	c := newFakeSeedClient(t, &desired)
