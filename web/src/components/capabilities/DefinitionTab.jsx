@@ -249,6 +249,11 @@ export function DefinitionTab({ id }) {
           </Button>
         </div>
         {!hasCompleteSpec && <p className="text-xs text-muted-foreground">Validation is unavailable until the detail API returns the complete definition spec.</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {saved && <p role="status" className="text-sm text-emerald-600">Definition saved.</p>}
+        <div className="flex justify-end">
+          <Button type="button" onClick={save} disabled={!hasCompleteSpec || saving || (yamlMode && !!yamlError)}>{saving ? "Saving…" : "Save definition"}</Button>
+        </div>
         {validation && (
           <div role={validation.valid ? "status" : "alert"} className={`rounded-md border p-3 text-sm ${validation.valid ? "border-emerald-500/30 bg-emerald-500/10" : "border-destructive/40 bg-destructive/10"}`}>
             {validation.valid ? <p>Definition is valid.</p> : <>
