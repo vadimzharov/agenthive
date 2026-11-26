@@ -726,17 +726,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     ev.preventDefault();
     setError("");
 
-    if (opencodeJsonError) {
-      setActiveStep(0);
-      setError("opencode.json is not valid JSON -- fix it before saving.");
+    if (blocked) {
+      if (firstStep !== null) setActiveStep(firstStep);
       return;
     }
 
-    // Refuse submit when a step has a blocking error (Enter in a field
-    // submits the form even though the button is disabled).
-    if (blocked) {
-      if (firstStep !== null) setActiveStep(firstStep);
-      setError(blockingMessage);
+    if (opencodeJsonError) {
+      setActiveStep(0);
+      setError("opencode.json is not valid JSON -- fix it before saving.");
       return;
     }
 
@@ -1295,13 +1292,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     ? blocked
       ? blockingMessage
       : ""
-    : !form.name.trim()
-      ? "Give it a name (top) to create; every other step is optional."
-      : nameErrors.length
-        ? "Fix the name (top) to create."
-        : stepStatuses.includes("error")
-          ? "Fix the marked steps to create."
-          : "Ready: every remaining step is optional.";
+    : blocked
+      ? blockingMessage
+      : !form.name.trim()
+        ? "Give it a name (top) to create; every other step is optional."
+        : nameErrors.length
+          ? "Fix the name (top) to create."
+          : stepStatuses.includes("error")
+            ? "Fix the marked steps to create."
+            : "Ready: every remaining step is optional.";
 
 
   // The Toolbox's settings, shown when its row is configured in the
