@@ -117,9 +117,9 @@ func validateObject(namespace string, obj *unstructured.Unstructured) error {
 		if serviceType != "" && serviceType != "ClusterIP" {
 			return fmt.Errorf("Service/%s: type %q is not allowed; only ClusterIP is permitted", name, serviceType)
 		}
-		if externalIPs, found, err := unstructured.NestedStringSlice(obj.Object, "spec", "externalIPs"); err != nil {
+		if _, found, err := unstructured.NestedStringSlice(obj.Object, "spec", "externalIPs"); err != nil {
 			return fmt.Errorf("Service/%s: invalid externalIPs: %w", name, err)
-		} else if found && len(externalIPs) > 0 {
+		} else if found {
 			return fmt.Errorf("Service/%s: externalIPs are not allowed", name)
 		}
 	}
