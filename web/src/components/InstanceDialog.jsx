@@ -347,12 +347,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // Attached names with no matching library item of the right kind.
   const missingSsh = credsLoaded && form.sshCredentialId !== NONE && !sshCreds.some((c) => c.id === form.sshCredentialId);
   const missingEnv = credsLoaded ? form.envCredentialIds.filter((id) => !envCreds.some((c) => c.id === id)) : [];
-  const missingRegistry = credsLoaded ? form.dockerConfigCredentialIds.filter((id) => !registryCreds.some((c) => c.id === id)) : [];
+  const registryCredentialIds = capabilities.buildkit?.registryCredentialIds || [];
+  const missingRegistry = credsLoaded ? registryCredentialIds.filter((id) => !registryCreds.some((c) => c.id === id)) : [];
   const missingSkills = skillsLoaded ? missingFrom(form.customSkills, customSkills) : [];
   const missingRefs = [
     missingSsh && `SSH key "${form.sshCredentialName}" (Secrets)`,
     ...missingEnv.map((id) => `env credential "${form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id}" (Secrets)`),
-    ...missingRegistry.map((id) => `registry credential "${form.dockerConfigCredentialNames[form.dockerConfigCredentialIds.indexOf(id)] || id}" (Docker build)`),
+    ...missingRegistry.map((id) => `registry credential "${id}" (Docker build)`),
     ...missingSkills.map((n) => `custom skill "${n}" (Custom skills)`),
   ].filter(Boolean);
   useEffect(() => {
@@ -584,24 +585,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     });
   }
 
-  function toggleDockerConfigCred(credential, checked) {
-    setForm((f) => {
-      if (checked) {
-        return {
-          ...f,
-          dockerConfigCredentialIds: [...f.dockerConfigCredentialIds, credential.id],
-          dockerConfigCredentialNames: [...f.dockerConfigCredentialNames, credential.name],
-        };
-      }
-      const index = f.dockerConfigCredentialIds.indexOf(credential.id);
-      return {
-        ...f,
-        dockerConfigCredentialIds: f.dockerConfigCredentialIds.filter((id) => id !== credential.id),
-        dockerConfigCredentialNames: f.dockerConfigCredentialNames.filter((_, i) => i !== index),
-      };
-    });
-  }
-
   function hostFieldProps(field, key) {
     return {
       value: form[field],
@@ -653,8 +636,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
       envCredentialNames: form.envCredentialNames,
-      dockerConfigCredentialIds: form.dockerConfigCredentialIds,
-      dockerConfigCredentialNames: form.dockerConfigCredentialNames,
+      dockerConfigCredentialIds: registryCredentialIds,
+      dockerConfigCredentialNames: [],
       customSkills: form.customSkills,
     };
     if (forCreate) {
@@ -958,7 +941,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
      if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
      if (step.id === "skills") return missingSkills.length > 0;
      if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
-     if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
+     if (step.id === "caps") return (missingRegistry.length > 0) || (toolboxOff && Object.keys(capabilities).some((id) => {
        const cap = catalog.find((c) => c.id === id);
        return cap?.requires?.toolbox;
      });
@@ -1355,7 +1338,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     credentialsCount:
       (form.sshCredentialId !== NONE ? 1 : 0) +
       form.envCredentialIds.length +
-      form.dockerConfigCredentialIds.length,
+      registryCredentialIds.length,
   };
 
   return (
