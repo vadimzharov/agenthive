@@ -60,8 +60,8 @@ export function HivePreview({
 }) {
   const catalogById = useMemo(() => new Map(catalog.map((c) => [c.id, c])), [catalog]);
 
-  const activeCapIds = useMemo(() => Object.keys(capabilities).filter((id) => id !== "toolbox"), [capabilities]);
-  const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline).filter((id) => id !== "toolbox"), [capabilitiesBaseline]);
+  const activeCapIds = useMemo(() => Object.keys(capabilities), [capabilities]);
+  const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline), [capabilitiesBaseline]);
 
   const addedCapIds = useMemo(() => activeCapIds.filter((id) => !baselineCapIds.includes(id)), [activeCapIds, baselineCapIds]);
   const removedCapIds = useMemo(() => baselineCapIds.filter((id) => !activeCapIds.includes(id)), [baselineCapIds, activeCapIds]);
