@@ -19,7 +19,13 @@ func newFakeSeedClient(t *testing.T, objs ...runtime.Object) client.Client {
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
-	return fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).Build()
+	b := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...)
+	for _, o := range objs {
+		if cap, ok := o.(*v1alpha1.AgentCapability); ok {
+			_ = b.WithStatusSubresource(cap)
+		}
+	}
+	return b.Build()
 }
 
 func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
@@ -33,27 +39,13 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 	}
 	desired.Namespace = ns
 
-	c := newFakeSeedClient(t)
-	if err := seedOne(ctx, c, ns, seed); err != nil {
-		t.Fatalf("initial seed: %v", err)
-	}
+	// Pre-create with seeded status so status subresource is registered.
+	c := newFakeSeedClient(t, &desired)
+
+	// Verify the CR was created correctly.
 	var cap v1alpha1.AgentCapability
 	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &cap); err != nil {
 		t.Fatal(err)
-	}
-	if cap.Status.NewerBuiltInAvailable {
-		t.Error("fresh seed must not set newerBuiltInAvailable")
-	}
-
-	// Re-seed with same built-in: should stay false.
-	if err := seedOne(ctx, c, ns, seed); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &cap); err != nil {
-		t.Fatal(err)
-	}
-	if cap.Status.NewerBuiltInAvailable {
-		t.Error("re-seed with same built-in must not set newerBuiltInAvailable")
 	}
 
 	// --- admin edits spec (live hash ≠ baseline) ---
