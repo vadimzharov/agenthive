@@ -275,14 +275,29 @@ kubectl -n agenthive get agentinstances           # the instances, with their ph
    bundle, an SSH deploy key for private repositories).
 4. Create an instance. See the [UI guide](ui-guide.md).
 
+**Built-in capability definitions.** AgentHive seeds built-in
+`AgentCapability` definitions (k8s-awareness, code-server, k8s-sandbox,
+registry) at startup from embedded YAML. If deleted, they are re-created
+on the next restart. To stop offering a built-in, disable it with user
+field gating; don't delete the CR.
+
 ## Instance namespaces and buildkit isolation
 
 Each agent instance runs in its own namespace (`hive-<id>`). When
 `buildkitEnabled` is set, a second namespace `hive-<id>-build` is created
 for the buildkitd Deployment, Service, and cache PVC. When
 `k8sSandboxEnabled` is set, a third namespace `hive-<id>-sandbox` is used
-for the agent's deployed workloads. See [security.md](security.md) for the
-full namespace layout and Pod Security Standard levels.
+for the agent's deployed workloads. When `registryEnabled` is set,
+`hive-<id>-registry` is created for the container registry (PSA
+`restricted`). Other extension capabilities with a `namespace` block in
+their definition (e.g. k8s-sandbox) also get a dedicated namespace
+(`hive-<id>-<shortName>`). See [security.md](security.md) for the full
+namespace layout and Pod Security Standard levels.
+
+**Admission policies.** If your cluster uses Kyverno, Gatekeeper, or
+namespace allowlists, ensure AgentHive can create `hive-*-build`,
+`hive-*-sandbox`, and `hive-*-registry` namespaces. The registry pod runs
+under PSA `restricted`.
 
 **Buildkit isolation modes.** The default isolation mode is **rootless**:
 buildkitd runs as UID 1000, non-privileged, with no `hostPID`, in the
@@ -476,10 +491,11 @@ uninstalling AgentHive doesn't remove them. Then:
 helm uninstall agenthive -n agenthive
 ```
 
-The `agenthive-saved-configs` PVC is deleted with the release. The CRD
-`agentinstances.agenthive.io` is **kept** (`helm.sh/resource-policy: keep`),
-so an uninstall can never take every instance record with it. Remove it
-yourself once you're sure:
+The `agenthive-saved-configs` PVC is deleted with the release. Both CRDs
+(`agentinstances.agenthive.io` and `agentcapabilities.agenthive.io`) are
+**kept** (`helm.sh/resource-policy: keep`), so an uninstall can never take
+instance records or capability definitions with it. Remove them yourself
+once you're sure:
 
 ```sh
 kubectl get agentinstances -A        # should be empty
