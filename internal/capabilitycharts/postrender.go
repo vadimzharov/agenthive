@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"strings"
 
 	"helm.sh/helm/v3/pkg/postrender"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -19,12 +18,12 @@ type PostRenderer struct {
 
 var _ postrender.PostRenderer = PostRenderer{}
 
-func (p PostRenderer) Run(manifests []byte) ([]byte, error) {
-	if err := ValidateManifests(p.Namespace, manifests, nil); err != nil {
+func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
+	if err := ValidateManifests(p.Namespace, manifests.Bytes(), nil); err != nil {
 		return nil, err
 	}
 	var rendered bytes.Buffer
-	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(manifests)))
+	reader := utilyaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(manifests.Bytes())))
 	for {
 		doc, err := reader.Read()
 		if err != nil {
@@ -60,12 +59,4 @@ func (p PostRenderer) Run(manifests []byte) ([]byte, error) {
 		rendered.WriteString("\n")
 	}
 	return rendered.Bytes(), nil
-}
-
-func isPersistentVolumeClaim(obj *unstructured.Unstructured) bool {
-	return obj.GetKind() == "PersistentVolumeClaim"
-}
-
-func normalizeManifestDocument(doc []byte) bool {
-	return strings.TrimSpace(string(doc)) != ""
 }
