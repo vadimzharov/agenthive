@@ -47,6 +47,13 @@ func (p *Provisioner) hasCapabilityCharts(ctx context.Context, spec StoredSpec) 
 	return len(capabilityChartItems(ctx, spec, p.extensionRenderer)) != 0
 }
 
+func (p *Provisioner) uninstallCapabilityChart(ctx context.Context, namespace string) error {
+	if p.capabilityCharts == nil {
+		return nil
+	}
+	return p.capabilityCharts.Uninstall(ctx, namespace, namespace)
+}
+
 func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec) error {
 	if p.extensionRenderer == nil || spec.Capabilities == nil {
 		return nil
