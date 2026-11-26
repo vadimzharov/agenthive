@@ -518,9 +518,9 @@ fail with a clear version error.
 
 ### Volume retention
 
-![Volume retention selector in the Storage section](images/volume-retention.png)
+![Volume retention selector in the Storage part of Advanced](images/volume-retention.png)
 
-**Volume retention**, under *Storage & exposure*, decides what deleting the
+**Volume retention**, under **Advanced → Storage** on the Agent step, decides what deleting the
 instance does to its data:
 
 - **Delete** (the default): the volumes are deleted with the instance. The
@@ -544,16 +544,23 @@ deleting them.
 
 ### Hostnames
 
-![Default hostname in the create dialog](images/create-hostname.png)
+![Generate default hostname ticked in the Exposure part of Advanced](images/create-hostname.png)
 
-Leave a hostname field untouched and the instance gets the default on the
-Settings domain: `hive-<id>-ui` for opencode's web UI, `hive-<id>-tty` for
-a terminal (Claude Code's and Codex's main UI, opencode's extra terminal),
-`hive-<id>-browser` and `hive-<id>-code`. The dialog previews it with
-`<id>` in place of the ID, which is assigned when you click **Create**. Type
-to use your own hostname instead; clear the field for no public hostname.
-**Use default** goes back to the default. Without a default domain in
-Settings, there's no default: type a hostname or leave it empty.
+The agent UI's hostname is under **Advanced → Exposure** on the Agent step;
+for a capability with a web UI (browser, code-server, terminal), tick its
+surface (e.g. **Web UI**) in the capability's **Configure** on the
+Capabilities step, then type a **Host** or leave it empty for the default. Default hostnames use the Settings domain:
+`hive-<id>-ui` for opencode's web UI, `hive-<id>-tty` for a terminal (Claude
+Code's and Codex's main UI, opencode's extra terminal), `hive-<id>-browser`
+and `hive-<id>-code`. The dialog previews it with `<id>` in place of the ID,
+which is assigned when you click **Create**.
+
+By default a new agent gets **no** public hostname: tick **Generate default
+hostname** to get the default, or type your own. If an admin turned on
+**Give new agents a public hostname by default** in Settings, an untouched
+field gets the default instead, and **Use default** goes back to it after you
+type. Without a domain in Settings, there's no default: type a hostname or
+leave it empty. Tasks never get one.
 
 **Hostname conflicts:** If the hostname you type collides with an existing
 Ingress or HTTPRoute on the cluster (including one managed by another
