@@ -14,12 +14,12 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
-func newFakeSeedClient(t *testing.T, objs ...client.Object) client.Client {
+func newFakeSeedClient(t *testing.T, objs ...runtime.Object) client.Client {
 	t.Helper()
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)
 	_ = v1alpha1.AddToScheme(scheme)
-	return fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(objs).Build()
+	return fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).Build()
 }
 
 func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
