@@ -1210,7 +1210,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <p>
             Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
-            covered by the LLM provider tab: additional providers, custom agents, system instructions, and so
+             covered by the LLM gateway on the Agent step: additional providers, custom agents, system instructions, and so
             on. When editing an existing agent, the editor shows the whole file the agent currently gets. The{" "}
             LLM provider tab owns <code>provider.llm</code>'s <code>npm</code>, <code>name</code>,{" "}
             <code>options.baseURL</code>, <code>options.apiKey</code> and which models exist; per-model
