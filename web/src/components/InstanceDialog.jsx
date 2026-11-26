@@ -1180,7 +1180,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {form.agentType === "opencode" && (
               <>
                 For opencode specifically: this generates the <code>provider.llm</code> block in
-                opencode.json for you (merged with whatever you write in the opencode.json tab, if anything).
+                opencode.json for you (merged with anything you write in the opencode.json editor).
                 The env credential's key must be named exactly <code>LLM_API_KEY</code> -- the generated
                 config always references it as <code>{"{env:LLM_API_KEY}"}</code>, opencode's own syntax
                 for pulling a value from the container's environment.
