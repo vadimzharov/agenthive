@@ -7,6 +7,7 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -71,13 +72,10 @@ type CapabilityListDefinitionStatus struct {
 }
 
 // ListDefinitionStatus returns the compact definition status for a catalog
-// list entry. Returns nil for non-seeded capabilities or when there is
-// nothing to report (unmodified, no newer built-in).
+// list entry. It is always set, so the list can show an unmodified but
+// invalid definition too.
 func ListDefinitionStatus(cap *v1alpha1.AgentCapability) *CapabilityListDefinitionStatus {
 	modified, newerBuiltInAvailable, _ := DefinitionStatus(cap)
-	if !modified && !newerBuiltInAvailable {
-		return nil
-	}
 	cond := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
 	ds := &CapabilityListDefinitionStatus{
 		Modified:              modified,
@@ -117,11 +115,34 @@ func Reset(ctx context.Context, c client.Client, namespace, id string) (*v1alpha
 		return nil, fmt.Errorf("hashing spec: %w", err)
 	}
 	cap.Annotations[seededSpecHashAnnotation] = baselineHash
-	cap.Status.NewerBuiltInAvailable = false
-	cap.Status.SeededHash = SeedHash(id)
+
+	// Validate before writing anything, so a failed reset changes nothing.
+	var all v1alpha1.AgentCapabilityList
+	if err := c.List(ctx, &all, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	if cond := ValidateCapability(&cap, all.Items); cond.Status == metav1.ConditionFalse {
+		return nil, &ResetValidationError{Reason: cond.Reason, Message: cond.Message}
+	}
 
 	if err := c.Update(ctx, &cap); err != nil {
 		return nil, err
 	}
+	// Status is a subresource: Update ignores it, so write it separately
+	// (after Update, which refreshes cap from the server).
+	cap.Status.NewerBuiltInAvailable = false
+	cap.Status.SeededHash = SeedHash(id)
+	if err := c.Status().Update(ctx, &cap); err != nil {
+		return nil, err
+	}
 	return &cap, nil
 }
+
+// ResetValidationError is returned by Reset when the built-in spec fails
+// validation against the other capabilities (nothing was written).
+type ResetValidationError struct {
+	Reason  string
+	Message string
+}
+
+func (e *ResetValidationError) Error() string { return e.Reason + ": " + e.Message }

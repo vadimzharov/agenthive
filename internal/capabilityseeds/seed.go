@@ -78,9 +78,13 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 	var existing v1alpha1.AgentCapability
 	err = c.Get(ctx, key, &existing)
 	if apierrors.IsNotFound(err) {
-		desired.Status.SeededHash = seedHash
 		desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
-		return c.Create(ctx, &desired)
+		if err := c.Create(ctx, &desired); err != nil {
+			return err
+		}
+		// Status is a subresource: Create ignores it, so write it separately.
+		desired.Status.SeededHash = seedHash
+		return c.Status().Update(ctx, &desired)
 	}
 	if err != nil {
 		return err
@@ -101,15 +105,29 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 		baseline = baselineSpecHash
 	}
 	if baseline != "" && liveSpecHash == baseline {
-		existing.Spec = desired.Spec
-		existing.Status.SeededHash = seedHash
-		existing.Status.BuiltInGeneration++
-		if existing.Annotations == nil {
-			existing.Annotations = map[string]string{}
+		// Unmodified by the admin: follow the built-in.
+		specChanged := liveSpecHash != baselineSpecHash
+		if specChanged || existing.Annotations[seededSpecHashAnnotation] != baselineSpecHash {
+			existing.Spec = desired.Spec
+			if existing.Annotations == nil {
+				existing.Annotations = map[string]string{}
+			}
+			existing.Annotations[seededSpecHashAnnotation] = baselineSpecHash
+			if err := c.Update(ctx, &existing); err != nil {
+				return err
+			}
 		}
-		existing.Annotations[seededSpecHashAnnotation] = baselineSpecHash
-		existing.Status.NewerBuiltInAvailable = false
-		return c.Update(ctx, &existing)
+		// Status is a subresource: Update ignores it, so write it separately
+		// (after Update, which refreshes existing from the server).
+		if specChanged || existing.Status.SeededHash != seedHash || existing.Status.NewerBuiltInAvailable {
+			if specChanged {
+				existing.Status.BuiltInGeneration++
+			}
+			existing.Status.SeededHash = seedHash
+			existing.Status.NewerBuiltInAvailable = false
+			return c.Status().Update(ctx, &existing)
+		}
+		return nil
 	}
 
 	newerBuiltInAvailable := baseline != baselineSpecHash

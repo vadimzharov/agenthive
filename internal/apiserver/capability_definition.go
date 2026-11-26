@@ -71,23 +71,15 @@ func (s *Server) handleResetCapability(w http.ResponseWriter, r *http.Request) {
 	ns := s.agentSettings.Namespace()
 	result, err := capabilityseeds.Reset(r.Context(), s.capabilityClient, ns, id)
 	if err != nil {
-		if client.IgnoreNotFound(err) != nil {
-			writeError(w, http.StatusInternalServerError, err)
-		} else {
+		var validationErr *capabilityseeds.ResetValidationError
+		switch {
+		case errors.As(err, &validationErr):
+			writeError(w, http.StatusBadRequest, err)
+		case client.IgnoreNotFound(err) == nil:
 			writeError(w, http.StatusNotFound, fmt.Errorf("capability %q not found", id))
+		default:
+			writeError(w, http.StatusInternalServerError, err)
 		}
-		return
-	}
-
-	// Validate the reset spec.
-	var all v1alpha1.AgentCapabilityList
-	if err := s.capabilityClient.List(r.Context(), &all, client.InNamespace(ns)); err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	condition := capabilityseeds.ValidateCapability(result, all.Items)
-	if condition.Status == "False" {
-		writeError(w, http.StatusBadRequest, fmt.Errorf("%s: %s", condition.Reason, condition.Message))
 		return
 	}
 

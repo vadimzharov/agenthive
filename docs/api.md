@@ -1619,8 +1619,8 @@ The `unavailableReason` field explains why.
 
 **Definition status.** For extension capabilities, admin callers also see
 `definitionStatus` with `valid`, `modified`, `newerBuiltInAvailable`, and
-`message`. Omitted when there is nothing to report (unmodified, no newer
-built-in available).
+`message`. It is set on every extension entry (an unmodified definition
+can still be invalid); non-admin callers never see it.
 
 ### `GET /api/capabilities/{id}`
 
@@ -1753,7 +1753,7 @@ validation as `PUT`. Admin-only. No body. Returns the same shape as
 | Status | Meaning |
 |---|---|
 | `200` | Reset succeeded. |
-| `400` | The embedded seed's spec failed validation. |
+| `400` | The embedded seed's spec failed validation against the other capabilities (e.g. an admin gave another capability its `shortName`). Nothing was written. |
 | `404` | Non-seeded id or CR not found. |
 
 The fleet-settings endpoints read and write the same ConfigMap keys as the
