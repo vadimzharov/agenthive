@@ -54,6 +54,7 @@ type Provisioner struct {
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
+	capabilityCharts  capabilityChartInstaller
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
 	// results are cached so a transient discovery error at startup
@@ -69,7 +70,7 @@ type Provisioner struct {
 }
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
-	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, capabilityCharts: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
 }
