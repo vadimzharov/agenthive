@@ -961,6 +961,50 @@ sandbox namespace/RBAC and the two sidecars all still provisioned
 correctly, and that deleting the instance tore the sandbox namespace
 down too -- not just that the chart rendered.
 
+### AgentCapability CRD and extension definitions
+
+**AgentCapability CRD (`agentcapabilities.agenthive.io`).** Extension
+capabilities (k8s-awareness, code-server, k8s-sandbox, registry) are
+defined as `AgentCapability` custom resources, seeded from embedded YAML
+at startup (`internal/capabilityseeds/seeds/`). See
+[docs/design/capabilities.md](design/capabilities.md) for the design
+rationale and schema.
+
+Each seeded built-in is re-created at every AgentHive startup. If an
+admin has edited the CR, the seed preserves their changes and sets the
+`newerBuiltInAvailable` flag on the `DefinitionStatus`. The admin can
+reset to the built-in with `POST /api/capabilities/{id}/reset`. To stop
+offering a built-in, disable it with gating; deleting the CR is blocked
+by the `agenthive.io/in-use` finalizer while any `AgentInstance`
+references it, and a deleted built-in is re-created at the next start.
+
+**`Valid` condition.** The `Validator` controller watches for spec
+changes and writes a `Valid` condition on each CR. A valid definition
+has `Valid=True`; an invalid one (bad schema, bad template, unsupported
+field) is `Valid=False` with a `SchemaInvalid` reason and an error
+message. An instance that references an invalid definition fails its
+apply with the error.
+
+**Update detection.** The instance fingerprint includes per-capability
+definition hashes and fleet-settings hashes. When a built-in definition
+changes, or an admin edits a definition or fleet settings, affected
+instances show "Update available: capability <id> changed" (or
+"fleet settings changed").
+
+**Capability-namespace step in reconcile.** During `applyCreate` and
+`applyUpdate`, the `stepCapabilityNamespaces` step ensures each
+extension that declares a `namespace` block gets its dedicated namespace
+(`hive-<id>-<shortName>`), with PSA labels, ResourceQuota, LimitRange,
+and default-deny NetworkPolicy. It also tears down namespaces for
+capabilities no longer in the spec, honoring the definition's delete
+policy (`delete` or `retain`).
+
+**`builtin://` charts.** Extension definitions can declare a chart under
+`spec.definition.chart` with the `builtin://` scheme
+(e.g. `builtin://registry`, `builtin://k8s-sandbox`). These charts are
+embedded in the binary and installed into the capability namespace during
+reconcile, using fleet settings and per-instance settings as Helm values.
+
 ### code-server sidecar
 
 **code-server sidecar (optional, opt-in).** A second container in the
@@ -1081,9 +1125,10 @@ each raised and agreed on before building any of it:
 - **A dedicated `agent-sa` ServiceAccount** (`templates/
   agent-serviceaccount.yaml`), wired onto just the agent container via
   `serviceAccountName` -- not this namespace's generic `default` SA.
-  The SA's `automountServiceAccountToken` is `false` on the object;
-  pod-level automount is `true` only when k8s-sandbox is enabled, so
-  the agent can deploy workloads to its sandbox namespace.
+  The pod has `automountServiceAccountToken: false`; the post-renderer
+  adds an explicit projected volume mounted only on the `agent`
+  container when k8s-sandbox (or another extension needing the token) is
+  enabled. Sidecars never receive the token.
 - **Scoped `agenthive-sandbox` ClusterRole** — the agent gets the
   `agenthive-sandbox` ClusterRole (NOT `admin`), bound via
   `agent-sa-sandbox` RoleBinding in `hive-<id>-sandbox`. This scoped
@@ -1149,14 +1194,18 @@ Each instance can span up to three namespaces:
 
 | Namespace | PSA | Contents |
 |---|---|---|
-| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | Agent pod (StatefulSet or Job), sidecars (browser, code-server), registry Deployment, init containers |
+| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | Agent pod (StatefulSet or Job), sidecars (browser, code-server), init containers |
 | `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `buildkitEnabled`) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `k8sSandboxEnabled`) |
+| `hive-<id>-registry` | `restricted` | Container registry Deployment + Service + PVC (only when `registryEnabled`) |
+| `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | Capability namespace for extensions with a `namespace` block |
 
 The browser sidecar is the only component that lowers `hive-<id>` from
 `restricted` to `baseline`. Buildkitd no longer affects the agent
 namespace — it always runs in `hive-<id>-build` with PSA `privileged`,
-regardless of isolation mode.
+regardless of isolation mode. The registry now lives in its own
+`hive-<id>-registry` namespace (PSA `restricted`), not in the agent
+namespace.
 
 ### ttyd terminal for opencode
 
