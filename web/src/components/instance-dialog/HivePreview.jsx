@@ -201,6 +201,8 @@ export function HivePreview({
         <div className="flex items-center gap-3 pb-2 pt-1.5 text-[11px]">
           <span className="flex items-center gap-1"><i className="inline-block h-3 w-[11px] bg-accent" style={{ clipPath: HEX_CLIP }} />capability</span>
           <span className="flex items-center gap-1"><i className="relative inline-block h-3 w-[11px] bg-accent" style={{ clipPath: HEX_CLIP }}><i className="absolute inset-[2px] bg-card" style={{ clipPath: HEX_CLIP }} /></i>skill</span>
+          {editing && <span className="flex items-center gap-1"><i className="inline-block h-3 w-[11px] bg-sky-400" style={{ clipPath: HEX_CLIP }} />added</span>}
+          {editing && <span className="flex items-center gap-1"><i className="inline-block h-3 w-[11px] bg-red-500" style={{ clipPath: HEX_CLIP }} />removed</span>}
         </div>
       )}
       <div className="flex justify-between gap-2 border-t border-border py-1"><span>{capLabel} · {skillLabel}</span></div>

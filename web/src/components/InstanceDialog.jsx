@@ -982,7 +982,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   const nameErrors = [
     !form.name.trim() ? "Name is required" : !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) ? "Name: lowercase letters, digits and '-'" : "",
-    error && error.toLowerCase().includes("name") ? error : "",
+    // A precheck collision (name, existing instance, namespace) shows
+    // under the name in the header too (mockup: "try acme-api").
+    error && /name|already exists/i.test(error) ? error : "",
   ].filter(Boolean);
   const nameError = nameTouched || editingName ? nameErrors[0] : "";
   const stepStatuses = STEPS.map((step, i) => {
@@ -1394,6 +1396,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           label: "Agent",
                           value: <>{form.name.trim() ? <b className="font-semibold text-foreground">{form.name.trim()}</b> : <span className="text-red-400">no name yet</span>} · {form.agentType} · {form.mode}</>,
                           step: 0,
+                          locked: !!editingName,
                         },
                         {
                           label: "LLM gateway",
@@ -1417,6 +1420,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             </div>
                           ) : "None: the workspace starts empty",
                           step: 1,
+                          locked: !!editingName,
                         },
                         {
                           label: "Advanced",
@@ -1445,13 +1449,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         },
                       ].map((row) => (
                         <div key={row.label} className="flex items-start gap-2.5 px-3 py-2.5 text-[12.5px] sm:gap-4 sm:px-3.5">
-                          <span className="w-[92px] shrink-0 pt-px text-muted-foreground sm:w-[150px]">{row.label}</span>
+                          <span className="flex w-[92px] shrink-0 items-center gap-1 pt-px text-muted-foreground sm:w-[150px]">{row.label}{row.locked && <Lock className="h-[11px] w-[11px]" aria-label="set at creation" />}</span>
                           <div className="min-w-0 flex-1 text-muted-foreground">
                             {row.chips ? (
                               row.chips.length ? <div className="flex flex-wrap gap-1.5">{row.chips.map((chip) => <span key={chip} className="rounded-full border border-border px-2 py-px text-[11.5px] text-foreground">{chip}</span>)}</div> : "None"
                             ) : row.value}
                           </div>
-                          {row.step !== undefined && (
+                          {row.step !== undefined && !row.locked && (
                             <button
                               type="button"
                               className="inline-flex shrink-0 items-center gap-1 text-[12px] text-accent hover:underline"
