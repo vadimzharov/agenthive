@@ -2558,11 +2558,6 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 				return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
 			}
 		}
-		if cap != nil && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
-			if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
-				return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
-			}
-		}
 		_ = p.teardownCapabilityRBAC(ctx, ns.Name)
 		if cap != nil {
 			p.cleanupCapabilityAccessPolicies(ctx, ns.Name, cap)

@@ -93,6 +93,30 @@ func chartDefinitionForTest(t *testing.T, id string) *v1alpha1.AgentCapability {
 	return nil
 }
 
+func TestCapabilityOffUninstallsOrphanChartBeforeNamespaceTeardown(t *testing.T) {
+	definition := chartDefinitionForTest(t, "code-server")
+	orphan := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-code", Labels: map[string]string{instanceIDLabel: "aaaaaaaa", "agenthive.io/capability": "code-server"}}}
+	p, k8s := newCapabilityTestProvisioner(t, orphan)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	client := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(definition).Build()
+	p.extensionRenderer = NewExtensionRenderer(client, "agenthive")
+	installer := &recordingCapabilityCharts{}
+	p.capabilityCharts = installer
+	k8s.PrependReactor("delete", "namespaces", func(action ktesting.Action) (bool, runtime.Object, error) {
+		installer.calls = append(installer.calls, "teardown:"+action.(ktesting.DeleteAction).GetName())
+		return false, nil, nil
+	})
+	spec := StoredSpec{ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}
+	if err := p.teardownOrphanCapabilityNamespaces(context.Background(), spec, nil); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"uninstall:hive-aaaaaaaa-code:hive-aaaaaaaa-code", "teardown:hive-aaaaaaaa-code"}
+	if len(installer.calls) != len(want) || installer.calls[0] != want[0] || installer.calls[1] != want[1] {
+		t.Fatalf("calls = %v, want %v", installer.calls, want)
+	}
+}
+
 func TestCapabilityChartUninstallPrecedesNamespaceTeardown(t *testing.T) {
 	definition := chartDefinitionForTest(t, "code-server")
 	cr := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-code", Labels: map[string]string{instanceIDLabel: "aaaaaaaa", "agenthive.io/capability": "code-server"}}}
