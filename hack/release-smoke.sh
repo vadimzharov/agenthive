@@ -187,16 +187,63 @@ register_id() {
     fi
 }
 
-# register_release_id marks an ID as having a Helm release (manifest saved).
-# Used in pre-upgrade to classify ids (has release) vs recoverIds (no release).
-register_release_id() {
-    local id=$1 tmp
+# ---- Helpers ----
+
+# classify_state_ids writes releaseIds and recoverIds into the state file.
+# Args: <state-file> <has-release-fn>
+#   has-release-fn <id> returns 0 when a Helm release exists for <id>.
+# IDs with a release go into .ids (to be updated), IDs without go into
+# .recoverIds (to be recovered).  .ids is replaced in-place.
+classify_state_ids() {
+    local state_file=$1 has_release_fn=$2
+    local all_ids=() release_ids=() recover_ids=()
+    while IFS= read -r id; do
+        [[ -n "$id" ]] || continue
+        all_ids+=("$id")
+    done < <(jq -r '.ids[]?' "$state_file" 2>/dev/null || true)
+    for id in "${all_ids[@]}"; do
+        if "$has_release_fn" "$id"; then
+            release_ids+=("$id")
+        else
+            recover_ids+=("$id")
+        fi
+    done
+    local tmp ids_json recover_json
     tmp=$(mktemp)
-    jq --arg id "$id" '.releaseIds += [$id]' "$STATE_PATH" >"$tmp"
-    mv "$tmp" "$STATE_PATH"
+    if ((${#release_ids[@]} > 0)); then
+        ids_json=$(printf '%s\n' "${release_ids[@]}" | jq -R . | jq -s .)
+    else
+        ids_json="[]"
+    fi
+    if ((${#recover_ids[@]} > 0)); then
+        recover_json=$(printf '%s\n' "${recover_ids[@]}" | jq -R . | jq -s .)
+    else
+        recover_json="[]"
+    fi
+    jq --argjson ids "$ids_json" --argjson recoverIds "$recover_json" \
+        '.ids = $ids | .recoverIds = $recoverIds' "$state_file" >"$tmp"
+    mv "$tmp" "$state_file"
 }
 
-# ---- Helpers ----
+# wait_records_gone polls a lister function until it prints nothing.
+# Args: <lister-fn> <timeout> <interval>
+#   lister-fn prints remaining names (one per line), or nothing when empty.
+# Returns 0 when the lister prints nothing, 1 on timeout.
+# On timeout prints the leftover names to stderr.
+wait_records_gone() {
+    local lister_fn=$1 timeout=$2 interval=${3:-2}
+    local elapsed=0 leftover
+    while ((elapsed < timeout)); do
+        leftover=$("$lister_fn")
+        if [[ -z "$leftover" ]]; then
+            return 0
+        fi
+        sleep "$interval"
+        elapsed=$((elapsed + interval))
+    done
+    printf 'wait_records_gone timeout after %ds: %s\n' "$elapsed" "$leftover" >&2
+    return 1
+}
 
 credential_id() {
     local name=$1 kind=$2
@@ -967,18 +1014,12 @@ run_delete_row() {
     # Also verify no instance record with the run prefix remains (review round 2, point 2).
     # Poll GET /api/instances until none of the run's IDs is listed (timeout).
     if $all_gone; then
-        local record_elapsed=0 leftover
-        while ((record_elapsed < DELETE_RECORD_TIMEOUT)); do
-            leftover=$(curl -fsS "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
-                '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true)
-            if [[ -z "$leftover" ]]; then
-                break
-            fi
-            sleep 2
-            record_elapsed=$((record_elapsed + 2))
-        done
-        if [[ -n "$leftover" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "leftover instance records after ${record_elapsed}s: $leftover"
+        _delete_record_lister() {
+            curl -fsS "$AH/api/instances" | jq -r --arg prefix "$PREFIX-" \
+                '[.[] | select(.spec.name | startswith($prefix)) | .spec.name] | join(",")' 2>/dev/null || true
+        }
+        if ! wait_records_gone _delete_record_lister "$DELETE_RECORD_TIMEOUT" 2; then
+            fail_row "$row" "$((SECONDS-start))s" 'leftover instance records after timeout'
             all_gone=false
         fi
     fi
@@ -1149,56 +1190,54 @@ v0.5.2")
     fi
     rm -f "$_row_ids_file" "$_test_state"
 
-    # Test (a): classify state-file IDs into ids (has release) / recoverIds (no release).
-    # Simulate: create a state file with ids, then manually split them.
+    # Test (a): classify_state_ids splits IDs using the has-release function.
     local _classify_state
     _classify_state=$(mktemp /tmp/release-smoke-classify.XXXXXX)
-    printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"releaseIds":["id-a","id-c"]}\n' >"$_classify_state"
+    printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"recoverIds":[]}\n' >"$_classify_state"
+    # Fake has-release: id-a and id-c have releases, id-b does not.
+    _fake_has_release() {
+        [[ "$1" == "id-a" || "$1" == "id-c" ]]
+    }
+    classify_state_ids "$_classify_state" _fake_has_release
     local _release_ids _recover_ids
-    _release_ids=$(jq -r '.releaseIds[]?' "$_classify_state" 2>/dev/null | sort)
-    _recover_ids=$(jq -r '.ids[]?' "$_classify_state" 2>/dev/null | while IFS= read -r _i; do
-        if ! jq -e --arg id "$_i" '.releaseIds | index($id) != null' "$_classify_state" >/dev/null 2>&1; then
-            printf '%s\n' "$_i"
-        fi
-    done | sort)
-    assert_eq 'classify ids: releaseIds' $'id-a\nid-c' "$_release_ids"
-    assert_eq 'classify ids: recoverIds' 'id-b' "$_recover_ids"
+    _release_ids=$(jq -r '.ids[]?' "$_classify_state" 2>/dev/null | sort)
+    _recover_ids=$(jq -r '.recoverIds[]?' "$_classify_state" 2>/dev/null | sort)
+    assert_eq 'classify_state_ids: ids (has release)' $'id-a\nid-c' "$_release_ids"
+    assert_eq 'classify_state_ids: recoverIds (no release)' 'id-b' "$_recover_ids"
     rm -f "$_classify_state"
 
-    # Test (b): record-wait loop — simulate with a counter file.
-    # Fake lister: returns IDs twice, then nothing.
-    local _wait_count _wait_file _wait_leftover _wait_elapsed
+    # Test (b): wait_records_gone — fake lister prints IDs twice then nothing.
+    local _wait_file
     _wait_file=$(mktemp /tmp/release-smoke-wait.XXXXXX)
-    printf '3\n' >"$_wait_file"
-    _wait_elapsed=0
-    _wait_leftover="something"
-    while ((_wait_elapsed < 10)); do
-        _wait_count=$(<$_wait_file)
-        if ((_wait_count <= 0)); then
-            _wait_leftover=""
-        else
-            _wait_leftover="leftover"
-            printf '%s\n' $((_wait_count - 1)) >"$_wait_file"
+    printf '2\n' >"$_wait_file"
+    _fake_lister_gone() {
+        local _n
+        _n=$(<$_wait_file)
+        if ((_n <= 0)); then
+            return 0
         fi
-        if [[ -z "$_wait_leftover" ]]; then
-            break
-        fi
-        _wait_elapsed=$((_wait_elapsed + 1))
-    done
-    assert_eq 'record-wait loop empties' '' "$_wait_leftover"
+        printf '%s\n' $((_n - 1)) >"$_wait_file"
+        printf 'leftover\n'
+    }
+    if wait_records_gone _fake_lister_gone 10 1; then
+        printf 'PASS wait_records_gone empties\n'
+        count=$((count + 1))
+    else
+        printf 'FAIL wait_records_gone should succeed when lister empties\n'
+    fi
     rm -f "$_wait_file"
 
-    # Test (b2): record-wait loop — never empties, times out.
-    _wait_file=$(mktemp /tmp/release-smoke-wait2.XXXXXX)
-    printf '99\n' >"$_wait_file"
-    _wait_elapsed=0
-    _wait_leftover="still-there"
-    while ((_wait_elapsed < 5)); do
-        _wait_leftover="still-there"
-        _wait_elapsed=$((_wait_elapsed + 1))
-    done
-    assert_eq 'record-wait loop times out' 'still-there' "$_wait_leftover"
-    rm -f "$_wait_file"
+    # Test (b2): wait_records_gone — fake lister never empties, times out.
+    _fake_lister_never() {
+        printf 'still-there\n'
+    }
+    local _wrg_output
+    _wrg_output=$(wait_records_gone _fake_lister_never 2 1 2>&1) && {
+        printf 'FAIL wait_records_gone should time out on never-empty lister\n'
+    } || {
+        printf 'PASS wait_records_gone times out\n'
+        count=$((count + 1))
+    }
 
     # Test (c): parse state file without recoverIds (old format → no recover rows).
     local _old_state
@@ -1279,50 +1318,44 @@ main() {
         done
         run_capability_row create-buildkit buildkitEnabled opencode || true
 
-        # Save helm manifests for each created instance, classifying by success.
+        # Save helm manifests and classify IDs into ids (has release) / recoverIds (no release).
         local id manifest_dir
         manifest_dir=$(mktemp -d "/tmp/release-smoke-manifests.XXXXXX")
         chmod 700 "$manifest_dir"
-        local all_ids=() release_ids=() recover_ids=()
+        # Save manifest for each ID so post-upgrade can diff against it.
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
-            all_ids+=("$id")
             local ns="hive-$id"
             local mf
             mf=$(mktemp "${manifest_dir}/${id}-manifest.XXXXXX")
             chmod 600 "$mf"
             if helm get manifest "hive-$id" -n "$ns" >"$mf" 2>/dev/null; then
-                release_ids+=("$id")
+                : # manifest saved, will be classified below
             else
                 rm -f "$mf"
-                recover_ids+=("$id")
             fi
         done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
-        # Write classified state file.
+        # Classify using the extracted function.
+        _pre_upgrade_has_release() {
+            local _id=$1
+            [[ -f "${manifest_dir}/${_id}-manifest."* ]]
+        }
+        classify_state_ids "$STATE_PATH" _pre_upgrade_has_release
+        # Attach manifest dir to state.
         local tmp
         tmp=$(mktemp)
-        local ids_json recover_json
-        if ((${#release_ids[@]} > 0)); then
-            ids_json=$(printf '%s\n' "${release_ids[@]}" | jq -R . | jq -s .)
-        else
-            ids_json="[]"
-        fi
-        if ((${#recover_ids[@]} > 0)); then
-            recover_json=$(printf '%s\n' "${recover_ids[@]}" | jq -R . | jq -s .)
-        else
-            recover_json="[]"
-        fi
-        jq --arg md "$manifest_dir" \
-            --argjson ids "$ids_json" \
-            --argjson recoverIds "$recover_json" \
-            '.manifestDir = $md | .ids = $ids | .recoverIds = $recoverIds' "$STATE_PATH" >"$tmp"
+        jq --arg md "$manifest_dir" '.manifestDir = $md' "$STATE_PATH" >"$tmp"
         mv "$tmp" "$STATE_PATH"
 
         # Print kept failed agents.
-        for id in "${recover_ids[@]}"; do
+        while IFS= read -r id; do
             printf 'kept for post-upgrade recovery: %s\n' "$id"
-        done
-        if ((${#recover_ids[@]} > 0 || ${#release_ids[@]} > 0)); then
+        done < <(jq -r '.recoverIds[]?' "$STATE_PATH" 2>/dev/null || true)
+        local _total_ids
+        _total_ids=$(jq '.ids | length' "$STATE_PATH")
+        local _total_recover
+        _total_recover=$(jq '.recoverIds | length' "$STATE_PATH")
+        if ((_total_recover > 0 || _total_ids > 0)); then
             printf 'State file %s is needed for --phase post-upgrade or --phase cleanup\n' "$STATE_PATH"
         fi
 
