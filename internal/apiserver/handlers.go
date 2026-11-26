@@ -1742,6 +1742,16 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		for _, e := range entries {
 			seen[e.ID] = true
 		}
+		// For admin callers, populate definitionStatus from the live CRs.
+		var crMap map[string]*v1alpha1.AgentCapability
+		if isAdmin {
+			var all v1alpha1.AgentCapabilityList
+			_ = s.capabilityClient.List(r.Context(), &all, client.InNamespace(s.agentSettings.Namespace()))
+			crMap = make(map[string]*v1alpha1.AgentCapability, len(all.Items))
+			for i := range all.Items {
+				crMap[all.Items[i].Name] = &all.Items[i]
+			}
+		}
 		for _, e := range extensionEntries {
 			if seen[e.ID] {
 				continue
@@ -1750,6 +1760,20 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 			e.Description = ""
 			if e.Skill != nil {
 				e.Skill.Content = ""
+			}
+			// Populate definitionStatus for admins.
+			if isAdmin {
+				if cr := crMap[e.ID]; cr != nil {
+					ds := capabilityseeds.ListDefinitionStatus(cr)
+					if ds != nil {
+						e.DefinitionStatus = &instances.DefinitionStatus{
+							Valid:                 ds.Valid,
+							Modified:              ds.Modified,
+							NewerBuiltInAvailable: ds.NewerBuiltInAvailable,
+							Message:               ds.Message,
+						}
+					}
+				}
 			}
 			entries = append(entries, e)
 		}

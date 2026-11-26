@@ -69,7 +69,7 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 	}
 	desired.Namespace = namespace
 	seedHash := hash(seed.YAML)
-	baselineSpecHash, err := specHash(desired.Spec)
+	baselineSpecHash, err := SpecHash(desired.Spec)
 	if err != nil {
 		return fmt.Errorf("hashing embedded spec: %w", err)
 	}
@@ -92,7 +92,7 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 		return nil
 	}
 
-	liveSpecHash, err := specHash(existing.Spec)
+	liveSpecHash, err := SpecHash(existing.Spec)
 	if err != nil {
 		return fmt.Errorf("hashing existing spec: %w", err)
 	}
@@ -125,7 +125,7 @@ func hash(value string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func specHash(spec v1alpha1.AgentCapabilitySpec) (string, error) {
+func SpecHash(spec v1alpha1.AgentCapabilitySpec) (string, error) {
 	data, err := json.Marshal(spec)
 	if err != nil {
 		return "", err

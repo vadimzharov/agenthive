@@ -41,6 +41,16 @@ type CapabilityInfo struct {
 	FleetSettings     []SettingSchema     `json:"fleetSettings"`
 	Available         bool                `json:"available"`
 	UnavailableReason *string             `json:"unavailableReason,omitempty"`
+	DefinitionStatus  *DefinitionStatus   `json:"definitionStatus,omitempty"`
+}
+
+// DefinitionStatus holds the definition status for an extension capability
+// in the catalog list (admins only).
+type DefinitionStatus struct {
+	Valid                 bool   `json:"valid"`
+	Modified              bool   `json:"modified"`
+	NewerBuiltInAvailable bool   `json:"newerBuiltInAvailable"`
+	Message               string `json:"message,omitempty"`
 }
 
 // CapabilityRequires describes what a capability depends on.

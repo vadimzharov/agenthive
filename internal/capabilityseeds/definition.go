@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -39,7 +40,7 @@ func DefinitionStatus(cap *v1alpha1.AgentCapability) (modified, newerBuiltInAvai
 		// Not seeded or migration path; nothing to compare against.
 		return false, false, inUse
 	}
-	liveHash, err := specHash(cap.Spec)
+	liveHash, err := SpecHash(cap.Spec)
 	if err != nil {
 		return false, false, inUse
 	}
@@ -48,12 +49,48 @@ func DefinitionStatus(cap *v1alpha1.AgentCapability) (modified, newerBuiltInAvai
 		return false, false, inUse
 	}
 	// Check whether the current seed's spec hash differs from the baseline.
-	currentHash, err := specHash(*BuiltInSpec(cap.Name))
+	builtIn := BuiltInSpec(cap.Name)
+	if builtIn == nil {
+		return modified, false, inUse
+	}
+	currentHash, err := SpecHash(*builtIn)
 	if err != nil {
 		return modified, false, inUse
 	}
 	newerBuiltInAvailable = currentHash != baseline
 	return modified, newerBuiltInAvailable, inUse
+}
+
+// CapabilityListDefinitionStatus holds the compact definition status for a
+// catalog list entry (admins only).
+type CapabilityListDefinitionStatus struct {
+	Valid                 bool   `json:"valid"`
+	Modified              bool   `json:"modified"`
+	NewerBuiltInAvailable bool   `json:"newerBuiltInAvailable"`
+	Message               string `json:"message,omitempty"`
+}
+
+// ListDefinitionStatus returns the compact definition status for a catalog
+// list entry. Returns nil for non-seeded capabilities or when there is
+// nothing to report (unmodified, no newer built-in).
+func ListDefinitionStatus(cap *v1alpha1.AgentCapability) *CapabilityListDefinitionStatus {
+	modified, newerBuiltInAvailable, _ := DefinitionStatus(cap)
+	if !modified && !newerBuiltInAvailable {
+		return nil
+	}
+	cond := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
+	ds := &CapabilityListDefinitionStatus{
+		Modified:              modified,
+		NewerBuiltInAvailable: newerBuiltInAvailable,
+	}
+	if cond != nil {
+		ds.Valid = cond.Status == "True"
+		ds.Message = cond.Message
+	} else {
+		ds.Valid = false
+		ds.Message = "no Valid condition"
+	}
+	return ds
 }
 
 // Reset replaces the live AgentCapability's spec with the embedded seed's
@@ -75,7 +112,7 @@ func Reset(ctx context.Context, c client.Client, namespace, id string) (*v1alpha
 	if cap.Annotations == nil {
 		cap.Annotations = map[string]string{}
 	}
-	baselineHash, err := specHash(cap.Spec)
+	baselineHash, err := SpecHash(cap.Spec)
 	if err != nil {
 		return nil, fmt.Errorf("hashing spec: %w", err)
 	}
