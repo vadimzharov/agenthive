@@ -15,8 +15,8 @@ func TestBuiltInSpec(t *testing.T) {
 	if spec == nil {
 		t.Fatal("BuiltInSpec(code-server) = nil")
 	}
-	if spec.DisplayName != "code-server" {
-		t.Errorf("DisplayName = %q, want code-server", spec.DisplayName)
+	if spec.DisplayName != "code-server IDE" {
+		t.Errorf("DisplayName = %q, want code-server IDE", spec.DisplayName)
 	}
 
 	if BuiltInSpec("nonexistent") != nil {
