@@ -15,6 +15,7 @@ import { CapabilityDetail } from "./capabilities/CapabilityDetail";
 import { CoreOverview } from "./capabilities/CoreOverview";
 import { FleetSettings } from "./capabilities/FleetSettings";
 import { SkillEditor } from "./capabilities/SkillEditor";
+import { DefinitionTab } from "./capabilities/DefinitionTab";
 import { ToolboxImagesTable } from "./capabilities/ToolboxImagesTable";
 
 const MAX_HEX_LABEL_LEN = 6;
@@ -90,6 +91,7 @@ export function HarnessPage({ instances = [] }) {
           <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab}>
             {detailTab === "overview" && <CoreOverview capability={capabilityDetail} instances={instances} agentCount={agentCount} />}
             {detailTab === "fleet-settings" && <FleetSettings id={detailId} instances={instances} />}
+            {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab id={detailId} />}
             {detailTab === "skill" && <SkillEditor capability={capabilityDetail} />}
             {detailTab === "agents" && <AgentsTab id={detailId} instances={instances} />}
           </CapabilityDetail>
