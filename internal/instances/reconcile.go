@@ -331,8 +331,9 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if len(chartItems) == 0 {
 		steps.skip(stepCapabilityCharts)
 	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
-		steps.find(stepCapabilityCharts).Items = chartItems
-		return p.applyCapabilityCharts(ctx, spec)
+		applyErr := p.applyCapabilityCharts(ctx, spec)
+		steps.find(stepCapabilityCharts).Items = capabilityChartItemResults(chartItems, applyErr)
+		return applyErr
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -481,8 +482,9 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if len(chartItems) == 0 {
 		steps.skip(stepCapabilityCharts)
 	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
-		steps.find(stepCapabilityCharts).Items = chartItems
-		return p.applyCapabilityCharts(ctx, spec)
+		applyErr := p.applyCapabilityCharts(ctx, spec)
+		steps.find(stepCapabilityCharts).Items = capabilityChartItemResults(chartItems, applyErr)
+		return applyErr
 	}); err != nil {
 		return applyResult{}, err
 	}

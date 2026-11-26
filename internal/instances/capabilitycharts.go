@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/builtincharts"
@@ -20,6 +21,26 @@ type capabilityChartInstaller interface {
 	RenderChart(context.Context, string, string, *chart.Chart, map[string]interface{}) (*release.Release, error)
 	InstallOrUpgradeChart(context.Context, string, string, *chart.Chart, map[string]interface{}, postrender.PostRenderer) (*release.Release, error)
 	Uninstall(context.Context, string, string) error
+}
+
+func capabilityChartItemResults(items []v1alpha1.StepItem, err error) []v1alpha1.StepItem {
+	result := make([]v1alpha1.StepItem, len(items))
+	copy(result, items)
+	if err == nil {
+		for i := range result {
+			result[i].State = v1alpha1.StepDone
+		}
+		return result
+	}
+	message := err.Error()
+	for i := range result {
+		if strings.HasPrefix(message, "capability "+result[i].Name+":") {
+			result[i].State = v1alpha1.StepFailed
+			result[i].Error = message
+			break
+		}
+	}
+	return result
 }
 
 func capabilityChartItems(ctx context.Context, spec StoredSpec, renderer *ExtensionRenderer) []v1alpha1.StepItem {
@@ -43,10 +64,6 @@ func capabilityChartItems(ctx context.Context, spec StoredSpec, renderer *Extens
 	return items
 }
 
-func (p *Provisioner) hasCapabilityCharts(ctx context.Context, spec StoredSpec) bool {
-	return len(capabilityChartItems(ctx, spec, p.extensionRenderer)) != 0
-}
-
 func (p *Provisioner) uninstallCapabilityChart(ctx context.Context, namespace string) error {
 	if p.capabilityCharts == nil {
 		return nil
@@ -65,18 +82,15 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		}
 	}
 	sort.Strings(ids)
-	items := make([]v1alpha1.StepItem, 0, len(ids))
 	for _, id := range ids {
 		raw := spec.Capabilities[id]
 		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
 		if err != nil {
 			return fmt.Errorf("capability %s: loading definition: %w", id, err)
 		}
-		if cap.Spec.Chart == nil || cap.Spec.Chart.Oci == "" {
+		if !isCapabilityValid(cap) || cap.Spec.Chart == nil || cap.Spec.Chart.Oci == "" {
 			continue
 		}
-		item := v1alpha1.StepItem{Name: id}
-		items = append(items, item)
 		namespace := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
 		chartName, err := builtincharts.ParseRef(cap.Spec.Chart.Oci)
 		if err != nil {
