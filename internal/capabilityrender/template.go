@@ -28,6 +28,44 @@ import (
 // into an AdditionResult. The agent spec is first marshalled to YAML, then
 // templated with the provided context (lowercase map per design), then
 // decoded into typed structs.
+func RenderTemplate(raw string, data map[string]interface{}) (string, error) {
+	tmpl, err := template.New("capability").Funcs(templateFunctions()).Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	var output bytes.Buffer
+	if err := tmpl.Execute(&output, data); err != nil {
+		return "", err
+	}
+	return output.String(), nil
+}
+
+func templateFunctions() template.FuncMap {
+	return template.FuncMap{
+		"quote": func(s string) string { return fmt.Sprintf("%q", s) },
+		"default": func(fallback, value any) any {
+			if value == nil || value == "" {
+				return fallback
+			}
+			return value
+		},
+		"b64enc": func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
+		"toYaml": func(v any) string { b, _ := yaml.Marshal(v); return strings.TrimSpace(string(b)) },
+		"toJson": func(v any) string { b, _ := json.Marshal(v); return string(b) },
+		"trunc": func(n int, s string) string {
+			if len(s) > n {
+				return s[:n]
+			}
+			return s
+		},
+		"lower": strings.ToLower,
+		"upper": strings.ToUpper,
+		"nindent": func(n int, s string) string {
+			return "\n" + strings.Repeat(" ", n) + strings.ReplaceAll(strings.TrimSpace(s), "\n", "\n"+strings.Repeat(" ", n))
+		},
+	}
+}
+
 func RenderAgentBlock(
 	cap *v1alpha1.AgentCapability,
 	id string,
@@ -83,28 +121,7 @@ func RenderAgentBlock(
 		"surfaces":       surfacesMap,
 	}
 
-	funcMap := template.FuncMap{
-		"quote": func(s string) string { return fmt.Sprintf("%q", s) },
-		"default": func(fallback, value any) any {
-			if value == nil || value == "" {
-				return fallback
-			}
-			return value
-		},
-		"b64enc": func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
-		"toYaml": func(v any) string { b, _ := yaml.Marshal(v); return strings.TrimSpace(string(b)) },
-		"toJson": func(v any) string { b, _ := json.Marshal(v); return string(b) },
-		"trunc": func(n int, s string) string {
-			if len(s) > n {
-				return s[:n]
-			}
-			return s
-		},
-		"lower": strings.ToLower,
-		"upper": strings.ToUpper,
-	}
-
-	tmpl, err := template.New("agent").Funcs(funcMap).Parse(string(agentYAML))
+	tmpl, err := template.New("agent").Funcs(templateFunctions()).Parse(string(agentYAML))
 	if err != nil {
 		return nil, fmt.Errorf("parsing agent template: %w", err)
 	}
