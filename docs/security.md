@@ -344,25 +344,19 @@ Read this before exposing AgentHive beyond your own workstation.
 - **Isolation between instance namespaces (`networkPolicy.exposedPorts`).**
   Every instance namespace gets a `default-deny-ingress` policy plus allow
   rules for the agent's UI ports (4096, 7681, 8080, 5800) through
-  `allow-exposed-ports`, and for the registry (`:5000`) through
-  `allow-registry-from-same-namespace`. What `allow-exposed-ports` admits
-  depends on `networkPolicy.exposedPorts`:
+  `allow-exposed-ports`. What `allow-exposed-ports` admits depends on
+  `networkPolicy.exposedPorts`:
   - **`open` (the default):** the UI ports from any source, as before #229.
     Every pod in the cluster can reach every agent's UI port; the per-instance
-    password is the only barrier. The registry (`:5000`) is reachable from
-    any pod in the same namespace and from the instance's own buildkitd pod
-    in `hive-<id>-build`, which does the pushes.
+    password is the only barrier.
   - **`restricted`** (takes effect only with `auth.mode` `local` or `proxy`;
     under `none` AgentHive logs that it's ignored and keeps `open`): the UI
     ports only from the instance's own namespace, its sandbox namespace,
     AgentHive's namespace (terminal, browser and edit-session proxies) and
     each peer in `networkPolicy.ingressFrom` (raw `NetworkPolicyPeer`
     objects: set it to your ingress controller's or Gateway's namespace or
-    pods, or public hostnames stop answering). The registry (`:5000`) also
-    accepts traffic from the sandbox namespace. The sandbox namespace gets
-    its own `default-deny-ingress` plus `allow-sandbox-ingress` (from the
-    parent instance namespace, itself, and `ingressFrom`). Another user's
-    agent is denied everywhere.
+    pods, or public hostnames stop answering). Another user's agent is
+    denied everywhere.
 
   buildkitd runs in the separate `hive-<id>-build` namespace, not in the
   agent's namespace. Its NetworkPolicy (`buildkitd-networkpolicy.yaml`)
@@ -371,6 +365,13 @@ Read this before exposing AgentHive beyond your own workstation.
   buildkitd: the build-namespace NP's `namespaceSelector` targets
   `hive-<id>` only, and the agent SA has no RBAC in `hive-<id>` to create
   pods with that label there.
+
+  The registry now runs in its own namespace `hive-<id>-registry` (PSA
+  `restricted`), not in the agent namespace. Access is controlled by
+  `allow-registry-from-agent` and `allow-registry-from-buildkit`
+  NetworkPolicies in the registry namespace (TCP 5000, from this agent's
+  pod and its buildkitd only). Other agents and other namespaces cannot
+  reach it.
 
   These are standard `NetworkPolicy` objects, so they need a CNI that
   enforces them (Calico, Cilium, kube-router, ...). On a non-enforcing CNI
@@ -382,6 +383,56 @@ Read this before exposing AgentHive beyond your own workstation.
   removes the sandbox policies and restores the open allow rule on the next
   start. The policies apply to existing instances at AgentHive's startup,
   and to new or edited ones when they're applied.
+- **Capability namespaces (`hive-<id>-<shortName>`).** Extensions that
+  declare a `namespace` block in their `AgentCapability` definition
+  (registry, k8s-sandbox, …) run in a dedicated namespace. Each one gets:
+  Pod Security Admission ≤ `baseline` (the registry uses `restricted`);
+  a ResourceQuota and LimitRange from the Harness defaults (Harness →
+  Capabilities → *Namespace defaults*), where the definition's own
+  `namespace.quota` overrides the quota per resource; a default-deny
+  ingress NetworkPolicy; and per-peer allow policies from the definition's
+  `access` entries (e.g. `allow-registry-from-agent`,
+  `allow-registry-from-buildkit` on TCP 5000). The sandbox namespace also
+  gets a RoleBinding (`agent-sa-sandbox`) to the `agenthive-sandbox`
+  ClusterRole. Inline RBAC rules (`role.rules`) in capability definitions
+  are refused until #192; only `agenthive-sandbox` is allowed as a
+  `clusterRole`. The legacy `agent-sa-admin` binding (→ ClusterRole
+  `admin`) is removed at startup from every AgentHive-labelled sandbox
+  namespace.
+- **Agent service-account token (agent-only mount).** The agent pod has
+  `automountServiceAccountToken: false` set at the pod level. When an
+  extension that needs cluster API access is enabled (e.g. k8s-sandbox),
+  the post-renderer adds an explicit projected volume (`agent-sa-token`)
+  containing the SA token, the namespace file, and the root CA certificate,
+  mounted read-only on **the `agent` container only** at
+  `/var/run/secrets/kubernetes.io/serviceaccount`. Sidecar containers
+  (browser, code-server, extension containers) never receive the token,
+  and extension definitions cannot mount it. This prevents a compromised
+  sidecar from using the agent's Kubernetes credentials.
+- **Capability charts.** A chart that a definition installs into its
+  capability namespace (today only the built-in `builtin://registry`) is
+  rendered first and refused unless every object is one of an allowlist
+  of namespaced kinds (Deployment, StatefulSet, Job, CronJob, Pod,
+  Service, ConfigMap, Secret, PVC, ServiceAccount, PodDisruptionBudget,
+  HorizontalPodAutoscaler) in that namespace. No cluster-scoped objects,
+  DaemonSets, Ingress or HTTPRoutes (web UIs are AgentHive surfaces), and
+  no LoadBalancer or NodePort Services. The chart is installed with
+  AgentHive's own service account.
+- **Extension post-renderer allowlists.** Extension definitions render
+  into the agent pod through a post-renderer that enforces strict
+  allowlists:
+  - **Object kinds:** ConfigMap, Secret, Service (ClusterIP or headless
+    only), PersistentVolumeClaim, Ingress, HTTPRoute (the kinds
+    AgentHive's surfaces use). Cluster-scoped
+    resources, DaemonSets, LoadBalancer and NodePort Services are blocked.
+  - **Volumes:** `emptyDir`, `downwardAPI`, `secret`, `configMap`,
+    `persistentVolumeClaim`, `projected` (secret/configMap/downwardAPI
+    only).
+  - **Templated secrets:** Secret references in extension templates
+    (`{{ .secrets.<name> }}`, `{{ .surfaces.<key>.password }}`) render as
+    `secretKeyRef` to an AgentHive-managed Secret
+    (`<ns>-<id>-ext`). Extensions cannot create arbitrary Secrets:
+    templated secrets only reach the `Secret` kind.
 - **Cilium Gateway add-on (`networkPolicy.ciliumGatewayIngress`).** Cilium's
   Gateway API proxy runs on the host network, so no standard
   `namespaceSelector`/`podSelector`/`ipBlock` peer matches its traffic, and
@@ -405,22 +456,22 @@ summarizes the security posture of each container.
 
 | Component | Runs as | Capabilities | Seccomp / AppArmor | Namespace (PSA) | SA token | Network |
 |---|---|---|---|---|---|---|
-| opencode (persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted, or baseline with browser) | automount on (with sandbox), off (without) | default-deny ingress; `allow-exposed-ports` on UI ports |
-| agent (Claude/Codex, persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | automount on (with sandbox), off (without) | same as opencode |
-| task (Job) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | automount on (with sandbox), off (without) | same as opencode |
+| opencode (persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted, or baseline with browser) | agent-only (projected volume), no sidecar mount | default-deny ingress; `allow-exposed-ports` on UI ports |
+| agent (Claude/Codex, persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | agent-only (projected volume), no sidecar mount | same as opencode |
+| task (Job) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | agent-only (projected volume), no sidecar mount | same as opencode |
 | passwd-init (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | agent-runtime-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | agent-tools-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | ssh-stage (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | clone (Clone Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
-| browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | same pod | port 5800 via `allow-exposed-ports`; `:9222` (CDP) localhost-only |
-| code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | same pod | port 8080 via `allow-exposed-ports` |
-| registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | `allow-registry` on `:5000` from same-ns and the instance's buildkitd in `hive-<id>-build` (+ sandbox in restricted) |
+| browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | no token | port 5800 via `allow-exposed-ports`; `:9222` (CDP) localhost-only |
+| code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | no token | port 8080 via `allow-exposed-ports` |
+| registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>-registry` (**restricted**) | off | `allow-registry-from-agent` and `allow-registry-from-buildkit` on TCP 5000 (this agent and its buildkitd only) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
 | buildkitd (rootless, no userNS) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | same NP |
 | buildkitd (kata) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |
 | buildkitd (privileged) | root, privileged | no drop/add | none | `hive-<id>-build` (**privileged**) | off | same NP |
-| k8s sandbox namespace | N/A (agent-deployed) | N/A | N/A | `hive-<id>-sandbox` (restricted, configurable to baseline) | `agent-sa` → `agenthive-sandbox` ClusterRole | default-deny + `allow-sandbox-ingress` (restricted mode only) |
+| k8s sandbox namespace | N/A (agent-deployed) | N/A | N/A | `hive-<id>-sandbox` (restricted, configurable to baseline) | `agent-sa` → `agenthive-sandbox` ClusterRole | default-deny + per-peer allow policies |
 | AgentHive Deployment | UID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `agenthive` (no PSA set by chart) | `agenthive` SA | no NP rendered by chart |
 
 **Why:**
@@ -428,10 +479,10 @@ summarizes the security posture of each container.
 - **Agent containers (all types)** run as UID 1000 with all
   capabilities dropped. No extra privileges are needed — the agent only
   edits files and runs user code. The service account token is mounted
-  only when k8s-sandbox is enabled, so the agent can deploy workloads to
-  its sandbox namespace. While enabled, the pod-level automount also exposes
-  that token to every container in the pod, including extension containers;
-  #326 will move this to an agent-only mount.
+  only when an extension that needs cluster API access is enabled
+  (e.g. k8s-sandbox). The token is a projected volume mounted read-only
+  on **the `agent` container only**; sidecars and extension containers
+  never receive it, even when the token is active.
 - **Init containers** (passwd-init, agent-runtime-copy, agent-tools-copy,
   ssh-stage) share the same minimal privilege model as the agent, and run
   to completion before the main containers start.
@@ -448,9 +499,12 @@ summarizes the security posture of each container.
   namespace down from `restricted` to `baseline`.
 - **code-server** runs non-root with all capabilities dropped. It only
   serves the VS Code web UI.
-- **Registry** runs non-root with a read-only root filesystem. It has no
-  SA token and is only reachable from within the instance namespace
-  (and sandbox in restricted mode).
+- **Registry** runs non-root with a read-only root filesystem. It lives
+  in a dedicated namespace `hive-<id>-registry` (PSA `restricted`) with
+  its own NetworkPolicies: `allow-registry-from-agent` and
+  `allow-registry-from-buildkit` on TCP 5000, from the agent's pod and
+  its buildkitd only. It has no SA token and is not reachable from other
+  agents or namespaces.
 - **buildkitd (rootless, default)** runs as UID 1000 with `SETUID`/`SETGID`
   (needed for user namespace mapping). Seccomp and AppArmor are
   Unconfined because rootless buildkitd requires syscalls that baseline
@@ -480,13 +534,15 @@ summarizes the security posture of each container.
 
 ## Namespaces and Pod Security Admission
 
-Each instance can span up to three namespaces:
+Each instance can span several namespaces:
 
 | Namespace | PSA enforce | PSA audit/warn | Purpose |
 |---|---|---|---|
-| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | `restricted` | Agent pod, sidecars (browser, code-server), registry, init containers |
+| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | `restricted` | Agent pod, sidecars (browser, code-server), init containers |
 | `hive-<id>-build` | `privileged` | `restricted` | buildkitd Deployment + Service + PVC (required for rootless buildkitd's Unconfined seccomp/AppArmor) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | `restricted` | Agent-deployed workloads via k8s-sandbox capability |
+| `hive-<id>-registry` | `restricted` | `restricted` | Container registry Deployment + Service + PVC (registry:2, on port 5000) |
+| `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | `restricted` | Capability namespace for extensions with a `namespace` block (e.g. registry) |
 
 The browser sidecar is the only component that lowers `hive-<id>` from
 `restricted` to `baseline`. Buildkitd no longer affects the agent

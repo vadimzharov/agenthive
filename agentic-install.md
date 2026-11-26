@@ -386,9 +386,10 @@ Tell the user:
   agent instances from the UI first, because each one lives in its own
   namespace and Helm release that the uninstall doesn't remove. Each
   instance with buildkit enabled also has a `hive-<id>-build` namespace
-  (buildkitd), and each with k8s sandbox has a `hive-<id>-sandbox`
-  namespace. The `agenthive-saved-configs` PVC is deleted with the
-  release. The CRD `agentinstances.agenthive.io` is kept on uninstall;
-  delete it with
-  `kubectl delete crd agentinstances.agenthive.io` once no `AgentInstance`
-  is left (see `docs/installation.md`, "Uninstalling").
+  (buildkitd), each with k8s sandbox has a `hive-<id>-sandbox` namespace,
+  and each with the registry has a `hive-<id>-registry` namespace (PSA
+  `restricted`). The `agenthive-saved-configs` PVC is deleted with the
+  release. Both CRDs (`agentinstances.agenthive.io` and
+  `agentcapabilities.agenthive.io`) are kept on uninstall; delete them
+  with `kubectl delete crd` once no records are left (see
+  `docs/installation.md`, "Uninstalling").
