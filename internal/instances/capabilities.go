@@ -89,7 +89,6 @@ type SkillProvider interface {
 
 var capabilityRegistry = []Capability{
 	buildkitCapability{},
-	registryCapability{},
 	browserCapability{},
 	opencodeTerminalCapability{},
 }
@@ -192,34 +191,6 @@ func (c buildkitCapability) ApplyValues(ctx capabilityContext, values map[string
 	}
 }
 func (buildkitCapability) isSkillProvider() {}
-
-// registryCapability: an in-cluster container registry the agent can push
-// images it builds to -- see templates/registry-deployment.yaml.
-type registryCapability struct{}
-
-func (registryCapability) RequiresToolbox() bool                { return true } // buildctl/crane push to it
-func (registryCapability) Name() string                         { return "registry" }
-func (registryCapability) Enabled(spec StoredSpec) bool         { return spec.RegistryEnabled }
-func (registryCapability) Validate(StoredSpec, AgentType) error { return nil }
-func (c registryCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
-	values["registry"] = map[string]interface{}{
-		"enabled": c.Enabled(ctx.spec),
-		"image": map[string]interface{}{
-			"repository": ctx.harness.RegistryRepository,
-			"tag":        ctx.harness.RegistryTag,
-		},
-		"resources": map[string]interface{}{
-			"requests": map[string]interface{}{
-				"cpu":    ctx.resources.RegistryRequestsCPU,
-				"memory": ctx.resources.RegistryRequestsMemory,
-			},
-			"limits": map[string]interface{}{
-				"memory": ctx.resources.RegistryLimitsMemory,
-			},
-		},
-	}
-}
-func (registryCapability) isSkillProvider() {}
 
 // k8sSandboxCapability: catalog-only stub for the k8s-sandbox capability.
 // The actual namespace/RBAC provisioning is handled by the generic

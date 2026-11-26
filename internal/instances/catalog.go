@@ -17,9 +17,6 @@ var browserDescription string
 //go:embed catalogdocs/buildkit.md
 var buildkitDescription string
 
-//go:embed catalogdocs/registry.md
-var registryDescription string
-
 //go:embed catalogdocs/k8s-sandbox.md
 var k8sSandboxDescription string
 
@@ -176,16 +173,6 @@ func AllCatalogCapabilities() []CatalogCapability {
 			description: buildkitDescription,
 		},
 		{
-			cap:         registryCapability{},
-			catalogID:   "registry",
-			tier:        "extension",
-			displayName: "Registry",
-			category:    "Build & ship",
-			hiveLabel:   defaultRegistryLabel,
-			summary:     "An in-cluster container registry for push/pull",
-			description: registryDescription,
-		},
-		{
 			cap:         k8sSandboxCapability{},
 			catalogID:   "k8s-sandbox",
 			tier:        "extension",
@@ -276,19 +263,6 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "userNamespace", Type: "bool", Default: json.RawMessage("true")},
 			{Key: "runtimeClassName", Type: "string", Label: "Runtime class (kata)"},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultBuildkitLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
-		}
-
-	case "registry":
-		info.HiveLabel = labels.RegistryLabel
-		info.Requires = &CapabilityRequires{Toolbox: true}
-		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
-		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
-		info.Skill = &SkillInfo{Name: "registry"}
-		info.Settings = []SettingSchema{}
-		info.FleetSettings = []SettingSchema{
-			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultRegistryRepository + `","tag":"` + defaultRegistryTag + `"}`)},
-			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultRegistryRequestsCPU + `","memory":"` + defaultRegistryRequestsMemory + `"},"limits":{"memory":"` + defaultRegistryLimitsMemory + `"}}`)},
-			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultRegistryLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
 		}
 
 	case "k8s-sandbox":
