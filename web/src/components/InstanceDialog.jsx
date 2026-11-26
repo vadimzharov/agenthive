@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { HelpCircle, Info, TriangleAlert, ArrowDownCircle } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { Info, TriangleAlert, ArrowDownCircle, Lock } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
@@ -17,6 +17,7 @@ import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxI
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
+import { DialogStepper, DIALOG_STEPS as STEPPER_STEPS } from "./instance-dialog/DialogStepper";
 import { RepoPicker } from "./RepoPicker";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
@@ -272,12 +273,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // (only used on create when exposeByDefault is false).
   const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   const [activeStep, setActiveStep] = useState(0);
-  // The right-side help drawer -- on by default (per the product decision
-  // behind adding it at all: an admin new to this form shouldn't have to
-  // discover an affordance just to get the explanation), but a plain
-  // per-open UI toggle, not persisted -- same "fixed default, never
-  // stale" reasoning as activeSection above.
-  const [helpOpen, setHelpOpen] = useState(true);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [visitedSteps, setVisitedSteps] = useState(() => new Set(["agent"]));
   // User-field-gating settings (issue #228) -- fetched on open so the
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
@@ -324,7 +321,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
     setActiveStep(instance ? 5 : 0);
-    setHelpOpen(true);
+    setNameTouched(false);
+    setVisitedSteps(new Set(["agent"]));
     setCredsLoaded(false);
     setSkillsLoaded(false);
     api
@@ -869,26 +867,24 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
   const STEPS = [
-    { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"] },
-    { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"] },
-    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [] },
-    { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"] },
-    { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
-    { id: "review", label: "Review", sub: "summary", sections: [] },
+    { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"], stepperId: "agent" },
+    { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"], stepperId: "repos" },
+    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
+    { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"], stepperId: "skills" },
+    { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
+    { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
-  // Help shown in the right-hand column under the preview for this step.
-  const helpSections = STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id));
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !form.name.trim() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) || !!opencodeJsonError;
-    if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
-    if (step.id === "skills") return missingSkills.length > 0;
-    if (step.id === "repos") return toolboxOff && form.repos.length > 0;
-    if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
-      const cap = catalog.find((c) => c.id === id);
-      return cap?.requires?.toolbox;
-    });
+     if (step.id === "agent") return !!opencodeJsonError || (form.mode === "task" && !form.taskInstructions.trim());
+     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
+     if (step.id === "skills") return missingSkills.length > 0;
+     if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
+     if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
+       const cap = catalog.find((c) => c.id === id);
+       return cap?.requires?.toolbox;
+     });
     return false;
   };
   const stepChanged = (index) => {
@@ -902,6 +898,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
+
+  const stepStatuses = STEPS.map((step, i) => {
+    if (stepHasError(i)) return "error";
+    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
+    return "";
+  });
+  const stepperStatus = STEPPER_STEPS.map((step) => {
+    const index = STEPS.findIndex((candidate) => candidate.stepperId === step.id);
+    return stepStatuses[index];
+  });
+  const nameErrors = [
+    !form.name.trim() ? "Name is required" : !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) ? "Name: lowercase letters, digits and '-'" : "",
+    error && error.toLowerCase().includes("name") ? error : "",
+  ].filter(Boolean);
+  const nameError = nameTouched || editingName ? nameErrors[0] : "";
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -1130,72 +1141,65 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
   }
 
+  function handleStepChange(stepperId) {
+    const index = STEPS.findIndex((s) => s.stepperId === stepperId);
+    if (index >= 0) {
+      setActiveStep(index);
+      setVisitedSteps((prev) => {
+        const next = new Set(prev);
+        next.add(stepperId);
+        return next;
+      });
+    }
+  }
+
+  function handleNameChange(value) {
+    setNameTouched(true);
+    setForm((f) => ({ ...f, name: value }));
+  }
+
+  function goToStep(index) {
+    setActiveStep(index);
+    const id = STEPS[index].stepperId;
+    setVisitedSteps((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }
+
+  const stepIntros = {
+    agent: "The essentials. With the defaults below, you can create the agent right after this step.",
+    repos: "Git repositories cloned into the agent's workspace once, when it's created.",
+    caps: "What gets deployed next to the agent. Each one is a hex in the preview.",
+    skills: "Instructions the agent can read, one SKILL.md each.",
+    creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
+    review: editingName
+      ? "Everything this agent has. Jump to any part to change it."
+      : "Everything that will be created. Create runs the name/namespace precheck first.",
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl" className="max-w-[1180px]">
-        <button
-          type="button"
-          onClick={() => setHelpOpen((v) => !v)}
-          aria-label={helpOpen ? "Hide help" : "Show help"}
-          aria-pressed={helpOpen}
-          className={cn(
-            "absolute right-12 top-4 rounded-sm p-0.5 transition-colors",
-            helpOpen ? "text-accent" : "text-muted-foreground opacity-60 hover:opacity-100"
-          )}
-        >
-          <HelpCircle className="h-4 w-4" />
-        </button>
-        <DialogHeader title={editingName ? `Edit ${editingName}` : "New instance"} />
         <form onSubmit={handleSubmit}>
-          <DialogBody className="px-0 pb-0 flex flex-col">
-            <div className="flex h-[480px] min-h-0 border-t border-border">
-              <nav className="w-60 shrink-0 border-r border-border overflow-y-auto py-3 px-2 hidden sm:block" aria-label="New instance steps">
-                {STEPS.map((step, index) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => setActiveStep(index)}
-                    aria-current={activeStep === index ? "step" : undefined}
-                    className={cn(
-                      "block w-full rounded-md px-3 py-2 text-left transition-colors mb-1",
-                      activeStep === index ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
-                  >
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full border text-xs">{index + 1}</span>
-                      {step.label}
-                      {stepHasError(index) && <span aria-label="Blocking error" className="h-2 w-2 rounded-full bg-destructive" />}
-                      {!stepHasError(index) && stepChanged(index) && <span aria-label="Changed" className="h-2 w-2 rounded-full bg-blue-500" />}
-                    </span>
-                    <span className="ml-7 block text-xs opacity-75">{step.sub}</span>
-                  </button>
-                ))}
-              </nav>
-
-              <div className="flex-1 overflow-y-auto px-6 py-5">
-                <div className="mb-4 sm:hidden">
-                  <p className="mb-1 text-xs text-muted-foreground">Step {activeStep + 1}/6</p>
-                  <select
-                    value={activeStep}
-                    onChange={(event) => setActiveStep(Number(event.target.value))}
-                    className="w-full rounded-md border border-border bg-background px-2 py-2 text-sm"
-                    aria-label="Choose setup step"
-                  >
-                    {STEPS.map((step, index) => <option key={step.id} value={index}>{step.label}</option>)}
-                  </select>
-                  <div className="mt-2 flex items-center justify-center gap-2" aria-label="Step status">
-                    {STEPS.map((step, index) => (
-                      <button
-                        key={step.id}
-                        type="button"
-                        onClick={() => setActiveStep(index)}
-                        aria-label={`${step.label}${stepHasError(index) ? ", blocking error" : stepChanged(index) ? ", changed" : ""}`}
-                        className={cn("h-2.5 w-2.5 rounded-full", stepHasError(index) ? "bg-destructive" : stepChanged(index) ? "bg-blue-500" : activeStep === index ? "bg-accent" : "bg-muted-foreground/30")}
-                      />
-                    ))}
-                  </div>
-                </div>
-                <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
+          <DialogStepper
+            activeStep={STEPS[activeStep].stepperId}
+            onStepChange={handleStepChange}
+            name={form.name}
+            onNameChange={handleNameChange}
+            editing={!!editingName}
+            error={nameError}
+            agentType={form.agentType}
+            mode={form.mode}
+            stepStatus={stepStatuses}
+            visitedSteps={[...visitedSteps]}
+          >
+            <DialogBody className="px-0 pb-0 flex flex-col">
+              <div className="flex h-[480px] min-h-0">
+                <div className="flex-1 overflow-y-auto px-6 py-5">
+                  <h3 className="mb-1 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
+                  <p className="mb-4 text-xs text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
                 {activeStep === 5 && (
                   <>
                     <div className="divide-y divide-border rounded-md border border-border">
@@ -1290,18 +1294,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
                   <>
-                    <Field label={<span className="flex items-center gap-1">Name <HintButton tip="name" /></span>}>
-                      <Input
-                        required
-                        disabled={!!editingName}
-                        pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
-                        maxLength={63}
-                        placeholder="my-team-opencode"
-                        value={form.name}
-                        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                      />
-                    </Field>
-
                     <Field label={<span className="flex items-center gap-1">Agent <HintButton tip="agent" /></span>} hint="(create-time only -- can't be changed after)">
                       <TileSelect
                         options={AGENT_TYPE_OPTIONS}
@@ -1920,8 +1912,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               </div>
 
               <aside className="hidden lg:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
-                {/* The live preview is always shown (as in the mockup); with help on,
-                    the step's help follows it, when the step has any. */}
                   <HivePreview
                     capabilities={capabilities}
                     catalog={catalog}
@@ -1939,22 +1929,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       form.dockerConfigCredentialIds.length
                     }
                   />
-                {helpOpen && helpSections.length > 0 && (
-                  <div className="mt-6 border-t border-border pt-5">
-                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
-                      <HelpCircle className="h-3 w-3" />
-                      About this section
-                    </p>
-                    <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
-                      {helpSections.map((id) => (
-                        <section key={id}>
-                          <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
-                          {renderSectionHelp(id)}
-                        </section>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </aside>
             </div>
 
@@ -2045,7 +2019,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     ? "Save"
                     : "Create"}
             </Button>
-          </DialogFooter>
+           </DialogFooter>
+          </DialogStepper>
         </form>
       </DialogContent>
       <ToolboxImagePicker
