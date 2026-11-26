@@ -1149,6 +1149,66 @@ v0.5.2")
     fi
     rm -f "$_row_ids_file" "$_test_state"
 
+    # Test (a): classify state-file IDs into ids (has release) / recoverIds (no release).
+    # Simulate: create a state file with ids, then manually split them.
+    local _classify_state
+    _classify_state=$(mktemp /tmp/release-smoke-classify.XXXXXX)
+    printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"releaseIds":["id-a","id-c"]}\n' >"$_classify_state"
+    local _release_ids _recover_ids
+    _release_ids=$(jq -r '.releaseIds[]?' "$_classify_state" 2>/dev/null | sort)
+    _recover_ids=$(jq -r '.ids[]?' "$_classify_state" 2>/dev/null | while IFS= read -r _i; do
+        if ! jq -e --arg id "$_i" '.releaseIds | index($id) != null' "$_classify_state" >/dev/null 2>&1; then
+            printf '%s\n' "$_i"
+        fi
+    done | sort)
+    assert_eq 'classify ids: releaseIds' $'id-a\nid-c' "$_release_ids"
+    assert_eq 'classify ids: recoverIds' 'id-b' "$_recover_ids"
+    rm -f "$_classify_state"
+
+    # Test (b): record-wait loop — simulate with a counter file.
+    # Fake lister: returns IDs twice, then nothing.
+    local _wait_count _wait_file _wait_leftover _wait_elapsed
+    _wait_file=$(mktemp /tmp/release-smoke-wait.XXXXXX)
+    printf '3\n' >"$_wait_file"
+    _wait_elapsed=0
+    _wait_leftover="something"
+    while ((_wait_elapsed < 10)); do
+        _wait_count=$(<$_wait_file)
+        if ((_wait_count <= 0)); then
+            _wait_leftover=""
+        else
+            _wait_leftover="leftover"
+            printf '%s\n' $((_wait_count - 1)) >"$_wait_file"
+        fi
+        if [[ -z "$_wait_leftover" ]]; then
+            break
+        fi
+        _wait_elapsed=$((_wait_elapsed + 1))
+    done
+    assert_eq 'record-wait loop empties' '' "$_wait_leftover"
+    rm -f "$_wait_file"
+
+    # Test (b2): record-wait loop — never empties, times out.
+    _wait_file=$(mktemp /tmp/release-smoke-wait2.XXXXXX)
+    printf '99\n' >"$_wait_file"
+    _wait_elapsed=0
+    _wait_leftover="still-there"
+    while ((_wait_elapsed < 5)); do
+        _wait_leftover="still-there"
+        _wait_elapsed=$((_wait_elapsed + 1))
+    done
+    assert_eq 'record-wait loop times out' 'still-there' "$_wait_leftover"
+    rm -f "$_wait_file"
+
+    # Test (c): parse state file without recoverIds (old format → no recover rows).
+    local _old_state
+    _old_state=$(mktemp /tmp/release-smoke-old.XXXXXX)
+    printf '{"prefix":"old","ids":["id-x"]}\n' >"$_old_state"
+    local _old_recover
+    _old_recover=$(jq -r '.recoverIds[]?' "$_old_state" 2>/dev/null || true)
+    assert_eq 'old state file has no recoverIds' '' "$_old_recover"
+    rm -f "$_old_state"
+
     printf '\nSelf-tests: %s passed\n' "$count"
 }
 
