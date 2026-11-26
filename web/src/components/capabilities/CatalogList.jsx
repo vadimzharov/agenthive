@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
 import { statusPillInfo } from "./statusPill.js";
+import { NamespaceDefaultsDialog } from "./NamespaceDefaultsDialog";
 
 const LEGACY_FLAGS = {
   browser: "browserEnabled",
@@ -35,7 +36,7 @@ function CatalogHex({ label }) {
   return <span className="flex h-10 w-9 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground" style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}>{label || "CAP"}</span>;
 }
 
-export function CatalogList({ instances = [], onSelect }) {
+export function CatalogList({ instances = [], onSelect, isAdmin }) {
   const [capabilities, setCapabilities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -43,6 +44,7 @@ export function CatalogList({ instances = [], onSelect }) {
   const [tier, setTier] = useState("all");
   const [source, setSource] = useState("any");
   const [attentionOnly, setAttentionOnly] = useState(false);
+  const [nsDialogOpen, setNsDialogOpen] = useState(false);
 
   useEffect(() => {
     api.getCapabilities().then(setCapabilities).catch((err) => setError(err.message)).finally(() => setLoading(false));
@@ -73,7 +75,7 @@ export function CatalogList({ instances = [], onSelect }) {
           <p className="mt-1 text-sm text-muted-foreground">Browse and configure the capabilities available to agents.</p>
         </div>
         <div className="flex items-center gap-2">
-          <button type="button" disabled className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground opacity-60">Namespace defaults <Chip>#326</Chip></button>
+          {isAdmin && <button type="button" onClick={() => setNsDialogOpen(true)} className="rounded-md border border-border px-3 py-2 text-xs text-foreground">Namespace defaults</button>}
           <button type="button" disabled className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground opacity-60">New capability <Chip>#192</Chip></button>
         </div>
       </div>
@@ -104,6 +106,7 @@ export function CatalogList({ instances = [], onSelect }) {
           })}</Card></section>;
       })}
       {!loading && filtered.length === 0 && !error && <p className="rounded-md border border-border p-6 text-center text-sm text-muted-foreground">No capabilities match these filters.</p>}
+      <NamespaceDefaultsDialog open={nsDialogOpen} onClose={() => setNsDialogOpen(false)} capabilities={capabilities} instances={instances} />
     </div>
   );
 }

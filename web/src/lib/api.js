@@ -267,6 +267,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  getCapabilityNamespaceDefaults: () => request("/api/settings/capability-namespace-defaults"),
+  setCapabilityNamespaceDefaults: (payload) =>
+    request("/api/settings/capability-namespace-defaults", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
   getHarnessRuntimeImage: () => request("/api/settings/harness-runtime-image"),
   setHarnessRuntimeImage: (payload) =>
     request("/api/settings/harness-runtime-image", {

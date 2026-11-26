@@ -120,7 +120,7 @@ export function HarnessPage({ instances = [] }) {
             {detailTab === "skill" && <SkillEditor capability={capabilityDetail} onSaved={capabilityDetail?.tier === "extension" ? () => reloadDefinition() : undefined} />}
             {detailTab === "agents" && <AgentsTab id={detailId} instances={instances} />}
           </CapabilityDetail>
-        ) : <CatalogList instances={instances} onSelect={handleCatalogSelect} />
+        ) : <CatalogList instances={instances} onSelect={handleCatalogSelect} isAdmin />
       )}
       {tab === "toolbox" && (
         <>
