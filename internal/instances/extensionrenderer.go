@@ -106,11 +106,8 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		}
 		// Deep-merge defaults from the capability schema (stored wins).
 		for _, s := range cap.Spec.FleetSettings {
-			if s.Default.Raw == nil {
-				continue
-			}
-			var def map[string]interface{}
-			if err := json.Unmarshal(s.Default.Raw, &def); err != nil {
+			def := parseFleetDefault(s.Default.Raw)
+			if def == nil {
 				continue
 			}
 			fv = deepMergeFleetKey(fv, s.Key, def)

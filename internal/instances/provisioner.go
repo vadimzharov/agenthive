@@ -2286,13 +2286,15 @@ func deepMergeMaps(dst, src map[string]interface{}) map[string]interface{} {
 		dst = make(map[string]interface{})
 	}
 	for k, sv := range src {
-		if _, ok := dst[k]; ok {
-			continue
-		}
-		sm, okS := sv.(map[string]interface{})
-		dm, okD := dst[k].(map[string]interface{})
-		if okS && okD {
-			dst[k] = deepMergeMaps(dm, sm)
+		dv, exists := dst[k]
+		if exists {
+			// Both sides have the key: if both are maps, recurse;
+			// otherwise dst wins (keep as-is).
+			if sm, okS := sv.(map[string]interface{}); okS {
+				if dm, okD := dv.(map[string]interface{}); okD {
+					dst[k] = deepMergeMaps(dm, sm)
+				}
+			}
 			continue
 		}
 		dst[k] = sv
@@ -2314,6 +2316,29 @@ func deepMergeFleetKey(fleet map[string]interface{}, key string, def map[string]
 	}
 	fleet[key] = def
 	return fleet
+}
+
+// parseFleetDefault parses a FleetSetting default value. The Raw field is
+// json.RawMessage that may be a JSON object or a JSON-encoded string
+// containing a JSON object. Returns nil on parse error.
+func parseFleetDefault(raw json.RawMessage) map[string]interface{} {
+	if raw == nil {
+		return nil
+	}
+	// Try direct unmarshal first (object).
+	var m map[string]interface{}
+	if err := json.Unmarshal(raw, &m); err == nil {
+		return m
+	}
+	// Try as a JSON-encoded string containing an object.
+	var s string
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return nil
+	}
+	if err := json.Unmarshal([]byte(s), &m); err != nil {
+		return nil
+	}
+	return m
 }
 
 // teardownCapabilityNamespaces removes the namespace, access policies, and

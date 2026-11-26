@@ -247,3 +247,215 @@ func TestCapabilityChartItemResults(t *testing.T) {
 		}
 	}
 }
+
+// TestDeepMergeFleetDefaultsRegistryTagOnly: when only image.tag is stored,
+// the default image.repository is deep-merged in, so the rendered image
+// is "registry:<tag>" (not ":<tag>").
+func TestDeepMergeFleetDefaultsRegistryTagOnly(t *testing.T) {
+	ctx := context.Background()
+
+	// Build controller-runtime fake client with the real registry seed.
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+
+	// Build k8s fake client with fleet setting: only image.tag.
+	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}, Data: map[string]string{
+		"capability.registry.image.tag": "2.8.0",
+	}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	renderer := NewExtensionRenderer(ctrlClient, "agenthive")
+	installer := &recordingCapabilityCharts{manifest: "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: registry-data\n"}
+	p := &Provisioner{
+		extensionRenderer: renderer,
+		capabilityCharts:  installer,
+		agentSettings:     settings,
+	}
+
+	spec := StoredSpec{
+		ID:        "aaaaaaaa",
+		Name:      "agent",
+		Namespace: "hive-aaaaaaaa",
+		Capabilities: map[string]json.RawMessage{
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
+	// Check that the rendered image has the default repository.
+	img, ok := installer.values["image"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("values.image = %v, want map", installer.values["image"])
+	}
+	if img["repository"] != "registry" {
+		t.Errorf("image.repository = %v, want registry (from default)", img["repository"])
+	}
+	if img["tag"] != "2.8.0" {
+		t.Errorf("image.tag = %v, want 2.8.0 (from stored value)", img["tag"])
+	}
+}
+
+// TestDeepMergeFleetDefaultsCodeServerResourcesPartial: when only
+// resources.limits.memory is stored, the default requests are deep-merged in.
+func TestDeepMergeFleetDefaultsCodeServerResourcesPartial(t *testing.T) {
+	ctx := context.Background()
+
+	// Build controller-runtime fake client with the real code-server seed.
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var csCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "code-server" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &csCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	csCap.Namespace = "agenthive"
+	csCap.Spec.Chart = &v1alpha1.CapabilityChartSpec{Oci: "builtin://registry", Values: "resources: {{ .fleet.resources | toJson }}"}
+	csCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&csCap).Build()
+
+	// Build k8s fake client with fleet setting: only resources.limits.memory.
+	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}, Data: map[string]string{
+		"capability.code-server.resources.limits.memory": "2Gi",
+	}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	renderer := NewExtensionRenderer(ctrlClient, "agenthive")
+	installer := &recordingCapabilityCharts{manifest: "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: registry-data\n"}
+	p := &Provisioner{
+		extensionRenderer: renderer,
+		capabilityCharts:  installer,
+		agentSettings:     settings,
+	}
+
+	spec := StoredSpec{
+		ID:        "aaaaaaaa",
+		Name:      "agent",
+		Namespace: "hive-aaaaaaaa",
+		Capabilities: map[string]json.RawMessage{
+			"code-server": json.RawMessage(`{}`),
+		},
+	}
+	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
+	res, ok := installer.values["resources"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("values.resources = %v, want map", installer.values["resources"])
+	}
+	// Stored value should be present.
+	limits, ok := res["limits"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("resources.limits = %v, want map", res["limits"])
+	}
+	if limits["memory"] != "2Gi" {
+		t.Errorf("resources.limits.memory = %v, want 2Gi (stored)", limits["memory"])
+	}
+	// Default requests should be deep-merged in.
+	reqs, ok := res["requests"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("resources.requests = %v, want map (from default)", res["requests"])
+	}
+	if reqs["cpu"] != "100m" {
+		t.Errorf("resources.requests.cpu = %v, want 100m (from default)", reqs["cpu"])
+	}
+	if reqs["memory"] != "256Mi" {
+		t.Errorf("resources.requests.memory = %v, want 256Mi (from default)", reqs["memory"])
+	}
+}
+
+// TestDeepMergeFleetDefaultsFullyStored: when all values are stored,
+// defaults do not override them.
+func TestDeepMergeFleetDefaultsFullyStored(t *testing.T) {
+	ctx := context.Background()
+
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := yaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+
+	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}, Data: map[string]string{
+		"capability.registry.image.repository": "myregistry",
+		"capability.registry.image.tag":        "latest",
+		"capability.registry.resources.requests.cpu":     "100m",
+		"capability.registry.resources.requests.memory":  "128Mi",
+		"capability.registry.resources.limits.memory":    "1Gi",
+	}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	renderer := NewExtensionRenderer(ctrlClient, "agenthive")
+	installer := &recordingCapabilityCharts{manifest: "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: registry-data\n"}
+	p := &Provisioner{
+		extensionRenderer: renderer,
+		capabilityCharts:  installer,
+		agentSettings:     settings,
+	}
+
+	spec := StoredSpec{
+		ID:        "aaaaaaaa",
+		Name:      "agent",
+		Namespace: "hive-aaaaaaaa",
+		Capabilities: map[string]json.RawMessage{
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+	if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+
+	img, ok := installer.values["image"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("values.image = %v, want map", installer.values["image"])
+	}
+	if img["repository"] != "myregistry" {
+		t.Errorf("image.repository = %v, want myregistry (stored)", img["repository"])
+	}
+	if img["tag"] != "latest" {
+		t.Errorf("image.tag = %v, want latest (stored)", img["tag"])
+	}
+
+	res, ok := installer.values["resources"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("values.resources = %v, want map", installer.values["resources"])
+	}
+	reqs, _ := res["requests"].(map[string]interface{})
+	if reqs["cpu"] != "100m" {
+		t.Errorf("resources.requests.cpu = %v, want 100m (stored)", reqs["cpu"])
+	}
+	limits, _ := res["limits"].(map[string]interface{})
+	if limits["memory"] != "1Gi" {
+		t.Errorf("resources.limits.memory = %v, want 1Gi (stored)", limits["memory"])
+	}
+}
