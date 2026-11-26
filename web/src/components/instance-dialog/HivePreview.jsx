@@ -52,6 +52,7 @@ export function HivePreview({
   catalog = [],
   customSkills = [],
   editing = false,
+  pending = false,
   capabilitiesBaseline = {},
   skillsBaseline = [],
   podSecurity,
@@ -235,7 +236,7 @@ export function HivePreview({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex items-center gap-2 px-4 pt-3.5">
         <b className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Live Hive preview</b>
-        {editing && <Pill className="border-sky-500/50 text-sky-400">pending changes</Pill>}
+        {pending && <Pill className="border-sky-500/50 text-sky-400">pending changes</Pill>}
       </div>
       {hiveArea}
       <div className="px-4 pb-3.5">{summaryRows}</div>

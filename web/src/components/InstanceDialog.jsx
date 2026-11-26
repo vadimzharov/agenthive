@@ -1331,6 +1331,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     catalog,
     customSkills: form.customSkills,
     editing: !!editingName,
+    pending: !!editingName && hasChanges,
     capabilitiesBaseline,
     skillsBaseline: instance?.spec?.customSkills || [],
     podSecurity,
@@ -1345,8 +1346,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-w-[1120px] rounded-[14px] p-0">
-        <form onSubmit={handleSubmit}>
+      {/* From sm up the dialog is a column: header, tabs, a body that shrinks
+          to fit 88vh, and a footer that always stays visible. */}
+      <DialogContent size="xl" className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden">
+        <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
           <DialogStepper
             activeStep={STEPS[activeStep].stepperId}
             onStepChange={handleStepChange}
@@ -1360,8 +1363,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             stepChanged={STEPS.map((_, i) => stepChanged(i))}
             visitedSteps={[...visitedSteps]}
           >
-            <DialogBody className="px-0 pb-0 flex flex-col">
-              <div className="flex min-h-0 flex-col sm:h-[600px] sm:max-h-[calc(100vh-260px)] lg:flex-row">
+            <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
+              <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
                 {/* Narrow: the preview is a strip above the form (mockup 13). */}
                 <div className="shrink-0 border-b border-border bg-[hsl(240_4%_6.5%)] px-4 py-2.5 lg:hidden">
                   <HivePreview {...hivePreviewProps} compact />
