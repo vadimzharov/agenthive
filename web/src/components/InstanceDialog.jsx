@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight, X } from "lucide-react";
+import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight, X, Plus } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -18,6 +18,8 @@ import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
+import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
+import { clonePaths } from "../lib/clonePaths.js";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { cn, describeUpdate } from "../lib/utils";
@@ -194,11 +196,12 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
 }
 
 // A setting's label: name, hint, then "optional" or a lock (edit mode).
-function FieldLabel({ children, tip, optional, locked }) {
+function FieldLabel({ children, tip, optional, locked, extra }) {
   return (
     <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
       {children}
       {tip && <HintButton tip={tip} />}
+      {extra}
       {optional && <span className="font-normal text-muted-foreground">optional</span>}
       {locked && <span className="flex items-center gap-1 font-normal text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>}
     </div>
@@ -1364,23 +1367,81 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         Saving also applies pending updates ({instance.updateAvailable.reasons.join(", ")}). The agent will show Restart pending afterwards.
                       </Callout>
                     )}
-                    <div className="divide-y divide-border rounded-md border border-border">
+                    <div className="divide-y divide-border rounded-[10px] border border-border">
                       {[
-                        { label: "Name", value: form.name || "Not set", step: 0 },
-                        { label: "Agent type", value: form.agentType, step: 0 },
-                        { label: "Mode", value: form.mode, step: 0 },
-                        { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
-                        { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
-                        { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
-                        { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
-                        { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
+                        {
+                          label: "Agent",
+                          value: <>{form.name.trim() ? <b className="font-semibold text-foreground">{form.name.trim()}</b> : <span className="text-red-400">no name yet</span>} · {form.agentType} · {form.mode}</>,
+                          step: 0,
+                        },
+                        {
+                          label: "LLM gateway",
+                          value: llmChoice === "none"
+                            ? "None: the agent signs in to its own provider"
+                            : <>{llmChoice !== CUSTOM_ENDPOINT ? <b className="font-semibold text-foreground">{llmChoice}</b> : <code className="rounded bg-muted px-1.5 py-px text-foreground">{form.llmBaseUrl || "(no base URL)"}</code>}{form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}</>,
+                          step: 0,
+                        },
+                        {
+                          label: "Repositories",
+                          value: form.repos.length ? (
+                            <div className="flex flex-col gap-1">
+                              {form.repos.map((repo, i) => (
+                                <span key={repo.key} className="flex flex-wrap items-center gap-1">
+                                  <code className="rounded bg-muted px-1.5 py-px text-foreground">{repo.url}</code>
+                                  {repo.ref && <> · {repo.ref}</>}
+                                  <ArrowRight className="h-3 w-3" />
+                                  <code className="rounded bg-muted px-1.5 py-px text-foreground">{clonePaths(form.repos, form.cloneIntoSubdir)[i]}</code>
+                                </span>
+                              ))}
+                            </div>
+                          ) : "None: the workspace starts empty",
+                          step: 1,
+                        },
+                        {
+                          label: "Advanced",
+                          value: [
+                            `${form.storageConfigSize || "1Gi"} / ${form.storageDataSize || "5Gi"} / ${form.storageWorkspaceSize || "20Gi"}`,
+                            (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
+                            form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
+                          ].filter(Boolean).join(", "),
+                          step: 0,
+                          advanced: true,
+                        },
+                        { label: "Capabilities", chips: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
+                        {
+                          label: "Skills",
+                          chips: [...form.customSkills, ...builtInSkills(capabilities, catalog).map((skill) => `${skill.name} (with ${skill.capability})`)],
+                          step: 3,
+                        },
+                        {
+                          label: "Credentials",
+                          value: <>{form.sshCredentialName !== NONE ? <>SSH: <b className="font-semibold text-foreground">{form.sshCredentialName}</b></> : "no SSH key"}{form.envCredentialNames.length > 0 && <> · env: <b className="font-semibold text-foreground">{form.envCredentialNames.join(", ")}</b></>}</>,
+                          step: 4,
+                        },
+                        {
+                          label: "Pod security",
+                          value: <span className="flex flex-wrap items-center gap-1.5"><Pill className={podSecurity.level === "restricted" ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-300"}>{podSecurity.level}</Pill>{podSecurity.reason ? `the ${podSecurity.reason}` : "the default for agents"}</span>,
+                        },
                       ].map((row) => (
-                        <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
-                          <span className="w-32 shrink-0 font-medium">{row.label}</span>
+                        <div key={row.label} className="flex items-start gap-4 px-3.5 py-2.5 text-[12.5px]">
+                          <span className="w-[150px] shrink-0 pt-px text-muted-foreground">{row.label}</span>
                           <div className="min-w-0 flex-1 text-muted-foreground">
-                            {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                            {row.chips ? (
+                              row.chips.length ? <div className="flex flex-wrap gap-1.5">{row.chips.map((chip) => <span key={chip} className="rounded-full border border-border px-2 py-px text-[11.5px] text-foreground">{chip}</span>)}</div> : "None"
+                            ) : row.value}
                           </div>
-                          <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
+                          {row.step !== undefined && (
+                            <button
+                              type="button"
+                              className="inline-flex shrink-0 items-center gap-1 text-[12px] text-accent hover:underline"
+                              onClick={() => {
+                                if (row.advanced) setAdvancedOpen(true);
+                                goToStep(row.step);
+                              }}
+                            >
+                              Edit <ArrowRight className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1822,14 +1883,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("secrets") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secrets</h4>}
                 {sectionShown("secrets") && (
                   <>
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
-                      <HintButton tip="ssh" />
-                    </div>
-                    <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
+                    <FieldLabel tip="ssh" extra={form.repos.length > 0 && <Pill className="border-amber-500/60 text-amber-300">needed to clone your repositories</Pill>}>
+                      SSH deploy key
+                    </FieldLabel>
+                    {sshCreds.length === 0 && <Hint>No SSH credentials yet: create one on the Credentials page first.</Hint>}
                     {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
                     <Select
                       disabled={toolboxOff && form.sshCredentialId === NONE}
@@ -1854,22 +1913,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         ))}
                       </SelectContent>
                     </Select>
+                    {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && (
+                      <p className="mt-1 text-[11.5px] text-red-400">{form.repos.length === 1 ? "The repository can't" : "The repositories can't"} be cloned without one.</p>
+                    )}
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
                         SSH credential "{form.sshCredentialName}" isn't in your credentials -- it was deleted, or is no longer shared with you. It stays attached if it still exists; pick another one or "none" to detach it.
                       </p>
                     )}
 
-                    <div className="flex items-center justify-between gap-3 mt-5">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Env secrets</p>
-                          <HintButton tip="env" />
-                        </div>
-                        <Hint>Attach any number of saved env bundles.</Hint>
-                      </div>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setEnvPickerOpen(true)}>
-                        Add env secret
+                    <div className="mb-2.5 mt-6 flex items-center gap-2.5">
+                      <b className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Environment secrets · {form.envCredentialIds.length}</b>
+                      <HintButton tip="env" />
+                      <Button type="button" variant="secondary" size="sm" className="ml-auto" onClick={() => setEnvPickerOpen(true)}>
+                        <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
                     {missingEnv.length > 0 && (
@@ -1883,28 +1940,32 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
                     {form.envCredentialIds.length === 0 && missingEnv.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No environment secrets attached yet.</p>
+                      <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
+                        No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.
+                      </p>
                     ) : (
                       <div className="space-y-2">
                         {form.envCredentialIds.map((id) => {
                           const cred = envCreds.find((c) => c.id === id);
                           const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
                           return (
-                            <div key={id} className="flex items-center gap-3 rounded-md border border-border p-3">
+                            <div key={id} className="flex items-center gap-2.5 rounded-[10px] border border-border bg-background px-2.5 py-2">
                               <span
-                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-muted text-[9px] font-bold text-muted-foreground"
+                                className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
                                 style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
                               >
                                 ENV
                               </span>
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-medium text-sm">{name}</span>
-                                  {cred?.shared && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">shared · {cred.owner}</span>}
+                                  <span className="text-[13px] font-semibold">{name}</span>
+                                  {cred?.shared && <Pill>shared · {cred.owner}</Pill>}
                                 </div>
-                                <p className="text-xs text-muted-foreground font-mono">{(cred?.envKeys || []).join(" ")}</p>
+                                <div className="mt-0.5 flex flex-wrap gap-1">
+                                  {(cred?.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}
+                                </div>
                               </div>
-                              <Button type="button" variant="ghost" size="sm" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
+                              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
                             </div>
                           );
                         })}
@@ -1913,73 +1974,35 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("customSkills") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom skills</h4>}
                 {sectionShown("customSkills") && (
                   <>
                     {/* Outdated warning for edit mode */}
                     {editingName && instance?.skillsOutdated && instance.skillsOutdated.length > 0 && (
-                      <div className="rounded-md border px-3 py-2 text-xs mb-3" style={{ background: "#2e1065", borderColor: "#7c3aed", color: "#c084fc" }}>
-                        <strong>{instance.skillsOutdated.length} skill(s) have been updated:</strong> {instance.skillsOutdated.join(", ")}. Saving applies the new versions (no restart needed unless you also add or remove skills).
-                      </div>
+                      <Callout tone="info">
+                        <b className="font-semibold">{instance.skillsOutdated.length} skill(s) have been updated:</b> {instance.skillsOutdated.join(", ")}. Saving applies the new versions (no restart needed unless you also add or remove skills).
+                      </Callout>
                     )}
-
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Attach custom skills</p>
-                          <HintButton tip="skills" />
+                    <SkillsStep
+                      builtIn={builtInSkills(capabilities, catalog)}
+                      names={form.customSkills}
+                      library={customSkills}
+                      outdated={(editingName && instance?.skillsOutdated) || []}
+                      onAdd={() => setSkillPickerOpen(true)}
+                      onView={setViewSkill}
+                      onRemove={(name) => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}
+                    >
+                      {missingSkills.length > 0 && (
+                        <div className="mb-2 space-y-1.5 rounded-[10px] border border-red-500/55 p-2">
+                          {missingSkills.map((n) => (
+                            <MissingRefRow
+                              key={n}
+                              name={n}
+                              onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
+                            />
+                          ))}
                         </div>
-                        <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
-                      </div>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setSkillPickerOpen(true)}>
-                        Add skill
-                      </Button>
-                    </div>
-                    {missingSkills.length > 0 && (
-                      <div className="rounded-md border border-border p-2 space-y-1.5">
-                        {missingSkills.map((n) => (
-                          <MissingRefRow
-                            key={n}
-                            name={n}
-                            onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    {form.customSkills.length === 0 && missingSkills.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No skills attached yet.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {form.customSkills.map((name) => {
-                          const skill = customSkills.find((s) => s.name === name);
-                          const isOutdated = editingName && instance?.skillsOutdated?.includes(name);
-                          return (
-                            <div key={name} className="flex items-center gap-3 rounded-md border border-border p-3">
-                              <span
-                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
-                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-                              >
-                                {skill?.hive || "MD"}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-medium text-sm">{name}</span>
-                                  {skill?.hive && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">on Hive</span>}
-                                  {isOutdated && (
-                                    <span className="rounded-full px-1.5 py-0 text-[9px] font-semibold" style={{ background: "#2e1065", color: "#c084fc" }}>changed</span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-muted-foreground">{skill?.description}</p>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <Button type="button" variant="ghost" size="sm" onClick={() => setViewSkill(skill || { name, description: "(not in library)" })}>View</Button>
-                                <Button type="button" variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}>Remove</Button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                      )}
+                    </SkillsStep>
                   </>
                 )}
               </div>
