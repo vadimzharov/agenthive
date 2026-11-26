@@ -12,6 +12,7 @@ import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { HivePreview } from "./instance-dialog/HivePreview";
 import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
+import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
@@ -731,6 +732,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       return;
     }
 
+    // Refuse submit when a step has a blocking error (Enter in a field
+    // submits the form even though the button is disabled).
+    if (blocked) {
+      if (firstStep !== null) setActiveStep(firstStep);
+      setError(blockingMessage);
+      return;
+    }
+
+    // Name not touched yet: mark it so "Name is required" shows.
+    if (!nameTouched && !form.name.trim()) {
+      setNameTouched(true);
+      setError("Name is required");
+      return;
+    }
+
     // If host warnings are showing, the user clicked "Save anyway" / "Create anyway".
     // Re-run the precheck to stop on errors, ignore warnings, then proceed.
     if (hostWarnings.length > 0) {
@@ -992,6 +1008,17 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
     return "";
   });
+  const blockingStepStatuses = STEPS.map((step, i) => {
+    if (stepHasError(i)) return "error";
+    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
+    return "";
+  });
+  const { blocked, firstStep, message: blockingMessage } = computeBlockingState(
+    STEPS,
+    blockingStepStatuses,
+    nameErrors,
+    !!editingName,
+  );
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -1265,7 +1292,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const stepTitle = activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
   // The footer's status line (mockup: left of the buttons).
   const footerMessage = editingName
-    ? ""
+    ? blocked
+      ? blockingMessage
+      : ""
     : !form.name.trim()
       ? "Give it a name (top) to create; every other step is optional."
       : nameErrors.length
@@ -1355,6 +1384,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             onStepChange={handleStepChange}
             name={form.name}
             onNameChange={handleNameChange}
+            onNameBlur={() => setNameTouched(true)}
             editing={!!editingName}
             error={nameError}
             agentType={form.agentType}
@@ -2065,7 +2095,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {error ? (
               <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
             ) : footerMessage ? (
-              <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">{footerMessage}</span>
+              <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">
+                {blocked && firstStep !== null ? (
+                  <>
+                    {editingName
+                      ? <>Fix <button type="button" className="text-accent underline hover:no-underline" onClick={() => goToStep(firstStep)}>{STEPS[firstStep].label}</button> to save.</>
+                      : firstStep === 0
+                        ? <>Fix the <button type="button" className="text-accent underline hover:no-underline" onClick={() => goToStep(0)}>name (top)</button> to create.</>
+                        : <>Fix <button type="button" className="text-accent underline hover:no-underline" onClick={() => goToStep(firstStep)}>{STEPS[firstStep].label}</button> to create.</>
+                    }
+                  </>
+                ) : (
+                  footerMessage
+                )}
+              </span>
             ) : (
               <span className="hidden sm:mr-auto sm:block" />
             )}
@@ -2088,7 +2131,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             )}
             {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><ArrowLeft className="h-3 w-3" /> Back</Button>}
             {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
+            <Button type="submit" disabled={submitting || !!opencodeJsonError || blocked || (editingName && !hasChanges)} title={blocked ? blockingMessage : editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
               {submitting
                 ? editingName
                   ? applying
