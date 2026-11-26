@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 )
@@ -68,6 +69,52 @@ func seededChartProvisioner(t *testing.T) (*Provisioner, *recordingCapabilityCha
 	installer := &recordingCapabilityCharts{manifest: "apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: registry-data\n"}
 	p := &Provisioner{extensionRenderer: renderer, capabilityCharts: installer, agentSettings: NewAgentSettingsStore(k8sClient, "agenthive")}
 	return p, installer, definition.Name
+}
+
+func chartDefinitionForTest(t *testing.T, id string) *v1alpha1.AgentCapability {
+	t.Helper()
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID != "code-server" {
+			continue
+		}
+		var definition v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &definition); err != nil {
+			t.Fatal(err)
+		}
+		definition.Name = id
+		definition.Namespace = "agenthive"
+		definition.Spec.ShortName = "code"
+		definition.Spec.Namespace = &v1alpha1.CapabilityNamespaceSpec{DeletePolicy: "delete"}
+		definition.Spec.Chart = &v1alpha1.CapabilityChartSpec{Oci: "builtin://registry"}
+		definition.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", LastTransitionTime: metav1.Now(), Message: "valid"}}
+		return &definition
+	}
+	t.Fatal("code-server seed not found")
+	return nil
+}
+
+func TestCapabilityChartUninstallPrecedesNamespaceTeardown(t *testing.T) {
+	definition := chartDefinitionForTest(t, "code-server")
+	cr := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-code", Labels: map[string]string{instanceIDLabel: "aaaaaaaa", "agenthive.io/capability": "code-server"}}}
+	p, k8s := newCapabilityTestProvisioner(t, cr)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	client := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(definition).Build()
+	p.extensionRenderer = NewExtensionRenderer(client, "agenthive")
+	installer := &recordingCapabilityCharts{}
+	p.capabilityCharts = installer
+	k8s.PrependReactor("delete", "namespaces", func(action ktesting.Action) (bool, runtime.Object, error) {
+		installer.calls = append(installer.calls, "teardown:"+action.(ktesting.DeleteAction).GetName())
+		return false, nil, nil
+	})
+	spec := StoredSpec{ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{}`)}}
+	if err := p.teardownCapabilityNamespaces(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"uninstall:hive-aaaaaaaa-code:hive-aaaaaaaa-code", "teardown:hive-aaaaaaaa-code"}
+	if len(installer.calls) != len(want) || installer.calls[0] != want[0] || installer.calls[1] != want[1] {
+		t.Fatalf("calls = %v, want %v", installer.calls, want)
+	}
 }
 
 func TestApplyCapabilityChartsRenderBeforeInstall(t *testing.T) {
