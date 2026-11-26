@@ -450,6 +450,19 @@ type ContainerSpec struct {
 	// +listType=atomic
 	Env []EnvEntry `json:"env,omitempty"`
 
+	// EnvFrom are the env-from sources (Secret or ConfigMap references).
+	// +optional
+	// +listType=atomic
+	EnvFrom []EnvFromSourceSpec `json:"envFrom,omitempty"`
+
+	// ReadinessProbe is the readiness probe for the container.
+	// +optional
+	ReadinessProbe *ProbeSpec `json:"readinessProbe,omitempty"`
+
+	// LivenessProbe is the liveness probe for the container.
+	// +optional
+	LivenessProbe *ProbeSpec `json:"livenessProbe,omitempty"`
+
 	// Ports are the container ports.
 	// +optional
 	// +listType=atomic
@@ -478,6 +491,53 @@ type ContainerPortSpec struct {
 	// ContainerPort is the port number.
 	// +required
 	ContainerPort int32 `json:"containerPort"`
+}
+
+// EnvFromSourceSpec describes an env-from source (Secret or ConfigMap ref).
+type EnvFromSourceSpec struct {
+	// SecretRef is the Secret to load all env vars from.
+	// +optional
+	SecretRef *EnvFromSecretRef `json:"secretRef,omitempty"`
+
+	// ConfigMapRef is the ConfigMap to load all env vars from.
+	// +optional
+	ConfigMapRef *EnvFromConfigMapRef `json:"configMapRef,omitempty"`
+}
+
+// EnvFromSecretRef is a reference to a Secret for env-from.
+type EnvFromSecretRef struct {
+	// Name is the Secret name.
+	// +required
+	Name string `json:"name"`
+}
+
+// EnvFromConfigMapRef is a reference to a ConfigMap for env-from.
+type EnvFromConfigMapRef struct {
+	// Name is the ConfigMap name.
+	// +required
+	Name string `json:"name"`
+}
+
+// ProbeSpec describes a container probe (readiness or liveness).
+type ProbeSpec struct {
+	// TCPSocket is the TCP socket probe config.
+	// +optional
+	TCPSocket *ProbeTCPSocket `json:"tcpSocket,omitempty"`
+
+	// InitialDelaySeconds is the number of seconds after the container has started before the probe is initiated.
+	// +optional
+	InitialDelaySeconds int32 `json:"initialDelaySeconds,omitempty"`
+
+	// PeriodSeconds is how often (in seconds) to perform the probe.
+	// +optional
+	PeriodSeconds int32 `json:"periodSeconds,omitempty"`
+}
+
+// ProbeTCPSocket describes a TCP socket probe.
+type ProbeTCPSocket struct {
+	// Port is the port number or name.
+	// +required
+	Port string `json:"port"`
 }
 
 // VolumeMountSpec describes a volume mount.
@@ -535,9 +595,15 @@ type SurfaceSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	Key string `json:"key"`
 
-	// Port is the container port.
+	// Port is the container port number.
 	// +required
 	Port int32 `json:"port"`
+
+	// PortName is the named port on the container (e.g. "code-server").
+	// Used as the Service targetPort. If empty, Port is used as a numeric
+	// targetPort instead.
+	// +optional
+	PortName string `json:"portName,omitempty"`
 }
 
 // SkillSpec describes the skill for the agent.

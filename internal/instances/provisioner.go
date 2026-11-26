@@ -335,7 +335,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
 	extensions := p.loadExtensionEntries(ctx)
-	_, err = translateCreateFlatToCapabilities(&req, &spec, extensions)
+	_, extPasswords, err := translateCreateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
@@ -357,9 +357,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	// Passwords go to a pending Secret, never into the record. It's
 	// written before the record so the controller never starts without
 	// them, and linked to the record (for GC) once that exists.
-	pw := pendingPasswords{Server: req.ServerPassword, CodeServer: req.CodeServerPassword, Browser: req.BrowserPassword}
+	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, nil); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
+	}
+	if err := p.store.WritePendingSurfacePasswords(ctx, spec.ID, extPasswords); err != nil {
+		return nil, fmt.Errorf("saving extension surface passwords: %w", err)
 	}
 	if err := p.store.Reserve(ctx, spec, reqID); err != nil {
 		_ = p.store.DeletePendingCredentials(context.WithoutCancel(ctx), spec.ID)
@@ -1113,7 +1116,7 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
 	extensions := p.loadExtensionEntries(ctx)
-	_, err = translateUpdateFlatToCapabilities(&req, &spec, extensions)
+	_, extUpdatePasswords, err := translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
 	}
@@ -1148,9 +1151,12 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
-	pw := pendingPasswords{Server: req.ServerPassword, CodeServer: req.CodeServerPassword, Browser: req.BrowserPassword}
+	pw := pendingPasswords{Server: req.ServerPassword, Browser: req.BrowserPassword}
 	if err := p.store.WritePendingCredentials(ctx, spec.ID, pw, cr); err != nil {
 		return nil, fmt.Errorf("saving passwords: %w", err)
+	}
+	if err := p.store.WritePendingSurfacePasswords(ctx, spec.ID, extUpdatePasswords); err != nil {
+		return nil, fmt.Errorf("saving extension surface passwords: %w", err)
 	}
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
@@ -1492,7 +1498,7 @@ func (p *Provisioner) validateCreateCapabilities(ctx context.Context, req Create
 	// Report conflicts and type errors here too, so the dialog's precheck
 	// (POST /api/instances/check) catches them before it closes.
 	extensions := p.loadExtensionEntries(ctx)
-	if _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
+	if _, _, err := translateCreateFlatToCapabilities(&req, &spec, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&spec)
@@ -1508,7 +1514,7 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	}
 	proposed := *existing
 	extensions := p.loadExtensionEntries(ctx)
-	if _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
+	if _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)
@@ -1794,48 +1800,13 @@ func firstNonEmptyOrRandom(requested string) (string, error) {
 	return randomPassword()
 }
 
-// codeServerDataInTemplate reports whether the instance's live agent
-// StatefulSet has code-server-data as a volumeClaimTemplate. Instances
-// created before issue #40 do (whenever they were created with
-// code-server on); newer ones use the standalone
-// <release>-code-server-data PVC. volumeClaimTemplates are immutable, so
-// the chart has to keep rendering exactly what the live object has --
-// read from the cluster rather than stored, so existing instances need no
-// migration. No StatefulSet yet (Create, task mode) means false. A failed
-// lookup is an error, not a guess: guessing wrong fails the upgrade on
-// the immutable field.
-func (p *Provisioner) codeServerDataInTemplate(ctx context.Context, spec StoredSpec) (bool, error) {
-	if spec.Namespace == "" {
-		return false, nil
-	}
-	list, err := p.k8s.AppsV1().StatefulSets(spec.Namespace).List(ctx, metav1.ListOptions{})
-	if apierrors.IsNotFound(err) {
-		return false, nil
-	} else if err != nil {
-		return false, fmt.Errorf("checking the StatefulSet's volumeClaimTemplates: %w", err)
-	}
-	for _, sts := range list.Items {
-		for _, vct := range sts.Spec.VolumeClaimTemplates {
-			if vct.Name == "code-server-data" {
-				return true, nil
-			}
-		}
-	}
-	return false, nil
-}
-
 // buildValues produces the Helm values map for one install/upgrade. Only
 // fields with a meaningful override are set -- everything else falls back
 // to charts/agenthive-instance/values.yaml's own defaults, which Helm merges
 // underneath whatever's returned here.
-func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, codeServerPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
+func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs renderInputs, serverPassword, browserPassword string, resolvedCustomSkills map[string]string) (map[string]interface{}, error) {
 	harness := inputs.harness
 	capResources := inputs.capResources
-	var err error
-	codeServerInTemplate, err := p.codeServerDataInTemplate(ctx, spec)
-	if err != nil {
-		return nil, err
-	}
 	runtimeImage := inputs.runtimeImage
 
 	// opencode.json / LLM gateway provider generation is opencode-specific --
@@ -1996,7 +1967,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 	// another hand-written block here.
 	skillContent := inputs.builtinSkills
 	bkitSettings, _ := p.agentSettings.GetBuildkitIsolationSettings(ctx)
-	capCtx := capabilityContext{spec: spec, codeServerPassword: codeServerPassword, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, codeServerDataInTemplate: codeServerInTemplate, buildkitIsolation: bkitSettings}
+	capCtx := capabilityContext{spec: spec, browserPassword: browserPassword, routes: routes, harness: harness, resources: capResources, buildkitIsolation: bkitSettings}
 	skills := map[string]interface{}{}
 	for _, cap := range capabilityRegistry {
 		cap.ApplyValues(capCtx, values)
@@ -2180,13 +2151,60 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		if len(rawSettings) > 0 {
 			fv := make(map[string]interface{})
 			for k, v := range rawSettings {
-				fv[k] = v
+				// Nested dot-separated keys (e.g. "image.repository" → fleet.image.repository)
+				setNestedValue(fv, k, v)
 			}
 			fleetValues[id] = fv
 		}
 	}
+
+	// Read pending surface passwords for extensions.
+	surfacePasswords, _ := p.store.ReadPendingSurfacePasswords(ctx, spec.ID)
+
 	secrets := make(map[string]map[string]string)
-	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets)
+	for id := range spec.Capabilities {
+		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil {
+			continue
+		}
+
+		// Build the list of secret specs: declared secrets + surface passwords.
+		secretSpecs := make([]v1alpha1.SecretSpec, 0, len(cap.Spec.Secrets)+len(cap.Spec.Settings))
+		secretSpecs = append(secretSpecs, cap.Spec.Secrets...)
+
+		// Add surface password specs from capability definition for ALL
+		// surface settings that have password: true. This ensures the
+		// extension secret is always generated, even when upgrading an
+		// existing agent with no pending password change.
+		for _, s := range cap.Spec.Settings {
+			if s.Type == "surface" && s.Password {
+				secretSpecs = append(secretSpecs, v1alpha1.SecretSpec{
+					Name:   "surface-" + s.Key + "-password",
+					Length: 0, // provided by user or legacy fallback
+				})
+			}
+		}
+
+		if len(secretSpecs) == 0 {
+			continue
+		}
+
+		secretMap, err := p.GenerateExtensionSecretsWithPasswords(ctx, spec.Namespace, id, secretSpecs, surfacePasswords)
+		if err != nil {
+			continue
+		}
+		if len(secretMap) > 0 {
+			secrets[id] = secretMap
+		}
+	}
+	routingSettings, _ := p.RoutingSettings(ctx)
+	additions, skills, errors := p.extensionRenderer.BuildAdditions(ctx, spec, fleetValues, secrets, routingSettings)
 	return additions, skills, fleetValues, errors
 }
 
@@ -2231,9 +2249,32 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 	return hashes
 }
 
+// setNestedValue sets a value in a map using a dot-separated key path.
+// e.g., setNestedValue(m, "image.repository", "codercom/code-server")
+// produces m["image"] = map[string]interface{}{"repository": "codercom/code-server"}.
+func setNestedValue(m map[string]interface{}, key, value string) {
+	parts := strings.Split(key, ".")
+	if len(parts) == 1 {
+		m[key] = value
+		return
+	}
+	current := m
+	for _, part := range parts[:len(parts)-1] {
+		if _, ok := current[part]; !ok {
+			current[part] = make(map[string]interface{})
+		}
+		next, ok := current[part].(map[string]interface{})
+		if !ok {
+			break
+		}
+		current = next
+	}
+	current[parts[len(parts)-1]] = value
+}
+
 // teardownCapabilityNamespaces removes the namespace, access policies, and
 // RBAC for each extension capability in spec.Capabilities that has a shortName.
-func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
 	// Handle the sandbox capability through the generic path (#326).
 	if spec.K8sSandboxEnabled {
 		cap, err := p.getSandboxCapability(ctx)
@@ -2275,7 +2316,7 @@ func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec Sto
 		if err != nil {
 			continue
 		}
-		if cap.Spec.ShortName == "" {
+		if cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
 			continue
 		}
 
@@ -2305,7 +2346,7 @@ func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec Sto
 // the same generic path as extension capabilities.
 // requireAbsent is true during create (refuses if namespace belongs to
 // another instance), false during update (updates in place).
-func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
+func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
 	sandboxSettings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
 
 	// Handle the sandbox capability through the generic path (#326).
@@ -2359,8 +2400,9 @@ func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec Stored
 			continue
 		}
 
-		// Only process capabilities with a shortName (they have a namespace).
-		if cap.Spec.ShortName == "" {
+		// Only definitions with a namespace block get a capability namespace
+		// (code-server, a sidecar with a shortName for its host, has none).
+		if cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
 			continue
 		}
 
@@ -2424,4 +2466,89 @@ func (p *Provisioner) getSandboxCapability(ctx context.Context) (*v1alpha1.Agent
 			},
 		},
 	}, nil
+}
+
+// applyCapabilityNamespaces ensures the capability namespaces this agent
+// should have, then tears down any other capability namespace labelled as
+// this agent's: an extension removed from the agent no longer leaves its
+// namespace (and whatever was deployed in it) behind.
+func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
+	if err := p.ensureDesiredCapabilityNamespaces(ctx, spec, requireAbsent); err != nil {
+		return err
+	}
+	return p.teardownOrphanCapabilityNamespaces(ctx, spec, p.desiredCapabilityNamespaces(ctx, spec))
+}
+
+// teardownCapabilityNamespaces removes every capability namespace of the
+// agent: those its spec still names, and any left from capabilities removed
+// earlier (found by label, not by the current spec).
+func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+	if err := p.teardownSpecCapabilityNamespaces(ctx, spec); err != nil {
+		return err
+	}
+	return p.teardownOrphanCapabilityNamespaces(ctx, spec, nil)
+}
+
+// desiredCapabilityNamespaces is the set of capability namespaces the agent's
+// current spec calls for.
+func (p *Provisioner) desiredCapabilityNamespaces(ctx context.Context, spec StoredSpec) map[string]bool {
+	desired := map[string]bool{}
+	if spec.K8sSandboxEnabled {
+		desired[spec.sandboxNamespace()] = true
+	}
+	if p.extensionRenderer == nil {
+		return desired
+	}
+	for id, raw := range spec.Capabilities {
+		if raw == nil || string(raw) == "null" || isHardcodedCatalogID(id) {
+			continue
+		}
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err != nil || cap.Spec.Namespace == nil || cap.Spec.ShortName == "" {
+			continue
+		}
+		desired[capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)] = true
+	}
+	return desired
+}
+
+// teardownOrphanCapabilityNamespaces tears down the agent's capability
+// namespaces (labelled with its instance ID and a capability) that aren't in
+// keep, honouring the capability's delete policy.
+func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, spec StoredSpec, keep map[string]bool) error {
+	list, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
+		LabelSelector: instanceIDLabel + "=" + spec.ID + ",agenthive.io/capability",
+	})
+	if err != nil {
+		return fmt.Errorf("listing capability namespaces: %w", err)
+	}
+	for _, ns := range list.Items {
+		if keep[ns.Name] || ns.DeletionTimestamp != nil {
+			continue
+		}
+		capID := ns.Labels["agenthive.io/capability"]
+		deletePolicy := "delete"
+		var cap *v1alpha1.AgentCapability
+		if p.extensionRenderer != nil {
+			if c, err := p.extensionRenderer.GetCapabilityCR(ctx, capID); err == nil {
+				cap = c
+				if c.Spec.Namespace != nil && c.Spec.Namespace.DeletePolicy == "retain" {
+					deletePolicy = "retain"
+				}
+			}
+		}
+		if capID == "k8s-sandbox" {
+			if settings, err := p.agentSettings.GetK8sSandboxSettings(ctx); err == nil && !settings.AutoDeleteNamespace {
+				deletePolicy = "retain"
+			}
+		}
+		_ = p.teardownCapabilityRBAC(ctx, ns.Name)
+		if cap != nil {
+			p.cleanupCapabilityAccessPolicies(ctx, ns.Name, cap)
+		}
+		if err := p.teardownCapabilityNamespace(ctx, ns.Name, deletePolicy); err != nil {
+			return fmt.Errorf("capability %s: %w", capID, err)
+		}
+	}
+	return nil
 }

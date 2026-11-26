@@ -17,14 +17,17 @@ import (
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/intstr"
 	"sigs.k8s.io/yaml"
 )
 
 // RenderAgentBlock renders the entire spec.agent block of an AgentCapability
 // into an AdditionResult. The agent spec is first marshalled to YAML, then
-// templated with the provided context, then decoded into typed structs.
+// templated with the provided context (lowercase map per design), then
+// decoded into typed structs.
 func RenderAgentBlock(
 	cap *v1alpha1.AgentCapability,
 	id string,
@@ -48,22 +51,36 @@ func RenderAgentBlock(
 		return nil, fmt.Errorf("marshalling agent spec: %w", err)
 	}
 
-	ctx := TemplateContext{
-		Instance: InstanceContext{
-			ID:        id,
-			Name:      instanceName,
-			AgentType: agentType,
-			Mode:      mode,
-			Timezone:  timezone,
+	// Build lowercase map context per docs/design/capabilities.md.
+	surfacesMap := make(map[string]interface{}, len(surfaces))
+	for k, sc := range surfaces {
+		surfacesMap[k] = map[string]interface{}{
+			"host":     sc.Host,
+			"url":      sc.URL,
+			"password": sc.Password,
+		}
+	}
+	// .namespace is this capability's own namespace (hive-<id>-<shortName>);
+	// a capability without one gets the agent's namespace (design note).
+	capNS := capabilityNamespace
+	if capNS == "" {
+		capNS = namespace
+	}
+	ctx := map[string]interface{}{
+		"instance": map[string]interface{}{
+			"id":        id,
+			"name":      instanceName,
+			"agentType": agentType,
+			"mode":      mode,
+			"timezone":  timezone,
 		},
-		Release:             namespace,
-		AgentNamespace:      namespace,
-		Namespace:           namespace,
-		CapabilityNamespace: capabilityNamespace,
-		Settings:            settings,
-		Fleet:               fleet,
-		Secrets:             secrets,
-		Surfaces:            surfaces,
+		"release":        namespace,
+		"agentNamespace": namespace,
+		"namespace":      capNS,
+		"settings":       settings,
+		"fleet":          fleet,
+		"secrets":        secrets,
+		"surfaces":       surfacesMap,
 	}
 
 	funcMap := template.FuncMap{
@@ -76,6 +93,7 @@ func RenderAgentBlock(
 		},
 		"b64enc": func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) },
 		"toYaml": func(v any) string { b, _ := yaml.Marshal(v); return strings.TrimSpace(string(b)) },
+		"toJson": func(v any) string { b, _ := json.Marshal(v); return string(b) },
 		"trunc": func(n int, s string) string {
 			if len(s) > n {
 				return s[:n]
@@ -110,16 +128,23 @@ func RenderAgentBlock(
 	}
 
 	// Build env vars with secretKeyRef for secret references.
-	result.Env = buildEnvVars(rendered.Env, secretRefs, id)
+	result.Env = buildEnvVars(rendered.Env, secretRefs, id, namespace)
 	for _, sc := range rendered.Sidecars {
 		c := corev1.Container{
 			Name:         sc.Name,
 			Image:        sc.Image,
 			Command:      sc.Command,
 			Args:         sc.Args,
-			Env:          buildEnvVars(sc.Env, secretRefs, id),
+			Env:          buildEnvVars(sc.Env, secretRefs, id, namespace),
+			EnvFrom:      buildEnvFrom(sc.EnvFrom),
 			Ports:        buildContainerPorts(sc.Ports),
-			VolumeMounts: buildVolumeMounts(sc.VolumeMounts),
+			VolumeMounts: buildVolumeMounts(sc.VolumeMounts, id),
+		}
+		if sc.ReadinessProbe != nil {
+			c.ReadinessProbe = buildProbe(sc.ReadinessProbe)
+		}
+		if sc.LivenessProbe != nil {
+			c.LivenessProbe = buildProbe(sc.LivenessProbe)
 		}
 		if sc.Resources != "" {
 			if res, err := parseResources(sc.Resources); err == nil {
@@ -141,9 +166,9 @@ func RenderAgentBlock(
 			Image:        ic.Image,
 			Command:      ic.Command,
 			Args:         ic.Args,
-			Env:          buildEnvVars(ic.Env, secretRefs, id),
+			Env:          buildEnvVars(ic.Env, secretRefs, id, namespace),
 			Ports:        buildContainerPorts(ic.Ports),
-			VolumeMounts: buildVolumeMounts(ic.VolumeMounts),
+			VolumeMounts: buildVolumeMounts(ic.VolumeMounts, id),
 		}
 		if len(ic.SecurityContext.Raw) > 0 {
 			var scCtx corev1.SecurityContext
@@ -158,29 +183,35 @@ func RenderAgentBlock(
 	for _, vs := range rendered.Volumes {
 		vol := corev1.Volume{Name: volName(id, vs.Name)}
 		if vs.Persistent != nil && vs.Persistent.Size != "" {
+			claimName := pvcName(namespace, id, vs.Name)
 			vol.VolumeSource.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
-				ClaimName: pvcName(namespace, id, vs.Name),
+				ClaimName: claimName,
 			}
-			pvc := &unstructured.Unstructured{Object: map[string]interface{}{
-				"apiVersion": "v1",
-				"kind":       "PersistentVolumeClaim",
-				"metadata": map[string]interface{}{
-					"name":      pvcName(namespace, id, vs.Name),
-					"namespace": namespace,
-					"annotations": map[string]interface{}{
+			qty, err := resource.ParseQuantity(vs.Persistent.Size)
+			if err != nil {
+				return nil, fmt.Errorf("invalid persistent volume size %q for volume %q: %w", vs.Persistent.Size, vs.Name, err)
+			}
+			claim := corev1.PersistentVolumeClaim{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      claimName,
+					Namespace: namespace,
+					Annotations: map[string]string{
 						"helm.sh/resource-policy": "keep",
 					},
 				},
-				"spec": map[string]interface{}{
-					"accessModes": []interface{}{"ReadWriteOnce"},
-					"resources": map[string]interface{}{
-						"requests": map[string]interface{}{
-							"storage": vs.Persistent.Size,
+				Spec: corev1.PersistentVolumeClaimSpec{
+					AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+					Resources: corev1.VolumeResourceRequirements{
+						Requests: corev1.ResourceList{
+							corev1.ResourceStorage: qty,
 						},
 					},
 				},
-			}}
-			result.Objects = append(result.Objects, pvc)
+			}
+			// The post-renderer turns VolumeClaims into the one PVC object
+			// (and applies the legacy claim-template rule); emitting another
+			// PVC here made a fresh install create the claim twice.
+			result.VolumeClaims = append(result.VolumeClaims, claim)
 		}
 		result.Volumes = append(result.Volumes, vol)
 	}
@@ -219,9 +250,15 @@ func RenderAgentBlock(
 	}
 
 	// Build secret object for secret references.
+	// Surface passwords are excluded: they are wired directly to the
+	// managed extension secret, not a Helm-rendered copy.
 	if len(secretRefs) > 0 {
 		secretData := make(map[string]string)
 		for ref := range secretRefs {
+			if strings.HasPrefix(ref, "surface.") {
+				// Surface password: skip (managed by extension secret).
+				continue
+			}
 			if val, ok := secrets[ref]; ok {
 				secretData[ref] = val
 			} else if parts := splitSurfaceRef(ref); len(parts) == 2 {
@@ -248,6 +285,9 @@ func RenderAgentBlock(
 		}
 	}
 
+	// envFrom Secrets are never rendered into the Helm release. AgentHive
+	// writes them itself, outside Helm.
+
 	result.PodSecurity = rendered.PodSecurity
 
 	return result, nil
@@ -266,32 +306,11 @@ type AdditionResult struct {
 	InitContainers []corev1.Container
 	Sidecars       []corev1.Container
 	Volumes        []corev1.Volume
+	VolumeClaims   []corev1.PersistentVolumeClaim
 	AgentMounts    []corev1.VolumeMount
 	Objects        []*unstructured.Unstructured
 	SecretRefs     map[string]struct{}
 	PodSecurity    string
-}
-
-// TemplateContext is the context passed to the Go template engine.
-type TemplateContext struct {
-	Instance            InstanceContext
-	Release             string
-	AgentNamespace      string
-	Namespace           string
-	CapabilityNamespace string
-	Settings            map[string]interface{}
-	Fleet               map[string]interface{}
-	Secrets             map[string]string
-	Surfaces            map[string]SurfaceContext
-}
-
-// InstanceContext holds instance-specific values.
-type InstanceContext struct {
-	ID        string
-	Name      string
-	AgentType string
-	Mode      string
-	Timezone  string
 }
 
 // RenderedAgentSpec is the YAML-decoded form of the rendered agent block.
@@ -317,10 +336,13 @@ type RenderedContainer struct {
 	Command         []string           `json:"command,omitempty"`
 	Args            []string           `json:"args,omitempty"`
 	Env             []RenderedEnvEntry `json:"env,omitempty"`
+	EnvFrom         []RenderedEnvFrom  `json:"envFrom,omitempty"`
 	Ports           []ContainerPort    `json:"ports,omitempty"`
 	VolumeMounts    []VolumeMount      `json:"volumeMounts,omitempty"`
 	Resources       string             `json:"resources,omitempty"`
 	SecurityContext RawJSON            `json:"securityContext,omitempty"`
+	ReadinessProbe  *RenderedProbe     `json:"readinessProbe,omitempty"`
+	LivenessProbe   *RenderedProbe     `json:"livenessProbe,omitempty"`
 }
 
 // RenderedVolume is a rendered volume spec.
@@ -357,6 +379,34 @@ type RawJSON struct {
 	Raw json.RawMessage
 }
 
+// RenderedEnvFrom is a rendered env-from source.
+type RenderedEnvFrom struct {
+	SecretRef    *RenderedEnvFromSecretRef    `json:"secretRef,omitempty"`
+	ConfigMapRef *RenderedEnvFromConfigMapRef `json:"configMapRef,omitempty"`
+}
+
+// RenderedEnvFromSecretRef is a reference to a Secret for env-from.
+type RenderedEnvFromSecretRef struct {
+	Name string `json:"name"`
+}
+
+// RenderedEnvFromConfigMapRef is a reference to a ConfigMap for env-from.
+type RenderedEnvFromConfigMapRef struct {
+	Name string `json:"name"`
+}
+
+// RenderedProbe is a rendered container probe.
+type RenderedProbe struct {
+	TCPSocket           *RenderedProbeTCPSocket `json:"tcpSocket,omitempty"`
+	InitialDelaySeconds int32                   `json:"initialDelaySeconds,omitempty"`
+	PeriodSeconds       int32                   `json:"periodSeconds,omitempty"`
+}
+
+// RenderedProbeTCPSocket describes a TCP socket probe.
+type RenderedProbeTCPSocket struct {
+	Port string `json:"port"`
+}
+
 func (r *RawJSON) UnmarshalJSON(data []byte) error {
 	r.Raw = data
 	return nil
@@ -380,13 +430,13 @@ func walkNode(node parse.Node, refs map[string]struct{}) {
 
 	switch n := node.(type) {
 	case *parse.FieldNode:
-		// Check for .secrets.<key> or .surfaces.<key>.password
+		// Only lowercase field names are valid (design: .secrets.*, .surfaces.*.password).
 		ident := n.Ident
 		if len(ident) >= 2 && ident[0] == "secrets" {
 			refs[ident[1]] = struct{}{}
 		}
 		if len(ident) >= 3 && ident[0] == "surfaces" && ident[2] == "password" {
-			refs[ident[1]+".password"] = struct{}{}
+			refs["surface."+ident[1]] = struct{}{}
 		}
 		// FieldNode is a leaf node; no children to walk.
 
@@ -444,19 +494,36 @@ func walkNode(node parse.Node, refs map[string]struct{}) {
 }
 
 // buildEnvVars creates EnvVar slices, using secretKeyRef for secret references.
-func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID string) []corev1.EnvVar {
+// Surface passwords (ref starts with "surface.") use the managed extension secret
+// (namespace-capID-ext) with key "surface-<key>-password". Other secret refs
+// (.secrets.*) use the rendered secret (capID-secret) with the ref as the key.
+func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID, namespace string) []corev1.EnvVar {
 	var result []corev1.EnvVar
 	for _, e := range envs {
 		ev := corev1.EnvVar{Name: e.Name}
 		ref := findSecretRef(e.Value, secretRefs)
 		if ref != "" {
-			ev.ValueFrom = &corev1.EnvVarSource{
-				SecretKeyRef: &corev1.SecretKeySelector{
-					LocalObjectReference: corev1.LocalObjectReference{
-						Name: secretName(capID),
+			if strings.HasPrefix(ref, "surface.") {
+				// Surface password: wire directly to the managed extension secret.
+				surfaceKey := strings.TrimPrefix(ref, "surface.")
+				ev.ValueFrom = &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{
+							Name: extensionSecretName(namespace, capID),
+						},
+						Key: "surface-" + surfaceKey + "-password",
 					},
-					Key: ref,
-				},
+				}
+			} else {
+				// .secrets.* ref: use the rendered secret.
+				ev.ValueFrom = &corev1.EnvVarSource{
+					SecretKeyRef: &corev1.SecretKeySelector{
+						LocalObjectReference: corev1.LocalObjectReference{
+							Name: secretName(capID),
+						},
+						Key: ref,
+					},
+				}
 			}
 		} else {
 			ev.Value = e.Value
@@ -468,15 +535,27 @@ func buildEnvVars(envs []RenderedEnvEntry, secretRefs map[string]struct{}, capID
 
 func findSecretRef(value string, refs map[string]struct{}) string {
 	for ref := range refs {
-		patterns := []string{
-			"{{ .secrets." + ref + " }}",
-			"{{.secrets." + ref + "}}",
-			"{{ .surfaces." + ref + ".password }}",
-			"{{.surfaces." + ref + ".password}}",
-		}
-		for _, p := range patterns {
-			if value == p {
-				return ref
+		// Only lowercase template field names are valid.
+		if strings.HasPrefix(ref, "surface.") {
+			surfaceKey := strings.TrimPrefix(ref, "surface.")
+			patterns := []string{
+				"{{ .surfaces." + surfaceKey + ".password }}",
+				"{{.surfaces." + surfaceKey + ".password}}",
+			}
+			for _, p := range patterns {
+				if value == p {
+					return ref
+				}
+			}
+		} else {
+			patterns := []string{
+				"{{ .secrets." + ref + " }}",
+				"{{.secrets." + ref + "}}",
+			}
+			for _, p := range patterns {
+				if value == p {
+					return ref
+				}
 			}
 		}
 	}
@@ -494,11 +573,15 @@ func buildContainerPorts(ports []ContainerPort) []corev1.ContainerPort {
 	return result
 }
 
-func buildVolumeMounts(mounts []VolumeMount) []corev1.VolumeMount {
+func buildVolumeMounts(mounts []VolumeMount, capID string) []corev1.VolumeMount {
 	var result []corev1.VolumeMount
 	for _, m := range mounts {
+		name := m.Name
+		if name != "workspace" {
+			name = volName(capID, name)
+		}
 		result = append(result, corev1.VolumeMount{
-			Name:      m.Name,
+			Name:      name,
 			MountPath: m.MountPath,
 		})
 	}
@@ -507,7 +590,7 @@ func buildVolumeMounts(mounts []VolumeMount) []corev1.VolumeMount {
 
 func parseResources(s string) (corev1.ResourceRequirements, error) {
 	var res corev1.ResourceRequirements
-	if err := json.Unmarshal([]byte(s), &res); err != nil {
+	if err := yaml.Unmarshal([]byte(s), &res); err != nil {
 		return res, err
 	}
 	return res, nil
@@ -517,8 +600,11 @@ func volName(capID, volName string) string {
 	return capID + "-" + volName
 }
 
-func pvcName(namespace, capID, volName string) string {
-	return namespace + "-" + capID + "-" + volName
+// pvcName is an extension volume's claim: <release>-<id>-<volume>. An agent's
+// Helm release name is its namespace (hive-<id>), so code-server's data claim
+// stays <release>-code-server-data, the name the chart used before #325.
+func pvcName(release, capID, volName string) string {
+	return release + "-" + capID + "-" + volName
 }
 
 func cmName(capID string) string {
@@ -527,6 +613,12 @@ func cmName(capID string) string {
 
 func secretName(capID string) string {
 	return capID + "-secret"
+}
+
+// extensionSecretName returns the managed extension secret name
+// for surface passwords and generated secrets.
+func extensionSecretName(namespace, capID string) string {
+	return namespace + "-" + capID + "-ext"
 }
 
 func baseName(path string) string {
@@ -545,6 +637,32 @@ func splitSurfaceRef(ref string) []string {
 		}
 	}
 	return []string{ref}
+}
+
+func buildEnvFrom(envFrom []RenderedEnvFrom) []corev1.EnvFromSource {
+	result := make([]corev1.EnvFromSource, 0, len(envFrom))
+	for _, source := range envFrom {
+		item := corev1.EnvFromSource{}
+		if source.SecretRef != nil {
+			item.SecretRef = &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: source.SecretRef.Name}}
+		}
+		if source.ConfigMapRef != nil {
+			item.ConfigMapRef = &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: source.ConfigMapRef.Name}}
+		}
+		result = append(result, item)
+	}
+	return result
+}
+
+func buildProbe(probe *RenderedProbe) *corev1.Probe {
+	result := &corev1.Probe{
+		InitialDelaySeconds: probe.InitialDelaySeconds,
+		PeriodSeconds:       probe.PeriodSeconds,
+	}
+	if probe.TCPSocket != nil {
+		result.TCPSocket = &corev1.TCPSocketAction{Port: intstr.FromString(probe.TCPSocket.Port)}
+	}
+	return result
 }
 
 // Unused

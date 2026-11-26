@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"testing"
 
 	networkingv1 "k8s.io/api/networking/v1"
@@ -749,4 +750,293 @@ func newFakeDynamicWithHTTPRoutes() *dynamicfake.FakeDynamicClient {
 		agentInstanceGVR: "AgentInstanceList",
 		{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}: "HTTPRouteList",
 	})
+}
+
+// TestExposedHostsWithExtensionSurfaces verifies that extension surface
+// hosts from spec.Capabilities are included in the exposed hosts list.
+func TestExposedHostsWithExtensionSurfaces(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   "opencode",
+		IngressHost: "agent.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"mydb": []byte(`{"connection":{"host":"db.example.com"}}`),
+		},
+	}
+	hosts := exposedHosts(spec)
+	hostMap := make(map[string]string)
+	for _, h := range hosts {
+		hostMap[h.field] = h.host
+	}
+	if hostMap["ingressHost"] != "agent.example.com" {
+		t.Errorf("ingressHost = %q, want agent.example.com", hostMap["ingressHost"])
+	}
+	if hostMap["capability.mydb.connection"] != "db.example.com" {
+		t.Errorf("capability.mydb.connection = %q, want db.example.com", hostMap["capability.mydb.connection"])
+	}
+}
+
+// TestExposedHostsSkipsHardcodedCatalogIDs verifies that hardcoded
+// catalog IDs (toolbox, terminal, browser, k8s-awareness) are skipped
+// when extracting surface hosts.
+func TestExposedHostsSkipsHardcodedCatalogIDs(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   "opencode",
+		IngressHost: "agent.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox": []byte(`{"shell":{"host":"toolbox.example.com"}}`),
+		},
+	}
+	hosts := exposedHosts(spec)
+	for _, h := range hosts {
+		if strings.HasPrefix(h.field, "capability.toolbox") {
+			t.Errorf("toolbox capability should be skipped, got %s", h.field)
+		}
+	}
+}
+
+// TestExposedHostsSkipsNullCapabilities verifies that null capabilities
+// are skipped when extracting surface hosts.
+func TestExposedHostsSkipsNullCapabilities(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   "opencode",
+		IngressHost: "agent.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"myext": nil,
+		},
+	}
+	hosts := exposedHosts(spec)
+	for _, h := range hosts {
+		if strings.HasPrefix(h.field, "capability.myext") {
+			t.Errorf("null capability should be skipped, got %s", h.field)
+		}
+	}
+}
+
+// TestExtractSurfaceHostsFromSettings verifies the surface host
+// extraction from capability settings.
+func TestExtractSurfaceHostsFromSettings(t *testing.T) {
+	tests := []struct {
+		name     string
+		capID    string
+		settings map[string]interface{}
+		wantHost map[string]string // field -> host
+	}{
+		{
+			name:     "single surface with host",
+			capID:    "mydb",
+			settings: map[string]interface{}{"ide": map[string]interface{}{"host": "db.example.com"}},
+			wantHost: map[string]string{"capability.mydb.ide": "db.example.com"},
+		},
+		{
+			name:  "multiple surfaces",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide": map[string]interface{}{"host": "ide.example.com"},
+				"api": map[string]interface{}{"host": "api.example.com"},
+			},
+			wantHost: map[string]string{
+				"capability.myext.ide": "ide.example.com",
+				"capability.myext.api": "api.example.com",
+			},
+		},
+		{
+			name:  "surface without host is skipped",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide":    map[string]interface{}{"host": "ide.example.com"},
+				"config": map[string]interface{}{"port": 8080},
+			},
+			wantHost: map[string]string{"capability.myext.ide": "ide.example.com"},
+		},
+		{
+			name:  "external surface without host is skipped",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide": map[string]interface{}{"external": true},
+			},
+			wantHost: map[string]string{},
+		},
+		{
+			name:  "non-map settings are skipped",
+			capID: "myext",
+			settings: map[string]interface{}{
+				"ide": "plain-value",
+			},
+			wantHost: map[string]string{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var hosts []exposedHostEntry
+			err := extractSurfaceHostsFromSettings(tc.capID, tc.settings, &hosts)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			got := make(map[string]string)
+			for _, h := range hosts {
+				got[h.field] = h.host
+			}
+			if len(got) != len(tc.wantHost) {
+				t.Fatalf("got %d hosts, want %d: %v", len(got), len(tc.wantHost), got)
+			}
+			for field, want := range tc.wantHost {
+				if got[field] != want {
+					t.Errorf("%s = %q, want %q", field, got[field], want)
+				}
+			}
+		})
+	}
+}
+
+// TestCheckHostConflictsWithExtensionSurface verifies that host conflicts
+// are detected between extension surface hosts and cluster resources.
+func TestCheckHostConflictsWithExtensionSurface(t *testing.T) {
+	store := newTestStore()
+	store.dyn = newFakeDynamicWithHTTPRoutes()
+	k8sClient := fake.NewSimpleClientset(newTestIngress("other-ingress", "other-ns", "ext.example.com"))
+	p := &Provisioner{
+		store: store,
+		k8s:   k8sClient,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	spec := StoredSpec{
+		Name:      "test-agent",
+		Namespace: "test-ns",
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"myext": []byte(`{"ide":{"host":"ext.example.com"}}`),
+		},
+	}
+	_ = store.Reserve(context.Background(), spec, "req-1")
+	conflicts := p.checkHostConflicts(context.Background(), spec)
+	if len(conflicts) != 1 {
+		t.Fatalf("got %d conflicts, want 1", len(conflicts))
+	}
+	if conflicts[0].Field != "capability.myext.ide" {
+		t.Errorf("field = %q, want capability.myext.ide", conflicts[0].Field)
+	}
+	if conflicts[0].Host != "ext.example.com" {
+		t.Errorf("host = %q, want ext.example.com", conflicts[0].Host)
+	}
+	if conflicts[0].ConflictsWith.Kind != "Ingress" {
+		t.Errorf("conflict kind = %q, want Ingress", conflicts[0].ConflictsWith.Kind)
+	}
+}
+
+// TestExposedHostsDedupeFlatAlias verifies that a flat alias (codeServerHost)
+// and the corresponding capability surface (capability.code-server.ide) with
+// the same host are deduplicated — no intra-instance conflict.
+func TestExposedHostsDedupeFlatAlias(t *testing.T) {
+	spec := StoredSpec{
+		Mode:              "persistent",
+		AgentType:         "opencode",
+		IngressHost:       "agent.example.com",
+		CodeServerEnabled: true,
+		CodeServerHost:    "ide.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"code-server": []byte(`{"ide":{"external":true,"host":"ide.example.com"}}`),
+		},
+	}
+	hosts := exposedHosts(spec)
+	hostMap := make(map[string]string)
+	for _, h := range hosts {
+		hostMap[h.field] = h.host
+	}
+	// Should have exactly 2 entries: ingressHost and codeServerHost.
+	// The capability.code-server.ide entry must be deduped.
+	if len(hostMap) != 2 {
+		t.Fatalf("got %d hosts, want 2: %v", len(hostMap), hostMap)
+	}
+	if hostMap["ingressHost"] != "agent.example.com" {
+		t.Errorf("ingressHost = %q, want agent.example.com", hostMap["ingressHost"])
+	}
+	if hostMap["codeServerHost"] != "ide.example.com" {
+		t.Errorf("codeServerHost = %q, want ide.example.com", hostMap["codeServerHost"])
+	}
+	if _, dup := hostMap["capability.code-server.ide"]; dup {
+		t.Error("capability.code-server.ide should be deduped away")
+	}
+}
+
+// TestCheckHostConflictsNoFalsePositiveFlatAlias verifies that the same
+// agent's code-server host, written to both the flat alias and the
+// capabilities map, does NOT produce a SameInstance conflict.
+func TestCheckHostConflictsNoFalsePositiveFlatAlias(t *testing.T) {
+	ctx := context.Background()
+	k8sClient := fake.NewSimpleClientset()
+	dyn := newFakeDynamicWithHTTPRoutes()
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	p := &Provisioner{
+		k8s:   k8sClient,
+		store: store,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	spec := StoredSpec{
+		Name:              "test",
+		ID:                "bcdfghjklmnp",
+		Namespace:         "hive-bcdfghjklmnp",
+		AgentType:         "opencode",
+		Mode:              "persistent",
+		IngressHost:       "agent.example.com",
+		CodeServerEnabled: true,
+		CodeServerHost:    "ide.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"code-server": []byte(`{"ide":{"external":true,"host":"ide.example.com"}}`),
+		},
+	}
+
+	conflicts := p.checkHostConflicts(ctx, spec)
+	if len(conflicts) != 0 {
+		t.Fatalf("got %d conflicts, want 0 (flat alias + capability surface should not conflict): %+v", len(conflicts), conflicts)
+	}
+}
+
+// TestCheckHostConflictsRealConflictStillReported verifies that a genuine
+// conflict between two agents is still detected even after deduplication.
+func TestCheckHostConflictsRealConflictStillReported(t *testing.T) {
+	ctx := context.Background()
+	otherNS := "other-agent-ns"
+
+	k8sClient := fake.NewSimpleClientset()
+	k8sClient.NetworkingV1().Ingresses(otherNS).Create(ctx, newTestIngress("other-code", otherNS, "ide.example.com"), metav1.CreateOptions{})
+
+	dyn := newFakeDynamicWithHTTPRoutes()
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	p := &Provisioner{
+		k8s:   k8sClient,
+		store: store,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	spec := StoredSpec{
+		Name:              "test",
+		ID:                "bcdfghjklmnp",
+		Namespace:         "hive-bcdfghjklmnp",
+		AgentType:         "opencode",
+		Mode:              "persistent",
+		IngressHost:       "agent.example.com",
+		CodeServerEnabled: true,
+		CodeServerHost:    "ide.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"code-server": []byte(`{"ide":{"external":true,"host":"ide.example.com"}}`),
+		},
+	}
+
+	conflicts := p.checkHostConflicts(ctx, spec)
+	if len(conflicts) != 1 {
+		t.Fatalf("got %d conflicts, want 1 (real conflict with other agent): %+v", len(conflicts), conflicts)
+	}
+	if conflicts[0].Field != "codeServerHost" {
+		t.Errorf("field = %q, want codeServerHost", conflicts[0].Field)
+	}
+	if conflicts[0].ConflictsWith.Kind != "Ingress" {
+		t.Errorf("conflict kind = %q, want Ingress", conflicts[0].ConflictsWith.Kind)
+	}
+	if conflicts[0].ConflictsWith.Namespace != otherNS {
+		t.Errorf("conflict namespace = %q, want %q", conflicts[0].ConflictsWith.Namespace, otherNS)
+	}
 }

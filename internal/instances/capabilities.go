@@ -43,9 +43,8 @@ type Capability interface {
 // capabilityContext carries the handful of things some capabilities'
 // ApplyValues need beyond spec itself -- built once per buildValues call.
 type capabilityContext struct {
-	spec               StoredSpec
-	codeServerPassword string
-	browserPassword    string
+	spec            StoredSpec
+	browserPassword string
 	// routes is the fleet-wide Ingress-vs-HTTPRoute choice plus extra
 	// labels/annotations (see routing.go) -- every capability that
 	// exposes a host calls routes.apply rather than building its own
@@ -60,11 +59,6 @@ type capabilityContext struct {
 	// sizing (see AgentSettingsStore.GetHarnessCapabilityResources) --
 	// resolved once per buildValues call alongside harness, same reasoning.
 	resources HarnessCapabilityResources
-	// codeServerDataInTemplate: the live StatefulSet already has
-	// code-server-data as a volumeClaimTemplate (an instance created
-	// before #40), so the chart has to keep it there -- see
-	// codeServerDataInTemplate in provisioner.go.
-	codeServerDataInTemplate bool
 	// buildkitIsolation is the fleet-wide buildkit isolation settings
 	// (isolation mode, userNamespace, runtimeClassName).
 	buildkitIsolation BuildkitIsolationSettings
@@ -96,7 +90,6 @@ type SkillProvider interface {
 var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	registryCapability{},
-	codeServerCapability{},
 	browserCapability{},
 	opencodeTerminalCapability{},
 }
@@ -245,43 +238,6 @@ func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[stri
 	}
 }
 func (k8sSandboxCapability) isSkillProvider() {}
-
-// codeServerCapability: code-server as a second, browser-based IDE sidecar
-// -- see templates/code-server-service.yaml and the codeServer container
-// block in statefulset.yaml. Not a SkillProvider: it's an alternate UI for
-// a human, not something the agent itself calls.
-type codeServerCapability struct{}
-
-func (codeServerCapability) RequiresToolbox() bool                { return false } // its own container and image
-func (codeServerCapability) Name() string                         { return "codeServer" }
-func (codeServerCapability) Enabled(spec StoredSpec) bool         { return spec.CodeServerEnabled }
-func (codeServerCapability) Validate(StoredSpec, AgentType) error { return nil }
-func (c codeServerCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
-	values["codeServer"] = map[string]interface{}{
-		"enabled":  c.Enabled(ctx.spec),
-		"password": ctx.codeServerPassword,
-		"image": map[string]interface{}{
-			"repository": ctx.harness.CodeServerRepository,
-			"tag":        ctx.harness.CodeServerTag,
-		},
-		"resources": map[string]interface{}{
-			"requests": map[string]interface{}{
-				"cpu":    ctx.resources.CodeServerRequestsCPU,
-				"memory": ctx.resources.CodeServerRequestsMemory,
-			},
-			"limits": map[string]interface{}{
-				"memory": ctx.resources.CodeServerLimitsMemory,
-			},
-		},
-		// Set whether or not code-server is enabled: a pre-#40 instance
-		// keeps its volumeClaimTemplate even after code-server is turned
-		// off, since removing it would be the same immutable change.
-		"persistence": map[string]interface{}{
-			"inTemplate": ctx.codeServerDataInTemplate,
-		},
-	}
-	ctx.routes.apply(values, "codeServerIngress", "codeServerHttpRoute", ctx.spec.CodeServerHost, ctx.spec.CodeServerEnabled)
-}
 
 // browserCapability: a real Chromium browser (jlesage/chromium) as another
 // container in the agent's own pod -- see the browser container block in

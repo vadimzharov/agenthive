@@ -64,3 +64,58 @@ func TestTerminalLabelLegacyMigration(t *testing.T) {
 		t.Fatalf("after clearing: got %q, want %q", got.TerminalLabel, defaultTerminalLabel)
 	}
 }
+
+func TestCodeServerFleetSettingsNewKeysOnly(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data:       map[string]string{},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+	// Write code-server fleet settings.
+	if err := s.SetHarnessCapabilityImages(ctx, HarnessCapabilityImages{
+		CodeServerRepository: "myrepo/code-server",
+		CodeServerTag:        "4.99.0",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHarnessCapabilityResources(ctx, HarnessCapabilityResources{
+		CodeServerRequestsCPU:    "200m",
+		CodeServerRequestsMemory: "512Mi",
+		CodeServerLimitsMemory:   "2Gi",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHarnessCapabilityLabels(ctx, HarnessCapabilityLabels{
+		CodeServerLabel: "EDT",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Verify values are read back correctly.
+	img, _ := s.GetHarnessCapabilityImages(ctx)
+	if img.CodeServerRepository != "myrepo/code-server" {
+		t.Errorf("repo = %q, want myrepo/code-server", img.CodeServerRepository)
+	}
+	if img.CodeServerTag != "4.99.0" {
+		t.Errorf("tag = %q, want 4.99.0", img.CodeServerTag)
+	}
+	res, _ := s.GetHarnessCapabilityResources(ctx)
+	if res.CodeServerRequestsCPU != "200m" {
+		t.Errorf("cpu = %q, want 200m", res.CodeServerRequestsCPU)
+	}
+	lab, _ := s.GetHarnessCapabilityLabels(ctx)
+	if lab.CodeServerLabel != "EDT" {
+		t.Errorf("label = %q, want EDT", lab.CodeServerLabel)
+	}
+	// Verify only new keys are written (no dual-write to old keys).
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cm.Data[harnessCodeServerRepositoryKey]; ok {
+		t.Error("old harness.codeServer.repository key should not be written")
+	}
+	if cm.Data["capability.code-server.image.repository"] != "myrepo/code-server" {
+		t.Error("new key not written")
+	}
+}

@@ -432,8 +432,6 @@ func pendingReason(ref objectRef, spec StoredSpec, workload string) string {
 		what = "Registry credentials"
 	case ref.kind == "Secret" && ref.name == spec.serverAuthSecretName():
 		what = "Agent password"
-	case ref.kind == "Secret" && ref.name == "code-server-auth":
-		what = "code-server password"
 	case ref.kind == "Secret" && ref.name == "browser-auth":
 		what = "Browser password"
 	case ref.kind == "ConfigMap" && ref.name == release+"-agent-entrypoint":

@@ -53,6 +53,11 @@ type PodAdditions struct {
 	// addition: the extension-volume allowlist does not permit extensions
 	// to create this volume themselves (#326, correction 1).
 	AgentServiceAccountToken bool
+	// ManagedSecrets names Secrets AgentHive itself writes for this
+	// extension outside the Helm release (its generated-secrets Secret).
+	// The extension's containers may reference them like their own. Set
+	// only by AgentHive's renderer, never from a capability definition.
+	ManagedSecrets []string
 }
 
 // Addition associates pod additions with the extension that contributed them.
@@ -194,6 +199,9 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			owner = "unknown"
 		}
 		ownSecrets := make(map[string]struct{})
+		for _, name := range add.ManagedSecrets {
+			ownSecrets[name] = struct{}{}
+		}
 		ownConfigMaps := make(map[string]struct{})
 		ownClaims := make(map[string]struct{})
 		for _, obj := range add.Objects {
@@ -223,7 +231,11 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			envOwners[env.Name] = owner
 			agent.Env = append(agent.Env, env)
 		}
-		ownVolumes := make(map[string]struct{}, len(add.Volumes))
+		ownVolumes := make(map[string]struct{}, len(add.Volumes)+len(add.VolumeClaims))
+		// Register PVC volume names so mount validation passes.
+		for _, claim := range add.VolumeClaims {
+			ownVolumes[volNameFromClaim(claim.Name, owner)] = struct{}{}
+		}
 		for _, volume := range add.Volumes {
 			if err := validateVolumeReferences(owner, volume, ownSecrets, ownConfigMaps, ownClaims); err != nil {
 				return nil, err
@@ -280,27 +292,44 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 			agent.VolumeMounts = append(agent.VolumeMounts, mount)
 		}
 		for _, claim := range add.VolumeClaims {
-			if targetKind == "StatefulSet" {
-				if previous, ok := volumeOwners[claim.Name]; ok {
-					return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), claim.Name)
-				}
-				stateful.Spec.VolumeClaimTemplates = append(stateful.Spec.VolumeClaimTemplates, claim)
-				volumeOwners[claim.Name] = owner
-			} else {
-				claim.Namespace = r.namespace
-				claim.APIVersion = "v1"
-				claim.Kind = "PersistentVolumeClaim"
-				key := claim.Kind + "/" + claim.Name
-				if previous, ok := objectNames[key]; ok {
-					return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
-				}
-				objectNames[key] = owner
-				claimObj, err := toUnstructured(&claim)
-				if err != nil {
-					return nil, fmt.Errorf("encoding extension %q PVC %q: %w", owner, claim.Name, err)
-				}
-				generatedPVCs = append(generatedPVCs, claimObj)
+			// Standalone PVC object + persistentVolumeClaim pod volume,
+			// for both StatefulSet and Job (correction 1).
+			claimCopy := claim.DeepCopy()
+			claimCopy.Namespace = r.namespace
+			claimCopy.APIVersion = "v1"
+			claimCopy.Kind = "PersistentVolumeClaim"
+			key := claimCopy.Kind + "/" + claimCopy.Name
+			if previous, ok := objectNames[key]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
 			}
+			objectNames[key] = owner
+			claimObj, err := toUnstructured(claimCopy)
+			if err != nil {
+				return nil, fmt.Errorf("encoding extension %q PVC %q: %w", owner, claim.Name, err)
+			}
+			generatedPVCs = append(generatedPVCs, claimObj)
+			// The addition's own Volumes may already mount this claim (a
+			// capability renders "<id>-<name>" -> the claim); then that is
+			// the pod volume, and adding a second one would be redundant.
+			if additionMountsClaim(add.Volumes, claim.Name) {
+				ownClaims[claim.Name] = struct{}{}
+				continue
+			}
+			// Add persistentVolumeClaim pod volume.
+			volName := volNameFromClaim(claim.Name, owner)
+			if previous, ok := volumeOwners[volName]; ok {
+				return nil, fmt.Errorf("extension %q and %s both define volume %s", owner, ownerName(previous), volName)
+			}
+			volumeOwners[volName] = owner
+			podSpec.Volumes = append(podSpec.Volumes, corev1.Volume{
+				Name: volName,
+				VolumeSource: corev1.VolumeSource{
+					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
+						ClaimName: claim.Name,
+					},
+				},
+			})
+			ownClaims[claim.Name] = struct{}{}
 		}
 		for _, obj := range add.Objects {
 			if obj == nil {
@@ -550,6 +579,23 @@ func ownerName(owner string) string {
 		return "the chart"
 	}
 	return fmt.Sprintf("extension %q", owner)
+}
+
+// volNameFromClaim generates the pod volume name for a PVC claim.
+// Uses <owner>-<claimName> to match the naming convention in capabilityrender.
+// additionMountsClaim reports whether one of the addition's own volumes
+// is a persistentVolumeClaim source for claimName.
+func additionMountsClaim(volumes []corev1.Volume, claimName string) bool {
+	for _, v := range volumes {
+		if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claimName {
+			return true
+		}
+	}
+	return false
+}
+
+func volNameFromClaim(claimName, owner string) string {
+	return owner + "-" + claimName
 }
 
 func toUnstructured(value interface{}) (*unstructured.Unstructured, error) {

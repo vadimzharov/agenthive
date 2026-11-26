@@ -75,9 +75,6 @@ func TestChartContractWithAllFeatures(t *testing.T) {
 					"k8sSandbox": map[string]interface{}{"enabled": true},
 					"cloneRepo":  map[string]interface{}{"enabled": true, "repos": []interface{}{map[string]interface{}{"url": "git@example.com:repo.git"}}},
 				}
-				if mode == "persistent" {
-					extras["codeServer"] = map[string]interface{}{"enabled": true, "persistence": map[string]interface{}{"inTemplate": true}}
-				}
 				input := renderChart(t, agentType, mode, extras)
 				output, err := NewPostRenderer("hive-test", "restricted", nil).Run(bytes.NewBuffer(input))
 				if err != nil {
@@ -209,29 +206,18 @@ func TestPostRendererAddsPersistentClaimsForStatefulSetAndJob(t *testing.T) {
 				t.Fatal(err)
 			}
 			objects := parseObjects(t, output.Bytes())
-			if mode == "persistent" {
-				for _, object := range objects {
-					if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
-						var workload appsv1.StatefulSet
-						decodeObject(t, object, &workload)
-						if workload.Spec.VolumeClaimTemplates[len(workload.Spec.VolumeClaimTemplates)-1].Name != "extension-storage" {
-							t.Fatal("PVC template was not added")
-						}
+			// Both StatefulSet and Job now get standalone PVC objects.
+			found := false
+			for _, object := range objects {
+				if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "extension-storage" {
+					found = true
+					if object.GetNamespace() != "hive-target" {
+						t.Fatalf("PVC namespace = %q", object.GetNamespace())
 					}
 				}
-			} else {
-				found := false
-				for _, object := range objects {
-					if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "extension-storage" {
-						found = true
-						if object.GetNamespace() != "hive-target" {
-							t.Fatalf("PVC namespace = %q", object.GetNamespace())
-						}
-					}
-				}
-				if !found {
-					t.Fatal("Job PVC object was not appended")
-				}
+			}
+			if !found {
+				t.Fatalf("%s mode: standalone PVC object was not appended", mode)
 			}
 		})
 	}
@@ -668,5 +654,96 @@ func TestProjectedOwnSecretPlusDownwardAPI(t *testing.T) {
 	_, err := NewPostRenderer("ns", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestStandalonePVCForStatefulSet verifies that extension VolumeClaims
+// produce standalone PVC objects (not volumeClaimTemplates) for StatefulSet.
+func TestStandalonePVCForStatefulSet(t *testing.T) {
+	input := renderChart(t, "opencode", "persistent", nil)
+	// Use a claim name that doesn't conflict with the chart's
+	// volumeClaimTemplates (config, data, workspace).
+	claim := corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "extension-storage"}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("5Gi")}}}}
+	output, err := NewPostRenderer("hive-test", "restricted", []Addition{{Name: "ext", PodAdditions: PodAdditions{VolumeClaims: []corev1.PersistentVolumeClaim{claim}}}}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := parseObjects(t, output.Bytes())
+	// Verify standalone PVC exists.
+	foundPVC := false
+	for _, object := range objects {
+		if object.GetKind() == "PersistentVolumeClaim" && object.GetName() == "extension-storage" {
+			foundPVC = true
+			if object.GetNamespace() != "hive-test" {
+				t.Fatalf("PVC namespace = %q", object.GetNamespace())
+			}
+		}
+	}
+	if !foundPVC {
+		t.Fatal("standalone PVC not found")
+	}
+	// Verify no volumeClaimTemplate was added to the StatefulSet.
+	for _, object := range objects {
+		if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
+			var workload appsv1.StatefulSet
+			decodeObject(t, object, &workload)
+			for _, tmpl := range workload.Spec.VolumeClaimTemplates {
+				if tmpl.Name == "extension-storage" {
+					t.Fatal("volumeClaimTemplate 'extension-storage' should not exist (must be standalone PVC)")
+				}
+			}
+		}
+	}
+}
+
+// TestPVCWithMountNameRemap verifies that the post-renderer creates a
+// volume with the remapped name (<id>-<claimName>) and that the sidecar
+// mount references the remapped name.
+func TestPVCWithMountNameRemap(t *testing.T) {
+	input := renderChart(t, "opencode", "persistent", nil)
+	// Use a claim name that doesn't conflict with the chart's
+	// volumeClaimTemplates (config, data, workspace).
+	claim := corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "storage"}, Spec: corev1.PersistentVolumeClaimSpec{AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}, Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resourceQuantity("1Gi")}}}}
+	// The mount name is already remapped to "myext-storage" by the template
+	// layer (capabilityrender/template.go). The post-renderer creates the
+	// volume with the same remapped name.
+	add := Addition{
+		Name: "myext",
+		PodAdditions: PodAdditions{
+			VolumeClaims: []corev1.PersistentVolumeClaim{claim},
+			Sidecars: []corev1.Container{
+				{Name: "worker", Image: "busybox", SecurityContext: restrictedSecurityContext(),
+					VolumeMounts: []corev1.VolumeMount{{Name: "myext-storage", MountPath: "/mnt/data"}}},
+			},
+		},
+	}
+	output, err := NewPostRenderer("hive-test", "restricted", []Addition{add}).Run(bytes.NewBuffer(input))
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects := parseObjects(t, output.Bytes())
+	for _, object := range objects {
+		if object.GetKind() == "StatefulSet" && object.GetLabels()[roleLabel] == agentRole {
+			var workload appsv1.StatefulSet
+			decodeObject(t, object, &workload)
+			// The sidecar should have the remapped mount name.
+			sidecar := workload.Spec.Template.Spec.Containers[len(workload.Spec.Template.Spec.Containers)-1]
+			if sidecar.Name != "worker" {
+				t.Fatalf("sidecar name = %q", sidecar.Name)
+			}
+			if len(sidecar.VolumeMounts) == 0 || sidecar.VolumeMounts[0].Name != "myext-storage" {
+				t.Fatalf("sidecar volume mount name = %q, want myext-storage", sidecar.VolumeMounts[0].Name)
+			}
+			// The volume should also be named "myext-storage".
+			foundVol := false
+			for _, vol := range workload.Spec.Template.Spec.Volumes {
+				if vol.Name == "myext-storage" {
+					foundVol = true
+				}
+			}
+			if !foundVol {
+				t.Fatal("volume 'myext-storage' not found in pod spec")
+			}
+		}
 	}
 }

@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"sort"
@@ -231,9 +232,28 @@ func (p *Provisioner) listHTTPRoutes(ctx context.Context, idx *claimedHostIndex)
 //   - codeServerHost iff CodeServerEnabled
 //   - browserHost iff BrowserEnabled AND persistent
 //   - opencodeTerminalHost iff agentType == opencode AND OpencodeTerminalEnabled
+//   - extension surface hosts from spec.Capabilities
+//
+// Flat alias fields (codeServerHost, browserHost, opencodeTerminalHost)
+// are dual-written from spec.Capabilities. When the same host appears
+// as both a flat alias and the corresponding capability surface, only
+// one entry is returned (the flat field). A host only conflicts with
+// another agent or a different surface of the same agent.
 type exposedHostEntry struct {
 	host  string
 	field string
+}
+
+// flatToCapability maps a flat hostname field to the (capability, surface)
+// that it mirrors when written from spec.Capabilities. These entries are
+// the same surface, not a second claim.
+var flatToCapability = map[string]struct {
+	capability string
+	surface    string
+}{
+	"codeServerHost":       {"code-server", "ide"},
+	"browserHost":          {"browser", "web"},
+	"opencodeTerminalHost": {"terminal", "tty"},
 }
 
 func exposedHosts(spec StoredSpec) []exposedHostEntry {
@@ -254,7 +274,91 @@ func exposedHosts(spec StoredSpec) []exposedHostEntry {
 	if spec.AgentType == "opencode" && spec.OpencodeTerminalEnabled && spec.Mode != "task" && spec.OpencodeTerminalHost != "" {
 		hosts = append(hosts, exposedHostEntry{spec.OpencodeTerminalHost, "opencodeTerminalHost"})
 	}
-	return hosts
+	// Extension surface hosts from spec.Capabilities.
+	for id, capRaw := range spec.Capabilities {
+		if capRaw == nil || string(capRaw) == "null" {
+			continue
+		}
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		var settings map[string]interface{}
+		_ = json.Unmarshal(capRaw, &settings)
+		if err := extractSurfaceHostsFromSettings(id, settings, &hosts); err != nil {
+			log.Printf("exposedHosts: capability %s: %v", id, err)
+		}
+	}
+	// Deduplicate: a flat alias that mirrors a capability surface is the
+	// same surface, not a second claim. When both the flat field and the
+	// corresponding capability surface carry the same host, keep only the
+	// flat field entry.
+	return dedupeFlatAliases(hosts)
+}
+
+// dedupeFlatAliases removes capability surface entries that duplicate a
+// flat alias with the same host. Returns a new slice.
+func dedupeFlatAliases(hosts []exposedHostEntry) []exposedHostEntry {
+	// Build set of (lowered host, capability, surface) from flat fields.
+	type capSurface struct {
+		capability, surface string
+	}
+	flatSet := make(map[string]capSurface, len(hosts))
+	for _, h := range hosts {
+		if cs, ok := flatToCapability[h.field]; ok {
+			flatSet[strings.ToLower(h.host)] = cs
+		}
+	}
+	// Filter out capability entries that match a flat alias.
+	result := make([]exposedHostEntry, 0, len(hosts))
+	for _, h := range hosts {
+		if !strings.HasPrefix(h.field, "capability.") {
+			result = append(result, h)
+			continue
+		}
+		// Parse "capability.<id>.<surface>".
+		parts := strings.Split(strings.TrimPrefix(h.field, "capability."), ".")
+		if len(parts) != 2 {
+			result = append(result, h)
+			continue
+		}
+		lowerHost := strings.ToLower(h.host)
+		if cs, dup := flatSet[lowerHost]; dup && cs.capability == parts[0] && cs.surface == parts[1] {
+			// This capability surface duplicates a flat alias — skip.
+			continue
+		}
+		result = append(result, h)
+	}
+	return result
+}
+
+// extractSurfaceHostsFromSettings extracts surface hosts from the
+// capability settings map. Reads all top-level keys that have a
+// "host" or "url" field (indicating a surface), and adds the host
+// to the exposed list.
+func extractSurfaceHostsFromSettings(capID string, settings map[string]interface{}, hosts *[]exposedHostEntry) error {
+	if settings == nil {
+		return nil
+	}
+	for key, val := range settings {
+		sm, ok := val.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		host, _ := sm["host"].(string)
+		if host == "" {
+			continue
+		}
+		// Only add if the surface is enabled (has a host or external flag).
+		external, _ := sm["external"].(bool)
+		if host == "" && !external {
+			continue
+		}
+		*hosts = append(*hosts, exposedHostEntry{
+			host:  host,
+			field: fmt.Sprintf("capability.%s.%s", capID, key),
+		})
+	}
+	return nil
 }
 
 // checkHostConflicts checks only the exposed hostname fields on spec

@@ -94,12 +94,12 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 		t.Fatalf("decode: %v\nbody: %s", err, body[:min(500, len(body))])
 	}
 
-	if len(entries) != 7 {
-		t.Fatalf("got %d entries, want 7", len(entries))
+	if len(entries) != 6 {
+		t.Fatalf("got %d entries, want 6", len(entries))
 	}
 
-	// Check order (k8s-awareness removed from hard-coded catalog, now CR-based #325).
-	wantIDs := []string{"toolbox", "terminal", "browser", "buildkit", "registry", "code-server", "k8s-sandbox"}
+	// Check order (k8s-awareness and code-server removed from hard-coded catalog, now CR-based #325).
+	wantIDs := []string{"toolbox", "terminal", "browser", "buildkit", "registry", "k8s-sandbox"}
 	for i, want := range wantIDs {
 		if entries[i].ID != want {
 			t.Errorf("entries[%d].id = %q, want %q", i, entries[i].ID, want)

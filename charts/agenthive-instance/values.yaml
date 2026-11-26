@@ -9,7 +9,7 @@ instanceId: ""
 # container to a Claude Code image instead, exposed via a ttyd+tmux
 # terminal (see agents/claude/ in this repo) rather than a native web UI,
 # since Claude Code has none. Everything else in this chart -- workspace
-# PVC, ssh/env credentials, buildkitd, cloneRepo, codeServer -- is already
+# PVC, ssh/env credentials, buildkitd, cloneRepo -- is already
 # agent-agnostic infrastructure and applies the same either way.
 #
 # AgentHive's Go layer (internal/instances, an AgentProfile per type)
@@ -36,7 +36,7 @@ agentInstance:
 # (templates/task-job.yaml) that runs task.instructions below through the
 # agent's own non-interactive CLI form once, then exits, instead of
 # running forever. AgentHive's Go layer sets this (and rejects
-# ingressHost/codeServerEnabled/opencodeTerminalEnabled alongside
+# ingressHost/opencodeTerminalEnabled alongside
 # mode: task at Create time -- none of those mean anything for a one-shot
 # Job with no human in the loop), not something to hand-edit here.
 mode: persistent
@@ -229,8 +229,7 @@ persistence:
 # most CSI drivers simply refuse outright. This is also why
 # cloneRepo.enabled isn't something you can toggle on an existing
 # instance: it changes volumeClaimTemplates, which Kubernetes treats as
-# immutable on an existing StatefulSet (same restriction documented on
-# codeServer.enabled above).
+# immutable on an existing StatefulSet.
 cloneRepo:
   enabled: false
   # Repositories to clone, in order (issue #22). Each entry:
@@ -318,73 +317,6 @@ httpRoute:
 # on, live, in a real editor. Its own settings/extensions persist on a
 # dedicated PVC (persistence.size below) so they survive pod restarts;
 # `workspace` itself is shared, not copied.
-#
-# enabled defaults false -- an opt-in extra, not every instance needs a
-# second, heavier container plus its own PVC. Set true to provision it.
-# NOTE: toggling this for an EXISTING instance requires recreating it, not
-# just a `helm upgrade` -- Kubernetes treats a StatefulSet's
-# volumeClaimTemplates list (which gains/loses the code-server-data entry
-# here) as immutable after creation, same as `.spec.serviceName`.
-codeServer:
-  enabled: false
-  image:
-    repository: codercom/code-server
-    tag: "4.140.0"
-  # HTTP basic-auth-equivalent password code-server itself enforces (its
-  # own login page, not a header) -- same thin-guard caveat as
-  # serverPassword above.
-  password: changeme
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 1Gi
-  # code-server's own extensions + User settings
-  # (/home/coder/.local/share/code-server) -- NOT the workspace files
-  # themselves, those are the shared `workspace` PVC above.
-  #
-  # A standalone PVC, <release>-code-server-data
-  # (templates/code-server-pvc.yaml), so turning code-server on or off on
-  # an existing instance only changes the pod template (issue #40). It's
-  # kept when code-server is turned off (helm.sh/resource-policy: keep),
-  # so turning it back on gets the same extensions/settings back.
-  #
-  # inTemplate: instances created before #40 have this volume as a
-  # StatefulSet volumeClaimTemplate instead (PVC
-  # code-server-data-<statefulset>-0), and volumeClaimTemplates are
-  # immutable. AgentHive sets this to true when the live StatefulSet
-  # already has that template, so the chart keeps rendering it exactly as
-  # before (whether code-server is on or off) and mounts it from there.
-  persistence:
-    size: 2Gi
-    inTemplate: false
-
-# Exposure for code-server specifically -- deliberately separate
-# Ingress/HTTPRoute objects (and hostname) from the main opencode UI's
-# ingress/httpRoute above, rather than a path under the same host: code-
-# server's own base-path handling is fussier than opencode's, and a
-# separate hostname means this can be turned on/off or pointed at a
-# different auth posture independently of the main UI. Same
-# ingress-vs-httpRoute choice and same "at most one enabled" guard as above.
-codeServerIngress:
-  enabled: false
-  className: nginx
-  host: ide.opencode.example.com
-  labels: {}
-  annotations:
-    cert-manager.io/cluster-issuer: letsencrypt
-  tls:
-    secretName: opencode-code-server-tls
-
-codeServerHttpRoute:
-  enabled: false
-  host: ide.opencode.example.com
-  labels: {}
-  annotations: {}
-  parentRefs:
-    - name: my-gateway
-      # namespace: gateway-system
 
 # A real Chromium browser (jlesage/chromium -- KasmVNC-style web UI plus
 # Chrome DevTools Protocol in one image) as another container in the SAME
@@ -405,8 +337,7 @@ codeServerHttpRoute:
 # an autonomous agent with the same reachability, and granting SYS_ADMIN
 # to get the sandbox back would be a worse one. Browser profile state is
 # a plain emptyDir (no PVC): losing tabs/history on a pod restart is
-# fine for a debugging browser, and that's also why -- unlike
-# codeServer.enabled -- this is safe to toggle on an EXISTING instance
+# fine for a debugging browser, and that's also why this is safe to toggle on an EXISTING instance
 # (no volumeClaimTemplates change involved).
 browser:
   enabled: false
@@ -430,8 +361,7 @@ browser:
   shmSize: 1Gi
 
 # Exposure for the browser's web UI specifically -- same "separate
-# hostname, separate on/off, separate auth posture" reasoning as
-# codeServerIngress/codeServerHttpRoute above, and the same "at most one
+# hostname, separate on/off, separate auth posture" reasoning, and the same "at most one
 # of the two" guard.
 browserIngress:
   enabled: false
@@ -456,8 +386,8 @@ browserHttpRoute:
 # running the bare `opencode` TUI (not `opencode web`) as a background
 # process in the SAME container, using the exact ttyd/tmux binaries the
 # claude branch already relies on as its only UI (see
-# agents/agent-tools/Dockerfile) -- no new image, no second container,
-# unlike codeServer above. Off by default: opencode's own native web UI
+# agents/agent-tools/Dockerfile) -- no new image, no second container.
+# Off by default: opencode's own native web UI
 # already covers almost everyone; turn this on only if you specifically
 # want a real terminal into the same agent process/working directory, in
 # addition to (not instead of) the web UI. Has no effect for
@@ -468,8 +398,7 @@ opencodeTerminal:
   enabled: false
 
 # Exposure for the terminal above -- deliberately a separate
-# Service/Ingress/HTTPRoute/hostname from the main opencode UI's, same
-# reasoning as codeServerIngress/codeServerHttpRoute above: a raw
+# Service/Ingress/HTTPRoute/hostname from the main opencode UI's: a raw
 # interactive terminal is a different trust/auth posture than opencode's
 # own web UI, worth being able to turn on/off or restrict independently.
 # Requires opencodeTerminal.enabled -- the chart fails to render otherwise.
@@ -834,7 +763,7 @@ skills:
          bug** -- don't retry with different flags or try to escalate.
 
   # Tracks browser.enabled the same way skills.buildkitd tracks
-  # buildkit.enabled -- not a separate form field. Unlike codeServer/
+  # buildkit.enabled -- not a separate form field. Unlike
   # opencodeTerminal (alternate UIs for a human only), the browser IS
   # something the agent itself calls -- over CDP -- so it's a
   # SkillProvider (see internal/instances/capabilities.go's

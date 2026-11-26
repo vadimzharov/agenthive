@@ -637,54 +637,6 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 20
         {{- end }}
-        {{- if .Values.codeServer.enabled }}
-        # Second container in the same pod, sharing the `workspace` PVC
-        # below so a human sees/edits the exact files opencode is working
-        # on. Unlike the opencode container, this one runs as its
-        # already-non-root baked-in user the whole time -- no chown dance,
-        # no root phase, no added capabilities. fsGroup above (pod-level,
-        # so it applies here too) is what makes that user able to write
-        # into a freshly-provisioned `workspace` PVC regardless.
-        - name: code-server
-          image: "{{ .Values.codeServer.image.repository }}:{{ .Values.codeServer.image.tag }}"
-          # Positional arg overrides the image's own default ("."): open
-          # /workspace specifically, every time, regardless of cwd.
-          args: ["--bind-addr", "0.0.0.0:8080", "/workspace"]
-          ports:
-            - name: code-server
-              containerPort: 8080
-          envFrom:
-            - secretRef:
-                name: code-server-auth
-          env:
-            - name: TZ
-              value: {{ .Values.timezone | quote }}
-          securityContext:
-            allowPrivilegeEscalation: false
-            runAsNonRoot: true
-            capabilities:
-              drop: ["ALL"]
-          volumeMounts:
-            # Shared with the opencode container -- the whole point.
-            - name: workspace
-              mountPath: /workspace
-            # code-server's own extensions/User settings -- NOT shared
-            # with opencode, this is specific to the editor itself.
-            - name: code-server-data
-              mountPath: /home/coder/.local/share/code-server
-          resources:
-            {{- toYaml .Values.codeServer.resources | nindent 12 }}
-          readinessProbe:
-            tcpSocket:
-              port: code-server
-            initialDelaySeconds: 5
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: code-server
-            initialDelaySeconds: 15
-            periodSeconds: 20
-        {{- end }}
         {{- if .Values.browser.enabled }}
         # Real Chromium in this same pod (see values.yaml's browser block):
         # a human reaches its web UI through the `browser` Service/port
@@ -800,11 +752,6 @@ spec:
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-workspace
         {{- end }}
-        {{- if and .Values.codeServer.enabled (not .Values.codeServer.persistence.inTemplate) }}
-        - name: code-server-data
-          persistentVolumeClaim:
-            claimName: {{ .Release.Name }}-code-server-data
-        {{- end }}
         {{- if .Values.browser.enabled }}
         - name: browser-config
           emptyDir: {}
@@ -896,20 +843,5 @@ spec:
         resources:
           requests:
             storage: {{ .Values.persistence.workspace.size }}
-    {{- end }}
-    {{- if .Values.codeServer.persistence.inTemplate }}
-    # Only for instances created before #40 -- see values.yaml's
-    # codeServer.persistence comment. New ones use the standalone
-    # <release>-code-server-data PVC (templates/code-server-pvc.yaml).
-    - metadata:
-        name: code-server-data
-      spec:
-        {{- if .Values.storageClassName }}
-        storageClassName: {{ .Values.storageClassName | quote }}
-        {{- end }}
-        accessModes: ["ReadWriteOnce"]
-        resources:
-          requests:
-            storage: {{ .Values.codeServer.persistence.size }}
     {{- end }}
 {{- end }}

@@ -177,7 +177,7 @@ func TestAliasTableRoundTrip(t *testing.T) {
 			spec := buildTestCreateSpec(AgentOpenCode, "persistent")
 			row.setFlatField(&spec)
 
-			usedFlat, err := translateCreateFlatToCapabilities(&row.flatCreateReq, &spec)
+			usedFlat, _, err := translateCreateFlatToCapabilities(&row.flatCreateReq, &spec)
 			if err != nil {
 				t.Fatalf("translateCreateFlatToCapabilities: %v", err)
 			}
@@ -227,7 +227,7 @@ func TestWebBuildPayloadRoundTrip(t *testing.T) {
 	spec.OpencodeTerminalEnabled = true
 	spec.OpencodeTerminalHost = termHost
 
-	usedFlat, err := translateCreateFlatToCapabilities(&req, &spec)
+	usedFlat, _, err := translateCreateFlatToCapabilities(&req, &spec)
 	if err != nil {
 		t.Fatalf("translateCreateFlatToCapabilities: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestNoMapNoFlatDefaults(t *testing.T) {
 	req := CreateRequest{}
 	spec := buildTestCreateSpec(AgentOpenCode, "persistent")
 
-	usedFlat, err := translateCreateFlatToCapabilities(&req, &spec)
+	usedFlat, _, err := translateCreateFlatToCapabilities(&req, &spec)
 	if err != nil {
 		t.Fatalf("translateCreateFlatToCapabilities: %v", err)
 	}
@@ -293,7 +293,7 @@ func TestMapOnlyPresenceSemantics(t *testing.T) {
 	}
 	spec := buildTestCreateSpec(AgentOpenCode, "persistent")
 
-	usedFlat, err := translateCreateFlatToCapabilities(&req, &spec)
+	usedFlat, _, err := translateCreateFlatToCapabilities(&req, &spec)
 	if err != nil {
 		t.Fatalf("translateCreateFlatToCapabilities: %v", err)
 	}
@@ -330,7 +330,7 @@ func TestUpdateMergeNullAndNestedObjects(t *testing.T) {
 		},
 	}
 
-	usedFlat, err := translateUpdateFlatToCapabilities(&req, &existing)
+	usedFlat, _, err := translateUpdateFlatToCapabilities(&req, &existing, []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}, {ID: "registry", Tier: "extension"}})
 	if err != nil {
 		t.Fatalf("translateUpdateFlatToCapabilities: %v", err)
 	}
@@ -442,7 +442,7 @@ func TestConflictDetection(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			spec := buildTestCreateSpec(AgentOpenCode, "persistent")
-			_, err := translateCreateFlatToCapabilities(&tt.req, &spec)
+			_, _, err := translateCreateFlatToCapabilities(&tt.req, &spec, []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}})
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)
@@ -721,7 +721,7 @@ func TestUpdateConflictDetection(t *testing.T) {
 			spec := buildTestCreateSpec(AgentOpenCode, "persistent")
 			spec.Capabilities = tt.existing
 
-			_, err := translateUpdateFlatToCapabilities(&tt.req, &spec)
+			_, _, err := translateUpdateFlatToCapabilities(&tt.req, &spec)
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)
@@ -772,7 +772,7 @@ func TestCompatibilityValidation(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateCapabilitiesMap(&tt.spec, tt.spec.AgentType, tt.mode)
+			err := validateCapabilitiesMap(&tt.spec, tt.spec.AgentType, tt.mode, []CapabilityInfo{{ID: "code-server", Tier: "extension", Compatibility: &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent"}}}})
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)

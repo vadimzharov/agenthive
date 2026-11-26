@@ -12,8 +12,15 @@ import (
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
+
+// instanceTimezone is the agent's timezone as extension templates see it
+// (.instance.timezone). It matches the agenthive-instance chart's own
+// `timezone` default (values.yaml), which code-server's TZ used before #325;
+// AgentHive doesn't set a per-agent timezone yet.
+const instanceTimezone = "UTC"
 
 // ExtensionRenderer builds podadditions.Addition objects for each
 // attached extension capability in spec.Capabilities that has an
@@ -33,7 +40,7 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 // that does not have a corresponding AgentCapability CR.
 func isHardcodedCatalogID(id string) bool {
 	switch id {
-	case "toolbox", "terminal", "browser", "buildkit", "registry", "code-server":
+	case "toolbox", "terminal", "browser", "buildkit", "registry":
 		return true
 	}
 	return false
@@ -45,7 +52,9 @@ func isHardcodedCatalogID(id string) bool {
 // map), and any validation errors (missing or invalid capabilities).
 // When errors are returned, the additions are still returned for
 // capabilities that rendered successfully.
-func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec, fleetValues map[string]map[string]interface{}, secrets map[string]map[string]string) ([]podadditions.Addition, map[string]string, []string) {
+// routingSettings provides the fleet-wide routing configuration for
+// surface rendering (Ingress vs HTTPRoute, labels, annotations).
+func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec, fleetValues map[string]map[string]interface{}, secrets map[string]map[string]string, routingSettings RoutingSettings) ([]podadditions.Addition, map[string]string, []string) {
 	if r.capClient == nil || spec.Capabilities == nil {
 		return nil, nil, nil
 	}
@@ -111,8 +120,8 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			_ = json.Unmarshal(capRaw, &instanceSettings)
 		}
 
-		// Build surface contexts from instance settings.
-		surfaceContexts := buildSurfaceContexts(cap, instanceSettings)
+		// Build surface contexts from instance settings and surface passwords.
+		surfaceContexts := buildSurfaceContexts(cap, instanceSettings, secrets[id])
 
 		// Build secrets map.
 		secretMap := make(map[string]string)
@@ -132,7 +141,7 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 			spec.Name,
 			string(spec.AgentType),
 			spec.Mode,
-			"", // timezone (not yet wired)
+			instanceTimezone, // .instance.timezone: the same value the chart uses
 			instanceSettings,
 			fv,
 			secretMap,
@@ -153,6 +162,16 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		}
 
 		// Convert to podadditions.Addition.
+		objects := result.Objects
+
+		// Build surface objects (Service + Ingress/HTTPRoute).
+		surfaceObjects, err := buildSurfaceObjectsForCap(cap, id, spec.Namespace, instanceSettings, routingSettings, spec.workloadName())
+		if err != nil {
+			errors = append(errors, fmt.Sprintf("capability %s is invalid: surface error: %v", id, err))
+			continue
+		}
+		objects = append(objects, surfaceObjects...)
+
 		add := podadditions.Addition{
 			Name: id,
 			PodAdditions: podadditions.PodAdditions{
@@ -160,9 +179,11 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 				InitContainers:           result.InitContainers,
 				Sidecars:                 result.Sidecars,
 				Volumes:                  result.Volumes,
+				VolumeClaims:             result.VolumeClaims,
 				AgentMounts:              result.AgentMounts,
-				Objects:                  result.Objects,
+				Objects:                  objects,
 				AgentServiceAccountToken: cap.Spec.Agent.ServiceAccountToken,
+				ManagedSecrets:           managedSecretsFor(id, spec.Namespace),
 			},
 		}
 		additions = append(additions, add)
@@ -234,19 +255,32 @@ func isCapabilityValid(cap *v1alpha1.AgentCapability) bool {
 	return condition != nil && condition.Status == metav1.ConditionTrue
 }
 
-func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]interface{}) map[string]capabilityrender.SurfaceContext {
+func buildSurfaceContexts(cap *v1alpha1.AgentCapability, settings map[string]interface{}, secretMap map[string]string) map[string]capabilityrender.SurfaceContext {
 	if cap.Spec.Agent == nil {
 		return nil
 	}
 	ctxs := make(map[string]capabilityrender.SurfaceContext)
 	for _, s := range cap.Spec.Agent.Surfaces {
+		host := ""
+		url := ""
 		if sv, ok := settings[s.Key]; ok {
 			if sm, ok := sv.(map[string]interface{}); ok {
-				ctxs[s.Key] = capabilityrender.SurfaceContext{
-					Host: stringVal(sm["host"]),
-					URL:  stringVal(sm["url"]),
-				}
+				host = stringVal(sm["host"])
+				url = stringVal(sm["url"])
 			}
+		}
+		// Password comes from the extension Secret (surface-<key>-password),
+		// not from the stored settings (passwords are write-only). Pass the
+		// raw template placeholder so the renderer can detect it as a secret
+		// reference and emit a secretKeyRef instead of an inline value.
+		password := ""
+		if secretMap != nil && secretMap["surface-"+s.Key+"-password"] != "" {
+			password = fmt.Sprintf("{{ .surfaces.%s.password }}", s.Key)
+		}
+		ctxs[s.Key] = capabilityrender.SurfaceContext{
+			Host:     host,
+			URL:      url,
+			Password: password,
 		}
 	}
 	return ctxs
@@ -260,6 +294,56 @@ func stringVal(v interface{}) string {
 		return s
 	}
 	return fmt.Sprintf("%v", v)
+}
+
+// buildSurfaceObjectsForCap generates Service + Ingress/HTTPRoute objects
+// for each surface in an extension's AgentCapability.
+func buildSurfaceObjectsForCap(
+	cap *v1alpha1.AgentCapability,
+	capID string,
+	namespace string,
+	settings map[string]interface{},
+	rs RoutingSettings,
+	workloadName string,
+) ([]*unstructured.Unstructured, error) {
+	return BuildSurfaceObjects(cap, capID, namespace, settings, rs.Type, buildParentRefs(rs), rs.IngressClassName, buildLabels(rs), buildAnnotations(rs), map[string]string{"app": workloadName})
+}
+
+func buildParentRefs(rs RoutingSettings) []map[string]interface{} {
+	var refs []map[string]interface{}
+	for _, ref := range rs.ParentRefs {
+		m := map[string]interface{}{"name": ref.Name}
+		if ref.Namespace != "" {
+			m["namespace"] = ref.Namespace
+		}
+		if ref.SectionName != "" {
+			m["sectionName"] = ref.SectionName
+		}
+		refs = append(refs, m)
+	}
+	return refs
+}
+
+func buildLabels(rs RoutingSettings) map[string]interface{} {
+	if len(rs.Labels) == 0 {
+		return nil
+	}
+	m := make(map[string]interface{})
+	for _, e := range rs.Labels {
+		m[e.Key] = e.Value
+	}
+	return m
+}
+
+func buildAnnotations(rs RoutingSettings) map[string]interface{} {
+	if len(rs.Annotations) == 0 {
+		return nil
+	}
+	m := make(map[string]interface{})
+	for _, e := range rs.Annotations {
+		m[e.Key] = e.Value
+	}
+	return m
 }
 
 // CapabilityUpdateRequest is the body for PUT /api/capabilities/{id}.
@@ -287,4 +371,10 @@ type CapabilityValidationError struct {
 
 func (e *CapabilityValidationError) Error() string {
 	return e.Reason + ": " + e.Message
+}
+
+// managedSecretsFor lists the Secrets AgentHive writes for an extension
+// outside the Helm release, which the extension's containers may reference.
+func managedSecretsFor(capID, namespace string) []string {
+	return []string{extensionSecretName(namespace, capID)}
 }

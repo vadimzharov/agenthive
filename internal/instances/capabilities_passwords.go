@@ -6,21 +6,20 @@ import (
 	"sort"
 )
 
-// surfacePasswordTargets are the surfaces whose password has a write-only
-// home today: the same instance-Secret path the flat browserPassword /
-// codeServerPassword fields use (#339). #325 adds generic surface secrets
-// for extensions; until then a password on any other surface is refused.
-var surfacePasswordTargets = map[string]string{
-	"browser":     "web",
-	"code-server": "ide",
+// surfacePasswordResult holds a single extracted surface password.
+type surfacePasswordResult struct {
+	SurfaceKey string // e.g. "web", "ide"
+	Password   string
 }
 
 // takeSurfacePasswords removes every surface "password" from capMap (in
-// place) and returns the ones with a write-only home, keyed by capability
-// id. A password is a write-only value: it must never be stored in
-// spec.capabilities (the CR) or returned by the API.
-func takeSurfacePasswords(capMap map[string]json.RawMessage) (map[string]string, error) {
-	out := map[string]string{}
+// place) and returns the extracted passwords keyed by capability id. The
+// map value is the surface->password map for that capability (a capability
+// can have multiple password surfaces). A password is a write-only value:
+// it must never be stored in spec.capabilities (the CR) or returned by the
+// API.
+func takeSurfacePasswords(capMap map[string]json.RawMessage) (map[string]map[string]string, error) {
+	out := map[string]map[string]string{}
 	ids := make([]string, 0, len(capMap))
 	for id := range capMap {
 		ids = append(ids, id)
@@ -51,9 +50,6 @@ func takeSurfacePasswords(capMap map[string]json.RawMessage) (map[string]string,
 			if err := json.Unmarshal(pwRaw, &pw); err != nil {
 				return nil, fmt.Errorf("capabilities.%s.%s.password: must be a string", id, key)
 			}
-			if surfacePasswordTargets[id] != key {
-				return nil, fmt.Errorf("capabilities.%s.%s.password: not supported for this surface", id, key)
-			}
 			delete(surface, "password")
 			b, err := json.Marshal(surface)
 			if err != nil {
@@ -62,7 +58,10 @@ func takeSurfacePasswords(capMap map[string]json.RawMessage) (map[string]string,
 			obj[key] = b
 			changed = true
 			if pw != "" {
-				out[id] = pw
+				if out[id] == nil {
+					out[id] = map[string]string{}
+				}
+				out[id][key] = pw
 			}
 		}
 		if changed {

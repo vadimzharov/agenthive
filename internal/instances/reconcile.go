@@ -389,10 +389,6 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err != nil {
 			return err
 		}
-		codeServerPassword, err := firstNonEmptyOrRandom(pending.CodeServer)
-		if err != nil {
-			return err
-		}
 		browserPassword, err := firstNonEmptyOrRandom(pending.Browser)
 		if err != nil {
 			return err
@@ -404,7 +400,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err != nil {
 			return err
 		}
-		values, err := p.buildValues(ctx, spec, inputs, serverPassword, codeServerPassword, browserPassword, skills)
+		values, err := p.buildValues(ctx, spec, inputs, serverPassword, browserPassword, skills)
 		if err != nil {
 			return err
 		}
@@ -529,10 +525,6 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err != nil {
 			return err
 		}
-		codeServerPassword, err := p.resolvePassword(ctx, pending.CodeServer, p.existingCodeServerPassword, spec.Namespace)
-		if err != nil {
-			return err
-		}
 		browserPassword, err := p.resolvePassword(ctx, pending.Browser, p.existingBrowserPassword, spec.Namespace)
 		if err != nil {
 			return err
@@ -544,7 +536,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if err != nil {
 			return err
 		}
-		values, err := p.buildValues(ctx, spec, inputs, serverPassword, codeServerPassword, browserPassword, skills)
+		values, err := p.buildValues(ctx, spec, inputs, serverPassword, browserPassword, skills)
 		if err != nil {
 			return err
 		}

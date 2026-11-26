@@ -46,7 +46,8 @@ func (e *CapabilityConflictError) Error() string {
 // nil so normalizeCapabilities builds the map from the defaulted flat spec.
 // When req.Capabilities is non-nil, flat fields are merged strictly with
 // conflict detection.
-func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, error) {
+// Returns: usedFlat, extensionSurfacePasswords, error.
+func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, map[string]map[string]string, error) {
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
@@ -54,31 +55,50 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 	usedFlat := HasFlatCapabilityFields(req)
 
 	if req.Capabilities == nil && !usedFlat {
-		return false, nil
+		return false, nil, nil
 	}
 
 	// No map in request: leave spec.Capabilities nil so normalizeCapabilities
 	// builds the map from the defaulted flat fields.
 	if req.Capabilities == nil {
-		return usedFlat, nil
+		return usedFlat, nil, nil
 	}
 
 	// Validate the map's types before any merging.
 	if err := validateCapabilitiesMapTypes(req.Capabilities, extensions); err != nil {
-		return usedFlat, err
+		return usedFlat, nil, err
 	}
 
 	// Passwords are write-only: route them to the instance Secret path and
 	// never keep them in the map (#339).
 	pws, err := takeSurfacePasswords(req.Capabilities)
 	if err != nil {
-		return usedFlat, err
+		return usedFlat, nil, err
 	}
-	if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]); err != nil {
-		return usedFlat, err
+	if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]["web"]); err != nil {
+		return usedFlat, nil, err
 	}
-	if err := routeSurfacePassword(&req.CodeServerPassword, "codeServerPassword", "capabilities.code-server.ide.password", pws["code-server"]); err != nil {
-		return usedFlat, err
+
+	// Collect extension surface passwords (non-hardcoded capabilities).
+	extPasswords := make(map[string]map[string]string)
+	for id, surfaces := range pws {
+		if isHardcodedCatalogID(id) {
+			continue
+		}
+		if len(surfaces) > 0 {
+			extPasswords[id] = surfaces
+		}
+	}
+	// The flat codeServerPassword field routes into the generic extension
+	// surface password store (deprecated, removed in #328).
+	if req.CodeServerPassword != "" {
+		if pws["code-server"]["ide"] != "" && req.CodeServerPassword != pws["code-server"]["ide"] {
+			return usedFlat, nil, &CapabilityConflictError{FlatField: "codeServerPassword", MapPath: "capabilities.code-server.ide.password"}
+		}
+		if extPasswords["code-server"] == nil {
+			extPasswords["code-server"] = map[string]string{}
+		}
+		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
 	// Start with the map from the request.
@@ -89,11 +109,11 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 
 	// Apply flat fields strictly against the map.
 	if err := applyCreateFlatFieldsStrict(req, capMap); err != nil {
-		return usedFlat, err
+		return usedFlat, nil, err
 	}
 
 	spec.Capabilities = capMap
-	return usedFlat, nil
+	return usedFlat, extPasswords, nil
 }
 
 // applyCreateFlatFieldsStrict applies flat fields to a capabilities map with
@@ -323,7 +343,8 @@ func flatFieldForSurface(capID, surfaceKey, field string) string {
 // translateUpdateFlatToCapabilities translates flat capability fields in an
 // UpdateRequest into map operations on spec.Capabilities. It merges with the
 // existing map and detects conflicts.
-func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, error) {
+// Returns: usedFlat, extensionSurfacePasswords, error.
+func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, map[string]map[string]string, error) {
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
@@ -331,7 +352,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	usedFlat := HasFlatCapabilityFieldsUpdate(req)
 
 	if req.Capabilities == nil && !usedFlat {
-		return false, nil
+		return false, nil, nil
 	}
 
 	// Ensure spec has a map.
@@ -342,23 +363,44 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	// Validate the map's types before any merging.
 	if req.Capabilities != nil {
 		if err := validateCapabilitiesMapTypes(req.Capabilities, extensions); err != nil {
-			return usedFlat, err
+			return usedFlat, nil, err
 		}
 	}
 
 	// Passwords are write-only: route them to the instance Secret path and
 	// never merge them into the stored map (#339).
+	var pws map[string]map[string]string
 	if req.Capabilities != nil {
-		pws, err := takeSurfacePasswords(req.Capabilities)
+		var err error
+		pws, err = takeSurfacePasswords(req.Capabilities)
 		if err != nil {
-			return usedFlat, err
+			return usedFlat, nil, err
 		}
-		if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]); err != nil {
-			return usedFlat, err
+		if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]["web"]); err != nil {
+			return usedFlat, nil, err
 		}
-		if err := routeSurfacePassword(&req.CodeServerPassword, "codeServerPassword", "capabilities.code-server.ide.password", pws["code-server"]); err != nil {
-			return usedFlat, err
+	}
+
+	// Collect extension surface passwords (non-hardcoded capabilities).
+	extPasswords := make(map[string]map[string]string)
+	for id, surfaces := range pws {
+		if isHardcodedCatalogID(id) {
+			continue
 		}
+		if len(surfaces) > 0 {
+			extPasswords[id] = surfaces
+		}
+	}
+	// The flat codeServerPassword field routes into the generic extension
+	// surface password store (deprecated, removed in #328).
+	if req.CodeServerPassword != "" {
+		if pws != nil && pws["code-server"]["ide"] != "" && req.CodeServerPassword != pws["code-server"]["ide"] {
+			return usedFlat, nil, &CapabilityConflictError{FlatField: "codeServerPassword", MapPath: "capabilities.code-server.ide.password"}
+		}
+		if extPasswords["code-server"] == nil {
+			extPasswords["code-server"] = map[string]string{}
+		}
+		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
 	// Process the capabilities map first (merge or remove).
@@ -366,13 +408,13 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		for id, raw := range req.Capabilities {
 			var v interface{}
 			if err := json.Unmarshal(raw, &v); err != nil {
-				return usedFlat, fmt.Errorf("capabilities.%s: invalid JSON", id)
+				return usedFlat, nil, fmt.Errorf("capabilities.%s: invalid JSON", id)
 			}
 			if v == nil {
 				delete(spec.Capabilities, id)
 			} else {
 				if err := mergeCapabilitySettings(spec.Capabilities, id, raw); err != nil {
-					return usedFlat, err
+					return usedFlat, nil, err
 				}
 			}
 		}
@@ -380,10 +422,10 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 
 	// Apply flat fields strictly against the merged map.
 	if err := applyUpdateFlatFieldsStrict(req, spec.Capabilities); err != nil {
-		return usedFlat, err
+		return usedFlat, nil, err
 	}
 
-	return usedFlat, nil
+	return usedFlat, extPasswords, nil
 }
 
 // applyUpdateFlatFieldsStrict applies flat fields to a capabilities map with

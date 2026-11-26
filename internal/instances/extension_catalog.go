@@ -86,15 +86,7 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 			Help:    s.Help,
 		})
 	}
-	for _, s := range cap.Spec.FleetSettings {
-		info.FleetSettings = append(info.FleetSettings, SettingSchema{
-			Key:     s.Key,
-			Type:    s.Type,
-			Default: s.Default.Raw,
-			Label:   s.Label,
-			Help:    s.Help,
-		})
-	}
+	info.FleetSettings = ExtensionFleetSchema(cap)
 
 	// Build Adds from agent spec.
 	if cap.Spec.Agent != nil {
@@ -134,4 +126,20 @@ func capabilityToInfo(cap *v1alpha1.AgentCapability, isAdmin bool, gating UserFi
 // CapabilitySeeds returns the embedded seeds (for tests).
 func CapabilitySeeds() []capabilityseeds.Seed {
 	return capabilityseeds.Seeds()
+}
+
+// ExtensionFleetSchema is an extension's fleet-settings schema, from its
+// AgentCapability definition.
+func ExtensionFleetSchema(cap *v1alpha1.AgentCapability) []SettingSchema {
+	var schema []SettingSchema
+	for _, s := range cap.Spec.FleetSettings {
+		schema = append(schema, SettingSchema{
+			Key:     s.Key,
+			Type:    s.Type,
+			Default: s.Default.Raw,
+			Label:   s.Label,
+			Help:    s.Help,
+		})
+	}
+	return schema
 }
