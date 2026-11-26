@@ -327,13 +327,12 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
-	if err := steps.run(ctx, stepCapabilityCharts, func() error {
-		if err := p.applyCapabilityCharts(ctx, spec); err != nil {
-			steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
-			return err
-		}
-		steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
-		return nil
+	chartItems := capabilityChartItems(ctx, spec, p.extensionRenderer)
+	if len(chartItems) == 0 {
+		steps.skip(stepCapabilityCharts)
+	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
+		steps.find(stepCapabilityCharts).Items = chartItems
+		return p.applyCapabilityCharts(ctx, spec)
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -478,13 +477,12 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}); err != nil {
 		return applyResult{}, err
 	}
-	if err := steps.run(ctx, stepCapabilityCharts, func() error {
-		if err := p.applyCapabilityCharts(ctx, spec); err != nil {
-			steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
-			return err
-		}
-		steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
-		return nil
+	chartItems := capabilityChartItems(ctx, spec, p.extensionRenderer)
+	if len(chartItems) == 0 {
+		steps.skip(stepCapabilityCharts)
+	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
+		steps.find(stepCapabilityCharts).Items = chartItems
+		return p.applyCapabilityCharts(ctx, spec)
 	}); err != nil {
 		return applyResult{}, err
 	}
