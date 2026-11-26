@@ -403,6 +403,27 @@ Post-upgrade actions agreed in step 4:
   [docs/agent-lifecycle.md](docs/agent-lifecycle.md) for the Update flow.
 - Anything else the **Upgrade notes** listed as a manual step.
 
+### Capability catalog release
+
+The capability catalog release introduces several changes that take effect
+on the next Update of each affected instance:
+
+- **Registry move.** If the agent has `registryEnabled`, the next Update
+  moves the registry Deployment out of `hive-<id>` into
+  `hive-<id>-registry` (PSA `restricted`). Existing images in the registry
+  are *not* carried over automatically, and the old registry PVC is deleted
+  after the move. If you need to preserve images, copy them out with
+  `skopeo` or `crane` before running Update. After the move, `REGISTRY_HOST`
+  changes to `registry.hive-<id>-registry.svc:5000`.
+- **Sandbox PSA change.** The sandbox namespace PSA enforcement is updated
+  from `baseline` to `restricted` on the next Update (if the admin has not
+  configured it otherwise). Workloads that currently rely on `baseline`
+  (e.g. running as root) will fail unless the admin sets the sandbox PSA
+  to `baseline` in Settings.
+- **Fleet key migration.** Legacy `harness.registry.*` fleet settings are
+  migrated to `capability.registry.*` at startup. The old keys are no
+  longer written after this release.
+
 ### Multi-user upgrade
 
 If the release notes mention multi-user changes, the impact depends on your
