@@ -121,7 +121,8 @@ export function AddedPicker({
                         </div>
                         <p className="text-xs text-muted-foreground mt-0.5">{item.summary || item.description}</p>
                       </div>
-                      <Button type="button" variant="secondary" size="sm">Add</Button>
+                      {/* The whole row is the button; this only looks like one. */}
+                      <span aria-hidden="true" className="inline-flex h-7 items-center rounded-md border border-border px-2.5 text-xs font-medium text-foreground">Add</span>
                     </button>
                   )
                 )}

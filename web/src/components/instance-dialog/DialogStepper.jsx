@@ -1,68 +1,163 @@
 import React from "react";
-import { Input } from "../ui/input";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Check, Lock, X } from "lucide-react";
+import { HintButton } from "./HintButton";
 import { cn } from "../../lib/utils";
 
+// The six steps of the New Instance dialog (#245 mockups, 01-agent.png).
 export const DIALOG_STEPS = [
-  { id: "agent", label: "Agent", sections: ["basics", "image", "storage", "llm", "opencodeJson"] },
-  { id: "repositories", label: "Repositories", sections: ["repo"] },
-  { id: "capabilities", label: "Capabilities", sections: ["ide", "browser", "terminal", "build", "sandbox"] },
-  { id: "skills", label: "Skills", sections: ["customSkills"] },
-  { id: "credentials", label: "Credentials", sections: ["secrets"] },
-  { id: "review", label: "Review", sections: [] },
+  { id: "agent", label: "Agent", sub: "type, mode, LLM" },
+  { id: "repos", label: "Repositories", sub: "cloned at creation" },
+  { id: "caps", label: "Capabilities", sub: "from the catalog" },
+  { id: "skills", label: "Skills", sub: "built-in + library" },
+  { id: "creds", label: "Credentials", sub: "keys, env secrets" },
+  { id: "review", label: "Review", sub: "summary" },
 ];
 
-export function DialogStepper({ activeStep, onStepChange, name, onNameChange, editing, error, children }) {
+// Small uppercase outlined label, as in the mockup's header pills.
+export function Pill({ className, children }) {
+  return (
+    <span className={cn("inline-flex items-center gap-1 rounded-[5px] border border-border px-1.5 py-px text-[10px] font-semibold uppercase tracking-[0.05em] text-muted-foreground", className)}>
+      {children}
+    </span>
+  );
+}
+
+// What a step's marker shows (mockup.html, render()): the active step's
+// number filled; a check on a step before the active one that has no
+// blocking error (never in edit mode); otherwise the plain number.
+export function stepMarker({ index, activeIndex, status, editing }) {
+  if (index === activeIndex) return "active";
+  if (!editing && index < activeIndex && status !== "error") return "done";
+  return "todo";
+}
+
+// Header (title, name, type/mode pills) and the step tabs. On narrow
+// screens the tabs become "Step n/6" with a jump menu and dots.
+export function DialogStepper({
+  activeStep,
+  onStepChange,
+  name,
+  onNameChange,
+  editing,
+  error,
+  agentType,
+  mode,
+  stepStatus = [],
+  stepChanged = [],
+  visitedSteps = [],
+  children,
+}) {
+  const stepIndex = Math.max(0, DIALOG_STEPS.findIndex((s) => s.id === activeStep));
+
   return (
     <>
-      <div className="flex flex-col gap-3 border-b border-border px-6 py-4 sm:flex-row sm:items-center">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <h2 className="shrink-0 text-lg font-semibold">{editing ? "Edit agent" : "New agent"}</h2>
-          <div className="min-w-0 flex-1">
-            <Input
-              aria-label="Agent name"
-              required
-              disabled={editing}
-              pattern="[a-z0-9]([a-z0-9\\-]*[a-z0-9])?"
-              maxLength={63}
-              placeholder="Agent name"
-              value={name}
-              onChange={(event) => onNameChange(event.target.value)}
-            />
-            {error && <p className="mt-1 text-xs text-destructive">{error}</p>}
+      <div className="px-5 pt-4 pr-12">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <DialogPrimitive.Title className="m-0 shrink-0 text-[17px] font-semibold text-foreground">
+            {editing ? "Edit agent" : "New instance"}
+          </DialogPrimitive.Title>
+          <div className="flex min-w-0 max-w-[380px] flex-[0_1_380px] items-center gap-2">
+            {editing ? (
+              <>
+                <span className="truncate text-[15px] font-semibold">{name}</span>
+                <HintButton tip="name" />
+                <span className="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>
+              </>
+            ) : (
+              <>
+              <label htmlFor="instance-name" className="text-xs font-semibold text-muted-foreground">Name</label>
+              <HintButton tip="name" />
+              <input
+                id="instance-name"
+                aria-label="Agent name"
+                aria-invalid={!!error}
+                required
+                pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
+                maxLength={63}
+                placeholder="my-team-opencode"
+                value={name}
+                onChange={(event) => onNameChange(event.target.value)}
+                className={cn(
+                  "min-w-0 flex-1 rounded-[7px] border bg-background px-2.5 py-1.5 text-sm font-semibold text-foreground placeholder:font-normal placeholder:text-muted-foreground/70 focus:outline-none focus:ring-2 focus:ring-accent/50",
+                  error ? "border-destructive" : "border-border"
+                )}
+              />
+              </>
+            )}
+          </div>
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <Pill>{agentType || "opencode"}</Pill>
+            <Pill>{mode || "persistent"}</Pill>
           </div>
         </div>
-        <nav className="hidden shrink-0 items-center gap-1 sm:flex" aria-label="Instance setup steps">
-          {DIALOG_STEPS.map((step, index) => (
+        {error && <p role="alert" className="flex items-center gap-1 pt-1 text-[11.5px] text-red-400 sm:pl-[166px]"><X className="h-[11px] w-[11px]" /> {error}</p>}
+      </div>
+
+      {/* Desktop: tabs across the top */}
+      <nav className="mt-1 hidden gap-1 border-b border-border px-5 pb-3 pt-3.5 sm:flex" aria-label="Instance setup steps">
+        {DIALOG_STEPS.map((step, index) => {
+          const status = stepStatus[index];
+          const marker = stepMarker({ index, activeIndex: stepIndex, status, editing });
+          return (
             <button
               key={step.id}
               type="button"
               onClick={() => onStepChange(step.id)}
-              aria-current={activeStep === step.id ? "step" : undefined}
+              aria-current={marker === "active" ? "step" : undefined}
               className={cn(
-                "rounded-md px-2 py-1.5 text-xs font-medium transition-colors",
-                activeStep === step.id ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                "relative flex min-w-0 flex-1 items-center gap-2 border-b-2 px-2 pb-2 pt-1.5 text-left transition-colors",
+                marker === "active" ? "border-accent text-accent" : "border-transparent text-muted-foreground hover:text-foreground"
               )}
             >
-              <span className="mr-1 opacity-60">{index + 1}</span>{step.label}
+              <span
+                className={cn(
+                  "grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border text-[11px] font-bold",
+                  marker === "active" && "border-transparent bg-accent text-accent-foreground",
+                  marker === "done" && "border-emerald-500/60 text-emerald-400",
+                  marker === "todo" && "border-border"
+                )}
+              >
+                {marker === "done" ? <Check className="h-3 w-3" strokeWidth={3} /> : index + 1}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-semibold leading-tight">{step.label}</span>
+                <span className="block truncate text-[11px] font-normal text-muted-foreground">{step.sub}</span>
+              </span>
+              {status === "error" && <span className="absolute left-6 top-[3px] h-2 w-2 rounded-full bg-red-500 ring-2 ring-card" title="Needs fixing before Create" />}
+              {status === "warning" && <span className="absolute left-6 top-[3px] h-2 w-2 rounded-full bg-amber-500 ring-2 ring-card" title="Warning" />}
+              {!status && stepChanged[index] && <span className="absolute left-6 top-[3px] h-2 w-2 rounded-full bg-sky-500 ring-2 ring-card" title="Changed" />}
             </button>
+          );
+        })}
+      </nav>
+
+      {/* Narrow: Step n/6, a jump menu and dots */}
+      <div className="mt-2 flex items-center gap-2 border-b border-border px-4 pb-2.5 sm:hidden">
+        <span className="min-w-0 text-[13px] font-bold leading-tight">Step {stepIndex + 1}/6 · {DIALOG_STEPS[stepIndex].label}</span>
+        <select
+          value={DIALOG_STEPS[stepIndex].id}
+          onChange={(event) => onStepChange(event.target.value)}
+          className="ml-auto w-auto rounded-[7px] border border-border bg-background px-2 py-0.5 text-xs"
+          aria-label="Choose setup step"
+        >
+          {DIALOG_STEPS.map((step, i) => (
+            <option key={step.id} value={step.id}>
+              {i + 1}. {step.label}{stepStatus[i] === "error" ? " (needs fixing)" : stepStatus[i] === "warning" ? " (warning)" : ""}
+            </option>
           ))}
-        </nav>
-        <div className="flex items-center gap-2 sm:hidden">
-          <label className="text-xs text-muted-foreground" htmlFor="instance-step-select">Step</label>
-          <select
-            id="instance-step-select"
-            value={activeStep}
-            onChange={(event) => onStepChange(event.target.value)}
-            className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1.5 text-sm"
-          >
-            {DIALOG_STEPS.map((step, index) => <option key={step.id} value={step.id}>{index + 1}/6 · {step.label}</option>)}
-          </select>
+        </select>
+        <div className="flex shrink-0 items-center gap-1" aria-hidden="true">
+          {DIALOG_STEPS.map((step, i) => (
+            <span
+              key={step.id}
+              className={cn(
+                "h-1.5 w-1.5 rounded-full",
+                i === stepIndex ? "bg-accent" : stepStatus[i] === "error" ? "bg-red-500" : stepStatus[i] === "warning" ? "bg-amber-500" : "bg-muted-foreground/30"
+              )}
+            />
+          ))}
         </div>
-      </div>
-      <div className="flex items-center justify-center gap-1 py-2 sm:hidden" aria-hidden="true">
-        {DIALOG_STEPS.map((step) => (
-          <span key={step.id} className={cn("h-1.5 w-5 rounded-full", activeStep === step.id ? "bg-accent" : "bg-muted-foreground/25")} />
-        ))}
       </div>
       {children}
     </>

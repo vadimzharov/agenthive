@@ -2,9 +2,22 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   capabilitiesFromInstance,
+  capabilityIdsForDisplay,
   createCapabilitiesPayload,
   updateCapabilitiesPayload,
 } from "./capabilityPayload.js";
+
+test("capabilityIdsForDisplay returns ids including toolbox", () => {
+  assert.deepStrictEqual(
+    capabilityIdsForDisplay({ toolbox: { delivery: "copy" }, browser: {} }),
+    ["toolbox", "browser"]
+  );
+});
+
+test("capabilityIdsForDisplay returns empty for null/empty", () => {
+  assert.deepStrictEqual(capabilityIdsForDisplay(null), []);
+  assert.deepStrictEqual(capabilityIdsForDisplay({}), []);
+});
 
 test("capabilitiesFromInstance returns empty for no instance", () => {
   assert.deepStrictEqual(capabilitiesFromInstance(null), {});

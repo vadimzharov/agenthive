@@ -1,12 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { HelpCircle, Info, TriangleAlert, ArrowDownCircle } from "lucide-react";
-import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight, X, Plus } from "lucide-react";
+import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "./ui/select";
-import { TileSelect } from "./ui/tile-select";
 import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
@@ -17,10 +16,12 @@ import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxI
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
-import { RepoPicker } from "./RepoPicker";
+import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
+import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
+import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
+import { clonePaths } from "../lib/clonePaths.js";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
-import { AGENT_TYPE_INFO, AGENT_TYPE_ICON } from "../lib/agentTypes";
 import { cn, describeUpdate } from "../lib/utils";
 
 const NONE = "__none__";
@@ -46,6 +47,21 @@ const MINIMAL_RUNTIME_WARNING =
 // Inline notice on a section whose feature needs the full toolbox, shown
 // while it's off. Mirrors the backend's validateToolbox rules
 // (internal/instances/toolbox.go, Capability.RequiresToolbox).
+// A one-line notice in a step (mockup .callout: warn / err / info).
+function Callout({ tone = "warn", children }) {
+  const tones = {
+    warn: "border-amber-500/50 bg-amber-500/[0.08] text-amber-300",
+    err: "border-red-500/55 bg-red-500/[0.08] text-red-300",
+    info: "border-sky-500/40 bg-sky-500/[0.06] text-sky-300",
+  };
+  return (
+    <div className={cn("mb-3.5 mt-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs", tones[tone])}>
+      {tone === "info" ? <ArrowDownCircle className="mt-px h-3.5 w-3.5 shrink-0" /> : <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />}
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
 function NeedsToolbox({ what }) {
   return (
     <p className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300 my-2">
@@ -140,16 +156,57 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
   );
 }
 
-const AGENT_TYPE_OPTIONS = [
-  { value: "opencode", label: "opencode", icon: AGENT_TYPE_ICON.opencode },
-  { value: "claude", label: "Claude Code", icon: AGENT_TYPE_ICON.claude },
-  { value: "codex", label: "Codex CLI", icon: AGENT_TYPE_ICON.codex },
+// Agent and mode tiles (mockup 01-agent.png): a name and one sub-line.
+const AGENT_TILES = [
+  { value: "opencode", label: "opencode", sub: "Web UI + terminal" },
+  { value: "claude", label: "Claude Code", sub: "Terminal UI" },
+  { value: "codex", label: "Codex CLI", sub: "Terminal UI" },
 ];
+const MODE_TILES = [
+  { value: "persistent", label: "Persistent", sub: "Runs until deleted" },
+  { value: "task", label: "Task", sub: "Runs once, then exits" },
+];
+const NATIVE_SELECT = "w-full rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[13px] disabled:opacity-60";
 
-const MODE_OPTIONS = [
-  { value: "persistent", label: "Persistent", description: "Always-on web UI" },
-  { value: "task", label: "One-time task", description: "Runs once, then exits" },
-];
+function ChoiceTiles({ options, value, onChange, disabled, className }) {
+  return (
+    <div className={cn("grid gap-2", className)} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((opt) => {
+        const selected = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={selected}
+            disabled={disabled && !selected}
+            onClick={() => !disabled && onChange(opt.value)}
+            className={cn(
+              "rounded-lg border px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50",
+              selected ? "border-accent bg-accent/10" : "border-border hover:bg-muted/40",
+              disabled && "cursor-default"
+            )}
+          >
+            <span className="block text-[13px] font-semibold text-foreground">{opt.label}</span>
+            <span className="block text-[11.5px] text-muted-foreground">{opt.sub}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// A setting's label: name, hint, then "optional" or a lock (edit mode).
+function FieldLabel({ children, tip, optional, locked, extra }) {
+  return (
+    <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+      {children}
+      {tip && <HintButton tip={tip} />}
+      {extra}
+      {optional && <span className="font-normal text-muted-foreground">optional</span>}
+      {locked && <span className="flex items-center gap-1 font-normal text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>}
+    </div>
+  );
+}
 
 const TOOLS_DELIVERY_MODE_OPTIONS = [
   { value: "copy", label: "Copy", description: "Init container -- works on any cluster" },
@@ -171,7 +228,7 @@ const EMPTY_FORM = {
   storageDataSize: "",
   storageWorkspaceSize: "",
   volumeRetentionPolicy: "",
-  // [{ key, url, ref, savedId? }] -- see RepoPicker.jsx (issue #22).
+  // [{ key, url, ref, savedId? }] -- see instance-dialog/RepositoriesStep.jsx (issue #22).
   repos: [],
   cloneIntoSubdir: false,
   ingressHost: "",
@@ -232,6 +289,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // endpoint supplied those values, by design (see LLMEndpoint's doc
   // comment in agent_settings.go).
   const [selectedEndpoint, setSelectedEndpoint] = useState(CUSTOM_ENDPOINT);
+  // Custom gateway chosen with nothing typed yet (else "none" would show).
+  const [llmCustomOpen, setLlmCustomOpen] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState("");
   const [gatedFields, setGatedFields] = useState([]);
   const [hostWarnings, setHostWarnings] = useState([]);
@@ -272,12 +332,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   // (only used on create when exposeByDefault is false).
   const [hostExposed, setHostExposed] = useState({ ingress: false, codeServer: false, browser: false, terminal: false });
   const [activeStep, setActiveStep] = useState(0);
-  // The right-side help drawer -- on by default (per the product decision
-  // behind adding it at all: an admin new to this form shouldn't have to
-  // discover an affordance just to get the explanation), but a plain
-  // per-open UI toggle, not persisted -- same "fixed default, never
-  // stale" reasoning as activeSection above.
-  const [helpOpen, setHelpOpen] = useState(true);
+  const [nameTouched, setNameTouched] = useState(false);
+  const [visitedSteps, setVisitedSteps] = useState(() => new Set(["agent"]));
   // User-field-gating settings (issue #228) -- fetched on open so the
   // dialog can hide/disable controls for non-admin users.
   const [gatingSettings, setGatingSettings] = useState(null);
@@ -324,7 +380,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     setHostTouched(NO_HOSTS_TOUCHED);
     setHostExposed({ ingress: false });
     setActiveStep(instance ? 5 : 0);
-    setHelpOpen(true);
+    setNameTouched(false);
+    setVisitedSteps(new Set(["agent"]));
     setCredsLoaded(false);
     setSkillsLoaded(false);
     api
@@ -487,6 +544,22 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       restoreConfigFrom: NONE,
     }));
     if (!editingName) autoFillImage(value);
+  }
+
+  // The LLM gateway select (mockup 01-agent): none, a saved endpoint, or custom.
+  function handleLlmChoice(value) {
+    if (value === "none") {
+      setSelectedEndpoint(CUSTOM_ENDPOINT);
+      setLlmCustomOpen(false);
+      setForm((f) => ({ ...f, llmBaseUrl: "", llmModels: "" }));
+      return;
+    }
+    if (value === CUSTOM_ENDPOINT) {
+      setSelectedEndpoint(CUSTOM_ENDPOINT);
+      setLlmCustomOpen(true);
+      return;
+    }
+    handleEndpointSelect(value);
   }
 
   function handleEndpointSelect(value) {
@@ -787,6 +860,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   const showOpencodeOnly = form.agentType === "opencode";
+  const llmChoice = selectedEndpoint !== CUSTOM_ENDPOINT
+    ? selectedEndpoint
+    : (llmCustomOpen || form.llmBaseUrl.trim() || form.llmModels.trim()) ? CUSTOM_ENDPOINT : "none";
   const toolboxOff = !Object.hasOwn(capabilities, "toolbox");
   // Things turned on that the minimal runtime can't serve -- the backend
   // rejects saving with any of these while the toolbox is off.
@@ -869,26 +945,27 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   ];
   const visibleSections = sectionDefs.filter((s) => s.visible);
   const STEPS = [
-    { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"] },
-    { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"] },
-    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [] },
-    { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"] },
-    { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"] },
-    { id: "review", label: "Review", sub: "summary", sections: [] },
+    { id: "agent", label: "Agent", sub: "type, mode, LLM", sections: ["basics", "llm", "image", "storage", "opencodeJson"], stepperId: "agent" },
+    { id: "repos", label: "Repositories", sub: "cloned at creation", sections: ["repo"], stepperId: "repos" },
+    { id: "caps", label: "Capabilities", sub: "what runs alongside", sections: [], stepperId: "caps" },
+    { id: "skills", label: "Skills", sub: "library skills", sections: ["customSkills"], stepperId: "skills" },
+    { id: "creds", label: "Credentials", sub: "keys, env secrets", sections: ["secrets"], stepperId: "creds" },
+    { id: "review", label: "Review", sub: "summary", sections: [], stepperId: "review" },
   ];
-  // Help shown in the right-hand column under the preview for this step.
-  const helpSections = STEPS[activeStep].sections.filter((id) => visibleSections.some((section) => section.id === id));
+  // Advanced opens by itself when something in it needs fixing.
+  const showAdvanced = advancedOpen || !!opencodeJsonError;
+  const advancedSummary = ["image", "storage", "runtime class", "agent UI access", showOpencodeOnly && "opencode.json"].filter(Boolean).join(" · ");
   const sectionShown = (id) => STEPS[activeStep].sections.includes(id) && visibleSections.some((s) => s.id === id);
   const stepHasError = (index) => {
     const step = STEPS[index];
-    if (step.id === "agent") return !form.name.trim() || !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) || !!opencodeJsonError;
-    if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
-    if (step.id === "skills") return missingSkills.length > 0;
-    if (step.id === "repos") return toolboxOff && form.repos.length > 0;
-    if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
-      const cap = catalog.find((c) => c.id === id);
-      return cap?.requires?.toolbox;
-    });
+     if (step.id === "agent") return !!opencodeJsonError || (form.mode === "task" && !form.taskInstructions.trim());
+     if (step.id === "creds") return missingRefs.some((ref) => ref.includes("Secrets"));
+     if (step.id === "skills") return missingSkills.length > 0;
+     if (step.id === "repos") return !toolboxOff && form.repos.some((repo) => !repo.url.trim());
+     if (step.id === "caps") return toolboxOff && Object.keys(capabilities).some((id) => {
+       const cap = catalog.find((c) => c.id === id);
+       return cap?.requires?.toolbox;
+     });
     return false;
   };
   const stepChanged = (index) => {
@@ -902,6 +979,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
+
+  const nameErrors = [
+    !form.name.trim() ? "Name is required" : !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(form.name) ? "Name: lowercase letters, digits and '-'" : "",
+    // A precheck collision (name, existing instance, namespace) shows
+    // under the name in the header too (mockup: "try acme-api").
+    error && /name|already exists/i.test(error) ? error : "",
+  ].filter(Boolean);
+  const nameError = nameTouched || editingName ? nameErrors[0] : "";
+  const stepStatuses = STEPS.map((step, i) => {
+    if (stepHasError(i) || (step.id === "agent" && nameError)) return "error";
+    if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
+    return "";
+  });
 
   useEffect(() => {
     // Steps rendered by their own component (Capabilities, Review) have no
@@ -1130,91 +1220,256 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     }
   }
 
+  function handleStepChange(stepperId) {
+    const index = STEPS.findIndex((s) => s.stepperId === stepperId);
+    if (index >= 0) {
+      setActiveStep(index);
+      setVisitedSteps((prev) => {
+        const next = new Set(prev);
+        next.add(stepperId);
+        return next;
+      });
+    }
+  }
+
+  function handleNameChange(value) {
+    setNameTouched(true);
+    setForm((f) => ({ ...f, name: value }));
+  }
+
+  function goToStep(index) {
+    setActiveStep(index);
+    const id = STEPS[index].stepperId;
+    setVisitedSteps((prev) => {
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }
+
+  // Step titles' lead lines, worded as in docs/design/245/mockup.html.
+  const stepIntros = {
+    agent: editingName
+      ? "The essentials. The agent and mode were set at creation."
+      : "The essentials. With the defaults below, you can create the agent right after this step; the name is up in the header.",
+    repos: editingName
+      ? "Cloned when the agent was created. Editing the agent never re-clones."
+      : "Git repositories cloned into the agent's workspace once, when it's created. Optional: without one, the workspace starts empty.",
+    caps: "What gets deployed next to the agent. Add one from the catalog, configure it here, then add another. Each one is a hex in the preview.",
+    skills: <>Instructions the agent can read, one <code className="rounded bg-muted px-1 text-[12px]">SKILL.md</code> each. <b className="font-semibold text-foreground">View</b> shows exactly what the agent will get.</>,
+    creds: "Attach saved credentials. Values are write-only: only names and variable names are ever shown.",
+    review: editingName
+      ? "Everything this agent has. Jump to any part to change it; Save is available from every step."
+      : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",
+  };
+  const stepTitle = activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
+  // The footer's status line (mockup: left of the buttons).
+  const footerMessage = editingName
+    ? ""
+    : !form.name.trim()
+      ? "Give it a name (top) to create; every other step is optional."
+      : nameErrors.length
+        ? "Fix the name (top) to create."
+        : stepStatuses.includes("error")
+          ? "Fix the marked steps to create."
+          : "Ready: every remaining step is optional.";
+
+
+  // The Toolbox's settings, shown when its row is configured in the
+  // Capabilities step (mockup 17-toolbox-image.png): the chosen image as a
+  // card with View/Change, and the delivery mode.
+  const currentToolboxImage = harnessToolImages.find((img) => img.name === selectedHarnessImage)
+    || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
+      ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
+      : null);
+  const toolboxDeliveryLabel = (TOOLS_DELIVERY_MODE_OPTIONS.find((o) => o.value === (capabilities.toolbox?.delivery || "copy")) || TOOLS_DELIVERY_MODE_OPTIONS[0]).label;
+  const toolboxSummary = [currentToolboxImage?.name, currentToolboxImage && `${(currentToolboxImage.repository || "").split("/").pop()}:${currentToolboxImage.tag}`, toolboxDeliveryLabel.toLowerCase() === "copy" ? "init container copy" : "image volume"].filter(Boolean).join(" · ");
+  const toolboxConfig = (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
+        Toolbox image <HintButton tip="toolImage" />
+        <span className="font-normal text-muted-foreground">{harnessToolImages.length} in the Harness list</span>
+      </div>
+      {currentToolboxImage ? (
+        <div className="flex items-center gap-3 rounded-[10px] border border-border bg-card p-3">
+          <span className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-accent text-[9px] font-extrabold text-accent-foreground" style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}>TOOLS</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[13px] font-semibold">{currentToolboxImage.name}</span>
+              {currentToolboxImage.isDefault && <Pill className="border-accent/50 text-accent">default</Pill>}
+            </div>
+            {currentToolboxImage.description && <p className="mt-0.5 text-xs text-muted-foreground">{currentToolboxImage.description}</p>}
+            <code className="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-xs">{currentToolboxImage.repository}:{currentToolboxImage.tag}</code>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setToolboxViewOpen(true)}>View</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setToolboxPickerOpen(true)}>Change</Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {harnessToolImages.length === 0 ? "No agent tools images configured -- add one on the Harness page." : "No agent tools image selected."}
+          {harnessToolImages.length > 0 && <Button type="button" variant="link" size="sm" onClick={() => setToolboxPickerOpen(true)}>Choose</Button>}
+        </p>
+      )}
+      <div className="mt-3.5 max-w-[340px]">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">Delivery <HintButton tip="delivery" /></div>
+        <select
+          aria-label="Toolbox delivery"
+          className="w-full rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[13px]"
+          value={capabilities.toolbox?.delivery || "copy"}
+          onChange={(e) => setCapabilities((prev) => ({ ...prev, toolbox: { ...(prev.toolbox || {}), delivery: e.target.value } }))}
+        >
+          {TOOLS_DELIVERY_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.value === "copy" ? "Init container copy (default)" : `${o.label}: ${o.description.toLowerCase()}`}</option>)}
+        </select>
+      </div>
+    </div>
+  );
+
+  const hivePreviewProps = {
+    capabilities,
+    catalog,
+    customSkills: form.customSkills,
+    editing: !!editingName,
+    pending: !!editingName && hasChanges,
+    capabilitiesBaseline,
+    skillsBaseline: instance?.spec?.customSkills || [],
+    podSecurity,
+    agentName: form.name,
+    agentType: form.agentType,
+    mode: form.mode,
+    credentialsCount:
+      (form.sshCredentialId !== NONE ? 1 : 0) +
+      form.envCredentialIds.length +
+      form.dockerConfigCredentialIds.length,
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent size="xl" className="max-w-[1180px]">
-        <button
-          type="button"
-          onClick={() => setHelpOpen((v) => !v)}
-          aria-label={helpOpen ? "Hide help" : "Show help"}
-          aria-pressed={helpOpen}
-          className={cn(
-            "absolute right-12 top-4 rounded-sm p-0.5 transition-colors",
-            helpOpen ? "text-accent" : "text-muted-foreground opacity-60 hover:opacity-100"
-          )}
-        >
-          <HelpCircle className="h-4 w-4" />
-        </button>
-        <DialogHeader title={editingName ? `Edit ${editingName}` : "New instance"} />
-        <form onSubmit={handleSubmit}>
-          <DialogBody className="px-0 pb-0 flex flex-col">
-            <div className="flex h-[480px] min-h-0 border-t border-border">
-              <nav className="w-60 shrink-0 border-r border-border overflow-y-auto py-3 px-2 hidden sm:block" aria-label="New instance steps">
-                {STEPS.map((step, index) => (
-                  <button
-                    key={step.id}
-                    type="button"
-                    onClick={() => setActiveStep(index)}
-                    aria-current={activeStep === index ? "step" : undefined}
-                    className={cn(
-                      "block w-full rounded-md px-3 py-2 text-left transition-colors mb-1",
-                      activeStep === index ? "bg-accent/10 text-accent" : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                    )}
-                  >
-                    <span className="flex items-center gap-2 text-sm font-medium">
-                      <span className="flex h-5 w-5 items-center justify-center rounded-full border text-xs">{index + 1}</span>
-                      {step.label}
-                      {stepHasError(index) && <span aria-label="Blocking error" className="h-2 w-2 rounded-full bg-destructive" />}
-                      {!stepHasError(index) && stepChanged(index) && <span aria-label="Changed" className="h-2 w-2 rounded-full bg-blue-500" />}
-                    </span>
-                    <span className="ml-7 block text-xs opacity-75">{step.sub}</span>
-                  </button>
-                ))}
-              </nav>
-
-              <div className="flex-1 overflow-y-auto px-6 py-5">
-                <div className="mb-4 sm:hidden">
-                  <p className="mb-1 text-xs text-muted-foreground">Step {activeStep + 1}/6</p>
-                  <select
-                    value={activeStep}
-                    onChange={(event) => setActiveStep(Number(event.target.value))}
-                    className="w-full rounded-md border border-border bg-background px-2 py-2 text-sm"
-                    aria-label="Choose setup step"
-                  >
-                    {STEPS.map((step, index) => <option key={step.id} value={index}>{step.label}</option>)}
-                  </select>
-                  <div className="mt-2 flex items-center justify-center gap-2" aria-label="Step status">
-                    {STEPS.map((step, index) => (
-                      <button
-                        key={step.id}
-                        type="button"
-                        onClick={() => setActiveStep(index)}
-                        aria-label={`${step.label}${stepHasError(index) ? ", blocking error" : stepChanged(index) ? ", changed" : ""}`}
-                        className={cn("h-2.5 w-2.5 rounded-full", stepHasError(index) ? "bg-destructive" : stepChanged(index) ? "bg-blue-500" : activeStep === index ? "bg-accent" : "bg-muted-foreground/30")}
-                      />
-                    ))}
-                  </div>
+      {/* From sm up the dialog is a column: header, tabs, a body that shrinks
+          to fit 88vh, and a footer that always stays visible. */}
+      <DialogContent size="xl" className="max-w-[1120px] rounded-[14px] p-0 sm:flex sm:flex-col sm:overflow-hidden">
+        <form onSubmit={handleSubmit} className="sm:flex sm:min-h-0 sm:flex-1 sm:flex-col">
+          <DialogStepper
+            activeStep={STEPS[activeStep].stepperId}
+            onStepChange={handleStepChange}
+            name={form.name}
+            onNameChange={handleNameChange}
+            editing={!!editingName}
+            error={nameError}
+            agentType={form.agentType}
+            mode={form.mode}
+            stepStatus={stepStatuses}
+            stepChanged={STEPS.map((_, i) => stepChanged(i))}
+            visitedSteps={[...visitedSteps]}
+          >
+            <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
+              <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
+                {/* Narrow: the preview is a strip above the form (mockup 13). */}
+                <div className="shrink-0 border-b border-border bg-[hsl(240_4%_6.5%)] px-4 py-2.5 lg:hidden">
+                  <HivePreview {...hivePreviewProps} compact />
                 </div>
-                <h3 className="mb-4 text-sm font-semibold text-foreground">{STEPS[activeStep].label}</h3>
+                <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:px-6">
+                  <h3 className="mb-1 text-[15px] font-semibold text-foreground">{stepTitle}</h3>
+                  <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
                 {activeStep === 5 && (
                   <>
-                    <div className="divide-y divide-border rounded-md border border-border">
+                    {/* Warnings first, as callouts (mockup 10-review.png). */}
+                    {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && (
+                      <Callout tone="warn">
+                        Repositories are cloned with the SSH deploy key, and none is picked: Create will be rejected.{" "}
+                        <button type="button" className="inline-flex items-center gap-1 text-accent hover:underline" onClick={() => goToStep(4)}>Pick one in Credentials <ArrowRight className="h-3 w-3" /></button>
+                      </Callout>
+                    )}
+                    {toolboxOff && <Callout tone="warn">{MINIMAL_RUNTIME_WARNING}</Callout>}
+                    {missingRefs.length > 0 && (
+                      <Callout tone="err">
+                        This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists: {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the step named (or recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't affected.
+                      </Callout>
+                    )}
+                    {instance?.updateAvailable && (
+                      <Callout tone="info">
+                        <b className="font-semibold">Update available: {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}.</b>{" "}
+                        Saving also applies pending updates ({instance.updateAvailable.reasons.join(", ")}). The agent will show Restart pending afterwards.
+                      </Callout>
+                    )}
+                    <div className="divide-y divide-border rounded-[10px] border border-border">
                       {[
-                        { label: "Name", value: form.name || "Not set", step: 0 },
-                        { label: "Agent type", value: form.agentType, step: 0 },
-                        { label: "Mode", value: form.mode, step: 0 },
-                        { label: "LLM", value: form.llmBaseUrl ? `${form.llmBaseUrl}${form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}` : "None", step: 0 },
-                        { label: "Repositories", value: form.repos.length ? form.repos.map((repo) => repo.url).join(", ") : "None", step: 1 },
-                        { label: "Capabilities", value: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
-                        { label: "Custom skills", value: form.customSkills.length ? form.customSkills.join(", ") : "None", step: 3 },
-                        { label: "Credentials", value: [form.sshCredentialName !== NONE && `SSH: ${form.sshCredentialName}`, ...form.envCredentialNames.map((name) => `Env: ${name}`)].filter(Boolean), step: 4 },
+                        {
+                          label: "Agent",
+                          value: <>{form.name.trim() ? <b className="font-semibold text-foreground">{form.name.trim()}</b> : <span className="text-red-400">no name yet</span>} · {form.agentType} · {form.mode}</>,
+                          step: 0,
+                          locked: !!editingName,
+                        },
+                        {
+                          label: "LLM gateway",
+                          value: llmChoice === "none"
+                            ? "None: the agent signs in to its own provider"
+                            : <>{llmChoice !== CUSTOM_ENDPOINT ? <b className="font-semibold text-foreground">{llmChoice}</b> : <code className="rounded bg-muted px-1.5 py-px text-foreground">{form.llmBaseUrl || "(no base URL)"}</code>}{form.llmModels.trim() ? ` · ${form.llmModels.split("\n").map((model) => model.trim()).filter(Boolean).join(", ")}` : ""}</>,
+                          step: 0,
+                        },
+                        {
+                          label: "Repositories",
+                          value: form.repos.length ? (
+                            <div className="flex flex-col gap-1">
+                              {form.repos.map((repo, i) => (
+                                <span key={repo.key} className="flex flex-wrap items-center gap-1">
+                                  <code className="rounded bg-muted px-1.5 py-px text-foreground">{repo.url}</code>
+                                  {repo.ref && <> · {repo.ref}</>}
+                                  <ArrowRight className="h-3 w-3" />
+                                  <code className="rounded bg-muted px-1.5 py-px text-foreground">{clonePaths(form.repos, form.cloneIntoSubdir)[i]}</code>
+                                </span>
+                              ))}
+                            </div>
+                          ) : "None: the workspace starts empty",
+                          step: 1,
+                          locked: !!editingName,
+                        },
+                        {
+                          label: "Advanced",
+                          value: [
+                            `${form.storageConfigSize || "1Gi"} / ${form.storageDataSize || "5Gi"} / ${form.storageWorkspaceSize || "20Gi"}`,
+                            (form.volumeRetentionPolicy || "delete") === "retain" ? "keep volumes on remove" : "delete on remove",
+                            form.runtimeClassName !== NONE ? `runtime ${form.runtimeClassName}` : "cluster runtime",
+                          ].filter(Boolean).join(", "),
+                          step: 0,
+                          advanced: true,
+                        },
+                        { label: "Capabilities", chips: Object.keys(capabilities).map((id) => catalog.find((c) => c.id === id)?.displayName || id), step: 2 },
+                        {
+                          label: "Skills",
+                          chips: [...form.customSkills, ...builtInSkills(capabilities, catalog).map((skill) => `${skill.name} (with ${skill.capability})`)],
+                          step: 3,
+                        },
+                        {
+                          label: "Credentials",
+                          value: <>{form.sshCredentialName !== NONE ? <>SSH: <b className="font-semibold text-foreground">{form.sshCredentialName}</b></> : "no SSH key"}{form.envCredentialNames.length > 0 && <> · env: <b className="font-semibold text-foreground">{form.envCredentialNames.join(", ")}</b></>}</>,
+                          step: 4,
+                        },
+                        {
+                          label: "Pod security",
+                          value: <span className="flex flex-wrap items-center gap-1.5"><Pill className={podSecurity.level === "restricted" ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-300"}>{podSecurity.level}</Pill>{podSecurity.reason ? `the ${podSecurity.reason}` : "the default for agents"}</span>,
+                        },
                       ].map((row) => (
-                        <div key={row.label} className="flex items-start gap-4 px-4 py-3 text-sm">
-                          <span className="w-32 shrink-0 font-medium">{row.label}</span>
+                        <div key={row.label} className="flex items-start gap-2.5 px-3 py-2.5 text-[12.5px] sm:gap-4 sm:px-3.5">
+                          <span className="flex w-[92px] shrink-0 items-center gap-1 pt-px text-muted-foreground sm:w-[150px]">{row.label}{row.locked && <Lock className="h-[11px] w-[11px]" aria-label="set at creation" />}</span>
                           <div className="min-w-0 flex-1 text-muted-foreground">
-                            {Array.isArray(row.value) ? row.value.length ? <div className="flex flex-wrap gap-1.5">{row.value.map((value) => <span key={value} className="rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">{value}</span>)}</div> : "None" : row.value}
+                            {row.chips ? (
+                              row.chips.length ? <div className="flex flex-wrap gap-1.5">{row.chips.map((chip) => <span key={chip} className="rounded-full border border-border px-2 py-px text-[11.5px] text-foreground">{chip}</span>)}</div> : "None"
+                            ) : row.value}
                           </div>
-                          <button type="button" className="text-accent hover:underline" onClick={() => setActiveStep(row.step)}>Edit</button>
+                          {row.step !== undefined && !row.locked && (
+                            <button
+                              type="button"
+                              className="inline-flex shrink-0 items-center gap-1 text-[12px] text-accent hover:underline"
+                              onClick={() => {
+                                if (row.advanced) setAdvancedOpen(true);
+                                goToStep(row.step);
+                              }}
+                            >
+                              Edit <ArrowRight className="h-3 w-3" />
+                            </button>
+                          )}
                         </div>
                       ))}
                     </div>
@@ -1287,49 +1542,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("basics") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Basics</h4>}
                 {sectionShown("basics") && (
                   <>
-                    <Field label={<span className="flex items-center gap-1">Name <HintButton tip="name" /></span>}>
-                      <Input
-                        required
-                        disabled={!!editingName}
-                        pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
-                        maxLength={63}
-                        placeholder="my-team-opencode"
-                        value={form.name}
-                        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                      />
-                    </Field>
+                    <div className="mb-4">
+                      <FieldLabel tip="agent" locked={!!editingName}>Agent</FieldLabel>
+                      <ChoiceTiles options={AGENT_TILES} value={form.agentType} onChange={handleAgentTypeChange} disabled={!!editingName} />
+                    </div>
 
-                    <Field label={<span className="flex items-center gap-1">Agent <HintButton tip="agent" /></span>} hint="(create-time only -- can't be changed after)">
-                      <TileSelect
-                        options={AGENT_TYPE_OPTIONS}
-                        value={form.agentType}
-                        onValueChange={handleAgentTypeChange}
-                        disabled={!!editingName}
-                      />
-                    </Field>
-                    {AGENT_TYPE_INFO[form.agentType] && (
-                      <p className="text-xs leading-relaxed text-muted-foreground -mt-1 mb-2">
-                        {AGENT_TYPE_INFO[form.agentType]}
-                      </p>
-                    )}
-
-                    <Field label={<span className="flex items-center gap-1">Mode <HintButton tip="mode" /></span>} hint="(create-time only -- can't be changed after)">
-                      <TileSelect
-                        options={MODE_OPTIONS}
+                    <div className="mb-4">
+                      <FieldLabel tip="mode" locked={!!editingName}>Mode</FieldLabel>
+                      <ChoiceTiles
+                        className="max-w-[348px]"
+                        options={MODE_TILES}
                         value={form.mode}
-                        onValueChange={(v) => setForm((f) => ({
-                          ...f,
-                          mode: v,
-                          restoreConfigFrom: NONE,
-                        }))}
+                        onChange={(v) => setForm((f) => ({ ...f, mode: v, restoreConfigFrom: NONE }))}
                         disabled={!!editingName}
                       />
-                    </Field>
+                    </div>
                     {form.mode === "task" && (
-                      <p className="flex items-start gap-1.5 text-xs text-muted-foreground mt-1">
+                      <p className="-mt-2 mb-4 flex items-start gap-1.5 text-xs text-muted-foreground">
                         <Info className="h-3.5 w-3.5 mt-px shrink-0" />
                         <span>
                           Task mode runs once and exits. No persistent UI: code-server IDE, terminal, and
@@ -1339,32 +1570,136 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </p>
                     )}
                     {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
-                      <Field
-                        label={<span className="flex items-center gap-1">Restore saved config <HintButton tip="restore" /></span>}
-                        hint={form.agentType === "opencode"
-                          ? "Optional -- restores a previously saved config (agents, commands, plugins, themes) into this brand-new instance instead of starting it empty. Does not include login or session history. Create-only, can't be changed after."
-                          : "Optional -- restores a previously saved login + session history (see the Saved configs page) into this brand-new instance instead of starting it empty. Create-only, can't be changed after."}
-                      >
-                        <Select
+                      <div className="mb-4 max-w-[348px]">
+                        <FieldLabel tip="restore" optional>Start from a saved config</FieldLabel>
+                        <select
+                          aria-label="Start from a saved config"
+                          className={NATIVE_SELECT}
                           value={form.restoreConfigFrom}
-                          onValueChange={(v) => setForm((f) => ({ ...f, restoreConfigFrom: v }))}
+                          onChange={(e) => setForm((f) => ({ ...f, restoreConfigFrom: e.target.value }))}
                         >
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={NONE}>— start empty —</SelectItem>
-                            {savedConfigs
-                               .filter((c) => c.agentType === form.agentType)
-                               .map((c) => (
-                                 <SelectItem key={c.id || c.name} value={c.id}>
-                                   {c.name} (from {c.sourceInstance})
-                                 </SelectItem>
-                               ))}
-                          </SelectContent>
-                        </Select>
+                          <option value={NONE}>— start empty —</option>
+                          {savedConfigs
+                            .filter((c) => c.agentType === form.agentType)
+                            .map((c) => (
+                              <option key={c.id || c.name} value={c.id}>{c.name} (from {c.sourceInstance})</option>
+                            ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {form.mode === "task" && (
+                      <Field
+                        label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
+                        hint={
+                          editingName
+                            ? "Set at creation -- not editable."
+                            : "Handed to the agent's own non-interactive CLI form once, right when this instance is created -- there's no later request that could change it."
+                        }
+                      >
+                        <Textarea
+                          required
+                          disabled={!!editingName}
+                          rows={4}
+                          placeholder="Add a health check endpoint to the Go server and open a PR."
+                          value={form.taskInstructions}
+                          onChange={(e) => setForm((f) => ({ ...f, taskInstructions: e.target.value }))}
+                        />
                       </Field>
                     )}
+                  </>
+                )}
+
+                {sectionShown("llm") && (
+                  <div className="mb-4">
+                    <div className="max-w-[348px]">
+                      <FieldLabel tip="llm" optional>LLM gateway</FieldLabel>
+                      <select
+                        aria-label="LLM gateway"
+                        className={NATIVE_SELECT}
+                        value={llmChoice}
+                        onChange={(e) => handleLlmChoice(e.target.value)}
+                      >
+                        <option value="none">None: the agent&apos;s own provider</option>
+                        {llmEndpoints.map((ep) => <option key={ep.name} value={ep.name}>{ep.name}</option>)}
+                        <option value={CUSTOM_ENDPOINT}>Custom: type a base URL and models</option>
+                      </select>
+                    </div>
+                    <div className="mt-2 rounded-lg border border-border bg-background px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                      {llmChoice === "none" ? (
+                        <>No gateway: the agent signs in to its provider itself: <b className="text-foreground">/login</b> in its terminal, or a provider API key added as an env secret in Credentials. You can add a gateway later by editing the agent.</>
+                      ) : (
+                        <>
+                          {llmChoice !== CUSTOM_ENDPOINT && <>Models: <b className="text-foreground">{form.llmModels.split("\n").filter(Boolean).join(", ") || "none listed"}</b>. </>}
+                          The gateway&apos;s key goes in an env secret named <code className="rounded bg-muted px-1">LLM_API_KEY</code> (Credentials step).
+                        </>
+                      )}
+                    </div>
+                    {llmChoice === CUSTOM_ENDPOINT && (
+                      <div className="mt-3">
+                    <Field label="Base URL">
+                      <Input
+                        placeholder="https://llm-gateway.example.com/v1"
+                        value={form.llmBaseUrl}
+                        onChange={(e) => {
+                          setSelectedEndpoint(CUSTOM_ENDPOINT);
+                          setForm((f) => ({ ...f, llmBaseUrl: e.target.value }));
+                        }}
+                      />
+                    </Field>
+                    <Field
+                      label="Models"
+                      hint={
+                        showOpencodeOnly
+                          ? "(one per line -- must match the model names your gateway exposes exactly)"
+                          : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
+                      }
+                    >
+                      <Textarea
+                        rows={3}
+                        placeholder={"gpt-4o\nclaude-sonnet-5"}
+                        value={form.llmModels}
+                        onChange={(e) => {
+                          setSelectedEndpoint(CUSTOM_ENDPOINT);
+                          setForm((f) => ({ ...f, llmModels: e.target.value }));
+                        }}
+                      />
+                    </Field>
+                    {showOpencodeOnly &&
+                      (!editingName ? (
+                        <label className="flex items-center gap-2 text-sm my-2">
+                          <Checkbox
+                            checked={form.llmSetDefault}
+                            onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
+                          />
+                          Make this the default model (create-time only -- can't be changed after)
+                        </label>
+                      ) : form.llmSetDefault ? (
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
+                          key in the opencode.json section; a "model" set there always wins.
+                        </p>
+                      ) : null)}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {activeStep === 0 && (
+                  <button
+                    type="button"
+                    aria-expanded={showAdvanced}
+                    onClick={() => setAdvancedOpen((v) => !v)}
+                    className="mb-4 flex w-full items-center gap-2 rounded-lg border border-border px-3.5 py-2.5 text-left hover:bg-muted/40"
+                  >
+                    <ArrowRight className={cn("h-3.5 w-3.5 transition-transform", showAdvanced && "rotate-90")} />
+                    <span className="text-[13px] font-semibold">Advanced</span>
+                    <span className="ml-auto truncate text-[11.5px] text-muted-foreground">{advancedSummary}</span>
+                  </button>
+                )}
+                {activeStep === 0 && showAdvanced && (
+                  <div className="mb-2">
+                    <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Runtime</h4>
                     <Field
                       label={<span className="flex items-center gap-1">Runtime class <HintButton tip="runtime" /></span>}
                       hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
@@ -1396,31 +1731,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </p>
                       )}
                     </Field>
-
-                    {form.mode === "task" && (
-                      <Field
-                        label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
-                        hint={
-                          editingName
-                            ? "Set at creation -- not editable."
-                            : "Handed to the agent's own non-interactive CLI form once, right when this instance is created -- there's no later request that could change it."
-                        }
-                      >
-                        <Textarea
-                          required
-                          disabled={!!editingName}
-                          rows={4}
-                          placeholder="Add a health check endpoint to the Go server and open a PR."
-                          value={form.taskInstructions}
-                          onChange={(e) => setForm((f) => ({ ...f, taskInstructions: e.target.value }))}
-                        />
-                      </Field>
-                    )}
-                  </>
+                  </div>
                 )}
 
-                {sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
-                {sectionShown("image") && (
+                {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
+                {showAdvanced && sectionShown("image") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
                     <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
@@ -1441,90 +1756,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
 
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Agent tools image</p>
-                    <Hint>Optional tools on top of the agent runtime (kubectl, helm, git, compilers, ...) -- pick one of the images configured on the Harness page.</Hint>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={!toolboxOff}
-                        onCheckedChange={(v) => {
-                          if (v === true) {
-                            setCapabilities((prev) => ({ ...prev, toolbox: { delivery: capabilities.toolbox?.delivery || "copy" } }));
-                          } else {
-                            setCapabilities((prev) => {
-                              const next = { ...prev };
-                              delete next.toolbox;
-                              return next;
-                            });
-                          }
-                        }}
-                      />
-                      Toolbox
-                    </label>
-                    {toolboxOff && (
-                      <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300 mb-3">
-                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
-                        <div>
-                          <p>{MINIMAL_RUNTIME_WARNING}</p>
-                          {toolboxConflicts.length > 0 && (
-                            <p className="mt-1 font-medium">
-                              Turn off or remove before saving: {toolboxConflicts.join(", ")}.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    <Field
-                      label={<span className="flex items-center gap-1">Delivery mode <HintButton tip="delivery" /></span>}
-                      hint="How the agent runtime and the toolbox reach this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
-                    >
-                      <TileSelect
-                        options={TOOLS_DELIVERY_MODE_OPTIONS}
-                        value={capabilities.toolbox?.delivery || "copy"}
-                        onValueChange={(v) => setCapabilities((prev) => ({ ...prev, toolbox: { delivery: v } }))}
-                        disabled={toolboxOff}
-                      />
-                    </Field>
-                    <Field label={<span className="flex items-center gap-1">Image <HintButton tip="toolImage" /></span>}>
-                      {(() => {
-                        const currentImg = harnessToolImages.find((img) => img.name === selectedHarnessImage)
-                          || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
-                            ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
-                            : null);
-                        if (!currentImg) return <p className="text-xs text-muted-foreground">No agent tools image selected.</p>;
-                        return (
-                          <div className="flex items-center gap-3 rounded-md border border-border p-3">
-                            <span
-                              className="flex h-9 w-8 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
-                              style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-                            >
-                              TOOLS
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-sm">{currentImg.name}</span>
-                                {currentImg.isDefault && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">default</span>}
-                              </div>
-                              <p className="mt-0.5 text-xs text-muted-foreground">{currentImg.description}</p>
-                              <code className="text-xs text-muted-foreground">{currentImg.repository}:{currentImg.tag}</code>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <Button type="button" variant="ghost" size="sm" onClick={() => setToolboxViewOpen(true)} disabled={toolboxOff}>View</Button>
-                              <Button type="button" variant="secondary" size="sm" onClick={() => setToolboxPickerOpen(true)} disabled={toolboxOff}>Change</Button>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                      {harnessToolImages.length === 0 && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          No agent tools images configured -- add one on the Harness page.
-                        </p>
-                      )}
-                    </Field>
                   </>
                 )}
 
-                {sectionShown("storage") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Storage &amp; exposure</h4>}
-                {sectionShown("storage") && (
+                {showAdvanced && sectionShown("storage") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Storage &amp; exposure</h4>}
+                {showAdvanced && sectionShown("storage") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Storage</p>
                     <Field label={<span className="flex items-center gap-1">Config PVC size <HintButton tip="storage" /></span>}>
@@ -1600,38 +1836,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("repo") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Repository</h4>}
                 {sectionShown("repo") &&
                   (!editingName ? (
-                    toolboxOff && form.repos.length === 0 ? (
-                      <>
-                        <NeedsToolbox what="Cloning a repository (git)" />
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> when the agent is created.</p>
-<HintButton tip="repos" />
-
-                        </div>
-                      </>
-                    ) : (
-                    <>
-                    {toolboxOff && <NeedsToolbox what="Cloning a repository (git)" />}
-                    <div className="flex items-center justify-between gap-3 mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> at creation.</p>
-                        <HintButton tip="repos" />
-                      </div>
-                      {!toolboxOff && <Button type="button" variant="secondary" size="sm" onClick={() => setRepoPickerOpen(true)}>Add repository</Button>}
-                    </div>
-                    <RepoPicker
-                      savedRepos={savedRepos}
-                      value={form.repos}
+                    <RepositoriesStep
+                      repos={form.repos}
                       onChange={(repos) => setForm((f) => ({ ...f, repos }))}
+                      savedRepos={savedRepos}
                       cloneIntoSubdir={form.cloneIntoSubdir}
                       onCloneIntoSubdirChange={(v) => setForm((f) => ({ ...f, cloneIntoSubdir: v }))}
                       hasSshCredential={form.sshCredentialId !== NONE}
+                      toolboxOff={toolboxOff}
+                      onAdd={() => setRepoPickerOpen(true)}
+                      onGoToCredentials={() => goToStep(4)}
                     />
-                    </>
-                    )
                   ) : (
                     <div className="text-sm">
                       <p className="text-muted-foreground mb-2">Cloned at creation -- not editable.</p>
@@ -1660,77 +1877,14 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     toolboxEnabled={!toolboxOff}
                     credentials={creds}
                     buildkitIsolation={buildkitIsolationSetting}
+                    renderConfig={(id) => (id === "toolbox" ? toolboxConfig : null)}
+                    configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
                   />
                 )}
 
-                {sectionShown("llm") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">LLM provider</h4>}
-                {sectionShown("llm") && (
-                  <>
-                    {llmEndpoints.length > 0 && (
-                      <Field label={<span className="flex items-center gap-1">Endpoint <HintButton tip="llm" /></span>} hint="Pick a saved one to auto-fill Base URL/Models below, or type your own.">
-                        <Select value={selectedEndpoint} onValueChange={handleEndpointSelect}>
-                          <SelectTrigger>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value={CUSTOM_ENDPOINT}>— type it myself —</SelectItem>
-                            {llmEndpoints.map((ep) => (
-                              <SelectItem key={ep.name} value={ep.name}>
-                                {ep.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </Field>
-                    )}
-                    <Field label="Base URL">
-                      <Input
-                        placeholder="https://llm-gateway.example.com/v1"
-                        value={form.llmBaseUrl}
-                        onChange={(e) => {
-                          setSelectedEndpoint(CUSTOM_ENDPOINT);
-                          setForm((f) => ({ ...f, llmBaseUrl: e.target.value }));
-                        }}
-                      />
-                    </Field>
-                    <Field
-                      label="Models"
-                      hint={
-                        showOpencodeOnly
-                          ? "(one per line -- must match the model names your gateway exposes exactly)"
-                          : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
-                      }
-                    >
-                      <Textarea
-                        rows={3}
-                        placeholder={"gpt-4o\nclaude-sonnet-5"}
-                        value={form.llmModels}
-                        onChange={(e) => {
-                          setSelectedEndpoint(CUSTOM_ENDPOINT);
-                          setForm((f) => ({ ...f, llmModels: e.target.value }));
-                        }}
-                      />
-                    </Field>
-                    {showOpencodeOnly &&
-                      (!editingName ? (
-                        <label className="flex items-center gap-2 text-sm my-2">
-                          <Checkbox
-                            checked={form.llmSetDefault}
-                            onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
-                          />
-                          Make this the default model (create-time only -- can't be changed after)
-                        </label>
-                      ) : form.llmSetDefault ? (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
-                          key in the opencode.json section; a "model" set there always wins.
-                        </p>
-                      ) : null)}
-                  </>
-                )}
 
-                {sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
-                {sectionShown("opencodeJson") && (
+                {showAdvanced && sectionShown("opencodeJson") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">opencode.json</h4>}
+                {showAdvanced && sectionShown("opencodeJson") && (
                   <>
                     <Hint>
                       {editingName ? (
@@ -1757,14 +1911,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("secrets") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Secrets</h4>}
                 {sectionShown("secrets") && (
                   <>
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">SSH deploy key</p>
-                      <HintButton tip="ssh" />
-                    </div>
-                    <Hint>Pick a saved credential -- create one via the "Credentials" button first if the list is empty.</Hint>
+                    <FieldLabel tip="ssh" extra={form.repos.length > 0 && <Pill className="border-amber-500/60 text-amber-300">needed to clone your repositories</Pill>}>
+                      SSH deploy key
+                    </FieldLabel>
+                    {sshCreds.length === 0 && <Hint>No SSH credentials yet: create one on the Credentials page first.</Hint>}
                     {toolboxOff && <NeedsToolbox what="An SSH deploy key (git, ssh)" />}
                     <Select
                       disabled={toolboxOff && form.sshCredentialId === NONE}
@@ -1789,22 +1941,20 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         ))}
                       </SelectContent>
                     </Select>
+                    {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && (
+                      <p className="mt-1 text-[11.5px] text-red-400">{form.repos.length === 1 ? "The repository can't" : "The repositories can't"} be cloned without one.</p>
+                    )}
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
                         SSH credential "{form.sshCredentialName}" isn't in your credentials -- it was deleted, or is no longer shared with you. It stays attached if it still exists; pick another one or "none" to detach it.
                       </p>
                     )}
 
-                    <div className="flex items-center justify-between gap-3 mt-5">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Env secrets</p>
-                          <HintButton tip="env" />
-                        </div>
-                        <Hint>Attach any number of saved env bundles.</Hint>
-                      </div>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setEnvPickerOpen(true)}>
-                        Add env secret
+                    <div className="mb-2.5 mt-6 flex items-center gap-2.5">
+                      <b className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Environment secrets · {form.envCredentialIds.length}</b>
+                      <HintButton tip="env" />
+                      <Button type="button" variant="secondary" size="sm" className="ml-auto" onClick={() => setEnvPickerOpen(true)}>
+                        <Plus className="mr-1 h-3.5 w-3.5" /> Add env secret
                       </Button>
                     </div>
                     {missingEnv.length > 0 && (
@@ -1818,28 +1968,32 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </div>
                     )}
                     {form.envCredentialIds.length === 0 && missingEnv.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No environment secrets attached yet.</p>
+                      <p className="rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
+                        No environment secrets. <b className="font-semibold text-foreground">Add env secret</b> attaches a saved bundle; only variable names are shown, never values.
+                      </p>
                     ) : (
                       <div className="space-y-2">
                         {form.envCredentialIds.map((id) => {
                           const cred = envCreds.find((c) => c.id === id);
                           const name = form.envCredentialNames[form.envCredentialIds.indexOf(id)] || id;
                           return (
-                            <div key={id} className="flex items-center gap-3 rounded-md border border-border p-3">
+                            <div key={id} className="flex items-center gap-2.5 rounded-[10px] border border-border bg-background px-2.5 py-2">
                               <span
-                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-muted text-[9px] font-bold text-muted-foreground"
+                                className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-muted text-[9px] font-extrabold text-muted-foreground"
                                 style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
                               >
                                 ENV
                               </span>
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-medium text-sm">{name}</span>
-                                  {cred?.shared && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">shared · {cred.owner}</span>}
+                                  <span className="text-[13px] font-semibold">{name}</span>
+                                  {cred?.shared && <Pill>shared · {cred.owner}</Pill>}
                                 </div>
-                                <p className="text-xs text-muted-foreground font-mono">{(cred?.envKeys || []).join(" ")}</p>
+                                <div className="mt-0.5 flex flex-wrap gap-1">
+                                  {(cred?.envKeys || []).map((k) => <code key={k} className="rounded bg-muted px-1.5 py-px text-[11px] text-muted-foreground">{k}</code>)}
+                                </div>
                               </div>
-                              <Button type="button" variant="ghost" size="sm" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
+                              <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => toggleEnvCred({ id, name }, false)}>Remove</Button>
                             </div>
                           );
                         })}
@@ -1848,113 +2002,41 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("customSkills") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Custom skills</h4>}
                 {sectionShown("customSkills") && (
                   <>
                     {/* Outdated warning for edit mode */}
                     {editingName && instance?.skillsOutdated && instance.skillsOutdated.length > 0 && (
-                      <div className="rounded-md border px-3 py-2 text-xs mb-3" style={{ background: "#2e1065", borderColor: "#7c3aed", color: "#c084fc" }}>
-                        <strong>{instance.skillsOutdated.length} skill(s) have been updated:</strong> {instance.skillsOutdated.join(", ")}. Saving applies the new versions (no restart needed unless you also add or remove skills).
-                      </div>
+                      <Callout tone="info">
+                        <b className="font-semibold">{instance.skillsOutdated.length} skill(s) have been updated:</b> {instance.skillsOutdated.join(", ")}. Saving applies the new versions (no restart needed unless you also add or remove skills).
+                      </Callout>
                     )}
-
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Attach custom skills</p>
-                          <HintButton tip="skills" />
+                    <SkillsStep
+                      builtIn={builtInSkills(capabilities, catalog)}
+                      names={form.customSkills}
+                      library={customSkills}
+                      outdated={(editingName && instance?.skillsOutdated) || []}
+                      onAdd={() => setSkillPickerOpen(true)}
+                      onView={setViewSkill}
+                      onRemove={(name) => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}
+                    >
+                      {missingSkills.length > 0 && (
+                        <div className="mb-2 space-y-1.5 rounded-[10px] border border-red-500/55 p-2">
+                          {missingSkills.map((n) => (
+                            <MissingRefRow
+                              key={n}
+                              name={n}
+                              onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
+                            />
+                          ))}
                         </div>
-                        <Hint>Skills from the library that will be mounted into this instance. Adding or removing a skill restarts the pod.</Hint>
-                      </div>
-                      <Button type="button" variant="secondary" size="sm" onClick={() => setSkillPickerOpen(true)}>
-                        Add skill
-                      </Button>
-                    </div>
-                    {missingSkills.length > 0 && (
-                      <div className="rounded-md border border-border p-2 space-y-1.5">
-                        {missingSkills.map((n) => (
-                          <MissingRefRow
-                            key={n}
-                            name={n}
-                            onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
-                          />
-                        ))}
-                      </div>
-                    )}
-                    {form.customSkills.length === 0 && missingSkills.length === 0 ? (
-                      <p className="text-sm text-muted-foreground">No skills attached yet.</p>
-                    ) : (
-                      <div className="space-y-2">
-                        {form.customSkills.map((name) => {
-                          const skill = customSkills.find((s) => s.name === name);
-                          const isOutdated = editingName && instance?.skillsOutdated?.includes(name);
-                          return (
-                            <div key={name} className="flex items-center gap-3 rounded-md border border-border p-3">
-                              <span
-                                className="flex h-8 w-7 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
-                                style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-                              >
-                                {skill?.hive || "MD"}
-                              </span>
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5">
-                                  <span className="font-medium text-sm">{name}</span>
-                                  {skill?.hive && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">on Hive</span>}
-                                  {isOutdated && (
-                                    <span className="rounded-full px-1.5 py-0 text-[9px] font-semibold" style={{ background: "#2e1065", color: "#c084fc" }}>changed</span>
-                                  )}
-                                </div>
-                                <p className="text-xs text-muted-foreground">{skill?.description}</p>
-                              </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <Button type="button" variant="ghost" size="sm" onClick={() => setViewSkill(skill || { name, description: "(not in library)" })}>View</Button>
-                                <Button type="button" variant="ghost" size="sm" onClick={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}>Remove</Button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
+                      )}
+                    </SkillsStep>
                   </>
                 )}
               </div>
 
-              <aside className="hidden lg:block w-[280px] shrink-0 border-l border-border bg-muted/20 overflow-y-auto px-5 py-5">
-                {/* The live preview is always shown (as in the mockup); with help on,
-                    the step's help follows it, when the step has any. */}
-                  <HivePreview
-                    capabilities={capabilities}
-                    catalog={catalog}
-                    customSkills={form.customSkills}
-                    editing={!!editingName}
-                    capabilitiesBaseline={capabilitiesBaseline}
-                    skillsBaseline={instance?.spec?.customSkills || []}
-                    podSecurity={podSecurity}
-                    agentName={form.name}
-                    agentType={form.agentType}
-                    mode={form.mode}
-                    credentialsCount={
-                      (form.sshCredentialId !== NONE ? 1 : 0) +
-                      form.envCredentialIds.length +
-                      form.dockerConfigCredentialIds.length
-                    }
-                  />
-                {helpOpen && helpSections.length > 0 && (
-                  <div className="mt-6 border-t border-border pt-5">
-                    <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-accent mb-2">
-                      <HelpCircle className="h-3 w-3" />
-                      About this section
-                    </p>
-                    <div className="space-y-5 text-xs leading-relaxed text-muted-foreground [&_strong]:text-foreground [&_strong]:font-semibold [&_code]:rounded [&_code]:bg-muted [&_code]:px-1 [&_code]:py-0.5 [&_code]:text-[11px] [&_code]:font-mono">
-                      {helpSections.map((id) => (
-                        <section key={id}>
-                          <p className="text-sm font-semibold text-foreground mb-2.5">{sectionDefs.find((section) => section.id === id)?.label}</p>
-                          {renderSectionHelp(id)}
-                        </section>
-                      ))}
-                    </div>
-                  </div>
-                )}
+              <aside className="hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-border bg-[hsl(240_4%_6.5%)] lg:flex">
+                  <HivePreview {...hivePreviewProps} />
               </aside>
             </div>
 
@@ -1962,28 +2044,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               <div className="px-6 py-3 border-t border-border">
                 <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Applying</p>
                 <StepList steps={progress} compact />
-              </div>
-            )}
-            {missingRefs.length > 0 && (
-              <p className="flex items-start gap-1.5 text-sm text-destructive px-6 py-3 border-t border-border">
-                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists:{" "}
-                  {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the section named (or
-                  recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't
-                  affected.
-                </span>
-              </p>
-            )}
-            {instance?.updateAvailable && (
-              <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-300 border-t border-border">
-                <ArrowDownCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <div>
-                 <p className="font-medium">Update available — {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Saving also applies pending updates: {instance.updateAvailable.reasons.join(", ")}{describeUpdate(instance.updateAvailable) ? ` (${describeUpdate(instance.updateAvailable)})` : ""}. The agent will show Restart pending afterwards.
-                    </p>
-                </div>
               </div>
             )}
             {hostWarnings.length > 0 && (
@@ -2000,17 +2060,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 </div>
               </div>
             )}
-            {podSecurity.level !== "restricted" && (
-              <p className={cn("flex items-start gap-1.5 px-6 py-3 border-t border-border text-sm", podSecurity.level === "privileged" ? "text-red-300 border-red-500/40 bg-red-500/10" : "text-amber-300 border-amber-500/40 bg-amber-500/10")}>
-                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  This agent&apos;s namespace runs under Pod Security <strong className="font-semibold">{podSecurity.level}</strong> because: {podSecurity.reason}
-                </span>
-              </p>
-            )}
-            {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
-          <DialogFooter className="flex-col sm:flex-row">
+          <DialogFooter className="flex-row flex-wrap items-center gap-2 bg-transparent px-4 py-3 sm:px-5">
+            {error ? (
+              <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
+            ) : footerMessage ? (
+              <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">{footerMessage}</span>
+            ) : (
+              <span className="hidden sm:mr-auto sm:block" />
+            )}
             {applying ? (
               <Button
                 type="button"
@@ -2019,18 +2077,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   onOpenChange(false);
                   onApplyingInBackground?.(editingName);
                 }}
-                className="w-full sm:w-auto"
+                className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"
               >
                 Close, keep applying in background
               </Button>
             ) : (
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-9 border border-border px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm">
                 Cancel
               </Button>
             )}
-            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step - 1)} className="w-full sm:w-auto">Back</Button>}
-            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => setActiveStep((step) => step + 1)} className="w-full sm:w-auto">Next: {STEPS[activeStep + 1].label}</Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="w-full sm:w-auto">
+            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><ArrowLeft className="h-3 w-3" /> Back</Button>}
+            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
+            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
               {submitting
                 ? editingName
                   ? applying
@@ -2045,7 +2103,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     ? "Save"
                     : "Create"}
             </Button>
-          </DialogFooter>
+           </DialogFooter>
+          </DialogStepper>
         </form>
       </DialogContent>
       <ToolboxImagePicker
