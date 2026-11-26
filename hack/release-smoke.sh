@@ -438,6 +438,26 @@ run_capability_row() {
                 return 0
             fi
             ;;
+        registryEnabled)
+            # Check registry namespace exists.
+            if ! kubectl get namespace "hive-$id-registry" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
+                cleanup_row_ids "$row"
+                return 0
+            fi
+            # Check REGISTRY_HOST env var in agent pod.
+            local agent_pod
+            agent_pod=$(kubectl get pods -n "hive-$id" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+            if [[ -n "$agent_pod" ]]; then
+                local reg_host
+                reg_host=$(kubectl exec -n "hive-$id" "$agent_pod" -c agent -- printenv REGISTRY_HOST 2>/dev/null || true)
+                if [[ -z "$reg_host" ]]; then
+                    fail_row "$row" "$((SECONDS-start))s" 'REGISTRY_HOST not set in agent'
+                    cleanup_row_ids "$row"
+                    return 0
+                fi
+            fi
+            ;;
     esac
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
     cleanup_row_ids "$row"
@@ -956,8 +976,9 @@ run_row() {
         create-codex-browser-off|create-codex-browser-on) create_repo_row "$row_name" codex "$browser" ;;
         create-buildkit) run_capability_row "$row_name" buildkitEnabled ;;
         create-sandbox) run_capability_row "$row_name" k8sSandboxEnabled ;;
-        create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;
-        create-terminal) run_capability_row "$row_name" opencodeTerminalEnabled ;;
+create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;
+         create-terminal) run_capability_row "$row_name" opencodeTerminalEnabled ;;
+         create-registry) run_capability_row "$row_name" registryEnabled ;;
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
         upgrade-rerender) run_upgrade_rerender ;;
@@ -1294,7 +1315,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
