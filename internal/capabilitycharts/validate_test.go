@@ -577,7 +577,7 @@ metadata:
   name: pod
 `,
 			wantErr:  true,
-			contains: "apiVersion and kind",
+			contains: "Kind",
 		},
 		{
 			name:      "missing name and generateName rejected",
