@@ -380,6 +380,15 @@ The Review step shows one row per configuration area with an **Edit →**
 link to jump back. Pod security level (BASELINE) with the reason
 ("the browser runs as root with added capabilities") appears at the bottom.
 
+### Disabled Create and Save
+
+The **Create** (and **Save** in edit mode) button is disabled while any
+step has a blocking (red) error — amber warnings still allow creation.
+The footer shows a message naming the first step to fix; clicking the step
+name jumps to it. An invalid name (bad characters, collision) blocks; a
+missing name does not (the button stays enabled so you can click Create
+and learn "Name is required"). The name field validates on blur.
+
 ### Hive preview
 
 The **Hive preview** panel on the Capabilities step renders the same
@@ -395,11 +404,14 @@ the bottom.
 
 ### Editing an instance
 
+![Edit agent — name locked, Pending changes, Save](images/edit-review-diff.png)
+
 **Edit** opens the same six-step dialog, pre-filled with the instance's
-current configuration. On step 6 (**Review**), the **Pending changes**
-section lists every field that differs from the last-saved configuration,
-including which capability was added/removed/changed and which credential
-or skill was toggled.
+current configuration. The name is locked with a "set at creation" indicator.
+Tabs that have changed show a blue dot. The Hive preview shows a
+"PENDING CHANGES" chip, a **+** on newly added hexes, and a legend for
+added/removed. Under Review, the **Pending changes** section lists what
+changed (e.g. "Browser Added"). You can save from any step.
 
 **Save** in the edit dialog keeps it open on **Applying…** and lists the
 steps as AgentHive applies the change. When it's done, the dialog closes. If
@@ -466,26 +478,20 @@ dialog runs the same check before it closes.
 
 ### Toolbox on or off
 
-![Toolbox turned off in the create dialog](images/toolbox-off.png)
+![Toolbox removed — capabilities in red, Create disabled](images/toolbox-off.png)
 
 Every agent runs from the **agent runtime**, the small image that starts the
-pod, its terminal and the agent CLI. The **Toolbox** checkbox under
-*Image & tools* adds the agent-tools image on top: git, ssh, compilers,
-package managers, kubectl, helm, buildctl and the rest. It's on by default.
+pod, its terminal and the agent CLI. The **Toolbox** capability adds the
+agent-tools image on top: git, ssh, compilers, package managers, kubectl,
+helm, buildctl and the rest. It's on by default.
 
 Turn it off for an agent that should only chat and edit files in
-`/workspace`. The dialog then shows what that means, and these become
-unavailable because they need the toolbox's tools:
+`/workspace`. Capabilities that need the toolbox (Browser, Container
+registry, …) turn red with "Needs the toolbox, which is removed". The
+Capabilities tab shows a red dot, the Hive preview shows red hexes, and
+the footer reads "Fix Capabilities to create." with **Capabilities** as a
+clickable link that jumps to that step. The **Create** button is disabled.
 
-- **Repository** (cloning needs git) and the **SSH deploy key** under
-  Secrets;
-- **Docker build** (buildkitd and the registry);
-- **Kubernetes sandbox** (kubectl);
-- **Browser** (the agent drives it with node).
-
-Their sections show a notice and their checkboxes are disabled. One that's
-already on stays clickable so you can turn it off, and the warning under
-the Toolbox checkbox lists what you still need to turn off before saving.
 code-server, Kubernetes awareness and opencode's terminal work either way.
 
 You can switch the toolbox on or off later with **Edit**. The instance shows
