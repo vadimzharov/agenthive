@@ -320,6 +320,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  getCapabilityDefinition: (id) => request(`/api/capabilities/${encodeURIComponent(id)}/definition`),
+  resetCapabilityDefinition: (id) =>
+    request(`/api/capabilities/${encodeURIComponent(id)}/reset`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }),
 
   getHarnessCapabilityLabels: () => request("/api/settings/harness-capability-labels"),
   setHarnessCapabilityLabels: (payload) =>
