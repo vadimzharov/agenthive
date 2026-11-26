@@ -18,6 +18,7 @@ type PostRenderer struct {
 var _ postrender.PostRenderer = PostRenderer{}
 
 func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
+	// Helm does not pass hooks through the post-renderer; the client-side dry run validates them separately.
 	if err := ValidateManifests(p.Namespace, manifests.Bytes(), nil); err != nil {
 		return nil, err
 	}
