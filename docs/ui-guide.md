@@ -382,15 +382,16 @@ link to jump back. Pod security level (BASELINE) with the reason
 
 ### Hive preview
 
-The **Hive preview** panel (visible on the Capabilities step) renders the
-same hex-grid layout as the Hive view: a central amber hex for the agent
+The **Hive preview** panel on the Capabilities step renders the same
+hex-grid layout as the Hive view: a central amber hex for the agent
 (name, type, status), surrounded by smaller hexes for each enabled
 capability and custom skill. Hexes are labeled with the capability's
-`hiveLabel` (e.g. "BROW", "TERM", "REG") or the skill's abbreviation.
+`hiveLabel` (e.g. "TOOLS", "WEB", "REG") or the skill's abbreviation.
 Capability hexes fill ring 1 first (6 slots, clockwise from NE), then ring 2
 (12 slots) if more than 6 capabilities are enabled. In edit mode, newly
 added hexes show a **+** badge, and removed hexes appear faded with a **−**
-badge.
+badge. The preview also shows the pod security level (e.g. BASELINE) at
+the bottom.
 
 ### Editing an instance
 
@@ -612,10 +613,10 @@ Click an instance under **Agents** in the sidebar to open it:
 
   ![Agent page privileged buildkit warning](images/agent-page-privileged-warning.png)
 
-  The New/Edit dialog's footer shows which Pod Security level the agent's
-  namespace will get, and why, before you save:
+  The New/Edit dialog's Hive preview shows which Pod Security level the
+  agent's namespace will get, and why, before you save:
 
-  ![Dialog PSA warning](images/dialog-psa-warning.png)
+  ![Review step — BASELINE pod security and reason](images/new-instance-review.png)
 - **Status** shows what's going on with the instance, refreshed every few
   seconds:
   - for a Degraded instance, a banner with the reason, a hint when it's a
