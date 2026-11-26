@@ -40,7 +40,7 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 // that does not have a corresponding AgentCapability CR.
 func isHardcodedCatalogID(id string) bool {
 	switch id {
-	case "toolbox", "terminal", "browser", "buildkit", "registry":
+	case "toolbox", "terminal", "browser", "buildkit":
 		return true
 	}
 	return false
@@ -104,14 +104,13 @@ func (r *ExtensionRenderer) BuildAdditions(ctx context.Context, spec StoredSpec,
 		if fleetValues[id] != nil {
 			fv = fleetValues[id]
 		}
-		// Apply defaults from the capability schema.
+		// Deep-merge defaults from the capability schema (stored wins).
 		for _, s := range cap.Spec.FleetSettings {
-			if _, ok := fv[s.Key]; !ok && s.Default.Raw != nil {
-				var v interface{}
-				if err := json.Unmarshal(s.Default.Raw, &v); err == nil {
-					fv[s.Key] = v
-				}
+			def := parseFleetDefault(s.Default.Raw)
+			if def == nil {
+				continue
 			}
+			fv = deepMergeFleetKey(fv, s.Key, def)
 		}
 
 		// Build instance settings.
@@ -248,6 +247,25 @@ func (r *ExtensionRenderer) getCapability(ctx context.Context, id string) (*v1al
 // fingerprint computation.
 func (r *ExtensionRenderer) GetCapabilityCR(ctx context.Context, id string) (*v1alpha1.AgentCapability, error) {
 	return r.getCapability(ctx, id)
+}
+
+func capabilityTemplateData(spec StoredSpec, capID, capabilityNamespace string, settings, fleet map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{
+		"instance": map[string]interface{}{
+			"id":        spec.ID,
+			"name":      spec.Name,
+			"agentType": string(spec.AgentType),
+			"mode":      spec.Mode,
+			"timezone":  instanceTimezone,
+		},
+		"release":        spec.Namespace,
+		"agentNamespace": spec.Namespace,
+		"namespace":      capabilityNamespace,
+		"settings":       settings,
+		"fleet":          fleet,
+		"secrets":        map[string]string{},
+		"surfaces":       map[string]interface{}{},
+	}
 }
 
 func isCapabilityValid(cap *v1alpha1.AgentCapability) bool {

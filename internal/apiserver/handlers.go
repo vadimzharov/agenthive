@@ -1462,6 +1462,28 @@ func (s *Server) handleSetK8sSandboxSettings(w http.ResponseWriter, r *http.Requ
 	s.handleGetK8sSandboxSettings(w, r)
 }
 
+func (s *Server) handleGetCapabilityNamespaceDefaults(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.agentSettings.GetCapabilityNamespaceDefaults(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, settings)
+}
+
+func (s *Server) handleSetCapabilityNamespaceDefaults(w http.ResponseWriter, r *http.Request) {
+	var req instances.CapabilityNamespaceDefaults
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.agentSettings.SetCapabilityNamespaceDefaults(r.Context(), req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetCapabilityNamespaceDefaults(w, r)
+}
+
 func (s *Server) handleGetBuildkitIsolationSettings(w http.ResponseWriter, r *http.Request) {
 	settings, err := s.agentSettings.GetBuildkitIsolationSettings(r.Context())
 	if err != nil {

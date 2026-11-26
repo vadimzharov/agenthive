@@ -69,22 +69,19 @@ sharing between installs (export/import is a later step, see #192).
   embedded in the AgentHive binary and installed in-process with the Helm
   SDK (`internal/helmutil`), one release per instance namespace
   (`hive-<id>`). There are no subcharts and no per-capability charts.
-- **Every capability is hand-coded in three places:** a Go type in
+- **Every core capability is hand-coded in three places:** a Go type in
   `internal/instances/capabilities.go` (`Enabled`, `Validate`,
   `ApplyValues`, `RequiresToolbox`, `SkillProvider`); a values block in
-  `values.yaml` (`browser:`, `codeServer:`, `buildkit:`, `registry:`,
+  `values.yaml` (`browser:`, `codeServer:`, `buildkit:`,
   `opencodeTerminal:`, `skills.<name>`); and templates, either in their own
-  files (`buildkitd-deployment.yaml`, `registry-deployment.yaml`, a
+  files (`buildkitd-deployment.yaml`, a
   Service/Ingress/HTTPRoute/Secret per web surface) or inline in
   `statefulset.yaml` (961 lines) and `task-job.yaml` (601 lines). Env vars
-  such as `BUILDKIT_HOST`, the registry address and the CDP URL are
+  such as `BUILDKIT_HOST` and the CDP URL are
   repeated once per agent type's container.
 - **Some of it isn't Helm at all.** The k8s sandbox (namespace, RBAC,
   quota, NetworkPolicies) and the namespace PSA level are created by Go
-  (`ensureK8sSandbox`, `namespace.go`). The registry's NetworkPolicy
-  (`allow-registry-from-same-namespace`, `networkpolicy_multiuser.go`) is
-  Go too, and since #302 it also admits this agent's buildkitd from
-  `hive-<id>-build`.
+  (`ensureK8sSandbox`, `namespace.go`).
 - **buildkit already has a namespace of its own** (#296): `hive-<id>-build`
   (PSA privileged, mTLS, its own NetworkPolicy), rendered by the agent's
   release with an explicit `namespace:` on its objects.

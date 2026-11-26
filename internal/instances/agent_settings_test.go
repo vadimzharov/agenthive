@@ -119,3 +119,212 @@ func TestCodeServerFleetSettingsNewKeysOnly(t *testing.T) {
 		t.Error("new key not written")
 	}
 }
+
+func TestCapabilityNamespaceDefaultsDefaults(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	got, err := s.GetCapabilityNamespaceDefaults(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.QuotaMaxPods != "10" {
+		t.Errorf("quotaMaxPods = %q, want 10", got.QuotaMaxPods)
+	}
+	if got.QuotaCPURequests != "4" {
+		t.Errorf("quotaCpuRequests = %q, want 4", got.QuotaCPURequests)
+	}
+	if got.DefaultRequestCPU != "250m" {
+		t.Errorf("defaultRequestCpu = %q, want 250m", got.DefaultRequestCPU)
+	}
+	if got.DefaultRequestMemory != "512Mi" {
+		t.Errorf("defaultRequestMemory = %q, want 512Mi", got.DefaultRequestMemory)
+	}
+	if got.DefaultLimitMemory != "2Gi" {
+		t.Errorf("defaultLimitMemory = %q, want 2Gi", got.DefaultLimitMemory)
+	}
+}
+
+func TestCapabilityNamespaceDefaultsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	in := CapabilityNamespaceDefaults{
+		QuotaMaxPods:         "20",
+		QuotaCPURequests:     "8",
+		QuotaMemoryRequests:  "16Gi",
+		QuotaMemoryLimits:    "32Gi",
+		QuotaStorageRequests: "100Gi",
+		QuotaMaxPVCs:         "20",
+		DefaultRequestCPU:    "500m",
+		DefaultRequestMemory: "1Gi",
+		DefaultLimitMemory:   "4Gi",
+	}
+	if err := s.SetCapabilityNamespaceDefaults(ctx, in); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	got, err := s.GetCapabilityNamespaceDefaults(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != in {
+		t.Errorf("round trip mismatch:\ngot  %+v\nwant %+v", got, in)
+	}
+}
+
+func TestCapabilityNamespaceDefaultsInvalidValue(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data:       map[string]string{},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+
+	// Invalid quota value
+	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
+		QuotaMaxPods: "abc",
+	}); err == nil {
+		t.Fatal("expected error for invalid quotaMaxPods")
+	}
+
+	// Negative pods
+	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
+		QuotaMaxPods: "-1",
+	}); err == nil {
+		t.Fatal("expected error for negative quotaMaxPods")
+	}
+
+	// Non-integer pods
+	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
+		QuotaMaxPods: "1.5",
+	}); err == nil {
+		t.Fatal("expected error for non-integer quotaMaxPods")
+	}
+
+	// Invalid limitRange value
+	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
+		DefaultRequestCPU: "abc",
+	}); err == nil {
+		t.Fatal("expected error for invalid defaultRequestCpu")
+	}
+
+	// Nothing written to ConfigMap on failure
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cm.Data[capNSQuotaMaxPodsKey]; ok {
+		t.Error("ConfigMap should not have been modified after validation failure")
+	}
+}
+
+func TestRegistryFleetSettingsNewKeysOnly(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data:       map[string]string{},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+	// Write registry fleet settings.
+	if err := s.SetHarnessCapabilityImages(ctx, HarnessCapabilityImages{
+		RegistryRepository: "myregistry/registry",
+		RegistryTag:        "3",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHarnessCapabilityResources(ctx, HarnessCapabilityResources{
+		RegistryRequestsCPU:    "100m",
+		RegistryRequestsMemory: "128Mi",
+		RegistryLimitsMemory:   "1Gi",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Verify values are read back correctly.
+	img, _ := s.GetHarnessCapabilityImages(ctx)
+	if img.RegistryRepository != "myregistry/registry" {
+		t.Errorf("repo = %q, want myregistry/registry", img.RegistryRepository)
+	}
+	if img.RegistryTag != "3" {
+		t.Errorf("tag = %q, want 3", img.RegistryTag)
+	}
+	res, _ := s.GetHarnessCapabilityResources(ctx)
+	if res.RegistryRequestsCPU != "100m" {
+		t.Errorf("cpu = %q, want 100m", res.RegistryRequestsCPU)
+	}
+	if res.RegistryRequestsMemory != "128Mi" {
+		t.Errorf("memory = %q, want 128Mi", res.RegistryRequestsMemory)
+	}
+	if res.RegistryLimitsMemory != "1Gi" {
+		t.Errorf("limits = %q, want 1Gi", res.RegistryLimitsMemory)
+	}
+	// Verify new keys are written.
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Data["capability.registry.image.repository"] != "myregistry/registry" {
+		t.Error("new image.repository key not written")
+	}
+	if cm.Data["capability.registry.resources.requests.cpu"] != "100m" {
+		t.Error("new resources.requests.cpu key not written")
+	}
+}
+
+func TestRegistryMigrationOldToNew(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data: map[string]string{
+			harnessRegistryRepositoryKey:  "myregistry/registry",
+			harnessRegistryTagKey:         "3",
+			harnessRegistryRequestsCPUKey: "100m",
+		},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+	// Before migration, old keys are read.
+	img, _ := s.GetHarnessCapabilityImages(ctx)
+	if img.RegistryRepository != "myregistry/registry" {
+		t.Errorf("before migration repo = %q", img.RegistryRepository)
+	}
+	// Run migration.
+	if err := s.MigrateRegistrySettingsAliases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// After migration, new keys should exist and old values preserved.
+	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cm.Data["capability.registry.image.repository"] != "myregistry/registry" {
+		t.Error("migration did not copy image.repository")
+	}
+	if cm.Data["capability.registry.image.tag"] != "3" {
+		t.Error("migration did not copy image.tag")
+	}
+	if cm.Data["capability.registry.resources.requests.cpu"] != "100m" {
+		t.Error("migration did not copy resources.requests.cpu")
+	}
+	// Getters should now read new keys.
+	img2, _ := s.GetHarnessCapabilityImages(ctx)
+	if img2.RegistryRepository != "myregistry/registry" {
+		t.Errorf("after migration repo = %q", img2.RegistryRepository)
+	}
+}
+
+func TestRegistryMigrationDoesNotOverwriteNew(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+		Data: map[string]string{
+			harnessRegistryRepositoryKey:           "old/registry",
+			"capability.registry.image.repository": "new/registry",
+		},
+	})
+	s := NewAgentSettingsStore(client, "ns")
+	// Migration should not overwrite existing new key.
+	if err := s.MigrateRegistrySettingsAliases(ctx); err != nil {
+		t.Fatal(err)
+	}
+	img, _ := s.GetHarnessCapabilityImages(ctx)
+	if img.RegistryRepository != "new/registry" {
+		t.Errorf("new key was overwritten: got %q, want new/registry", img.RegistryRepository)
+	}
+}

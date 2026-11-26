@@ -210,16 +210,11 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.registry.enabled }}
-            - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is
             # another container in this same pod.
             - name: BROWSER_CDP_URL
-              value: "http://127.0.0.1:9222"
             {{- end }}
             {{- if .Values.llm.enabled }}
             # Claude Code itself reads ANTHROPIC_BASE_URL -- no config
@@ -357,10 +352,6 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.registry.enabled }}
-            - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is
@@ -532,14 +523,6 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.registry.enabled }}
-            # Default buildctl push target when no other registry is
-            # configured (see the skills/registry skill) -- same idea as
-            # BUILDKIT_HOST above, a bundled service instead of something
-            # to guess.
-            - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
             {{- if .Values.browser.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is

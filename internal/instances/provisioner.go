@@ -54,6 +54,7 @@ type Provisioner struct {
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
+	capabilityCharts  capabilityChartInstaller
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
 	// results are cached so a transient discovery error at startup
@@ -70,6 +71,12 @@ type Provisioner struct {
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	// Assign only a non-nil installer: a nil *helmutil.Installer stored in
+	// the interface would be a typed nil, pass the "== nil" checks, and
+	// panic on the first chart call.
+	if helm != nil {
+		p.capabilityCharts = helm
+	}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
 }
@@ -1466,7 +1473,7 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 	currentChartHash := ChartHash()
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, settingsErr, currentChartHash))
+		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs), settingsErr, currentChartHash))
 	}
 	return out, nil
 }
@@ -1526,8 +1533,17 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if err != nil {
 		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
 	}
-	inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
-	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, inputs, err, ChartHash())
+	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs), err, ChartHash())
+}
+
+// specRenderInputs adds one spec's capability definition hashes (only the
+// capabilities it has) to the fleet-wide render inputs, as the render path
+// does. List and Get must both use it: without the hashes every agent with
+// an extension capability looks outdated ("capability <id> changed").
+func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs) renderInputs {
+	in := shared
+	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+	return in
 }
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
@@ -2272,6 +2288,71 @@ func setNestedValue(m map[string]interface{}, key, value string) {
 	current[parts[len(parts)-1]] = value
 }
 
+// deepMergeMaps merges src into dst at any depth. Values already present
+// in dst take precedence (dst wins). Returns the (possibly new) dst map.
+func deepMergeMaps(dst, src map[string]interface{}) map[string]interface{} {
+	if dst == nil {
+		dst = make(map[string]interface{})
+	}
+	for k, sv := range src {
+		dv, exists := dst[k]
+		if exists {
+			// Both sides have the key: if both are maps, recurse;
+			// otherwise dst wins (keep as-is).
+			if sm, okS := sv.(map[string]interface{}); okS {
+				if dm, okD := dv.(map[string]interface{}); okD {
+					dst[k] = deepMergeMaps(dm, sm)
+				}
+			}
+			continue
+		}
+		dst[k] = sv
+	}
+	return dst
+}
+
+// deepMergeFleetKey applies a fleet setting's default under key. A missing
+// key gets the default as is (object or scalar); when both the stored value
+// and the default are objects, the default is deep-merged under the stored
+// value. A stored value always wins.
+func deepMergeFleetKey(fleet map[string]interface{}, key string, def interface{}) map[string]interface{} {
+	if fleet == nil {
+		fleet = make(map[string]interface{})
+	}
+	stored, ok := fleet[key]
+	if !ok {
+		fleet[key] = def
+		return fleet
+	}
+	storedMap, okS := stored.(map[string]interface{})
+	defMap, okD := def.(map[string]interface{})
+	if okS && okD {
+		fleet[key] = deepMergeMaps(storedMap, defMap)
+	}
+	return fleet
+}
+
+// parseFleetDefault parses a FleetSetting default value: a JSON object, a
+// scalar (e.g. "delete", "REG"), or a JSON-encoded string that holds an
+// object (the seeds write image/resources defaults that way). Returns nil
+// when there is no default or it doesn't parse.
+func parseFleetDefault(raw json.RawMessage) interface{} {
+	if len(raw) == 0 {
+		return nil
+	}
+	var v interface{}
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil
+	}
+	if str, ok := v.(string); ok {
+		var m map[string]interface{}
+		if err := json.Unmarshal([]byte(str), &m); err == nil {
+			return m
+		}
+	}
+	return v
+}
+
 // teardownCapabilityNamespaces removes the namespace, access policies, and
 // RBAC for each extension capability in spec.Capabilities that has a shortName.
 func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
@@ -2280,6 +2361,12 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 		cap, err := p.getSandboxCapability(ctx)
 		if err == nil {
 			capNS := spec.sandboxNamespace()
+			// Uninstall whatever the definition says now: a release installed
+			// under an earlier definition with a chart must not be left behind
+			// (Uninstall ignores a missing release).
+			if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
+				return fmt.Errorf("k8s-sandbox: uninstalling chart: %w", err)
+			}
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
 			settings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
@@ -2326,6 +2413,11 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 			deletePolicy = "retain"
 		}
 
+		// Unconditional, as above: the chart may have been removed from the
+		// definition after the release was installed.
+		if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
+			return fmt.Errorf("capability %s: uninstalling chart: %w", id, err)
+		}
 		// Remove RBAC.
 		_ = p.teardownCapabilityRBAC(ctx, capNS)
 		// Remove access policies.
@@ -2348,6 +2440,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 // another instance), false during update (updates in place).
 func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spec StoredSpec, requireAbsent bool) error {
 	sandboxSettings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
+	capNSDefaults, _ := p.agentSettings.GetCapabilityNamespaceDefaults(ctx)
 
 	// Handle the sandbox capability through the generic path (#326).
 	if spec.K8sSandboxEnabled {
@@ -2361,7 +2454,11 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		for k, v := range sandboxFleetValues {
 			sandboxFV[k] = v
 		}
-		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent); err != nil {
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent, CapabilityNamespaceDefaults{
+			DefaultRequestCPU:    p.cfg.DefaultResourceRequestsCPU,
+			DefaultRequestMemory: p.cfg.DefaultResourceRequestsMemory,
+			DefaultLimitMemory:   p.cfg.DefaultResourceLimitsMemory,
+		}); err != nil {
 			return fmt.Errorf("k8s-sandbox: %w", err)
 		}
 		if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, capNS); err != nil {
@@ -2388,7 +2485,9 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		if capRaw == nil || string(capRaw) == "null" {
 			continue
 		}
-		if isHardcodedCatalogID(id) {
+		// k8s-sandbox's namespace was handled above with the sandbox
+		// settings; the extension defaults must not overwrite its quota.
+		if isHardcodedCatalogID(id) || id == "k8s-sandbox" {
 			continue
 		}
 
@@ -2414,7 +2513,14 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		for k, v := range capFleetValues {
 			capFV[k] = v
 		}
-		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, capFV, requireAbsent); err != nil {
+		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, K8sSandboxSettings{
+			QuotaMaxPods:         capNSDefaults.QuotaMaxPods,
+			QuotaCPURequests:     capNSDefaults.QuotaCPURequests,
+			QuotaMemoryRequests:  capNSDefaults.QuotaMemoryRequests,
+			QuotaMemoryLimits:    capNSDefaults.QuotaMemoryLimits,
+			QuotaStorageRequests: capNSDefaults.QuotaStorageRequests,
+			QuotaMaxPVCs:         capNSDefaults.QuotaMaxPVCs,
+		}, capFV, requireAbsent, capNSDefaults); err != nil {
 			return fmt.Errorf("capability %s: %w", id, err)
 		}
 
@@ -2541,6 +2647,10 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 			if settings, err := p.agentSettings.GetK8sSandboxSettings(ctx); err == nil && !settings.AutoDeleteNamespace {
 				deletePolicy = "retain"
 			}
+		}
+		// Unconditional: the definition may be gone or no longer have a chart.
+		if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
+			return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
 		}
 		_ = p.teardownCapabilityRBAC(ctx, ns.Name)
 		if cap != nil {

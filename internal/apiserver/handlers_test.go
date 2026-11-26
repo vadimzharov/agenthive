@@ -451,3 +451,93 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestCapabilityNamespaceDefaultsHandler: GET defaults, PUT then GET,
+// 400 on invalid quota and invalid limitRange.
+func TestCapabilityNamespaceDefaultsHandler(t *testing.T) {
+	clientset := fake.NewSimpleClientset()
+	settings := instances.NewAgentSettingsStore(clientset, testNS)
+
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{agentInstanceGVRForTest: "AgentInstanceList"})
+	store := instances.NewStore(clientset, dyn, testNS)
+	prov := instances.NewProvisioner(clientset, nil, nil, nil, store, nil, nil, nil, instances.ProvisionerConfig{}, nil)
+
+	srv := &Server{
+		agentSettings: settings,
+		provisioner:   prov,
+		mux:           http.NewServeMux(),
+	}
+	srv.mux.HandleFunc("GET /api/settings/capability-namespace-defaults", func(w http.ResponseWriter, r *http.Request) {
+		srv.handleGetCapabilityNamespaceDefaults(w, r)
+	})
+	srv.mux.HandleFunc("PUT /api/settings/capability-namespace-defaults", func(w http.ResponseWriter, r *http.Request) {
+		srv.handleSetCapabilityNamespaceDefaults(w, r)
+	})
+
+	// GET defaults
+	{
+		req := httptest.NewRequest("GET", "/api/settings/capability-namespace-defaults", nil)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("GET defaults: status = %d, want 200", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "250m") {
+			t.Fatalf("GET defaults: body = %s", rec.Body.String())
+		}
+	}
+
+	// PUT then GET
+	{
+		body := strings.NewReader(`{"quotaMaxPods":"20","quotaCpuRequests":"8","quotaMemoryRequests":"16Gi","quotaMemoryLimits":"32Gi","quotaStorageRequests":"100Gi","quotaMaxPvcs":"20","defaultRequestCpu":"500m","defaultRequestMemory":"1Gi","defaultLimitMemory":"4Gi"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/capability-namespace-defaults", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("PUT: status = %d, want 200", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "20") {
+			t.Fatalf("PUT: body = %s", rec.Body.String())
+		}
+
+		// GET should return the saved values
+		req = httptest.NewRequest("GET", "/api/settings/capability-namespace-defaults", nil)
+		rec = httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 200 {
+			t.Fatalf("GET after PUT: status = %d, want 200", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "500m") {
+			t.Fatalf("GET after PUT: body = %s", rec.Body.String())
+		}
+	}
+
+	// 400 on invalid quota
+	{
+		body := strings.NewReader(`{"quotaMaxPods":"abc"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/capability-namespace-defaults", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("invalid quota: status = %d, want 400", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "quotaMaxPods") {
+			t.Fatalf("invalid quota: body = %s", rec.Body.String())
+		}
+	}
+
+	// 400 on invalid limitRange
+	{
+		body := strings.NewReader(`{"defaultRequestCpu":"abc"}`)
+		req := httptest.NewRequest("PUT", "/api/settings/capability-namespace-defaults", body)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		if rec.Code != 400 {
+			t.Fatalf("invalid limitRange: status = %d, want 400", rec.Code)
+		}
+		if !strings.Contains(rec.Body.String(), "defaultRequestCpu") {
+			t.Fatalf("invalid limitRange: body = %s", rec.Body.String())
+		}
+	}
+}

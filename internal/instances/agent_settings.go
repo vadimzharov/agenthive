@@ -12,6 +12,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/retry"
@@ -665,6 +666,13 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessRegistryTagKey]; ok && v != "" {
 		out.RegistryTag = v
 	}
+	// Registry fleet settings moved to capability.registry.* (same pattern as code-server).
+	if v := data["capability.registry.image.repository"]; v != "" {
+		out.RegistryRepository = v
+	}
+	if v := data["capability.registry.image.tag"]; v != "" {
+		out.RegistryTag = v
+	}
 	if v := data["capability.code-server.image.repository"]; v != "" {
 		out.CodeServerRepository = v
 	}
@@ -691,6 +699,9 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data[harnessBuildkitTagKey] = images.BuildkitTag
 		data[harnessRegistryRepositoryKey] = images.RegistryRepository
 		data[harnessRegistryTagKey] = images.RegistryTag
+		// Registry fleet settings are stored under capability.registry.*
+		data["capability.registry.image.repository"] = images.RegistryRepository
+		data["capability.registry.image.tag"] = images.RegistryTag
 		// code-server fleet settings are stored under capability.code-server.*
 		data["capability.code-server.image.repository"] = images.CodeServerRepository
 		data["capability.code-server.image.tag"] = images.CodeServerTag
@@ -814,6 +825,16 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 	if v, ok := data[harnessRegistryLimitsMemoryKey]; ok && v != "" {
 		out.RegistryLimitsMemory = v
 	}
+	// Registry fleet settings moved to capability.registry.* (same pattern as code-server).
+	if v := data["capability.registry.resources.requests.cpu"]; v != "" {
+		out.RegistryRequestsCPU = v
+	}
+	if v := data["capability.registry.resources.requests.memory"]; v != "" {
+		out.RegistryRequestsMemory = v
+	}
+	if v := data["capability.registry.resources.limits.memory"]; v != "" {
+		out.RegistryLimitsMemory = v
+	}
 	if v := data["capability.code-server.resources.requests.cpu"]; v != "" {
 		out.CodeServerRequestsCPU = v
 	}
@@ -848,6 +869,10 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 		data[harnessRegistryRequestsCPUKey] = r.RegistryRequestsCPU
 		data[harnessRegistryRequestsMemoryKey] = r.RegistryRequestsMemory
 		data[harnessRegistryLimitsMemoryKey] = r.RegistryLimitsMemory
+		// Registry fleet settings are stored under capability.registry.*
+		data["capability.registry.resources.requests.cpu"] = r.RegistryRequestsCPU
+		data["capability.registry.resources.requests.memory"] = r.RegistryRequestsMemory
+		data["capability.registry.resources.limits.memory"] = r.RegistryLimitsMemory
 		// code-server fleet settings are stored under capability.code-server.*
 		data["capability.code-server.resources.requests.cpu"] = r.CodeServerRequestsCPU
 		data["capability.code-server.resources.requests.memory"] = r.CodeServerRequestsMemory
@@ -1400,10 +1425,156 @@ func (s *AgentSettingsStore) SetK8sSandboxSettings(ctx context.Context, settings
 	})
 }
 
+// CapabilityNamespaceDefaults holds the fleet-wide default ResourceQuota
+// and LimitRange values applied to every extension capability namespace
+// (k8s-sandbox uses K8sSandboxSettings instead). Defaults match what
+// ensureCapabilityNamespace applies today: the sandbox quota defaults
+// for the quota, and the ProvisionerConfig's LimitRange defaults for
+// the limitRange.
+type CapabilityNamespaceDefaults struct {
+	// Quota fields (same shape as K8sSandboxSettings quota).
+	QuotaMaxPods         string `json:"quotaMaxPods"`
+	QuotaCPURequests     string `json:"quotaCpuRequests"`
+	QuotaMemoryRequests  string `json:"quotaMemoryRequests"`
+	QuotaMemoryLimits    string `json:"quotaMemoryLimits"`
+	QuotaStorageRequests string `json:"quotaStorageRequests"`
+	QuotaMaxPVCs         string `json:"quotaMaxPvcs"`
+
+	// LimitRange defaults.
+	DefaultRequestCPU    string `json:"defaultRequestCpu"`
+	DefaultRequestMemory string `json:"defaultRequestMemory"`
+	DefaultLimitMemory   string `json:"defaultLimitMemory"`
+}
+
+// defaultCapabilityNamespaceDefaults — quota matches the sandbox defaults;
+// LimitRange matches ProvisionerConfig's own defaults (250m/512Mi/2Gi).
+var defaultCapabilityNamespaceDefaults = CapabilityNamespaceDefaults{
+	QuotaMaxPods:         "10",
+	QuotaCPURequests:     "4",
+	QuotaMemoryRequests:  "8Gi",
+	QuotaMemoryLimits:    "16Gi",
+	QuotaStorageRequests: "50Gi",
+	QuotaMaxPVCs:         "10",
+	DefaultRequestCPU:    "250m",
+	DefaultRequestMemory: "512Mi",
+	DefaultLimitMemory:   "2Gi",
+}
+
+const (
+	capNSQuotaMaxPodsKey         = "capabilityNS.quota.maxPods"
+	capNSQuotaCPURequestsKey     = "capabilityNS.quota.cpuRequests"
+	capNSQuotaMemoryRequestsKey  = "capabilityNS.quota.memoryRequests"
+	capNSQuotaMemoryLimitsKey    = "capabilityNS.quota.memoryLimits"
+	capNSQuotaStorageRequestsKey = "capabilityNS.quota.storageRequests"
+	capNSQuotaMaxPVCsKey         = "capabilityNS.quota.maxPvcs"
+	capNSLimitDefaultCPUKey      = "capabilityNS.limits.defaultRequestCpu"
+	capNSLimitDefaultMemReqKey   = "capabilityNS.limits.defaultRequestMemory"
+	capNSLimitDefaultMemLimKey   = "capabilityNS.limits.defaultLimitMemory"
+)
+
+// GetCapabilityNamespaceDefaults returns the fleet-wide default quota and
+// LimitRange for extension capability namespaces, falling back to the
+// hardcoded defaults field by field.
+func (s *AgentSettingsStore) GetCapabilityNamespaceDefaults(ctx context.Context) (CapabilityNamespaceDefaults, error) {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return CapabilityNamespaceDefaults{}, err
+	}
+	out := defaultCapabilityNamespaceDefaults
+	if v, ok := data[capNSQuotaMaxPodsKey]; ok && v != "" {
+		out.QuotaMaxPods = v
+	}
+	if v, ok := data[capNSQuotaCPURequestsKey]; ok && v != "" {
+		out.QuotaCPURequests = v
+	}
+	if v, ok := data[capNSQuotaMemoryRequestsKey]; ok && v != "" {
+		out.QuotaMemoryRequests = v
+	}
+	if v, ok := data[capNSQuotaMemoryLimitsKey]; ok && v != "" {
+		out.QuotaMemoryLimits = v
+	}
+	if v, ok := data[capNSQuotaStorageRequestsKey]; ok && v != "" {
+		out.QuotaStorageRequests = v
+	}
+	if v, ok := data[capNSQuotaMaxPVCsKey]; ok && v != "" {
+		out.QuotaMaxPVCs = v
+	}
+	if v, ok := data[capNSLimitDefaultCPUKey]; ok && v != "" {
+		out.DefaultRequestCPU = v
+	}
+	if v, ok := data[capNSLimitDefaultMemReqKey]; ok && v != "" {
+		out.DefaultRequestMemory = v
+	}
+	if v, ok := data[capNSLimitDefaultMemLimKey]; ok && v != "" {
+		out.DefaultLimitMemory = v
+	}
+	return out, nil
+}
+
+// SetCapabilityNamespaceDefaults saves the fleet-wide capability namespace
+// defaults. Validates every value with resource.ParseQuantity (pods and
+// PVCs must be integers > 0) and returns an error naming the field.
+func (s *AgentSettingsStore) SetCapabilityNamespaceDefaults(ctx context.Context, settings CapabilityNamespaceDefaults) error {
+	// Validate quota fields.
+	quotaFields := map[string]string{
+		"quotaMaxPods":         settings.QuotaMaxPods,
+		"quotaCpuRequests":     settings.QuotaCPURequests,
+		"quotaMemoryRequests":  settings.QuotaMemoryRequests,
+		"quotaMemoryLimits":    settings.QuotaMemoryLimits,
+		"quotaStorageRequests": settings.QuotaStorageRequests,
+		"quotaMaxPvcs":         settings.QuotaMaxPVCs,
+	}
+	for name, v := range quotaFields {
+		if v == "" {
+			continue
+		}
+		qty, err := resource.ParseQuantity(v)
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		// pods and pvcs must be positive integers
+		if name == "quotaMaxPods" || name == "quotaMaxPvcs" {
+			if qty.Sign() != 1 {
+				return fmt.Errorf("%s: must be a positive integer", name)
+			}
+			if qty.MilliValue()%(1000) != 0 {
+				return fmt.Errorf("%s: must be a positive integer", name)
+			}
+		}
+	}
+	// Validate LimitRange fields.
+	limitFields := map[string]string{
+		"defaultRequestCpu":    settings.DefaultRequestCPU,
+		"defaultRequestMemory": settings.DefaultRequestMemory,
+		"defaultLimitMemory":   settings.DefaultLimitMemory,
+	}
+	for name, v := range limitFields {
+		if v == "" {
+			continue
+		}
+		if _, err := resource.ParseQuantity(v); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		data[capNSQuotaMaxPodsKey] = settings.QuotaMaxPods
+		data[capNSQuotaCPURequestsKey] = settings.QuotaCPURequests
+		data[capNSQuotaMemoryRequestsKey] = settings.QuotaMemoryRequests
+		data[capNSQuotaMemoryLimitsKey] = settings.QuotaMemoryLimits
+		data[capNSQuotaStorageRequestsKey] = settings.QuotaStorageRequests
+		data[capNSQuotaMaxPVCsKey] = settings.QuotaMaxPVCs
+		data[capNSLimitDefaultCPUKey] = settings.DefaultRequestCPU
+		data[capNSLimitDefaultMemReqKey] = settings.DefaultRequestMemory
+		data[capNSLimitDefaultMemLimKey] = settings.DefaultLimitMemory
+	})
+}
+
 // MigrateSandboxSettingsAliases copies sandbox.* keys to k8sSandbox.*
 // if the canonical key doesn't exist yet. Called once at startup.
 // Idempotent: safe to call every time.
 func (s *AgentSettingsStore) MigrateSandboxSettingsAliases(ctx context.Context) error {
+
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
 		return err
@@ -1431,6 +1602,50 @@ func (s *AgentSettingsStore) MigrateSandboxSettingsAliases(ctx context.Context) 
 			}
 		}
 	})
+}
+
+// MigrateRegistrySettingsAliases copies harness.registry.* keys to
+// capability.registry.* if the canonical key doesn't exist yet.
+// Called once at startup. Idempotent: safe to call every time.
+func (s *AgentSettingsStore) MigrateRegistrySettingsAliases(ctx context.Context) error {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return err
+	}
+	needsUpdate := false
+	for _, pair := range registryAliasPairs {
+		if _, hasCanonical := data[pair.canonical]; hasCanonical {
+			continue
+		}
+		if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
+			needsUpdate = true
+			break
+		}
+	}
+	if !needsUpdate {
+		return nil
+	}
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		for _, pair := range registryAliasPairs {
+			if _, hasCanonical := data[pair.canonical]; hasCanonical {
+				continue
+			}
+			if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
+				data[pair.canonical] = v
+			}
+		}
+	})
+}
+
+var registryAliasPairs = []struct {
+	legacy    string
+	canonical string
+}{
+	{harnessRegistryRepositoryKey, "capability.registry.image.repository"},
+	{harnessRegistryTagKey, "capability.registry.image.tag"},
+	{harnessRegistryRequestsCPUKey, "capability.registry.resources.requests.cpu"},
+	{harnessRegistryRequestsMemoryKey, "capability.registry.resources.requests.memory"},
+	{harnessRegistryLimitsMemoryKey, "capability.registry.resources.limits.memory"},
 }
 
 // GetBuildkitIsolationSettings returns the fleet-wide buildkit isolation
@@ -1487,6 +1702,10 @@ func (s *AgentSettingsStore) PatchCapabilityFleetSettings(ctx context.Context, p
 		k8sSandboxQuotaMemoryRequestsKey: true, k8sSandboxQuotaMemoryLimitsKey: true,
 		k8sSandboxQuotaStorageRequestsKey: true, k8sSandboxQuotaMaxPVCsKey: true,
 		k8sSandboxAutoDeleteNamespaceKey: true, k8sSandboxPodSecurityLevelKey: true,
+		// New capability.registry.* keys.
+		"capability.registry.image.repository": true, "capability.registry.image.tag": true,
+		"capability.registry.resources.requests.cpu": true, "capability.registry.resources.requests.memory": true,
+		"capability.registry.resources.limits.memory": true,
 	}
 	for key := range patches {
 		if !allowed[key] {

@@ -106,7 +106,11 @@ func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name strin
 	if err != nil {
 		return nil, fmt.Errorf("loading chart: %w", err)
 	}
+	return in.InstallOrUpgradeChart(ctx, namespace, name, chrt, values, postRenderer)
+}
 
+// InstallOrUpgradeChart installs or upgrades the supplied chart as release `name` in `namespace`.
+func (in *Installer) InstallOrUpgradeChart(ctx context.Context, namespace, name string, chrt *chart.Chart, values map[string]interface{}, postRenderer postrender.PostRenderer) (*release.Release, error) {
 	cfg, err := in.newConfiguration(namespace)
 	if err != nil {
 		return nil, fmt.Errorf("initializing helm: %w", err)
@@ -141,6 +145,22 @@ func (in *Installer) InstallOrUpgrade(ctx context.Context, namespace, name strin
 		upgrade.PostRenderer = postRenderer
 		return upgrade.RunWithContext(ctx, name, chrt, values)
 	}
+}
+
+// RenderChart renders the supplied chart locally without contacting Kubernetes.
+func (in *Installer) RenderChart(ctx context.Context, namespace, name string, chrt *chart.Chart, values map[string]interface{}) (*release.Release, error) {
+	cfg, err := in.newConfiguration(namespace)
+	if err != nil {
+		return nil, fmt.Errorf("initializing helm: %w", err)
+	}
+	install := action.NewInstall(cfg)
+	install.DryRun = true
+	install.ClientOnly = true
+	install.Replace = true
+	install.Namespace = namespace
+	install.ReleaseName = name
+	install.IncludeCRDs = false
+	return install.RunWithContext(ctx, chrt, values)
 }
 
 // Uninstall removes the Helm release. It does not touch the namespace or

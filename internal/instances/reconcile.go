@@ -304,7 +304,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -324,6 +324,16 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
 		}
 		return nil
+	}); err != nil {
+		return applyResult{}, err
+	}
+	chartItems := capabilityChartItems(ctx, spec, p.extensionRenderer)
+	if len(chartItems) == 0 {
+		steps.skip(stepCapabilityCharts)
+	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
+		applyErr := p.applyCapabilityCharts(ctx, spec)
+		steps.find(stepCapabilityCharts).Items = capabilityChartItemResults(chartItems, applyErr)
+		return applyErr
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -405,7 +415,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		// Compute capability definition hashes for update detection (#325).
-		inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+		inputs = p.specRenderInputs(ctx, spec, inputs)
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
@@ -452,7 +462,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
 
 	// Capability namespaces: sandbox + extension capabilities (#326).
 	// applyCapabilityNamespaces now handles k8s-sandbox through the
@@ -465,6 +475,16 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
 		}
 		return nil
+	}); err != nil {
+		return applyResult{}, err
+	}
+	chartItems := capabilityChartItems(ctx, spec, p.extensionRenderer)
+	if len(chartItems) == 0 {
+		steps.skip(stepCapabilityCharts)
+	} else if err := steps.run(ctx, stepCapabilityCharts, func() error {
+		applyErr := p.applyCapabilityCharts(ctx, spec)
+		steps.find(stepCapabilityCharts).Items = capabilityChartItemResults(chartItems, applyErr)
+		return applyErr
 	}); err != nil {
 		return applyResult{}, err
 	}
@@ -541,7 +561,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		// Compute capability definition hashes for update detection (#325).
-		inputs.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+		inputs = p.specRenderInputs(ctx, spec, inputs)
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
@@ -584,6 +604,9 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 
 	if !spec.K8sSandboxEnabled && recorded {
 		if err := steps.run(ctx, stepSandboxOff, func() error {
+			if err := p.uninstallCapabilityChart(ctx, spec.sandboxNamespace()); err != nil {
+				return fmt.Errorf("uninstalling sandbox chart: %w", err)
+			}
 			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
 			if err != nil {
 				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)

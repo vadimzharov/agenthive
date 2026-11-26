@@ -86,16 +86,16 @@ var capabilityFleetRules = map[string]map[string]capabilityFleetRule{
 	},
 	"registry": {
 		"image": fleetTypedObject("image", map[string]capabilityFleetRule{
-			"repository": fleetString("harness.registry.repository"),
-			"tag":        fleetString("harness.registry.tag"),
+			"repository": fleetString("capability.registry.image.repository"),
+			"tag":        fleetString("capability.registry.image.tag"),
 		}),
 		"resources": fleetTypedObject("resources", map[string]capabilityFleetRule{
 			"requests": fleetObject(map[string]capabilityFleetRule{
-				"cpu":    fleetString("harness.registry.resources.requestsCpu"),
-				"memory": fleetString("harness.registry.resources.requestsMemory"),
+				"cpu":    fleetString("capability.registry.resources.requests.cpu"),
+				"memory": fleetString("capability.registry.resources.requests.memory"),
 			}),
 			"limits": fleetObject(map[string]capabilityFleetRule{
-				"memory": fleetString("harness.registry.resources.limitsMemory"),
+				"memory": fleetString("capability.registry.resources.limits.memory"),
 			}),
 		}),
 		"label": fleetString("harness.labels.registry"),

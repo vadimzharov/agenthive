@@ -12,11 +12,13 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	"sigs.k8s.io/yaml"
 
+	"helm.sh/helm/v3/pkg/action"
 	"helm.sh/helm/v3/pkg/chart/loader"
 	"helm.sh/helm/v3/pkg/chartutil"
 	"helm.sh/helm/v3/pkg/engine"
 
 	"github.com/vadimzharov/agenthive/charts"
+	"github.com/vadimzharov/agenthive/internal/builtincharts"
 )
 
 // renderInstanceChart renders the agenthive-instance chart with the given
@@ -120,19 +122,14 @@ func capabilityAddList(c corev1.Container) []string {
 }
 
 // TestSecurityPodLevelSeccomp: all pod-bearing resources (StatefulSet,
-// task Job, clone Job, registry Deployment) render with seccompProfile
-// RuntimeDefault at the pod level.
+// task Job, clone Job) render with seccompProfile RuntimeDefault at the
+// pod level. The registry Deployment is now a built-in chart and tested
+// in builtincharts/embed_test.go.
 func TestSecurityPodLevelSeccomp(t *testing.T) {
 	values := baseValues()
 	values["cloneRepo"] = map[string]interface{}{
 		"enabled": true,
 		"repos":   []interface{}{map[string]interface{}{"url": "https://github.com/test/repo"}},
-	}
-	values["registry"] = map[string]interface{}{
-		"enabled":     true,
-		"persistence": map[string]interface{}{"size": "1Gi"},
-		"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-		"resources":   map[string]interface{}{},
 	}
 
 	rendered := renderInstanceChart(t, values)
@@ -159,29 +156,6 @@ func TestSecurityPodLevelSeccomp(t *testing.T) {
 			sc := job.Spec.Template.Spec.SecurityContext
 			if sc == nil || sc.SeccompProfile == nil || sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
 				t.Error("clone Job missing pod-level seccompProfile RuntimeDefault")
-			}
-			continue
-		}
-		// Registry Deployment (multi-doc: PVC + Deployment)
-		if strings.HasSuffix(name, "registry-deployment.yaml") && strings.TrimSpace(manifest) != "" {
-			// Split on --- and find the Deployment document
-			docs := strings.Split(manifest, "---")
-			for _, doc := range docs {
-				doc = strings.TrimSpace(doc)
-				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
-					continue
-				}
-				var dep appsv1.Deployment
-				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
-					t.Fatal(err)
-				}
-				if dep.Name == "" || !strings.HasSuffix(dep.Name, "-registry") {
-					continue
-				}
-				sc := dep.Spec.Template.Spec.SecurityContext
-				if sc == nil || sc.SeccompProfile == nil || sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
-					t.Error("registry Deployment missing pod-level seccompProfile RuntimeDefault")
-				}
 			}
 			continue
 		}
@@ -314,60 +288,6 @@ func TestSecurityBrowserCapabilities(t *testing.T) {
 		}
 		if !dropsAllCapabilities(*browser) {
 			t.Error("browser should drop ALL capabilities")
-		}
-	}
-}
-
-// TestSecurityRegistryNonRoot: registry container runs as UID 1000 with
-// runAsNonRoot, readOnlyRootFilesystem, drop ALL.
-func TestSecurityRegistryNonRoot(t *testing.T) {
-	values := baseValues()
-	values["registry"] = map[string]interface{}{
-		"enabled":     true,
-		"persistence": map[string]interface{}{"size": "1Gi"},
-		"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-		"resources":   map[string]interface{}{},
-	}
-	rendered := renderInstanceChart(t, values)
-
-	for name, manifest := range rendered {
-		if !strings.HasSuffix(name, "registry-deployment.yaml") || strings.TrimSpace(manifest) == "" {
-			continue
-		}
-		// Multi-doc: PVC + Deployment
-		docs := strings.Split(manifest, "---")
-		for _, doc := range docs {
-			doc = strings.TrimSpace(doc)
-			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
-				continue
-			}
-			var dep appsv1.Deployment
-			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
-				t.Fatal(err)
-			}
-			if dep.Name == "" || !strings.HasSuffix(dep.Name, "-registry") {
-				continue
-			}
-			c := dep.Spec.Template.Spec.Containers[0]
-			sc := c.SecurityContext
-			if sc == nil {
-				t.Fatal("registry container has no securityContext")
-			}
-			if sc.RunAsUser == nil || *sc.RunAsUser != 1000 {
-				t.Errorf("registry runAsUser = %v, want 1000", sc.RunAsUser)
-			}
-			if sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot {
-				t.Error("registry should have runAsNonRoot: true")
-			}
-			if sc.ReadOnlyRootFilesystem == nil || !*sc.ReadOnlyRootFilesystem {
-				t.Error("registry should have readOnlyRootFilesystem: true")
-			}
-			if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
-				t.Error("registry should have allowPrivilegeEscalation: false")
-			}
-			if !dropsAllCapabilities(c) {
-				t.Error("registry should drop ALL capabilities")
-			}
 		}
 	}
 }
@@ -1104,5 +1024,95 @@ func TestSecuritySSHStagingSubPath(t *testing.T) {
 				t.Errorf("%s: agent container missing ssh-staging mount with subPath ssh", agentType)
 			}
 		}
+	}
+}
+
+// TestSecurityRegistryNonRoot: the built-in registry chart renders a
+// Deployment whose pod meets PSA restricted: runAsNonRoot, no privilege
+// escalation, drop ALL capabilities, seccomp RuntimeDefault, no hostPath
+// or host namespaces.
+func TestSecurityRegistryNonRoot(t *testing.T) {
+	ch, err := builtincharts.Load("registry")
+	if err != nil {
+		t.Fatalf("Load(registry): %v", err)
+	}
+
+	install := action.NewInstall(new(action.Configuration))
+	install.DryRun = true
+	install.ClientOnly = true
+	install.Replace = true
+	install.ReleaseName = "hive-test-registry"
+	install.Namespace = "hive-test-registry"
+	rel, err := install.Run(ch, nil)
+	if err != nil {
+		t.Fatalf("dry-run render registry chart: %v", err)
+	}
+
+	// Parse the Deployment from the manifest.
+	var dep appsv1.Deployment
+	for _, doc := range strings.Split(rel.Manifest, "---") {
+		doc = strings.TrimSpace(doc)
+		if doc == "" {
+			continue
+		}
+		var raw map[string]interface{}
+		if err := yaml.Unmarshal([]byte(doc), &raw); err != nil {
+			continue
+		}
+		if kind, _ := raw["kind"].(string); kind != "Deployment" {
+			continue
+		}
+		data, _ := yaml.Marshal(raw)
+		if err := yaml.Unmarshal(data, &dep); err != nil {
+			t.Fatalf("parse Deployment: %v", err)
+		}
+		break
+	}
+	if dep.Name == "" {
+		t.Fatal("registry chart did not render a Deployment")
+	}
+
+	spec := dep.Spec.Template.Spec
+
+	// Pod-level seccomp.
+	if spec.SecurityContext == nil || spec.SecurityContext.SeccompProfile == nil || spec.SecurityContext.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
+		t.Error("registry pod missing seccompProfile RuntimeDefault")
+	}
+
+	// No host namespaces.
+	if spec.HostNetwork {
+		t.Error("registry pod must not set hostNetwork")
+	}
+	if spec.HostPID {
+		t.Error("registry pod must not set hostPID")
+	}
+	if spec.HostIPC {
+		t.Error("registry pod must not set hostIPC")
+	}
+
+	// No hostPath volumes.
+	for _, v := range spec.Volumes {
+		if v.HostPath != nil {
+			t.Errorf("registry pod must not use hostPath volume %q", v.Name)
+		}
+	}
+
+	// Container checks.
+	container := spec.Containers[0]
+	if container.Name != "registry" {
+		t.Fatalf("expected container name registry, got %q", container.Name)
+	}
+	sc := container.SecurityContext
+	if sc == nil {
+		t.Fatal("registry container has no securityContext")
+	}
+	if sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot {
+		t.Error("registry container must have runAsNonRoot: true")
+	}
+	if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
+		t.Error("registry container must have allowPrivilegeEscalation: false")
+	}
+	if !dropsAllCapabilities(container) {
+		t.Error("registry container must drop ALL capabilities")
 	}
 }

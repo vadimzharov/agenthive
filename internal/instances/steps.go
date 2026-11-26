@@ -19,6 +19,7 @@ const (
 	stepBuildNS              = "Build namespace"
 	stepBuildTLS             = "Buildkit TLS"
 	stepCapabilityNamespaces = "Capability namespaces"
+	stepCapabilityCharts     = "Capability charts"
 	stepPolicies             = "Quota and network policies"
 	stepCredentials          = "Credentials"
 	stepRestore              = "Restore saved config"

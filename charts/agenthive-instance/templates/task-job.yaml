@@ -204,10 +204,6 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.registry.enabled }}
-            - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
             {{- if .Values.llm.enabled }}
             - name: ANTHROPIC_BASE_URL
               value: {{ .Values.llm.baseUrl | quote }}
@@ -308,10 +304,6 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.registry.enabled }}
-            - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
             {{- if .Values.browser.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
@@ -419,10 +411,6 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.registry.enabled }}
-            - name: REGISTRY_HOST
-              value: "{{ .Release.Name }}-registry.{{ .Release.Namespace }}.svc:5000"
-            {{- end }}
             {{- if .Values.browser.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"

@@ -603,74 +603,6 @@ skills:
       3. **Copy registry/repo names from the repo's existing convention, don't
          reconstruct them from memory.**
 
-  # Companion to the buildkitd skill above, not a replacement for it --
-  # this one's only job is "where do I push when nothing else is
-  # configured." Tracks registry.enabled the same way skills.buildkitd
-  # tracks buildkit.enabled (see buildValues) -- the toggle isn't a
-  # separate form field, this just follows it.
-  registry:
-    enabled: false
-    content: |
-      ---
-      name: Pushing images to the bundled registry
-      description: Where to push a container image you just built with buildctl when no other registry has been configured for this environment -- use this whenever a build's push target isn't already established by the task, the repo's own convention, or an explicit instruction.
-      ---
-
-      This environment has a plain, unauthenticated container registry
-      (the official `registry:2` image) running in its own namespace,
-      reachable only from inside that namespace and from this environment's
-      own buildkitd -- no Ingress, no TLS, no login. It exists specifically as a default push target for
-      `buildctl` builds (see the buildkitd skill) when nothing else is
-      configured; it is NOT a general-purpose registry for anything
-      outside this environment.
-
-      ## Find the endpoint
-
-      Read `REGISTRY_HOST` with `printenv REGISTRY_HOST` (e.g.
-      `myinstance-registry.myinstance.svc:5000`: the full name, because
-      buildkitd, which does the push, runs in another namespace). If it's unset, this feature isn't
-      enabled here -- don't assume a host/port of your own, ask instead.
-
-      ## Push
-
-      Since this registry has no TLS, the push needs the insecure flag on
-      buildctl's image exporter, not just a plain `type=image`:
-
-      ```
-      buildctl --addr "$BUILDKIT_HOST" build \
-        --frontend dockerfile.v0 \
-        --local context=<context-dir> \
-        --local dockerfile=<dockerfile-dir> \
-        --output type=image,name="$REGISTRY_HOST"/<repo>:<tag>,push=true,registry.insecure=true
-      ```
-
-      Omitting `registry.insecure=true` against this registry fails the
-      push outright (BuildKit refuses plain HTTP by default) -- confirmed
-      against a real `registry:2` instance before writing this. Pulling
-      the same image back (e.g. `crane pull`/`crane digest`, or another
-      instance's own `buildctl`/container runtime) needs the equivalent
-      "insecure/plain HTTP" opt-in on whatever's doing the pulling too --
-      this is a property of the registry, not something buildctl-specific.
-
-      ## Tag and repo naming
-
-      Same rule as the buildkitd skill: default to a tag traceable to a
-      specific commit, never a floating tag like `latest` unless
-      explicitly asked. There's no pre-existing convention to copy for the
-      repo name here (this registry only ever holds what gets pushed to
-      it this session) -- a short, descriptive name tied to what's being
-      built is fine.
-
-      ## Verify
-
-      ```
-      crane ls "$REGISTRY_HOST"/<repo> --insecure
-      ```
-
-      (`crane`'s own `--insecure` flag, same reasoning as buildctl's
-      `registry.insecure` above.) Don't report success on `buildctl
-      build`'s exit code alone.
-
   # Tracks k8sSandbox.enabled the same way skills.buildkitd tracks
   # buildkit.enabled -- not a separate form field. Key is "k8s-sandbox"
   # (kebab-case), not "k8sSandbox" like the unrelated top-level
@@ -1097,37 +1029,6 @@ buildkit:
   # tcp://buildkitd.buildkit.svc.cluster.local:1234 for one in another
   # namespace/cluster, or an external tcp://<ip>:<port>.
   externalHost: ""
-
-# Bundle a plain registry:2 (the official Docker Registry image) in this
-# chart, as a push target for buildkitd's builds when no other registry is
-# configured -- see README's "Registry credentials for image pushes"
-# section for the alternative (an existing registry, via
-# dockerConfigSecretName). Independent of buildkit.enabled: you could in
-# principle enable this alone, though it's only useful alongside buildkitd
-# in practice. No Ingress/HTTPRoute of its own, by design -- reachable
-# only from inside this instance's own namespace, over its ClusterIP
-# Service (REGISTRY_HOST env var), same isolation boundary buildkitd's own
-# Service already has. Plain HTTP, no TLS -- buildctl's push needs
-# `registry.insecure=true` on this endpoint specifically (see the
-# skills.registry content below); never point this at anything reachable
-# outside the cluster without putting TLS in front of it first.
-registry:
-  enabled: false
-  image:
-    repository: registry
-    tag: "2"
-  # Disposable cache of pushed layers, same reasoning as buildkit's own
-  # persistence above -- not meant as a long-term image store, just a
-  # same-session push/pull target. Losing it on a reschedule means
-  # whatever was pushed needs rebuilding/re-pushing, nothing else.
-  persistence:
-    size: 10Gi
-  resources:
-    requests:
-      cpu: 50m
-      memory: 64Mi
-    limits:
-      memory: 512Mi
 
 # A separate, admin-chosen Kubernetes namespace this instance's agent gets
 # `admin` ClusterRole access to (via a RoleBinding AgentHive creates

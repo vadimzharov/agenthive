@@ -2,22 +2,28 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/apimachinery/pkg/runtime"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	ctrlfake "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	k8syaml "sigs.k8s.io/yaml"
 )
 
-func newCapabilityTestProvisioner(t *testing.T, objects ...metav1.Object) (*Provisioner, *fake.Clientset) {
+func newCapabilityTestProvisioner(t *testing.T, objects ...metav1.Object) (*Provisioner, *k8sfake.Clientset) {
 	t.Helper()
-	client := fake.NewSimpleClientset()
+	client := k8sfake.NewSimpleClientset()
 	for _, o := range objects {
 		switch obj := o.(type) {
 		case *corev1.Namespace:
@@ -87,7 +93,7 @@ func TestCapabilityNamespaceCreated(t *testing.T) {
 	cap := sandboxCapability()
 	quota := defaultK8sSandboxSettings
 
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true, defaultCapabilityNamespaceDefaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +173,7 @@ func TestCapabilityNamespaceOwnershipCollision(t *testing.T) {
 	quota := defaultK8sSandboxSettings
 
 	// requireAbsent=true -> checkCapabilityNamespaceFree is called.
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true, defaultCapabilityNamespaceDefaults)
 	if !errors.Is(err, ErrCapabilityNamespaceExists) {
 		t.Fatalf("error = %v, want ErrCapabilityNamespaceExists", err)
 	}
@@ -201,7 +207,7 @@ func TestCapabilityNamespaceOwnLeftover(t *testing.T) {
 	cap := sandboxCapability()
 	quota := defaultK8sSandboxSettings
 
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true, defaultCapabilityNamespaceDefaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,7 +774,7 @@ func TestCapabilityNamespacePSABaseline(t *testing.T) {
 	}
 	quota := defaultK8sSandboxSettings
 
-	err := p.ensureCapabilityNamespace(ctx, spec, cap, "test", "hive-aaaaaaaa-test", quota, nil, true)
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "test", "hive-aaaaaaaa-test", quota, nil, true, defaultCapabilityNamespaceDefaults)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -800,7 +806,7 @@ func TestSandboxEquivalence(t *testing.T) {
 	quota := defaultK8sSandboxSettings
 
 	// Run the new generic path.
-	if err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", sandboxNS, quota, nil, true); err != nil {
+	if err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", sandboxNS, quota, nil, true, defaultCapabilityNamespaceDefaults); err != nil {
 		t.Fatal(err)
 	}
 	if err := p.ensureCapabilityAccessPolicies(ctx, spec.Namespace, cap, sandboxNS); err != nil {
@@ -961,5 +967,338 @@ func TestSandboxEquivalence(t *testing.T) {
 	// which ensure the token volume is mounted only on the agent container.
 	if !cap.Spec.Agent.ServiceAccountToken {
 		t.Error("capability Agent.ServiceAccountToken = false, want true")
+	}
+}
+
+// TestCapabilityNamespaceDefaultsUsedForExtension: extension capability
+// namespaces get quota and LimitRange from CapabilityNamespaceDefaults,
+// while the sandbox namespace uses K8sSandboxSettings.
+func TestCapabilityNamespaceDefaultsUsedForExtension(t *testing.T) {
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+
+	// Custom defaults for extension namespaces.
+	customDefaults := CapabilityNamespaceDefaults{
+		QuotaMaxPods:         "20",
+		QuotaCPURequests:     "8",
+		QuotaMemoryRequests:  "16Gi",
+		QuotaMemoryLimits:    "32Gi",
+		QuotaStorageRequests: "100Gi",
+		QuotaMaxPVCs:         "20",
+		DefaultRequestCPU:    "500m",
+		DefaultRequestMemory: "1Gi",
+		DefaultLimitMemory:   "4Gi",
+	}
+
+	// Extension capability (not k8s-sandbox).
+	extCap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "registry"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "registry",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "restricted",
+			},
+		},
+	}
+
+	// Use sandbox quota for extension (it should still apply the passed quota,
+	// since the caller converts CapabilityNamespaceDefaults → K8sSandboxSettings).
+	extQuota := K8sSandboxSettings{
+		QuotaMaxPods:         "20",
+		QuotaCPURequests:     "8",
+		QuotaMemoryRequests:  "16Gi",
+		QuotaMemoryLimits:    "32Gi",
+		QuotaStorageRequests: "100Gi",
+		QuotaMaxPVCs:         "20",
+	}
+
+	err := p.ensureCapabilityNamespace(ctx, spec, extCap, "registry", "hive-aaaaaaaa-registry", extQuota, nil, true, customDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Check ResourceQuota has the extension defaults.
+	rq, err := client.CoreV1().ResourceQuotas("hive-aaaaaaaa-registry").Get(ctx, "agent-registry-quota", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	podsQuota := rq.Spec.Hard[corev1.ResourcePods]
+	if podsQuota.String() != "20" {
+		t.Errorf("pods quota = %s, want 20", podsQuota.String())
+	}
+
+	// Check LimitRange has the custom defaults.
+	lr, err := client.CoreV1().LimitRanges("hive-aaaaaaaa-registry").Get(ctx, "agent-registry-limits", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lr.Spec.Limits) != 1 {
+		t.Fatalf("expected 1 limit range item, got %d", len(lr.Spec.Limits))
+	}
+	item := lr.Spec.Limits[0]
+	if item.DefaultRequest.Cpu().String() != "500m" {
+		t.Errorf("defaultRequestCpu = %s, want 500m", item.DefaultRequest.Cpu().String())
+	}
+	if item.DefaultRequest.Memory().String() != "1Gi" {
+		t.Errorf("defaultRequestMemory = %s, want 1Gi", item.DefaultRequest.Memory().String())
+	}
+	if item.Default.Memory().String() != "4Gi" {
+		t.Errorf("defaultLimitMemory = %s, want 4Gi", item.Default.Memory().String())
+	}
+
+	// Now verify the sandbox namespace still gets sandbox quota.
+	sandboxCap := sandboxCapability()
+	sandboxQuota := defaultK8sSandboxSettings
+	err = p.ensureCapabilityNamespace(ctx, spec, sandboxCap, "sandbox", "hive-aaaaaaaa-sandbox", sandboxQuota, nil, true, customDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rq2, err := client.CoreV1().ResourceQuotas("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sandbox-quota", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sandbox uses sandbox quota (10 pods), not extension defaults (20).
+	sandboxPodsQuota := rq2.Spec.Hard[corev1.ResourcePods]
+	if sandboxPodsQuota.String() != "10" {
+		t.Errorf("sandbox pods quota = %s, want 10", sandboxPodsQuota.String())
+	}
+}
+
+// TestApplyCapabilityNamespacesUsesDefaults: applyCapabilityNamespaces
+// wires the CapabilityNamespaceDefaults for extension capabilities and
+// K8sSandboxSettings for the sandbox, using the real seeded definitions.
+func TestApplyCapabilityNamespacesUsesDefaults(t *testing.T) {
+	ctx := context.Background()
+
+	// Build controller-runtime fake client with seeded definitions.
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	seeds := capabilityseeds.Seeds()
+	objects := make([]client.Object, 0, len(seeds))
+	for _, seed := range seeds {
+		var cap v1alpha1.AgentCapability
+		if err := k8syaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatalf("unmarshal %s: %v", seed.ID, err)
+		}
+		// Mark all seeded capabilities as Valid so isCapabilityValid passes.
+		cap.Status.Conditions = []metav1.Condition{{
+			Type:   "Valid",
+			Status: metav1.ConditionTrue,
+			Reason: "Valid",
+		}}
+		objects = append(objects, &cap)
+	}
+	ctrlClient := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).Build()
+
+	// Build k8s fake client for namespace/quota/limitrange operations.
+	k8sClient := k8sfake.NewSimpleClientset()
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	// Set custom capability namespace defaults.
+	customDefaults := CapabilityNamespaceDefaults{
+		QuotaMaxPods:         "20",
+		QuotaCPURequests:     "8",
+		QuotaMemoryRequests:  "16Gi",
+		QuotaMemoryLimits:    "32Gi",
+		QuotaStorageRequests: "100Gi",
+		QuotaMaxPVCs:         "20",
+		DefaultRequestCPU:    "500m",
+		DefaultRequestMemory: "1Gi",
+		DefaultLimitMemory:   "4Gi",
+	}
+	if err := settings.SetCapabilityNamespaceDefaults(ctx, customDefaults); err != nil {
+		t.Fatal(err)
+	}
+
+	store := NewStore(k8sClient, newFakeDynamic(), "agenthive")
+	renderer := NewExtensionRenderer(ctrlClient, "agenthive")
+	p := &Provisioner{
+		k8s:               k8sClient,
+		store:             store,
+		agentSettings:     settings,
+		cfg:               DefaultConfig(),
+		extensionRenderer: renderer,
+	}
+
+	spec := StoredSpec{
+		Name:              "test-agent",
+		ID:                "aaaaaaaa",
+		Namespace:         "hive-aaaaaaaa",
+		K8sSandboxEnabled: true,
+		Capabilities: map[string]json.RawMessage{
+			"k8s-sandbox":   json.RawMessage("{}"),
+			"k8s-awareness": json.RawMessage("{}"),
+		},
+	}
+
+	if err := p.applyCapabilityNamespaces(ctx, spec, true); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify sandbox namespace got sandbox quota (10 pods).
+	rq, err := k8sClient.CoreV1().ResourceQuotas("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sandbox-quota", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	podsQuota := rq.Spec.Hard[corev1.ResourcePods]
+	if podsQuota.String() != "10" {
+		t.Errorf("sandbox pods quota = %s, want 10", podsQuota.String())
+	}
+
+	// Verify sandbox LimitRange uses defaults (250m cpu request).
+	lr, err := k8sClient.CoreV1().LimitRanges("hive-aaaaaaaa-sandbox").Get(ctx, "agent-sandbox-limits", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cpuReq := lr.Spec.Limits[0].DefaultRequest.Cpu()
+	if cpuReq.String() != "250m" {
+		t.Errorf("sandbox LimitRange defaultRequestCpu = %s, want 250m", cpuReq.String())
+	}
+}
+
+// TestRegistryEquivalence: the registry capability namespace gets the
+// correct NetworkPolicies: default-deny, allow-registry-from-agent,
+// allow-registry-from-buildkit (TCP 5000), and nothing broader. The
+// agent namespace has no allow-registry-from-same-namespace policy.
+func TestRegistryEquivalence(t *testing.T) {
+	ctx := context.Background()
+
+	// Build controller-runtime fake client with the real registry seed.
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := k8syaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+
+	// Build k8s fake client for namespace/NP operations.
+	k8sClient := k8sfake.NewSimpleClientset()
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	store := NewStore(k8sClient, newFakeDynamic(), "agenthive")
+	renderer := NewExtensionRenderer(ctrlClient, "agenthive")
+	p := &Provisioner{
+		k8s:               k8sClient,
+		store:             store,
+		agentSettings:     settings,
+		cfg:               DefaultConfig(),
+		extensionRenderer: renderer,
+	}
+
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+		Capabilities: map[string]json.RawMessage{
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+
+	if err := p.applyCapabilityNamespaces(ctx, spec, true); err != nil {
+		t.Fatal(err)
+	}
+
+	regNS := "hive-aaaaaaaa-registry"
+
+	// --- Registry namespace NetworkPolicies ---
+	nps, err := k8sClient.NetworkingV1().NetworkPolicies(regNS).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	npNames := make(map[string]bool)
+	for _, np := range nps.Items {
+		npNames[np.Name] = true
+	}
+
+	// Core policies must exist.
+	for _, name := range []string{"default-deny-ingress", "allow-same-namespace", "allow-registry-from-agent", "allow-registry-from-buildkit"} {
+		if !npNames[name] {
+			t.Errorf("missing NetworkPolicy %q in %s; got: %v", name, regNS, npNames)
+		}
+	}
+
+	// No allow-registry-from-same-namespace in the agent namespace.
+	agentNPs, err := k8sClient.NetworkingV1().NetworkPolicies("hive-aaaaaaaa").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, np := range agentNPs.Items {
+		if np.Name == "allow-registry-from-same-namespace" {
+			t.Error("agent namespace must not have allow-registry-from-same-namespace")
+		}
+	}
+
+	// --- allow-registry-from-agent: agent namespace peer ---
+	np, err := k8sClient.NetworkingV1().NetworkPolicies(regNS).Get(ctx, "allow-registry-from-agent", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress) != 1 || len(np.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("allow-registry-from-agent has unexpected structure: %+v", np.Spec.Ingress)
+	}
+	peer := np.Spec.Ingress[0].From[0]
+	if peer.NamespaceSelector == nil {
+		t.Fatal("allow-registry-from-agent peer has no NamespaceSelector")
+	}
+	if peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa" {
+		t.Errorf("allow-registry-from-agent peer namespace = %q, want hive-aaaaaaaa", peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+	// Port 5000.
+	if len(np.Spec.Ingress[0].Ports) != 1 {
+		t.Fatalf("expected 1 port, got %d", len(np.Spec.Ingress[0].Ports))
+	}
+	if np.Spec.Ingress[0].Ports[0].Port.IntVal != 5000 {
+		t.Errorf("allow-registry-from-agent port = %d, want 5000", np.Spec.Ingress[0].Ports[0].Port.IntVal)
+	}
+
+	// --- allow-registry-from-buildkit: build namespace + pod selector ---
+	np2, err := k8sClient.NetworkingV1().NetworkPolicies(regNS).Get(ctx, "allow-registry-from-buildkit", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np2.Spec.Ingress) != 1 || len(np2.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("allow-registry-from-buildkit has unexpected structure: %+v", np2.Spec.Ingress)
+	}
+	peer2 := np2.Spec.Ingress[0].From[0]
+	if peer2.NamespaceSelector == nil {
+		t.Fatal("allow-registry-from-buildkit peer has no NamespaceSelector")
+	}
+	if peer2.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa-build" {
+		t.Errorf("allow-registry-from-buildkit peer namespace = %q, want hive-aaaaaaaa-build", peer2.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+	if peer2.PodSelector == nil {
+		t.Fatal("allow-registry-from-buildkit peer has no PodSelector")
+	}
+	if peer2.PodSelector.MatchLabels["app"] != "hive-aaaaaaaa-buildkitd" {
+		t.Errorf("allow-registry-from-buildkit peer pod label = %q, want hive-aaaaaaaa-buildkitd", peer2.PodSelector.MatchLabels["app"])
+	}
+	// Port 5000.
+	if len(np2.Spec.Ingress[0].Ports) != 1 || np2.Spec.Ingress[0].Ports[0].Port.IntVal != 5000 {
+		t.Errorf("allow-registry-from-buildkit port = %+v, want 5000", np2.Spec.Ingress[0].Ports)
+	}
+
+	// --- Second instance's build namespace is NOT a peer ---
+	// The buildkit peer is scoped to this instance's build namespace only.
+	// Verify by checking that the namespace selector matches hive-aaaaaaaa-build,
+	// not hive-bbbbbbbb-build.
+	if peer2.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "hive-bbbbbbbb-build" {
+		t.Error("second instance's build namespace must not be a peer")
 	}
 }

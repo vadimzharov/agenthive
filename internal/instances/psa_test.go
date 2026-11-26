@@ -165,7 +165,6 @@ func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 			sawCloneJob := false
 			sawStatefulSet := false
 			sawTaskJob := false
-			sawRegistryDeployment := false
 			skippedBuildkitdCount := 0
 			skippedBuildkitdDeploymentCount := 0
 			buildkitNamespace := "test-build"
@@ -219,9 +218,7 @@ func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 						podSpec = &dep.Spec.Template.Spec
 						objMeta = &dep.Spec.Template.ObjectMeta
 						objName = dep.Name
-						if strings.HasSuffix(objName, "-registry") {
-							sawRegistryDeployment = true
-						}
+
 					case "Job":
 						var job batchv1.Job
 						if err := yaml.Unmarshal([]byte(doc), &job); err != nil {
@@ -286,9 +283,6 @@ func TestInstancePodsMeetNamespacePSA(t *testing.T) {
 			}
 			if tc.mode == "task" && !sawTaskJob {
 				t.Error("task Job was not rendered -- the test did not exercise task Job PSA compliance")
-			}
-			if !sawRegistryDeployment {
-				t.Error("registry Deployment was not rendered -- the test did not exercise registry Deployment PSA compliance")
 			}
 			if skippedBuildkitdCount == 0 {
 				t.Error("no buildkitd objects were skipped -- the skip path was not exercised")

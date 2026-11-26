@@ -116,15 +116,9 @@ func TestNetworkPolicyOpen(t *testing.T) {
 	// buildkitd NetworkPolicy is now a chart template (buildkitd-networkpolicy.yaml),
 	// not created by Go code -- verified in buildkit_chart_test.go
 
-	// registry: same namespace + the instance's buildkitd in hive-<id>-build (#301)
-	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(reg.Spec.Ingress[0].From) != 2 {
-		t.Fatalf("registry from = %d, want 2", len(reg.Spec.Ingress[0].From))
-	}
-	assertBuildkitdPeer(t, reg.Spec.Ingress[0].From[1], "hive-test")
+	// registry network policies are now created by the capability namespace
+	// path (access.from), not by ensureNetworkPoliciesOpen -- verified in
+	// capabilitynamespace_test.go
 }
 
 // assertBuildkitdPeer checks a peer admits exactly the instance's buildkitd
@@ -197,15 +191,9 @@ func TestNetworkPolicyRestricted(t *testing.T) {
 	// buildkitd NetworkPolicy is now a chart template (buildkitd-networkpolicy.yaml),
 	// not created by Go code -- verified in buildkit_chart_test.go
 
-	// registry: extended with sandbox namespace
-	reg, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(reg.Spec.Ingress[0].From) != 3 {
-		t.Fatalf("registry from = %d, want 3", len(reg.Spec.Ingress[0].From))
-	}
-	assertBuildkitdPeer(t, reg.Spec.Ingress[0].From[2], "hive-test")
+	// registry network policies are now created by the capability namespace
+	// path (access.from), not by ensureNetworkPoliciesRestricted -- verified
+	// in capabilitynamespace_test.go
 }
 
 func TestNetworkPolicyRestrictedNoCiliumCRD(t *testing.T) {
@@ -791,4 +779,54 @@ func TestCiliumFalseSkipsDiscovery(t *testing.T) {
 	if p.ciliumCRDExists.Load() {
 		t.Fatal("ciliumGatewayIngress=false must leave the add-on off")
 	}
+}
+
+// TestStaleRegistryPolicyRemoved: ensureNetworkPolicies (open and restricted)
+// deletes the stale allow-registry-from-same-namespace policy that was created
+// by Go code before the registry moved to a capability namespace.
+func TestStaleRegistryPolicyRemoved(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("open", func(t *testing.T) {
+		p, client := newTestProvisionerNP(t, "none", "open", "auto", false)
+		// Pre-create the stale policy.
+		stale := &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "allow-registry-from-same-namespace",
+				Namespace: "hive-test",
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+		}
+		if _, err := client.NetworkingV1().NetworkPolicies("hive-test").Create(ctx, stale, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
+		if !apierrors.IsNotFound(err) {
+			t.Error("stale allow-registry-from-same-namespace should be removed in open mode")
+		}
+	})
+
+	t.Run("restricted", func(t *testing.T) {
+		p, client := newTestProvisionerNP(t, "local", "restricted", "auto", false)
+		stale := &networkingv1.NetworkPolicy{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "allow-registry-from-same-namespace",
+				Namespace: "hive-test",
+				Labels:    map[string]string{managedByLabel: managedByValue},
+			},
+		}
+		if _, err := client.NetworkingV1().NetworkPolicies("hive-test").Create(ctx, stale, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.ensureNetworkPolicies(ctx, "hive-test", "opencode-01"); err != nil {
+			t.Fatal(err)
+		}
+		_, err := client.NetworkingV1().NetworkPolicies("hive-test").Get(ctx, "allow-registry-from-same-namespace", metav1.GetOptions{})
+		if !apierrors.IsNotFound(err) {
+			t.Error("stale allow-registry-from-same-namespace should be removed in restricted mode")
+		}
+	})
 }

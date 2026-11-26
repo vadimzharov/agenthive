@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -304,5 +305,129 @@ func TestBuildAdditionsTaskJobSkill(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("task Job: missing skill-k8s-awareness mount (skillsDir=%s)", skillsDir)
+	}
+}
+
+// TestBuildAdditionsRegistry gives REGISTRY_HOST and the registry skill.
+func TestBuildAdditionsRegistry(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-aaaaaaaa"
+	cap := seededRegistryCR(t, ns, true)
+	c := newRendererClient(t, cap)
+	r := NewExtensionRenderer(c, ns)
+
+	spec := StoredSpec{
+		Namespace: ns,
+		Capabilities: map[string]json.RawMessage{
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+
+	additions, skills, errors := r.BuildAdditions(ctx, spec, nil, nil, RoutingSettings{})
+	if len(errors) > 0 {
+		t.Fatalf("unexpected errors: %v", errors)
+	}
+
+	// Check REGISTRY_HOST env var.
+	foundHost := false
+	for _, a := range additions {
+		for _, env := range a.Env {
+			if env.Name == "REGISTRY_HOST" && env.Value == "registry.hive-aaaaaaaa-registry.svc:5000" {
+				foundHost = true
+			}
+		}
+	}
+	if !foundHost {
+		t.Error("REGISTRY_HOST env var not found in additions")
+	}
+
+	// Check registry skill.
+	if _, ok := skills["registry"]; !ok {
+		t.Error("registry skill not in skills map")
+	}
+}
+
+func seededRegistryCR(t *testing.T, namespace string, valid bool) *v1alpha1.AgentCapability {
+	t.Helper()
+	seeds := capabilityseeds.Seeds()
+	var cap v1alpha1.AgentCapability
+	for _, s := range seeds {
+		if s.ID == "registry" {
+			if err := yaml.Unmarshal([]byte(s.YAML), &cap); err != nil {
+				t.Fatalf("unmarshal registry seed: %v", err)
+			}
+			break
+		}
+	}
+	cap.Namespace = namespace
+	if valid {
+		cap.Status.Conditions = []metav1.Condition{
+			{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "Capability definition is valid", ObservedGeneration: 1},
+		}
+	} else {
+		cap.Status.Conditions = []metav1.Condition{
+			{Type: "Valid", Status: metav1.ConditionFalse, Reason: "SchemaInvalid", Message: "validation failed", ObservedGeneration: 1},
+		}
+	}
+	return &cap
+}
+
+// TestBuildAdditionsScalarFleetDefault: a scalar fleet default (the
+// registry's label, "REG") reaches templates when nothing is stored, and a
+// stored value still wins. Object defaults are merged under partial stored
+// objects (see TestDeepMergeFleetDefaults*); scalars must not be dropped.
+func TestBuildAdditionsScalarFleetDefault(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-aaaaaaaa"
+	for _, tc := range []struct {
+		name   string
+		stored map[string]map[string]interface{}
+		want   string
+	}{
+		{"default", nil, "REG"},
+		{"stored", map[string]map[string]interface{}{"registry": {"label": "MINE"}}, "MINE"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cap := seededRegistryCR(t, ns, true)
+			cap.Spec.Agent.Env = append(cap.Spec.Agent.Env, v1alpha1.EnvEntry{Name: "REG_LABEL", Value: "{{ .fleet.label }}"})
+			r := NewExtensionRenderer(newRendererClient(t, cap), ns)
+			spec := StoredSpec{Namespace: ns, Capabilities: map[string]json.RawMessage{"registry": json.RawMessage(`{}`)}}
+			additions, _, errs := r.BuildAdditions(ctx, spec, tc.stored, nil, RoutingSettings{})
+			if len(errs) > 0 {
+				t.Fatalf("unexpected errors: %v", errs)
+			}
+			got := ""
+			for _, a := range additions {
+				for _, env := range a.Env {
+					if env.Name == "REG_LABEL" {
+						got = env.Value
+					}
+				}
+			}
+			if got != tc.want {
+				t.Errorf("REG_LABEL = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseFleetDefault(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want interface{}
+	}{
+		{`"delete"`, "delete"},
+		{`3`, float64(3)},
+		{`true`, true},
+		{`{"repository":"r","tag":"2"}`, map[string]interface{}{"repository": "r", "tag": "2"}},
+		{`"{\"repository\":\"r\",\"tag\":\"2\"}"`, map[string]interface{}{"repository": "r", "tag": "2"}},
+	} {
+		got := parseFleetDefault(json.RawMessage(tc.raw))
+		if !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("parseFleetDefault(%s) = %#v, want %#v", tc.raw, got, tc.want)
+		}
+	}
+	if parseFleetDefault(nil) != nil {
+		t.Error("parseFleetDefault(nil) should be nil")
 	}
 }

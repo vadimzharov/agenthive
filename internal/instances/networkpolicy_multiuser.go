@@ -50,9 +50,8 @@ func (p *Provisioner) ensureNetworkPolicies(ctx context.Context, namespace, work
 }
 
 // buildkitdPeer matches the instance's own buildkitd, which runs in
-// hive-<id>-build (#281) and pushes to the in-namespace registry. The
-// policy keeps its historical "allow-registry-from-same-namespace" name so
-// existing objects are updated in place (#301).
+// hive-<id>-build (#281) and pushes to the registry in
+// hive-<id>-registry.
 func buildkitdPeer(namespace string) networkingv1.NetworkPolicyPeer {
 	return networkingv1.NetworkPolicyPeer{
 		NamespaceSelector: &metav1.LabelSelector{
@@ -66,6 +65,11 @@ func buildkitdPeer(namespace string) networkingv1.NetworkPolicyPeer {
 
 // ensureNetworkPoliciesOpen is the current unrestricted behavior (auth.mode=none).
 func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, workloadName string) error {
+	// Delete stale policy from before the registry moved to a capability
+	// namespace (allow-registry-from-same-namespace was created by Go code
+	// in the agent namespace, not Helm, so Helm won't remove it).
+	_ = p.deleteAgentHivePolicy(ctx, namespace, "allow-registry-from-same-namespace")
+
 	denyAll := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "default-deny-ingress",
@@ -98,28 +102,7 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 		},
 	}
 
-	allowRegistry := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-registry-from-same-namespace",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-registry"}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{
-					{PodSelector: &metav1.LabelSelector{}},
-					buildkitdPeer(namespace),
-				},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(5000))},
-				},
-			}},
-		},
-	}
-
-	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowRegistry} {
+	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress} {
 		np := np
 		if err := upsert(ctx, func() error {
 			_, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Create(ctx, np, metav1.CreateOptions{})
@@ -143,6 +126,10 @@ func (p *Provisioner) ensureNetworkPoliciesOpen(ctx context.Context, namespace, 
 //
 // Buildkitd/registry policies are extended with the sandbox namespace selector.
 func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, namespace, workloadName string) error {
+	// Delete stale policy from before the registry moved to a capability
+	// namespace.
+	_ = p.deleteAgentHivePolicy(ctx, namespace, "allow-registry-from-same-namespace")
+
 	// Default deny ingress (same as open mode).
 	denyAll := &networkingv1.NetworkPolicy{
 		ObjectMeta: metav1.ObjectMeta{
@@ -213,32 +200,7 @@ func (p *Provisioner) ensureNetworkPoliciesRestricted(ctx context.Context, names
 		},
 	}
 
-	// Registry: extended with sandbox namespace (and buildkitd, see buildkitdPeer).
-	allowRegistry := &networkingv1.NetworkPolicy{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "allow-registry-from-same-namespace",
-			Namespace: namespace,
-			Labels:    map[string]string{managedByLabel: managedByValue},
-		},
-		Spec: networkingv1.NetworkPolicySpec{
-			PodSelector: metav1.LabelSelector{MatchLabels: map[string]string{"app": namespace + "-registry"}},
-			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeIngress},
-			Ingress: []networkingv1.NetworkPolicyIngressRule{{
-				From: []networkingv1.NetworkPolicyPeer{
-					{PodSelector: &metav1.LabelSelector{}},
-					{NamespaceSelector: &metav1.LabelSelector{
-						MatchLabels: map[string]string{"kubernetes.io/metadata.name": sandboxNS},
-					}},
-					buildkitdPeer(namespace),
-				},
-				Ports: []networkingv1.NetworkPolicyPort{
-					{Port: ptrIntOrString(intstr.FromInt32(5000))},
-				},
-			}},
-		},
-	}
-
-	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress, allowRegistry} {
+	for _, np := range []*networkingv1.NetworkPolicy{denyAll, allowIngress} {
 		np := np
 		if err := upsert(ctx, func() error {
 			_, err := p.k8s.NetworkingV1().NetworkPolicies(namespace).Create(ctx, np, metav1.CreateOptions{})

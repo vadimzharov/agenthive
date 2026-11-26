@@ -94,12 +94,12 @@ func TestCatalogListReturnsAllCapabilities(t *testing.T) {
 		t.Fatalf("decode: %v\nbody: %s", err, body[:min(500, len(body))])
 	}
 
-	if len(entries) != 6 {
-		t.Fatalf("got %d entries, want 6", len(entries))
+	if len(entries) != 5 {
+		t.Fatalf("got %d entries, want 5", len(entries))
 	}
 
-	// Check order (k8s-awareness and code-server removed from hard-coded catalog, now CR-based #325).
-	wantIDs := []string{"toolbox", "terminal", "browser", "buildkit", "registry", "k8s-sandbox"}
+	// Check order (k8s-awareness, code-server, and registry removed from hard-coded catalog, now CR-based).
+	wantIDs := []string{"toolbox", "terminal", "browser", "buildkit", "k8s-sandbox"}
 	for i, want := range wantIDs {
 		if entries[i].ID != want {
 			t.Errorf("entries[%d].id = %q, want %q", i, entries[i].ID, want)
@@ -717,18 +717,18 @@ func TestFleetSettingsTwoCapabilitiesSequential(t *testing.T) {
 		t.Fatalf("PUT buildkit status = %d, body: %s", rec.Code, rec.Body.String())
 	}
 
-	// PUT registry image.
+	// PUT browser image.
 	body2 := map[string]interface{}{
 		"values": map[string]interface{}{
 			"image": map[string]interface{}{
-				"repository": "new-registry",
-				"tag":        "3",
+				"repository": "new-browser",
+				"tag":        "1",
 			},
 		},
 	}
-	rec = doCatalogRequest(s, "PUT", "/api/capabilities/registry/fleet-settings", body2)
+	rec = doCatalogRequest(s, "PUT", "/api/capabilities/browser/fleet-settings", body2)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT registry status = %d, body: %s", rec.Code, rec.Body.String())
+		t.Fatalf("PUT browser status = %d, body: %s", rec.Code, rec.Body.String())
 	}
 
 	// Verify buildkit still has new value.
@@ -740,12 +740,12 @@ func TestFleetSettingsTwoCapabilitiesSequential(t *testing.T) {
 		t.Errorf("buildkit image = %v, want new-buildkit", img["repository"])
 	}
 
-	// Verify registry has new value.
-	rec = doCatalogRequest(s, "GET", "/api/capabilities/registry/fleet-settings", nil)
+	// Verify browser has new value.
+	rec = doCatalogRequest(s, "GET", "/api/capabilities/browser/fleet-settings", nil)
 	json.NewDecoder(rec.Body).Decode(&resp)
 	img, _ = resp.Values["image"].(map[string]interface{})
-	if img["repository"] != "new-registry" {
-		t.Errorf("registry image = %v, want new-registry", img["repository"])
+	if img["repository"] != "new-browser" {
+		t.Errorf("browser image = %v, want new-browser", img["repository"])
 	}
 }
 
