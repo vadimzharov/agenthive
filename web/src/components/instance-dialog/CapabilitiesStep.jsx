@@ -6,6 +6,7 @@ import { Card } from "../ui/card";
 import { AddedPicker } from "./AddedPicker";
 import { CapabilityView } from "./CapabilityView";
 import { HintButton } from "./HintButton";
+import { capabilityIdsForDisplay } from "./capabilityPayload.js";
 
 function compatible(capability, agentType, mode) {
   const compatibility = capability.compatibility || {};
@@ -39,18 +40,19 @@ export function CapabilitiesStep({
   const [viewCap, setViewCap] = useState(null);
 
   const compatibleCaps = useMemo(() =>
-    catalog.filter((c) => compatible(c, agentType, mode) && c.id !== "toolbox"),
+    catalog.filter((c) => compatible(c, agentType, mode)),
     [catalog, agentType, mode]
   );
 
+  const addedIds = useMemo(() => new Set(capabilityIdsForDisplay(selected)), [selected]);
   const added = useMemo(() =>
-    compatibleCaps.filter((c) => Object.hasOwn(selected, c.id)),
-    [compatibleCaps, selected]
+    compatibleCaps.filter((c) => addedIds.has(c.id)),
+    [compatibleCaps, addedIds]
   );
 
   const notAdded = useMemo(() =>
-    compatibleCaps.filter((c) => !Object.hasOwn(selected, c.id)),
-    [compatibleCaps, selected]
+    compatibleCaps.filter((c) => !addedIds.has(c.id)),
+    [compatibleCaps, addedIds]
   );
 
   const unavailable = useMemo(() =>
