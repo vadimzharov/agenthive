@@ -32,11 +32,16 @@ func capabilityChartItemResults(items []v1alpha1.StepItem, err error) []v1alpha1
 		}
 		return result
 	}
+	// Capabilities are applied in sorted order and the first error stops
+	// the step: items before the failed one were installed.
 	message := err.Error()
 	for i := range result {
 		if strings.HasPrefix(message, "capability "+result[i].Name+":") {
 			result[i].State = v1alpha1.StepFailed
 			result[i].Error = message
+			for j := 0; j < i; j++ {
+				result[j].State = v1alpha1.StepDone
+			}
 			break
 		}
 	}
@@ -57,7 +62,9 @@ func capabilityChartItems(ctx context.Context, spec StoredSpec, renderer *Extens
 	var items []v1alpha1.StepItem
 	for _, id := range ids {
 		cap, err := renderer.GetCapabilityCR(ctx, id)
-		if err == nil && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
+		// Same filter as applyCapabilityCharts, so a skipped (invalid)
+		// definition isn't listed and then reported as done.
+		if err == nil && isCapabilityValid(cap) && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
 			items = append(items, v1alpha1.StepItem{Name: id, State: v1alpha1.StepPending})
 		}
 	}

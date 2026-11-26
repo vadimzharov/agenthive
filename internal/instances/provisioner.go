@@ -70,7 +70,13 @@ type Provisioner struct {
 }
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
-	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, capabilityCharts: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	// Assign only a non-nil installer: a nil *helmutil.Installer stored in
+	// the interface would be a typed nil, pass the "== nil" checks, and
+	// panic on the first chart call.
+	if helm != nil {
+		p.capabilityCharts = helm
+	}
 	p.hostCache = newHostnameCache(p.buildHostIndex)
 	return p
 }
@@ -2281,10 +2287,11 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 		cap, err := p.getSandboxCapability(ctx)
 		if err == nil {
 			capNS := spec.sandboxNamespace()
-			if cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
-				if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
-					return fmt.Errorf("k8s-sandbox: uninstalling chart: %w", err)
-				}
+			// Uninstall whatever the definition says now: a release installed
+			// under an earlier definition with a chart must not be left behind
+			// (Uninstall ignores a missing release).
+			if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
+				return fmt.Errorf("k8s-sandbox: uninstalling chart: %w", err)
 			}
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
@@ -2332,10 +2339,10 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 			deletePolicy = "retain"
 		}
 
-		if cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
-			if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
-				return fmt.Errorf("capability %s: uninstalling chart: %w", id, err)
-			}
+		// Unconditional, as above: the chart may have been removed from the
+		// definition after the release was installed.
+		if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
+			return fmt.Errorf("capability %s: uninstalling chart: %w", id, err)
 		}
 		// Remove RBAC.
 		_ = p.teardownCapabilityRBAC(ctx, capNS)
@@ -2553,10 +2560,9 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 				deletePolicy = "retain"
 			}
 		}
-		if cap != nil && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
-			if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
-				return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
-			}
+		// Unconditional: the definition may be gone or no longer have a chart.
+		if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
+			return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
 		}
 		_ = p.teardownCapabilityRBAC(ctx, ns.Name)
 		if cap != nil {

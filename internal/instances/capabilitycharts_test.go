@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -24,6 +25,7 @@ type recordingCapabilityCharts struct {
 	calls      []string
 	manifest   string
 	installErr error
+	values     map[string]interface{}
 }
 
 func (r *recordingCapabilityCharts) RenderChart(_ context.Context, namespace, name string, _ *chart.Chart, _ map[string]interface{}) (*release.Release, error) {
@@ -31,8 +33,9 @@ func (r *recordingCapabilityCharts) RenderChart(_ context.Context, namespace, na
 	return &release.Release{Manifest: r.manifest}, nil
 }
 
-func (r *recordingCapabilityCharts) InstallOrUpgradeChart(_ context.Context, namespace, name string, _ *chart.Chart, _ map[string]interface{}, _ postrender.PostRenderer) (*release.Release, error) {
+func (r *recordingCapabilityCharts) InstallOrUpgradeChart(_ context.Context, namespace, name string, _ *chart.Chart, values map[string]interface{}, _ postrender.PostRenderer) (*release.Release, error) {
 	r.calls = append(r.calls, "install:"+namespace+":"+name)
+	r.values = values
 	return nil, r.installErr
 }
 
@@ -58,7 +61,7 @@ func seededChartProvisioner(t *testing.T) (*Provisioner, *recordingCapabilityCha
 	definition.Namespace = "agenthive"
 	definition.Spec.ShortName = "code"
 	definition.Spec.Namespace = &v1alpha1.CapabilityNamespaceSpec{PodSecurity: "restricted"}
-	definition.Spec.Chart = &v1alpha1.CapabilityChartSpec{Oci: "builtin://registry", Values: "persistence:\\n  size: 10Gi"}
+	definition.Spec.Chart = &v1alpha1.CapabilityChartSpec{Oci: "builtin://registry", Values: "namespace: {{ .namespace }}\npersistence:\n  size: 10Gi\n"}
 	definition.Status.Conditions = append(definition.Status.Conditions, metav1.Condition{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", LastTransitionTime: metav1.Now(), Message: "valid"})
 	scheme := runtime.NewScheme()
 	_ = v1alpha1.AddToScheme(scheme)
@@ -179,5 +182,68 @@ func TestApplyCapabilityChartsValidationFailureSkipsInstall(t *testing.T) {
 	}
 	if len(installer.calls) != 1 || installer.calls[0][:7] != "render:" {
 		t.Fatalf("calls = %v, want render only", installer.calls)
+	}
+}
+
+// The values template is rendered with the capability's template data and
+// parsed as YAML before install.
+func TestApplyCapabilityChartsRendersValues(t *testing.T) {
+	p, installer, id := seededChartProvisioner(t)
+	spec := StoredSpec{ID: "aaaaaaaa", Name: "agent", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{id: json.RawMessage(`{}`)}}
+	if err := p.applyCapabilityCharts(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if got := installer.values["namespace"]; got != "hive-aaaaaaaa-code" {
+		t.Errorf("values.namespace = %v, want the capability namespace", got)
+	}
+	persistence, _ := installer.values["persistence"].(map[string]interface{})
+	if persistence["size"] != "10Gi" {
+		t.Errorf("values.persistence = %v, want size 10Gi", installer.values["persistence"])
+	}
+}
+
+// A release installed while the definition had a chart is uninstalled even
+// after the chart was removed from the definition.
+func TestTeardownUninstallsChartRemovedFromDefinition(t *testing.T) {
+	definition := chartDefinitionForTest(t, "code-server")
+	definition.Spec.Chart = nil
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-aaaaaaaa-code", Labels: map[string]string{instanceIDLabel: "aaaaaaaa", "agenthive.io/capability": "code-server"}}}
+	p, _ := newCapabilityTestProvisioner(t, ns)
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	p.extensionRenderer = NewExtensionRenderer(fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(definition).Build(), "agenthive")
+	installer := &recordingCapabilityCharts{}
+	p.capabilityCharts = installer
+	spec := StoredSpec{ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{}`)}}
+	if err := p.teardownCapabilityNamespaces(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if len(installer.calls) == 0 || installer.calls[0] != "uninstall:hive-aaaaaaaa-code:hive-aaaaaaaa-code" {
+		t.Fatalf("calls = %v, want an uninstall of the capability release", installer.calls)
+	}
+}
+
+// NewProvisioner without a Helm installer must leave capabilityCharts nil
+// (not a typed nil), so chart teardown is a no-op instead of a panic.
+func TestNewProvisionerWithoutHelmHasNoChartInstaller(t *testing.T) {
+	p := NewProvisioner(fake.NewSimpleClientset(), nil, nil, nil, nil, nil, nil, nil, ProvisionerConfig{}, nil)
+	if p.capabilityCharts != nil {
+		t.Fatalf("capabilityCharts = %#v, want nil", p.capabilityCharts)
+	}
+	if err := p.uninstallCapabilityChart(context.Background(), "hive-aaaaaaaa-code"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCapabilityChartItemResults(t *testing.T) {
+	items := []v1alpha1.StepItem{{Name: "a"}, {Name: "b"}, {Name: "c"}}
+	got := capabilityChartItemResults(items, fmt.Errorf("capability b: installing chart: boom"))
+	if got[0].State != v1alpha1.StepDone || got[1].State != v1alpha1.StepFailed || got[2].State == v1alpha1.StepDone || got[2].State == v1alpha1.StepFailed {
+		t.Fatalf("states = %v %v %v, want done, failed, not run", got[0].State, got[1].State, got[2].State)
+	}
+	for _, item := range capabilityChartItemResults(items, nil) {
+		if item.State != v1alpha1.StepDone {
+			t.Fatalf("item %s = %v after success, want done", item.Name, item.State)
+		}
 	}
 }
