@@ -82,6 +82,22 @@ func TestApplyCapabilityChartsRenderBeforeInstall(t *testing.T) {
 	}
 }
 
+func TestCapabilityChartStepSkippedWithoutCharts(t *testing.T) {
+	p, _, id := seededChartProvisioner(t)
+	cap, err := p.extensionRenderer.GetCapabilityCR(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cap.Spec.Chart = nil
+	if err := p.extensionRenderer.capClient.Update(context.Background(), cap); err != nil {
+		t.Fatal(err)
+	}
+	spec := StoredSpec{Capabilities: map[string]json.RawMessage{id: json.RawMessage(`{}`)}}
+	if items := capabilityChartItems(context.Background(), spec, p.extensionRenderer); len(items) != 0 {
+		t.Fatalf("chart items = %v, want none", items)
+	}
+}
+
 func TestApplyCapabilityChartsValidationFailureSkipsInstall(t *testing.T) {
 	p, installer, id := seededChartProvisioner(t)
 	installer.manifest = "apiVersion: apps/v1\nkind: DaemonSet\nmetadata:\n  name: forbidden\n"
