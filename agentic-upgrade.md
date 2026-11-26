@@ -408,21 +408,27 @@ Post-upgrade actions agreed in step 4:
 The capability catalog release introduces several changes that take effect
 on the next Update of each affected instance:
 
-- **Registry move.** If the agent has `registryEnabled`, the next Update
+- **Registry move.** If the agent has the registry capability, the next Update
   moves the registry Deployment out of `hive-<id>` into
   `hive-<id>-registry` (PSA `restricted`). Existing images in the registry
   are *not* carried over automatically, and the old registry PVC is deleted
   after the move. If you need to preserve images, copy them out with
   `skopeo` or `crane` before running Update. After the move, `REGISTRY_HOST`
   changes to `registry.hive-<id>-registry.svc:5000`.
-- **Sandbox PSA change.** The sandbox namespace PSA enforcement is updated
-  from `baseline` to `restricted` on the next Update (if the admin has not
-  configured it otherwise). Workloads that currently rely on `baseline`
-  (e.g. running as root) will fail unless the admin sets the sandbox PSA
-  to `baseline` in Settings.
+- **Sandbox pod security is applied per agent.** Changing the sandbox's
+  Pod Security setting (`restricted` by default, or `baseline`) no longer
+  relabels every sandbox namespace at once: each affected agent shows
+  **Update available**, and its `hive-<id>-sandbox` namespace gets the new
+  level when that agent is updated.
 - **Fleet key migration.** Legacy `harness.registry.*` fleet settings are
   migrated to `capability.registry.*` at startup. The old keys are no
   longer written after this release.
+- **Capability-namespace defaults.** Harness → Capabilities → *Namespace
+  defaults* sets the ResourceQuota and LimitRange of capability namespaces
+  such as `hive-<id>-registry` (a definition can set its own
+  `namespace.quota`). Changing them marks the affected agents **Update
+  available**; the built-in values match what these namespaces got
+  before.
 
 ### Multi-user upgrade
 

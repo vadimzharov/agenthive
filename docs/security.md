@@ -387,8 +387,9 @@ Read this before exposing AgentHive beyond your own workstation.
   declare a `namespace` block in their `AgentCapability` definition
   (registry, k8s-sandbox, …) run in a dedicated namespace. Each one gets:
   Pod Security Admission ≤ `baseline` (the registry uses `restricted`);
-  a ResourceQuota and LimitRange from the Harness defaults or the
-  capability's own definition (if it sets its own); a default-deny
+  a ResourceQuota and LimitRange from the Harness defaults (Harness →
+  Capabilities → *Namespace defaults*), where the definition's own
+  `namespace.quota` overrides the quota per resource; a default-deny
   ingress NetworkPolicy; and per-peer allow policies from the definition's
   `access` entries (e.g. `allow-registry-from-agent`,
   `allow-registry-from-buildkit` on TCP 5000). The sandbox namespace also
@@ -408,11 +409,21 @@ Read this before exposing AgentHive beyond your own workstation.
   (browser, code-server, extension containers) never receive the token,
   and extension definitions cannot mount it. This prevents a compromised
   sidecar from using the agent's Kubernetes credentials.
+- **Capability charts.** A chart that a definition installs into its
+  capability namespace (today only the built-in `builtin://registry`) is
+  rendered first and refused unless every object is one of an allowlist
+  of namespaced kinds (Deployment, StatefulSet, Job, CronJob, Pod,
+  Service, ConfigMap, Secret, PVC, ServiceAccount, PodDisruptionBudget,
+  HorizontalPodAutoscaler) in that namespace. No cluster-scoped objects,
+  DaemonSets, Ingress or HTTPRoutes (web UIs are AgentHive surfaces), and
+  no LoadBalancer or NodePort Services. The chart is installed with
+  AgentHive's own service account.
 - **Extension post-renderer allowlists.** Extension definitions render
   into the agent pod through a post-renderer that enforces strict
   allowlists:
   - **Object kinds:** ConfigMap, Secret, Service (ClusterIP or headless
-    only), PersistentVolumeClaim, Ingress, HTTPRoute. Cluster-scoped
+    only), PersistentVolumeClaim, Ingress, HTTPRoute (the kinds
+    AgentHive's surfaces use). Cluster-scoped
     resources, DaemonSets, LoadBalancer and NodePort Services are blocked.
   - **Volumes:** `emptyDir`, `downwardAPI`, `secret`, `configMap`,
     `persistentVolumeClaim`, `projected` (secret/configMap/downwardAPI
@@ -523,7 +534,7 @@ summarizes the security posture of each container.
 
 ## Namespaces and Pod Security Admission
 
-Each instance can span up to three namespaces:
+Each instance can span several namespaces:
 
 | Namespace | PSA enforce | PSA audit/warn | Purpose |
 |---|---|---|---|

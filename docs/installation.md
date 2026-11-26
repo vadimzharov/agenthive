@@ -287,7 +287,7 @@ Each agent instance runs in its own namespace (`hive-<id>`). When
 `buildkitEnabled` is set, a second namespace `hive-<id>-build` is created
 for the buildkitd Deployment, Service, and cache PVC. When
 `k8sSandboxEnabled` is set, a third namespace `hive-<id>-sandbox` is used
-for the agent's deployed workloads. When `registryEnabled` is set,
+for the agent's deployed workloads. When the registry capability is on,
 `hive-<id>-registry` is created for the container registry (PSA
 `restricted`). Other extension capabilities with a `namespace` block in
 their definition (e.g. k8s-sandbox) also get a dedicated namespace

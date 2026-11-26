@@ -970,9 +970,11 @@ at startup (`internal/capabilityseeds/seeds/`). See
 [docs/design/capabilities.md](design/capabilities.md) for the design
 rationale and schema.
 
-Each seeded built-in is re-created at every AgentHive startup. If an
-admin has edited the CR, the seed preserves their changes and sets the
-`newerBuiltInAvailable` flag on the `DefinitionStatus`. The admin can
+Each seeded built-in is re-created at every AgentHive startup. An
+unmodified built-in is updated to the new release's version. If an admin
+has edited it, the seed keeps their changes, and when the built-in itself
+changed since then, it sets `newerBuiltInAvailable` (shown as **Newer
+built-in available** with a diff in the Harness). The admin can
 reset to the built-in with `POST /api/capabilities/{id}/reset`. To stop
 offering a built-in, disable it with gating; deleting the CR is blocked
 by the `agenthive.io/in-use` finalizer while any `AgentInstance`
@@ -999,11 +1001,15 @@ and default-deny NetworkPolicy. It also tears down namespaces for
 capabilities no longer in the spec, honoring the definition's delete
 policy (`delete` or `retain`).
 
-**`builtin://` charts.** Extension definitions can declare a chart under
-`spec.definition.chart` with the `builtin://` scheme
-(e.g. `builtin://registry`, `builtin://k8s-sandbox`). These charts are
-embedded in the binary and installed into the capability namespace during
-reconcile, using fleet settings and per-instance settings as Helm values.
+**`builtin://` charts.** An extension definition with a `namespace` block
+can declare a chart in `spec.chart` (`oci: builtin://registry`,
+`version`, templated `values`). `builtin://` charts are embedded in the
+binary (today only the registry's); AgentHive installs one Helm release
+per capability namespace during reconcile, with values rendered from the
+fleet and per-instance settings, and validates the rendered manifests
+first (namespaced kinds only, no DaemonSets, Ingress or HTTPRoutes, no
+LoadBalancer/NodePort Services, everything in the capability namespace).
+User-supplied OCI charts arrive with #192.
 
 ### code-server sidecar
 
@@ -1190,14 +1196,14 @@ cleanly.
 
 ### Namespace layout
 
-Each instance can span up to three namespaces:
+Each instance can span several namespaces:
 
 | Namespace | PSA | Contents |
 |---|---|---|
 | `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | Agent pod (StatefulSet or Job), sidecars (browser, code-server), init containers |
 | `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `buildkitEnabled`) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `k8sSandboxEnabled`) |
-| `hive-<id>-registry` | `restricted` | Container registry Deployment + Service + PVC (only when `registryEnabled`) |
+| `hive-<id>-registry` | `restricted` | Container registry Deployment + Service + PVC (when the registry capability is on) |
 | `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | Capability namespace for extensions with a `namespace` block |
 
 The browser sidecar is the only component that lowers `hive-<id>` from
