@@ -1215,7 +1215,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             LLM gateway (Agent step) owns <code>provider.llm</code>'s <code>npm</code>, <code>name</code>,{" "}
             <code>options.baseURL</code>, <code>options.apiKey</code> and which models exist; per-model
             settings (<code>name</code>, <code>limit</code>, ...) and other options you add there are kept.
-            A model that isn't in the LLM provider's model list is removed. A <code>"model"</code> key you
+            A model that isn't in the LLM gateway's model list is removed. A <code>"model"</code> key you
             set here wins over "Make this the default model". opencode only -- Claude
             Code and Codex CLI have no equivalent config file here (Codex's system gateway defaults live
             entirely in the LLM provider tab instead).
