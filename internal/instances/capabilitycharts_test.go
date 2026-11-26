@@ -405,11 +405,11 @@ func TestDeepMergeFleetDefaultsFullyStored(t *testing.T) {
 	ctrlClient := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
 
 	k8sClient := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}, Data: map[string]string{
-		"capability.registry.image.repository": "myregistry",
-		"capability.registry.image.tag":        "latest",
-		"capability.registry.resources.requests.cpu":     "100m",
-		"capability.registry.resources.requests.memory":  "128Mi",
-		"capability.registry.resources.limits.memory":    "1Gi",
+		"capability.registry.image.repository":          "myregistry",
+		"capability.registry.image.tag":                 "latest",
+		"capability.registry.resources.requests.cpu":    "100m",
+		"capability.registry.resources.requests.memory": "128Mi",
+		"capability.registry.resources.limits.memory":   "1Gi",
 	}})
 	settings := NewAgentSettingsStore(k8sClient, "agenthive")
 	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
