@@ -76,27 +76,6 @@ function NeedsToolbox({ what }) {
   );
 }
 
-// A library item (credential or custom skill) this instance still refers
-// to but that no longer exists -- deleted by hand in Kubernetes, or before
-// the in-use delete checks existed (issue #101). Shown checked so the
-// admin can see it and uncheck it to detach; the backend rejects saving
-// while it's still attached.
-// credential: a credential reference missing from the caller's list may
-// also exist but be invisible to them -- unshared by an admin, or another
-// user's credential on an instance an admin is editing -- and the server
-// keeps those attached (#227), so don't claim it's gone.
-function MissingRefRow({ name, onDetach, credential = false }) {
-  return (
-    <label className="flex items-center gap-2 text-sm text-destructive">
-      <Checkbox checked onCheckedChange={(v) => v !== true && onDetach()} />
-      <span>
-        <span className="font-medium">{name}</span> --{" "}
-        {credential ? "not in your credentials (deleted, or no longer shared with you); uncheck to detach" : "no longer exists; uncheck to detach"}
-      </span>
-    </label>
-  );
-}
-
 // [request field, hostTouched key, defaultHosts surface name] for the
 // agent's own public hostname. On Create, a field the user never edited is
 // omitted from the request so the server assigns hive-<id>-<suffix>.
@@ -2047,6 +2026,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       names={form.customSkills}
                       library={customSkills}
                       outdated={(editingName && instance?.skillsOutdated) || []}
+                      missing={missingSkills}
                       onAdd={() => setSkillPickerOpen(true)}
                       onView={(skill) => {
                         if (!skill?._builtIn) {
@@ -2062,19 +2042,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         });
                       }}
                       onRemove={(name) => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((n) => n !== name) }))}
-                    >
-                      {missingSkills.length > 0 && (
-                        <div className="mb-2 space-y-1.5 rounded-[10px] border border-red-500/55 p-2">
-                          {missingSkills.map((n) => (
-                            <MissingRefRow
-                              key={n}
-                              name={n}
-                              onDetach={() => setForm((f) => ({ ...f, customSkills: f.customSkills.filter((x) => x !== n) }))}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </SkillsStep>
+                    />
                   </>
                 )}
               </div>
