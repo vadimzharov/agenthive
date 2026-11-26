@@ -70,12 +70,78 @@ kind: Service
 metadata:
   name: registry
 spec:
+  type: ClusterIP
   selector:
     app: registry
   ports:
     - port: 5000
 `,
 			wantErr: false,
+		},
+		{
+			name:      "service type unset passes",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+spec:
+  ports:
+    - port: 5000
+`,
+			wantErr: false,
+		},
+		{
+			name:      "service NodePort refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+spec:
+  type: NodePort
+`,
+			wantErr:  true,
+			contains: "NodePort",
+		},
+		{
+			name:      "service LoadBalancer refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+spec:
+  type: LoadBalancer
+`,
+			wantErr:  true,
+			contains: "LoadBalancer",
+		},
+		{
+			name:      "service ExternalName refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+spec:
+  type: ExternalName
+`,
+			wantErr:  true,
+			contains: "ExternalName",
+		},
+		{
+			name:      "service externalIPs refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Service
+metadata:
+  name: registry
+spec:
+  externalIPs: [192.0.2.10]
+`,
+			wantErr:  true,
+			contains: "externalIPs",
 		},
 		{
 			name:      "configmap passes",
@@ -118,17 +184,136 @@ spec:
 			wantErr: false,
 		},
 		{
-			name:      "networkpolicy passes",
+			name:      "networkpolicy refused",
 			namespace: "hive-test-registry",
 			manifests: `apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: default-deny
-spec:
-  podSelector: {}
-  policyTypes: ["Ingress"]
 `,
-			wantErr: false,
+			wantErr:  true,
+			contains: "NetworkPolicy",
+		},
+		{
+			name:      "resourcequota refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: quota
+`,
+			wantErr:  true,
+			contains: "ResourceQuota",
+		},
+		{
+			name:      "limitrange refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: LimitRange
+metadata:
+  name: limits
+`,
+			wantErr:  true,
+			contains: "LimitRange",
+		},
+		{
+			name:      "endpoints refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Endpoints
+metadata:
+  name: external
+`,
+			wantErr:  true,
+			contains: "Endpoints",
+		},
+		{
+			name:      "endpointslice refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: external
+`,
+			wantErr:  true,
+			contains: "EndpointSlice",
+		},
+		{
+			name:      "referencegrant refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: grant
+`,
+			wantErr:  true,
+			contains: "ReferenceGrant",
+		},
+		{
+			name:      "binding refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Binding
+metadata:
+  name: binding
+`,
+			wantErr:  true,
+			contains: "Binding",
+		},
+		{
+			name:      "event refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Event
+metadata:
+  name: event
+`,
+			wantErr:  true,
+			contains: "Event",
+		},
+		{
+			name:      "lease refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: coordination.k8s.io/v1
+kind: Lease
+metadata:
+  name: lease
+`,
+			wantErr:  true,
+			contains: "Lease",
+		},
+		{
+			name:      "podtemplate refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: PodTemplate
+metadata:
+  name: template
+`,
+			wantErr:  true,
+			contains: "PodTemplate",
+		},
+		{
+			name:      "replicationcontroller refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: ReplicationController
+metadata:
+  name: controller
+`,
+			wantErr:  true,
+			contains: "ReplicationController",
+		},
+		{
+			name:      "replicaset refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: apps/v1
+kind: ReplicaSet
+metadata:
+  name: replicas
+`,
+			wantErr:  true,
+			contains: "ReplicaSet",
 		},
 		{
 			name:      "daemonset refused",
@@ -331,6 +516,80 @@ subjects: []
 			contains: "RoleBinding",
 		},
 		{
+			name:      "deployment kind in another group refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: example.com/v1
+kind: Deployment
+metadata:
+  name: custom
+`,
+			wantErr:  true,
+			contains: "Deployment",
+		},
+		{
+			name:      "generateName deployment passes",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  generateName: registry-
+spec:
+  selector:
+    matchLabels:
+      app: registry
+  template:
+    metadata:
+      labels:
+        app: registry
+    spec:
+      containers:
+        - name: registry
+          image: registry:2
+`,
+			wantErr: false,
+		},
+		{
+			name:      "generateName unknown kind refused",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  generateName: daemon-
+`,
+			wantErr:  true,
+			contains: "DaemonSet",
+		},
+		{
+			name:      "missing apiVersion rejected",
+			namespace: "hive-test-registry",
+			manifests: `kind: Pod
+metadata:
+  name: pod
+`,
+			wantErr:  true,
+			contains: "apiVersion",
+		},
+		{
+			name:      "missing kind rejected",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+metadata:
+  name: pod
+`,
+			wantErr:  true,
+			contains: "apiVersion and kind",
+		},
+		{
+			name:      "missing name and generateName rejected",
+			namespace: "hive-test-registry",
+			manifests: `apiVersion: v1
+kind: Pod
+metadata: {}
+`,
+			wantErr:  true,
+			contains: "name or generateName",
+		},
+		{
 			name:      "wrong namespace refused",
 			namespace: "hive-test-registry",
 			manifests: `apiVersion: apps/v1
@@ -367,8 +626,8 @@ data:
 `,
 			hooks: []*release.Hook{
 				{
-					Name:     "pre-install",
-					Kind:     "DaemonSet",
+					Name: "pre-install",
+					Kind: "DaemonSet",
 					Manifest: `apiVersion: apps/v1
 kind: DaemonSet
 metadata:
