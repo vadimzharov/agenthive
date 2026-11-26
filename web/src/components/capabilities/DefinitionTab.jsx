@@ -91,7 +91,7 @@ function yamlErrorText(yamlError) {
 // itself and reports every loaded or saved definition to the parent
 // (onDefinitionChange), which shows the status banners and owns Reset. The
 // parent remounts this tab (key) after a reset so the draft reloads.
-export function DefinitionTab({ id, onDefinitionChange }) {
+export function DefinitionTab({ id, onDefinitionChange, onSaved }) {
   const [definition, setDefinition] = useState(null);
   const [draft, setDraft] = useState(null);
   const [yamlMode, setYamlMode] = useState(false);
@@ -195,6 +195,7 @@ export function DefinitionTab({ id, onDefinitionChange }) {
       // Reload so the banners and the draft show what the server stored.
       applyLoaded(await api.getCapabilityDefinition(id));
       setSaved(true);
+      onSaved?.();
     } catch (err) {
       // Keep the draft: a rejected save never loses the user's edit.
       setSaveError(err.message);

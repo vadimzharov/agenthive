@@ -57,6 +57,12 @@ export function HarnessPage({ instances = [] }) {
     }).catch(() => setCapabilityDetail(null)).finally(() => setDetailLoading(false));
   }, [detailId]);
 
+  // After a definition save or reset, the header (name, summary, facts)
+  // comes from the capability detail, so reload it too.
+  function reloadDetail() {
+    api.getCapability(detailId).then(setCapabilityDetail).catch(() => {});
+  }
+
   function reloadDefinition(id = detailId) {
     api.getCapabilityDefinition(id).then(setDefinition).catch(() => setDefinition(null));
   }
@@ -65,6 +71,7 @@ export function HarnessPage({ instances = [] }) {
   async function handleReset() {
     setDefinition(await api.resetCapabilityDefinition(detailId));
     setDefinitionRevision((r) => r + 1);
+    reloadDetail();
   }
 
   function handleCatalogSelect(id) { setDetailId(id); setDetailTab("overview"); }
@@ -109,7 +116,7 @@ export function HarnessPage({ instances = [] }) {
           <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab} definition={definition} onReset={handleReset}>
             {detailTab === "overview" && <CoreOverview capability={capabilityDetail} instances={instances} agentCount={agentCount} />}
             {detailTab === "fleet-settings" && <FleetSettings id={detailId} instances={instances} />}
-            {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab key={definitionRevision} id={detailId} onDefinitionChange={setDefinition} />}
+            {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab key={definitionRevision} id={detailId} onDefinitionChange={setDefinition} onSaved={reloadDetail} />}
             {detailTab === "skill" && <SkillEditor capability={capabilityDetail} onSaved={capabilityDetail?.tier === "extension" ? () => reloadDefinition() : undefined} />}
             {detailTab === "agents" && <AgentsTab id={detailId} instances={instances} />}
           </CapabilityDetail>

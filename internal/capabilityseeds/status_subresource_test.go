@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -62,12 +64,18 @@ func TestResetPersistsStatus(t *testing.T) {
 	}
 	cap.Status.NewerBuiltInAvailable = true
 	cap.Status.SeededHash = "stale"
+	// The edit made it invalid (as the controller would have recorded).
+	apiMeta.SetStatusCondition(&cap.Status.Conditions, metav1.Condition{Type: validConditionType, Status: metav1.ConditionFalse, Reason: "SchemaInvalid", Message: "edited spec is invalid"})
 	if err := c.Status().Update(ctx, &cap); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := Reset(ctx, c, testNS, "code-server"); err != nil {
+	returned, err := Reset(ctx, c, testNS, "code-server")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if cond := apiMeta.FindStatusCondition(returned.Status.Conditions, validConditionType); cond == nil || cond.Status != metav1.ConditionTrue {
+		t.Errorf("Reset returned Valid condition %+v, want True (the built-in passed validation)", cond)
 	}
 
 	var got v1alpha1.AgentCapability
@@ -85,6 +93,9 @@ func TestResetPersistsStatus(t *testing.T) {
 	}
 	if modified, newer, _ := DefinitionStatus(&got); modified || newer {
 		t.Errorf("after reset: modified=%v newerBuiltInAvailable=%v, want both false", modified, newer)
+	}
+	if cond := apiMeta.FindStatusCondition(got.Status.Conditions, validConditionType); cond == nil || cond.Status != metav1.ConditionTrue || cond.ObservedGeneration != got.Generation {
+		t.Errorf("stored Valid condition after reset = %+v, want True at generation %d", cond, got.Generation)
 	}
 }
 

@@ -121,7 +121,8 @@ func Reset(ctx context.Context, c client.Client, namespace, id string) (*v1alpha
 	if err := c.List(ctx, &all, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
-	if cond := ValidateCapability(&cap, all.Items); cond.Status == metav1.ConditionFalse {
+	cond := ValidateCapability(&cap, all.Items)
+	if cond.Status == metav1.ConditionFalse {
 		return nil, &ResetValidationError{Reason: cond.Reason, Message: cond.Message}
 	}
 
@@ -132,6 +133,11 @@ func Reset(ctx context.Context, c client.Client, namespace, id string) (*v1alpha
 	// (after Update, which refreshes cap from the server).
 	cap.Status.NewerBuiltInAvailable = false
 	cap.Status.SeededHash = SeedHash(id)
+	// The built-in just passed validation: record it now, so the response
+	// (and the UI) doesn't carry a stale Invalid condition from the edited
+	// spec until the controller revalidates.
+	cond.ObservedGeneration = cap.Generation
+	apiMeta.SetStatusCondition(&cap.Status.Conditions, cond)
 	if err := c.Status().Update(ctx, &cap); err != nil {
 		return nil, err
 	}
