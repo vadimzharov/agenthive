@@ -318,5 +318,3 @@ func quotaToResourceList(quota map[string]string) (corev1.ResourceList, error) {
 	}
 	return rl, nil
 }
-
-
