@@ -3,6 +3,7 @@ import { ChevronRight, Search } from "lucide-react";
 import { api } from "../../lib/api";
 import { Card } from "../ui/card";
 import { Input } from "../ui/input";
+import { statusPillInfo } from "./statusPill.js";
 
 const LEGACY_FLAGS = {
   browser: "browserEnabled",
@@ -52,10 +53,16 @@ export function CatalogList({ instances = [], onSelect }) {
     for (const instance of instances) for (const id of capabilityIdsOf(instance)) result.set(id, (result.get(id) || 0) + 1);
     return result;
   }, [instances]);
+  const attentionCount = useMemo(() => capabilities.filter((c) => {
+    const ds = c.definitionStatus;
+    return ds && (!ds.valid || ds.newerBuiltInAvailable);
+  }).length, [capabilities]);
   const filtered = useMemo(() => capabilities.filter((capability) => {
     const text = `${capability.displayName} ${capability.id} ${capability.summary} ${capability.category}`.toLowerCase();
+    const needsAttention = capability.tier === "extension" && capability.definitionStatus && (!capability.definitionStatus.valid || capability.definitionStatus.newerBuiltInAvailable);
     return (!query || text.includes(query.toLowerCase())) && (tier === "all" || capability.tier === tier) &&
-      (source === "any" || capability.source === (source === "builtin" ? "builtin" : "custom")) && !attentionOnly;
+      (source === "any" || capability.source === (source === "builtin" ? "builtin" : "custom")) &&
+      (!attentionOnly || needsAttention);
   }), [capabilities, query, tier, source, attentionOnly]);
 
   return (
@@ -74,21 +81,27 @@ export function CatalogList({ instances = [], onSelect }) {
         <div className="relative min-w-[200px] flex-1 sm:max-w-xs"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground"/><Input className="pl-9" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search capabilities"/></div>
         <select aria-label="Tier filter" className="h-9 rounded-md border border-border bg-background px-3 text-sm" value={tier} onChange={(event) => setTier(event.target.value)}><option value="all">All tiers</option><option value="core">Core</option><option value="extension">Extensions</option></select>
         <select aria-label="Source filter" className="h-9 rounded-md border border-border bg-background px-3 text-sm" value={source} onChange={(event) => setSource(event.target.value)}><option value="any">Any source</option><option value="builtin">Built-in</option><option value="custom">Custom</option></select>
-        <button type="button" onClick={() => setAttentionOnly((value) => !value)} aria-pressed={attentionOnly} className={`rounded-md border px-3 py-2 text-xs ${attentionOnly ? "border-accent text-accent" : "border-border text-muted-foreground"}`}>Needs attention <span className="ml-1 rounded-full bg-muted px-1.5">0</span></button>
+        <button type="button" onClick={() => setAttentionOnly((value) => !value)} aria-pressed={attentionOnly} className={`rounded-md border px-3 py-2 text-xs ${attentionOnly ? "border-accent text-accent" : "border-border text-muted-foreground"}`}>Needs attention <span className="ml-1 rounded-full bg-muted px-1.5">{attentionCount}</span></button>
       </div>
       {error && <p className="text-sm text-destructive">Failed to load capabilities: {error}</p>}
       {loading ? <p className="py-5 text-sm text-muted-foreground">Loading…</p> : CATEGORIES.map((category) => {
         const group = filtered.filter((capability) => capability.category === category);
         if (group.length === 0) return null;
         return <section key={category} className="space-y-2"><h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{category}</h4>
-          <Card className="divide-y divide-border overflow-hidden">{group.map((capability) => (
-            <button key={capability.id} type="button" onClick={() => onSelect(capability.id)} className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/40">
-              <CatalogHex label={capability.hiveLabel}/>
-              <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold">{capability.displayName}</span><Chip>{capability.tier}</Chip><Chip>{capability.source}</Chip></span><span className="mt-1 block text-sm text-muted-foreground">{capability.summary}</span></span>
-              <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">Used by {counts.get(capability.id) || 0} agents</span>
-              <Chip className="border-emerald-500/30 text-emerald-400">Valid</Chip><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground"/>
-            </button>
-          ))}</Card></section>;
+          <Card className="divide-y divide-border overflow-hidden">{group.map((capability) => {
+            const count = counts.get(capability.id) || 0;
+            const inUse = count > 0;
+            const defStatus = capability.definitionStatus;
+            const pill = statusPillInfo(defStatus, inUse, count);
+            return (
+              <button key={capability.id} type="button" onClick={() => onSelect(capability.id)} className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-muted/40">
+                <CatalogHex label={capability.hiveLabel}/>
+                <span className="min-w-0 flex-1"><span className="flex flex-wrap items-center gap-2"><span className="font-semibold">{capability.displayName}</span><Chip>{capability.tier}</Chip><Chip>{capability.source}</Chip></span><span className="mt-1 block text-sm text-muted-foreground">{capability.summary}</span></span>
+                <span className="hidden whitespace-nowrap text-xs text-muted-foreground sm:block">Used by {count} agents</span>
+                <Chip className={pill.className}>{pill.label}</Chip><ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground"/>
+              </button>
+            );
+          })}</Card></section>;
       })}
       {!loading && filtered.length === 0 && !error && <p className="rounded-md border border-border p-6 text-center text-sm text-muted-foreground">No capabilities match these filters.</p>}
     </div>

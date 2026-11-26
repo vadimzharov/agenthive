@@ -15,6 +15,7 @@ import { CapabilityDetail } from "./capabilities/CapabilityDetail";
 import { CoreOverview } from "./capabilities/CoreOverview";
 import { FleetSettings } from "./capabilities/FleetSettings";
 import { SkillEditor } from "./capabilities/SkillEditor";
+import { DefinitionTab } from "./capabilities/DefinitionTab";
 import { ToolboxImagesTable } from "./capabilities/ToolboxImagesTable";
 
 const MAX_HEX_LABEL_LEN = 6;
@@ -31,6 +32,10 @@ export function HarnessPage({ instances = [] }) {
   const [detailTab, setDetailTab] = useState("overview");
   const [capabilityDetail, setCapabilityDetail] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  // Full definition of the open extension ({spec, builtIn, status}); drives
+  // the banners. definitionRevision remounts the Definition tab after a reset.
+  const [definition, setDefinition] = useState(null);
+  const [definitionRevision, setDefinitionRevision] = useState(0);
 
   const harnessOutdatedCount = useMemo(() => instances.filter((inst) => {
     if (!inst.updateAvailable || !inst.updateAvailable.reasons) return false;
@@ -43,10 +48,31 @@ export function HarnessPage({ instances = [] }) {
   }, [instances, detailId]);
 
   useEffect(() => {
-    if (!detailId) { setCapabilityDetail(null); return; }
+    if (!detailId) { setCapabilityDetail(null); setDefinition(null); return; }
     setDetailLoading(true);
-    api.getCapability(detailId).then(setCapabilityDetail).catch(() => setCapabilityDetail(null)).finally(() => setDetailLoading(false));
+    setDefinition(null);
+    api.getCapability(detailId).then((detail) => {
+      setCapabilityDetail(detail);
+      if (detail.tier === "extension") reloadDefinition(detailId);
+    }).catch(() => setCapabilityDetail(null)).finally(() => setDetailLoading(false));
   }, [detailId]);
+
+  // After a definition save or reset, the header (name, summary, facts)
+  // comes from the capability detail, so reload it too.
+  function reloadDetail() {
+    api.getCapability(detailId).then(setCapabilityDetail).catch(() => {});
+  }
+
+  function reloadDefinition(id = detailId) {
+    api.getCapabilityDefinition(id).then(setDefinition).catch(() => setDefinition(null));
+  }
+
+  // Thrown errors reach ConfirmDialog, which shows them inline.
+  async function handleReset() {
+    setDefinition(await api.resetCapabilityDefinition(detailId));
+    setDefinitionRevision((r) => r + 1);
+    reloadDetail();
+  }
 
   function handleCatalogSelect(id) { setDetailId(id); setDetailTab("overview"); }
   function handleCatalogBack() { setDetailId(null); setDetailTab("overview"); }
@@ -87,10 +113,11 @@ export function HarnessPage({ instances = [] }) {
 
       {tab === "catalog" && (
         detailId ? (
-          <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab}>
+          <CapabilityDetail capability={capabilityDetail} instances={instances} onBack={handleCatalogBack} activeTab={detailTab} onTabChange={setDetailTab} definition={definition} onReset={handleReset}>
             {detailTab === "overview" && <CoreOverview capability={capabilityDetail} instances={instances} agentCount={agentCount} />}
             {detailTab === "fleet-settings" && <FleetSettings id={detailId} instances={instances} />}
-            {detailTab === "skill" && <SkillEditor capability={capabilityDetail} />}
+            {detailTab === "definition" && capabilityDetail?.tier === "extension" && <DefinitionTab key={definitionRevision} id={detailId} onDefinitionChange={setDefinition} onSaved={reloadDetail} />}
+            {detailTab === "skill" && <SkillEditor capability={capabilityDetail} onSaved={capabilityDetail?.tier === "extension" ? () => reloadDefinition() : undefined} />}
             {detailTab === "agents" && <AgentsTab id={detailId} instances={instances} />}
           </CapabilityDetail>
         ) : <CatalogList instances={instances} onSelect={handleCatalogSelect} />

@@ -321,6 +321,8 @@ var goldenRoutes = []struct {
 	{"GET /api/capabilities/{id}", user, false},
 	{"PUT /api/capabilities/{id}", admin, false},
 	{"POST /api/capabilities/{id}/validate", admin, false},
+	{"GET /api/capabilities/{id}/definition", admin, false},
+	{"POST /api/capabilities/{id}/reset", admin, false},
 	{"GET /api/capabilities/{id}/fleet-settings", admin, false},
 	{"PUT /api/capabilities/{id}/fleet-settings", admin, false},
 	{"GET /", public, false},
