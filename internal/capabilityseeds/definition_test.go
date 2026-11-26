@@ -35,7 +35,7 @@ func TestDefinitionStatus(t *testing.T) {
 	}
 	cap.Namespace = ns
 	seedHash := hash(seed.YAML)
-	baselineSpecHash, _ := specHash(cap.Spec)
+	baselineSpecHash, _ := SpecHash(cap.Spec)
 	cap.Status.SeededHash = seedHash
 	cap.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
 	cap.Finalizers = []string{inUseFinalizer}
@@ -104,7 +104,7 @@ func TestReset(t *testing.T) {
 	}
 	cap.Namespace = ns
 	seedHash := hash(seed.YAML)
-	baselineSpecHash, _ := specHash(cap.Spec)
+	baselineSpecHash, _ := SpecHash(cap.Spec)
 	cap.Status.SeededHash = seedHash
 	cap.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
 
@@ -133,7 +133,7 @@ func TestReset(t *testing.T) {
 	if err := c.Get(ctx, types.NamespacedName{Namespace: ns, Name: seed.ID}, &updated); err != nil {
 		t.Fatal(err)
 	}
-	newBaseline, _ := specHash(updated.Spec)
+	newBaseline, _ := SpecHash(updated.Spec)
 	if updated.Annotations[seededSpecHashAnnotation] != newBaseline {
 		t.Error("reset must update baseline annotation")
 	}

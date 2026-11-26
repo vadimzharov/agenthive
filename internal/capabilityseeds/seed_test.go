@@ -5,10 +5,10 @@ import (
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
-	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/apimachinery/pkg/types"
-	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -39,7 +39,7 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 	}
 	desired.Namespace = ns
 	seedHash := hash(seed.YAML)
-	baselineSpecHash, _ := specHash(desired.Spec)
+	baselineSpecHash, _ := SpecHash(desired.Spec)
 	desired.Status.SeededHash = seedHash
 	desired.Annotations = map[string]string{seededSpecHashAnnotation: baselineSpecHash}
 
