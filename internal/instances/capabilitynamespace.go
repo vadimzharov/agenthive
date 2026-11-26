@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -109,6 +110,29 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 		return fmt.Errorf("creating capability namespace %s: %w", namespace, err)
 	}
 
+	quotaHard := corev1.ResourceList{
+		corev1.ResourcePods:                   quantity(quota.QuotaMaxPods),
+		corev1.ResourceRequestsCPU:            quantity(quota.QuotaCPURequests),
+		corev1.ResourceRequestsMemory:         quantity(quota.QuotaMemoryRequests),
+		corev1.ResourceLimitsMemory:           quantity(quota.QuotaMemoryLimits),
+		corev1.ResourceRequestsStorage:        quantity(quota.QuotaStorageRequests),
+		corev1.ResourcePersistentVolumeClaims: quantity(quota.QuotaMaxPVCs),
+	}
+	if cap.Name != "k8s-sandbox" && cap.Spec.Namespace != nil && len(cap.Spec.Namespace.Quota) > 0 {
+		defaults := CapabilityNamespaceDefaults{
+			QuotaMaxPods:         quota.QuotaMaxPods,
+			QuotaCPURequests:     quota.QuotaCPURequests,
+			QuotaMemoryRequests:  quota.QuotaMemoryRequests,
+			QuotaMemoryLimits:    quota.QuotaMemoryLimits,
+			QuotaStorageRequests: quota.QuotaStorageRequests,
+			QuotaMaxPVCs:         quota.QuotaMaxPVCs,
+		}
+		var err error
+		quotaHard, err = quotaToResourceList(mergeQuota(cap.Spec.Namespace.Quota, defaults, fleetValues))
+		if err != nil {
+			return fmt.Errorf("capability %s: %w", cap.Name, err)
+		}
+	}
 	// ResourceQuota from definition or defaults.
 	// Name is agent-<shortName>-quota so the sandbox's quota is
 	// agent-sandbox-quota, matching today's ensureK8sSandbox names
@@ -120,14 +144,7 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 			Labels:    map[string]string{managedByLabel: managedByValue},
 		},
 		Spec: corev1.ResourceQuotaSpec{
-			Hard: corev1.ResourceList{
-				corev1.ResourcePods:                   quantity(quota.QuotaMaxPods),
-				corev1.ResourceRequestsCPU:            quantity(quota.QuotaCPURequests),
-				corev1.ResourceRequestsMemory:         quantity(quota.QuotaMemoryRequests),
-				corev1.ResourceLimitsMemory:           quantity(quota.QuotaMemoryLimits),
-				corev1.ResourceRequestsStorage:        quantity(quota.QuotaStorageRequests),
-				corev1.ResourcePersistentVolumeClaims: quantity(quota.QuotaMaxPVCs),
-			},
+			Hard: quotaHard,
 		},
 	}
 	if err := upsert(ctx, func() error {
@@ -236,3 +253,68 @@ func (p *Provisioner) teardownCapabilityNamespace(ctx context.Context, namespace
 
 // capabilityTerminatingWait bounds how long ensureCapabilityNamespace waits.
 var capabilityTerminatingWait = 2 * time.Minute
+
+// quotaShortToCanonical maps the short-form quota keys used in the design
+// note to the canonical ResourceQuota resource names.
+var quotaShortToCanonical = map[string]string{
+	"cpu":     string(corev1.ResourceRequestsCPU),
+	"memory":  string(corev1.ResourceRequestsMemory),
+	"storage": string(corev1.ResourceRequestsStorage),
+	"pvcs":    string(corev1.ResourcePersistentVolumeClaims),
+}
+
+// validQuotaKeys is the set of allowed quota resource names (canonical).
+var validQuotaKeys = map[string]bool{
+	string(corev1.ResourcePods):                   true,
+	string(corev1.ResourceRequestsCPU):            true,
+	string(corev1.ResourceRequestsMemory):         true,
+	string(corev1.ResourceLimitsMemory):           true,
+	string(corev1.ResourceRequestsStorage):        true,
+	string(corev1.ResourcePersistentVolumeClaims): true,
+}
+
+// mergeQuota merges the definition's namespace.quota on top of the defaults.
+// The defaults form the base; each key the definition sets overrides that
+// resource. Short-form keys (cpu, memory, storage, pvcs) are expanded to
+// canonical names before merging. Values may be templated; fleetValues is
+// used to resolve them. Returns the merged map.
+func mergeQuota(defQuota map[string]string, defaults CapabilityNamespaceDefaults, fleetValues map[string]interface{}) map[string]string {
+	out := map[string]string{
+		string(corev1.ResourcePods):                   defaults.QuotaMaxPods,
+		string(corev1.ResourceRequestsCPU):            defaults.QuotaCPURequests,
+		string(corev1.ResourceRequestsMemory):         defaults.QuotaMemoryRequests,
+		string(corev1.ResourceLimitsMemory):           defaults.QuotaMemoryLimits,
+		string(corev1.ResourceRequestsStorage):        defaults.QuotaStorageRequests,
+		string(corev1.ResourcePersistentVolumeClaims): defaults.QuotaMaxPVCs,
+	}
+	if defQuota == nil {
+		return out
+	}
+	for k, v := range defQuota {
+		canonical := quotaShortToCanonical[k]
+		if canonical == "" {
+			canonical = k
+		}
+		if !validQuotaKeys[canonical] {
+			continue
+		}
+		out[canonical] = resolveFleetTemplate(v, fleetValues)
+	}
+	return out
+}
+
+// quotaToResourceList converts a merged quota map to a corev1.ResourceList.
+func quotaToResourceList(quota map[string]string) (corev1.ResourceList, error) {
+	rl := make(corev1.ResourceList, len(quota))
+	for k, v := range quota {
+		if v == "" {
+			continue
+		}
+		qty, err := resource.ParseQuantity(v)
+		if err != nil {
+			return nil, fmt.Errorf("namespace.quota[%s]: %w", k, err)
+		}
+		rl[corev1.ResourceName(k)] = qty
+	}
+	return rl, nil
+}

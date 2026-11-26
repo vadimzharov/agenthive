@@ -681,3 +681,62 @@ func TestSeedOneNewerBuiltInAvailable(t *testing.T) {
 		t.Error("admin edit with changed built-in MUST set newerBuiltInAvailable")
 	}
 }
+
+func TestValidateNamespaceQuotaBadKey(t *testing.T) {
+	seed := Seeds()[0]
+	for _, s := range Seeds() {
+		if s.ID == "registry" {
+			seed = s
+			break
+		}
+	}
+	var cap v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+		t.Fatal(err)
+	}
+	cap.Spec.Namespace = &v1alpha1.CapabilityNamespaceSpec{
+		Quota: map[string]string{"gpus": "1"},
+	}
+	cond := ValidateCapability(&cap, []v1alpha1.AgentCapability{cap})
+	if cond.Status != metav1.ConditionFalse {
+		t.Fatalf("expected Invalid, got Valid: %s", cond.Message)
+	}
+	if !strings.Contains(cond.Message, "gpus") {
+		t.Fatalf("message should name gpus: %s", cond.Message)
+	}
+}
+
+func TestValidateNamespaceQuotaBadValue(t *testing.T) {
+	seed := Seeds()[0]
+	for _, s := range Seeds() {
+		if s.ID == "registry" {
+			seed = s
+			break
+		}
+	}
+	var cap v1alpha1.AgentCapability
+	if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+		t.Fatal(err)
+	}
+	cap.Spec.Namespace = &v1alpha1.CapabilityNamespaceSpec{
+		Quota: map[string]string{"cpu": "lots"},
+	}
+	cond := ValidateCapability(&cap, []v1alpha1.AgentCapability{cap})
+	if cond.Status != metav1.ConditionFalse {
+		t.Fatalf("expected Invalid, got Valid: %s", cond.Message)
+	}
+}
+
+func TestValidateRealSeedsStayValid(t *testing.T) {
+	seeds := Seeds()
+	for _, seed := range seeds {
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(seed.YAML), &cap); err != nil {
+			t.Fatalf("%s: unmarshal: %v", seed.ID, err)
+		}
+		cond := ValidateCapability(&cap, []v1alpha1.AgentCapability{cap})
+		if cond.Status != metav1.ConditionTrue {
+			t.Errorf("%s is Invalid: %s", seed.ID, cond.Message)
+		}
+	}
+}

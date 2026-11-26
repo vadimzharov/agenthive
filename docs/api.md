@@ -1963,8 +1963,24 @@ means its default. A value that isn't a Kubernetes quantity (or, for
 `quotaMaxPods` and `quotaMaxPvcs`, not a positive integer) is rejected
 with `400` naming the field, and nothing is stored.
 
-A change reaches existing capability namespaces on their instance's next
-update.
+#### Definition `namespace.quota` override
+
+A capability definition can set `spec.namespace.quota` with one or more of
+the following keys to override the defaults for that capability's namespace:
+`pods`, `requests.cpu`, `requests.memory`, `limits.memory`, `requests.storage`,
+`persistentvolumeclaims`, plus short forms `cpu` (= `requests.cpu`),
+`memory` (= `requests.memory`), `storage` (= `requests.storage`),
+`pvcs` (= `persistentvolumeclaims`). Values may be templated
+(e.g. `{{ .fleet.cpu }}`). Unknown keys or values that don't parse as a
+Kubernetes quantity make the definition Invalid.
+
+#### Changing the defaults marks agents Update available
+
+When the admin changes the capability namespace defaults, agents that use
+a capability with a `namespace` block show "Update available" with the
+reason "capability \<id\> changed". Agents whose effective namespace
+values are identical to the built-in defaults (because the admin saved
+the same values or left fields empty) are not affected.
 
 ### LLM endpoints
 

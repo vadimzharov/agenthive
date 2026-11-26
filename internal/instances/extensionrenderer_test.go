@@ -431,3 +431,48 @@ func TestParseFleetDefault(t *testing.T) {
 		t.Error("parseFleetDefault(nil) should be nil")
 	}
 }
+
+// TestExtensionCatalogAddsFromDefinition: every real seed's catalog entry
+// says what it adds, with the same never-null shape as the hard-coded
+// entries; a namespace block shows as hive-<id>-<shortName> (the Harness
+// namespace-defaults dialog counts these).
+func TestExtensionCatalogAddsFromDefinition(t *testing.T) {
+	ctx := context.Background()
+	ns := "test"
+	var objs []runtime.Object
+	for _, s := range capabilityseeds.Seeds() {
+		var cap v1alpha1.AgentCapability
+		if err := yaml.Unmarshal([]byte(s.YAML), &cap); err != nil {
+			t.Fatalf("seed %s: %v", s.ID, err)
+		}
+		cap.Namespace = ns
+		cap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+		objs = append(objs, &cap)
+	}
+	entries, err := ExtensionCatalogEntries(ctx, newRendererClient(t, objs...), ns, true, UserFieldGatingSettings{}, HarnessCapabilityLabels{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]CapabilityInfo{}
+	for _, e := range entries {
+		if e.Adds == nil || e.Adds.Sidecars == nil || e.Adds.Namespaces == nil || e.Adds.Surfaces == nil {
+			t.Errorf("%s: adds must be non-nil with non-nil lists, got %+v", e.ID, e.Adds)
+			continue
+		}
+		byID[e.ID] = e
+	}
+	if got := byID["registry"].Adds.Namespaces; !reflect.DeepEqual(got, []string{"hive-<id>-registry"}) {
+		t.Errorf("registry namespaces = %v", got)
+	}
+	if got := byID["k8s-sandbox"].Adds.Namespaces; !reflect.DeepEqual(got, []string{"hive-<id>-sandbox"}) {
+		t.Errorf("k8s-sandbox namespaces = %v", got)
+	}
+	for _, id := range []string{"code-server", "k8s-awareness"} {
+		if got := byID[id].Adds.Namespaces; len(got) != 0 {
+			t.Errorf("%s has no namespace block, got %v", id, got)
+		}
+	}
+	if len(byID["code-server"].Adds.Sidecars) == 0 || len(byID["code-server"].Adds.Surfaces) == 0 {
+		t.Errorf("code-server should list its sidecar and surface: %+v", byID["code-server"].Adds)
+	}
+}
