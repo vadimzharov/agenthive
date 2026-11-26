@@ -301,6 +301,18 @@ export const api = {
 
   getCapabilities: () => request("/api/capabilities"),
   getCapability: (id) => request(`/api/capabilities/${encodeURIComponent(id)}`),
+  putCapabilityDefinition: (id, payload) =>
+    request(`/api/capabilities/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  validateCapabilityDefinition: (id, payload) =>
+    request(`/api/capabilities/${encodeURIComponent(id)}/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
   getCapabilityFleetSettings: (id) => request(`/api/capabilities/${encodeURIComponent(id)}/fleet-settings`),
   setCapabilityFleetSettings: (id, payload) =>
     request(`/api/capabilities/${encodeURIComponent(id)}/fleet-settings`, {
