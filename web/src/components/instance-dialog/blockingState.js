@@ -3,7 +3,8 @@
  *
  * Given the step list (STEPS), the per-step status strings ("error" | "warning" | ""),
  * and the name-level errors, returns:
- *   { blocked: boolean, firstStep: number | null, message: string }
+ *   { blocked: boolean, firstStep: number | null, target: "name" | "step" | null, message: string }
+ * `target` says whether the name (in the header) or the step `firstStep` needs fixing.
  *
  * Rules:
  * - Any step with status "error" blocks Create / Save.
@@ -35,6 +36,7 @@ export function computeBlockingState(steps, stepStatuses, nameErrors, editing) {
     return {
       blocked: true,
       firstStep: 0,
+      target: "name",
       message: "Fix the name (top) to create.",
     };
   }
@@ -45,11 +47,12 @@ export function computeBlockingState(steps, stepStatuses, nameErrors, editing) {
     return {
       blocked: true,
       firstStep: firstErrorStep,
+      target: "step",
       message: editing
         ? `Fix ${label} to save.`
         : `Fix ${label} to create.`,
     };
   }
 
-  return { blocked: false, firstStep: null, message: "" };
+  return { blocked: false, firstStep: null, target: null, message: "" };
 }

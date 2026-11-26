@@ -737,8 +737,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       return;
     }
 
-    // Name not touched yet: mark it so "Name is required" shows.
-    if (!nameTouched && !form.name.trim()) {
+    // A missing name doesn't disable Create; clicking it shows why.
+    if (!form.name.trim()) {
       setNameTouched(true);
       setError("Name is required");
       return;
@@ -1010,7 +1010,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (step.id === "creds" && form.repos.length > 0 && form.sshCredentialId === NONE) return "warning";
     return "";
   });
-  const { blocked, firstStep, message: blockingMessage } = computeBlockingState(
+  const { blocked, firstStep, target: blockingTarget, message: blockingMessage } = computeBlockingState(
     STEPS,
     blockingStepStatuses,
     nameErrors,
@@ -1258,6 +1258,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   function handleNameChange(value) {
     setNameTouched(true);
+    // A precheck collision or "Name is required" belongs to the old name:
+    // keeping it would block Create after the name is fixed.
+    setError((e) => (e && /name|already exists/i.test(e) ? "" : e));
     setForm((f) => ({ ...f, name: value }));
   }
 
@@ -2099,7 +2102,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <>
                     {editingName
                       ? <>Fix <button type="button" className="text-accent underline hover:no-underline" onClick={() => goToStep(firstStep)}>{STEPS[firstStep].label}</button> to save.</>
-                      : firstStep === 0
+                      : blockingTarget === "name"
                         ? <>Fix the <button type="button" className="text-accent underline hover:no-underline" onClick={() => goToStep(0)}>name (top)</button> to create.</>
                         : <>Fix <button type="button" className="text-accent underline hover:no-underline" onClick={() => goToStep(firstStep)}>{STEPS[firstStep].label}</button> to create.</>
                     }
