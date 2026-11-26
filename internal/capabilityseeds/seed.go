@@ -112,8 +112,9 @@ func seedOne(ctx context.Context, c client.Client, namespace string, seed Seed) 
 		return c.Update(ctx, &existing)
 	}
 
-	if !existing.Status.NewerBuiltInAvailable {
-		existing.Status.NewerBuiltInAvailable = true
+	newerBuiltInAvailable := baseline != baselineSpecHash
+	if existing.Status.NewerBuiltInAvailable != newerBuiltInAvailable {
+		existing.Status.NewerBuiltInAvailable = newerBuiltInAvailable
 		return c.Status().Update(ctx, &existing)
 	}
 	return nil
