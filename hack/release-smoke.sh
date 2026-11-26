@@ -202,11 +202,14 @@ ah_curl_wait() {
     curl -sS --max-time "$REQUEST_TIMEOUT" "$@"
 }
 
-# classify_state_ids writes releaseIds and recoverIds into the state file.
-# Args: <state-file> <has-release-fn>
-#   has-release-fn <id> returns 0 when a Helm release exists for <id>.
-# IDs with a release go into .ids (to be updated), IDs without go into
-# .recoverIds (to be recovered).  .ids is replaced in-place.
+# classify_state_ids writes ids and recoverIds into the state file.
+# Args: <state-file> <healthy-fn>
+#   healthy-fn <id> returns 0 when the agent came up on the previous release
+#   (pre-upgrade: its manifest was saved and its phase is Running/Succeeded).
+# Healthy IDs go into .ids (Updated after the upgrade); the others go into
+# .recoverIds (kept to see whether the new release recovers them). A failed
+# create can still leave a Helm release (e.g. pending-install on v0.5.4), so
+# "has a release" alone isn't enough.  .ids is replaced in-place.
 classify_state_ids() {
     local state_file=$1 has_release_fn=$2
     local all_ids=() release_ids=() recover_ids=()
@@ -1204,11 +1207,11 @@ v0.5.2")
     fi
     rm -f "$_row_ids_file" "$_test_state"
 
-    # Test (a): classify_state_ids splits IDs using the has-release function.
+    # Test (a): classify_state_ids splits IDs using the healthy function.
     local _classify_state
     _classify_state=$(mktemp /tmp/release-smoke-classify.XXXXXX)
     printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"recoverIds":[]}\n' >"$_classify_state"
-    # Fake has-release: id-a and id-c have releases, id-b does not.
+    # Fake healthy: id-a and id-c came up, id-b did not.
     _fake_has_release() {
         [[ "$1" == "id-a" || "$1" == "id-c" ]]
     }
@@ -1216,8 +1219,8 @@ v0.5.2")
     local _release_ids _recover_ids
     _release_ids=$(jq -r '.ids[]?' "$_classify_state" 2>/dev/null | sort)
     _recover_ids=$(jq -r '.recoverIds[]?' "$_classify_state" 2>/dev/null | sort)
-    assert_eq 'classify_state_ids: ids (has release)' $'id-a\nid-c' "$_release_ids"
-    assert_eq 'classify_state_ids: recoverIds (no release)' 'id-b' "$_recover_ids"
+    assert_eq 'classify_state_ids: ids (healthy)' $'id-a\nid-c' "$_release_ids"
+    assert_eq 'classify_state_ids: recoverIds (not healthy)' 'id-b' "$_recover_ids"
     rm -f "$_classify_state"
 
     # Test (b): wait_records_gone — fake lister prints IDs twice then nothing.
@@ -1351,11 +1354,13 @@ main() {
             fi
         done < <(jq -r '.ids[]?' "$STATE_PATH" 2>/dev/null || true)
         # Classify using the extracted function.
-        _pre_upgrade_has_release() {
-            local _id=$1
-            [[ -f "${manifest_dir}/${_id}-manifest."* ]]
+        _pre_upgrade_healthy() {
+            local _id=$1 _phase
+            compgen -G "${manifest_dir}/${_id}-manifest.*" >/dev/null || return 1
+            _phase=$(ah_curl_short "$AH/api/instances/$_id" 2>/dev/null | jq -r '.phase // empty' 2>/dev/null || true)
+            [[ "$_phase" == Running || "$_phase" == Succeeded ]]
         }
-        classify_state_ids "$STATE_PATH" _pre_upgrade_has_release
+        classify_state_ids "$STATE_PATH" _pre_upgrade_healthy
         # Attach manifest dir to state.
         local tmp
         tmp=$(mktemp)

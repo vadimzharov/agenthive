@@ -113,10 +113,11 @@ hack/release-smoke.sh --kubeconfig /path/to/kubeconfig \
 ```
 
 This creates the upgrade-path agents and writes a state file. Each agent
-ID is classified: agents with a saved Helm manifest go into `ids`
-("has release"), and agents that were registered but never got a Helm
-release (e.g., the previous release couldn't create them) go into
-`recoverIds`. The state file is needed for `--phase post-upgrade` or
+ID is classified: agents that came up on the previous release (Helm
+manifest saved and phase `Running` or `Succeeded`) go into `ids`; every
+other registered agent goes into `recoverIds`, whether it never got a Helm
+release or got stuck in one (v0.5.4's failed repo creates left
+`pending-install` releases). The state file is needed for `--phase post-upgrade` or
 `--phase cleanup`. Failed agents are kept on purpose so the post-upgrade
 phase can test whether the new release recovers them. An aborted pre-upgrade
 (error before rows finish, Ctrl-C, `die`) still cleans up everything
