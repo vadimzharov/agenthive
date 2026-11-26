@@ -1769,7 +1769,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </div>
                 )}
 
-                {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
+                {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Agent tools image</h4>}
                 {showAdvanced && sectionShown("image") && (
                   <>
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
