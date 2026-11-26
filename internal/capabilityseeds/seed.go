@@ -14,6 +14,7 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apiMeta "k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -347,6 +348,9 @@ func validateSpec(spec v1alpha1.AgentCapabilitySpec) []string {
 	}
 	checkSettings("instance", spec.Settings)
 	checkSettings("fleet", spec.FleetSettings)
+	if spec.Namespace != nil {
+		errs = append(errs, validateNamespaceQuota(spec.Namespace.Quota)...)
+	}
 	if spec.Agent == nil {
 		return errs
 	}
@@ -619,4 +623,52 @@ func walkNodeForSecretRefs(node parse.Node, refs *[]string) {
 			walkNodeForSecretRefs(cmd, refs)
 		}
 	}
+}
+
+// quotaShortToCanonicalSeed maps short-form quota keys to canonical names.
+var quotaShortToCanonicalSeed = map[string]string{
+	"cpu":     "requests.cpu",
+	"memory":  "requests.memory",
+	"storage": "requests.storage",
+	"pvcs":    "persistentvolumeclaims",
+}
+
+// validQuotaKeysSeed is the set of allowed quota resource names.
+var validQuotaKeysSeed = map[string]bool{
+	"pods":                   true,
+	"requests.cpu":           true,
+	"requests.memory":        true,
+	"limits.memory":          true,
+	"requests.storage":       true,
+	"persistentvolumeclaims": true,
+}
+
+// validateNamespaceQuota validates the namespace.quota map in a definition.
+// Returns error messages for unknown keys or values that don't parse as
+// Kubernetes quantities.
+func validateNamespaceQuota(quota map[string]string) []string {
+	if quota == nil {
+		return nil
+	}
+	var errs []string
+	for k, v := range quota {
+		canonical := quotaShortToCanonicalSeed[k]
+		if canonical == "" {
+			canonical = k
+		}
+		if !validQuotaKeysSeed[canonical] {
+			errs = append(errs, fmt.Sprintf("namespace.quota: unknown key %q", k))
+			continue
+		}
+		if v == "" {
+			continue
+		}
+		if strings.Contains(v, "{{") {
+			continue
+		}
+		if _, err := resource.ParseQuantity(v); err != nil {
+			errs = append(errs, fmt.Sprintf("namespace.quota[%s]: %v", k, err))
+		}
+	}
+	return errs
 }
