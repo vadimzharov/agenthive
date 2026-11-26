@@ -250,6 +250,25 @@ func (r *ExtensionRenderer) GetCapabilityCR(ctx context.Context, id string) (*v1
 	return r.getCapability(ctx, id)
 }
 
+func capabilityTemplateData(spec StoredSpec, capID, capabilityNamespace string, settings, fleet map[string]interface{}) map[string]interface{} {
+	return map[string]interface{}{
+		"instance": map[string]interface{}{
+			"id":        spec.ID,
+			"name":      spec.Name,
+			"agentType": string(spec.AgentType),
+			"mode":      spec.Mode,
+			"timezone":  instanceTimezone,
+		},
+		"release":        spec.Namespace,
+		"agentNamespace": spec.Namespace,
+		"namespace":      capabilityNamespace,
+		"settings":       settings,
+		"fleet":          fleet,
+		"secrets":        map[string]string{},
+		"surfaces":       map[string]interface{}{},
+	}
+}
+
 func isCapabilityValid(cap *v1alpha1.AgentCapability) bool {
 	condition := apiMeta.FindStatusCondition(cap.Status.Conditions, "Valid")
 	return condition != nil && condition.Status == metav1.ConditionTrue
