@@ -223,8 +223,6 @@ const EMPTY_FORM = {
   sshCredentialName: NONE,
   envCredentialIds: [],
   envCredentialNames: [],
-  dockerConfigCredentialIds: [],
-  dockerConfigCredentialNames: [],
   customSkills: [],
 };
 
@@ -390,15 +388,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             };
           };
           const env = resolveMany(s.envCredentialIds, s.envCredentialNames, "env");
-          const registry = resolveMany(s.dockerConfigCredentialIds, s.dockerConfigCredentialNames, "registry");
           setForm((f) => ({
             ...f,
             sshCredentialId: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").id,
             sshCredentialName: resolveOne(s.sshCredentialId, s.sshCredentialName, "ssh").name,
             envCredentialIds: env.ids,
             envCredentialNames: env.names,
-            dockerConfigCredentialIds: registry.ids,
-            dockerConfigCredentialNames: registry.names,
           }));
         }
       })
@@ -493,9 +488,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         sshCredentialName: s.sshCredentialName || NONE,
         envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
         envCredentialNames: s.envCredentialNames || [],
-        dockerConfigCredentialIds: s.dockerConfigCredentialIds || s.dockerConfigCredentialNames || [],
-        dockerConfigCredentialNames: s.dockerConfigCredentialNames || [],
-        customSkills: s.customSkills || [],
+         customSkills: s.customSkills || [],
       });
       setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
     } else {
@@ -636,8 +629,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       sshCredentialName: form.sshCredentialName === NONE ? "" : form.sshCredentialName,
       envCredentialIds: form.envCredentialIds,
       envCredentialNames: form.envCredentialNames,
-      dockerConfigCredentialIds: registryCredentialIds,
-      dockerConfigCredentialNames: [],
       customSkills: form.customSkills,
     };
     if (forCreate) {
@@ -954,7 +945,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (index === 1) return false;
     if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
-    if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort());
+    if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.dockerConfigCredentialIds || spec.dockerConfigCredentialNames || [])].sort());
     return false;
   };
   const hasChanges = STEPS.some((_, i) => stepChanged(i));
