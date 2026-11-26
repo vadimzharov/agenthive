@@ -197,7 +197,7 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys, reg
             <CheckCircle2 className="h-3.5 w-3.5" /> Valid JSON
           </span>
         ) : (
-          <span className="text-muted-foreground">Empty -- no custom opencode.json (LLM provider settings still apply).</span>
+          <span className="text-muted-foreground">Empty -- no custom opencode.json (LLM gateway settings still apply).</span>
         )}
       </div>
       {regenerated.length > 0 && (
