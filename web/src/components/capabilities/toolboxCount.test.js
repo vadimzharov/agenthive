@@ -1,58 +1,39 @@
 import test from "node:test";
-import strict from "node:assert";
+import assert from "node:assert/strict";
+import { countAgentsWithToolboxImage, toolboxOn } from "./toolboxUsage.js";
 
-/* Inline copy of the helper for testing. */
-function countAgentsWithToolboxImage(image, images, instances) {
-  const ref = `${image.repository}:${image.tag}`;
-  let count = 0;
-  for (const inst of instances) {
-    const spec = inst?.spec || {};
-    const repo = spec.toolsImageRepository || "";
-    const tag = spec.toolsImageTag || "";
-    const instRef = (repo && tag) ? `${repo}:${tag}` : "";
-    if (instRef === ref) {
-      count++;
-    } else if (!instRef && image.isDefault) {
-      count++;
-    }
-  }
-  return count;
-}
+const std = { repository: "ghcr.io/tools", tag: "v1", isDefault: true };
+const dev = { repository: "ghcr.io/tools-dev", tag: "v1", isDefault: false };
+const withImage = (repo, tag, extra = {}) => ({ spec: { toolsImageRepository: repo, toolsImageTag: tag, ...extra } });
 
-test("countAgentsWithToolboxImage — exact match", () => {
-  const images = [{ repository: "ghcr.io/tools", tag: "v1", isDefault: false }];
+test("an explicit image counts for its own row only", () => {
+  const instances = [withImage("ghcr.io/tools-dev", "v1"), withImage("ghcr.io/tools-dev", "v1")];
+  assert.equal(countAgentsWithToolboxImage(dev, instances), 2);
+  assert.equal(countAgentsWithToolboxImage(std, instances), 0);
+});
+
+test("no image of its own counts for the default row", () => {
+  const instances = [{ spec: {} }, { spec: { toolsImageRepository: "", toolsImageTag: "" } }];
+  assert.equal(countAgentsWithToolboxImage(std, instances), 2);
+  assert.equal(countAgentsWithToolboxImage(dev, instances), 0);
+});
+
+test("a different tag of the same repository doesn't count", () => {
+  assert.equal(countAgentsWithToolboxImage(std, [withImage("ghcr.io/tools", "v2")]), 0);
+});
+
+test("agents with the Toolbox off are not counted", () => {
   const instances = [
-    { spec: { toolsImageRepository: "ghcr.io/tools", toolsImageTag: "v1" } },
-    { spec: { toolsImageRepository: "ghcr.io/tools", toolsImageTag: "v1" } },
+    { spec: { capabilities: { browser: {} } } },
+    { spec: { toolboxDisabled: true } },
+    { spec: { capabilities: { toolbox: { delivery: "copy" } } } },
   ];
-  strict.equal(countAgentsWithToolboxImage(images[0], images, instances), 2);
+  assert.equal(countAgentsWithToolboxImage(std, instances), 1);
 });
 
-test("countAgentsWithToolboxImage — no match", () => {
-  const images = [{ repository: "ghcr.io/tools", tag: "v1", isDefault: false }];
-  const instances = [
-    { spec: { toolsImageRepository: "other/tools", toolsImageTag: "v2" } },
-  ];
-  strict.equal(countAgentsWithToolboxImage(images[0], images, instances), 0);
-});
-
-test("countAgentsWithToolboxImage — no explicit image counts for default", () => {
-  const images = [{ repository: "ghcr.io/tools", tag: "v1", isDefault: true }];
-  const instances = [
-    { spec: {} }, // no explicit image
-    { spec: { toolsImageRepository: "", toolsImageTag: "" } }, // empty = default
-    { spec: { toolsImageRepository: "other", toolsImageTag: "v2" } }, // explicit non-default
-  ];
-  strict.equal(countAgentsWithToolboxImage(images[0], images, instances), 2);
-});
-
-test("countAgentsWithToolboxImage — non-default row does not count empty instances", () => {
-  const images = [{ repository: "other/tools", tag: "v2", isDefault: false }];
-  const instances = [{ spec: {} }];
-  strict.equal(countAgentsWithToolboxImage(images[0], images, instances), 0);
-});
-
-test("countAgentsWithToolboxImage — empty instances list", () => {
-  const images = [{ repository: "ghcr.io/tools", tag: "v1", isDefault: true }];
-  strict.equal(countAgentsWithToolboxImage(images[0], images, []), 0);
+test("toolboxOn follows the capabilities map, then the legacy flag", () => {
+  assert.equal(toolboxOn({ spec: { capabilities: { toolbox: {} } } }), true);
+  assert.equal(toolboxOn({ spec: { capabilities: {} } }), false);
+  assert.equal(toolboxOn({ spec: {} }), true);
+  assert.equal(toolboxOn({ spec: { toolboxDisabled: true } }), false);
 });
