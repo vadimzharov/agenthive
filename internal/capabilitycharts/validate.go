@@ -1,7 +1,10 @@
 package capabilitycharts
 
 import (
+	"bufio"
+	"bytes"
 	"fmt"
+	"io"
 	"strings"
 
 	"helm.sh/helm/v3/pkg/release"
@@ -13,97 +16,30 @@ import (
 // permitted to create.  Cluster-scoped kinds, DaemonSets, Ingress, and
 // Gateway API routes are deliberately excluded.
 var allowedKinds = map[string]struct{}{
-	"Deployment":                  {},
-	"StatefulSet":                 {},
-	"Job":                         {},
-	"CronJob":                     {},
-	"Pod":                         {},
-	"Service":                     {},
-	"ConfigMap":                   {},
-	"Secret":                      {},
-	"PersistentVolumeClaim":       {},
-	"ServiceAccount":              {},
-	"NetworkPolicy":               {},
-	"PodDisruptionBudget":         {},
-	"HorizontalPodAutoscaler":     {},
-	"EndpointSlice":               {},
-	"Lease":                       {},
-	"LimitRange":                  {},
-	"ResourceQuota":               {},
-	"PersistentVolumeClaim":       {},
-	"CertificateSigningRequest":   {},
-	"PodTemplate":                 {},
-	"ReplicationController":       {},
-	"ReplicaSet":                  {},
-	"Endpoints":                   {},
-	"Event":                       {},
-	"Binding":                     {},
-	"CSIDriver":                   {},
-	"CSINode":                     {},
-	"CSINodeInfo":                 {},
-	"RuntimeClass":                {},
-	"StorageOSPlugin":             {},
-	"VolumeAttachment":            {},
-	"VolumeAttachmentStatus":      {},
-	"PriorityLevelConfiguration":  {},
-	"FlowSchema":                  {},
-	"ServiceCIDR":                 {},
-	"IngressClass":                {},
-	"Gateway":                     {},
-	"GatewayClass":                {},
-	"ReferenceGrant":              {},
-	"BackendConfig":               {},
-	"BackendConfigSpec":           {},
-	"MutatingWebhookConfiguration": {},
-	"ValidatingWebhookConfiguration": {},
-	"ValidatingAdmissionPolicy":   {},
-	"ValidatingAdmissionPolicyBinding": {},
-}
-
-// refusedKinds is an explicit denylist for kinds that are technically
-// namespaced but not allowed for capability charts.
-var refusedKinds = map[string]struct{}{
-	"DaemonSet":        {},
-	"Ingress":          {},
-	"HTTPRoute":        {},
-	"GRPCRoute":        {},
-	"TLSRoute":         {},
-	"Gateway":          {},
-	"Role":             {},
-	"RoleBinding":      {},
-	"MutatingWebhookConfiguration":   {},
-	"ValidatingWebhookConfiguration": {},
-	"ValidatingAdmissionPolicy":      {},
-	"ValidatingAdmissionPolicyBinding": {},
-	"IngressClass":                   {},
-	"PriorityLevelConfiguration":     {},
-	"FlowSchema":                       {},
-	"GatewayClass":                     {},
-}
-
-// clusterScopedKinds lists cluster-scoped Kubernetes kinds that must be
-// rejected outright.
-var clusterScopedKinds = map[string]struct{}{
-	"Namespace":                    {},
-	"ClusterRole":                  {},
-	"ClusterRoleBinding":           {},
-	"CustomResourceDefinition":     {},
-	"PersistentVolume":             {},
-	"StorageClass":                 {},
-	"PriorityClass":                {},
-	"ComponentStatus":              {},
-	"Node":                         {},
-	"APIService":                   {},
-	"CSIDriver":                    {},
-	"CSINode":                      {},
-	"RuntimeClass":                 {},
-	"VolumeAttachment":             {},
-	"VolumeAttachmentStatus":       {},
-	"ServiceCIDR":                  {},
-	"BackendConfig":                {},
-	"BackendConfigSpec":            {},
-	"StorageOSPlugin":              {},
-	"CertificateSigningRequest":    {},
+	"Deployment":                {},
+	"StatefulSet":               {},
+	"Job":                       {},
+	"CronJob":                   {},
+	"Pod":                       {},
+	"Service":                   {},
+	"ConfigMap":                 {},
+	"Secret":                    {},
+	"PersistentVolumeClaim":     {},
+	"ServiceAccount":            {},
+	"NetworkPolicy":             {},
+	"PodDisruptionBudget":       {},
+	"HorizontalPodAutoscaler":   {},
+	"EndpointSlice":             {},
+	"Lease":                     {},
+	"LimitRange":                {},
+	"ResourceQuota":             {},
+	"PodTemplate":               {},
+	"ReplicationController":     {},
+	"ReplicaSet":                {},
+	"Endpoints":                 {},
+	"Event":                     {},
+	"Binding":                   {},
+	"ReferenceGrant":            {},
 }
 
 // ValidateManifests validates rendered capability chart manifests and hooks.
@@ -111,11 +47,14 @@ var clusterScopedKinds = map[string]struct{}{
 // Ingress/HTTPRoute, and RBAC resources.
 func ValidateManifests(namespace string, manifests []byte, hooks []*release.Hook) error {
 	var docs []*unstructured.Unstructured
-	reader := yaml.NewYAMLReader(strings.NewReader(string(manifests)))
+	reader := yaml.NewYAMLReader(bufio.NewReader(bytes.NewReader(manifests)))
 	for {
 		doc, err := reader.Read()
 		if err != nil {
-			break
+			if err == io.EOF {
+				break
+			}
+			return err
 		}
 		doc = []byte(strings.TrimSpace(string(doc)))
 		if len(doc) == 0 || string(doc) == "---" {
@@ -164,16 +103,6 @@ func validateObject(namespace string, obj *unstructured.Unstructured) error {
 	name := obj.GetName()
 	if kind == "" || name == "" {
 		return nil
-	}
-
-	// Cluster-scoped kinds are always rejected.
-	if _, ok := clusterScopedKinds[kind]; ok {
-		return fmt.Errorf("%s/%s: cluster-scoped kind %q is not allowed in capability charts", kind, name, kind)
-	}
-
-	// Explicitly refused kinds.
-	if _, ok := refusedKinds[kind]; ok {
-		return fmt.Errorf("%s/%s: kind %q is not allowed in capability charts", kind, name, kind)
 	}
 
 	// Allowed kinds check.
