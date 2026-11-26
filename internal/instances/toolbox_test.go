@@ -27,7 +27,7 @@ func TestValidateToolbox(t *testing.T) {
 		{"toolbox off, legacy repo url", with(off, func(s *StoredSpec) { s.RepoURL = "https://x/y.git" }), "cloning repositories"},
 		{"toolbox off, ssh", with(off, func(s *StoredSpec) { s.SSHCredentialName = "k" }), "SSH credential"},
 		{"toolbox off, buildkitd", with(off, func(s *StoredSpec) { s.BuildkitEnabled = true }), "buildkitd"},
-		{"toolbox off, registry", with(off, func(s *StoredSpec) { s.RegistryEnabled = true }), "registry"},
+		{"toolbox off, registry", with(off, func(s *StoredSpec) { s.RegistryEnabled = true }), ""},
 		{"toolbox off, k8s-sandbox", with(off, func(s *StoredSpec) { s.K8sSandboxEnabled = true }), "k8s-sandbox"},
 		{"toolbox off, browser", with(off, func(s *StoredSpec) { s.BrowserEnabled = true }), "browser"},
 	}

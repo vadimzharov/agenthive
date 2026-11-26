@@ -120,19 +120,14 @@ func capabilityAddList(c corev1.Container) []string {
 }
 
 // TestSecurityPodLevelSeccomp: all pod-bearing resources (StatefulSet,
-// task Job, clone Job, registry Deployment) render with seccompProfile
-// RuntimeDefault at the pod level.
+// task Job, clone Job) render with seccompProfile RuntimeDefault at the
+// pod level. The registry Deployment is now a built-in chart and tested
+// in builtincharts/embed_test.go.
 func TestSecurityPodLevelSeccomp(t *testing.T) {
 	values := baseValues()
 	values["cloneRepo"] = map[string]interface{}{
 		"enabled": true,
 		"repos":   []interface{}{map[string]interface{}{"url": "https://github.com/test/repo"}},
-	}
-	values["registry"] = map[string]interface{}{
-		"enabled":     true,
-		"persistence": map[string]interface{}{"size": "1Gi"},
-		"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-		"resources":   map[string]interface{}{},
 	}
 
 	rendered := renderInstanceChart(t, values)
@@ -159,29 +154,6 @@ func TestSecurityPodLevelSeccomp(t *testing.T) {
 			sc := job.Spec.Template.Spec.SecurityContext
 			if sc == nil || sc.SeccompProfile == nil || sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
 				t.Error("clone Job missing pod-level seccompProfile RuntimeDefault")
-			}
-			continue
-		}
-		// Registry Deployment (multi-doc: PVC + Deployment)
-		if strings.HasSuffix(name, "registry-deployment.yaml") && strings.TrimSpace(manifest) != "" {
-			// Split on --- and find the Deployment document
-			docs := strings.Split(manifest, "---")
-			for _, doc := range docs {
-				doc = strings.TrimSpace(doc)
-				if doc == "" || !strings.Contains(doc, "kind: Deployment") {
-					continue
-				}
-				var dep appsv1.Deployment
-				if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
-					t.Fatal(err)
-				}
-				if dep.Name == "" || !strings.HasSuffix(dep.Name, "-registry") {
-					continue
-				}
-				sc := dep.Spec.Template.Spec.SecurityContext
-				if sc == nil || sc.SeccompProfile == nil || sc.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
-					t.Error("registry Deployment missing pod-level seccompProfile RuntimeDefault")
-				}
 			}
 			continue
 		}
@@ -314,60 +286,6 @@ func TestSecurityBrowserCapabilities(t *testing.T) {
 		}
 		if !dropsAllCapabilities(*browser) {
 			t.Error("browser should drop ALL capabilities")
-		}
-	}
-}
-
-// TestSecurityRegistryNonRoot: registry container runs as UID 1000 with
-// runAsNonRoot, readOnlyRootFilesystem, drop ALL.
-func TestSecurityRegistryNonRoot(t *testing.T) {
-	values := baseValues()
-	values["registry"] = map[string]interface{}{
-		"enabled":     true,
-		"persistence": map[string]interface{}{"size": "1Gi"},
-		"image":       map[string]interface{}{"repository": "registry", "tag": "2"},
-		"resources":   map[string]interface{}{},
-	}
-	rendered := renderInstanceChart(t, values)
-
-	for name, manifest := range rendered {
-		if !strings.HasSuffix(name, "registry-deployment.yaml") || strings.TrimSpace(manifest) == "" {
-			continue
-		}
-		// Multi-doc: PVC + Deployment
-		docs := strings.Split(manifest, "---")
-		for _, doc := range docs {
-			doc = strings.TrimSpace(doc)
-			if doc == "" || !strings.Contains(doc, "kind: Deployment") {
-				continue
-			}
-			var dep appsv1.Deployment
-			if err := yaml.Unmarshal([]byte(doc), &dep); err != nil {
-				t.Fatal(err)
-			}
-			if dep.Name == "" || !strings.HasSuffix(dep.Name, "-registry") {
-				continue
-			}
-			c := dep.Spec.Template.Spec.Containers[0]
-			sc := c.SecurityContext
-			if sc == nil {
-				t.Fatal("registry container has no securityContext")
-			}
-			if sc.RunAsUser == nil || *sc.RunAsUser != 1000 {
-				t.Errorf("registry runAsUser = %v, want 1000", sc.RunAsUser)
-			}
-			if sc.RunAsNonRoot == nil || !*sc.RunAsNonRoot {
-				t.Error("registry should have runAsNonRoot: true")
-			}
-			if sc.ReadOnlyRootFilesystem == nil || !*sc.ReadOnlyRootFilesystem {
-				t.Error("registry should have readOnlyRootFilesystem: true")
-			}
-			if sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation {
-				t.Error("registry should have allowPrivilegeEscalation: false")
-			}
-			if !dropsAllCapabilities(c) {
-				t.Error("registry should drop ALL capabilities")
-			}
 		}
 	}
 }
