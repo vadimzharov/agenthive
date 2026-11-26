@@ -304,7 +304,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], true, stepNamespace, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepPolicies, stepCredentials, stepRestore, stepRelease, last)
 	if err := steps.run(ctx, stepNamespace, func() error {
 		if err := p.createNamespace(ctx, spec); err != nil {
 			return fmt.Errorf("creating namespace: %w", err)
@@ -323,6 +323,16 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if spec.K8sSandboxEnabled {
 			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
 		}
+		return nil
+	}); err != nil {
+		return applyResult{}, err
+	}
+	if err := steps.run(ctx, stepCapabilityCharts, func() error {
+		if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+			steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
+			return err
+		}
+		steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
 		return nil
 	}); err != nil {
 		return applyResult{}, err
@@ -452,7 +462,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepCapabilityNamespaces, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
 
 	// Capability namespaces: sandbox + extension capabilities (#326).
 	// applyCapabilityNamespaces now handles k8s-sandbox through the
@@ -464,6 +474,16 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		if spec.K8sSandboxEnabled && !recorded {
 			return p.recordSandbox(ctx, cr, spec.sandboxNamespace())
 		}
+		return nil
+	}); err != nil {
+		return applyResult{}, err
+	}
+	if err := steps.run(ctx, stepCapabilityCharts, func() error {
+		if err := p.applyCapabilityCharts(ctx, spec); err != nil {
+			steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
+			return err
+		}
+		steps.find(stepCapabilityCharts).Items = capabilityChartItems(ctx, spec, p.extensionRenderer)
 		return nil
 	}); err != nil {
 		return applyResult{}, err

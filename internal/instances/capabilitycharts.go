@@ -22,6 +22,27 @@ type capabilityChartInstaller interface {
 	Uninstall(context.Context, string, string) error
 }
 
+func capabilityChartItems(ctx context.Context, spec StoredSpec, renderer *ExtensionRenderer) []v1alpha1.StepItem {
+	if renderer == nil {
+		return nil
+	}
+	ids := make([]string, 0, len(spec.Capabilities))
+	for id, raw := range spec.Capabilities {
+		if raw != nil && string(raw) != "null" {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	var items []v1alpha1.StepItem
+	for _, id := range ids {
+		cap, err := renderer.GetCapabilityCR(ctx, id)
+		if err == nil && cap.Spec.Chart != nil && cap.Spec.Chart.Oci != "" {
+			items = append(items, v1alpha1.StepItem{Name: id, State: v1alpha1.StepPending})
+		}
+	}
+	return items
+}
+
 func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec) error {
 	if p.extensionRenderer == nil || spec.Capabilities == nil {
 		return nil
