@@ -1,12 +1,13 @@
 import React, { useState, useMemo } from "react";
-import { Plus, Eye } from "lucide-react";
+import { Plus, TriangleAlert } from "lucide-react";
 import { SchemaRenderer } from "../capabilities/SchemaRenderer";
 import { Button } from "../ui/button";
-import { Card } from "../ui/card";
 import { AddedPicker } from "./AddedPicker";
 import { CapabilityView } from "./CapabilityView";
 import { HintButton } from "./HintButton";
 import { capabilityIdsForDisplay } from "./capabilityPayload.js";
+import { Pill } from "./DialogStepper";
+import { cn } from "../../lib/utils";
 
 function compatible(capability, agentType, mode) {
   const compatibility = capability.compatibility || {};
@@ -14,15 +15,32 @@ function compatible(capability, agentType, mode) {
     (compatibility.modes || []).includes(mode);
 }
 
-function MiniHex({ label }) {
+const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
+
+export function MiniHex({ label, bad }) {
   return (
-    <span
-      className="flex h-9 w-8 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
-      style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-    >
-      {label || "CAP"}
+    <span className="relative h-[39px] w-[34px] shrink-0">
+      <span
+        className="flex h-full w-full items-center justify-center bg-accent text-[9px] font-extrabold text-accent-foreground"
+        style={{ clipPath: HEX_CLIP }}
+      >
+        {label || "CAP"}
+      </span>
+      {bad && <span className="absolute -right-1 -top-1 grid h-3.5 w-3.5 place-items-center rounded-full bg-red-500 text-[9px] font-bold text-white">!</span>}
     </span>
   );
+}
+
+// The few tags a row shows (mockup 02-capabilities.png).
+export function capabilityTags(capability) {
+  const tags = [];
+  const modes = capability.compatibility?.modes || [];
+  if (modes.length === 1) tags.push({ label: `${modes[0]} only` });
+  if (capability.requires?.toolbox) tags.push({ label: "needs toolbox" });
+  if (capability.requires?.adminOnly) tags.push({ label: "admin" });
+  if (capability.podSecurity && capability.podSecurity !== "restricted") tags.push({ label: `psa ${capability.podSecurity}`, accent: true });
+  if (capability.skill) tags.push({ label: "+ skill" });
+  return tags;
 }
 
 export function CapabilitiesStep({
@@ -35,8 +53,12 @@ export function CapabilitiesStep({
   toolboxEnabled,
   credentials = [],
   buildkitIsolation,
+  renderConfig,
+  configSummary,
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The row whose settings are open (mockup: Configure / Done).
+  const [openId, setOpenId] = useState(null);
   const [viewCap, setViewCap] = useState(null);
 
   const compatibleCaps = useMemo(() =>
@@ -69,7 +91,7 @@ export function CapabilitiesStep({
   // catalog's own availability, then this form's toolbox and role.
   const blockedReason = (c) => {
     if (c.available === false) return c.unavailableReason || "Unavailable";
-    if (c.requires?.toolbox && !toolboxEnabled) return "Requires the Toolbox (turned off on the Agent step)";
+    if (c.requires?.toolbox && !toolboxEnabled) return "Needs the Toolbox: add it first";
     if (c.requires?.adminOnly && !isAdmin) return "Only an admin can add this";
     return "";
   };
@@ -113,7 +135,11 @@ export function CapabilitiesStep({
     if (!cap) return;
     if (cap.requires?.adminOnly && !isAdmin) return;
     if (cap.requires?.toolbox && !toolboxEnabled) return;
-    onChange({ ...selected, [item.id]: {} });
+    // The Toolbox keeps the delivery default the old Agent-step checkbox set.
+    onChange({ ...selected, [item.id]: item.id === "toolbox" ? { delivery: "copy" } : {} });
+    // Adding opens the new capability's settings in place.
+    setPickerOpen(false);
+    setOpenId(item.id);
   }
 
   function updateSettings(id, key, value) {
@@ -123,58 +149,89 @@ export function CapabilitiesStep({
     });
   }
 
+  function remove(id) {
+    const next = { ...selected };
+    delete next[id];
+    onChange(next);
+    if (openId === id) setOpenId(null);
+  }
+
   return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5">
-            <p className="text-sm font-semibold">Capabilities</p>
-            <HintButton tip="caps" />
-          </div>
-          <p className="text-sm text-muted-foreground">Capabilities run alongside the agent. Add one to enable it and configure its settings.</p>
-        </div>
-        <Button type="button" variant="secondary" size="sm" onClick={() => setPickerOpen(true)}>
+    <div>
+      <div className="mb-2.5 mt-1.5 flex items-center gap-2.5">
+        <b className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Added · {added.length}</b>
+        <HintButton tip="caps" />
+        <Button type="button" variant="secondary" size="sm" className="ml-auto" onClick={() => setPickerOpen(true)}>
           <Plus className="mr-1 h-3.5 w-3.5" /> Add capability
         </Button>
       </div>
 
-      {added.length === 0 && <Card className="p-5 text-center text-sm text-muted-foreground">No capabilities added yet.</Card>}
-      <div className="space-y-3">
+      {added.length === 0 && (
+        <p className="mb-4 rounded-[10px] border border-dashed border-border px-4 py-5 text-center text-[13px] text-muted-foreground">
+          No capabilities yet. <b className="font-semibold text-foreground">Add capability</b> picks one from the catalog.
+        </p>
+      )}
+      <div className="mb-4 flex flex-col gap-2">
         {added.map((capability) => {
           const builtIn = (capability.compatibility?.builtInFor || []).includes(agentType);
-          const requiresToolbox = capability.requires?.toolbox;
+          const needsToolbox = capability.requires?.toolbox && !toolboxEnabled;
           const isBuildkit = capability.id === "buildkit";
+          const custom = renderConfig?.(capability.id);
+          const hasConfig = !!custom || capability.settings?.length > 0;
+          const isOpen = openId === capability.id && hasConfig;
+          const summary = configSummary?.(capability.id) || capability.summary;
           return (
-            <Card key={capability.id} className="p-4">
-              <div className="flex items-start gap-3">
-                <MiniHex label={capability.hiveLabel || capability.abbr} />
+            <div
+              key={capability.id}
+              className={cn(
+                "rounded-[10px] border bg-background",
+                needsToolbox ? "border-red-500/60" : isOpen ? "border-accent/60" : "border-border"
+              )}
+            >
+              <div className="flex items-center gap-2.5 px-2.5 py-2">
+                <MiniHex label={capability.hiveLabel || capability.abbr} bad={needsToolbox} />
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="text-sm font-semibold">{capability.displayName}</h4>
-                    {builtIn && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">Built in</span>}
-                    {capability.tier && <span className="rounded-full border border-border px-2 py-0.5 text-[10px] text-muted-foreground">{capability.tier}</span>}
-                    {requiresToolbox && !toolboxEnabled && <span className="rounded-full border border-destructive/40 px-2 py-0.5 text-[10px] text-destructive">Requires Toolbox</span>}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[13px] font-semibold">{capability.displayName}</span>
+                    {builtIn && <Pill>built in</Pill>}
+                    {capabilityTags(capability).map((tag) => (
+                      <Pill key={tag.label} className={tag.accent ? "border-accent/50 text-accent" : ""}>{tag.label}</Pill>
+                    ))}
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{capability.summary}</p>
+                  {needsToolbox ? (
+                    <p className="flex items-center gap-1 text-[11.5px] text-red-400"><TriangleAlert className="h-3 w-3" /> Needs the toolbox, which is removed</p>
+                  ) : (
+                    <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
+                  )}
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <Button type="button" variant="ghost" size="sm" onClick={() => setViewCap(capability)} title="View">
-                    <Eye className="h-3.5 w-3.5" />
-                  </Button>
-                  {!builtIn && <Button type="button" variant="ghost" size="sm" onClick={() => {
-                    const next = { ...selected };
-                    delete next[capability.id];
-                    onChange(next);
-                  }}>Remove</Button>}
+                <div className="flex shrink-0 items-center gap-1">
+                  <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setViewCap(capability)}>View</Button>
+                  {hasConfig && (
+                    <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setOpenId(isOpen ? null : capability.id)}>
+                      {isOpen ? "Done" : "Configure"}
+                    </Button>
+                  )}
+                  {!builtIn && <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => remove(capability.id)}>Remove</Button>}
                 </div>
               </div>
-              {requiresToolbox && !toolboxEnabled && <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">This capability needs the Toolbox, which is turned off. Enable the Toolbox or remove this capability.</p>}
-              {isBuildkit && buildkitIsolation === "privileged" && <p className="mt-3 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">buildkitd runs privileged (fleet buildkit isolation setting): anyone controlling this agent&apos;s builds can gain root on the node.</p>}
-              {capability.settings?.length > 0 && <div className="mt-4"><SchemaRenderer schema={capability.settings} values={selected[capability.id] || {}} credentials={credentials} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} /></div>}
-            </Card>
+              {isBuildkit && buildkitIsolation === "privileged" && (
+                <p className="mx-3 mb-2 rounded-md border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300">buildkitd runs privileged (fleet buildkit isolation setting): anyone controlling this agent&apos;s builds can gain root on the node.</p>
+              )}
+              {isOpen && (
+                <div className="border-t border-border px-3.5 pb-1 pt-3">
+                  {custom || (
+                    <SchemaRenderer schema={capability.settings} values={selected[capability.id] || {}} credentials={credentials} disabled={!capability.available || (capability.requires?.adminOnly && !isAdmin)} onChange={(key, value) => updateSettings(capability.id, key, value)} />
+                  )}
+                  <div className="h-3" />
+                </div>
+              )}
+            </div>
           );
         })}
       </div>
+      <p className="text-xs text-muted-foreground">
+        The catalog has {catalog.length} {catalog.length === 1 ? "entry" : "entries"}. It opens as a searchable picker instead of being listed here.
+      </p>
 
       <AddedPicker
         open={pickerOpen}

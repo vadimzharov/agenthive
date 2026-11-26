@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight } from "lucide-react";
+import { Info, TriangleAlert, ArrowDownCircle, Lock, ArrowLeft, ArrowRight, X } from "lucide-react";
 import { Dialog, DialogContent, DialogFooter, DialogBody } from "./ui/dialog";
 import { Field, Hint } from "./ui/label";
 import { Input, Textarea } from "./ui/input";
@@ -17,7 +17,7 @@ import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxI
 import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
-import { DialogStepper } from "./instance-dialog/DialogStepper";
+import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepoPicker } from "./RepoPicker";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
@@ -47,6 +47,21 @@ const MINIMAL_RUNTIME_WARNING =
 // Inline notice on a section whose feature needs the full toolbox, shown
 // while it's off. Mirrors the backend's validateToolbox rules
 // (internal/instances/toolbox.go, Capability.RequiresToolbox).
+// A one-line notice in a step (mockup .callout: warn / err / info).
+function Callout({ tone = "warn", children }) {
+  const tones = {
+    warn: "border-amber-500/50 bg-amber-500/[0.08] text-amber-300",
+    err: "border-red-500/55 bg-red-500/[0.08] text-red-300",
+    info: "border-sky-500/40 bg-sky-500/[0.06] text-sky-300",
+  };
+  return (
+    <div className={cn("mb-3.5 mt-2 flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs", tones[tone])}>
+      {tone === "info" ? <ArrowDownCircle className="mt-px h-3.5 w-3.5 shrink-0" /> : <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />}
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
 function NeedsToolbox({ what }) {
   return (
     <p className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300 my-2">
@@ -1180,6 +1195,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",
   };
   const stepTitle = activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
+  // A repository with an SSH URL can only be cloned with a deploy key.
+  const reposNeedSsh = form.repos.some((repo) => /^(git@|ssh:\/\/)/.test(repo.url || ""));
   // The footer's status line (mockup: left of the buttons).
   const footerMessage = editingName
     ? ""
@@ -1190,6 +1207,58 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         : stepStatuses.includes("error")
           ? "Fix the marked steps to create."
           : "Ready: every remaining step is optional.";
+
+
+  // The Toolbox's settings, shown when its row is configured in the
+  // Capabilities step (mockup 17-toolbox-image.png): the chosen image as a
+  // card with View/Change, and the delivery mode.
+  const currentToolboxImage = harnessToolImages.find((img) => img.name === selectedHarnessImage)
+    || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
+      ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
+      : null);
+  const toolboxDeliveryLabel = (TOOLS_DELIVERY_MODE_OPTIONS.find((o) => o.value === (capabilities.toolbox?.delivery || "copy")) || TOOLS_DELIVERY_MODE_OPTIONS[0]).label;
+  const toolboxSummary = [currentToolboxImage?.name, currentToolboxImage && `${(currentToolboxImage.repository || "").split("/").pop()}:${currentToolboxImage.tag}`, toolboxDeliveryLabel.toLowerCase() === "copy" ? "init container copy" : "image volume"].filter(Boolean).join(" · ");
+  const toolboxConfig = (
+    <div>
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
+        Toolbox image <HintButton tip="toolImage" />
+        <span className="font-normal text-muted-foreground">{harnessToolImages.length} in the Harness list</span>
+      </div>
+      {currentToolboxImage ? (
+        <div className="flex items-center gap-3 rounded-[10px] border border-border bg-card p-3">
+          <span className="flex h-[39px] w-[34px] shrink-0 items-center justify-center bg-accent text-[9px] font-extrabold text-accent-foreground" style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}>TOOLS</span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <span className="text-[13px] font-semibold">{currentToolboxImage.name}</span>
+              {currentToolboxImage.isDefault && <Pill className="border-accent/50 text-accent">default</Pill>}
+            </div>
+            {currentToolboxImage.description && <p className="mt-0.5 text-xs text-muted-foreground">{currentToolboxImage.description}</p>}
+            <code className="mt-1 inline-block rounded bg-muted px-1.5 py-0.5 text-xs">{currentToolboxImage.repository}:{currentToolboxImage.tag}</code>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setToolboxViewOpen(true)}>View</Button>
+            <Button type="button" variant="secondary" size="sm" onClick={() => setToolboxPickerOpen(true)}>Change</Button>
+          </div>
+        </div>
+      ) : (
+        <p className="text-xs text-muted-foreground">
+          {harnessToolImages.length === 0 ? "No agent tools images configured -- add one on the Harness page." : "No agent tools image selected."}
+          {harnessToolImages.length > 0 && <Button type="button" variant="link" size="sm" onClick={() => setToolboxPickerOpen(true)}>Choose</Button>}
+        </p>
+      )}
+      <div className="mt-3.5 max-w-[340px]">
+        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">Delivery <HintButton tip="delivery" /></div>
+        <select
+          aria-label="Toolbox delivery"
+          className="w-full rounded-[7px] border border-border bg-background px-2.5 py-1.5 text-[13px]"
+          value={capabilities.toolbox?.delivery || "copy"}
+          onChange={(e) => setCapabilities((prev) => ({ ...prev, toolbox: { ...(prev.toolbox || {}), delivery: e.target.value } }))}
+        >
+          {TOOLS_DELIVERY_MODE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.value === "copy" ? "Init container copy (default)" : `${o.label}: ${o.description.toLowerCase()}`}</option>)}
+        </select>
+      </div>
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -1215,6 +1284,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
                 {activeStep === 5 && (
                   <>
+                    {/* Warnings first, as callouts (mockup 10-review.png). */}
+                    {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && reposNeedSsh && (
+                      <Callout tone="warn">
+                        Cloning the repositories needs an SSH deploy key: the clone will fail.{" "}
+                        <button type="button" className="text-accent hover:underline" onClick={() => goToStep(4)}>Credentials</button>
+                      </Callout>
+                    )}
+                    {toolboxOff && <Callout tone="warn">{MINIMAL_RUNTIME_WARNING}</Callout>}
+                    {missingRefs.length > 0 && (
+                      <Callout tone="err">
+                        This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists: {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the step named (or recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't affected.
+                      </Callout>
+                    )}
+                    {instance?.updateAvailable && (
+                      <Callout tone="info">
+                        <b className="font-semibold">Update available: {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}.</b>{" "}
+                        Saving also applies pending updates ({instance.updateAvailable.reasons.join(", ")}). The agent will show Restart pending afterwards.
+                      </Callout>
+                    )}
                     <div className="divide-y divide-border rounded-md border border-border">
                       {[
                         { label: "Name", value: form.name || "Not set", step: 0 },
@@ -1446,85 +1534,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       />
                     </Field>
 
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Agent tools image</p>
-                    <Hint>Optional tools on top of the agent runtime (kubectl, helm, git, compilers, ...) -- pick one of the images configured on the Harness page.</Hint>
-                    <label className="flex items-center gap-2 text-sm my-2">
-                      <Checkbox
-                        checked={!toolboxOff}
-                        onCheckedChange={(v) => {
-                          if (v === true) {
-                            setCapabilities((prev) => ({ ...prev, toolbox: { delivery: capabilities.toolbox?.delivery || "copy" } }));
-                          } else {
-                            setCapabilities((prev) => {
-                              const next = { ...prev };
-                              delete next.toolbox;
-                              return next;
-                            });
-                          }
-                        }}
-                      />
-                      Toolbox
-                    </label>
-                    {toolboxOff && (
-                      <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-700 dark:text-amber-300 mb-3">
-                        <TriangleAlert className="h-3.5 w-3.5 mt-px shrink-0" />
-                        <div>
-                          <p>{MINIMAL_RUNTIME_WARNING}</p>
-                          {toolboxConflicts.length > 0 && (
-                            <p className="mt-1 font-medium">
-                              Turn off or remove before saving: {toolboxConflicts.join(", ")}.
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-                    <Field
-                      label={<span className="flex items-center gap-1">Delivery mode <HintButton tip="delivery" /></span>}
-                      hint="How the agent runtime and the toolbox reach this pod. Image volume needs the cluster's kubelet to actually support it (not every cluster does) -- naming it on one that doesn't will fail when the instance is created/updated."
-                    >
-                      <TileSelect
-                        options={TOOLS_DELIVERY_MODE_OPTIONS}
-                        value={capabilities.toolbox?.delivery || "copy"}
-                        onValueChange={(v) => setCapabilities((prev) => ({ ...prev, toolbox: { delivery: v } }))}
-                        disabled={toolboxOff}
-                      />
-                    </Field>
-                    <Field label={<span className="flex items-center gap-1">Image <HintButton tip="toolImage" /></span>}>
-                      {(() => {
-                        const currentImg = harnessToolImages.find((img) => img.name === selectedHarnessImage)
-                          || (selectedHarnessImage === CUSTOM_HARNESS_IMAGE
-                            ? { name: `${form.toolsImageRepository}:${form.toolsImageTag}`, repository: form.toolsImageRepository, tag: form.toolsImageTag, description: "Current image (not in catalog)" }
-                            : null);
-                        if (!currentImg) return <p className="text-xs text-muted-foreground">No agent tools image selected.</p>;
-                        return (
-                          <div className="flex items-center gap-3 rounded-md border border-border p-3">
-                            <span
-                              className="flex h-9 w-8 shrink-0 items-center justify-center bg-accent text-[9px] font-bold text-accent-foreground"
-                              style={{ clipPath: "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)" }}
-                            >
-                              TOOLS
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-sm">{currentImg.name}</span>
-                                {currentImg.isDefault && <span className="rounded-full border border-accent/50 px-2 py-0.5 text-[10px] text-accent">default</span>}
-                              </div>
-                              <p className="mt-0.5 text-xs text-muted-foreground">{currentImg.description}</p>
-                              <code className="text-xs text-muted-foreground">{currentImg.repository}:{currentImg.tag}</code>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <Button type="button" variant="ghost" size="sm" onClick={() => setToolboxViewOpen(true)} disabled={toolboxOff}>View</Button>
-                              <Button type="button" variant="secondary" size="sm" onClick={() => setToolboxPickerOpen(true)} disabled={toolboxOff}>Change</Button>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                      {harnessToolImages.length === 0 && (
-                        <p className="text-xs text-muted-foreground mt-1">
-                          No agent tools images configured -- add one on the Harness page.
-                        </p>
-                      )}
-                    </Field>
                   </>
                 )}
 
@@ -1665,6 +1674,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     toolboxEnabled={!toolboxOff}
                     credentials={creds}
                     buildkitIsolation={buildkitIsolationSetting}
+                    renderConfig={(id) => (id === "toolbox" ? toolboxConfig : null)}
+                    configSummary={(id) => (id === "toolbox" ? toolboxSummary : "")}
                   />
                 )}
 
@@ -1951,28 +1962,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 <StepList steps={progress} compact />
               </div>
             )}
-            {missingRefs.length > 0 && (
-              <p className="flex items-start gap-1.5 text-sm text-destructive px-6 py-3 border-t border-border">
-                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  This agent refers to {missingRefs.length === 1 ? "an item that isn't" : "items that aren't"} in your lists:{" "}
-                  {missingRefs.join(", ")}. A deleted item makes saving fail until you detach it in the section named (or
-                  recreate it); a credential that's only no longer shared with you stays attached. The running agent isn't
-                  affected.
-                </span>
-              </p>
-            )}
-            {instance?.updateAvailable && (
-              <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-300 border-t border-border">
-                <ArrowDownCircle className="h-4 w-4 mt-0.5 shrink-0" />
-                <div>
-                 <p className="font-medium">Update available — {describeUpdate(instance.updateAvailable) || instance.updateAvailable.reasons.join(", ")}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Saving also applies pending updates: {instance.updateAvailable.reasons.join(", ")}{describeUpdate(instance.updateAvailable) ? ` (${describeUpdate(instance.updateAvailable)})` : ""}. The agent will show Restart pending afterwards.
-                    </p>
-                </div>
-              </div>
-            )}
             {hostWarnings.length > 0 && (
               <div className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-6 py-3 text-sm text-amber-700 dark:text-amber-300 border-t border-border">
                 <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
@@ -1987,19 +1976,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 </div>
               </div>
             )}
-            {podSecurity.level !== "restricted" && (
-              <p className={cn("flex items-start gap-1.5 px-6 py-3 border-t border-border text-sm", podSecurity.level === "privileged" ? "text-red-300 border-red-500/40 bg-red-500/10" : "text-amber-300 border-amber-500/40 bg-amber-500/10")}>
-                <TriangleAlert className="h-4 w-4 mt-0.5 shrink-0" />
-                <span>
-                  This agent&apos;s namespace runs under Pod Security <strong className="font-semibold">{podSecurity.level}</strong> because: {podSecurity.reason}
-                </span>
-              </p>
-            )}
-            {error && <p className="text-sm text-destructive px-6 py-3 border-t border-border">{error}</p>}
           </DialogBody>
           <DialogFooter className="flex-col items-stretch gap-2 bg-transparent px-5 py-3 sm:flex-row sm:items-center sm:py-3">
-            {footerMessage && <span className="text-xs text-muted-foreground sm:mr-auto">{footerMessage}</span>}
-            {!footerMessage && <span className="hidden sm:mr-auto sm:block" />}
+            {error ? (
+              <span role="alert" className="flex items-start gap-1 text-xs text-red-400 sm:mr-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
+            ) : footerMessage ? (
+              <span className="text-xs text-muted-foreground sm:mr-auto">{footerMessage}</span>
+            ) : (
+              <span className="hidden sm:mr-auto sm:block" />
+            )}
             {applying ? (
               <Button
                 type="button"

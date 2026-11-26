@@ -15,10 +15,10 @@ const RING2_AXIAL = [
 ];
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
-function Hex({ label, kind, className, badge, title, style, added, removed, large }) {
+function Hex({ label, kind, className, badge, title, style, added, removed, large, bad }) {
   const isSkill = kind === "skill";
   const isSlot = kind === "slot";
-  const outerBg = added ? "bg-sky-400" : removed ? "bg-red-400" : isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white";
+  const outerBg = bad ? "bg-red-500" : added ? "bg-sky-400" : removed ? "bg-red-400" : isSkill ? "bg-accent" : isSlot ? "bg-muted-foreground/70" : "bg-white";
   const innerBg = isSkill || isSlot ? "bg-background text-muted-foreground" : "bg-accent text-accent-foreground";
   const innerColor = removed ? "text-red-400 line-through" : innerBg;
   return (
@@ -38,7 +38,7 @@ function Hex({ label, kind, className, badge, title, style, added, removed, larg
       {badge && (
         <span className={cn(
           "absolute top-1 right-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-[9px] font-bold z-10",
-          added ? "bg-sky-400 text-accent-foreground" : "bg-red-400 text-white",
+          added && !bad ? "bg-sky-400 text-accent-foreground" : "bg-red-500 text-white",
         )}>
           {badge}
         </span>
@@ -66,12 +66,13 @@ export function HivePreview({
   const activeCapIds = useMemo(() => Object.keys(capabilities), [capabilities]);
   const baselineCapIds = useMemo(() => Object.keys(capabilitiesBaseline), [capabilitiesBaseline]);
 
-  const addedCapIds = useMemo(() => activeCapIds.filter((id) => !baselineCapIds.includes(id)), [activeCapIds, baselineCapIds]);
-  const removedCapIds = useMemo(() => baselineCapIds.filter((id) => !activeCapIds.includes(id)), [baselineCapIds, activeCapIds]);
+  // Added/removed markers belong to edit mode only (mockup 11-edit-review).
+  const addedCapIds = useMemo(() => (editing ? activeCapIds.filter((id) => !baselineCapIds.includes(id)) : []), [editing, activeCapIds, baselineCapIds]);
+  const removedCapIds = useMemo(() => (editing ? baselineCapIds.filter((id) => !activeCapIds.includes(id)) : []), [editing, baselineCapIds, activeCapIds]);
 
   const activeSkillNames = useMemo(() => customSkills, [customSkills]);
-  const addedSkillNames = useMemo(() => activeSkillNames.filter((n) => !skillsBaseline.includes(n)), [activeSkillNames, skillsBaseline]);
-  const removedSkillNames = useMemo(() => skillsBaseline.filter((n) => !activeSkillNames.includes(n)), [skillsBaseline, activeSkillNames]);
+  const addedSkillNames = useMemo(() => (editing ? activeSkillNames.filter((n) => !skillsBaseline.includes(n)) : []), [editing, activeSkillNames, skillsBaseline]);
+  const removedSkillNames = useMemo(() => (editing ? skillsBaseline.filter((n) => !activeSkillNames.includes(n)) : []), [editing, skillsBaseline, activeSkillNames]);
 
   const hiveItems = useMemo(() => {
     const items = [];
@@ -83,6 +84,8 @@ export function HivePreview({
         label: cap?.hiveLabel || cap?.abbr || id.toUpperCase().slice(0, 4),
         added: addedCapIds.includes(id),
         removed: false,
+        // Needs the Toolbox, which isn't added (mockup 12-toolbox-removed).
+        bad: !!cap?.requires?.toolbox && !Object.hasOwn(capabilities, "toolbox"),
       });
     }
     for (const id of removedCapIds) {
@@ -144,7 +147,8 @@ export function HivePreview({
               label={item?.label || ""}
               kind={item?.kind || "slot"}
               title={item?.label}
-              badge={editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
+              badge={item?.bad ? "!" : editing ? (item?.added ? "+" : item?.removed ? "−" : undefined) : undefined}
+              bad={!!item?.bad}
               added={!!item?.added}
               removed={!!item?.removed}
               large={large}
