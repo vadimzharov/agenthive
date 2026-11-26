@@ -207,7 +207,7 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys, reg
         >
           <p className="flex items-center gap-1.5 font-medium">
             <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-            These keys are managed by the LLM provider section and won't be saved as typed:
+            These keys are managed by the LLM gateway (Agent step) and won't be saved as typed:
           </p>
           <ul className="mt-1 ml-5 list-disc">
             {regenerated.map((r) => (
