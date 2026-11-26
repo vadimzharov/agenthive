@@ -1348,3 +1348,91 @@ func TestQuotaToResourceListInvalidQuantity(t *testing.T) {
 		t.Fatalf("error = %v, want invalid quantity error naming requests.cpu", err)
 	}
 }
+
+func TestNamespaceHashForCapability(t *testing.T) {
+	ctx := context.Background()
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := k8syaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+	k8sClient := k8sfake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "agenthive"}})
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	p := &Provisioner{k8s: k8sClient, agentSettings: settings, cfg: DefaultConfig(), extensionRenderer: NewExtensionRenderer(ctrlClient, "agenthive")}
+
+	spec := StoredSpec{
+		ID:        "aaaaaaaa",
+		Name:      "agent",
+		Namespace: "hive-aaaaaaaa",
+		AgentType: AgentOpenCode,
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":  json.RawMessage(`{"delivery":"copy"}`),
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+
+	// Baseline: no custom defaults set — hash should not include nsDefaults.
+	hashes := p.computeCapabilityHashes(ctx, spec)
+	if hashes["registry"] == "" {
+		t.Fatal("registry hash empty")
+	}
+	baselineHash := hashes["registry"]
+
+	// Set custom defaults different from built-in.
+	customDefaults := CapabilityNamespaceDefaults{
+		QuotaMaxPods:         "20",
+		QuotaCPURequests:     "8",
+		QuotaMemoryRequests:  "16Gi",
+		QuotaMemoryLimits:    "32Gi",
+		QuotaStorageRequests: "100Gi",
+		QuotaMaxPVCs:         "20",
+		DefaultRequestCPU:    "500m",
+		DefaultRequestMemory: "1Gi",
+		DefaultLimitMemory:   "4Gi",
+	}
+	if err := settings.SetCapabilityNamespaceDefaults(ctx, customDefaults); err != nil {
+		t.Fatal(err)
+	}
+
+	// Hash should change when defaults differ from built-in.
+	hashes2 := p.computeCapabilityHashes(ctx, spec)
+	if hashes2["registry"] == baselineHash {
+		t.Error("hash should change when custom defaults are set")
+	}
+
+	// Reset to built-in defaults — hash should return to baseline.
+	if err := settings.SetCapabilityNamespaceDefaults(ctx, defaultCapabilityNamespaceDefaults); err != nil {
+		t.Fatal(err)
+	}
+	hashes3 := p.computeCapabilityHashes(ctx, spec)
+	if hashes3["registry"] != baselineHash {
+		t.Error("hash should return to baseline with built-in defaults")
+	}
+
+	// Agent without namespace capability (code-server only) should be unaffected.
+	noNS := StoredSpec{
+		ID:        "bbbbbbbb",
+		Name:      "agent2",
+		Namespace: "hive-bbbbbbbb",
+		AgentType: AgentOpenCode,
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox": json.RawMessage(`{"delivery":"copy"}`),
+		},
+	}
+	hashesNoNS := p.computeCapabilityHashes(ctx, noNS)
+	if len(hashesNoNS) != 0 {
+		t.Fatalf("agent without namespace capability should have no hashes: %v", hashesNoNS)
+	}
+}

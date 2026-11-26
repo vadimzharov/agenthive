@@ -2226,11 +2226,16 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 
 // computeCapabilityHashes returns a map of capability ID to the hash of
 // its definition spec plus fleet values, for update detection (#325).
+// For capabilities with a namespace block and shortName, also includes
+// namespace defaults (quota merge + LimitRange) in the hash, but only
+// when they differ from the built-in defaults, so that upgrading an
+// install whose admin never touched the setting doesn't flag every agent.
 func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSpec) map[string]string {
 	if p.extensionRenderer == nil || spec.Capabilities == nil {
 		return nil
 	}
 	hashes := make(map[string]string)
+	nsDefaults, _ := p.agentSettings.GetCapabilityNamespaceDefaults(ctx)
 	for id := range spec.Capabilities {
 		if spec.Capabilities[id] == nil || string(spec.Capabilities[id]) == "null" {
 			continue
@@ -2259,10 +2264,88 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 				hashInput = envelopeData
 			}
 		}
+		// Include namespace defaults in the hash when they differ from built-in defaults.
+		if cap.Spec.Namespace != nil && cap.Spec.ShortName != "" && id != "k8s-sandbox" {
+			nsHash := namespaceHashForCapability(cap, nsDefaults, defaultCapabilityNamespaceDefaults, fleetSettings)
+			if nsHash != nil {
+				nsEnvelope := map[string]interface{}{
+					"spec":        json.RawMessage(specData),
+					"fleetValues": fleetSettings,
+					"nsDefaults":  nsHash,
+				}
+				envelopeData, err := json.Marshal(nsEnvelope)
+				if err == nil {
+					hashInput = envelopeData
+				}
+			}
+		}
 		hash := harnessHashOf([]byte(hashInput))
 		hashes[id] = hash
 	}
 	return hashes
+}
+
+// namespaceHashForCapability returns a deterministic JSON blob of the
+// effective namespace defaults for a capability, but only when they differ
+// from the built-in defaults. Returns nil when nothing differs.
+func namespaceHashForCapability(cap *v1alpha1.AgentCapability, defaults, builtinDefaults CapabilityNamespaceDefaults, fleetSettings map[string]string) map[string]interface{} {
+	out := map[string]interface{}{}
+	quotaChanged := false
+	lrChanged := false
+	// Quota: only include when the effective quota differs from built-in defaults.
+	if cap.Spec.Namespace.Quota != nil {
+		fleetValues := make(map[string]interface{}, len(fleetSettings))
+		for k, v := range fleetSettings {
+			fleetValues[k] = v
+		}
+		merged := mergeQuota(cap.Spec.Namespace.Quota, defaults, fleetValues)
+		for k, v := range merged {
+			switch k {
+			case string(corev1.ResourcePods):
+				if v != builtinDefaults.QuotaMaxPods {
+					quotaChanged = true
+				}
+			case string(corev1.ResourceRequestsCPU):
+				if v != builtinDefaults.QuotaCPURequests {
+					quotaChanged = true
+				}
+			case string(corev1.ResourceRequestsMemory):
+				if v != builtinDefaults.QuotaMemoryRequests {
+					quotaChanged = true
+				}
+			case string(corev1.ResourceLimitsMemory):
+				if v != builtinDefaults.QuotaMemoryLimits {
+					quotaChanged = true
+				}
+			case string(corev1.ResourceRequestsStorage):
+				if v != builtinDefaults.QuotaStorageRequests {
+					quotaChanged = true
+				}
+			case string(corev1.ResourcePersistentVolumeClaims):
+				if v != builtinDefaults.QuotaMaxPVCs {
+					quotaChanged = true
+				}
+			}
+		}
+		if quotaChanged {
+			out["quota"] = merged
+		}
+	}
+	// LimitRange: include when any field differs from built-in defaults.
+	if defaults.DefaultRequestCPU != builtinDefaults.DefaultRequestCPU ||
+		defaults.DefaultRequestMemory != builtinDefaults.DefaultRequestMemory ||
+		defaults.DefaultLimitMemory != builtinDefaults.DefaultLimitMemory {
+		lrChanged = true
+		out["limitRange"] = map[string]string{
+			"defaultRequestCpu":    defaults.DefaultRequestCPU,
+			"defaultRequestMemory": defaults.DefaultRequestMemory,
+			"defaultLimitMemory":   defaults.DefaultLimitMemory,
+		}
+	}
+	if !quotaChanged && !lrChanged {
+		return nil
+	}
+	return out
 }
 
 // setNestedValue sets a value in a map using a dot-separated key path.
