@@ -60,7 +60,7 @@ export function ToolboxImagesTable({ instances = [] }) {
   return (
     <div>
       <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
-        Named agent-tools images, selectable in the New Instance dialog&apos;s Image &amp; tools section.
+        Named agent-tools images, selectable on the New Instance dialog's Capabilities step (Toolbox → Configure).
       </p>
       {loading ? <p className="text-sm text-muted-foreground py-4">Loading…</p> : (
         <Card className="overflow-hidden">

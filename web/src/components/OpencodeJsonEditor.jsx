@@ -106,7 +106,7 @@ export function regeneratedOpencodeKeys(text, original, llmBaseUrl, llmModels) {
         }
       }
       for (const id of Object.keys(block.models).sort()) {
-        if (!models.includes(id)) add(p("models", id), "not in the LLM provider's model list; removed");
+        if (!models.includes(id)) add(p("models", id), "not in the LLM gateway's model list; removed");
       }
     }
   }
@@ -197,7 +197,7 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys, reg
             <CheckCircle2 className="h-3.5 w-3.5" /> Valid JSON
           </span>
         ) : (
-          <span className="text-muted-foreground">Empty -- no custom opencode.json (LLM provider settings still apply).</span>
+          <span className="text-muted-foreground">Empty -- no custom opencode.json (LLM gateway settings still apply).</span>
         )}
       </div>
       {regenerated.length > 0 && (
@@ -207,7 +207,7 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys, reg
         >
           <p className="flex items-center gap-1.5 font-medium">
             <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
-            These keys are managed by the LLM provider section and won't be saved as typed:
+            These keys are managed by the LLM gateway (Agent step) and won't be saved as typed:
           </p>
           <ul className="mt-1 ml-5 list-disc">
             {regenerated.map((r) => (
@@ -220,7 +220,7 @@ export function OpencodeJsonEditor({ value, onChange, original, managedKeys, reg
       )}
       {managedKeys.length > 0 && (
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          Managed by the <span className="font-medium">LLM provider</span> section:{" "}
+          Managed by the <span className="font-medium">LLM gateway (Agent step)</span>:{' '}
           {managedKeys.map((k, i) => (
             <React.Fragment key={k.key}>
               {i > 0 ? ", " : ""}

@@ -1134,7 +1134,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             {form.agentType === "opencode" && (
               <>
                 For opencode specifically: this generates the <code>provider.llm</code> block in
-                opencode.json for you (merged with whatever you write in the opencode.json tab, if anything).
+                opencode.json for you (merged with anything you write in the opencode.json editor).
                 The env credential's key must be named exactly <code>LLM_API_KEY</code> -- the generated
                 config always references it as <code>{"{env:LLM_API_KEY}"}</code>, opencode's own syntax
                 for pulling a value from the container's environment.
@@ -1164,15 +1164,15 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <p>
             Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
-            covered by the LLM provider tab: additional providers, custom agents, system instructions, and so
+            covered by the LLM gateway on the Agent step: additional providers, custom agents, system instructions, and so
             on. When editing an existing agent, the editor shows the whole file the agent currently gets. The{" "}
-            LLM provider tab owns <code>provider.llm</code>'s <code>npm</code>, <code>name</code>,{" "}
+            LLM gateway (Agent step) owns <code>provider.llm</code>'s <code>npm</code>, <code>name</code>,{" "}
             <code>options.baseURL</code>, <code>options.apiKey</code> and which models exist; per-model
             settings (<code>name</code>, <code>limit</code>, ...) and other options you add there are kept.
-            A model that isn't in the LLM provider's model list is removed. A <code>"model"</code> key you
+            A model that isn't in the LLM gateway's model list is removed. A <code>"model"</code> key you
             set here wins over "Make this the default model". opencode only -- Claude
             Code and Codex CLI have no equivalent config file here (Codex's system gateway defaults live
-            entirely in the LLM provider tab instead).
+            entirely on the LLM gateway in the Agent step instead).
           </p>
         );
       case "secrets":
@@ -1723,10 +1723,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </div>
                 )}
 
-                {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Image &amp; tools</h4>}
+                {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Agent image</h4>}
                 {showAdvanced && sectionShown("image") && (
                   <>
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Image</p>
                     <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
                     <Field label="Repository" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
