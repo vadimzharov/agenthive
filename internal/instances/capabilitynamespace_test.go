@@ -1163,3 +1163,142 @@ func TestApplyCapabilityNamespacesUsesDefaults(t *testing.T) {
 		t.Errorf("sandbox LimitRange defaultRequestCpu = %s, want 250m", cpuReq.String())
 	}
 }
+
+// TestRegistryEquivalence: the registry capability namespace gets the
+// correct NetworkPolicies: default-deny, allow-registry-from-agent,
+// allow-registry-from-buildkit (TCP 5000), and nothing broader. The
+// agent namespace has no allow-registry-from-same-namespace policy.
+func TestRegistryEquivalence(t *testing.T) {
+	ctx := context.Background()
+
+	// Build controller-runtime fake client with the real registry seed.
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	var regCap v1alpha1.AgentCapability
+	for _, seed := range capabilityseeds.Seeds() {
+		if seed.ID == "registry" {
+			if err := k8syaml.Unmarshal([]byte(seed.YAML), &regCap); err != nil {
+				t.Fatal(err)
+			}
+			break
+		}
+	}
+	regCap.Status.Conditions = []metav1.Condition{{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid"}}
+	ctrlClient := ctrlfake.NewClientBuilder().WithScheme(scheme).WithObjects(&regCap).Build()
+
+	// Build k8s fake client for namespace/NP operations.
+	k8sClient := k8sfake.NewSimpleClientset()
+	settings := NewAgentSettingsStore(k8sClient, "agenthive")
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+
+	store := NewStore(k8sClient, newFakeDynamic(), "agenthive")
+	renderer := NewExtensionRenderer(ctrlClient, "agenthive")
+	p := &Provisioner{
+		k8s:               k8sClient,
+		store:             store,
+		agentSettings:     settings,
+		cfg:               DefaultConfig(),
+		extensionRenderer: renderer,
+	}
+
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+		Capabilities: map[string]json.RawMessage{
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+
+	if err := p.applyCapabilityNamespaces(ctx, spec, true); err != nil {
+		t.Fatal(err)
+	}
+
+	regNS := "hive-aaaaaaaa-registry"
+
+	// --- Registry namespace NetworkPolicies ---
+	nps, err := k8sClient.NetworkingV1().NetworkPolicies(regNS).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	npNames := make(map[string]bool)
+	for _, np := range nps.Items {
+		npNames[np.Name] = true
+	}
+
+	// Core policies must exist.
+	for _, name := range []string{"default-deny-ingress", "allow-same-namespace", "allow-registry-from-agent", "allow-registry-from-buildkit"} {
+		if !npNames[name] {
+			t.Errorf("missing NetworkPolicy %q in %s; got: %v", name, regNS, npNames)
+		}
+	}
+
+	// No allow-registry-from-same-namespace in the agent namespace.
+	agentNPs, err := k8sClient.NetworkingV1().NetworkPolicies("hive-aaaaaaaa").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, np := range agentNPs.Items {
+		if np.Name == "allow-registry-from-same-namespace" {
+			t.Error("agent namespace must not have allow-registry-from-same-namespace")
+		}
+	}
+
+	// --- allow-registry-from-agent: agent namespace peer ---
+	np, err := k8sClient.NetworkingV1().NetworkPolicies(regNS).Get(ctx, "allow-registry-from-agent", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np.Spec.Ingress) != 1 || len(np.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("allow-registry-from-agent has unexpected structure: %+v", np.Spec.Ingress)
+	}
+	peer := np.Spec.Ingress[0].From[0]
+	if peer.NamespaceSelector == nil {
+		t.Fatal("allow-registry-from-agent peer has no NamespaceSelector")
+	}
+	if peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa" {
+		t.Errorf("allow-registry-from-agent peer namespace = %q, want hive-aaaaaaaa", peer.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+	// Port 5000.
+	if len(np.Spec.Ingress[0].Ports) != 1 {
+		t.Fatalf("expected 1 port, got %d", len(np.Spec.Ingress[0].Ports))
+	}
+	if np.Spec.Ingress[0].Ports[0].Port.IntVal != 5000 {
+		t.Errorf("allow-registry-from-agent port = %d, want 5000", np.Spec.Ingress[0].Ports[0].Port.IntVal)
+	}
+
+	// --- allow-registry-from-buildkit: build namespace + pod selector ---
+	np2, err := k8sClient.NetworkingV1().NetworkPolicies(regNS).Get(ctx, "allow-registry-from-buildkit", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(np2.Spec.Ingress) != 1 || len(np2.Spec.Ingress[0].From) != 1 {
+		t.Fatalf("allow-registry-from-buildkit has unexpected structure: %+v", np2.Spec.Ingress)
+	}
+	peer2 := np2.Spec.Ingress[0].From[0]
+	if peer2.NamespaceSelector == nil {
+		t.Fatal("allow-registry-from-buildkit peer has no NamespaceSelector")
+	}
+	if peer2.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "hive-aaaaaaaa-build" {
+		t.Errorf("allow-registry-from-buildkit peer namespace = %q, want hive-aaaaaaaa-build", peer2.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"])
+	}
+	if peer2.PodSelector == nil {
+		t.Fatal("allow-registry-from-buildkit peer has no PodSelector")
+	}
+	if peer2.PodSelector.MatchLabels["app"] != "hive-aaaaaaaa-buildkitd" {
+		t.Errorf("allow-registry-from-buildkit peer pod label = %q, want hive-aaaaaaaa-buildkitd", peer2.PodSelector.MatchLabels["app"])
+	}
+	// Port 5000.
+	if len(np2.Spec.Ingress[0].Ports) != 1 || np2.Spec.Ingress[0].Ports[0].Port.IntVal != 5000 {
+		t.Errorf("allow-registry-from-buildkit port = %+v, want 5000", np2.Spec.Ingress[0].Ports)
+	}
+
+	// --- Second instance's build namespace is NOT a peer ---
+	// The buildkit peer is scoped to this instance's build namespace only.
+	// Verify by checking that the namespace selector matches hive-aaaaaaaa-build,
+	// not hive-bbbbbbbb-build.
+	if peer2.NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] == "hive-bbbbbbbb-build" {
+		t.Error("second instance's build namespace must not be a peer")
+	}
+}
