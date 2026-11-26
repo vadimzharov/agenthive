@@ -1218,7 +1218,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             A model that isn't in the LLM gateway's model list is removed. A <code>"model"</code> key you
             set here wins over "Make this the default model". opencode only -- Claude
             Code and Codex CLI have no equivalent config file here (Codex's system gateway defaults live
-            entirely in the LLM provider tab instead).
+            entirely on the LLM gateway in the Agent step instead).
           </p>
         );
       case "secrets":
