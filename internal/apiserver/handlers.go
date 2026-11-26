@@ -1764,6 +1764,16 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 		for _, e := range entries {
 			seen[e.ID] = true
 		}
+		// For admin callers, populate definitionStatus from the live CRs.
+		var crMap map[string]*v1alpha1.AgentCapability
+		if isAdmin {
+			var all v1alpha1.AgentCapabilityList
+			_ = s.capabilityClient.List(r.Context(), &all, client.InNamespace(s.agentSettings.Namespace()))
+			crMap = make(map[string]*v1alpha1.AgentCapability, len(all.Items))
+			for i := range all.Items {
+				crMap[all.Items[i].Name] = &all.Items[i]
+			}
+		}
 		for _, e := range extensionEntries {
 			if seen[e.ID] {
 				continue
@@ -1774,6 +1784,26 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 				e.Skill.Content = ""
 			}
 			entries = append(entries, e)
+		}
+		// Populate definitionStatus for admins on every entry backed by an
+		// AgentCapability CR, including extensions that are still also in
+		// the hard-coded list (e.g. k8s-sandbox), which the dedup above keeps
+		// as the hard-coded entry.
+		if isAdmin {
+			for i := range entries {
+				cr := crMap[entries[i].ID]
+				if cr == nil || entries[i].Tier != "extension" {
+					continue
+				}
+				if ds := capabilityseeds.ListDefinitionStatus(cr); ds != nil {
+					entries[i].DefinitionStatus = &instances.DefinitionStatus{
+						Valid:                 ds.Valid,
+						Modified:              ds.Modified,
+						NewerBuiltInAvailable: ds.NewerBuiltInAvailable,
+						Message:               ds.Message,
+					}
+				}
+			}
 		}
 	}
 

@@ -335,6 +335,8 @@ func (s *Server) routes() {
 	s.route("GET /api/capabilities/{id}", user, s.handleGetCapability)
 	s.route("PUT /api/capabilities/{id}", admin, s.handleUpdateCapability)
 	s.route("POST /api/capabilities/{id}/validate", admin, s.handleValidateCapability)
+	s.route("GET /api/capabilities/{id}/definition", admin, s.handleGetCapabilityDefinition)
+	s.route("POST /api/capabilities/{id}/reset", admin, s.handleResetCapability)
 	s.route("GET /api/capabilities/{id}/fleet-settings", admin, s.handleGetCapabilityFleetSettings)
 	s.route("PUT /api/capabilities/{id}/fleet-settings", admin, s.handleSetCapabilityFleetSettings)
 	// Pre-issue-#5 names for the same two routes, kept so existing API

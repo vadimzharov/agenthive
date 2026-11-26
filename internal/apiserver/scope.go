@@ -99,6 +99,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"GET /api/capabilities/{id}":                      true,
 	"PUT /api/capabilities/{id}":                      false,
 	"POST /api/capabilities/{id}/validate":            false,
+	"GET /api/capabilities/{id}/definition":           false,
+	"POST /api/capabilities/{id}/reset":               false,
 	"GET /api/capabilities/{id}/fleet-settings":       false,
 	"PUT /api/capabilities/{id}/fleet-settings":       false,
 	"GET /": false,

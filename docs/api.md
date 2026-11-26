@@ -1617,6 +1617,11 @@ Every authenticated user can read.
 that require admin-only access (e.g. buildkit when `allowBuildkit` is off).
 The `unavailableReason` field explains why.
 
+**Definition status.** For extension capabilities, admin callers also see
+`definitionStatus` with `valid`, `modified`, `newerBuiltInAvailable`, and
+`message`. It is set on every extension entry (an unmodified definition
+can still be invalid); non-admin callers never see it.
+
 ### `GET /api/capabilities/{id}`
 
 Returns the full catalog entry for one capability, including the
@@ -1701,6 +1706,55 @@ Response:
 ```json
 {"valid": true, "errors": []}
 ```
+
+### `GET /api/capabilities/{id}/definition`
+
+Returns the full capability definition, the embedded built-in spec, and the
+definition status. Admin-only. Returns `404` for core capabilities, unknown
+ids, or non-seeded capabilities.
+
+```json
+{
+  "id": "code-server",
+  "spec": { ...live AgentCapabilitySpec... },
+  "builtIn": { ...embedded seed's spec... },
+  "status": {
+    "valid": true,
+    "reason": "Valid",
+    "message": "Capability definition is valid",
+    "modified": false,
+    "newerBuiltInAvailable": false,
+    "inUse": true
+  }
+}
+```
+
+| Status | Meaning |
+|---|---|
+| `200` | Definition returned. |
+| `404` | Unknown id, core capability, or CR not found. |
+
+**Status fields:**
+- `valid`/`reason`/`message` come from the CR's `Valid` condition.
+- `modified` is true when the live spec hash differs from the
+  `agenthive.io/seeded-spec-hash` annotation (the admin has edited it).
+- `newerBuiltInAvailable` is true when `modified` and the annotation baseline
+  differs from the current binary's embedded seed (a newer built-in is
+  available).
+- `inUse` is true when the CR has the `agenthive.io/in-use` finalizer.
+
+### `POST /api/capabilities/{id}/reset`
+
+Replaces the capability spec with the embedded seed's spec, updates the
+baseline annotation, and clears `newerBuiltInAvailable`. Runs the same
+validation as `PUT`. Admin-only. No body. Returns the same shape as
+`GET …/definition`.
+
+| Status | Meaning |
+|---|---|
+| `200` | Reset succeeded. |
+| `400` | The embedded seed's spec failed validation against the other capabilities (e.g. an admin gave another capability its `shortName`). Nothing was written. |
+| `404` | Non-seeded id or CR not found. |
 
 The fleet-settings endpoints read and write the same ConfigMap keys as the
 existing alias endpoints (`harness-capability-images`,
@@ -2072,6 +2126,8 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET | `/api/capabilities/{id}` | [Capability catalog](#get-apicapabilitiesid) |
 | PUT | `/api/capabilities/{id}` | [Capability catalog](#put-apicapabilitiesid) |
 | POST | `/api/capabilities/{id}/validate` | [Capability catalog](#post-apicapabilitiesidvalidate) |
+| GET | `/api/capabilities/{id}/definition` | [Capability catalog](#get-apicapabilitiesiddefinition) |
+| POST | `/api/capabilities/{id}/reset` | [Capability catalog](#post-apicapabilitiesidreset) |
 | GET | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | PUT | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | GET, PUT | `/api/settings/harness-tool-images` | [Harness](#tool-images) |
