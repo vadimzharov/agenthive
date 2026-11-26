@@ -1324,6 +1324,23 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     </div>
   );
 
+  const hivePreviewProps = {
+    capabilities,
+    catalog,
+    customSkills: form.customSkills,
+    editing: !!editingName,
+    capabilitiesBaseline,
+    skillsBaseline: instance?.spec?.customSkills || [],
+    podSecurity,
+    agentName: form.name,
+    agentType: form.agentType,
+    mode: form.mode,
+    credentialsCount:
+      (form.sshCredentialId !== NONE ? 1 : 0) +
+      form.envCredentialIds.length +
+      form.dockerConfigCredentialIds.length,
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="xl" className="max-w-[1120px] rounded-[14px] p-0">
@@ -1343,6 +1360,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           >
             <DialogBody className="px-0 pb-0 flex flex-col">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:max-h-[calc(100vh-260px)] lg:flex-row">
+                {/* Narrow: the preview is a strip above the form (mockup 13). */}
+                <div className="shrink-0 border-b border-border bg-[hsl(240_4%_6.5%)] px-4 py-2.5 lg:hidden">
+                  <HivePreview {...hivePreviewProps} compact />
+                </div>
                 <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:px-6">
                   <h3 className="mb-1 text-[15px] font-semibold text-foreground">{stepTitle}</h3>
                   <p className="mb-4 text-[13px] text-muted-foreground">{stepIntros[STEPS[activeStep].id]}</p>
@@ -1423,8 +1444,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           value: <span className="flex flex-wrap items-center gap-1.5"><Pill className={podSecurity.level === "restricted" ? "border-emerald-500/60 text-emerald-400" : "border-amber-500/60 text-amber-300"}>{podSecurity.level}</Pill>{podSecurity.reason ? `the ${podSecurity.reason}` : "the default for agents"}</span>,
                         },
                       ].map((row) => (
-                        <div key={row.label} className="flex items-start gap-4 px-3.5 py-2.5 text-[12.5px]">
-                          <span className="w-[150px] shrink-0 pt-px text-muted-foreground">{row.label}</span>
+                        <div key={row.label} className="flex items-start gap-2.5 px-3 py-2.5 text-[12.5px] sm:gap-4 sm:px-3.5">
+                          <span className="w-[92px] shrink-0 pt-px text-muted-foreground sm:w-[150px]">{row.label}</span>
                           <div className="min-w-0 flex-1 text-muted-foreground">
                             {row.chips ? (
                               row.chips.length ? <div className="flex flex-wrap gap-1.5">{row.chips.map((chip) => <span key={chip} className="rounded-full border border-border px-2 py-px text-[11.5px] text-foreground">{chip}</span>)}</div> : "None"
@@ -2008,23 +2029,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               </div>
 
               <aside className="hidden w-[360px] shrink-0 flex-col overflow-y-auto border-l border-border bg-[hsl(240_4%_6.5%)] lg:flex">
-                  <HivePreview
-                    capabilities={capabilities}
-                    catalog={catalog}
-                    customSkills={form.customSkills}
-                    editing={!!editingName}
-                    capabilitiesBaseline={capabilitiesBaseline}
-                    skillsBaseline={instance?.spec?.customSkills || []}
-                    podSecurity={podSecurity}
-                    agentName={form.name}
-                    agentType={form.agentType}
-                    mode={form.mode}
-                    credentialsCount={
-                      (form.sshCredentialId !== NONE ? 1 : 0) +
-                      form.envCredentialIds.length +
-                      form.dockerConfigCredentialIds.length
-                    }
-                  />
+                  <HivePreview {...hivePreviewProps} />
               </aside>
             </div>
 
@@ -2049,11 +2054,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
               </div>
             )}
           </DialogBody>
-          <DialogFooter className="flex-col items-stretch gap-2 bg-transparent px-5 py-3 sm:flex-row sm:items-center sm:py-3">
+          <DialogFooter className="flex-row flex-wrap items-center gap-2 bg-transparent px-4 py-3 sm:px-5">
             {error ? (
-              <span role="alert" className="flex items-start gap-1 text-xs text-red-400 sm:mr-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
+              <span role="alert" className="flex basis-full items-start gap-1 text-xs text-red-400 sm:mr-auto sm:basis-auto"><X className="mt-px h-3 w-3 shrink-0" /> {error}. The dialog stays open; nothing was {editingName ? "saved" : "created"}.</span>
             ) : footerMessage ? (
-              <span className="text-xs text-muted-foreground sm:mr-auto">{footerMessage}</span>
+              <span className="basis-full text-xs text-muted-foreground sm:mr-auto sm:basis-auto">{footerMessage}</span>
             ) : (
               <span className="hidden sm:mr-auto sm:block" />
             )}
@@ -2065,18 +2070,18 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   onOpenChange(false);
                   onApplyingInBackground?.(editingName);
                 }}
-                className="w-full sm:w-auto"
+                className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"
               >
                 Close, keep applying in background
               </Button>
             ) : (
-              <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} className="w-full sm:w-auto">
+              <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-9 border border-border px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm">
                 Cancel
               </Button>
             )}
-            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="w-full sm:w-auto"><ArrowLeft className="h-3 w-3" /> Back</Button>}
-            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="w-full sm:w-auto"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
-            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="w-full sm:w-auto">
+            {activeStep > 0 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep - 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><ArrowLeft className="h-3 w-3" /> Back</Button>}
+            {activeStep < STEPS.length - 1 && <Button type="button" variant="secondary" onClick={() => goToStep(activeStep + 1)} className="h-9 px-2.5 text-[13px] sm:h-10 sm:px-4 sm:text-sm"><span className="sm:hidden">Next</span><span className="hidden sm:inline">Next: {STEPS[activeStep + 1].label}</span> <ArrowRight className="h-3 w-3" /></Button>}
+            <Button type="submit" disabled={submitting || !!opencodeJsonError || (editingName && !hasChanges)} title={editingName && !hasChanges ? "No changes to save" : undefined} className="ml-auto h-9 px-3 text-[13px] sm:ml-0 sm:h-10 sm:px-4 sm:text-sm">
               {submitting
                 ? editingName
                   ? applying

@@ -122,9 +122,11 @@ export function HivePreview({
 
   const slots = [...RING1_AXIAL, ...RING2_AXIAL.slice(0, Math.max(0, hiveItems.length - 6))];
   const layout = hiveLayoutFor(hiveItems.length);
-  const large = layout.hex.width > 60 && !compact;
-  const frame = compact ? hiveLayoutFor(99).frame : layout.frame;
-  const hexSize = compact ? hiveLayoutFor(99).hex : layout.hex;
+  const large = layout.hex.width > 60;
+  const frame = layout.frame;
+  const hexSize = layout.hex;
+  // The narrow strip shows the same hive scaled to about 130px wide.
+  const stripScale = 130 / frame.width;
 
   const nameDisplay = agentName || "Draft";
   const statusDisplay = editing ? "Running" : "Draft";
@@ -204,7 +206,7 @@ export function HivePreview({
       <div className="flex justify-between gap-2 border-t border-border py-1"><span>{capLabel} · {skillLabel}</span></div>
       {podSecurity && (
         <div className="flex items-center justify-between gap-2 border-t border-border py-1">
-          <span className="inline-flex items-center gap-1.5">Pod security <HintButton tip="psa" /></span>
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">Pod security <HintButton tip="psa" /></span>
           <Pill className={psaPillClass}>{podSecurity.level}</Pill>
         </div>
       )}
@@ -217,9 +219,12 @@ export function HivePreview({
 
   if (compact) {
     return (
-      <div className="flex flex-col gap-2">
-        {hiveArea}
-        {summaryRows}
+      <div className="flex items-center gap-3">
+        {/* A strip above the form on narrow screens (mockup 13): the hive scaled down. */}
+        <div className="shrink-0" style={{ width: frame.width * stripScale, height: frame.height * stripScale }}>
+          <div style={{ width: frame.width, height: frame.height, transform: `scale(${stripScale})`, transformOrigin: "top left" }}>{hiveArea}</div>
+        </div>
+        <div className="min-w-0 flex-1">{summaryRows}</div>
       </div>
     );
   }

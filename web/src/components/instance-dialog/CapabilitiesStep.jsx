@@ -188,7 +188,7 @@ export function CapabilitiesStep({
                 needsToolbox ? "border-red-500/60" : isOpen ? "border-accent/60" : "border-border"
               )}
             >
-              <div className="flex items-center gap-2.5 px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-2.5 px-2.5 py-2 sm:flex-nowrap">
                 <MiniHex label={capability.hiveLabel || capability.abbr} bad={needsToolbox} />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -204,7 +204,7 @@ export function CapabilitiesStep({
                     <p className="truncate text-[11.5px] text-muted-foreground">{summary}</p>
                   )}
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
+                <div className="flex w-full shrink-0 items-center justify-end gap-1 sm:w-auto">
                   <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setViewCap(capability)}>View</Button>
                   {hasConfig && (
                     <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={() => setOpenId(isOpen ? null : capability.id)}>

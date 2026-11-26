@@ -86,7 +86,7 @@ export function DialogStepper({
               </>
             )}
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="hidden items-center gap-1.5 sm:flex">
             <Pill>{agentType || "opencode"}</Pill>
             <Pill>{mode || "persistent"}</Pill>
           </div>
@@ -134,7 +134,7 @@ export function DialogStepper({
 
       {/* Narrow: Step n/6, a jump menu and dots */}
       <div className="mt-2 flex items-center gap-2 border-b border-border px-4 pb-2.5 sm:hidden">
-        <span className="min-w-0 truncate text-[13px] font-bold">Step {stepIndex + 1}/6 · {DIALOG_STEPS[stepIndex].label}</span>
+        <span className="min-w-0 text-[13px] font-bold leading-tight">Step {stepIndex + 1}/6 · {DIALOG_STEPS[stepIndex].label}</span>
         <select
           value={DIALOG_STEPS[stepIndex].id}
           onChange={(event) => onStepChange(event.target.value)}
