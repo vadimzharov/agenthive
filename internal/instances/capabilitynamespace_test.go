@@ -1411,6 +1411,35 @@ func TestNamespaceHashForCapability(t *testing.T) {
 		t.Error("hash should change when custom defaults are set")
 	}
 
+	// A quota change alone flags the registry (its definition sets no quota
+	// of its own, so the defaults are its quota).
+	quotaOnly := defaultCapabilityNamespaceDefaults
+	quotaOnly.QuotaMaxPods = "20"
+	if err := settings.SetCapabilityNamespaceDefaults(ctx, quotaOnly); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.computeCapabilityHashes(ctx, spec)["registry"]; h == baselineHash {
+		t.Error("hash should change when only the quota defaults change")
+	}
+
+	// A LimitRange change alone flags it too.
+	lrOnly := defaultCapabilityNamespaceDefaults
+	lrOnly.DefaultLimitMemory = "4Gi"
+	if err := settings.SetCapabilityNamespaceDefaults(ctx, lrOnly); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.computeCapabilityHashes(ctx, spec)["registry"]; h == baselineHash {
+		t.Error("hash should change when only the LimitRange defaults change")
+	}
+
+	// Empty strings mean "default": same hash as no setting.
+	if err := settings.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{}); err != nil {
+		t.Fatal(err)
+	}
+	if h := p.computeCapabilityHashes(ctx, spec)["registry"]; h != baselineHash {
+		t.Error("empty defaults should hash like no setting")
+	}
+
 	// Reset to built-in defaults — hash should return to baseline.
 	if err := settings.SetCapabilityNamespaceDefaults(ctx, defaultCapabilityNamespaceDefaults); err != nil {
 		t.Fatal(err)
@@ -1434,5 +1463,25 @@ func TestNamespaceHashForCapability(t *testing.T) {
 	hashesNoNS := p.computeCapabilityHashes(ctx, noNS)
 	if len(hashesNoNS) != 0 {
 		t.Fatalf("agent without namespace capability should have no hashes: %v", hashesNoNS)
+	}
+}
+
+// A definition that sets its own quota for every resource isn't affected by
+// a quota-default change; a definition that sets only some still is.
+func TestNamespaceHashForCapabilityDefinitionQuota(t *testing.T) {
+	custom := defaultCapabilityNamespaceDefaults
+	custom.QuotaMaxPods = "30"
+	full := &v1alpha1.AgentCapability{Spec: v1alpha1.AgentCapabilitySpec{Namespace: &v1alpha1.CapabilityNamespaceSpec{Quota: map[string]string{
+		"pods": "5", "cpu": "1", "memory": "1Gi", "limits.memory": "2Gi", "storage": "5Gi", "pvcs": "2",
+	}}}}
+	if got := namespaceHashForCapability(full, custom, defaultCapabilityNamespaceDefaults, nil); got != nil {
+		t.Errorf("a definition setting every quota key should ignore quota defaults, got %v", got)
+	}
+	partial := &v1alpha1.AgentCapability{Spec: v1alpha1.AgentCapabilitySpec{Namespace: &v1alpha1.CapabilityNamespaceSpec{Quota: map[string]string{"cpu": "1"}}}}
+	if got := namespaceHashForCapability(partial, custom, defaultCapabilityNamespaceDefaults, nil); got == nil {
+		t.Error("a definition setting only cpu should still follow the pods default")
+	}
+	if got := namespaceHashForCapability(partial, defaultCapabilityNamespaceDefaults, defaultCapabilityNamespaceDefaults, nil); got != nil {
+		t.Errorf("built-in defaults should give nil, got %v", got)
 	}
 }

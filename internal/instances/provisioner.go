@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -2285,67 +2286,37 @@ func (p *Provisioner) computeCapabilityHashes(ctx context.Context, spec StoredSp
 	return hashes
 }
 
-// namespaceHashForCapability returns a deterministic JSON blob of the
-// effective namespace defaults for a capability, but only when they differ
-// from the built-in defaults. Returns nil when nothing differs.
+// namespaceHashForCapability returns the effective namespace values of a
+// capability (its ResourceQuota after merging the definition's
+// namespace.quota over the Harness defaults, and the LimitRange defaults),
+// but only when they differ from what the built-in defaults would give.
+// Returns nil otherwise, so an install whose admin never changed the
+// defaults keeps the hashes it had before this setting existed.
 func namespaceHashForCapability(cap *v1alpha1.AgentCapability, defaults, builtinDefaults CapabilityNamespaceDefaults, fleetSettings map[string]string) map[string]interface{} {
-	out := map[string]interface{}{}
-	quotaChanged := false
-	lrChanged := false
-	// Quota: only include when the effective quota differs from built-in defaults.
-	if cap.Spec.Namespace.Quota != nil {
-		fleetValues := make(map[string]interface{}, len(fleetSettings))
-		for k, v := range fleetSettings {
-			fleetValues[k] = v
-		}
-		merged := mergeQuota(cap.Spec.Namespace.Quota, defaults, fleetValues)
-		for k, v := range merged {
-			switch k {
-			case string(corev1.ResourcePods):
-				if v != builtinDefaults.QuotaMaxPods {
-					quotaChanged = true
-				}
-			case string(corev1.ResourceRequestsCPU):
-				if v != builtinDefaults.QuotaCPURequests {
-					quotaChanged = true
-				}
-			case string(corev1.ResourceRequestsMemory):
-				if v != builtinDefaults.QuotaMemoryRequests {
-					quotaChanged = true
-				}
-			case string(corev1.ResourceLimitsMemory):
-				if v != builtinDefaults.QuotaMemoryLimits {
-					quotaChanged = true
-				}
-			case string(corev1.ResourceRequestsStorage):
-				if v != builtinDefaults.QuotaStorageRequests {
-					quotaChanged = true
-				}
-			case string(corev1.ResourcePersistentVolumeClaims):
-				if v != builtinDefaults.QuotaMaxPVCs {
-					quotaChanged = true
-				}
-			}
-		}
-		if quotaChanged {
-			out["quota"] = merged
-		}
+	fleetValues := make(map[string]interface{}, len(fleetSettings))
+	for k, v := range fleetSettings {
+		fleetValues[k] = v
 	}
-	// LimitRange: include when any field differs from built-in defaults.
-	if defaults.DefaultRequestCPU != builtinDefaults.DefaultRequestCPU ||
-		defaults.DefaultRequestMemory != builtinDefaults.DefaultRequestMemory ||
-		defaults.DefaultLimitMemory != builtinDefaults.DefaultLimitMemory {
-		lrChanged = true
-		out["limitRange"] = map[string]string{
-			"defaultRequestCpu":    defaults.DefaultRequestCPU,
-			"defaultRequestMemory": defaults.DefaultRequestMemory,
-			"defaultLimitMemory":   defaults.DefaultLimitMemory,
-		}
+	var defQuota map[string]string
+	if cap.Spec.Namespace != nil {
+		defQuota = cap.Spec.Namespace.Quota
 	}
-	if !quotaChanged && !lrChanged {
+	quota := mergeQuota(defQuota, defaults, fleetValues)
+	builtinQuota := mergeQuota(defQuota, builtinDefaults, fleetValues)
+	limitRange := map[string]string{
+		"defaultRequestCpu":    defaults.DefaultRequestCPU,
+		"defaultRequestMemory": defaults.DefaultRequestMemory,
+		"defaultLimitMemory":   defaults.DefaultLimitMemory,
+	}
+	builtinLimitRange := map[string]string{
+		"defaultRequestCpu":    builtinDefaults.DefaultRequestCPU,
+		"defaultRequestMemory": builtinDefaults.DefaultRequestMemory,
+		"defaultLimitMemory":   builtinDefaults.DefaultLimitMemory,
+	}
+	if reflect.DeepEqual(quota, builtinQuota) && reflect.DeepEqual(limitRange, builtinLimitRange) {
 		return nil
 	}
-	return out
+	return map[string]interface{}{"quota": quota, "limitRange": limitRange}
 }
 
 // setNestedValue sets a value in a map using a dot-separated key path.
