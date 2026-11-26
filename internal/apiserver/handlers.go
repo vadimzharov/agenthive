@@ -1761,21 +1761,27 @@ func (s *Server) handleListCapabilities(w http.ResponseWriter, r *http.Request) 
 			if e.Skill != nil {
 				e.Skill.Content = ""
 			}
-			// Populate definitionStatus for admins.
-			if isAdmin {
-				if cr := crMap[e.ID]; cr != nil {
-					ds := capabilityseeds.ListDefinitionStatus(cr)
-					if ds != nil {
-						e.DefinitionStatus = &instances.DefinitionStatus{
-							Valid:                 ds.Valid,
-							Modified:              ds.Modified,
-							NewerBuiltInAvailable: ds.NewerBuiltInAvailable,
-							Message:               ds.Message,
-						}
+			entries = append(entries, e)
+		}
+		// Populate definitionStatus for admins on every entry backed by an
+		// AgentCapability CR, including extensions that are still also in
+		// the hard-coded list (e.g. k8s-sandbox), which the dedup above keeps
+		// as the hard-coded entry.
+		if isAdmin {
+			for i := range entries {
+				cr := crMap[entries[i].ID]
+				if cr == nil || entries[i].Tier != "extension" {
+					continue
+				}
+				if ds := capabilityseeds.ListDefinitionStatus(cr); ds != nil {
+					entries[i].DefinitionStatus = &instances.DefinitionStatus{
+						Valid:                 ds.Valid,
+						Modified:              ds.Modified,
+						NewerBuiltInAvailable: ds.NewerBuiltInAvailable,
+						Message:               ds.Message,
 					}
 				}
 			}
-			entries = append(entries, e)
 		}
 	}
 
