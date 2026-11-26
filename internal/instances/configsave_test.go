@@ -512,60 +512,6 @@ func TestDeleteLegacyHelperPod_RemovesLegacy(t *testing.T) {
 	}
 }
 
-func TestIsOursManaged_ExistsWithLabel(t *testing.T) {
-	ctx := context.Background()
-	ns := "hive-test"
-	name := "test-config"
-
-	sc := "standard"
-	client := fake.NewSimpleClientset(&corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{managedByLabel: managedByValue}},
-		Spec:       corev1.PersistentVolumeClaimSpec{StorageClassName: &sc},
-	})
-
-	ok, err := isOursManaged(ctx, client, ns, name)
-	if err != nil {
-		t.Fatalf("isOursManaged: %v", err)
-	}
-	if !ok {
-		t.Error("isOursManaged: want true")
-	}
-}
-
-func TestIsOursManaged_ExistsWithoutLabel(t *testing.T) {
-	ctx := context.Background()
-	ns := "hive-test"
-	name := "test-config"
-
-	client := fake.NewSimpleClientset(&corev1.PersistentVolumeClaim{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{"other": "label"}},
-	})
-
-	ok, err := isOursManaged(ctx, client, ns, name)
-	if err != nil {
-		t.Fatalf("isOursManaged: %v", err)
-	}
-	if ok {
-		t.Error("isOursManaged: want false")
-	}
-}
-
-func TestIsOursManaged_NotFound(t *testing.T) {
-	ctx := context.Background()
-	ns := "hive-test"
-	name := "test-config"
-
-	client := fake.NewSimpleClientset()
-
-	ok, err := isOursManaged(ctx, client, ns, name)
-	if err != nil {
-		t.Fatalf("isOursManaged: %v", err)
-	}
-	if ok {
-		t.Error("isOursManaged: want false")
-	}
-}
-
 func TestPvcPendingDetail_WithConditions(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
 		Status: corev1.PersistentVolumeClaimStatus{
@@ -574,7 +520,7 @@ func TestPvcPendingDetail_WithConditions(t *testing.T) {
 			},
 		},
 	}
-	got := pvcPendingDetail(pvc)
+	got := pvcPendingDetail(pvc, nil, nil)
 	if !strings.Contains(got, "provisioning slow") {
 		t.Errorf("pvcPendingDetail = %q, want to contain message", got)
 	}
@@ -584,7 +530,7 @@ func TestPvcPendingDetail_NoConditions(t *testing.T) {
 	pvc := &corev1.PersistentVolumeClaim{
 		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
 	}
-	got := pvcPendingDetail(pvc)
+	got := pvcPendingDetail(pvc, nil, nil)
 	if !strings.Contains(got, "Pending") {
 		t.Errorf("pvcPendingDetail = %q, want to contain Pending", got)
 	}
@@ -623,5 +569,193 @@ func TestPodStatusEvidence(t *testing.T) {
 	}
 	if !strings.Contains(got, "ImagePullBackOff") {
 		t.Errorf("podStatusEvidence = %q, want ImagePullBackOff", got)
+	}
+}
+
+// Review point 1: fail-fast error is preserved, not overwritten with a timeout message.
+func TestWaitForRestorePod_PodFailedErrorPreserved(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	client := fake.NewSimpleClientset(
+		makePVC(ns, pvcName, string(corev1.ClaimBound), nil),
+		makeTestPod(ns, podName, string(corev1.PodFailed), "Error", "exit 1"),
+	)
+	p := &Provisioner{k8s: client}
+
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout = 200 * time.Millisecond
+	waitForRestorePodRunningTo = 5 * time.Second
+	defer func() {
+		waitForRestorePVCTimeout = origPVC
+		waitForRestorePodRunningTo = origPod
+	}()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil {
+		t.Fatal("waitForRestorePod: want error, got nil")
+	}
+	msg := err.Error()
+	// The error should be the fail-fast "reached Failed" message, not the timeout message.
+	if !strings.Contains(msg, "reached Failed") {
+		t.Errorf("error should contain 'reached Failed', got: %s", msg)
+	}
+	// Should NOT contain the "not Running" timeout wrapper.
+	if strings.Contains(msg, "not Running") {
+		t.Errorf("error should NOT contain 'not Running' (timeout wrapper), got: %s", msg)
+	}
+}
+
+// Review point 1: PVC Get error is preserved, not overwritten with "still Pending" message.
+func TestWaitForRestorePod_PVCGetErrorPreserved(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	var callCount atomic.Int32
+	client := fake.NewSimpleClientset()
+
+	client.PrependReactor("get", "persistentvolumeclaims", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		callCount.Add(1)
+		return true, nil, fmt.Errorf("connection refused")
+	})
+
+	p := &Provisioner{k8s: client}
+
+	orig := waitForRestorePVCTimeout
+	waitForRestorePVCTimeout = 200 * time.Millisecond
+	defer func() { waitForRestorePVCTimeout = orig }()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil {
+		t.Fatal("waitForRestorePod: want error, got nil")
+	}
+	msg := err.Error()
+	// The error should be the Get error, not the "still Pending" timeout message.
+	if strings.Contains(msg, "still Pending") {
+		t.Errorf("error should NOT contain 'still Pending' (timeout wrapper), got: %s", msg)
+	}
+	if !strings.Contains(msg, "connection refused") {
+		t.Errorf("error should contain 'connection refused', got: %s", msg)
+	}
+}
+
+// Review point 2: pvcPendingDetail uses events over conditions.
+func TestPvcPendingDetail_WithEvent(t *testing.T) {
+	pvc := &corev1.PersistentVolumeClaim{
+		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
+	}
+	eventTime := metav1.Now()
+	microTime := metav1.MicroTime{Time: eventTime.Time}
+	events := &corev1.EventList{
+		Items: []corev1.Event{{
+			Reason:    "ProvisioningFailed",
+			Message:   "failed to provision volume: provider error",
+			EventTime: microTime,
+		}},
+	}
+	got := pvcPendingDetail(pvc, events, nil)
+	if !strings.Contains(got, "ProvisioningFailed") {
+		t.Errorf("pvcPendingDetail = %q, want to contain event reason", got)
+	}
+	if !strings.Contains(got, "failed to provision volume") {
+		t.Errorf("pvcPendingDetail = %q, want to contain event message", got)
+	}
+}
+
+// Review point 2: pvcPendingDetail uses pod PodScheduled condition when no events.
+func TestPvcPendingDetail_PodScheduledCondition(t *testing.T) {
+	pvc := &corev1.PersistentVolumeClaim{
+		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
+	}
+	pod := &corev1.Pod{
+		Status: corev1.PodStatus{
+			Conditions: []corev1.PodCondition{{
+				Type:    corev1.PodScheduled,
+				Status:  corev1.ConditionFalse,
+				Reason:  "Unschedulable",
+				Message: "0/3 nodes are available: 3 Insufficient cpu.",
+			}},
+		},
+	}
+	got := pvcPendingDetail(pvc, nil, pod)
+	if !strings.Contains(got, "Insufficient cpu") {
+		t.Errorf("pvcPendingDetail = %q, want to contain pod PodScheduled message", got)
+	}
+}
+
+// Review point 2: pvcPendingDetail falls back to phase when no events, no pod.
+func TestPvcPendingDetail_NoEventsNoPod(t *testing.T) {
+	pvc := &corev1.PersistentVolumeClaim{
+		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimPending},
+	}
+	got := pvcPendingDetail(pvc, nil, nil)
+	if !strings.Contains(got, "Pending") {
+		t.Errorf("pvcPendingDetail = %q, want to contain Pending", got)
+	}
+}
+
+// Review point 5: deleteLegacyHelperPod uses GracePeriodSeconds: 0.
+func TestDeleteLegacyHelperPod_GracePeriodZero(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	name := "config-restore"
+
+	client := fake.NewSimpleClientset(makeTestPod(ns, name, string(corev1.PodPending), "", ""))
+	p := &Provisioner{k8s: client}
+
+	err := p.deleteLegacyHelperPod(ctx, ns, name)
+	if err != nil {
+		t.Fatalf("deleteLegacyHelperPod: %v", err)
+	}
+
+	// Verify the delete action used GracePeriodSeconds: 0.
+	if len(client.Actions()) == 0 {
+		t.Fatal("no actions recorded")
+	}
+	delAction := client.Actions()[0]
+	if !delAction.Matches("delete", "pods") {
+		t.Fatalf("expected delete pods action, got %v", delAction)
+	}
+	opts := delAction.(k8stesting.DeleteAction).GetDeleteOptions()
+	if opts.GracePeriodSeconds == nil || *opts.GracePeriodSeconds != 0 {
+		t.Errorf("expected GracePeriodSeconds=0, got %v", opts)
+	}
+}
+
+// Review point 3: hard-coded duration uses waitForRestorePodRunningTo.
+func TestWaitForRestorePod_Phase2DeadlineExpiredUsesTimeout(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+	pvcName := "test-config"
+	podName := "config-restore"
+
+	client := fake.NewSimpleClientset(
+		makePVC(ns, pvcName, string(corev1.ClaimBound), nil),
+		makeTestPod(ns, podName, string(corev1.PodPending), "ContainerCreating", ""),
+	)
+	p := &Provisioner{k8s: client}
+
+	// Set PVC timeout to a large value so phase 1 succeeds immediately,
+	// but set phase 2 timeout to 0 so it expires instantly.
+	origPVC, origPod := waitForRestorePVCTimeout, waitForRestorePodRunningTo
+	waitForRestorePVCTimeout = 10 * time.Second
+	waitForRestorePodRunningTo = 0
+	defer func() {
+		waitForRestorePVCTimeout = origPVC
+		waitForRestorePodRunningTo = origPod
+	}()
+
+	err := p.waitForRestorePod(ctx, ns, pvcName, podName)
+	if err == nil {
+		t.Fatal("waitForRestorePod: want error, got nil")
+	}
+	msg := err.Error()
+	// The error should use the actual timeout value, not a hard-coded "2m0s".
+	if strings.Contains(msg, "2m0s") {
+		t.Errorf("error should not contain hard-coded '2m0s', got: %s", msg)
 	}
 }
