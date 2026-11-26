@@ -1981,7 +1981,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     )}
                     {missingSsh && (
                       <p className="text-xs text-destructive mt-1">
-                        SSH credential "{form.sshCredentialName}" isn't in your credentials -- it was deleted, or is no longer shared with you. It stays attached if it still exists; pick another one or "none" to detach it.
+                        SSH key "{form.sshCredentialName}" isn't in your credentials -- deleted, or no longer shared with you. Pick another key or none to save.
                       </p>
                     )}
 
