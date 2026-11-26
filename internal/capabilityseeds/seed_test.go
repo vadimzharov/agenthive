@@ -298,8 +298,8 @@ func TestRegistrySeedParsesAndValidates(t *testing.T) {
 	if cap.Spec.ShortName != "registry" {
 		t.Errorf("ShortName = %q", cap.Spec.ShortName)
 	}
-	if cap.Spec.Chart == nil || cap.Spec.Chart.OCI != "builtin://registry" {
-		t.Errorf("chart.oci = %q", cap.Spec.Chart.OCI)
+	if cap.Spec.Chart == nil || cap.Spec.Chart.Oci != "builtin://registry" {
+		t.Errorf("chart.oci = %q", cap.Spec.Chart.Oci)
 	}
 	if len(cap.Spec.FleetSettings) != 3 {
 		t.Errorf("expected 3 fleet settings, got %d", len(cap.Spec.FleetSettings))

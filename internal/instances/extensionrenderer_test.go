@@ -306,3 +306,67 @@ func TestBuildAdditionsTaskJobSkill(t *testing.T) {
 		t.Errorf("task Job: missing skill-k8s-awareness mount (skillsDir=%s)", skillsDir)
 	}
 }
+
+// TestBuildAdditionsRegistry gives REGISTRY_HOST and the registry skill.
+func TestBuildAdditionsRegistry(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-aaaaaaaa"
+	cap := seededRegistryCR(t, ns, true)
+	c := newRendererClient(t, cap)
+	r := NewExtensionRenderer(c, ns)
+
+	spec := StoredSpec{
+		Namespace: ns,
+		Capabilities: map[string]json.RawMessage{
+			"registry": json.RawMessage(`{}`),
+		},
+	}
+
+	additions, skills, errors := r.BuildAdditions(ctx, spec, nil, nil, RoutingSettings{})
+	if len(errors) > 0 {
+		t.Fatalf("unexpected errors: %v", errors)
+	}
+
+	// Check REGISTRY_HOST env var.
+	foundHost := false
+	for _, a := range additions {
+		for _, env := range a.Env {
+			if env.Name == "REGISTRY_HOST" && env.Value == "registry.hive-aaaaaaaa-registry.svc:5000" {
+				foundHost = true
+			}
+		}
+	}
+	if !foundHost {
+		t.Error("REGISTRY_HOST env var not found in additions")
+	}
+
+	// Check registry skill.
+	if _, ok := skills["registry"]; !ok {
+		t.Error("registry skill not in skills map")
+	}
+}
+
+func seededRegistryCR(t *testing.T, namespace string, valid bool) *v1alpha1.AgentCapability {
+	t.Helper()
+	seeds := capabilityseeds.Seeds()
+	var cap v1alpha1.AgentCapability
+	for _, s := range seeds {
+		if s.ID == "registry" {
+			if err := yaml.Unmarshal([]byte(s.YAML), &cap); err != nil {
+				t.Fatalf("unmarshal registry seed: %v", err)
+			}
+			break
+		}
+	}
+	cap.Namespace = namespace
+	if valid {
+		cap.Status.Conditions = []metav1.Condition{
+			{Type: "Valid", Status: metav1.ConditionTrue, Reason: "Valid", Message: "Capability definition is valid", ObservedGeneration: 1},
+		}
+	} else {
+		cap.Status.Conditions = []metav1.Condition{
+			{Type: "Valid", Status: metav1.ConditionFalse, Reason: "SchemaInvalid", Message: "validation failed", ObservedGeneration: 1},
+		}
+	}
+	return &cap
+}

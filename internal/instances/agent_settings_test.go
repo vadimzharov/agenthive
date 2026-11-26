@@ -273,8 +273,8 @@ func TestRegistryMigrationOldToNew(t *testing.T) {
 	client := fake.NewSimpleClientset(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
 		Data: map[string]string{
-			harnessRegistryRepositoryKey: "myregistry/registry",
-			harnessRegistryTagKey:        "3",
+			harnessRegistryRepositoryKey:  "myregistry/registry",
+			harnessRegistryTagKey:         "3",
 			harnessRegistryRequestsCPUKey: "100m",
 		},
 	})
@@ -314,7 +314,7 @@ func TestRegistryMigrationDoesNotOverwriteNew(t *testing.T) {
 	client := fake.NewSimpleClientset(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
 		Data: map[string]string{
-			harnessRegistryRepositoryKey:   "old/registry",
+			harnessRegistryRepositoryKey:           "old/registry",
 			"capability.registry.image.repository": "new/registry",
 		},
 	})
@@ -326,41 +326,5 @@ func TestRegistryMigrationDoesNotOverwriteNew(t *testing.T) {
 	img, _ := s.GetHarnessCapabilityImages(ctx)
 	if img.RegistryRepository != "new/registry" {
 		t.Errorf("new key was overwritten: got %q, want new/registry", img.RegistryRepository)
-	}
-}
-	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
-		QuotaMaxPods: "abc",
-	}); err == nil {
-		t.Fatal("expected error for invalid quotaMaxPods")
-	}
-
-	// Negative pods
-	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
-		QuotaMaxPods: "-1",
-	}); err == nil {
-		t.Fatal("expected error for negative quotaMaxPods")
-	}
-
-	// Non-integer pods
-	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
-		QuotaMaxPods: "1.5",
-	}); err == nil {
-		t.Fatal("expected error for non-integer quotaMaxPods")
-	}
-
-	// Invalid limitRange value
-	if err := s.SetCapabilityNamespaceDefaults(ctx, CapabilityNamespaceDefaults{
-		DefaultRequestCPU: "abc",
-	}); err == nil {
-		t.Fatal("expected error for invalid defaultRequestCpu")
-	}
-
-	// Nothing written to ConfigMap on failure
-	cm, err := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := cm.Data[capNSQuotaMaxPodsKey]; ok {
-		t.Error("ConfigMap should not have been modified after validation failure")
 	}
 }
