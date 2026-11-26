@@ -7,7 +7,6 @@ import (
 	"io"
 
 	"helm.sh/helm/v3/pkg/postrender"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 )
@@ -58,5 +57,5 @@ func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
 		rendered.Write(bytes.TrimSpace(encoded))
 		rendered.WriteString("\n")
 	}
-	return rendered.Bytes(), nil
+	return &rendered, nil
 }
