@@ -922,11 +922,11 @@ error captured, not a stuck `Running` state.
 
 ### The capability registry
 
-**Capability registry: optional add-ons (buildkitd, the bundled
-registry, the k8s sandbox, code-server, opencode's own terminal toggle)
-unified behind one `Capability` interface + registry
+**Capability registry: optional add-ons (buildkitd, the k8s sandbox,
+code-server, opencode's own terminal toggle) unified behind one
+`Capability` interface + registry
 (`internal/instances/capabilities.go`), mirroring `agents.go`'s own
-`agentProfiles` registry.** Each of the five used to be wired by hand,
+`agentProfiles` registry.** Each of the four used to be wired by hand,
 separately, through `CreateRequest`/`UpdateRequest`/`buildValues`/
 validation -- adding a sixth meant touching all of those call sites
 again. Each capability now owns its own `ApplyValues` (its slice of the
@@ -1049,38 +1049,23 @@ into every agent container at `~/.docker`.
 
 ### Bundled container registry
 
-**Bundled container registry (optional, opt-in, agent-agnostic from the
-start).** `registry.enabled` adds a plain `registry:2` (the official
-Docker Registry image) Deployment+Service+PVC to the instance's
-namespace -- no Ingress/HTTPRoute of its own, reachable only from
-inside that namespace and from the instance's buildkitd over
-`REGISTRY_HOST` (the Service's full DNS name,
-`<release>-registry.<namespace>.svc:5000`, since #301: buildkitd, which
-does the push, runs in `hive-<id>-build` and can't resolve the short
-name). It's a default
-`buildctl` push target for when no other registry is configured (the
-alternative being `dockerConfigSecretName`, an existing authenticated
-registry) -- independent of `buildkitEnabled`, though only useful
-alongside it in practice. Needs no new RBAC (Deployment/Service/PVC
-were already granted for buildkitd) and no PSS escalation (unlike
-buildkitd, it's a plain unprivileged HTTP server, fine under this
-namespace's default `baseline` enforcement). A fourth NetworkPolicy
-(`allow-registry-from-same-namespace`, same shape as buildkitd's own)
-lets same-namespace pods, and the instance's own buildkitd pod in
-`hive-<id>-build`, reach its port 5000 despite the default-deny.
-Wired into both agent-type branches of the StatefulSet from this
-commit, not opencode-first-then-backfilled the way buildkitd was: a
-`skills.registry` skill (Claude Code's `~/.claude/skills/registry`,
-opencode's `~/.config/opencode/skills/registry`) tells the agent where
-`REGISTRY_HOST` is and that `registry.insecure=true` (buildctl) /
-`--insecure` (crane) are required since this registry has no TLS --
-verified against a real `registry:2` + `buildkitd` locally before
-writing that into the skill doc, since getting BuildKit's exact image-
-exporter attribute name wrong would have shipped a skill that
-confidently tells the agent to do something that fails. Also added
-`crane` to `agents/claude/Dockerfile` alongside `buildctl` -- a gap in
-the earlier buildkitd-for-Claude work, since the buildkitd skill's own
-verification step already assumed `crane` was available.
+**Bundled container registry (optional, opt-in, agent-agnostic,
+extension-tier CR-based capability).** Defined as an `AgentCapability`
+seed (`internal/capabilityseeds/seeds/registry.yaml`), the registry
+provisions into a dedicated namespace `hive-<id>-registry` (PSA
+`restricted`), with its own builtin chart (`builtin://registry`). The
+agent gets `REGISTRY_HOST` (the Service's full DNS name,
+`registry.hive-<id>-registry.svc:5000`) as an environment variable and
+a `registry` skill explaining push/pull with `registry.insecure=true` /
+`--insecure`. NetworkPolicy restricts port 5000 access to the agent's
+own pods and the instance's buildkitd pod in `hive-<id>-build`. Fleet
+settings (image, resources, label) are stored under
+`capability.registry.*` keys, with automatic migration from the legacy
+`harness.registry.*` keys on startup. The flat `registryEnabled` API
+field still maps to `capabilities.registry` for backward compatibility.
+It's a default `buildctl` push target for when no other registry is
+configured, independent of `buildkitEnabled`, though only useful
+alongside it in practice.
 
 ### Kubernetes sandbox namespace
 
