@@ -17,7 +17,7 @@ import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
-import { RepoPicker } from "./RepoPicker";
+import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
 import { RepoPickerDialog } from "./instance-dialog/RepoPickerDialog";
 import { OpencodeJsonEditor, validateOpencodeJson, regeneratedOpencodeKeys } from "./OpencodeJsonEditor";
 import { cn, describeUpdate } from "../lib/utils";
@@ -225,7 +225,7 @@ const EMPTY_FORM = {
   storageDataSize: "",
   storageWorkspaceSize: "",
   volumeRetentionPolicy: "",
-  // [{ key, url, ref, savedId? }] -- see RepoPicker.jsx (issue #22).
+  // [{ key, url, ref, savedId? }] -- see instance-dialog/RepositoriesStep.jsx (issue #22).
   repos: [],
   cloneIntoSubdir: false,
   ingressHost: "",
@@ -1258,8 +1258,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       : "Everything that will be created. Create runs the name/namespace precheck first and keeps this dialog open if it fails.",
   };
   const stepTitle = activeStep === 5 && editingName ? `Edit ${editingName}` : STEPS[activeStep].label;
-  // A repository with an SSH URL can only be cloned with a deploy key.
-  const reposNeedSsh = form.repos.some((repo) => /^(git@|ssh:\/\/)/.test(repo.url || ""));
   // The footer's status line (mockup: left of the buttons).
   const footerMessage = editingName
     ? ""
@@ -1348,10 +1346,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {activeStep === 5 && (
                   <>
                     {/* Warnings first, as callouts (mockup 10-review.png). */}
-                    {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && reposNeedSsh && (
+                    {!editingName && form.repos.length > 0 && form.sshCredentialId === NONE && (
                       <Callout tone="warn">
-                        Cloning the repositories needs an SSH deploy key: the clone will fail.{" "}
-                        <button type="button" className="text-accent hover:underline" onClick={() => goToStep(4)}>Credentials</button>
+                        Repositories are cloned with the SSH deploy key, and none is picked: Create will be rejected.{" "}
+                        <button type="button" className="inline-flex items-center gap-1 text-accent hover:underline" onClick={() => goToStep(4)}>Pick one in Credentials <ArrowRight className="h-3 w-3" /></button>
                       </Callout>
                     )}
                     {toolboxOff && <Callout tone="warn">{MINIMAL_RUNTIME_WARNING}</Callout>}
@@ -1749,38 +1747,19 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                   </>
                 )}
 
-                {sectionShown("repo") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Repository</h4>}
                 {sectionShown("repo") &&
                   (!editingName ? (
-                    toolboxOff && form.repos.length === 0 ? (
-                      <>
-                        <NeedsToolbox what="Cloning a repository (git)" />
-                        <div className="flex items-center gap-1.5">
-                          <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> when the agent is created.</p>
-<HintButton tip="repos" />
-
-                        </div>
-                      </>
-                    ) : (
-                    <>
-                    {toolboxOff && <NeedsToolbox what="Cloning a repository (git)" />}
-                    <div className="flex items-center justify-between gap-3 mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <p className="text-xs text-muted-foreground">Git repositories cloned into <code>/workspace</code> at creation.</p>
-                        <HintButton tip="repos" />
-                      </div>
-                      {!toolboxOff && <Button type="button" variant="secondary" size="sm" onClick={() => setRepoPickerOpen(true)}>Add repository</Button>}
-                    </div>
-                    <RepoPicker
-                      savedRepos={savedRepos}
-                      value={form.repos}
+                    <RepositoriesStep
+                      repos={form.repos}
                       onChange={(repos) => setForm((f) => ({ ...f, repos }))}
+                      savedRepos={savedRepos}
                       cloneIntoSubdir={form.cloneIntoSubdir}
                       onCloneIntoSubdirChange={(v) => setForm((f) => ({ ...f, cloneIntoSubdir: v }))}
                       hasSshCredential={form.sshCredentialId !== NONE}
+                      toolboxOff={toolboxOff}
+                      onAdd={() => setRepoPickerOpen(true)}
+                      onGoToCredentials={() => goToStep(4)}
                     />
-                    </>
-                    )
                   ) : (
                     <div className="text-sm">
                       <p className="text-muted-foreground mb-2">Cloned at creation -- not editable.</p>
