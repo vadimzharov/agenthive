@@ -1901,8 +1901,13 @@ sandbox namespace uses `k8s-sandbox` settings instead.
   the sandbox defaults above.
 - **defaultRequestCpu**, **defaultRequestMemory**, **defaultLimitMemory**:
   LimitRange default request/limit values for containers in the namespace.
-  Defaults match the ProvisionerConfig defaults (250m CPU, 512Mi request,
-  2Gi limit).
+  Defaults: 250m CPU and 512Mi memory requested, 2Gi memory limit (what
+  capability namespaces got before this setting existed).
+
+`PUT` takes the whole object and returns the stored one. An empty field
+means its default. A value that isn't a Kubernetes quantity (or, for
+`quotaMaxPods` and `quotaMaxPvcs`, not a positive integer) is rejected
+with `400` naming the field, and nothing is stored.
 
 A change reaches existing capability namespaces on their instance's next
 update.

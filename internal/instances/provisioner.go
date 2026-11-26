@@ -2411,7 +2411,9 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		if capRaw == nil || string(capRaw) == "null" {
 			continue
 		}
-		if isHardcodedCatalogID(id) {
+		// k8s-sandbox's namespace was handled above with the sandbox
+		// settings; the extension defaults must not overwrite its quota.
+		if isHardcodedCatalogID(id) || id == "k8s-sandbox" {
 			continue
 		}
 
