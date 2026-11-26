@@ -1,14 +1,15 @@
 import React from "react";
-import { ChevronRight, AlertTriangle, AlertCircle, Info } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { Card } from "../ui/card";
 import { cn } from "../../lib/utils";
 import { DefinitionBanners } from "./DefinitionBanners";
+import { statusPillInfo } from "./statusPill.js";
 
 function Chip({ children, className = "" }) {
   return <span className={`inline-flex rounded-full border border-border px-2 py-0.5 text-[10px] font-medium capitalize text-muted-foreground ${className}`}>{children}</span>;
 }
 
-export function CapabilityDetail({ capability, instances = [], onBack, activeTab, onTabChange, children, definitionStatus, onDefinitionStatusChange, onReset }) {
+export function CapabilityDetail({ capability, instances = [], onBack, activeTab, onTabChange, children, definition, onReset }) {
   if (!capability) return <p className="py-5 text-sm text-muted-foreground">Loading…</p>;
   const tabs = [
     { id: "overview", label: "Overview" },
@@ -17,12 +18,10 @@ export function CapabilityDetail({ capability, instances = [], onBack, activeTab
     ...(capability.skill ? [{ id: "skill", label: "Skill" }] : []),
     { id: "agents", label: "Agents" },
   ];
-  const statusPill = definitionStatus ? (
-    definitionStatus.newerBuiltInAvailable ? <Chip className="border-amber-500/40 text-amber-400">Newer built-in</Chip> :
-    definitionStatus.modified ? <Chip className="border-sky-500/40 text-sky-400">Edited</Chip> :
-    !definitionStatus.valid ? <Chip className="border-destructive/40 text-destructive">Invalid</Chip> :
-    <Chip className="border-emerald-500/30 text-emerald-400">Valid</Chip>
-  ) : <Chip className="border-emerald-500/30 text-emerald-400">Valid</Chip>;
+  // Same priority as the catalog list (Invalid > Newer built-in > Edited >
+  // Valid); "Not in use" is a list-only pill, so inUse is passed as true.
+  const pill = statusPillInfo(definition?.status, true, 1);
+  const statusPill = <Chip className={pill.className}>{pill.label}</Chip>;
 
   return (
     <div className="space-y-5">
@@ -32,8 +31,8 @@ export function CapabilityDetail({ capability, instances = [], onBack, activeTab
         <div className="min-w-0 flex-1"><h3 className="text-lg font-semibold">{capability.displayName}</h3><p className="text-sm text-muted-foreground">{capability.summary}</p></div>
         <div className="flex items-center gap-2"><Chip>{capability.tier}</Chip><Chip>{capability.source}</Chip>{statusPill}</div>
       </div></Card>
-      {capability.tier === "extension" && definitionStatus && (
-        <DefinitionBanners status={definitionStatus} onOpenTab={() => onTabChange("definition")} onReset={onReset} />
+      {capability.tier === "extension" && definition?.status && (
+        <DefinitionBanners status={definition.status} spec={definition.spec} builtIn={definition.builtIn} onOpenTab={() => onTabChange("definition")} onReset={onReset} />
       )}
       <div className="flex gap-6 border-b border-border">
         {tabs.map((tab) => <button key={tab.id} type="button" onClick={() => onTabChange(tab.id)} className={cn("pb-2.5 text-sm transition-colors border-b-2 -mb-px", activeTab === tab.id ? "border-accent text-foreground font-semibold" : "border-transparent text-muted-foreground hover:text-foreground")}>{tab.label}</button>)}

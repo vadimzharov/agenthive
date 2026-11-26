@@ -23,7 +23,6 @@ function Banner({ icon: Icon, className, title, children, actions }) {
 export function DefinitionBanners({ status, spec, builtIn, onReset, onOpenTab }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const [resetConfirm, setResetConfirm] = useState(false);
-  const [resetError, setResetError] = useState("");
 
   const isNewer = status.newerBuiltInAvailable;
   const isModified = status.modified && !isNewer;
@@ -35,20 +34,11 @@ export function DefinitionBanners({ status, spec, builtIn, onReset, onOpenTab })
       <Button type="button" size="sm" variant="ghost" onClick={() => setDiffOpen(true)}>
         <Eye className="mr-1 h-3 w-3" />View diff
       </Button>
-      <Button type="button" size="sm" variant="secondary" onClick={() => { setResetError(""); setResetConfirm(true); }}>
+      <Button type="button" size="sm" variant="secondary" onClick={() => setResetConfirm(true)}>
         <RotateCcw className="mr-1 h-3 w-3" />Reset to built-in
       </Button>
     </>
   );
-
-  const handleReset = async () => {
-    try {
-      await onReset();
-      setResetConfirm(false);
-    } catch (err) {
-      setResetError(err.message);
-    }
-  };
 
   return (
     <>
@@ -64,7 +54,7 @@ export function DefinitionBanners({ status, spec, builtIn, onReset, onOpenTab })
           </Banner>
         )}
         {!isValid && (
-          <Banner icon={AlertCircle} className="border-destructive/40 bg-destructive/10 text-destructive"
+          <Banner icon={AlertCircle} className="border-destructive/40 bg-destructive/10 text-destructive" title="Invalid definition"
             actions={onOpenTab ? (
               <Button type="button" size="sm" variant="secondary" onClick={onOpenTab}>Open definition</Button>
             ) : null}>
@@ -89,16 +79,15 @@ export function DefinitionBanners({ status, spec, builtIn, onReset, onOpenTab })
 
       <ConfirmDialog
         open={resetConfirm}
-        onOpenChange={(open) => { if (!open) { setResetConfirm(false); setResetError(""); } }}
+        onOpenChange={setResetConfirm}
         title="Reset to built-in"
         description="This replaces the whole definition with the built-in version. Your changes will be discarded. Agents using this capability will be marked Update available."
         confirmLabel="Reset to built-in"
         destructive
-        onConfirm={handleReset}
+        // ConfirmDialog awaits onReset, shows a thrown error inline and
+        // stays open; it closes only on success.
+        onConfirm={onReset}
       />
-      {resetError && (
-        <p role="alert" className="text-sm text-destructive">Reset failed: {resetError}</p>
-      )}
     </>
   );
 }
