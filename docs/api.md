@@ -1873,6 +1873,40 @@ update.
 {"quotaMaxPods": "10", "quotaCpuRequests": "4", "quotaMemoryRequests": "8Gi", "quotaMemoryLimits": "16Gi", "quotaStorageRequests": "50Gi", "quotaMaxPvcs": "10", "autoDeleteNamespace": true}
 ```
 
+### Capability namespace defaults
+
+`GET`/`PUT /api/settings/capability-namespace-defaults` (admin): the
+default ResourceQuota and LimitRange values applied to every capability
+namespace created for extension capabilities (i.e., non-sandbox extension
+capabilities that have a `namespace` block in their definition). The
+sandbox namespace uses `k8s-sandbox` settings instead.
+
+```json
+{
+  "quotaMaxPods": "10",
+  "quotaCpuRequests": "4",
+  "quotaMemoryRequests": "8Gi",
+  "quotaMemoryLimits": "16Gi",
+  "quotaStorageRequests": "50Gi",
+  "quotaMaxPvcs": "10",
+  "defaultRequestCpu": "250m",
+  "defaultRequestMemory": "512Mi",
+  "defaultLimitMemory": "2Gi"
+}
+```
+
+- **quotaMaxPods**, **quotaCpuRequests**, **quotaMemoryRequests**,
+  **quotaMemoryLimits**, **quotaStorageRequests**, **quotaMaxPvcs**:
+  ResourceQuota hard limits for the capability namespace. Defaults match
+  the sandbox defaults above.
+- **defaultRequestCpu**, **defaultRequestMemory**, **defaultLimitMemory**:
+  LimitRange default request/limit values for containers in the namespace.
+  Defaults match the ProvisionerConfig defaults (250m CPU, 512Mi request,
+  2Gi limit).
+
+A change reaches existing capability namespaces on their instance's next
+update.
+
 ### LLM endpoints
 
 `GET`/`PUT /api/settings/llm-endpoints`: named LLM gateway endpoints that the
@@ -2045,6 +2079,7 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET, PUT | `/api/settings/domain` | [Settings](#domain) |
 | GET, PUT | `/api/settings/routing` | [Settings](#routing) |
 | GET, PUT | `/api/settings/k8s-sandbox` | [Settings](#k8s-sandbox) |
+| GET, PUT | `/api/settings/capability-namespace-defaults` | [Settings](#capability-namespace-defaults) |
 | GET, PUT | `/api/settings/llm-endpoints` | [Settings](#llm-endpoints) |
 | GET, PUT | `/api/settings/litellm-endpoints` | Legacy alias of `llm-endpoints` |
 | GET | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |
