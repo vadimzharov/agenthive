@@ -706,8 +706,11 @@ spec:
           resources:
             {{- toYaml .Values.browserHeadless.resources | nindent 12 }}
           startupProbe:
-            tcpSocket:
-              port: 9222
+            exec:
+              command:
+                - /usr/bin/sh
+                - -c
+                - /usr/bin/bash -c 'echo > /dev/tcp/127.0.0.1/9222'
             initialDelaySeconds: 5
             periodSeconds: 5
             failureThreshold: 12

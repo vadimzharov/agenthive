@@ -135,8 +135,11 @@ spec:
             - name: TZ
               value: {{ .Values.timezone | quote }}
           startupProbe:
-            tcpSocket:
-              port: 9222
+            exec:
+              command:
+                - /usr/bin/sh
+                - -c
+                - /usr/bin/bash -c 'echo > /dev/tcp/127.0.0.1/9222'
             initialDelaySeconds: 5
             periodSeconds: 5
             failureThreshold: 12
@@ -164,8 +167,11 @@ spec:
             - name: TZ
               value: {{ .Values.timezone | quote }}
           startupProbe:
-            tcpSocket:
-              port: 9222
+            exec:
+              command:
+                - /usr/bin/sh
+                - -c
+                - /usr/bin/bash -c 'echo > /dev/tcp/127.0.0.1/9222'
             initialDelaySeconds: 5
             periodSeconds: 5
             failureThreshold: 12
