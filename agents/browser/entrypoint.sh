@@ -47,14 +47,14 @@ trap 'exit 1' INT TERM
 
 sleep 1
 while :; do
-    DISPLAY=:99 chromium \\
-        --disable-gpu \\
-        --no-sandbox \\
-        --user-data-dir="$USER_DATA_DIR" \\
-        --remote-debugging-address=127.0.0.1 \\
-        --remote-debugging-port=9222 \\
-        --no-first-run \\
-        --no-default-browser-check \\
+    DISPLAY=:99 chromium \
+        --no-sandbox \
+        --disable-gpu \
+        --user-data-dir="$USER_DATA_DIR" \
+        --remote-debugging-address=127.0.0.1 \
+        --remote-debugging-port=9222 \
+        --no-first-run \
+        --no-default-browser-check \
         about:blank &
     chromium_pid=$!
     wait "$chromium_pid" || true
