@@ -327,7 +327,7 @@ var goldenRoutes = []struct {
 	{"POST /api/capabilities/{id}/reset", admin, false},
 	{"GET /api/capabilities/{id}/fleet-settings", admin, false},
 	{"PUT /api/capabilities/{id}/fleet-settings", admin, false},
-	{"GET /", public, false},
+	{"GET /{path...}", public, false},
 }
 
 func TestReadOnlyScopeRouteAllowlist(t *testing.T) {

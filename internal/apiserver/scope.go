@@ -103,7 +103,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/capabilities/{id}/reset":               false,
 	"GET /api/capabilities/{id}/fleet-settings":       false,
 	"PUT /api/capabilities/{id}/fleet-settings":       false,
-	"GET /": false,
+	"GET /{path...}":                                  false,
 }
 
 // scopeEnforcement checks API key scope restrictions after the standard

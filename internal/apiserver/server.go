@@ -345,7 +345,7 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/litellm-endpoints", admin, s.handleSetLLMEndpoints)
 
 	// Static admin UI last, as the catch-all.
-	s.route("GET /", public, s.handleStatic)
+	s.route("GET /{path...}", public, s.handleStatic)
 }
 
 // handleStatic serves the built UI (issue #276). The content-hashed
@@ -356,24 +356,48 @@ func (s *Server) routes() {
 // Last-Modified), which kept the previous build's page after an upgrade
 // and, behind an authenticating proxy, kept serving the UI from cache
 // after sign-out instead of letting the proxy redirect to the IdP.
+//
+// SPA fallback (issue #252): for unknown page paths (e.g. /agents/abc123/terminal)
+// that don't map to a static file, serve index.html so the client-side router
+// can handle them. Paths under /api/ and /assets/ are excluded from the fallback.
 func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
-	if strings.HasPrefix(r.URL.Path, "/assets/") {
+	p := r.URL.Path
+
+	// /assets/ files: long-lived cache; missing asset → 404 (no fallback).
+	if strings.HasPrefix(p, "/assets/") {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-	} else {
-		w.Header().Set("Cache-Control", "no-cache")
-		// Revalidate by content, not by mtime: the file's mtime in the
-		// image says nothing about which build it is (a cached build
-		// layer, or a rollback, serves an index.html *older* than the one
-		// the browser holds, and If-Modified-Since then answers 304 with
-		// the wrong page). A content ETag is checked first by
-		// http.ServeContent; drop If-Modified-Since so a cache entry from
-		// before this change (no ETag) gets the full page.
-		r.Header.Del("If-Modified-Since")
-		if etag := s.staticETag(r.URL.Path); etag != "" {
+		http.FileServer(http.Dir(s.webDir)).ServeHTTP(&noStoreErrors{ResponseWriter: w}, r)
+		return
+	}
+
+	// Everything else: no-cache, content ETag.
+	w.Header().Set("Cache-Control", "no-cache")
+	r.Header.Del("If-Modified-Since")
+
+	fs := http.FileServer(http.Dir(s.webDir))
+
+	// Check if the file exists by looking for it on disk.
+	existing := s.staticETag(p)
+	if existing != "" {
+		// File exists — serve it normally with ETag.
+		w.Header().Set("ETag", existing)
+		fs.ServeHTTP(w, r)
+		return
+	}
+
+	// File doesn't exist. SPA fallback: serve index.html for non-API paths.
+	if !strings.HasPrefix(p, "/api/") {
+		if etag := s.staticETag("/"); etag != "" {
 			w.Header().Set("ETag", etag)
 		}
+		indexReq := *r
+		indexReq.URL.Path = "/"
+		fs.ServeHTTP(w, &indexReq)
+		return
 	}
-	http.FileServer(http.Dir(s.webDir)).ServeHTTP(&noStoreErrors{ResponseWriter: w}, r)
+
+	// No fallback — 404 for missing API or other unknown path.
+	http.Error(w, "not found", http.StatusNotFound)
 }
 
 // staticETag is a strong ETag from the content of the file urlPath maps to
