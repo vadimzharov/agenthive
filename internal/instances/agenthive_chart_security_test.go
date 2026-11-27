@@ -254,13 +254,14 @@ func TestSecurityAgentNoDACOverride(t *testing.T) {
 	}
 }
 
-// TestSecurityBrowserCapabilities: browser container has the exact expected
-// capability set (CHOWN, FOWNER, SETUID, SETGID, DAC_OVERRIDE, KILL).
+// TestSecurityBrowserCapabilities: browser container runs under restricted
+// PSA — drop ALL capabilities, no added caps, read-only root filesystem,
+// no privilege escalation.
 func TestSecurityBrowserCapabilities(t *testing.T) {
 	values := baseValues()
 	values["browser"] = map[string]interface{}{
 		"enabled":   true,
-		"image":     map[string]interface{}{"repository": "jlesage/chromium", "tag": "v26.10.1"},
+		"image":     map[string]interface{}{"repository": "ghcr.io/vadimzharov/agenthive-browser", "tag": "v0.1.0"},
 		"resources": map[string]interface{}{},
 		"shmSize":   "512Mi",
 	}
@@ -278,16 +279,19 @@ func TestSecurityBrowserCapabilities(t *testing.T) {
 		if browser == nil {
 			t.Fatal("browser container not found")
 		}
-		want := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"}
+		// No added capabilities (restricted PSA).
 		got := capabilityAddList(*browser)
-		if !slices.Equal(got, want) {
-			t.Errorf("browser capabilities = %v, want %v", got, want)
+		if len(got) != 0 {
+			t.Errorf("browser capabilities.add = %v, want empty", got)
 		}
 		if browser.SecurityContext.AllowPrivilegeEscalation == nil || *browser.SecurityContext.AllowPrivilegeEscalation {
 			t.Error("browser should have allowPrivilegeEscalation: false")
 		}
 		if !dropsAllCapabilities(*browser) {
 			t.Error("browser should drop ALL capabilities")
+		}
+		if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
+			t.Error("browser should have readOnlyRootFilesystem: true")
 		}
 	}
 }
@@ -592,14 +596,14 @@ func TestSecurityAllContainersDropAllAndNoEscalation(t *testing.T) {
 }
 
 // TestSecurityTaskJobBrowserCapabilities: task mode browser native sidecar
-// has the same hardened capability set as persistent mode.
+// runs under restricted PSA — drop ALL, no added caps, read-only root fs.
 func TestSecurityTaskJobBrowserCapabilities(t *testing.T) {
 	values := baseValues()
 	values["mode"] = "task"
 	values["task"] = map[string]interface{}{"instructions": "test"}
 	values["browser"] = map[string]interface{}{
 		"enabled":   true,
-		"image":     map[string]interface{}{"repository": "jlesage/chromium", "tag": "v26.10.1"},
+		"image":     map[string]interface{}{"repository": "ghcr.io/vadimzharov/agenthive-browser", "tag": "v0.1.0"},
 		"resources": map[string]interface{}{},
 		"shmSize":   "512Mi",
 	}
@@ -617,10 +621,13 @@ func TestSecurityTaskJobBrowserCapabilities(t *testing.T) {
 		if browser == nil {
 			t.Fatal("task mode browser container not found")
 		}
-		want := []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_BIND_SERVICE", "SETGID", "SETUID"}
+		// No added capabilities (restricted PSA).
 		got := capabilityAddList(*browser)
-		if !slices.Equal(got, want) {
-			t.Errorf("task browser capabilities = %v, want %v", got, want)
+		if len(got) != 0 {
+			t.Errorf("task browser capabilities.add = %v, want empty", got)
+		}
+		if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
+			t.Error("task browser should have readOnlyRootFilesystem: true")
 		}
 	}
 }

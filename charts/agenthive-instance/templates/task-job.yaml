@@ -115,37 +115,22 @@ spec:
         # Requires Kubernetes >= 1.29 (beta, GA in 1.33). The startup probe
         # ensures CDP is listening before the main container starts, so the
         # agent never races a not-yet-ready Chromium.
+        # Runs as uid/gid 1000 with read-only root filesystem, under
+        # PodSecurity "restricted".
         - name: browser
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
           restartPolicy: Always
           securityContext:
-            runAsUser: 0
-            runAsGroup: 0
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
-                - DAC_OVERRIDE
-                - KILL
-                - NET_BIND_SERVICE
           envFrom:
             - secretRef:
                 name: browser-auth
           env:
             - name: TZ
               value: {{ .Values.timezone | quote }}
-            - name: WEB_AUTHENTICATION
-              value: "1"
-            - name: WEB_AUTHENTICATION_ALLOW_INSECURE
-              value: "1"
-            - name: CHROMIUM_REMOTE_DEBUGGING
-              value: "1"
-            - name: KEEP_APP_RUNNING
-              value: "1"
           startupProbe:
             tcpSocket:
               port: 9222
@@ -153,8 +138,8 @@ spec:
             periodSeconds: 5
             failureThreshold: 12
           volumeMounts:
-            - name: browser-config
-              mountPath: /config
+            - name: browser-tmp
+              mountPath: /tmp
             - name: browser-shm
               mountPath: /dev/shm
           resources:
@@ -556,7 +541,7 @@ spec:
             name: {{ .Release.Name }}-codex-config
         {{- end }}
         {{- if .Values.browser.enabled }}
-        - name: browser-config
+        - name: browser-tmp
           emptyDir: {}
         - name: browser-shm
           emptyDir:

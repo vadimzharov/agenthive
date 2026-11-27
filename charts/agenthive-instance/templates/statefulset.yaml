@@ -73,10 +73,10 @@ spec:
         # See values.yaml's supplementalGroupsPolicy comment (issue #35).
         supplementalGroupsPolicy: {{ . }}
         {{- end }}
-        # NOT runAsNonRoot / runAsUser at pod level: the browser sidecar
-        # runs as root with added caps. Setting runAsNonRoot here would
-        # reject the browser container. Agent containers set runAsUser,
-        # runAsGroup, runAsNonRoot explicitly on their own securityContext.
+        # NOT runAsNonRoot / runAsUser at pod level: agent containers set
+        # runAsUser, runAsGroup, runAsNonRoot explicitly on their own
+        # securityContext. The browser sidecar also runs as uid/gid 1000
+        # (inherited from the image), so no pod-level override is needed.
       # Token automount: always false. When the agent needs a SA token
       # (e.g. k8s-sandbox), the post-renderer adds an explicit projected
       # volume mounted only on the agent container (#326).
@@ -634,37 +634,16 @@ spec:
             periodSeconds: 20
         {{- end }}
         {{- if .Values.browser.enabled }}
-        # Real Chromium in this same pod (see values.yaml's browser block):
-        # a human reaches its web UI through the `browser` Service/port
-        # 5800; the agent container drives the same running browser over
-        # CDP at localhost:9222 (same-pod network namespace -- which is
-        # also why the browser can render dev servers the agent starts on
-        # localhost directly). The image's own init starts as root and
-        # drops to UID 1000 itself (s6/cont-init), so runAsNonRoot/drop-ALL
-        # would break its startup -- it stays within the namespace's
-        # "baseline" Pod Security Standard regardless (no privileged, no
-        # added caps), with Chromium's own sandbox disabled as the image's
-        # documented unprivileged fallback. runAsUser/runAsGroup 0 is just
-        # the image's own default made explicit: with a numeric UID/GID
-        # (plus the pod's supplementalGroupsPolicy: Strict) containerd 2.2+
-        # never has to read the image's /etc/passwd, which is an absolute
-        # symlink into /tmp it refuses to follow (issue #35).
+        # Full browser (agenthive-browser image): noVNC on port 5800, CDP
+        # on 127.0.0.1:9222. Runs as uid/gid 1000 with read-only root
+        # filesystem, under PodSecurity "restricted".
         - name: browser
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
           securityContext:
-            runAsUser: 0
-            runAsGroup: 0
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
-                - DAC_OVERRIDE
-                - KILL
-                - NET_BIND_SERVICE
           ports:
             - name: browser
               containerPort: 5800
@@ -679,26 +658,9 @@ spec:
           env:
             - name: TZ
               value: {{ .Values.timezone | quote }}
-            - name: WEB_AUTHENTICATION
-              value: "1"
-            # TLS terminates at the Ingress/Gateway; in-cluster the UI is
-            # plain HTTP, so the login page must be allowed without the
-            # image's own SECURE_CONNECTION -- same posture code-server's
-            # password auth already has.
-            - name: WEB_AUTHENTICATION_ALLOW_INSECURE
-              value: "1"
-            - name: CHROMIUM_REMOTE_DEBUGGING
-              value: "1"
-            # Relaunch Chromium if a human closes its window in the web
-            # UI -- otherwise the container just sits there app-less.
-            - name: KEEP_APP_RUNNING
-              value: "1"
           volumeMounts:
-            # Profile/state -- deliberately an emptyDir, not a PVC (see
-            # values.yaml's browser comment on why that also keeps this
-            # capability toggleable on an existing instance).
-            - name: browser-config
-              mountPath: /config
+            - name: browser-tmp
+              mountPath: /tmp
             # Kubernetes' default 64Mi /dev/shm is a known Chromium
             # crasher on real pages.
             - name: browser-shm
@@ -753,7 +715,7 @@ spec:
             claimName: {{ .Release.Name }}-workspace
         {{- end }}
         {{- if .Values.browser.enabled }}
-        - name: browser-config
+        - name: browser-tmp
           emptyDir: {}
         - name: browser-shm
           emptyDir:

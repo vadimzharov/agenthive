@@ -348,13 +348,13 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 			}
 		}
 
-		// Check browser-config and browser-shm volumes exist.
+		// Check browser-tmp and browser-shm volumes exist.
 		volumes := make(map[string]bool)
 		for _, v := range job.Spec.Template.Spec.Volumes {
 			volumes[v.Name] = true
 		}
-		if !volumes["browser-config"] {
-			t.Error("browser-config volume not found")
+		if !volumes["browser-tmp"] {
+			t.Error("browser-tmp volume not found")
 		}
 		if !volumes["browser-shm"] {
 			t.Error("browser-shm volume not found")
