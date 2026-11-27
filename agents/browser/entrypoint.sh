@@ -10,8 +10,9 @@ export TMPDIR=/tmp
 export XDG_CACHE_HOME=/tmp/chrome-cache
 export XDG_CONFIG_HOME=/tmp/chrome-config
 export CHROME_CRASHPAD_DIR=/tmp/chrome-crashpad
+export XDG_DATA_HOME=/tmp/chrome-data
 
-mkdir -p "$USER_DATA_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$CHROME_CRASHPAD_DIR"
+mkdir -p "$USER_DATA_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$CHROME_CRASHPAD_DIR" /tmp/openbox-cache
 rm -f "$USER_DATA_DIR"/Singleton*
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
 mkdir -m 1777 -p /tmp/.X11-unix
@@ -29,7 +30,7 @@ if [ ! -e /tmp/.X11-unix/X99 ]; then
     exit 1
 fi
 
-openbox --display :99 &
+DISPLAY=:99 openbox --sm-disable &
 wm_pid=$!
 x11vnc -display :99 -localhost -nopw -forever -shared &
 x11vnc_pid=$!
