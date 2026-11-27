@@ -1047,9 +1047,12 @@ curl -s -X DELETE "$AH/api/instances/demo-claude?confirm=true"
 ```
 
 `202` with the [`Instance`](#the-instance-object) (`phase: Deleting`) once the
-deletion is accepted; it's listed until the teardown finishes, then
-`GET` returns `404`. With `?wait=true`, `204` once it's gone. `400` without
-`confirm=true`, `404` if there's no such instance.
+deletion is accepted. The record stays listed while the instance's namespace
+(and any build or capability namespaces) are terminating; the `message`
+field shows why if a namespace is stuck (e.g. a resource with a finalizer).
+`GET` returns `404` only after all namespaces are gone. With `?wait=true`,
+`204` once it's gone (waits for namespace termination, not just teardown).
+`400` without `confirm=true`, `404` if there's no such instance.
 
 <a id="get-instance-passwords"></a>
 ### `GET /api/instances/{id}/password`
