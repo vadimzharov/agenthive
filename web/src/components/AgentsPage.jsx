@@ -205,7 +205,7 @@ export function AgentsPage({
               className="rounded border-border"
             />
             Show finished tasks
-            <span className={cn("text-muted-foreground/70 tabular-nums", showFinishedTasks && "invisible")}>
+            <span className={cn("text-muted-foreground/70 tabular-nums", (showFinishedTasks || finishedTaskCount === 0) && "invisible")}>
               ({finishedTaskCount} hidden)
             </span>
           </label>
@@ -224,9 +224,6 @@ export function AgentsPage({
               ))}
             </select>
           )}
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> New instance
-          </Button>
           <div className="flex rounded-md border border-border overflow-hidden">
             <button
               type="button"
@@ -249,6 +246,9 @@ export function AgentsPage({
               Hive
             </button>
           </div>
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" /> New instance
+          </Button>
         </div>
       </div>
 
