@@ -1,0 +1,16 @@
+# Restores the agent PATH for login shells. /etc/profile (Alpine's ash)
+# unconditionally exports PATH="/usr/local/…:/bin" which drops the agent
+# toolchain. Alpine's /etc/profile sources /etc/profile.d/*.sh after
+# setting PATH, so this script runs at the right point to override it.
+# Mounted read-only at /etc/profile.d/agenthive-path.sh in every agent
+# container (StatefulSet and task Job).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-agenthive-path
+  namespace: {{ .Release.Namespace }}
+data:
+  agenthive-path.sh: |
+    if [ -n "$AGENTHIVE_PATH" ]; then
+      export PATH="$AGENTHIVE_PATH"
+    fi

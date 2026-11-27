@@ -137,6 +137,10 @@ shares. Called with (dict "ctx" $ "cli" "claude-cli"|"codex-cli"|"").
 # never depend on what a toolbox ships; toolbox tools after it.
 - name: PATH
   value: {{ join ":" $path | quote }}
+# Stashed so /etc/profile.d/agenthive-path.sh can restore it for login
+# shells (see agenthive-path-configmap.yaml).
+- name: AGENTHIVE_PATH
+  value: {{ join ":" $path | quote }}
 # ncurses (tmux, ttyd's pty, vim, ...) only looks in compiled-in terminfo
 # locations, none of which exist in the vendor images -- tmux/ttyd fail
 # with "can't find terminfo database" without this (see AGENTS.md).

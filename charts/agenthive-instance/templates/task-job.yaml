@@ -232,6 +232,10 @@ spec:
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: agenthive-path
+              mountPath: /etc/profile.d/agenthive-path.sh
+              subPath: agenthive-path.sh
+              readOnly: true
             - name: home
               mountPath: /home/claude
             - name: config
@@ -323,6 +327,10 @@ spec:
             {{- include "agenthive-instance.buildkitMounts" . | nindent 12 }}
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
+              readOnly: true
+            - name: agenthive-path
+              mountPath: /etc/profile.d/agenthive-path.sh
+              subPath: agenthive-path.sh
               readOnly: true
             - name: home
               mountPath: /home/codex
@@ -431,6 +439,10 @@ spec:
             - name: agent-entrypoint
               mountPath: /etc/agent-entrypoint
               readOnly: true
+            - name: agenthive-path
+              mountPath: /etc/profile.d/agenthive-path.sh
+              subPath: agenthive-path.sh
+              readOnly: true
             - name: home
               mountPath: /home/opencode
             - name: config
@@ -480,6 +492,10 @@ spec:
           configMap:
             name: {{ .Release.Name }}-agent-entrypoint
             defaultMode: 0755
+        - name: agenthive-path
+          configMap:
+            name: {{ .Release.Name }}-agenthive-path
+            defaultMode: 0644
         # Writable home directory for the agent user (UID 1000).
         - name: home
           emptyDir:

@@ -54,7 +54,8 @@ fi
 # Clipboard and mouse flags (macOptionClickForcesSelection, set-clipboard
 # on, mouse on, history-limit): see opencode-entrypoint.sh's own comment on
 # them (issues #60, #83). `mouse on` is what makes the wheel scroll here:
-# this agent prints to the normal screen and never asks for the mouse.
+# Codex now runs on the normal screen (alternate_screen = "never" in the
+# system config, issue #375), so tmux handles mouse and selection.
 if [ -n "${TTYD_CREDENTIAL:-}" ]; then
     exec ttyd --writable -t rendererType=dom -t macOptionClickForcesSelection=true -c "$TTYD_CREDENTIAL" tmux start-server \; set -g history-limit 20000 \; set -g mouse on \; set -g set-clipboard on \; new-session -A -s agent codex
 else
