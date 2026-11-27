@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -68,5 +69,109 @@ func TestStaticCacheControl(t *testing.T) {
 	}
 	if rec := get("If-None-Match", etag); rec.Code != http.StatusOK || rec.Body.String() != "<html>new build</html>" {
 		t.Fatalf("after a new build: status %d body %q, want 200 with the new page", rec.Code, rec.Body.String())
+	}
+}
+
+// Issue #252: SPA fallback must not mutate the original request's URL,
+// otherwise downstream logging/auditing sees "/" instead of the actual path.
+func TestSPAFallbackNoMutate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>SPA</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newOwnershipTestServer(t)
+	s.webDir = dir
+
+	path := "/agents/x/terminal"
+	req := httptest.NewRequest("GET", path, nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+	if req.URL.Path != path {
+		t.Errorf("request URL mutated to %q, want %q", req.URL.Path, path)
+	}
+}
+
+// Issue #252: SPA fallback — unknown page paths return index.html,
+// but /api/… and /assets/… still return 404.
+func TestSPAFallback(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>SPA</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newOwnershipTestServer(t)
+	s.webDir = dir
+
+	cases := []struct {
+		path    string
+		status  int
+		isHTML  bool // response body should be the index.html content
+		notHTML bool // response body should NOT be index.html
+	}{
+		// Known SPA routes → index.html
+		{"/agents", http.StatusOK, true, false},
+		{"/agents/x/terminal", http.StatusOK, true, false},
+		{"/agents/abc-123/shell", http.StatusOK, true, false},
+		{"/agents/abc-123/browser", http.StatusOK, true, false},
+		{"/agents/abc-123/status", http.StatusOK, true, false},
+		{"/agents/abc-123/output", http.StatusOK, true, false},
+		{"/settings", http.StatusOK, true, false},
+		{"/credentials", http.StatusOK, true, false},
+		{"/api-keys", http.StatusOK, true, false},
+		{"/repositories", http.StatusOK, true, false},
+		{"/saved-configs", http.StatusOK, true, false},
+		{"/saved-configs/my-config/files", http.StatusOK, true, false},
+		{"/harness", http.StatusOK, true, false},
+		{"/login", http.StatusOK, true, false},
+		// Unknown path → index.html (SPA fallback)
+		{"/unknown", http.StatusOK, true, false},
+		{"/foo/bar/baz", http.StatusOK, true, false},
+		// /api/… → NOT index.html (404 from API handler, not HTML)
+		{"/api/unknown", http.StatusNotFound, false, true},
+		// /assets/missing → 404, not index.html
+		{"/assets/missing.js", http.StatusNotFound, false, true},
+		// A missing file-like path → 404, not the page with a 200
+		{"/favicon.ico", http.StatusNotFound, false, true},
+		{"/robots.txt", http.StatusNotFound, false, true},
+		{"/agents/x/report.json", http.StatusNotFound, false, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			s.mux.ServeHTTP(rec, httptest.NewRequest("GET", tc.path, nil))
+			if rec.Code != tc.status {
+				t.Errorf("status %d, want %d", rec.Code, tc.status)
+			}
+			body := rec.Body.String()
+			if tc.isHTML && !strings.Contains(body, "SPA") {
+				t.Errorf("expected index.html body, got %q", body)
+			}
+			if tc.notHTML && strings.Contains(body, "SPA") {
+				t.Errorf("expected NOT index.html, got %q", body)
+			}
+			if tc.status == http.StatusNotFound {
+				if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control %q on a 404, want no-store", got)
+				}
+			}
+			// SPA fallback pages get no-cache with ETag.
+			if tc.isHTML {
+				if rec.Header().Get("Cache-Control") != "no-cache" {
+					t.Errorf("Cache-Control %q, want no-cache", rec.Header().Get("Cache-Control"))
+				}
+				if rec.Header().Get("ETag") == "" {
+					t.Error("expected ETag on SPA fallback")
+				}
+			}
+		})
 	}
 }

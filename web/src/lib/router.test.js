@@ -1,0 +1,245 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseLocation, pathForView, resolveTab } from "./router.js";
+
+// --- parseLocation tests ---
+
+test("parseLocation: /agents → agents view", () => {
+  assert.deepEqual(parseLocation("/agents"), { type: "agents" });
+});
+
+test("parseLocation: /agents/<id>/terminal → agent view with tab", () => {
+  const view = parseLocation("/agents/abc123/terminal");
+  assert.equal(view.type, "agent");
+  assert.equal(view.id, "abc123");
+  assert.equal(view.tab, "terminal");
+});
+
+test("parseLocation: /agents/<id>/shell → agent view with shell tab", () => {
+  const view = parseLocation("/agents/xyz-789/shell");
+  assert.equal(view.type, "agent");
+  assert.equal(view.id, "xyz-789");
+  assert.equal(view.tab, "shell");
+});
+
+test("parseLocation: /agents/<id>/browser → agent view with browser tab", () => {
+  const view = parseLocation("/agents/abc123/browser");
+  assert.equal(view.type, "agent");
+  assert.equal(view.tab, "browser");
+});
+
+test("parseLocation: /agents/<id>/status → agent view with status tab", () => {
+  const view = parseLocation("/agents/abc123/status");
+  assert.equal(view.type, "agent");
+  assert.equal(view.tab, "status");
+});
+
+test("parseLocation: /agents/<id>/output → agent view with output tab (task output)", () => {
+  const view = parseLocation("/agents/task-001/output");
+  assert.equal(view.type, "agent");
+  assert.equal(view.id, "task-001");
+  assert.equal(view.tab, "output");
+});
+
+test("parseLocation: /agents/<id>/unknown-tab → agent view with unknown tab", () => {
+  const view = parseLocation("/agents/abc123/unknown");
+  assert.equal(view.type, "agent");
+  assert.equal(view.tab, "unknown");
+});
+
+test("parseLocation: URL-encoded agent ID", () => {
+  const id = "my%2Fagent";
+  const view = parseLocation(`/agents/${id}/terminal`);
+  assert.equal(view.id, "my/agent");
+});
+
+test("parseLocation: /settings → settings view", () => {
+  assert.deepEqual(parseLocation("/settings"), { type: "settings" });
+});
+
+test("parseLocation: /credentials → credentials view", () => {
+  assert.deepEqual(parseLocation("/credentials"), { type: "credentials" });
+});
+
+test("parseLocation: /api-keys → api-keys view", () => {
+  assert.deepEqual(parseLocation("/api-keys"), { type: "api-keys" });
+});
+
+test("parseLocation: /repositories → repositories view", () => {
+  assert.deepEqual(parseLocation("/repositories"), { type: "repositories" });
+});
+
+test("parseLocation: /saved-configs → saved-configs view", () => {
+  assert.deepEqual(parseLocation("/saved-configs"), { type: "saved-configs" });
+});
+
+test("parseLocation: /saved-configs/<id>/files → saved-config-files view", () => {
+  const view = parseLocation("/saved-configs/my-config/files");
+  assert.equal(view.type, "saved-config-files");
+  assert.equal(view.name, "my-config");
+});
+
+test("parseLocation: URL-encoded saved config name", () => {
+  const view = parseLocation("/saved-configs/my%2Fconfig/files");
+  assert.equal(view.name, "my/config");
+});
+
+test("parseLocation: /harness → harness view", () => {
+  assert.deepEqual(parseLocation("/harness"), { type: "harness" });
+});
+
+test("parseLocation: /login → login view", () => {
+  assert.deepEqual(parseLocation("/login"), { type: "login" });
+});
+
+test("parseLocation: unknown path → null", () => {
+  assert.equal(parseLocation("/unknown"), null);
+  assert.equal(parseLocation("/agents/extra/segment/more"), null);
+  assert.equal(parseLocation("/foo/bar/baz"), null);
+});
+
+// --- pathForView tests ---
+
+test("pathForView: agents → /agents", () => {
+  assert.equal(pathForView({ type: "agents" }), "/agents");
+});
+
+test("pathForView: agent with tab → /agents/<id>/<tab>", () => {
+  assert.equal(pathForView({ type: "agent", id: "abc123", tab: "terminal" }), "/agents/abc123/terminal");
+  assert.equal(pathForView({ type: "agent", id: "abc123", tab: "shell" }), "/agents/abc123/shell");
+  assert.equal(pathForView({ type: "agent", id: "abc123", tab: "browser" }), "/agents/abc123/browser");
+  assert.equal(pathForView({ type: "agent", id: "abc123", tab: "status" }), "/agents/abc123/status");
+});
+
+test("pathForView: agent without tab → defaults to terminal", () => {
+  assert.equal(pathForView({ type: "agent", id: "abc123" }), "/agents/abc123/terminal");
+});
+
+test("pathForView: task-output → /agents/<id>/output", () => {
+  assert.equal(pathForView({ type: "task-output", id: "task-001" }), "/agents/task-001/output");
+});
+
+test("pathForView: special chars in agent ID are encoded", () => {
+  assert.equal(pathForView({ type: "agent", id: "my/agent", tab: "terminal" }), "/agents/my%2Fagent/terminal");
+});
+
+test("pathForView: settings → /settings", () => {
+  assert.equal(pathForView({ type: "settings" }), "/settings");
+});
+
+test("pathForView: credentials → /credentials", () => {
+  assert.equal(pathForView({ type: "credentials" }), "/credentials");
+});
+
+test("pathForView: api-keys → /api-keys", () => {
+  assert.equal(pathForView({ type: "api-keys" }), "/api-keys");
+});
+
+test("pathForView: repositories → /repositories", () => {
+  assert.equal(pathForView({ type: "repositories" }), "/repositories");
+});
+
+test("pathForView: saved-configs → /saved-configs", () => {
+  assert.equal(pathForView({ type: "saved-configs" }), "/saved-configs");
+});
+
+test("pathForView: saved-config-files → /saved-configs/<name>/files", () => {
+  assert.equal(pathForView({ type: "saved-config-files", name: "my-config" }), "/saved-configs/my-config/files");
+});
+
+test("pathForView: special chars in config name are encoded", () => {
+  assert.equal(pathForView({ type: "saved-config-files", name: "my/config" }), "/saved-configs/my%2Fconfig/files");
+});
+
+test("pathForView: harness → /harness", () => {
+  assert.equal(pathForView({ type: "harness" }), "/harness");
+});
+
+test("pathForView: login → /login", () => {
+  assert.equal(pathForView({ type: "login" }), "/login");
+});
+
+test("pathForView: unknown type → /agents", () => {
+  assert.equal(pathForView({ type: "unknown" }), "/agents");
+});
+
+// --- Round-trip tests ---
+
+test("round-trip: parse → pathForView → parse for all view types", () => {
+  const views = [
+    { type: "agents" },
+    { type: "agent", id: "abc123", tab: "terminal" },
+    { type: "agent", id: "abc123", tab: "shell" },
+    { type: "agent", id: "abc123", tab: "browser" },
+    { type: "agent", id: "abc123", tab: "status" },
+    { type: "agent", id: "abc123", tab: "output" },
+    { type: "settings" },
+    { type: "credentials" },
+    { type: "api-keys" },
+    { type: "repositories" },
+    { type: "saved-configs" },
+    { type: "saved-config-files", name: "my-config" },
+    { type: "harness" },
+    { type: "login" },
+  ];
+
+  for (const view of views) {
+    const path = pathForView(view);
+    const parsed = parseLocation(path);
+    assert.deepEqual(parsed, view, `Round-trip failed for ${JSON.stringify(view)} → ${path} → ${JSON.stringify(parsed)}`);
+  }
+});
+
+// --- resolveTab tests ---
+
+test("resolveTab: keeps valid tab", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "shell" }, ["terminal", "shell", "status"], false);
+  assert.equal(view.tab, "shell");
+});
+
+test("resolveTab: falls back for unknown tab", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "browser" }, ["terminal", "shell", "status"], false);
+  assert.equal(view.tab, "terminal");
+});
+
+test("resolveTab: a task keeps its pod tabs (Status of a running task)", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "status" }, ["terminal", "shell", "status"], true);
+  assert.equal(view.tab, "status");
+});
+
+test("resolveTab: a task keeps the output tab", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "output" }, ["terminal", "shell", "status"], true);
+  assert.equal(view.tab, "output");
+});
+
+test("resolveTab: unknown tab on a task → output", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "nope" }, ["terminal", "shell", "status"], true);
+  assert.equal(view.tab, "output");
+});
+
+test("resolveTab: output on a non-task → terminal", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "output" }, ["terminal", "shell", "status"], false);
+  assert.equal(view.tab, "terminal");
+});
+
+test("parseLocation: /agents/<id> → agent view with no tab", () => {
+  const view = parseLocation("/agents/abc123");
+  assert.equal(view.type, "agent");
+  assert.equal(view.id, "abc123");
+  assert.equal(view.tab, undefined);
+});
+
+test("resolveTab: no-op for non-agent views", () => {
+  const view = resolveTab({ type: "agents" }, [], false);
+  assert.deepEqual(view, { type: "agents" });
+});
+
+test("resolveTab: no tab specified → terminal for non-task", () => {
+  const view = resolveTab({ type: "agent", id: "x" }, ["terminal", "shell"], false);
+  assert.equal(view.tab, "terminal");
+});
+
+test("resolveTab: no tab specified → output for task", () => {
+  const view = resolveTab({ type: "agent", id: "x" }, ["terminal", "shell"], true);
+  assert.equal(view.tab, "output");
+});

@@ -35,6 +35,8 @@ export function AgentsPage({
   showOwners,
   onTransferOwner,
   user,
+  agentNotFound,
+  onDismissAgentNotFound,
 }) {
   const [instanceDialogOpen, setInstanceDialogOpen] = useState(false);
   const [editingInstance, setEditingInstance] = useState(null);
@@ -256,6 +258,15 @@ export function AgentsPage({
         <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           <span>{createError}</span>
           <button type="button" onClick={onDismissCreateError} className="shrink-0 hover:opacity-70">
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {agentNotFound && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+          <span>{agentNotFound}</span>
+          <button type="button" onClick={onDismissAgentNotFound} className="shrink-0 hover:opacity-70">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
