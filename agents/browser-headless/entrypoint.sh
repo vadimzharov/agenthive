@@ -14,7 +14,7 @@ while true; do
     chromium \
         --headless=new \
         --disable-gpu \
-        --no-sandbox \\
+        --no-sandbox \
         --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \
         --user-data-dir="$USER_DATA_DIR" \
         --remote-debugging-address=127.0.0.1 \
