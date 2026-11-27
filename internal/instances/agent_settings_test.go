@@ -328,3 +328,34 @@ func TestRegistryMigrationDoesNotOverwriteNew(t *testing.T) {
 		t.Errorf("new key was overwritten: got %q, want new/registry", img.RegistryRepository)
 	}
 }
+
+func TestMigrateLegacyBrowserImage(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		repo     string
+		wantKept bool
+	}{
+		{"jlesage/chromium", false},
+		{"registry.example.com/team/browser", true},
+	} {
+		client := fake.NewSimpleClientset(&corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"},
+			Data:       map[string]string{harnessBrowserRepositoryKey: tc.repo, harnessBrowserTagKey: "v1", "harness.labels.browser": "Web"},
+		})
+		s := NewAgentSettingsStore(client, "ns")
+		for i := 0; i < 2; i++ { // idempotent
+			if err := s.MigrateLegacyBrowserImage(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cm, _ := client.CoreV1().ConfigMaps("ns").Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
+		_, kept := cm.Data[harnessBrowserRepositoryKey]
+		_, tagKept := cm.Data[harnessBrowserTagKey]
+		if kept != tc.wantKept || tagKept != tc.wantKept {
+			t.Errorf("%s: repo kept=%v tag kept=%v, want %v", tc.repo, kept, tagKept, tc.wantKept)
+		}
+		if cm.Data["harness.labels.browser"] != "Web" {
+			t.Errorf("%s: unrelated key lost", tc.repo)
+		}
+	}
+}

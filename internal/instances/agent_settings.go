@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -645,6 +646,17 @@ const (
 // falling back to the hardcoded defaults field by field for anything never
 // saved -- same "callers never need a separate is-there-an-override
 // branch" contract as GetK8sSandboxSettings.
+// isLegacyBrowserImage reports whether repo is the pre-v0.6.1 browser image
+// (jlesage/chromium or another jlesage GUI image, on Docker Hub with or
+// without an explicit registry prefix).
+func isLegacyBrowserImage(repo string) bool {
+	if repo == "" {
+		return false
+	}
+	r := strings.TrimPrefix(strings.TrimPrefix(repo, "docker.io/"), "index.docker.io/")
+	return strings.HasPrefix(r, "jlesage/")
+}
+
 func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (HarnessCapabilityImages, error) {
 	data, err := s.rawOverrides(ctx)
 	if err != nil {
@@ -1677,6 +1689,30 @@ func (s *AgentSettingsStore) MigrateRegistrySettingsAliases(ctx context.Context)
 			if v, hasLegacy := data[pair.legacy]; hasLegacy && v != "" {
 				data[pair.canonical] = v
 			}
+		}
+	})
+}
+
+// MigrateLegacyBrowserImage removes a saved pre-v0.6.1 browser image
+// (jlesage/*, the old default the Harness page stored with every save) so
+// every reader -- the Harness page, the capability catalog's fleet
+// settings, instance rendering -- sees the agenthive-browser default. The
+// old image runs as root and can't start in the restricted namespaces
+// browser instances get since #317. Called once at startup; idempotent. A
+// custom non-jlesage image is left alone.
+func (s *AgentSettingsStore) MigrateLegacyBrowserImage(ctx context.Context) error {
+	data, err := s.rawOverrides(ctx)
+	if err != nil {
+		return err
+	}
+	if !isLegacyBrowserImage(data[harnessBrowserRepositoryKey]) {
+		return nil
+	}
+	log.Printf("settings: dropping the saved pre-v0.6.1 browser image %q (%q); using the agenthive-browser default", data[harnessBrowserRepositoryKey], data[harnessBrowserTagKey])
+	return s.updateConfigMapData(ctx, func(data map[string]string) {
+		if isLegacyBrowserImage(data[harnessBrowserRepositoryKey]) {
+			delete(data, harnessBrowserRepositoryKey)
+			delete(data, harnessBrowserTagKey)
 		}
 	})
 }
