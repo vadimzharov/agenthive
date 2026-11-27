@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, FileText, Archive, PencilRuler, UserPen, ArrowDownCircle } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge, TaskBadge } from "./ui/badge";
@@ -16,7 +16,7 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -47,7 +47,6 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onV
             inst={inst}
             onEdit={onEdit}
             onDelete={onDelete}
-            onViewTaskOutput={onViewTaskOutput}
             onRestart={onRestart}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
@@ -75,7 +74,7 @@ function rowUrls(inst) {
     : { terminal: inst.opencodeTerminalUrl, webUi: inst.url };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
   const urls = rowUrls(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
@@ -200,8 +199,8 @@ function InstanceRow({ inst, onEdit, onDelete, onViewTaskOutput, onRestart, onOp
         <div className="flex flex-wrap items-center justify-end gap-2">
           {copyError && <span className="text-xs text-destructive">{copyError}</span>}
           {inst.spec.mode === "task" ? (
-            <Button variant="secondary" size="sm" onClick={() => onViewTaskOutput(inst)}>
-              <FileText className="h-3.5 w-3.5" /> View output
+            <Button variant="secondary" size="sm" onClick={() => onOpenAgent?.(inst)}>
+              View output
             </Button>
           ) : inst.spec.ingressHost || inst.spec.opencodeTerminalHost ? (
             <Button

@@ -6,6 +6,7 @@ import { cn } from "../lib/utils";
 import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
+import { TaskOutputPage } from "./TaskOutputPage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -20,6 +21,7 @@ import { effectiveOwner, ownerLabel } from "../lib/owner";
 // navigates here, and `tab` (sub-state of the "agent" view) decides
 // which page's content renders below the shared header.
 export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefresh, user, authMode }) {
+  const [outputControls, setOutputControls] = useState(null);
   // Copy the browser sidecar's own web-UI password -- only relevant for
   // its PUBLIC URL (the embedded tab below is auto-logged-in by the
   // backend proxy; see browser.go). Same on-click-only fetch contract as
@@ -55,17 +57,20 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
   const name = instance.spec.name;
   const hasBrowser = instance.spec.browserEnabled === true;
+  const isTask = instance.spec.mode === "task";
+  const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
   // Ownership banner: show when admin viewing another user's instance.
   const showOwnerBanner =
     authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
   const ownerDisplay = ownerLabel(instance.spec.owner);
   const tabs = [
-    { id: "terminal", label: "TTY" },
-    { id: "shell", label: "Bash" },
-    ...(hasBrowser ? [{ id: "browser", label: "Browser" }] : []),
+    ...(isTask ? [{ id: "output", label: "Output" }] : []),
+    { id: "terminal", label: "TTY", pod: true },
+    { id: "shell", label: "Bash", pod: true },
+    ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
     { id: "status", label: "Status" },
   ];
-  const activeTab = tabs.some((t) => t.id === tab) ? tab : "terminal";
+  const activeTab = tabs.some((t) => t.id === tab) ? tab : isTask ? "output" : "terminal";
   const podSecurityLevel = instance.podSecurityLevel || "restricted";
   const podSecurityReasons = instance.podSecurityReasons || [];
   const securityTone = podSecurityLevel === "privileged"
@@ -96,7 +101,9 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // changes with the tab, which is why the header is a grid (below), not
   // a justify-between flex row.
   let headerRight = null;
-  if (activeTab === "terminal" && instance.url) {
+  if (activeTab === "output") {
+    headerRight = outputControls;
+  } else if (activeTab === "terminal" && instance.url) {
     headerRight = (
       <a
         href={instance.url}
@@ -178,18 +185,22 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
 
         <div className="flex items-center rounded-md bg-muted p-0.5">
-          {tabs.map(({ id, label }) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onTabChange(id)}
-              className={cn(
-                "rounded-[5px] px-3 py-1 text-xs font-medium transition-colors",
-                activeTab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
-              )}
-            >
-              {label}
-            </button>
+          {tabs.map(({ id, label, pod }) => (
+            <span key={id} className="relative" tabIndex={pod && isFinishedTask ? 0 : undefined} title={pod && isFinishedTask ? "Task finished: no running pod" : undefined}>
+              <button
+                type="button"
+                onClick={() => onTabChange(id)}
+                disabled={pod && isFinishedTask}
+                aria-disabled={pod && isFinishedTask ? "true" : undefined}
+                className={cn(
+                  "rounded-[5px] px-3 py-1 text-xs font-medium transition-colors",
+                  activeTab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                  pod && isFinishedTask && "cursor-not-allowed opacity-50"
+                )}
+              >
+                {label}
+              </button>
+            </span>
           ))}
         </div>
 
@@ -228,6 +239,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex-1 overflow-hidden">
+        {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} />}
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}

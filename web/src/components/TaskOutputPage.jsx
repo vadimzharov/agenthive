@@ -1,7 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft } from "lucide-react";
 import { Button } from "./ui/button";
-import { PhaseBadge } from "./ui/badge";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
 const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
@@ -18,7 +16,7 @@ function taskJobName(spec) {
 // maxLogLines caps the in-memory line buffer to prevent unbounded growth.
 const maxLogLines = 10000;
 
-export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
+export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange }) {
 	// All hooks must be before any early return (React rules of hooks).
 	const [logLines, setLogLines] = useState([]);
 	const [follow, setFollow] = useState(true);
@@ -35,7 +33,6 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 
 	followRef.current = follow;
 
-	const name = instance ? instance.spec.name : "";
 	const id = instance ? instance.spec.id : "";
 	const isRunning =
 		instance && (instance.taskStatus === "Running" || !instance.taskStatus);
@@ -66,11 +63,11 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 		}
 	}, []);
 
-	// Open SSE stream when task is running. Effect depends only on name
-	// and isRunning — follow is read from a ref to avoid re-opening on
-	// every scroll toggle.
+	// Open SSE stream when task is running. Effect depends only on
+	// instance and isRunning — follow is read from a ref to avoid
+	// re-opening on every scroll toggle.
 	useEffect(() => {
-		if (!isRunning || !name) return;
+		if (!isRunning || !id) return;
 
 		let es = null;
 		let retryTimer = null;
@@ -186,7 +183,7 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 			}
 			eventSourceRef.current = null;
 		};
-	}, [name, isRunning, onRefresh, scrollToBottom]);
+	}, [id, isRunning, onRefresh, scrollToBottom]);
 
 	// After done, if the instance is finished but taskOutput is missing,
 	// poll for it (the controller captures it after the Job completes).
@@ -214,61 +211,42 @@ export function TaskOutputPage({ instance, loading, onBack, onRefresh }) {
 		return stopOutputPoll;
 	}, [streamDone, instance, onRefresh, stopOutputPoll]);
 
+	useEffect(() => {
+		if (!onControlsChange) return;
+		onControlsChange(
+			<div className="flex items-center gap-3">
+				{reconnecting && <span className="text-xs text-muted-foreground">{waitingForPod ? "Waiting for the task container to start…" : "Reconnecting…"}</span>}
+				<label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer">
+					<input type="checkbox" checked={follow} onChange={(event) => setFollow(event.target.checked)} />
+					Follow
+				</label>
+				<Button variant="ghost" size="sm" onClick={onRefresh}>Refresh</Button>
+			</div>
+		);
+		return () => onControlsChange(null);
+	}, [follow, onControlsChange, onRefresh, reconnecting, waitingForPod]);
+
 	if (loading) {
 		return <p className="text-sm text-muted-foreground">Loading…</p>;
 	}
 
 	if (!instance) {
-		return (
-			<div>
-				<p className="text-sm text-destructive mb-4">This instance no longer exists.</p>
-				<Button variant="secondary" onClick={onBack}>
-					<ArrowLeft className="h-4 w-4" /> Back to Agents
-				</Button>
-			</div>
-		);
+		return <p className="text-sm text-destructive">This instance no longer exists.</p>;
 	}
 
 	return (
 		<div>
-			<div className="flex items-center gap-3 mb-4">
-				<Button variant="ghost" size="sm" onClick={onBack}>
-					<ArrowLeft className="h-3.5 w-3.5" /> Agents
-				</Button>
-				<span className="font-medium text-sm">{name}</span>
-				<PhaseBadge phase={instance.phase} title={instance.message || ""} />
-			</div>
-
 			<p className="text-sm text-muted-foreground mb-3">
 				<span className="font-medium text-foreground">Instructions:</span> {instance.spec.taskInstructions}
 			</p>
 
 			{isRunning ? (
 				<div>
-					<div className="flex items-center justify-between mb-2">
-						<p className="text-sm text-muted-foreground">
-							{waitingForPod
-								? "Waiting for the task container to start…"
-								: "Still running -- showing the live log."}
-						</p>
-						<div className="flex items-center gap-2">
-							{reconnecting && (
-								<span className="text-xs text-muted-foreground">
-									{waitingForPod
-										? "Waiting for the task container to start…"
-										: "Reconnecting…"}
-								</span>
-							)}
-							<label className="flex items-center gap-1 text-xs text-muted-foreground cursor-pointer">
-								<input
-									type="checkbox"
-									checked={follow}
-									onChange={(e) => setFollow(e.target.checked)}
-								/>
-								Follow
-							</label>
-						</div>
-					</div>
+					<p className="text-sm text-muted-foreground mb-2">
+						{waitingForPod
+							? "Waiting for the task container to start…"
+							: "Still running -- showing the live log."}
+					</p>
 					<pre
 						ref={scrollRef}
 						onScroll={handleScroll}

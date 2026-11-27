@@ -94,10 +94,6 @@ export function pathForView(view) {
       const tab = view.tab || "terminal";
       return `/agents/${id}/${tab}`;
     }
-    case "task-output":
-      // Task output renders at /agents/<id>/output so #251 only changes
-      // the component, not the URL.
-      return `/agents/${encodeURIComponent(view.id)}/output`;
     case "settings":
       return "/settings";
     case "credentials":
@@ -122,7 +118,7 @@ export function pathForView(view) {
 /**
  * Resolve a view with a canonical tab. For agent views: if the tab is
  * unknown or the instance doesn't have it (e.g. browser off), fall back
- * to the default tab. For task-output views, keep "output".
+ * to the default tab. Finished tasks always resolve to Output.
  *
  * @param {object} view - The view object (may have an invalid tab)
  * @param {Array} availableTabs - Array of tab IDs the instance actually has
@@ -130,24 +126,23 @@ export function pathForView(view) {
  * @param {boolean} isTask - Whether this is a task instance
  * @returns {object} The view with a valid tab
  */
-export function resolveTab(view, availableTabs, isTask) {
+export function resolveTab(view, availableTabs, isTask, isFinishedTask = false) {
   if (view.type !== "agent") return view;
 
   const tabs = availableTabs || AGENT_TABS;
   const fallback = isTask ? "output" : "terminal";
-  // No tab → the default: Output for a task, TTY otherwise.
   if (!view.tab) {
     return { ...view, tab: fallback };
   }
 
-  // A task keeps its pod tabs (Terminal, Status, ...) as well as Output, so
-  // a running or stuck task's Status is still reachable; Output exists only
-  // for tasks.
+  if (isTask && isFinishedTask && view.tab !== "output") {
+    return { ...view, tab: "output" };
+  }
+
   if (tabs.includes(view.tab) || (isTask && view.tab === "output")) {
     return view;
   }
 
-  // Unknown or unavailable tab → the default
   return { ...view, tab: fallback };
 }
 
