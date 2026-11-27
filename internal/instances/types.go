@@ -254,15 +254,18 @@ type StoredSpec struct {
 	CodeServerHost    string `json:"codeServerHost,omitempty"`
 
 	// BrowserEnabled/BrowserHost control the in-pod Chromium browser
-	// sidecar (see charts/agenthive-instance/values.yaml's browser block
-	// and capabilities.go's browserCapability) -- BrowserHost is the
-	// public hostname for its web-VNC UI specifically; the CDP side needs
-	// no host at all (the agent reaches it over localhost within the
-	// pod). Unlike CodeServerEnabled, this is safe to flip on an existing
-	// instance: the browser's state is a plain emptyDir, no
-	// volumeClaimTemplates change involved.
+	// sidecar with a noVNC web UI (see charts/agenthive-instance/values.yaml's
+	// browser block and capabilities.go's browserCapability) -- BrowserHost
+	// is the public hostname for its web-VNC UI specifically; the CDP side
+	// needs no host at all (the agent reaches it over localhost within the
+	// pod). Mutually exclusive with BrowserHeadlessEnabled.
 	BrowserEnabled bool   `json:"browserEnabled"`
 	BrowserHost    string `json:"browserHost,omitempty"`
+
+	// BrowserHeadlessEnabled controls the headless Chromium browser
+	// sidecar (CDP only, no noVNC web UI). Mutually exclusive with
+	// BrowserEnabled. The agent drives it over CDP at localhost:9222.
+	BrowserHeadlessEnabled bool `json:"browserHeadlessEnabled"`
 
 	// OpencodeTerminalEnabled/OpencodeTerminalHost control the optional
 	// ttyd+tmux terminal that runs alongside opencode's own native web UI
@@ -571,9 +574,14 @@ type CreateRequest struct {
 	CodeServerHost    *string `json:"codeServerHost,omitempty"`
 
 	// BrowserEnabled: nil defaults to false -- an opt-in extra, same
-	// reasoning as CodeServerEnabled.
+	// reasoning as CodeServerEnabled. Mutually exclusive with
+	// BrowserHeadlessEnabled.
 	BrowserEnabled *bool   `json:"browserEnabled,omitempty"`
 	BrowserHost    *string `json:"browserHost,omitempty"`
+
+	// BrowserHeadlessEnabled: nil defaults to false -- headless Chromium
+	// (CDP only, no noVNC). Mutually exclusive with BrowserEnabled.
+	BrowserHeadlessEnabled *bool `json:"browserHeadlessEnabled,omitempty"`
 
 	// OpencodeTerminalEnabled: nil defaults to false -- an opt-in extra,
 	// same reasoning as CodeServerEnabled. Rejected (not just ignored) if
@@ -790,10 +798,15 @@ type UpdateRequest struct {
 
 	// BrowserEnabled: nil means "leave as-is"; a non-nil pointer sets it.
 	// Safe to flip either direction on an existing instance -- see the
-	// comment on StoredSpec.BrowserEnabled.
+	// comment on StoredSpec.BrowserEnabled. Mutually exclusive with
+	// BrowserHeadlessEnabled.
 	BrowserEnabled *bool `json:"browserEnabled,omitempty"`
 	// BrowserHost: nil means "leave as-is"; non-nil sets it ("" removes).
 	BrowserHost *string `json:"browserHost,omitempty"`
+
+	// BrowserHeadlessEnabled: nil means "leave as-is". Mutually exclusive
+	// with BrowserEnabled.
+	BrowserHeadlessEnabled *bool `json:"browserHeadlessEnabled,omitempty"`
 
 	// OpencodeTerminalEnabled: nil means "leave as-is"; a non-nil pointer
 	// sets it. Safe to flip either direction on an existing instance --

@@ -48,6 +48,7 @@ func fullSpec() StoredSpec {
 		IngressHost:       "ui.example.com",
 		CodeServerEnabled: true, CodeServerHost: "code.example.com",
 		BrowserEnabled: true, BrowserHost: "browser.example.com",
+		BrowserHeadlessEnabled:  true,
 		OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com",
 		BuildkitEnabled: true, RegistryEnabled: true,
 		K8sSandboxEnabled: true, K8sSandboxNamespace: "hive-bcdfghjklmnp-sandbox", K8sAwarenessEnabled: true,

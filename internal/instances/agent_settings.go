@@ -601,38 +601,44 @@ func requireToolsImage(repository, tag string) error {
 // of, so GetHarnessCapabilityImages is read fresh on every Create/Update
 // rather than snapshotted onto StoredSpec.
 type HarnessCapabilityImages struct {
-	BuildkitRepository   string `json:"buildkitRepository"`
-	BuildkitTag          string `json:"buildkitTag"`
-	RegistryRepository   string `json:"registryRepository"`
-	RegistryTag          string `json:"registryTag"`
-	CodeServerRepository string `json:"codeServerRepository"`
-	CodeServerTag        string `json:"codeServerTag"`
-	BrowserRepository    string `json:"browserRepository"`
-	BrowserTag           string `json:"browserTag"`
+	BuildkitRepository        string `json:"buildkitRepository"`
+	BuildkitTag               string `json:"buildkitTag"`
+	RegistryRepository        string `json:"registryRepository"`
+	RegistryTag               string `json:"registryTag"`
+	CodeServerRepository      string `json:"codeServerRepository"`
+	CodeServerTag             string `json:"codeServerTag"`
+	BrowserRepository         string `json:"browserRepository"`
+	BrowserTag                string `json:"browserTag"`
+	BrowserHeadlessRepository string `json:"browserHeadlessRepository"`
+	BrowserHeadlessTag        string `json:"browserHeadlessTag"`
 }
 
 // Hardcoded fallback when no admin override is saved -- same literals as
 // charts/agenthive-instance/values.yaml's own defaults.
 const (
-	defaultBuildkitRepository   = "moby/buildkit"
-	defaultBuildkitTag          = "latest"
-	defaultRegistryRepository   = "registry"
-	defaultRegistryTag          = "2"
-	defaultCodeServerRepository = "codercom/code-server"
-	defaultCodeServerTag        = "4.140.0"
-	defaultBrowserRepository    = "jlesage/chromium"
-	defaultBrowserTag           = "v26.10.1"
+	defaultBuildkitRepository        = "moby/buildkit"
+	defaultBuildkitTag               = "latest"
+	defaultRegistryRepository        = "registry"
+	defaultRegistryTag               = "2"
+	defaultCodeServerRepository      = "codercom/code-server"
+	defaultCodeServerTag             = "4.140.0"
+	defaultBrowserRepository         = "ghcr.io/vadimzharov/agenthive-browser"
+	defaultBrowserTag                = "v0.1.0"
+	defaultBrowserHeadlessRepository = "ghcr.io/vadimzharov/agenthive-browser-headless"
+	defaultBrowserHeadlessTag        = "v0.1.0"
 )
 
 const (
-	harnessBuildkitRepositoryKey   = "harness.buildkit.repository"
-	harnessBuildkitTagKey          = "harness.buildkit.tag"
-	harnessRegistryRepositoryKey   = "harness.registry.repository"
-	harnessRegistryTagKey          = "harness.registry.tag"
-	harnessCodeServerRepositoryKey = "harness.codeServer.repository"
-	harnessCodeServerTagKey        = "harness.codeServer.tag"
-	harnessBrowserRepositoryKey    = "harness.browser.repository"
-	harnessBrowserTagKey           = "harness.browser.tag"
+	harnessBuildkitRepositoryKey        = "harness.buildkit.repository"
+	harnessBuildkitTagKey               = "harness.buildkit.tag"
+	harnessRegistryRepositoryKey        = "harness.registry.repository"
+	harnessRegistryTagKey               = "harness.registry.tag"
+	harnessCodeServerRepositoryKey      = "harness.codeServer.repository"
+	harnessCodeServerTagKey             = "harness.codeServer.tag"
+	harnessBrowserRepositoryKey         = "harness.browser.repository"
+	harnessBrowserTagKey                = "harness.browser.tag"
+	harnessBrowserHeadlessRepositoryKey = "harness.browserHeadless.repository"
+	harnessBrowserHeadlessTagKey        = "harness.browserHeadless.tag"
 )
 
 // GetHarnessCapabilityImages returns the effective fleet-wide capability images,
@@ -645,14 +651,16 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 		return HarnessCapabilityImages{}, err
 	}
 	out := HarnessCapabilityImages{
-		BuildkitRepository:   defaultBuildkitRepository,
-		BuildkitTag:          defaultBuildkitTag,
-		RegistryRepository:   defaultRegistryRepository,
-		RegistryTag:          defaultRegistryTag,
-		CodeServerRepository: defaultCodeServerRepository,
-		CodeServerTag:        defaultCodeServerTag,
-		BrowserRepository:    defaultBrowserRepository,
-		BrowserTag:           defaultBrowserTag,
+		BuildkitRepository:        defaultBuildkitRepository,
+		BuildkitTag:               defaultBuildkitTag,
+		RegistryRepository:        defaultRegistryRepository,
+		RegistryTag:               defaultRegistryTag,
+		CodeServerRepository:      defaultCodeServerRepository,
+		CodeServerTag:             defaultCodeServerTag,
+		BrowserRepository:         defaultBrowserRepository,
+		BrowserTag:                defaultBrowserTag,
+		BrowserHeadlessRepository: defaultBrowserHeadlessRepository,
+		BrowserHeadlessTag:        defaultBrowserHeadlessTag,
 	}
 	if v, ok := data[harnessBuildkitRepositoryKey]; ok && v != "" {
 		out.BuildkitRepository = v
@@ -685,6 +693,12 @@ func (s *AgentSettingsStore) GetHarnessCapabilityImages(ctx context.Context) (Ha
 	if v, ok := data[harnessBrowserTagKey]; ok && v != "" {
 		out.BrowserTag = v
 	}
+	if v, ok := data[harnessBrowserHeadlessRepositoryKey]; ok && v != "" {
+		out.BrowserHeadlessRepository = v
+	}
+	if v, ok := data[harnessBrowserHeadlessTagKey]; ok && v != "" {
+		out.BrowserHeadlessTag = v
+	}
 	return out, nil
 }
 
@@ -707,6 +721,8 @@ func (s *AgentSettingsStore) SetHarnessCapabilityImages(ctx context.Context, ima
 		data["capability.code-server.image.tag"] = images.CodeServerTag
 		data[harnessBrowserRepositoryKey] = images.BrowserRepository
 		data[harnessBrowserTagKey] = images.BrowserTag
+		data[harnessBrowserHeadlessRepositoryKey] = images.BrowserHeadlessRepository
+		data[harnessBrowserHeadlessTagKey] = images.BrowserHeadlessTag
 	})
 }
 
@@ -735,6 +751,10 @@ type HarnessCapabilityResources struct {
 	BrowserRequestsCPU    string `json:"browserRequestsCpu"`
 	BrowserRequestsMemory string `json:"browserRequestsMemory"`
 	BrowserLimitsMemory   string `json:"browserLimitsMemory"`
+
+	BrowserHeadlessRequestsCPU    string `json:"browserHeadlessRequestsCpu"`
+	BrowserHeadlessRequestsMemory string `json:"browserHeadlessRequestsMemory"`
+	BrowserHeadlessLimitsMemory   string `json:"browserHeadlessLimitsMemory"`
 }
 
 // Hardcoded fallback when no admin override is saved -- same literals as
@@ -756,6 +776,10 @@ const (
 	defaultBrowserRequestsCPU    = "200m"
 	defaultBrowserRequestsMemory = "512Mi"
 	defaultBrowserLimitsMemory   = "2Gi"
+
+	defaultBrowserHeadlessRequestsCPU    = "200m"
+	defaultBrowserHeadlessRequestsMemory = "256Mi"
+	defaultBrowserHeadlessLimitsMemory   = "1Gi"
 )
 
 const (
@@ -775,6 +799,10 @@ const (
 	harnessBrowserRequestsCPUKey    = "harness.browser.resources.requestsCpu"
 	harnessBrowserRequestsMemoryKey = "harness.browser.resources.requestsMemory"
 	harnessBrowserLimitsMemoryKey   = "harness.browser.resources.limitsMemory"
+
+	harnessBrowserHeadlessRequestsCPUKey    = "harness.browserHeadless.resources.requestsCpu"
+	harnessBrowserHeadlessRequestsMemoryKey = "harness.browserHeadless.resources.requestsMemory"
+	harnessBrowserHeadlessLimitsMemoryKey   = "harness.browserHeadless.resources.limitsMemory"
 )
 
 // GetHarnessCapabilityResources returns the effective fleet-wide
@@ -803,6 +831,10 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 		BrowserRequestsCPU:    defaultBrowserRequestsCPU,
 		BrowserRequestsMemory: defaultBrowserRequestsMemory,
 		BrowserLimitsMemory:   defaultBrowserLimitsMemory,
+
+		BrowserHeadlessRequestsCPU:    defaultBrowserHeadlessRequestsCPU,
+		BrowserHeadlessRequestsMemory: defaultBrowserHeadlessRequestsMemory,
+		BrowserHeadlessLimitsMemory:   defaultBrowserHeadlessLimitsMemory,
 	}
 	if v, ok := data[harnessBuildkitRequestsCPUKey]; ok && v != "" {
 		out.BuildkitRequestsCPU = v
@@ -853,6 +885,15 @@ func (s *AgentSettingsStore) GetHarnessCapabilityResources(ctx context.Context) 
 	if v, ok := data[harnessBrowserLimitsMemoryKey]; ok && v != "" {
 		out.BrowserLimitsMemory = v
 	}
+	if v, ok := data[harnessBrowserHeadlessRequestsCPUKey]; ok && v != "" {
+		out.BrowserHeadlessRequestsCPU = v
+	}
+	if v, ok := data[harnessBrowserHeadlessRequestsMemoryKey]; ok && v != "" {
+		out.BrowserHeadlessRequestsMemory = v
+	}
+	if v, ok := data[harnessBrowserHeadlessLimitsMemoryKey]; ok && v != "" {
+		out.BrowserHeadlessLimitsMemory = v
+	}
 	return out, nil
 }
 
@@ -880,6 +921,9 @@ func (s *AgentSettingsStore) SetHarnessCapabilityResources(ctx context.Context, 
 		data[harnessBrowserRequestsCPUKey] = r.BrowserRequestsCPU
 		data[harnessBrowserRequestsMemoryKey] = r.BrowserRequestsMemory
 		data[harnessBrowserLimitsMemoryKey] = r.BrowserLimitsMemory
+		data[harnessBrowserHeadlessRequestsCPUKey] = r.BrowserHeadlessRequestsCPU
+		data[harnessBrowserHeadlessRequestsMemoryKey] = r.BrowserHeadlessRequestsMemory
+		data[harnessBrowserHeadlessLimitsMemoryKey] = r.BrowserHeadlessLimitsMemory
 	})
 }
 

@@ -163,6 +163,16 @@ func AllCatalogCapabilities() []CatalogCapability {
 			description: browserDescription,
 		},
 		{
+			cap:         browserHeadlessCapability{},
+			catalogID:   "browser-headless",
+			tier:        "core",
+			displayName: "Browser (headless)",
+			category:    "Dev tools",
+			hiveLabel:   defaultBrowserLabel + "-H",
+			summary:     "A headless Chromium browser the agent drives over CDP (CDP only, no noVNC web UI)",
+			description: browserDescription,
+		},
+		{
 			cap:         buildkitCapability{},
 			catalogID:   "buildkit",
 			tier:        "core",
@@ -236,7 +246,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 		info.HiveLabel = labels.BrowserLabel
 		info.Requires = &CapabilityRequires{Toolbox: true}
 		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
-		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "baseline", Surfaces: []string{"web"}}
+		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
 		info.Skill = &SkillInfo{Name: "browser"}
 		info.Settings = []SettingSchema{
 			{Key: "web", Type: "surface", Label: "Web UI", Password: true, HostSuffix: "browser"},
@@ -245,6 +255,18 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBrowserRepository + `","tag":"` + defaultBrowserTag + `"}`)},
 			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultBrowserRequestsCPU + `","memory":"` + defaultBrowserRequestsMemory + `"},"limits":{"memory":"` + defaultBrowserLimitsMemory + `"}}`)},
 			{Key: "label", Type: "string", Default: json.RawMessage(`"` + defaultBrowserLabel + `"`), Label: "Hive label", Max: intPtr(maxHexLabelLen)},
+		}
+
+	case "browser-headless":
+		info.HiveLabel = labels.BrowserLabel + "-H"
+		info.Requires = &CapabilityRequires{Toolbox: true}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
+		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
+		info.Skill = &SkillInfo{Name: "browser"}
+		info.Settings = []SettingSchema{}
+		info.FleetSettings = []SettingSchema{
+			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBrowserHeadlessRepository + `","tag":"` + defaultBrowserHeadlessTag + `"}`)},
+			{Key: "resources", Type: "resources", Default: json.RawMessage(`{"requests":{"cpu":"` + defaultBrowserHeadlessRequestsCPU + `","memory":"` + defaultBrowserHeadlessRequestsMemory + `"},"limits":{"memory":"` + defaultBrowserHeadlessLimitsMemory + `"}}`)},
 		}
 
 	case "buildkit":

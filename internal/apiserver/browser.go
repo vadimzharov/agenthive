@@ -2,14 +2,13 @@ package apiserver
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -20,46 +19,22 @@ func browserPrefix(name string) string {
 	return "/api/instances/" + name + "/browser"
 }
 
-// browserAuthEntry is one cached webauth session for an instance's
-// browser sidecar: the value of the `auth` cookie its webauth service
-// issued at login, plus when to stop trusting it. The sidecar's tokens
-// are valid for 24h (webauth's default); expiring the cache at half
-// that keeps a healthy margin without re-logging-in per request.
-//
-// The namespace rides along so a cache hit needs ZERO Kubernetes API
-// calls: resolving the target costs two API reads (instance ConfigMap +
-// browser-auth Secret), and doing that per proxied request made the
-// noVNC page's ~70 asset fetches serialize behind client-go's
-// rate limiter -- the embedded Browser tab took over a minute to show
-// a desktop. One resolve per login, not per request.
+// browserAuthEntry caches the browser credentials for an instance so we
+// don't hit the Kubernetes API on every proxied request. The agenthive-browser
+// image uses HTTP Basic auth (websockify --web-auth), so we just cache the
+// username:password string and the namespace.
 type browserAuthEntry struct {
 	namespace string
-	cookie    string
-	expires   time.Time
+	basicAuth string // base64(username:password)
 }
-
-// browserAuthCookieName is the cookie jlesage/baseimage-gui's webauth
-// service issues on a successful login (`gConfig.TokenCookieName` in its
-// source) and checks, via nginx auth_request, on every other request.
-const browserAuthCookieName = "auth"
 
 // newBrowserProxy returns a reverse proxy that forwards to the given
 // upstream browser sidecar, stripping the caller's credential headers,
-// injecting the auth cookie, stripping upstream Set-Cookie, and
-// handling stale session redirects.
-//
-// freshLogin indicates whether the session was just obtained (true) or
-// came from cache (false). When false and the upstream redirects to
-// /login, the proxy calls invalidateCache() and rewrites the Location
-// to retryURL. When true (fresh login just performed), redirects
-// to /login are passed through unchanged to avoid infinite loops.
+// injecting HTTP Basic auth, and handling the noVNC websocket upgrade.
 func newBrowserProxy(
 	upstream *url.URL,
 	prefix string,
-	authCookie string,
-	freshLogin bool,
-	retryURL string,
-	invalidateCache func(),
+	basicAuth string,
 ) *httputil.ReverseProxy {
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	baseDirector := proxy.Director
@@ -71,10 +46,8 @@ func newBrowserProxy(
 		}
 		req.URL.RawPath = ""
 		stripCallerCredentials(req.Header)
-		// Replace, not append: the browser's own cookies belong to
-		// AgentHive's origin and mean nothing upstream, while a stale
-		// upstream-looking cookie could shadow the fresh session.
-		req.Header.Set("Cookie", browserAuthCookieName+"="+authCookie)
+		// Inject HTTP Basic auth for websockify's --web-auth.
+		req.Header.Set("Authorization", "Basic "+basicAuth)
 		req.Header.Del("Referer")
 		// Remove Accept-Encoding so we control decompression (needed for
 		// HTML injection). See terminal.go Director for rationale.
@@ -82,18 +55,9 @@ func newBrowserProxy(
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
 		modifyProxyResponse(resp, novncShimScript, true)
-		// A redirect to the sidecar's own login page means our session
-		// cookie wasn't accepted -- webauth regenerates its signing keys
-		// on every container restart, so a perfectly cached cookie goes
-		// stale whenever the pod rolls. Drop the cache and bounce the
-		// client back to the same URL; the retry lands in
-		// browserAuthCookie's fresh-login path. Only for CACHED sessions:
-		// if a login we just performed still bounces, pass the redirect
-		// through rather than looping.
-		if !freshLogin && resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), "/login") {
-			invalidateCache()
-			resp.Header.Set("Location", retryURL)
-		}
+		// Strip the WWW-Authenticate header so the client doesn't see
+		// the upstream's 401 challenges.
+		resp.Header.Del("WWW-Authenticate")
 		return nil
 	}
 	return proxy
@@ -110,19 +74,14 @@ func newBrowserProxy(
 //
 // Same prefix-strip/no-upstream-rewrite approach as the terminal proxy,
 // and for the same verified reason: every URL the sidecar's pages
-// reference is path-relative (asset hrefs like "app/styles/...", the
-// websocket matched by nginx as `location ~ /websockify$` -- confirmed
-// against jlesage/baseimage-gui's own nginx config and noVNC index.html
-// before writing this), so they all resolve under this prefix in the
-// iframe while the direct browserHost URL keeps working unchanged.
+// reference is path-relative (asset hrefs, the websocket matched by
+// websockify), so they all resolve under this prefix in the iframe.
 //
-// The auth difference from the terminal: the sidecar's webauth is a
-// login-page+cookie flow, not Basic auth, so there's no header to
-// statically inject. Instead the proxy performs that login itself
-// (browserAuthCookie below) with the instance's own generated password
-// and injects the resulting session cookie on every upstream request --
-// the admin never sees the sidecar's login page through this path, same
-// as they never see ttyd's Basic-auth prompt through the terminal's.
+// Auth: the agenthive-browser image uses HTTP Basic auth (websockify
+// --web-auth). The proxy injects the stored credentials on every
+// upstream request -- the admin never sees a login prompt through this
+// path, same as they never see ttyd's Basic-auth prompt through the
+// terminal's.
 func (s *Server) handleInstanceBrowser(w http.ResponseWriter, r *http.Request) {
 	idParam := r.PathValue("id")
 	if idParam == "" {
@@ -168,7 +127,7 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	entry, freshLogin, err := s.browserSessionByID(r.Context(), idParam)
+	entry, err := s.browserSessionByID(r.Context(), idParam)
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
@@ -177,8 +136,8 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusBadRequest, err)
 		return
 	case err != nil:
-		log.Printf("browser proxy for %q: webauth login: %v", idParam, err)
-		writeError(w, http.StatusBadGateway, errors.New("couldn't log into this instance's browser UI -- it may still be starting up"))
+		log.Printf("browser proxy for %q: resolving credentials: %v", idParam, err)
+		writeError(w, http.StatusBadGateway, errors.New("couldn't resolve this instance's browser credentials"))
 		return
 	}
 
@@ -187,17 +146,11 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 		writeError(w, http.StatusInternalServerError, err)
 		return
 	}
-	authCookie := entry.cookie
 
 	// The prefix to strip is the full tokenized path.
 	tokenizedPrefix := browserPrefix(idParam) + "/t/" + tokenStr
-	retryURL := r.URL.RequestURI()
 
-	proxy := newBrowserProxy(upstream, tokenizedPrefix, authCookie, freshLogin, retryURL, func() {
-		s.browserAuthMu.Lock()
-		delete(s.browserAuth, idParam)
-		s.browserAuthMu.Unlock()
-	})
+	proxy := newBrowserProxy(upstream, tokenizedPrefix, entry.basicAuth)
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
 		// An unreachable upstream also invalidates the cached session:
 		// the instance may have been deleted (or be mid-recreate), and
@@ -213,49 +166,32 @@ func (s *Server) handleTokenizedBrowser(w http.ResponseWriter, r *http.Request, 
 	proxy.ServeHTTP(w, r)
 }
 
-// browserSessionByID returns a usable webauth session (upstream namespace +
-// session cookie) for id's browser sidecar, keyed by instance ID.
-func (s *Server) browserSessionByID(ctx context.Context, id string) (entry browserAuthEntry, fresh bool, err error) {
+// browserSessionByID returns the cached browser auth entry for id,
+// resolving from the Kubernetes API on a cache miss. Uses HTTP Basic
+// auth credentials (username:password) for the agenthive-browser image.
+func (s *Server) browserSessionByID(ctx context.Context, id string) (entry browserAuthEntry, err error) {
 	s.browserAuthMu.Lock()
 	cached, ok := s.browserAuth[id]
 	s.browserAuthMu.Unlock()
-	if ok && time.Now().Before(cached.expires) {
-		return cached, false, nil
+	if ok {
+		return cached, nil
 	}
 
 	target, err := s.provisioner.ResolveBrowserTargetByID(ctx, id)
 	if err != nil {
-		return browserAuthEntry{}, false, err
+		return browserAuthEntry{}, err
 	}
-	loginURL := "http://browser." + target.Namespace + ".svc.cluster.local/login/login"
 
-	form := url.Values{"username": {target.Username}, "password": {target.Password}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loginURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return browserAuthEntry{}, false, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.AddCookie(&http.Cookie{Name: "login_success_url", Value: "/"})
-	req.AddCookie(&http.Cookie{Name: "login_failure_url", Value: "/login/"})
+	// Build the Basic auth string: base64(username:password).
+	credentials := target.Username + ":" + target.Password
+	basicAuth := base64.StdEncoding.EncodeToString([]byte(credentials))
 
-	client := &http.Client{
-		Timeout:       10 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	entry = browserAuthEntry{
+		namespace: target.Namespace,
+		basicAuth: basicAuth,
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return browserAuthEntry{}, false, err
-	}
-	defer resp.Body.Close()
-
-	for _, c := range resp.Cookies() {
-		if c.Name == browserAuthCookieName && c.Value != "" {
-			entry := browserAuthEntry{namespace: target.Namespace, cookie: c.Value, expires: time.Now().Add(12 * time.Hour)}
-			s.browserAuthMu.Lock()
-			s.browserAuth[id] = entry
-			s.browserAuthMu.Unlock()
-			return entry, true, nil
-		}
-	}
-	return browserAuthEntry{}, false, fmt.Errorf("login rejected (status %d, redirect to %q)", resp.StatusCode, resp.Header.Get("Location"))
+	s.browserAuthMu.Lock()
+	s.browserAuth[id] = entry
+	s.browserAuthMu.Unlock()
+	return entry, nil
 }

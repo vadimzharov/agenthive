@@ -223,11 +223,8 @@ func TestBrowserProxyStripsCredentials(t *testing.T) {
 
 	upstreamURL, _ := url.Parse(upstream.URL)
 	prefix := "/api/instances/test/browser"
-	authCookie := "session123"
-	invalidated := false
-	proxy := newBrowserProxy(upstreamURL, prefix, authCookie, true, "/retry", func() {
-		invalidated = true
-	})
+	basicAuth := "session123"
+	proxy := newBrowserProxy(upstreamURL, prefix, basicAuth)
 
 	req := httptest.NewRequest("GET", prefix+"/", nil)
 	req.Header.Set("Cookie", "probe=1")
@@ -245,14 +242,9 @@ func TestBrowserProxyStripsCredentials(t *testing.T) {
 		}
 	}
 
-	// Cookie must be only the auth cookie
-	if v := receivedHeaders.Get("Cookie"); v != browserAuthCookieName+"="+authCookie {
-		t.Errorf("Cookie = %q, want %q", v, browserAuthCookieName+"="+authCookie)
-	}
-
-	// Cache should NOT have been invalidated (fresh login, no stale redirect)
-	if invalidated {
-		t.Error("cache was invalidated unexpectedly")
+	// Authorization must be the Basic auth
+	if v := receivedHeaders.Get("Authorization"); v != "Basic "+basicAuth {
+		t.Errorf("Authorization = %q, want %q", v, "Basic "+basicAuth)
 	}
 }
 
@@ -264,7 +256,7 @@ func TestBrowserProxyStripsSetCookie(t *testing.T) {
 	defer upstream.Close()
 
 	upstreamURL, _ := url.Parse(upstream.URL)
-	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "session123", true, "/retry", func() {})
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "session123")
 
 	req := httptest.NewRequest("GET", "/api/instances/test/browser/", nil)
 	rec := httptest.NewRecorder()
@@ -275,58 +267,45 @@ func TestBrowserProxyStripsSetCookie(t *testing.T) {
 	}
 }
 
-func TestBrowserProxyStaleSessionRedirect(t *testing.T) {
+func TestBrowserProxyStripsWWWAuthenticate(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", "/login?redirect=/")
-		w.WriteHeader(http.StatusFound)
+		w.Header().Set("WWW-Authenticate", `Basic realm="browser"`)
+		w.WriteHeader(http.StatusUnauthorized)
 	}))
 	defer upstream.Close()
 
 	upstreamURL, _ := url.Parse(upstream.URL)
 	prefix := "/api/instances/test/browser"
-	authCookie := "stale-session"
-	retryURL := prefix + "/app/index.html"
-	var invalidated bool
-	proxy := newBrowserProxy(upstreamURL, prefix, authCookie, false, retryURL, func() {
-		invalidated = true
-	})
-
-	req := httptest.NewRequest("GET", retryURL, nil)
-	rec := httptest.NewRecorder()
-	proxy.ServeHTTP(rec, req)
-
-	if !invalidated {
-		t.Error("cache should have been invalidated")
-	}
-	if loc := rec.Header().Get("Location"); loc != retryURL {
-		t.Errorf("Location = %q, want %q", loc, retryURL)
-	}
-}
-
-func TestBrowserProxyFreshLoginPassthroughRedirect(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", "/login?redirect=/")
-		w.WriteHeader(http.StatusFound)
-	}))
-	defer upstream.Close()
-
-	upstreamURL, _ := url.Parse(upstream.URL)
-	prefix := "/api/instances/test/browser"
-	var invalidated bool
-	proxy := newBrowserProxy(upstreamURL, prefix, "fresh-cookie", true, prefix, func() {
-		invalidated = true
-	})
+	proxy := newBrowserProxy(upstreamURL, prefix, "dXNlcjpwYXNz")
 
 	req := httptest.NewRequest("GET", prefix+"/", nil)
 	rec := httptest.NewRecorder()
 	proxy.ServeHTTP(rec, req)
 
-	// Fresh login: redirect should pass through, cache NOT invalidated
-	if invalidated {
-		t.Error("cache should NOT have been invalidated for fresh login")
+	// WWW-Authenticate must be stripped from the response
+	if v := rec.Header().Get("WWW-Authenticate"); v != "" {
+		t.Errorf("client received WWW-Authenticate=%q, want empty", v)
 	}
-	if loc := rec.Header().Get("Location"); loc != "/login?redirect=/" {
-		t.Errorf("Location = %q, want %q", loc, "/login?redirect=/")
+}
+
+func TestBrowserProxyPassthroughRedirect(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/vnc.html")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer upstream.Close()
+
+	upstreamURL, _ := url.Parse(upstream.URL)
+	prefix := "/api/instances/test/browser"
+	proxy := newBrowserProxy(upstreamURL, prefix, "dXNlcjpwYXNz")
+
+	req := httptest.NewRequest("GET", prefix+"/", nil)
+	rec := httptest.NewRecorder()
+	proxy.ServeHTTP(rec, req)
+
+	// Redirect should pass through unchanged
+	if loc := rec.Header().Get("Location"); loc != "/vnc.html" {
+		t.Errorf("Location = %q, want %q", loc, "/vnc.html")
 	}
 }
 
@@ -454,18 +433,18 @@ func TestTerminalProxyWebSocketNoCredentialsLeak(t *testing.T) {
 	}
 }
 
-// Test browser proxy with header echo to verify cookie replacement.
+// Test browser proxy with header echo to verify auth header injection.
 func TestBrowserProxyCookieReplacement(t *testing.T) {
-	var receivedCookie string
+	var receivedHeaders http.Header
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		receivedCookie = r.Header.Get("Cookie")
+		receivedHeaders = r.Header
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer upstream.Close()
 
 	upstreamURL, _ := url.Parse(upstream.URL)
 	prefix := "/api/instances/test/browser"
-	proxy := newBrowserProxy(upstreamURL, prefix, "myauth123", true, prefix, func() {})
+	proxy := newBrowserProxy(upstreamURL, prefix, "myauth123")
 
 	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxy.ServeHTTP(w, r)
@@ -484,15 +463,9 @@ func TestBrowserProxyCookieReplacement(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	// Upstream should only see the auth cookie
-	if !strings.Contains(receivedCookie, browserAuthCookieName+"=myauth123") {
-		t.Errorf("upstream Cookie = %q, want to contain %q", receivedCookie, browserAuthCookieName+"=myauth123")
-	}
-	if strings.Contains(receivedCookie, "session=abc") {
-		t.Error("upstream should not see client's session cookie")
-	}
-	if strings.Contains(receivedCookie, "other=xyz") {
-		t.Error("upstream should not see client's other cookie")
+	// Upstream should see the Basic auth, not client cookies
+	if receivedAuth := receivedHeaders.Get("Authorization"); receivedAuth != "Basic myauth123" {
+		t.Errorf("upstream Authorization = %q, want %q", receivedAuth, "Basic myauth123")
 	}
 }
 
@@ -506,7 +479,7 @@ func TestBrowserProxyStripsPrefixHeaders(t *testing.T) {
 	defer upstream.Close()
 
 	upstreamURL, _ := url.Parse(upstream.URL)
-	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess", true, "/retry", func() {})
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess")
 
 	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxy.ServeHTTP(w, r)
@@ -548,7 +521,7 @@ func TestBrowserProxyWebSocketPassthrough(t *testing.T) {
 
 	upstreamURL, _ := url.Parse(echoUpstream.URL)
 	prefix := "/api/instances/test/browser"
-	proxy := newBrowserProxy(upstreamURL, prefix, "ws-cookie", true, prefix, func() {})
+	proxy := newBrowserProxy(upstreamURL, prefix, "ws-cookie")
 
 	proxyServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proxy.ServeHTTP(w, r)
@@ -564,9 +537,9 @@ func TestBrowserProxyWebSocketPassthrough(t *testing.T) {
 	}
 	defer conn.Close()
 
-	// Auth cookie should be set, not the caller's cookie
-	if v := upstreamHeaders.Get("Cookie"); !strings.Contains(v, browserAuthCookieName+"=ws-cookie") {
-		t.Errorf("Cookie = %q, want to contain %q", v, browserAuthCookieName+"=ws-cookie")
+	// Basic auth should be set, not the caller's cookie
+	if v := upstreamHeaders.Get("Authorization"); v != "Basic ws-cookie" {
+		t.Errorf("Authorization = %q, want %q", v, "Basic ws-cookie")
 	}
 }
 
@@ -626,7 +599,7 @@ func TestBrowserProxySetsCSPHeaders(t *testing.T) {
 	defer upstream.Close()
 
 	upstreamURL, _ := url.Parse(upstream.URL)
-	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess", true, "/retry", func() {})
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess")
 
 	req := httptest.NewRequest("GET", "/api/instances/test/browser/", nil)
 	rec := httptest.NewRecorder()
@@ -749,7 +722,7 @@ func TestBrowserHTMLInjectionContainsShim(t *testing.T) {
 	defer upstream.Close()
 
 	upstreamURL, _ := url.Parse(upstream.URL)
-	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess", true, "/retry", func() {})
+	proxy := newBrowserProxy(upstreamURL, "/api/instances/test/browser", "sess")
 
 	req := httptest.NewRequest("GET", "/api/instances/test/browser/", nil)
 	rec := httptest.NewRecorder()
