@@ -121,6 +121,9 @@ spec:
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
           restartPolicy: Always
           securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:

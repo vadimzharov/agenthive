@@ -293,6 +293,12 @@ func TestSecurityBrowserCapabilities(t *testing.T) {
 		if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
 			t.Error("browser should have readOnlyRootFilesystem: true")
 		}
+		if browser.SecurityContext.RunAsNonRoot == nil || !*browser.SecurityContext.RunAsNonRoot {
+			t.Error("browser should have runAsNonRoot: true")
+		}
+		if browser.SecurityContext.RunAsUser == nil || *browser.SecurityContext.RunAsUser != 1000 {
+			t.Error("browser should have runAsUser: 1000")
+		}
 	}
 }
 
@@ -628,6 +634,12 @@ func TestSecurityTaskJobBrowserCapabilities(t *testing.T) {
 		}
 		if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
 			t.Error("task browser should have readOnlyRootFilesystem: true")
+		}
+		if browser.SecurityContext.RunAsNonRoot == nil || !*browser.SecurityContext.RunAsNonRoot {
+			t.Error("task browser should have runAsNonRoot: true")
+		}
+		if browser.SecurityContext.RunAsUser == nil || *browser.SecurityContext.RunAsUser != 1000 {
+			t.Error("task browser should have runAsUser: 1000")
 		}
 	}
 }
