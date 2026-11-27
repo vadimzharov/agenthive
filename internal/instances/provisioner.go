@@ -314,6 +314,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
+		BrowserHeadlessEnabled:    req.BrowserHeadlessEnabled != nil && *req.BrowserHeadlessEnabled,
 		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, req.OpencodeTerminalEnabled),
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
@@ -892,6 +893,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if req.BrowserEnabled != nil {
 		proposed.BrowserEnabled = *req.BrowserEnabled
 	}
+	if req.BrowserHeadlessEnabled != nil {
+		proposed.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
+	}
 	if req.OpencodeTerminalEnabled != nil {
 		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
 	}
@@ -1024,6 +1028,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if req.BrowserEnabled != nil {
 		spec.BrowserEnabled = *req.BrowserEnabled
+	}
+	if req.BrowserHeadlessEnabled != nil {
+		spec.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
 	}
 	if req.OpencodeTerminalEnabled != nil {
 		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
