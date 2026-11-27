@@ -142,6 +142,13 @@ func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSp
 	if jobErr != nil {
 		return nil, fmt.Errorf("getting task Job: %w", jobErr)
 	}
+	jobRun := jobRunFromAnnotation(job)
+	if jobRun == 0 {
+		jobRun = 1
+	}
+	if jobRun != EffectiveTaskRun(spec.TaskRun) {
+		return nil, fmt.Errorf("task Job %q belongs to run %d, not current run %d", spec.taskJobName(), jobRun, EffectiveTaskRun(spec.TaskRun))
+	}
 	for i := range pods.Items {
 		if job.UID == "" {
 			return &pods.Items[i], nil
