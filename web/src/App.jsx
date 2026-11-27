@@ -28,6 +28,9 @@ export default function App() {
     // Unknown path → /agents (canonical redirect happens in the effect below).
     return { type: "agents" };
   });
+  /* instancesLoadedRef must be declared before setInstances which
+   * references it (TDZ fix, issue #252). */
+  const instancesLoadedRef = useRef(false);
   const [instances, _setInstances] = useState([]);
   const setInstances = useCallback((list) => {
     _setInstances(list);
@@ -131,10 +134,6 @@ export default function App() {
   const routerRef = useRef(null);
   const viewRef = useRef(view);
   viewRef.current = view;
-  // Track whether instances have loaded at least once, so the unknown-ID
-  // check doesn't fire before the first successful fetch (e.g. after login
-  // when the initial fetch returned 401 and instances were empty).
-  const instancesLoadedRef = useRef(false);
 
   // Initialize router and wire popstate on mount.
   useEffect(() => {
