@@ -522,7 +522,9 @@ configuration and sessions without the large, re-downloadable daemon package
 or temporary plugin marketplace data; saved configs do not copy that payload.
 Existing real directories are removed at startup before the links are created.
 The `data` PVC is mounted at `~/.cache` for both persistent instances and task
-jobs.
+jobs. Live Codex 0.171 verification confirmed the CLI's managed package install
+follows the symlink: the 423.5 MiB daemon package resides on the data volume
+while `~/.codex` remains about 1.4 MiB.
 
 **In-pod self-updates disabled.** The system config always includes
 `check_for_update_on_startup = false` (issue #180), placed as a top-level
