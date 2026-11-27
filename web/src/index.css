@@ -20,6 +20,13 @@
   --destructive-foreground: 0 0% 100%;
 }
 
+/* Reserve the page scrollbar's width even when nothing scrolls, so a list
+   growing past the viewport (a task finishing, finished tasks shown again)
+   doesn't push right-aligned toolbars sideways (issue #266). */
+html {
+  scrollbar-gutter: stable;
+}
+
 body {
   font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
