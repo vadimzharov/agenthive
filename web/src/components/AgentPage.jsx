@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -38,6 +38,10 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
+  // Stable identity: TaskOutputPage re-publishes its header controls whenever
+  // onRerun changes, and that sets state here; a new arrow function on every
+  // render made that an endless render loop.
+  const openRerun = useCallback(() => setRerunOpen(true), []);
 
   if (loading) {
     return (
@@ -244,7 +248,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex-1 overflow-hidden">
-        {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? () => setRerunOpen(true) : null} />}
+        {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
