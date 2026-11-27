@@ -5,6 +5,17 @@ import { Button } from "./ui/button";
 import { api } from "../lib/api";
 import { cn, formatRelativeTime } from "../lib/utils";
 
+// Negative-polarity conditions: True means something is wrong.
+const NEGATIVE_CONDITIONS = new Set(["HostConflict"]);
+
+// Returns true when the condition status is "good" (not a problem).
+// For negative-polarity conditions (HostConflict), True is bad.
+// For all others (standard Kubernetes conditions), True is good.
+function conditionIsGood(c) {
+	if (NEGATIVE_CONDITIONS.has(c.type)) return c.status !== "True";
+	return c.status === "True";
+}
+
 // Progress of an instance's latest apply and its conditions, as the
 // AgentInstance controller records them (issue #141, the progress half of
 // #42): `steps` and `conditions` on the instance. Plus, on the Status tab,
@@ -337,7 +348,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
                 {conditions.map((c) => (
                   <tr key={c.type} className="border-t border-border align-top">
                     <td className="py-1.5 pr-4 font-medium">{c.type}</td>
-                    <td className={cn("py-1.5 pr-4", c.status === "True" ? "text-emerald-400" : "text-amber-300")}>{c.status}</td>
+                    <td className={cn("py-1.5 pr-4", conditionIsGood(c) ? "text-emerald-400" : "text-amber-300")}>{c.status}</td>
                     <td className="py-1.5 pr-4 text-muted-foreground">{c.reason}</td>
                     <td className="py-1.5 text-muted-foreground break-words">{c.message}</td>
                   </tr>
