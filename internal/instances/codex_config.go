@@ -20,14 +20,17 @@ import (
 //
 // Always returns a non-empty config for every Codex instance. The system
 // config includes `check_for_update_on_startup = false` to disable the
-// in-pod npm self-update check (issue #180), and sets the top-level
+// in-pod npm self-update check (issue #180). The entrypoint also disables
+// updates to the managed app-server package. It sets the top-level
 // `sandbox_mode = "danger-full-access"` (Codex's bubblewrap sandbox cannot run
 // under restricted PSS — issue #374), `[shell_environment_policy]
 // ignore_default_excludes = true` (so commands see all env vars including
 // attached credentials, matching Claude/opencode), and `[tui]
 // alternate_screen = "never"` (keeps the chat on the normal screen so tmux
-// mouse and copy work — issue #375). When a gateway is configured, it also
-// includes the default model and `[model_providers.llm]` table.
+// mouse and copy work — issue #375). Codex's downloads live outside the saved
+// config PVC, and its daemon package updater is disabled by the entrypoint.
+// When a gateway is configured, it also includes the default model and
+// `[model_providers.llm]` table.
 func buildCodexConfigTOML(spec StoredSpec) (string, error) {
 	// ALL top-level keys MUST appear before any [table] header -- TOML
 	// places bare keys after a table header into that table, not at the

@@ -919,7 +919,7 @@ skills:
 
   # Issue #67, Codex counterpart of opencode-config above: enabled by
   # buildValues for every Codex instance. The system config disables its
-  # startup update check, automatic daemon startup, and plugin marketplace sync.
+  # startup update check; the entrypoint disables managed daemon package updates.
   codex-config:
     enabled: false
     content: |
@@ -934,12 +934,12 @@ skills:
       reserved for this gateway; do not define `[model_providers.llm]` in your
       user config unless you intentionally want to replace the gateway.
 
-      The system config disables `check_for_update_on_startup`, automatic
-      app-server daemon startup, and plugins. The daemon's package install
-      and self-update use separate daemon settings, so the entrypoint also
-      disables daemon auto-updates. Plugins and the shared daemon are disabled
-      to avoid downloads into the saved config volume; the Codex CLI and task
-      mode remain available.
+      The system config disables `check_for_update_on_startup`. The managed
+      app-server daemon's package updater uses separate daemon settings, so
+      the entrypoint disables those updates while retaining the daemon and
+      plugin features. Codex's downloaded packages and temporary plugin data
+      are stored under `~/.cache/codex` on the data volume, not in the saved
+      config volume.
 
       Your `~/.codex/config.toml` is writable, persistent user state. Use it
       for project trust, MCP servers, approval or sandbox settings, and model

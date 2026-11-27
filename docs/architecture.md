@@ -515,15 +515,27 @@ reconnect loop -- documented here rather than silently reverted, since the
 mechanism is confirmed correct and the failure mode is outside this project's
 control either way.
 
-**In-pod self-update disabled.** The system config always includes
+**Codex downloads live on the data volume.** The entrypoint moves
+`~/.codex/packages` to `~/.cache/codex/packages` and `~/.codex/.tmp` to
+`~/.cache/codex/tmp` with symlinks. The `config` PVC therefore keeps user
+configuration and sessions without the large, re-downloadable daemon package
+or temporary plugin marketplace data; saved configs do not copy that payload.
+Existing real directories are removed at startup before the links are created.
+The `data` PVC is mounted at `~/.cache` for both persistent instances and task
+jobs.
+
+**In-pod self-updates disabled.** The system config always includes
 `check_for_update_on_startup = false` (issue #180), placed as a top-level
-TOML key before any `[table]` header so it is not absorbed into a table.
-This prevents Codex from attempting an `npm install -g @openai/codex`
-self-update inside the pod — which fails with an npm ICU error in the
-node:22-alpine runtime and would bypass AgentHive's controlled image
-rollouts. Users can re-enable it in `~/.codex/config.toml` (User layer,
-precedence 20, overrides the System layer at precedence 10). The same system
-config defaults Codex to `sandbox_mode = "danger-full-access"`, exposes all
+TOML key before any `[table]` header so it is not absorbed into a table. This
+prevents Codex from attempting an `npm install -g @openai/codex` self-update
+inside the pod — which fails with an npm ICU error in the node:22-alpine
+runtime and would bypass AgentHive's controlled image rollouts. The entrypoint
+also sets `updater.autoUpdateEnabled = false` in the managed app-server
+settings so the daemon does not download a new ~420 MiB package over the
+pinned version in `agent-runtime`. This does not disable the shared daemon,
+plugins, or the CLI's initial installation of a missing daemon package.
+The same system config defaults Codex to `sandbox_mode = "danger-full-access"`, exposes all
+
 environment variables to shell commands, and sets `tui.alternate_screen = "never"`.
 
 ### Per-agent-type default image

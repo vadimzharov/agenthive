@@ -120,7 +120,7 @@ func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`model_provider = "llm"`, `[model_providers.llm]`, `env_key = "LLM_API_KEY"`, `check_for_update_on_startup = false`, `[features]`, `daemon_auto_start = false`, `plugins = false`} {
+	for _, want := range []string{`model_provider = "llm"`, `[model_providers.llm]`, `env_key = "LLM_API_KEY"`, `check_for_update_on_startup = false`, `sandbox_mode = "danger-full-access"`, `[shell_environment_policy]`, `[tui]`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("config.toml missing %q:\n%s", want, out)
 		}
@@ -134,14 +134,8 @@ func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
 	if parsed["check_for_update_on_startup"] != false {
 		t.Errorf("check_for_update_on_startup = %v, want false", parsed["check_for_update_on_startup"])
 	}
-	features, ok := parsed["features"].(map[string]interface{})
-	if !ok {
-		t.Fatal("features not a table")
-	}
-	for _, key := range []string{"daemon_auto_start", "plugins"} {
-		if features[key] != false {
-			t.Errorf("features.%s = %v, want false", key, features[key])
-		}
+	if parsed["sandbox_mode"] != "danger-full-access" {
+		t.Errorf("sandbox_mode = %v, want danger-full-access", parsed["sandbox_mode"])
 	}
 	// The gateway provider structure must still parse.
 	mp, ok := parsed["model_providers"].(map[string]interface{})
@@ -174,14 +168,8 @@ func TestBuildCodexConfigTOMLNoGateway(t *testing.T) {
 	if parsed["check_for_update_on_startup"] != false {
 		t.Errorf("check_for_update_on_startup = %v, want false", parsed["check_for_update_on_startup"])
 	}
-	features, ok := parsed["features"].(map[string]interface{})
-	if !ok {
-		t.Fatal("features not a table")
-	}
-	for _, key := range []string{"daemon_auto_start", "plugins"} {
-		if features[key] != false {
-			t.Errorf("features.%s = %v, want false", key, features[key])
-		}
+	if parsed["sandbox_mode"] != "danger-full-access" {
+		t.Errorf("sandbox_mode = %v, want danger-full-access", parsed["sandbox_mode"])
 	}
 	// Should not contain gateway-specific content.
 	if _, hasMP := parsed["model_providers"]; hasMP {
