@@ -16,6 +16,9 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 // TestRerunRejectsNonTask ensures the API returns ErrRerunNotTask for a
@@ -125,6 +128,26 @@ func TestRerunRejectsDeleting(t *testing.T) {
 
 // TestRerunRejectsNotFound ensures the API returns ErrNotFound when the
 // instance doesn't exist.
+func TestSaveRerunResourceVersionMismatchIsConflict(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.Mode = "task"
+	spec.TaskStatus = "Succeeded"
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+	cr, err := p.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: agentInstanceGVR.Group, Kind: "AgentInstance"}, spec.ID, field.ErrorList{field.Invalid(field.NewPath("metadata", "resourceVersion"), "stale", "test failed")})
+	})
+	if err := p.store.SaveRerun(context.Background(), spec.ID, crToSpec(cr), "test-req"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict for the stale resource version, got %v", err)
+	}
+}
+
 func TestRerunRejectsNotFound(t *testing.T) {
 	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
 

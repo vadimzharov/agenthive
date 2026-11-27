@@ -246,8 +246,8 @@ type AgentInstanceSpec struct {
 	// +optional
 	TaskInstructions string `json:"taskInstructions,omitempty"`
 	// TaskRun is the monotonically increasing run counter for task-mode
-	// instances. Absent (zero) means the first run. Incremented by the
-	// rerun endpoint (issue #194). The controller uses it to distinguish
+	// instances. Absent (zero) is treated as run 1 for backwards
+	// compatibility. Incremented by the rerun endpoint (issue #194). The controller uses it to distinguish
 	// a new Job from the previous one and avoid stale-result races.
 	// +optional
 	TaskRun int `json:"taskRun,omitempty"`
