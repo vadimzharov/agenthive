@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, ListChecks, Bot } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
 import { api } from "../lib/api";
+import { taskCompactLine, formatLocalTimestamp } from "../lib/taskTimes";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
@@ -170,6 +171,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <span className="min-w-0 truncate font-medium text-sm" title={name}>
             {name}
           </span>
+          <ModeIcon instance={instance} />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}
@@ -283,5 +285,36 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onUpdated={() => onRefresh?.()}
       />
     </div>
+  );
+}
+
+// Mode icon: persistent agent (Bot) or one-shot task (ListChecks).
+// Tooltip includes task timing info for tasks.
+function ModeIcon({ instance }) {
+  const isTask = instance.spec.mode === "task";
+  const startedAt = isTask && instance.taskStartedAt ? new Date(instance.taskStartedAt) : null;
+  const completedAt = isTask && instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null;
+
+  let tooltip, ariaLabel;
+  if (isTask) {
+    const compact = taskCompactLine(startedAt, completedAt, instance.phase);
+    const parts = [`One-shot task — ${instance.phase}`];
+    if (startedAt) parts.push(`Started ${formatLocalTimestamp(startedAt)}`);
+    if (completedAt) parts.push(`Finished ${formatLocalTimestamp(completedAt)}`);
+    tooltip = parts.join("\n");
+    ariaLabel = compact ? `One-shot task — ${instance.phase}, ${compact}` : `One-shot task — ${instance.phase}`;
+  } else {
+    tooltip = "Persistent agent";
+    ariaLabel = "Persistent agent";
+  }
+
+  return (
+    <span
+      className="shrink-0 text-muted-foreground"
+      title={tooltip}
+      aria-label={ariaLabel}
+    >
+      {isTask ? <ListChecks className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
+    </span>
   );
 }

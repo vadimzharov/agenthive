@@ -4,6 +4,7 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge, TaskBadge } from "./ui/badge";
 import { stepSummary, stepProgress, statusReason, REASON_TONE, formatElapsed, useTicker } from "./InstanceStatus";
+import { taskCompactLine } from "../lib/taskTimes";
 import { RestartBadge } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Input } from "./ui/input";
@@ -166,7 +167,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       <Td>
         <div className="flex flex-wrap items-center gap-1.5">
           {inst.spec.mode === "task" && (
-            <TaskBadge phase={inst.phase} taskCompletedAt={inst.taskCompletedAt} />
+            <TaskBadge phase={inst.phase} taskStartedAt={inst.taskStartedAt} taskCompletedAt={inst.taskCompletedAt} />
           )}
           <button
             type="button"
@@ -183,6 +184,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           )}
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
+        {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}
       </Td>
       <Td>
         <UrlActions href={urls.terminal} />
@@ -303,6 +305,20 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
       </Dialog>
     </Tr>
   );
+}
+
+// Compact task timing line: "ran 14:02 → 14:37 (35m)" or "started 14:02 · 12m elapsed".
+function TaskTimeLine({ inst }) {
+  const startedAt = inst.taskStartedAt ? new Date(inst.taskStartedAt) : null;
+  const completedAt = inst.taskCompletedAt ? new Date(inst.taskCompletedAt) : null;
+  const isRunning = inst.taskStatus === "Running" || !inst.taskStatus;
+  if (startedAt && isRunning) {
+    // Live elapsed counter for running tasks.
+    useTicker(true);
+  }
+  const line = taskCompactLine(startedAt, completedAt, inst.phase);
+  if (!line) return null;
+  return <div className="mt-1 text-xs text-muted-foreground">{line}</div>;
 }
 
 // Under the phase pill (issue #42): while a change is applied, a progress

@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
+import { taskCompactLine } from "../lib/taskTimes";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -441,12 +442,21 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
 
 // The hub's tooltip: name, agent and phase, then (issue #42) the step in
 // progress or why it's Degraded/Failed, on a second line.
+// For tasks, includes timing info.
 function hubTip(instance, agentLabel, tipMode) {
   const head = `${instance.spec.name} — ${agentLabel}${tipMode} · ${instance.phase}`;
   const progress = stepProgress(instance);
   const reason = statusReason(instance);
   let detail = reason?.text || "";
   if (progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase)) detail = `Step ${progress.index}/${progress.total}: ${detail || progress.step.name}`;
+  if (instance.spec.mode === "task") {
+    const compact = taskCompactLine(
+      instance.taskStartedAt ? new Date(instance.taskStartedAt) : null,
+      instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null,
+      instance.phase
+    );
+    if (compact) detail = detail ? `${detail}; ${compact}` : compact;
+  }
   if (detail.length > 90) detail = detail.slice(0, 89) + "…";
   return detail ? `${head}\n${detail}` : head;
 }

@@ -1,6 +1,7 @@
 import React from "react";
 import { ListChecks } from "lucide-react";
-import { cn, formatRelativeTime } from "../../lib/utils";
+import { cn } from "../../lib/utils";
+import { taskCompactLine, formatLocalTimestamp } from "../../lib/taskTimes";
 
 const PHASE_STYLES = {
   Running: "bg-emerald-950 text-emerald-300",
@@ -33,14 +34,24 @@ export function PhaseBadge({ phase, title }) {
 
 // TaskBadge: neutral mode marker for task-mode instances.
 // Does NOT encode status — the PhaseBadge next to it carries that.
-export function TaskBadge({ phase, taskCompletedAt }) {
-  const tooltip = taskCompletedAt
-    ? `One-shot task — ${phase}\nFinished ${formatRelativeTime(taskCompletedAt)}`
-    : `One-shot task — ${phase}`;
+// Tooltip includes task timing info when available.
+export function TaskBadge({ phase, taskStartedAt, taskCompletedAt }) {
+  const startedAt = taskStartedAt ? new Date(taskStartedAt) : null;
+  const completedAt = taskCompletedAt ? new Date(taskCompletedAt) : null;
+  const compact = taskCompactLine(startedAt, completedAt, phase);
+  const tooltipParts = [`One-shot task — ${phase}`];
+  if (startedAt) {
+    tooltipParts.push(`Started ${formatLocalTimestamp(startedAt)}`);
+  }
+  if (completedAt) {
+    tooltipParts.push(`Finished ${formatLocalTimestamp(completedAt)}`);
+  }
+  const tooltip = tooltipParts.join("\n");
+  const ariaLabel = compact ? `One-shot task — ${phase}, ${compact}` : `One-shot task — ${phase}`;
   return (
     <span
       title={tooltip}
-      aria-label={`One-shot task: ${phase}`}
+      aria-label={ariaLabel}
       className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground"
     >
       <ListChecks className="h-3 w-3" /> Task
