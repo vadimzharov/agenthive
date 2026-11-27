@@ -261,7 +261,9 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 	}
 	if stuck != "" {
 		reasonStr := fmt.Sprintf("waiting for namespace %s to terminate (%s)", stuck, reason)
-		if cr.Status.ReconcileError != reasonStr {
+		// Compare what would be stored: a long reason is truncated, and
+		// comparing the untruncated text would rewrite status every pass.
+		if cr.Status.ReconcileError != truncate(reasonStr, maxReconcileErrorLen) {
 			_ = p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
 				s.ObservedRequest = cr.Annotations[requestAnnotation]
 				s.ReconcileError = truncate(reasonStr, maxReconcileErrorLen)
