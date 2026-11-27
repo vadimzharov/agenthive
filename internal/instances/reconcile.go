@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -24,6 +26,11 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 )
+
+// ErrNamespaceTerminating is returned by finalize when a namespace is still
+// terminating. The controller requeues; the record stays in Deleting phase
+// until all namespaces are gone (#293).
+var ErrNamespaceTerminating = errors.New("namespace is still terminating")
 
 // The AgentInstance controller (issue #140, docs/design/operator.md).
 //
@@ -105,7 +112,11 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		return reconcile.Result{}, err
 	}
 	if cr.DeletionTimestamp != nil {
-		return reconcile.Result{}, r.finalize(ctx, cr)
+		err := r.finalize(ctx, cr)
+		if errors.Is(err, ErrNamespaceTerminating) {
+			return reconcile.Result{RequeueAfter: namespaceGoneRequeue}, nil
+		}
+		return reconcile.Result{}, err
 	}
 	if err := p.store.EnsureFinalizer(ctx, cr); err != nil {
 		return reconcile.Result{}, err
@@ -207,7 +218,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	return p.observeResult(ctx, cr.Name)
 }
 
-// finalize tears the instance down, then releases the record.
+// finalize tears the instance down, waits for all namespaces to disappear,
+// then releases the record. If a namespace is stuck (e.g. a finalizer on a
+// resource inside it), the record stays in Deleting phase with a reason.
 func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentInstance) error {
 	p := r.p
 	if !slices.Contains(cr.Finalizers, teardownFinalizer) {
@@ -231,13 +244,38 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 	}
 	// A create that never finished has nothing in its sandbox worth
 	// keeping.
-	if err := p.teardownInstance(ctx, spec, cr.Status.Provisioning); err != nil {
+	deletedNS, err := p.teardownInstance(ctx, spec, cr.Status.Provisioning)
+	if err != nil {
 		log.Printf("controller: instance %q (%s): teardown failed (will retry): %v", spec.Name, cr.Name, err)
 		_ = p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
 			s.ObservedRequest = cr.Annotations[requestAnnotation]
 			s.ReconcileError = truncate(err.Error(), maxReconcileErrorLen)
 		})
 		return err
+	}
+	// Wait for all deleted namespaces to disappear. If any is still
+	// terminating, record the reason and requeue (#293).
+	stuck, reason, err := p.namespaceTerminatingReason(ctx, deletedNS)
+	if err != nil {
+		return fmt.Errorf("checking namespaces after teardown: %w", err)
+	}
+	if stuck != "" {
+		reasonStr := fmt.Sprintf("waiting for namespace %s to terminate (%s)", stuck, reason)
+		// Compare what would be stored: a long reason is truncated, and
+		// comparing the untruncated text would rewrite status every pass.
+		if cr.Status.ReconcileError != truncate(reasonStr, maxReconcileErrorLen) {
+			_ = p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+				s.ObservedRequest = cr.Annotations[requestAnnotation]
+				s.ReconcileError = truncate(reasonStr, maxReconcileErrorLen)
+			})
+		}
+		return fmt.Errorf("%w: %s", ErrNamespaceTerminating, reasonStr)
+	}
+	// All namespaces gone — clear any stale reason and finalize.
+	if cr.Status.ReconcileError != "" {
+		_ = p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+			s.ReconcileError = ""
+		})
 	}
 	if err := p.store.FinalizeRecord(ctx, cr); err != nil {
 		return fmt.Errorf("releasing the instance record: %w", err)
@@ -288,7 +326,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 		cleanup := func() error {
 			leftover := spec
 			leftover.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
-			if err := p.teardownInstance(ctx, leftover, true); err != nil {
+			if _, err := p.teardownInstance(ctx, leftover, true); err != nil {
 				return fmt.Errorf("removing the earlier attempt: %w", err)
 			}
 			return p.recordSandbox(ctx, cr, "")
@@ -728,3 +766,59 @@ func truncate(s string, n int) string {
 }
 
 func ptrTime(t time.Time) *time.Time { return &t }
+
+// namespaceTerminatingReason checks each namespace in names and returns the
+// first one that is still terminating, along with a human-readable reason
+// from the namespace's status conditions. If all namespaces are gone, it
+// returns ("", "", nil). NotFound is treated as "gone".
+func (p *Provisioner) namespaceTerminatingReason(ctx context.Context, names []string) (string, string, error) {
+	for _, nsName := range names {
+		ns, err := p.k8s.CoreV1().Namespaces().Get(ctx, nsName, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return "", "", err
+		}
+		if ns.DeletionTimestamp == nil && ns.Status.Phase != corev1.NamespaceTerminating {
+			continue
+		}
+		// Namespace is terminating — extract the reason from conditions.
+		reason := nsConditionReason(ns)
+		age := ""
+		if ns.DeletionTimestamp != nil {
+			age = time.Since(ns.DeletionTimestamp.Time).Round(time.Minute).String()
+		}
+		if age != "" {
+			return nsName, age + ": " + reason, nil
+		}
+		return nsName, reason, nil
+	}
+	return "", "", nil
+}
+
+// nsConditionReason extracts a human-readable reason from the namespace's
+// termination conditions, or returns a generic message.
+func nsConditionReason(ns *corev1.Namespace) string {
+	// Prefer NamespaceFinalizersRemaining (most specific), then
+	// NamespaceContentRemaining, then failure conditions.
+	for _, c := range ns.Status.Conditions {
+		if c.Status == corev1.ConditionTrue && c.Type == "NamespaceFinalizersRemaining" {
+			msg := strings.TrimSpace(c.Message)
+			if msg != "" {
+				return msg
+			}
+			return c.Reason
+		}
+	}
+	for _, c := range ns.Status.Conditions {
+		if c.Status == corev1.ConditionTrue && (c.Type == "NamespaceContentRemaining" || c.Type == "NamespaceDeletionContentFailure" || c.Type == "NamespaceDeletionDiscoveryFailure") {
+			msg := strings.TrimSpace(c.Message)
+			if msg != "" {
+				return msg
+			}
+			return c.Reason
+		}
+	}
+	return "namespace is terminating"
+}

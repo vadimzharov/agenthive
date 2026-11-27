@@ -430,7 +430,8 @@ func (s *Store) WaitForRequest(ctx context.Context, id, requestID string) (*v1al
 
 // WaitForDeletion polls until AgentInstance id is gone. If the
 // controller's teardown attempt for requestID failed, that's returned (it
-// keeps retrying).
+// keeps retrying). A namespace that is still terminating is NOT a failure;
+// the poll continues until the record is gone (or the context times out).
 func (s *Store) WaitForDeletion(ctx context.Context, id, requestID string) error {
 	t := time.NewTicker(waitPollInterval)
 	defer t.Stop()
@@ -442,7 +443,8 @@ func (s *Store) WaitForDeletion(ctx context.Context, id, requestID string) error
 		if err != nil {
 			return err
 		}
-		if cr.Status.ObservedRequest == requestID && cr.Status.ReconcileError != "" {
+		if cr.Status.ObservedRequest == requestID && cr.Status.ReconcileError != "" &&
+			!strings.Contains(cr.Status.ReconcileError, "waiting for namespace") {
 			return fmt.Errorf("tearing the instance down failed (AgentInstance keeps retrying): %s", cr.Status.ReconcileError)
 		}
 		select {

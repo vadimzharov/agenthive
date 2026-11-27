@@ -446,7 +446,7 @@ func TestApplyTearsDownOrphanCapabilityNamespaces(t *testing.T) {
 	}
 
 	// Deleting the agent removes every capability namespace it owns.
-	if err := p.teardownCapabilityNamespaces(ctx, spec); err != nil {
+	if _, err := p.teardownCapabilityNamespaces(ctx, spec); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := client.CoreV1().Namespaces().Get(ctx, testSandboxNS, metav1.GetOptions{}); err == nil {

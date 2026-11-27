@@ -102,6 +102,12 @@ export function statusReason(inst) {
       return inst.message ? { text: inst.message, tone: "progress" } : null;
     case "Degraded":
       return inst.message ? { text: inst.message, tone: "warn" } : null;
+    case "Deleting":
+      // The record stays until its namespaces are gone (#293); the message
+      // says which namespace it's waiting for and, when Kubernetes reports
+      // one, what's holding it (a finalizer, leftover content).
+      if (!inst.message) return null;
+      return { text: inst.message, tone: /remaining|fail/i.test(inst.message) ? "warn" : "progress" };
     case "Failed":
     case "Unknown":
       return inst.message ? { text: inst.message, tone: "error" } : null;

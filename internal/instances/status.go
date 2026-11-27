@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -39,6 +40,9 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 	switch {
 	case spec.Deleting:
 		if spec.ReconcileError != "" {
+			if strings.HasPrefix(spec.ReconcileError, "waiting for namespace ") {
+				return PhaseDeleting, spec.ReconcileError
+			}
 			return PhaseDeleting, "being deleted -- the last teardown attempt failed (retrying): " + spec.ReconcileError
 		}
 		return PhaseDeleting, "being deleted"
