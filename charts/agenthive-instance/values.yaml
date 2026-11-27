@@ -360,6 +360,19 @@ browser:
   # shared-memory segment is a known Chromium crasher on real pages.
   shmSize: 1Gi
 
+browserHeadless:
+  enabled: false
+  image:
+    repository: ghcr.io/vadimzharov/agenthive-browser-headless
+    tag: "v0.1.0"
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  shmSize: 1Gi
+
 # Exposure for the browser's web UI specifically -- same "separate
 # hostname, separate on/off, separate auth posture" reasoning, and the same "at most one
 # of the two" guard.

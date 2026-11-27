@@ -148,6 +148,35 @@ spec:
           resources:
             {{- toYaml .Values.browser.resources | nindent 12 }}
         {{- end }}
+        {{- if .Values.browserHeadless.enabled }}
+        - name: browser
+          image: "{{ .Values.browserHeadless.image.repository }}:{{ .Values.browserHeadless.image.tag }}"
+          restartPolicy: Always
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+          startupProbe:
+            tcpSocket:
+              port: 9222
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 12
+          volumeMounts:
+            - name: browser-tmp
+              mountPath: /tmp
+            - name: browser-shm
+              mountPath: /dev/shm
+          resources:
+            {{- toYaml .Values.browserHeadless.resources | nindent 12 }}
+        {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
         - name: agent
@@ -203,7 +232,7 @@ spec:
               value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
@@ -299,7 +328,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
@@ -410,7 +439,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
@@ -543,12 +572,12 @@ spec:
           configMap:
             name: {{ .Release.Name }}-codex-config
         {{- end }}
-        {{- if .Values.browser.enabled }}
+        {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
         - name: browser-tmp
           emptyDir: {}
         - name: browser-shm
           emptyDir:
             medium: Memory
-            sizeLimit: {{ .Values.browser.shmSize }}
+            sizeLimit: {{ if .Values.browser.enabled }}{{ .Values.browser.shmSize }}{{ else }}{{ .Values.browserHeadless.shmSize }}{{ end }}
         {{- end }}
 {{- end }}

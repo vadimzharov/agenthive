@@ -258,48 +258,95 @@ func TestSecurityAgentNoDACOverride(t *testing.T) {
 // PSA — drop ALL capabilities, no added caps, read-only root filesystem,
 // no privilege escalation.
 func TestSecurityBrowserCapabilities(t *testing.T) {
-	values := baseValues()
-	values["browser"] = map[string]interface{}{
-		"enabled":   true,
-		"image":     map[string]interface{}{"repository": "ghcr.io/vadimzharov/agenthive-browser", "tag": "v0.1.0"},
-		"resources": map[string]interface{}{},
-		"shmSize":   "512Mi",
-	}
-	rendered := renderInstanceChart(t, values)
+	t.Run("full browser", func(t *testing.T) {
+		values := baseValues()
+		values["browser"] = map[string]interface{}{
+			"enabled":   true,
+			"image":     map[string]interface{}{"repository": "ghcr.io/vadimzharov/agenthive-browser", "tag": "v0.1.0"},
+			"resources": map[string]interface{}{},
+			"shmSize":   "512Mi",
+		}
+		rendered := renderInstanceChart(t, values)
 
-	for name, manifest := range rendered {
-		if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
-			continue
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			var sts appsv1.StatefulSet
+			if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+				t.Fatal(err)
+			}
+			browser := containerByName(sts.Spec.Template.Spec, "browser")
+			if browser == nil {
+				t.Fatal("browser container not found")
+			}
+			// No added capabilities (restricted PSA).
+			got := capabilityAddList(*browser)
+			if len(got) != 0 {
+				t.Errorf("browser capabilities.add = %v, want empty", got)
+			}
+			if browser.SecurityContext.AllowPrivilegeEscalation == nil || *browser.SecurityContext.AllowPrivilegeEscalation {
+				t.Error("browser should have allowPrivilegeEscalation: false")
+			}
+			if !dropsAllCapabilities(*browser) {
+				t.Error("browser should drop ALL capabilities")
+			}
+			if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
+				t.Error("browser should have readOnlyRootFilesystem: true")
+			}
+			if browser.SecurityContext.RunAsNonRoot == nil || !*browser.SecurityContext.RunAsNonRoot {
+				t.Error("browser should have runAsNonRoot: true")
+			}
+			if browser.SecurityContext.RunAsUser == nil || *browser.SecurityContext.RunAsUser != 1000 {
+				t.Error("browser should have runAsUser: 1000")
+			}
 		}
-		var sts appsv1.StatefulSet
-		if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
-			t.Fatal(err)
+	})
+
+	t.Run("headless browser", func(t *testing.T) {
+		values := baseValues()
+		values["browserHeadless"] = map[string]interface{}{
+			"enabled":   true,
+			"image":     map[string]interface{}{"repository": "ghcr.io/vadimzharov/agenthive-browser-headless", "tag": "v0.1.0"},
+			"resources": map[string]interface{}{},
+			"shmSize":   "512Mi",
 		}
-		browser := containerByName(sts.Spec.Template.Spec, "browser")
-		if browser == nil {
-			t.Fatal("browser container not found")
+		rendered := renderInstanceChart(t, values)
+
+		for name, manifest := range rendered {
+			if !strings.HasSuffix(name, "statefulset.yaml") || strings.TrimSpace(manifest) == "" {
+				continue
+			}
+			var sts appsv1.StatefulSet
+			if err := yaml.Unmarshal([]byte(manifest), &sts); err != nil {
+				t.Fatal(err)
+			}
+			browser := containerByName(sts.Spec.Template.Spec, "browser")
+			if browser == nil {
+				t.Fatal("browser container not found")
+			}
+			// No added capabilities (restricted PSA).
+			got := capabilityAddList(*browser)
+			if len(got) != 0 {
+				t.Errorf("browser capabilities.add = %v, want empty", got)
+			}
+			if browser.SecurityContext.AllowPrivilegeEscalation == nil || *browser.SecurityContext.AllowPrivilegeEscalation {
+				t.Error("browser should have allowPrivilegeEscalation: false")
+			}
+			if !dropsAllCapabilities(*browser) {
+				t.Error("browser should drop ALL capabilities")
+			}
+			if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
+				t.Error("browser should have readOnlyRootFilesystem: true")
+			}
+			if browser.SecurityContext.RunAsNonRoot == nil || !*browser.SecurityContext.RunAsNonRoot {
+				t.Error("browser should have runAsNonRoot: true")
+			}
+			if browser.SecurityContext.RunAsUser == nil || *browser.SecurityContext.RunAsUser != 1000 {
+				t.Error("browser should have runAsUser: 1000")
+			}
 		}
-		// No added capabilities (restricted PSA).
-		got := capabilityAddList(*browser)
-		if len(got) != 0 {
-			t.Errorf("browser capabilities.add = %v, want empty", got)
-		}
-		if browser.SecurityContext.AllowPrivilegeEscalation == nil || *browser.SecurityContext.AllowPrivilegeEscalation {
-			t.Error("browser should have allowPrivilegeEscalation: false")
-		}
-		if !dropsAllCapabilities(*browser) {
-			t.Error("browser should drop ALL capabilities")
-		}
-		if browser.SecurityContext.ReadOnlyRootFilesystem == nil || !*browser.SecurityContext.ReadOnlyRootFilesystem {
-			t.Error("browser should have readOnlyRootFilesystem: true")
-		}
-		if browser.SecurityContext.RunAsNonRoot == nil || !*browser.SecurityContext.RunAsNonRoot {
-			t.Error("browser should have runAsNonRoot: true")
-		}
-		if browser.SecurityContext.RunAsUser == nil || *browser.SecurityContext.RunAsUser != 1000 {
-			t.Error("browser should have runAsUser: 1000")
-		}
-	}
+	})
 }
 
 // TestSecurityInitContainersNonRoot: agent-runtime-copy and agent-tools-copy

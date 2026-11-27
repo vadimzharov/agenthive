@@ -210,7 +210,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is
             # another container in this same pod.
@@ -357,7 +357,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is
             # another container in this same pod.
@@ -532,7 +532,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             # See the skills/browser skill -- the in-pod Chromium's CDP
             # endpoint, reachable over localhost because the browser is
             # another container in this same pod.
@@ -681,6 +681,37 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 20
         {{- end }}
+        {{- if .Values.browserHeadless.enabled }}
+        - name: browser
+          image: "{{ .Values.browserHeadless.image.repository }}:{{ .Values.browserHeadless.image.tag }}"
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: browser-cdp
+              containerPort: 9222
+          env:
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+          volumeMounts:
+            - name: browser-tmp
+              mountPath: /tmp
+            - name: browser-shm
+              mountPath: /dev/shm
+          resources:
+            {{- toYaml .Values.browserHeadless.resources | nindent 12 }}
+          startupProbe:
+            tcpSocket:
+              port: 9222
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 12
+        {{- end }}
       # Always rendered: the toolchain volumes and agent-entrypoint are
       # needed regardless of which optional features below are on.
       volumes:
@@ -717,13 +748,13 @@ spec:
           persistentVolumeClaim:
             claimName: {{ .Release.Name }}-workspace
         {{- end }}
-        {{- if .Values.browser.enabled }}
+        {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
         - name: browser-tmp
           emptyDir: {}
         - name: browser-shm
           emptyDir:
             medium: Memory
-            sizeLimit: {{ .Values.browser.shmSize }}
+            sizeLimit: {{ if .Values.browser.enabled }}{{ .Values.browser.shmSize }}{{ else }}{{ .Values.browserHeadless.shmSize }}{{ end }}
         {{- end }}
         {{- if .Values.restoreConfig.enabled }}
         # See values.yaml's restoreConfig comment -- standalone PVC

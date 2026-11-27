@@ -314,7 +314,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
-		BrowserHeadlessEnabled:    req.BrowserHeadlessEnabled != nil && *req.BrowserHeadlessEnabled,
+		BrowserHeadlessEnabled:      req.BrowserHeadlessEnabled != nil && *req.BrowserHeadlessEnabled,
 		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, req.OpencodeTerminalEnabled),
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
