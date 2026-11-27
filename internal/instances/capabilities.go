@@ -90,6 +90,7 @@ type SkillProvider interface {
 var capabilityRegistry = []Capability{
 	buildkitCapability{},
 	browserCapability{},
+	browserHeadlessCapability{},
 	opencodeTerminalCapability{},
 }
 
@@ -210,21 +211,27 @@ func (c k8sSandboxCapability) ApplyValues(ctx capabilityContext, values map[stri
 }
 func (k8sSandboxCapability) isSkillProvider() {}
 
-// browserCapability: a real Chromium browser (jlesage/chromium) as another
+// browserCapability: a real Chromium browser (agenthive-browser) as another
 // container in the agent's own pod -- see the browser container block in
 // statefulset.yaml and values.yaml's browser comment. Two audiences at
-// once (issue #4): a human watches/drives it over the web-VNC UI
+// once (issue #4): a human watches/drives it over the noVNC web UI
 // (browser-service.yaml + the usual per-capability Ingress/HTTPRoute
 // pair), and the agent drives the SAME running browser over CDP at
-// localhost:9222 -- which is why, unlike codeServer/opencodeTerminal,
-// this IS a SkillProvider: the skill teaches the agent the CDP endpoint
-// and how to call it from its guaranteed bash tool.
+// localhost:9222. Runs as non-root (uid/gid 1000), read-only root
+// filesystem, restricted PSA. Mutually exclusive with browser-headless.
 type browserCapability struct{}
 
-func (browserCapability) RequiresToolbox() bool                { return true } // the skill's CDP helper runs on the toolbox's node
-func (browserCapability) Name() string                         { return "browser" }
-func (browserCapability) Enabled(spec StoredSpec) bool         { return spec.BrowserEnabled }
-func (browserCapability) Validate(StoredSpec, AgentType) error { return nil }
+func (browserCapability) RequiresToolbox() bool { return true } // the skill's CDP helper runs on the toolbox's node
+func (browserCapability) Name() string          { return "browser" }
+func (browserCapability) Enabled(spec StoredSpec) bool {
+	return spec.BrowserEnabled
+}
+func (browserCapability) Validate(spec StoredSpec, _ AgentType) error {
+	if spec.BrowserEnabled && spec.BrowserHeadlessEnabled {
+		return fmt.Errorf("capabilities.browser: conflicts with capabilities.browser-headless")
+	}
+	return nil
+}
 func (c browserCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
 	values["browser"] = map[string]interface{}{
 		"enabled":  c.Enabled(ctx.spec),
@@ -246,6 +253,44 @@ func (c browserCapability) ApplyValues(ctx capabilityContext, values map[string]
 	ctx.routes.apply(values, "browserIngress", "browserHttpRoute", ctx.spec.BrowserHost, ctx.spec.BrowserEnabled)
 }
 func (browserCapability) isSkillProvider() {}
+
+// browserHeadlessCapability: a headless Chromium browser (agenthive-browser-headless)
+// as another container in the agent's own pod. CDP only, no noVNC web UI.
+// The agent drives it over CDP at localhost:9222. Runs as non-root
+// (uid/gid 1000), read-only root filesystem, restricted PSA. No Service,
+// Ingress, or route is created. Mutually exclusive with browser.
+type browserHeadlessCapability struct{}
+
+func (browserHeadlessCapability) RequiresToolbox() bool { return true } // the skill's CDP helper runs on the toolbox's node
+func (browserHeadlessCapability) Name() string          { return "browser-headless" }
+func (browserHeadlessCapability) Enabled(spec StoredSpec) bool {
+	return spec.BrowserHeadlessEnabled
+}
+func (browserHeadlessCapability) Validate(spec StoredSpec, _ AgentType) error {
+	if spec.BrowserHeadlessEnabled && spec.BrowserEnabled {
+		return fmt.Errorf("capabilities.browser-headless: conflicts with capabilities.browser")
+	}
+	return nil
+}
+func (c browserHeadlessCapability) ApplyValues(ctx capabilityContext, values map[string]interface{}) {
+	values["browserHeadless"] = map[string]interface{}{
+		"enabled": c.Enabled(ctx.spec),
+		"image": map[string]interface{}{
+			"repository": ctx.harness.BrowserHeadlessRepository,
+			"tag":        ctx.harness.BrowserHeadlessTag,
+		},
+		"resources": map[string]interface{}{
+			"requests": map[string]interface{}{
+				"cpu":    ctx.resources.BrowserHeadlessRequestsCPU,
+				"memory": ctx.resources.BrowserHeadlessRequestsMemory,
+			},
+			"limits": map[string]interface{}{
+				"memory": ctx.resources.BrowserHeadlessLimitsMemory,
+			},
+		},
+	}
+}
+func (browserHeadlessCapability) isSkillProvider() {}
 
 // opencodeTerminalCapability: an optional ttyd+tmux terminal running the
 // bare opencode TUI, for opencode instances only -- every other agent

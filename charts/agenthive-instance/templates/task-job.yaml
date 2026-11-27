@@ -115,50 +115,73 @@ spec:
         # Requires Kubernetes >= 1.29 (beta, GA in 1.33). The startup probe
         # ensures CDP is listening before the main container starts, so the
         # agent never races a not-yet-ready Chromium.
+        # Runs as uid/gid 1000 with read-only root filesystem, under
+        # PodSecurity "restricted".
         - name: browser
           image: "{{ .Values.browser.image.repository }}:{{ .Values.browser.image.tag }}"
           restartPolicy: Always
           securityContext:
-            runAsUser: 0
-            runAsGroup: 0
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
-              add:
-                - CHOWN
-                - FOWNER
-                - SETUID
-                - SETGID
-                - DAC_OVERRIDE
-                - KILL
-                - NET_BIND_SERVICE
           envFrom:
             - secretRef:
                 name: browser-auth
           env:
             - name: TZ
               value: {{ .Values.timezone | quote }}
-            - name: WEB_AUTHENTICATION
-              value: "1"
-            - name: WEB_AUTHENTICATION_ALLOW_INSECURE
-              value: "1"
-            - name: CHROMIUM_REMOTE_DEBUGGING
-              value: "1"
-            - name: KEEP_APP_RUNNING
-              value: "1"
           startupProbe:
-            tcpSocket:
-              port: 9222
+            exec:
+              command:
+                - /usr/bin/sh
+                - -c
+                - /usr/bin/bash -c 'echo > /dev/tcp/127.0.0.1/9222'
             initialDelaySeconds: 5
             periodSeconds: 5
             failureThreshold: 12
           volumeMounts:
-            - name: browser-config
-              mountPath: /config
+            - name: browser-tmp
+              mountPath: /tmp
             - name: browser-shm
               mountPath: /dev/shm
           resources:
             {{- toYaml .Values.browser.resources | nindent 12 }}
+        {{- end }}
+        {{- if .Values.browserHeadless.enabled }}
+        - name: browser
+          image: "{{ .Values.browserHeadless.image.repository }}:{{ .Values.browserHeadless.image.tag }}"
+          restartPolicy: Always
+          securityContext:
+            runAsUser: 1000
+            runAsGroup: 1000
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: TZ
+              value: {{ .Values.timezone | quote }}
+          startupProbe:
+            exec:
+              command:
+                - /usr/bin/sh
+                - -c
+                - /usr/bin/bash -c 'echo > /dev/tcp/127.0.0.1/9222'
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 12
+          volumeMounts:
+            - name: browser-tmp
+              mountPath: /tmp
+            - name: browser-shm
+              mountPath: /dev/shm
+          resources:
+            {{- toYaml .Values.browserHeadless.resources | nindent 12 }}
         {{- end }}
       containers:
         {{- if eq .Values.agentType "claude" }}
@@ -215,7 +238,7 @@ spec:
               value: {{ .Values.llm.model | quote }}
             {{- end }}
             {{- end }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
@@ -311,7 +334,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
@@ -422,7 +445,7 @@ spec:
                 {{ .Values.buildkit.externalHost | quote }}
               {{- end }}
 {{- include "agenthive-instance.buildkitEnv" . | nindent 12 }}
-            {{- if .Values.browser.enabled }}
+            {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
             - name: BROWSER_CDP_URL
               value: "http://127.0.0.1:9222"
             {{- end }}
@@ -555,12 +578,12 @@ spec:
           configMap:
             name: {{ .Release.Name }}-codex-config
         {{- end }}
-        {{- if .Values.browser.enabled }}
-        - name: browser-config
+        {{- if or .Values.browser.enabled .Values.browserHeadless.enabled }}
+        - name: browser-tmp
           emptyDir: {}
         - name: browser-shm
           emptyDir:
             medium: Memory
-            sizeLimit: {{ .Values.browser.shmSize }}
+            sizeLimit: {{ if .Values.browser.enabled }}{{ .Values.browser.shmSize }}{{ else }}{{ .Values.browserHeadless.shmSize }}{{ end }}
         {{- end }}
 {{- end }}

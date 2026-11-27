@@ -43,6 +43,10 @@ func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
 		m["browser"] = marshalSurfaceCapability("web", spec.BrowserHost)
 	}
 
+	if spec.BrowserHeadlessEnabled {
+		m["browser-headless"] = json.RawMessage("{}")
+	}
+
 	if spec.CodeServerEnabled {
 		m["code-server"] = marshalSurfaceCapability("ide", spec.CodeServerHost)
 	}
@@ -86,6 +90,7 @@ func specFromMap(spec *StoredSpec) {
 	spec.OpencodeTerminalHost = ""
 	spec.BrowserEnabled = false
 	spec.BrowserHost = ""
+	spec.BrowserHeadlessEnabled = false
 	spec.CodeServerEnabled = false
 	spec.CodeServerHost = ""
 	spec.BuildkitEnabled = false
@@ -119,6 +124,8 @@ func specFromMap(spec *StoredSpec) {
 			if surface, ok := obj["web"]; ok {
 				spec.BrowserHost = surfaceHostFromCapability(surface)
 			}
+		case "browser-headless":
+			spec.BrowserHeadlessEnabled = true
 		case "code-server":
 			spec.CodeServerEnabled = true
 			if surface, ok := obj["ide"]; ok {

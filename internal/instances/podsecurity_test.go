@@ -25,23 +25,23 @@ func TestPodSecurityFor(t *testing.T) {
 			wantReasons: nil,
 		},
 		{
-			name: "browser enabled is baseline",
+			name: "browser enabled is restricted",
 			spec: StoredSpec{
 				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
 				BrowserEnabled: true,
 			},
-			wantLevel:   "baseline",
-			wantReasons: []string{"browser: runs as root with added capabilities"},
+			wantLevel:   "restricted",
+			wantReasons: nil,
 		},
 		{
-			name: "buildkit + browser is baseline (buildkit has no effect on agent ns)",
+			name: "buildkit + browser is restricted (buildkit has no effect on agent ns)",
 			spec: StoredSpec{
 				Name: "dev", ID: "aaaa", Namespace: "hive-aaaa",
 				BuildkitEnabled: true,
 				BrowserEnabled:  true,
 			},
-			wantLevel:   "baseline",
-			wantReasons: []string{"browser: runs as root with added capabilities"},
+			wantLevel:   "restricted",
+			wantReasons: nil,
 		},
 		{
 			name: "buildkit only is restricted",
@@ -97,7 +97,7 @@ func TestPodSecurityFor(t *testing.T) {
 func TestNamespaceLabelPSA(t *testing.T) {
 	ctx := context.Background()
 
-	// --- Create with browser → baseline ---
+	// --- Create with browser → restricted (new browser image runs as non-root) ---
 	client := fake.NewSimpleClientset()
 	p := &Provisioner{k8s: client}
 	specBrowser := StoredSpec{
@@ -111,8 +111,8 @@ func TestNamespaceLabelPSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ns.Labels["pod-security.kubernetes.io/enforce"] != "baseline" {
-		t.Errorf("browser namespace enforce = %q, want baseline", ns.Labels["pod-security.kubernetes.io/enforce"])
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Errorf("browser namespace enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 
 	// --- Create plain → restricted ---
@@ -145,7 +145,7 @@ func TestNamespaceLabelPSA(t *testing.T) {
 		t.Errorf("buildkit (rootless) namespace enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 
-	// --- Update: toggle browser off → re-labels to restricted ---
+	// --- Update: toggle browser off → stays restricted ---
 	specNoBrowser := StoredSpec{
 		Name: "dev", ID: "bbbb", Namespace: "hive-bbbb",
 		BrowserEnabled: false,
@@ -161,7 +161,7 @@ func TestNamespaceLabelPSA(t *testing.T) {
 		t.Errorf("after disabling browser enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 
-	// --- Update: toggle browser back on → re-labels to baseline ---
+	// --- Update: toggle browser back on → stays restricted ---
 	specBrowser2 := StoredSpec{
 		Name: "dev", ID: "bbbb", Namespace: "hive-bbbb",
 		BrowserEnabled: true,
@@ -173,8 +173,8 @@ func TestNamespaceLabelPSA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ns.Labels["pod-security.kubernetes.io/enforce"] != "baseline" {
-		t.Errorf("after re-enabling browser enforce = %q, want baseline", ns.Labels["pod-security.kubernetes.io/enforce"])
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Errorf("after re-enabling browser enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 }
 

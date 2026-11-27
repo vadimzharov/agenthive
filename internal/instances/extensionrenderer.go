@@ -36,11 +36,11 @@ func NewExtensionRenderer(c client.Client, namespace string) *ExtensionRenderer 
 }
 
 // isHardcodedCatalogID returns true if id is a built-in catalog entry
-// (toolbox, terminal, browser, buildkit, registry, code-server, k8s-sandbox)
+// (toolbox, terminal, browser, browser-headless, buildkit, registry, code-server, k8s-sandbox)
 // that does not have a corresponding AgentCapability CR.
 func isHardcodedCatalogID(id string) bool {
 	switch id {
-	case "toolbox", "terminal", "browser", "buildkit":
+	case "toolbox", "terminal", "browser", "browser-headless", "buildkit":
 		return true
 	}
 	return false
