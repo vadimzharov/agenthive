@@ -482,9 +482,9 @@ summarizes the security posture of each container.
 
 | Component | Runs as | Capabilities | Seccomp / AppArmor | Namespace (PSA) | SA token | Network |
 |---|---|---|---|---|---|---|
-| opencode (persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted, or baseline with browser) | agent-only (projected volume), no sidecar mount | default-deny ingress; `allow-exposed-ports` on UI ports |
-| agent (Claude/Codex, persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | agent-only (projected volume), no sidecar mount | same as opencode |
-| task (Job) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | agent-only (projected volume), no sidecar mount | same as opencode |
+| opencode (persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted) | agent-only (projected volume), no sidecar mount | default-deny ingress; `allow-exposed-ports` on UI ports |
+| agent (Claude/Codex, persistent) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted) | agent-only (projected volume), no sidecar mount | same as opencode |
+| task (Job) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted) | agent-only (projected volume), no sidecar mount | same as opencode |
 | passwd-init (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | agent-runtime-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | agent-tools-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
