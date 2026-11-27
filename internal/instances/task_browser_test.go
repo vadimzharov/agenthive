@@ -321,11 +321,13 @@ func TestTaskJobBrowserSidecar(t *testing.T) {
 				if ic.RestartPolicy == nil || *ic.RestartPolicy != "Always" {
 					t.Errorf("browser init container missing restartPolicy: Always, got: %v", ic.RestartPolicy)
 				}
-				// Check startup probe on port 9222.
-				if ic.StartupProbe == nil || ic.StartupProbe.TCPSocket == nil {
-					t.Error("browser init container missing TCP startup probe")
-				} else if ic.StartupProbe.TCPSocket.Port.IntVal != 9222 {
-					t.Errorf("browser startup probe port = %d, want 9222", ic.StartupProbe.TCPSocket.Port.IntVal)
+				// Check startup probe on port 9222 (exec probe checking /dev/tcp/127.0.0.1/9222).
+				if ic.StartupProbe == nil {
+					t.Error("browser init container missing startup probe")
+				} else if ic.StartupProbe.Exec == nil {
+					t.Error("browser init container startup probe must be exec type")
+				} else if !strings.Contains(strings.Join(ic.StartupProbe.Exec.Command, " "), "9222") {
+					t.Error("browser init container startup probe must check port 9222")
 				}
 			}
 		}
@@ -520,4 +522,95 @@ func TestBrowserSkillContainsTaskModeNote(t *testing.T) {
 		}
 	}
 	t.Fatal("skill-configmaps.yaml not rendered")
+}
+
+func TestHeadlessSkillConfigMapNonEmpty(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+
+	chart, err := loader.LoadDir(dir + "/agenthive-instance")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rawValues := map[string]interface{}{
+		"agentType":       "opencode",
+		"mode":            "task",
+		"task":            map[string]interface{}{"instructions": "probe"},
+		"browserHeadless": map[string]interface{}{"enabled": true},
+		"runtimeImage": map[string]interface{}{
+			"repository": "example/runtime",
+			"tag":        "test",
+		},
+		"image": map[string]interface{}{
+			"repository": "example/agent",
+			"tag":        "test",
+		},
+		"toolbox": map[string]interface{}{"enabled": false},
+		"skills": map[string]interface{}{
+			"browser-headless": map[string]interface{}{
+				"enabled": true,
+				"content": "headless browser skill content\n",
+			},
+		},
+		"buildkit": map[string]interface{}{"enabled": true, "namespace": "test-build"},
+	}
+
+	values, err := chartutil.ToRenderValues(chart, rawValues, chartutil.ReleaseOptions{Name: "test", Namespace: "default"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := engine.Render(chart, values)
+	if err != nil {
+		t.Fatalf("rendering task chart: %v", err)
+	}
+
+	var found bool
+	for name, content := range rendered {
+		if strings.HasSuffix(name, "skill-configmaps.yaml") {
+			// Parse the ConfigMap documents
+			docs := strings.Split(content, "---\n")
+			for _, doc := range docs {
+				if !strings.Contains(doc, "test-skill-browser-headless") {
+					continue
+				}
+				found = true
+				// Check SKILL.md is non-empty and substantial
+				if !strings.Contains(doc, "headless browser skill content") {
+					t.Error("headless skill ConfigMap should have non-empty SKILL.md")
+				}
+				// Check cdpshot.mjs is present
+				if !strings.Contains(doc, "cdpshot.mjs") {
+					t.Error("headless skill ConfigMap should include cdpshot.mjs")
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("headless skill ConfigMap not rendered")
+	}
+}
+
+// TestHeadlessCDPShotIdentical asserts that the cdpshot.mjs shipped with
+// the headless skill is byte-identical to the one shipped with the full
+// browser skill, so they stay in sync.
+func TestHeadlessCDPShotIdentical(t *testing.T) {
+	browserData, err := charts.AgentHiveInstanceFS.ReadFile("agenthive-instance/files/skills/browser/cdpshot.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headlessData, err := charts.AgentHiveInstanceFS.ReadFile("agenthive-instance/files/skills/browser-headless/cdpshot.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(browserData) != len(headlessData) {
+		t.Fatalf("browser cdpshot.mjs (%d bytes) != headless cdpshot.mjs (%d bytes)", len(browserData), len(headlessData))
+	}
+	for i := range browserData {
+		if browserData[i] != headlessData[i] {
+			t.Fatalf("browser cdpshot.mjs and headless cdpshot.mjs differ at byte %d", i)
+		}
+	}
 }

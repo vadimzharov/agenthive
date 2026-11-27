@@ -490,7 +490,7 @@ summarizes the security posture of each container.
 | agent-tools-copy (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | ssh-stage (init) | UID/GID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` | same pod | same pod |
 | clone (Clone Job) | UID 1000, non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | off | no dedicated NP |
-| browser (sidecar) | UID/GID 0 (root) | drop ALL + CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID | RuntimeDefault | `hive-<id>` (**baseline**) | no token | port 5800 via `allow-exposed-ports`; `:9222` (CDP) localhost-only |
+| browser (sidecar, full or headless) | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>` (**restricted**) | no token | port 5800 via `allow-exposed-ports` (full only); `:9222` (CDP) localhost-only |
 | code-server (sidecar) | non-root | drop ALL | RuntimeDefault | `hive-<id>` (restricted/baseline) | no token | port 8080 via `allow-exposed-ports` |
 | registry | UID/GID 1000, non-root, readOnlyRootFS | drop ALL | RuntimeDefault | `hive-<id>-registry` (**restricted**) | off | `allow-registry-from-agent` and `allow-registry-from-buildkit` on TCP 5000 (this agent and its buildkitd only) |
 | buildkitd (rootless, default) | UID/GID 1000 | drop ALL + SETUID, SETGID | **Unconfined** (both) | `hive-<id>-build` (**privileged**) | off | ingress `:1234` from agent ns with `agenthive.io/buildkit-client: "true"` |
@@ -514,14 +514,17 @@ summarizes the security posture of each container.
   to completion before the main containers start.
 - **Clone Job** runs as UID 1000 with no SA token — it only needs to clone
   a git repository into an emptyDir volume at install time.
-- **Browser (Chromium)** runs as root with additional capabilities
-  because the image's init system (s6/cont-init) starts as root to chown
-  its configuration directories and then drops to UID 1000. Chromium's
-  own sandbox is *disabled* (the image uses its documented unprivileged
-  fallback). The capabilities (`setuid`/`setgid`, `dac_override`/`fowner`,
-  `net_bind_service`) are for the init process, not for Chromium's
-  sandbox. The browser stays within `baseline` PSA (no privileged
-  container, no hostPath). It is the only component that forces the agent
+- **Browser (Chromium, full or headless)** runs as UID/GID 1000 with a
+  read-only root filesystem and all capabilities dropped. Chromium's own
+  sandbox is *disabled* — `--no-sandbox` is required because the
+  `restricted` Pod Security Standard does not allow the `CAP_SYS_ADMIN`
+  capability that Chromium's Zygote sandbox needs. This is documented and
+  accepted: the pod itself provides the isolation boundary (non-root,
+  dropped capabilities, seccomp RuntimeDefault, network policies). The
+  browser container shows an "unsupported command-line flag: --no-sandbox"
+  infobar at the top of every session; this is expected and harmless. The
+  full browser image (with noVNC) and the headless image (CDP only) both
+  run under `restricted` PSA — the browser no longer forces the agent
   namespace down from `restricted` to `baseline`.
 - **code-server** runs non-root with all capabilities dropped. It only
   serves the VS Code web UI.
@@ -564,16 +567,16 @@ Each instance can span several namespaces:
 
 | Namespace | PSA enforce | PSA audit/warn | Purpose |
 |---|---|---|---|
-| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | `restricted` | Agent pod, sidecars (browser, code-server), init containers |
+| `hive-<id>` | `restricted` | `restricted` | Agent pod, sidecars (browser, code-server), init containers |
 | `hive-<id>-build` | `privileged` | `restricted` | buildkitd Deployment + Service + PVC (required for rootless buildkitd's Unconfined seccomp/AppArmor) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | `restricted` | Agent-deployed workloads via k8s-sandbox capability |
 | `hive-<id>-registry` | `restricted` | `restricted` | Container registry Deployment + Service + PVC (registry:2, on port 5000) |
 | `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | `restricted` | Capability namespace for extensions with a `namespace` block (e.g. registry) |
 
-The browser sidecar is the only component that lowers `hive-<id>` from
-`restricted` to `baseline`. Buildkitd no longer affects the agent
-namespace — it always runs in `hive-<id>-build` with PSA `privileged`,
-regardless of isolation mode.
+The browser sidecar (full or headless) runs under `restricted` PSA and no
+longer forces the agent namespace down to `baseline`. Buildkitd no longer
+affects the agent namespace — it always runs in `hive-<id>-build` with
+PSA `privileged`, regardless of isolation mode.
 
 The sandbox namespace defaults to `restricted`. Set it to `baseline`
 through the Settings API when workloads need to run as root (for example,

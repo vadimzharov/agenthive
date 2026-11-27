@@ -451,7 +451,23 @@ create_headless_row() {
         cleanup_row_ids "$row"
         return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, no browser service, clone clean (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
+    # Verify headless skill ConfigMap has non-empty SKILL.md and cdpshot.mjs
+    local cm_data skill_size
+    cm_data=$(kubectl get cm -n "hive-$id" -o json 2>/dev/null | jq -r '[.items[] | select(.metadata.name | test("skill-browser-headless$"))] | .[0] // empty' 2>/dev/null) || true
+    if [[ -n "$cm_data" ]]; then
+        skill_size=$(echo "$cm_data" | jq -r '.data["SKILL.md"] | length // 0')
+        if [[ "$skill_size" -lt 100 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "headless skill SKILL.md too small (${skill_size} bytes)"
+            cleanup_row_ids "$row"
+            return 0
+        fi
+        if ! echo "$cm_data" | jq -e '.data["cdpshot.mjs"]' >/dev/null 2>&1; then
+            fail_row "$row" "$((SECONDS-start))s" 'headless skill ConfigMap missing cdpshot.mjs'
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    fi
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, no browser service, clone clean, skill OK (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
     cleanup_row_ids "$row"
 }
 

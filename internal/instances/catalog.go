@@ -59,9 +59,10 @@ type CapabilityRequires struct {
 
 // CapabilityCompat describes which agent types and modes a capability supports.
 type CapabilityCompat struct {
-	AgentTypes []string `json:"agentTypes"`
-	Modes      []string `json:"modes"`
-	BuiltInFor []string `json:"builtInFor,omitempty"`
+	AgentTypes    []string `json:"agentTypes"`
+	Modes         []string `json:"modes"`
+	BuiltInFor    []string `json:"builtInFor,omitempty"`
+	ConflictsWith []string `json:"conflictsWith,omitempty"`
 }
 
 // CapabilityAdds describes what infrastructure a capability adds.
@@ -245,7 +246,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 	case "browser":
 		info.HiveLabel = labels.BrowserLabel
 		info.Requires = &CapabilityRequires{Toolbox: true}
-		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}, ConflictsWith: []string{"browser-headless"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
 		info.Skill = &SkillInfo{Name: "browser"}
 		info.Settings = []SettingSchema{
@@ -260,9 +261,9 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 	case "browser-headless":
 		info.HiveLabel = labels.BrowserLabel + "-H"
 		info.Requires = &CapabilityRequires{Toolbox: true}
-		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}, ConflictsWith: []string{"browser"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{"browser"}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{}}
-		info.Skill = &SkillInfo{Name: "browser"}
+		info.Skill = &SkillInfo{Name: "browser-headless"}
 		info.Settings = []SettingSchema{}
 		info.FleetSettings = []SettingSchema{
 			{Key: "image", Type: "image", Default: json.RawMessage(`{"repository":"` + defaultBrowserHeadlessRepository + `","tag":"` + defaultBrowserHeadlessTag + `"}`)},

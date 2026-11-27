@@ -54,6 +54,11 @@ func newBrowserProxy(
 		req.Header.Del("Accept-Encoding")
 	}
 	proxy.ModifyResponse = func(resp *http.Response) error {
+		// Rewrite the browser image's redirect from resize=remote to
+		// resize=scale so noVNC fills the iframe pane (issue #317).
+		if loc := resp.Header.Get("Location"); loc != "" && strings.Contains(loc, "resize=remote") {
+			resp.Header.Set("Location", strings.Replace(loc, "resize=remote", "resize=scale", 1))
+		}
 		modifyProxyResponse(resp, novncShimScript, true)
 		// Strip the WWW-Authenticate header so the client doesn't see
 		// the upstream's 401 challenges.

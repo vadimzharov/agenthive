@@ -290,7 +290,7 @@ func TestBrowserProxyStripsWWWAuthenticate(t *testing.T) {
 
 func TestBrowserProxyPassthroughRedirect(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Location", "/vnc.html")
+		w.Header().Set("Location", "/vnc.html?autoconnect=1&resize=remote&path=websockify")
 		w.WriteHeader(http.StatusFound)
 	}))
 	defer upstream.Close()
@@ -303,9 +303,9 @@ func TestBrowserProxyPassthroughRedirect(t *testing.T) {
 	rec := httptest.NewRecorder()
 	proxy.ServeHTTP(rec, req)
 
-	// Redirect should pass through unchanged
-	if loc := rec.Header().Get("Location"); loc != "/vnc.html" {
-		t.Errorf("Location = %q, want %q", loc, "/vnc.html")
+	// resize=remote should be rewritten to resize=scale
+	if loc := rec.Header().Get("Location"); loc != "/vnc.html?autoconnect=1&resize=scale&path=websockify" {
+		t.Errorf("Location = %q, want resize=scale", loc)
 	}
 }
 

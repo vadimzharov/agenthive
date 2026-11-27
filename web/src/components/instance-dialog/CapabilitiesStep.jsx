@@ -135,6 +135,19 @@ export function CapabilitiesStep({
     if (!cap) return;
     if (cap.requires?.adminOnly && !isAdmin) return;
     if (cap.requires?.toolbox && !toolboxEnabled) return;
+    // Mutual exclusion: browser and browser-headless conflict.
+    const conflicts = cap.compatibility?.conflictsWith;
+    if (conflicts) {
+      const conflictingId = conflicts.find((id) => Object.hasOwn(selected, id));
+      if (conflictingId) {
+        const next = { ...selected };
+        delete next[conflictingId];
+        onChange({ ...next, [item.id]: {} });
+        setPickerOpen(false);
+        setOpenId(item.id);
+        return;
+      }
+    }
     // The Toolbox keeps the delivery default the old Agent-step checkbox set.
     onChange({ ...selected, [item.id]: item.id === "toolbox" ? { delivery: "copy" } : {} });
     // Adding opens the new capability's settings in place.
