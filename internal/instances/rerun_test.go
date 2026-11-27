@@ -288,6 +288,9 @@ func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
 	if cr.Status.TaskStatus != "Running" {
 		t.Fatalf("TaskStatus = %q, want Running", cr.Status.TaskStatus)
 	}
+	if cr.Status.TaskStartedAt != nil {
+		t.Fatal("TaskStartedAt should be nil after rerun")
+	}
 	if cr.Status.TaskCompletedAt != nil {
 		t.Fatal("TaskCompletedAt should be nil after rerun")
 	}
@@ -338,6 +341,44 @@ func mustSaveSpec(t *testing.T, store *Store, spec StoredSpec) {
 
 // TestJobRunFromAnnotation verifies the run-annotation helper used by
 // captureTaskResult to detect stale Jobs (issue #194).
+func TestCaptureTaskResultRecordsTimesFromAlreadyTerminatedAgent(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "task-times", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Mode: "task", TaskRun: 1, TaskStatus: "Running"}
+	createTestCR(t, p, spec, 2, "req-task")
+	startedAt := time.Date(2026, time.November, 27, 14, 2, 11, 0, time.UTC)
+	finishedAt := startedAt.Add(time.Minute)
+	job := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace, UID: "task-job-uid", Annotations: map[string]string{"agenthive.io/task-run": "1"}},
+		Status:     batchv1.JobStatus{Succeeded: 1},
+	}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}, OwnerReferences: []metav1.OwnerReference{{UID: job.UID}}},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+			StartedAt: metav1.NewTime(startedAt), FinishedAt: metav1.NewTime(finishedAt),
+		}}}}},
+	}
+	if _, err := client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.captureTaskResult(ctx, spec); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Status.TaskStartedAt == nil || !cr.Status.TaskStartedAt.Time.Equal(startedAt) {
+		t.Fatalf("TaskStartedAt = %v, want %v", cr.Status.TaskStartedAt, startedAt)
+	}
+	if cr.Status.TaskCompletedAt == nil || !cr.Status.TaskCompletedAt.Time.Equal(finishedAt) {
+		t.Fatalf("TaskCompletedAt = %v, want %v", cr.Status.TaskCompletedAt, finishedAt)
+	}
+}
+
 func TestCaptureTaskResultIgnoresAnnotationlessOldJobOnFirstRerun(t *testing.T) {
 	p, client := newReconcileTestProvisioner(t)
 	ctx := context.Background()

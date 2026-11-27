@@ -680,6 +680,7 @@ func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance
 	// (b) One status write: reset task status and update observedTaskRun.
 	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
 		s.TaskStatus = "Running"
+		s.TaskStartedAt = nil
 		s.TaskCompletedAt = nil
 		s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
 	}); err != nil {

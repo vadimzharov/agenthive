@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ListChecks } from "lucide-react";
+import { Bot, ListChecks } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
+import { taskCompactLine } from "../lib/taskTimes";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -441,12 +442,22 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
 
 // The hub's tooltip: name, agent and phase, then (issue #42) the step in
 // progress or why it's Degraded/Failed, on a second line.
+// For tasks, includes timing info.
 function hubTip(instance, agentLabel, tipMode) {
-  const head = `${instance.spec.name} — ${agentLabel}${tipMode} · ${instance.phase}`;
+  const modeLabel = instance.spec.mode === "task" ? "One-shot task" : "Persistent agent";
+  const head = `${instance.spec.name} — ${agentLabel} · ${modeLabel} · ${instance.phase}`;
   const progress = stepProgress(instance);
   const reason = statusReason(instance);
   let detail = reason?.text || "";
   if (progress?.step.state === "Running" && ["Provisioning", "Updating"].includes(instance.phase)) detail = `Step ${progress.index}/${progress.total}: ${detail || progress.step.name}`;
+  if (instance.spec.mode === "task") {
+    const compact = taskCompactLine(
+      instance.taskStartedAt ? new Date(instance.taskStartedAt) : null,
+      instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null,
+      instance.phase
+    );
+    if (compact) detail = detail ? `${detail}; ${compact}` : compact;
+  }
   if (detail.length > 90) detail = detail.slice(0, 89) + "…";
   return detail ? `${head}\n${detail}` : head;
 }
@@ -455,7 +466,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
-  const tipMode = isTask ? " · Task" : "";
+  const tipMode = "";
   return (
     <Hex
       left={pos.left}
@@ -466,7 +477,10 @@ function HubHex({ instance, pos, w, h, onRestart }) {
       style={{ "--glow": PHASE_GLOW_HUE[phase] || "43 96% 56%" }}
       tip={hubTip(instance, agentLabel, tipMode)}
     >
-      <span className="max-w-[92px] truncate text-sm font-bold leading-tight">{instance.spec.name}</span>
+      <span className="flex max-w-[92px] items-center gap-1 truncate text-sm font-bold leading-tight">
+        {isTask ? <ListChecks className="h-3 w-3 shrink-0" /> : <Bot className="h-3 w-3 shrink-0" />}
+        {instance.spec.name}
+      </span>
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>

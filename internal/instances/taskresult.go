@@ -9,6 +9,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 )
 
 // taskOutputCap bounds a task's captured output (the tail is kept).
@@ -35,6 +36,42 @@ func parseTaskRun(s string) int {
 	var n int
 	_, _ = fmt.Sscanf(s, "%d", &n)
 	return n
+}
+
+func (p *Provisioner) taskContainerStartedAt(ctx context.Context, spec StoredSpec) *time.Time {
+	pod, err := findTaskPod(ctx, p.k8s, spec)
+	if err != nil {
+		return nil
+	}
+	for _, status := range pod.Status.ContainerStatuses {
+		if status.Name != "agent" {
+			continue
+		}
+		var startedAt time.Time
+		if status.State.Running != nil {
+			startedAt = status.State.Running.StartedAt.Time
+		} else if status.State.Terminated != nil {
+			startedAt = status.State.Terminated.StartedAt.Time
+		}
+		if !startedAt.IsZero() {
+			return &startedAt
+		}
+	}
+	return nil
+}
+
+func taskContainerFinishedAt(ctx context.Context, client kubernetes.Interface, spec StoredSpec) *time.Time {
+	pod, err := findTaskPod(ctx, client, spec)
+	if err != nil {
+		return nil
+	}
+	for _, status := range pod.Status.ContainerStatuses {
+		if status.Name == "agent" && status.State.Terminated != nil && !status.State.Terminated.FinishedAt.IsZero() {
+			finishedAt := status.State.Terminated.FinishedAt.Time
+			return &finishedAt
+		}
+	}
+	return nil
 }
 
 func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (bool, error) {
@@ -65,8 +102,31 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	if err != nil {
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
-	now := time.Now()
-	spec.TaskStatus, spec.TaskOutput, spec.TaskCompletedAt, spec.UpdatedAt = status, output, &now, now
+
+	// Determine taskStartedAt from the agent container in case the observe loop
+	// first sees the pod after it has already terminated.
+	startedAt := spec.TaskStartedAt
+	if startedAt == nil {
+		startedAt = p.taskContainerStartedAt(ctx, spec)
+	}
+
+	// Determine taskCompletedAt from the agent container's finishedAt,
+	// falling back to the Job's completionTime, then to now.
+	completedAt := taskContainerFinishedAt(ctx, p.k8s, spec)
+	if completedAt == nil && job.Status.CompletionTime != nil {
+		t := job.Status.CompletionTime.Time
+		completedAt = &t
+	}
+	if completedAt == nil {
+		now := time.Now()
+		completedAt = &now
+	}
+
+	spec.TaskStatus = status
+	spec.TaskOutput = output
+	spec.TaskStartedAt = startedAt
+	spec.TaskCompletedAt = completedAt
+	spec.UpdatedAt = time.Now()
 	if err := p.store.SaveTaskResult(ctx, spec); err != nil {
 		return false, fmt.Errorf("saving task result: %w", err)
 	}

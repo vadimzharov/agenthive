@@ -94,6 +94,15 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 				spec = crToSpec(cr)
 			}
 		}
+		if spec.Mode == "task" && spec.TaskStartedAt == nil {
+			if startedAt := p.taskContainerStartedAt(ctx, spec); startedAt != nil {
+				if err := p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {
+					s.TaskStartedAt = metaTime(*startedAt)
+				}); err != nil {
+					log.Printf("controller: task %q: recording taskStartedAt: %v", spec.Name, err)
+				}
+			}
+		}
 	}
 
 	var workload Phase

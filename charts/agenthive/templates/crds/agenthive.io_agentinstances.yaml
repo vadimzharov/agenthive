@@ -661,6 +661,9 @@ spec:
                 description: StepsRequest is the request (agenthive.io/request) Steps
                   belong to.
                 type: string
+              taskStartedAt:
+                format: date-time
+                type: string
               taskCompletedAt:
                 format: date-time
                 type: string

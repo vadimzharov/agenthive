@@ -375,6 +375,8 @@ type AgentInstanceStatus struct {
 	// +kubebuilder:validation:Enum="";Running;Succeeded;Failed
 	TaskStatus string `json:"taskStatus,omitempty"`
 	// +optional
+	TaskStartedAt *metav1.Time `json:"taskStartedAt,omitempty"`
+	// +optional
 	TaskCompletedAt *metav1.Time `json:"taskCompletedAt,omitempty"`
 	// ObservedTaskRun is the taskRun the controller last applied. The
 	// controller uses this to detect a rerun and tear down the old Job

@@ -12,6 +12,7 @@ import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
+import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -170,6 +171,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           <span className="min-w-0 truncate font-medium text-sm" title={name}>
             {name}
           </span>
+          <ModeIcon instance={instance} />
           {instance.spec.namespace && (
             <span className="min-w-0 shrink-[100] truncate font-mono text-xs text-muted-foreground" title="Kubernetes namespace">
               {instance.spec.namespace}

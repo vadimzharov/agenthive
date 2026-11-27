@@ -1579,6 +1579,7 @@ func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, s
 	inst.CloneTargets = planClone(spec.cloneRepos(), spec.CloneIntoSubdir)
 	inst.TaskStatus = spec.TaskStatus
 	inst.TaskOutput = spec.TaskOutput
+	inst.TaskStartedAt = spec.TaskStartedAt
 	inst.TaskCompletedAt = spec.TaskCompletedAt
 	inst.RestartState = p.computeRestartState(ctx, spec)
 	inst.SkillsOutdated = computeSkillsOutdated(spec, library)

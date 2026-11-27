@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./ui/button";
+import { useTicker } from "../lib/useTicker";
+import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
 const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
@@ -239,6 +241,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange 
 			<p className="text-sm text-muted-foreground mb-3">
 				<span className="font-medium text-foreground">Instructions:</span> {instance.spec.taskInstructions}
 			</p>
+			<TaskSummaryBar instance={instance} isRunning={isRunning} />
 
 			{isRunning ? (
 				<div>
@@ -266,6 +269,61 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange 
 					itself recorded).
 				</p>
 			)}
+		</div>
+	);
+}
+
+// Summary bar above the task log: start, end, duration, status.
+function TaskSummaryBar({ instance, isRunning }) {
+	const startedAt = instance.taskStartedAt ? new Date(instance.taskStartedAt) : null;
+	const completedAt = instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null;
+	const isFinished = !isRunning && instance.taskStatus;
+
+	useTicker(isRunning && !!startedAt);
+
+	const parts = [];
+	if (startedAt) {
+		parts.push(
+			<span key="start" title={formatLocalTimestamp(startedAt)}>
+				Started {formatLocalTime(startedAt)}
+			</span>
+		);
+	}
+	if (completedAt) {
+		parts.push(
+			<span key="end" title={formatLocalTimestamp(completedAt)}>
+				· Finished {formatShortTime(completedAt)}
+			</span>
+		);
+	}
+	if (startedAt && completedAt) {
+		parts.push(
+			<span key="dur">
+				· {formatDuration(completedAt.getTime() - startedAt.getTime())}
+			</span>
+		);
+	}
+	if (startedAt && isRunning) {
+		parts.push(
+			<span key="dur">
+				· {formatDuration(Date.now() - startedAt.getTime())}
+			</span>
+		);
+	}
+	if (isFinished) {
+		parts.push(
+			<span key="status">{instance.taskStatus}</span>
+		);
+	}
+	if (parts.length === 0) return null;
+
+	return (
+		<div className="mb-3 flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+			{parts.map((p, i) => (
+				<React.Fragment key={i}>
+					{p}
+				</React.Fragment>
+			))}
 		</div>
 	);
 }
