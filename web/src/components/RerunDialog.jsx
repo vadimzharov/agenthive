@@ -10,12 +10,16 @@ export function RerunDialog({ instance, open, onOpenChange, onRerun }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
+  // Prefill once per opening. Not on every instance refresh: the instance
+  // object is replaced on each poll, which would overwrite what the user
+  // is typing.
   useEffect(() => {
     if (open) {
       setInstructions(instance?.spec.taskInstructions || "");
       setError("");
     }
-  }, [open, instance]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, instance?.spec.id]);
 
   async function handleRerun() {
     setPending(true);
