@@ -98,6 +98,8 @@ class BuildInRepo(unittest.TestCase):
         self.git("config", "user.name", "t")
         self.write("charts/agenthive/values.yaml", "ingress:\n  host: a\n")
         self.write("agents/agent-tools/Dockerfile", "FROM scratch\n")
+        self.write("agents/browser/Dockerfile", "FROM scratch\n")
+        self.write("agents/browser-headless/Dockerfile", "FROM scratch\n")
         self.commit("chore: initial")
         self.git("tag", "v0.1.0")
         self.git("tag", "agent-tools-v0.1.0")
@@ -157,6 +159,20 @@ class BuildInRepo(unittest.TestCase):
         self.assertIn("- **tools:** use alpine (#2)", notes)
         self.assertNotIn("several hosts", notes)
         self.assertNotIn("Chart values changes", notes)
+
+    def test_browser_release_only_lists_both_browser_images(self):
+        self.git("tag", "browser-v0.1.0")
+        self.write("agents/browser/Dockerfile", "FROM alpine\n")
+        self.commit("feat(browser): add full image (#7)")
+        self.write("agents/browser-headless/Dockerfile", "FROM alpine\n")
+        self.commit("feat(browser): add headless image (#8)")
+        self.write("agents/agent-tools/Dockerfile", "FROM busybox\n")
+        self.commit("fix(tools): unrelated change (#9)")
+        self.git("tag", "browser-v0.1.1")
+        notes = rn.build("browser-v0.1.1", "o/r", fetch_pr_bodies=False)
+        self.assertIn("add full image (#7)", notes)
+        self.assertIn("add headless image (#8)", notes)
+        self.assertNotIn("unrelated change", notes)
 
     def test_first_release(self):
         self.assertEqual(rn.build("v0.1.0", "o/r"), "First release.\n")
