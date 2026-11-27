@@ -50,6 +50,8 @@ while :; do
     DISPLAY=:99 chromium \
         --no-sandbox \
         --disable-gpu \
+        --disable-crash-reporter \
+        --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \
         --user-data-dir="$USER_DATA_DIR" \
         --remote-debugging-address=127.0.0.1 \
         --remote-debugging-port=9222 \
