@@ -18,7 +18,19 @@ export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
 # Ensure XDG/config directories exist under the home emptyDir.
-mkdir -p /home/codex/.codex /home/codex/.cache
+mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp
+
+for path in /home/codex/.codex/packages /home/codex/.codex/.tmp; do
+    if [ -L "$path" ] || [ -e "$path" ]; then
+        if [ -d "$path" ] && [ ! -L "$path" ]; then
+            rm -rf "$path"
+        else
+            rm -f "$path"
+        fi
+    fi
+done
+ln -s /home/codex/.cache/codex/packages /home/codex/.codex/packages
+ln -s /home/codex/.cache/codex/tmp /home/codex/.codex/.tmp
 
 # Guarded: with the toolbox off (issue #102) the minimal agent-runtime
 # image has no git at all, and `set -e` would end the container here.
