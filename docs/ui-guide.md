@@ -558,7 +558,7 @@ headless browser provides a `browser-headless` skill (with `cdpshot.mjs`)
 for tasks and agents that only need to drive a browser programmatically.
 Selecting one browser automatically deselects the other.
 
-![Create dialog — Browser and Headless browser options](images/create-browser-choice.png)
+![Capabilities step with the Browser added (Web UI off); Headless browser is in the Add capability picker](images/create-browser-choice.png)
 
 ### Volume retention
 
