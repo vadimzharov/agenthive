@@ -108,6 +108,11 @@ export const api = {
   // Rolls the instance's pods so they pick up edits that didn't restart
   // them on save -- the "Restart pending" badge (issue #48).
   restartInstance: (id) => request(`/api/instances/${encodeURIComponent(id)}/restart`, { method: "POST", headers: { "Content-Type": "application/json" } }),
+  rerunInstance: (id, payload) => request(`/api/instances/${encodeURIComponent(id)}/rerun`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  }),
   // Admin owners overview and bulk move (issue #275). rekeyOwner resolves
   // with { status, body } instead of throwing on 409, so the caller can
   // show which names clash.

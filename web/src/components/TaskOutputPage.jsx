@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./ui/button";
+import { RotateCcw } from "lucide-react";
 import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
 
@@ -18,7 +19,7 @@ function taskJobName(spec) {
 // maxLogLines caps the in-memory line buffer to prevent unbounded growth.
 const maxLogLines = 10000;
 
-export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange }) {
+export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange, onRerun }) {
 	// All hooks must be before any early return (React rules of hooks).
 	const [logLines, setLogLines] = useState([]);
 	const [follow, setFollow] = useState(true);
@@ -36,6 +37,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange 
 	followRef.current = follow;
 
 	const id = instance ? instance.spec.id : "";
+	const taskRun = instance?.spec.taskRun || 1;
 	const isRunning =
 		instance && (instance.taskStatus === "Running" || !instance.taskStatus);
 
@@ -68,6 +70,17 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange 
 	// Open SSE stream when task is running. Effect depends only on
 	// instance and isRunning — follow is read from a ref to avoid
 	// re-opening on every scroll toggle.
+	useEffect(() => {
+		setLogLines([]);
+		setStreamDone(false);
+		setReconnecting(false);
+		setWaitingForPod(false);
+		lastEventIdRef.current = "";
+		doneRef.current = false;
+		hasReceivedLineRef.current = false;
+		stopOutputPoll();
+	}, [id, taskRun, stopOutputPoll]);
+
 	useEffect(() => {
 		if (!isRunning || !id) return;
 
@@ -185,7 +198,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange 
 			}
 			eventSourceRef.current = null;
 		};
-	}, [id, isRunning, onRefresh, scrollToBottom]);
+	}, [id, isRunning, taskRun, onRefresh, scrollToBottom]);
 
 	// After done, if the instance is finished but taskOutput is missing,
 	// poll for it (the controller captures it after the Job completes).
@@ -223,10 +236,15 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange 
 					Follow
 				</label>
 				<Button variant="ghost" size="sm" onClick={onRefresh}>Refresh</Button>
+				{(instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed") && onRerun && (
+					<Button variant="secondary" size="sm" onClick={onRerun}>
+						<RotateCcw className="h-3.5 w-3.5" /> Re-run
+					</Button>
+				)}
 			</div>
 		);
 		return () => onControlsChange(null);
-	}, [follow, onControlsChange, onRefresh, reconnecting, waitingForPod]);
+	}, [follow, instance?.taskStatus, onControlsChange, onRefresh, onRerun, reconnecting, waitingForPod]);
 
 	if (loading) {
 		return <p className="text-sm text-muted-foreground">Loading…</p>;
