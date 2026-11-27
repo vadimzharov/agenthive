@@ -57,4 +57,3 @@ func validateQuantities(fields map[string]string, requiredFields ...string) erro
 	}
 	return nil
 }
-
