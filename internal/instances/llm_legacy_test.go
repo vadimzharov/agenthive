@@ -225,3 +225,45 @@ func TestBuildCodexConfigTOMLSandboxAndTUI(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildCodexConfigTOMLGatewayTopLevelKeys(t *testing.T) {
+	// Regression: previously [shell_environment_policy] and [tui] were
+	// written BEFORE the gateway's bare keys (model, model_provider),
+	// causing TOML to place them inside [tui] instead of at the top
+	// level. This broke the gateway for both interactive and task mode.
+	out, err := buildCodexConfigTOML(StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var parsed map[string]interface{}
+	if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
+		t.Fatalf("invalid TOML: %v\n%s", err, out)
+	}
+
+	// model and model_provider must be top-level, not inside tui.
+	if parsed["model"] != "m" {
+		t.Errorf("top-level model = %v, want m", parsed["model"])
+	}
+	if parsed["model_provider"] != "llm" {
+		t.Errorf("top-level model_provider = %v, want llm", parsed["model_provider"])
+	}
+	if parsed["sandbox_mode"] != "danger-full-access" {
+		t.Errorf("top-level sandbox_mode = %v, want danger-full-access", parsed["sandbox_mode"])
+	}
+
+	// Confirm tui table does NOT contain model or model_provider.
+	tui, ok := parsed["tui"].(map[string]interface{})
+	if !ok {
+		t.Fatal("missing [tui] table")
+	}
+	if _, hasModel := tui["model"]; hasModel {
+		t.Error("tui.model must not exist — model is a top-level key")
+	}
+	if _, hasMP := tui["model_provider"]; hasMP {
+		t.Error("tui.model_provider must not exist — model_provider is a top-level key")
+	}
+	if tui["alternate_screen"] != "never" {
+		t.Errorf("tui.alternate_screen = %v, want never", tui["alternate_screen"])
+	}
+}
