@@ -111,7 +111,7 @@ export default function App() {
       setPermissionError("");
       setSessionExpired(false);
       // Refresh instances after login so the agent-ID check has data (issue #252).
-      refreshInstances();
+      refreshInstancesRef.current?.();
       // Restore the page the user was trying to reach before login (issue #252).
       const router = routerRef.current;
       if (router) {
@@ -128,7 +128,7 @@ export default function App() {
     } catch (err) {
       setLoginError(err.message);
     }
-  }, [refreshInstances]);
+  }, []);
 
   // Router integration (issue #252).
   const routerRef = useRef(null);
@@ -219,6 +219,10 @@ export default function App() {
     setInstancesLoading,
     getBusy
   );
+  // Ref so handleLogin (declared before refreshInstances) can call it
+  // without a TDZ error (issue #252).
+  const refreshInstancesRef = useRef(null);
+  refreshInstancesRef.current = refreshInstances;
 
   // The dialog closes once the fast pre-flight passes (InstanceDialog's
   // handleSubmit); Create then returns 202 as soon as the record is
