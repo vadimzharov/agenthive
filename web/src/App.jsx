@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
@@ -14,13 +14,20 @@ import { LoginPage } from "./components/LoginPage";
 import { Button } from "./components/ui/button";
 import { api } from "./lib/api";
 import { useInstancesPoll } from "./hooks/useInstancesPoll";
+import { parseLocation, pathForView, resolveTab, createRouter } from "./lib/router";
 
 // Instance list lives here, not inside AgentsPage, now that two things
 // need it in sync: the sidebar's per-instance nav rows and the Agents
 // table -- a create/delete anywhere has to be reflected in both without
 // a second, possibly-stale fetch.
 export default function App() {
-  const [view, setView] = useState({ type: "agents" });
+  // Parse initial view from the URL (issue #252).
+  const [view, setView] = useState(() => {
+    const parsed = parseLocation(window.location);
+    if (parsed) return parsed;
+    // Unknown path → /agents (canonical redirect happens in the effect below).
+    return { type: "agents" };
+  });
   const [instances, setInstances] = useState([]);
   const [instancesLoading, setInstancesLoading] = useState(true);
   const [instancesError, setInstancesError] = useState("");
@@ -54,7 +61,13 @@ export default function App() {
         setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       })
       .catch((err) => {
-        if (err.status === 401) setSessionExpired(true);
+        if (err.status === 401) {
+          // Save current URL for after login (issue #252).
+          // Router may not be ready on first mount, so also store on window.
+          const router = routerRef.current;
+          if (router) router.setLoginRedirect();
+          setSessionExpired(true);
+        }
       });
   }, []);
 
@@ -63,12 +76,15 @@ export default function App() {
     const handle401 = () => {
       setUser(null);
       setPermissionError("");
+      // Save current URL so after re-login the user returns here (issue #252).
+      const router = routerRef.current;
+      if (router) router.setLoginRedirect();
       setSessionExpired(true);
     };
     const handle403 = () => {
       // The server's 403 body is just "forbidden"; show what it means here.
       setPermissionError("You don't have permission to view this resource.");
-      setView({ type: "agents" });
+      navigate({ type: "agents" }, { replace: true });
     };
     window.addEventListener("auth-401", handle401);
     window.addEventListener("auth-403", handle403);
@@ -86,6 +102,18 @@ export default function App() {
       setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       setPermissionError("");
       setSessionExpired(false);
+      // Restore the page the user was trying to reach before login (issue #252).
+      const router = routerRef.current;
+      if (router) {
+        const redirect = router.getLoginRedirect();
+        if (redirect) {
+          const target = parseLocation(redirect);
+          if (target) {
+            router.navigate(target, { force: true, replace: true });
+            return;
+          }
+        }
+      }
       setView({ type: "agents" });
     } catch (err) {
       setLoginError(err.message);
@@ -96,15 +124,61 @@ export default function App() {
     await api.logout();
     setUser(null);
     setPermissionError("");
-    setView({ type: "login" });
+    navigate({ type: "login" }, { replace: true });
+  }, [navigate]);
+
+  // Router integration (issue #252).
+  const routerRef = useRef(null);
+  const viewRef = useRef(view);
+  viewRef.current = view;
+
+  // Initialize router and wire popstate on mount.
+  useEffect(() => {
+    const router = createRouter({
+      setView: (next) => {
+        setView(next);
+        viewRef.current = next;
+      },
+      getLeaveGuard: () => leaveGuardRef.current,
+      getCurrentView: () => viewRef.current,
+      pathForViewFn: pathForView,
+    });
+    routerRef.current = router;
+
+    // Canonical redirect: / → /agents (replaceState, no extra history entry).
+    if (window.location.pathname === "/") {
+      history.replaceState({ view: { type: "agents" } }, "", "/agents");
+      setView({ type: "agents" });
+      viewRef.current = { type: "agents" };
+    } else {
+      // Store the initial URL as the login redirect target, so if auth
+      // fails we show login and then restore this path after success.
+      router.setLoginRedirect();
+    }
+
+    window.addEventListener("popstate", router.onPopState);
+    return () => window.removeEventListener("popstate", router.onPopState);
   }, []);
 
+  // leaveGuard needs to be accessible from the router (which is created
+  // in the mount effect and doesn't re-run when leaveGuard changes).
+  const leaveGuardRef = useRef(null);
+  leaveGuardRef.current = leaveGuard;
+
   const navigate = useCallback(
-    (next, { force = false } = {}) => {
-      if (!force && leaveGuard && !leaveGuard()) return;
-      setView(next);
+    (next, { force = false, replace = false } = {}) => {
+      if (!force) {
+        const guard = leaveGuardRef.current;
+        if (guard && !guard()) return;
+      }
+      const router = routerRef.current;
+      if (router) {
+        router.navigate(next, { force: true, replace });
+      } else {
+        setView(next);
+      }
     },
-    [leaveGuard]
+    []
   );
 
   // Busy = any instance mid-change (not taskStatus "Running" — tasks
@@ -165,7 +239,33 @@ export default function App() {
   const showOwners = user?.role === "admin" && !!authMode && authMode !== "none";
 
   const isAdmin = user?.role === "admin";
-  const activeView = !isAdmin && ["settings", "harness"].includes(view.type) ? { type: "agents" } : view;
+
+  // Validate route permissions and agent IDs after auth + instances load
+  // (issue #252). Non-admin accessing admin-only pages, or unknown agent
+  // ID → replace with /agents and show a message.
+  useEffect(() => {
+    if (!user) return;
+    const router = routerRef.current;
+    if (!router) return;
+
+    // Non-admin accessing admin-only pages.
+    if (!isAdmin && ["settings", "harness"].includes(view.type)) {
+      setPermissionError("You don't have permission to view this resource.");
+      router.navigate({ type: "agents" }, { force: true, replace: true });
+      return;
+    }
+
+    // Unknown agent ID (after instances have loaded).
+    if (view.type === "agent" && !instancesLoading && instances.length > 0) {
+      const exists = instances.some((i) => i.spec.id === view.id);
+      if (!exists) {
+        // Replace with /agents — don't retain the bad URL.
+        router.navigate({ type: "agents" }, { force: true, replace: true });
+      }
+    }
+  }, [user, isAdmin, view.type, view.id, instancesLoading, instances.length]);
+
+  const activeView = permissionError ? { type: "agents" } : view;
 
   let page;
   if (sessionExpired && authMode === null) {
@@ -189,19 +289,38 @@ export default function App() {
     page = <LoginPage onLogin={handleLogin} error={loginError} />;
   } else if (activeView.type === "agent") {
     const instance = instances.find((i) => i.spec.id === activeView.id);
-    page = (
-      <AgentPage
-        instance={instance}
-        loading={instancesLoading && !instance}
-        tab={activeView.tab}
-        onTabChange={(tab) => setView({ type: "agent", id: activeView.id, tab })}
-        onBack={() => navigate({ type: "agents" })}
-        onRefresh={refreshInstances}
-        user={user}
-        authMode={authMode}
-      />
-    );
+    // Resolve tab: unknown tab or unavailable tab (e.g. browser off) → default.
+    const hasBrowser = instance?.spec.browserEnabled === true;
+    const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), "status"];
+    const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task");
+    // "output" tab renders TaskOutputPage (issue #252, preparing for #251
+    // which will fold it into AgentPage's tab bar).
+    if (resolved.tab === "output") {
+      page = (
+        <TaskOutputPage
+          instance={instance}
+          loading={instancesLoading && !instance}
+          onBack={() => navigate({ type: "agents" })}
+          onRefresh={refreshInstances}
+        />
+      );
+    } else {
+      page = (
+        <AgentPage
+          instance={instance}
+          loading={instancesLoading && !instance}
+          tab={resolved.tab}
+          onTabChange={(tab) => navigate({ type: "agent", id: activeView.id, tab })}
+          onBack={() => navigate({ type: "agents" })}
+          onRefresh={refreshInstances}
+          user={user}
+          authMode={authMode}
+        />
+      );
+    }
   } else if (activeView.type === "task-output") {
+    // Legacy: task-output view type still reaches here from the Agents
+    // table's onViewTaskOutput. Render the same component.
     const instance = instances.find((i) => i.spec.id === activeView.id);
     page = (
       <TaskOutputPage
@@ -251,7 +370,7 @@ export default function App() {
         onCreate={handleCreate}
         createError={createError}
         onDismissCreateError={() => setCreateError("")}
-        onViewTaskOutput={(inst) => navigate({ type: "task-output", id: inst.spec.id })}
+        onViewTaskOutput={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "output" })}
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
         onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "terminal" })}
         showOwners={showOwners}
@@ -264,7 +383,7 @@ export default function App() {
   // The agent page (TTY/Shell tabs) wants the full viewport (no centered
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
-  const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
+  const isFullBleed = (activeView.type === "agent") || activeView.type === "saved-config-files" || activeView.type === "task-output";
 
   // Login view (or an unauthenticated session): no sidebar, full-width
   // centered form or prompt.

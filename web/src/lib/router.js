@@ -154,10 +154,11 @@ export function resolveTab(view, availableTabs, isTask) {
  * @param {object} opts
  * @param {function} opts.setView - Callback to set the current view
  * @param {function} opts.getLeaveGuard - Returns the current leave guard (or null)
+ * @param {function} opts.getCurrentView - Returns the current view (for popstate undo)
  * @param {function} opts.pathForViewFn - pathForView function to use (allows injecting defaults)
  * @returns {object} Router with navigate, setLoginRedirect, getLoginRedirect
  */
-export function createRouter({ setView, getLeaveGuard, pathForViewFn }) {
+export function createRouter({ setView, getLeaveGuard, getCurrentView, pathForViewFn }) {
   const _pathForView = pathForViewFn || pathForView;
   let loginRedirect = null;
 
@@ -219,8 +220,9 @@ export function createRouter({ setView, getLeaveGuard, pathForViewFn }) {
     const guard = getLeaveGuard?.();
     if (guard && !guard()) {
       // Push the current URL back to undo the Back/Forward
-      const currentPath = _pathForView(setView._current || { type: "agents" });
-      history.pushState({ view: setView._current || { type: "agents" } }, "", currentPath);
+      const currentView = getCurrentView?.() || { type: "agents" };
+      const currentPath = _pathForView(currentView);
+      history.pushState({ view: currentView }, "", currentPath);
       return;
     }
 
