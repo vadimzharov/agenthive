@@ -10,6 +10,7 @@ export TMPDIR=/tmp
 export XDG_CACHE_HOME=/tmp/chrome-cache
 export XDG_CONFIG_HOME=/tmp/chrome-config
 export CHROME_CRASHPAD_DIR=/tmp/chrome-crashpad
+export CHROME_DEVEL_SANDBOX=/usr/lib/chromium/chrome-sandbox
 
 mkdir -p "$USER_DATA_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$CHROME_CRASHPAD_DIR"
 rm -f /tmp/.X99-lock /tmp/.X11-unix/X99
@@ -42,12 +43,12 @@ watcher_pid=$!
 cleanup() {
     kill "$watcher_pid" "$xvfb_pid" "$wm_pid" "$x11vnc_pid" "$websockify_pid" 2>/dev/null || true
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' INT TERM
 
 sleep 1
 while :; do
     DISPLAY=:99 chromium \\
-        --no-sandbox \\
         --disable-gpu \\
         --user-data-dir="$USER_DATA_DIR" \\
         --remote-debugging-address=127.0.0.1 \\
