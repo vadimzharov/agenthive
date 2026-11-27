@@ -18,7 +18,9 @@ page reloads) open the right page instead of a 404.
 | Page / tab | URL pattern |
 |---|---|
 | Agents list | `/agents` |
+| Agent page (default tab) | `/agents/<id>` |
 | Agent terminal | `/agents/<id>/terminal` |
+| Agent shell (Bash) | `/agents/<id>/shell` |
 | Agent browser | `/agents/<id>/browser` |
 | Agent status | `/agents/<id>/status` |
 | Agent output (task) | `/agents/<id>/output` |
@@ -28,14 +30,15 @@ page reloads) open the right page instead of a 404.
 | Repositories | `/repositories` |
 | Saved configs | `/saved-configs` |
 | Saved config files | `/saved-configs/<id>/files` |
+| API keys (local auth mode) | `/api-keys` |
 
 The root path `/` redirects to `/agents`. Unknown paths (e.g. `/what/ever`)
 are replaced with `/agents`. An unknown agent ID is replaced with `/agents`
 and shows "Agent not found". An unknown tab for an agent is replaced with
 the default tab (Terminal for persistent agents, Output for tasks).
 
-Task instances that finish while you're on TTY or Bash are redirected to
-Output. The Status tab stays reachable for finished tasks.
+Task instances that finish while you're on TTY, Bash or Browser are
+redirected to Output. The Status tab stays reachable for finished tasks.
 
 ## Multi-user
 

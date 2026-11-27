@@ -52,16 +52,19 @@ PVC for saved configs. The design behind the CRD and the controller is in
 ### Admin UI routing
 
 The admin UI is a single-page application (SPA) built to `web/dist` and
-served by the Go binary at `/`. The backend serves `index.html` for any
-path that doesn't match an API route (`/api/...`), so the frontend can use
-clean path-based URLs (e.g. `/agents/<id>/terminal`) instead of hash
-fragments. The browser Back/Forward buttons work correctly, and deep links
-(copied URLs, bookmarks, page reloads) open the right page. The root path
-`/` redirects to `/agents`. Unknown paths are replaced with `/agents`. An
-unknown agent ID is replaced with `/agents` and shows "Agent not found". An
-unknown tab for an agent is replaced with the default tab (Terminal for
-persistent agents, Output for tasks). Task instances that finish while you're
-on TTY or Bash are redirected to Output.
+served by the Go binary at `/`. The backend serves `index.html` only for a
+path that is **not under `/api/` and has no `.` in its last segment**
+(e.g. `/agents`, `/agents/<id>/terminal`); this allows the frontend to use
+clean path-based URLs instead of hash fragments. Any other unmatched path — a
+missing API path, `/favicon.ico`, etc. — gets a `404` with
+`Cache-Control: no-store`. The browser Back/Forward buttons work correctly,
+and deep links (copied URLs, bookmarks, page reloads) open the right page.
+The root path `/` redirects to `/agents`. Unknown paths are replaced with
+`/agents`. An unknown agent ID is replaced with `/agents` and shows
+"Agent not found". An unknown tab for an agent is replaced with the default
+tab (Terminal for persistent agents, Output for tasks). Task instances that
+finish while you're on TTY, Bash or Browser are redirected to Output. The
+Status tab stays reachable for finished tasks.
 
 ### History
 
@@ -900,7 +903,7 @@ to persist a cache for.
 
 **Browser and headless browser in task mode (CDP-only, native sidecar).**
 `browserEnabled` and `browserHeadlessEnabled` are allowed for tasks; they are
-mutually exclusive — setting one disables the other. The browser runs as a
+mutually exclusive — a create or update whose resulting spec has both enabled is rejected with `400`. To switch, send the other one `false` in the same request. (The **dialog** deselects the other automatically.) The browser runs as a
 Kubernetes native sidecar (init container with `restartPolicy: Always`),
 terminated when the Job ends. The agent accesses it via CDP at
 `http://127.0.0.1:9222` inside the pod. No Service, Ingress, or HTTPRoute
@@ -934,7 +937,7 @@ specifically. The dashboard's "New instance" dialog gained a Mode toggle
 (hiding the now-meaningless Exposure/code-server/terminal sections when
 task is picked) and a "View output" page per task instance.
 
-**Re-run (issue #379).** `POST /api/instances/{id}/rerun` starts a new run
+**Re-run (issue #194).** `POST /api/instances/{id}/rerun` starts a new run
 of a finished task. The controller deletes the old Job and its pods, resets
 the task status to `Running`, clears the captured output, and creates a new
 Job. The `taskRun` counter in the spec increments on each re-run so the

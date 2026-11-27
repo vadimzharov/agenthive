@@ -587,7 +587,7 @@ afterwards; recreate the instance instead.
 | `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
 | `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Can be turned on or off on an existing instance: it takes effect on the next [restart](#restart-an-instance). Its extensions and settings are on their own PVC, which is kept when code-server is turned off and reused when it's turned back on. |
 | `browserEnabled`, `browserHost` | bool, string | Chromium sidecar with a web VNC UI (hostname) and CDP for the agent. For task mode, `browserEnabled` is allowed (CDP-only, no web UI) but `browserHost` must be empty. Task-mode browser requires Kubernetes >= 1.29 (native sidecars). |
-| `browserHeadlessEnabled` | bool | Headless Chromium sidecar (CDP-only, no web VNC UI). Mutually exclusive with `browserEnabled` — setting one disables the other. For task mode, the agent drives it at `http://127.0.0.1:9222` (no Service/Ingress created). For persistent agents, the Browser tab is hidden and no public URL is created. Provides a `browser-headless` skill (`cdpshot.mjs`). |
+| `browserHeadlessEnabled` | bool | Headless Chromium sidecar (CDP-only, no web VNC UI). Mutually exclusive with `browserEnabled` — a create or update whose resulting spec has both enabled is rejected with `400` (`capabilities.browser: conflicts with capabilities.browser-headless`). To switch, send the other one `false` in the same request. For task mode, the agent drives it at `http://127.0.0.1:9222` (no Service/Ingress created). For persistent agents, the Browser tab is hidden and no public URL is created. Provides a `browser-headless` skill (`cdpshot.mjs`). |
 | `opencodeTerminalEnabled`, `opencodeTerminalHost` | bool, string | opencode only: an extra ttyd+tmux terminal alongside opencode's web UI. Rejected for other agent types. |
 | `buildkitEnabled` | bool | buildkitd in a separate `hive-<id>-build` namespace (PSA `privileged`), so the agent can build images with `buildctl`. The agent namespace is not affected. |
 | `registryEnabled` | bool | In-namespace `registry:2`, an unauthenticated push target for buildkitd. |
@@ -1634,7 +1634,7 @@ Every authenticated user can read.
     "adds": {"sidecars": ["browser"], "surfaces": ["browser"]},
     "settings": [{"key": "browserEnabled", "type": "bool", "default": true}],
     "fleetSettings": [
-      {"key": "image", "type": "image", "default": {"repository": "agenthive-browser", "tag": "latest"}},
+      {"key": "image", "type": "image", "default": {"repository": "ghcr.io/vadimzharov/agenthive-browser", "tag": "v0.1.0"}},
       {"key": "resources", "type": "resources", "default": {"requests": {"cpu": "200m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}}},
       {"key": "label", "type": "string", "default": "WEB", "max": 6}
     ],
@@ -1855,8 +1855,8 @@ existing instance on its next update.
   "buildkitRepository": "moby/buildkit", "buildkitTag": "latest",
   "registryRepository": "registry", "registryTag": "2",
   "codeServerRepository": "codercom/code-server", "codeServerTag": "4.140.0",
-  "browserRepository": "agenthive-browser", "browserTag": "latest",
-   "browserHeadlessRepository": "agenthive-browser-headless", "browserHeadlessTag": "latest"
+  "browserRepository": "ghcr.io/vadimzharov/agenthive-browser", "browserTag": "v0.1.0",
+  "browserHeadlessRepository": "ghcr.io/vadimzharov/agenthive-browser-headless", "browserHeadlessTag": "v0.1.0"
 }
 ```
 

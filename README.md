@@ -19,13 +19,13 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
   LimitRange, default-deny ingress NetworkPolicy and Pod Security
   enforcement. Optional gVisor/Kata via RuntimeClass.
 - **Persistent agents or one-shot tasks.** Keep an agent running with its own
-   URL, or hand it an instruction, let it run to completion, and read the
-   output. Re-run a finished task with the same or updated instructions.
+  URL, or hand it an instruction, let it run to completion, and read the
+  output. Re-run a finished task with the same or updated instructions.
 - **Everything in the browser.** The agent's terminal, a shell, a
-   code-server IDE and a Chromium desktop the agent can drive, all embedded in
-   the dashboard. Headless browser option for agents that only need CDP.
+  code-server IDE and a Chromium desktop the agent can drive, all embedded in
+  the dashboard. Headless browser option for agents that only need CDP.
 - **Shareable URLs.** Every page and agent tab has a unique path URL.
-   Deep links, bookmarks, and browser Back/Forward all work correctly.
+  Deep links, bookmarks, and browser Back/Forward all work correctly.
 - **Capabilities you switch on per instance.** buildkitd and a private
   registry for building images, an admin sandbox namespace for deploying to
   a real cluster, Kubernetes-awareness, custom skills.
