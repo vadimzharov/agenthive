@@ -126,6 +126,8 @@ export function pathForView(view) {
  * @param {boolean} isTask - Whether this is a task instance
  * @returns {object} The view with a valid tab
  */
+const POD_TABS = ["terminal", "shell", "browser"];
+
 export function resolveTab(view, availableTabs, isTask, isFinishedTask = false) {
   if (view.type !== "agent") return view;
 
@@ -135,7 +137,9 @@ export function resolveTab(view, availableTabs, isTask, isFinishedTask = false) 
     return { ...view, tab: fallback };
   }
 
-  if (isTask && isFinishedTask && view.tab !== "output") {
+  // A finished task has no pod: its pod tabs (TTY, Bash, Browser) send you
+  // to Output. Status still works, it reads the instance record (#251).
+  if (isTask && isFinishedTask && POD_TABS.includes(view.tab)) {
     return { ...view, tab: "output" };
   }
 

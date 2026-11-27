@@ -206,10 +206,15 @@ test("resolveTab: a running task keeps its pod tabs", () => {
 });
 
 test("resolveTab: a finished task redirects pod tabs to output", () => {
-  for (const tab of ["terminal", "shell", "status", "browser"]) {
-    const view = resolveTab({ type: "agent", id: "x", tab }, ["terminal", "shell", "status"], true, true);
+  for (const tab of ["terminal", "shell", "browser"]) {
+    const view = resolveTab({ type: "agent", id: "x", tab }, ["terminal", "shell", "status", "browser"], true, true);
     assert.equal(view.tab, "output");
   }
+});
+
+test("resolveTab: a finished task keeps its Status tab", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "status" }, ["terminal", "shell", "status"], true, true);
+  assert.equal(view.tab, "status");
 });
 
 test("resolveTab: a task keeps the output tab", () => {
