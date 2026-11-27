@@ -10,14 +10,14 @@ it locally to preview the notes for a tag.
 What it does, and why it doesn't use `gh release create --generate-notes`:
 
 - Base tag: the previous release of the SAME kind. App tags (vX.Y.Z) and
-  agent-tools tags (agent-tools-vX.Y.Z) share one tag history, and GitHub's
-  generator just takes the nearest earlier tag of either kind. A stable
-  release also skips pre-releases, so v0.2.0 is compared with v0.1.0, not
+  each independently released image tag stream have separate tag histories,
+  and GitHub's generator just takes the nearest earlier tag of either kind.
+  A stable release also skips pre-releases, so v0.2.0 is compared with v0.1.0, not
   with v0.2.0-rc.1.
 - Changes are grouped by the Conventional Commit type of each commit
   subject. PRs are squash-merged, so on main a subject is the PR title plus
-  "(#NN)". agent-tools releases only list commits that touched
-  agents/agent-tools/.
+  "(#NN)". Each image release lists only commits touching its image
+  directories.
 - Upgrade notes come from three places: release-notes/<tag>.md at the tag
   (hand-written in the release PR, optional), the "Upgrade notes" section
   of each PR body (see AGENTS.md), and the list of breaking ("!") changes.
@@ -34,10 +34,12 @@ import time
 APP_PREFIX = "v"
 TOOLS_PREFIX = "agent-tools-v"
 RUNTIME_PREFIX = "agent-runtime-v"
+BROWSER_PREFIX = "browser-v"
 # Image tags only list commits that touched their own directory.
 IMAGE_PATHS = {
-    TOOLS_PREFIX: "agents/agent-tools/",
-    RUNTIME_PREFIX: "agents/agent-runtime/",
+    TOOLS_PREFIX: ("agents/agent-tools/",),
+    RUNTIME_PREFIX: ("agents/agent-runtime/",),
+    BROWSER_PREFIX: ("agents/browser/", "agents/browser-headless/"),
 }
 VALUES_PATH = "charts/agenthive/values.yaml"
 
@@ -68,7 +70,7 @@ def git(*args):
 def kind_of(tag):
     # Order matters: "agent-tools-v1.0.0" doesn't start with "v", but check
     # the longer prefix first anyway in case that ever changes.
-    for prefix in IMAGE_PATHS:
+    for prefix in sorted(IMAGE_PATHS, key=len, reverse=True):
         if tag.startswith(prefix):
             return prefix
     if tag.startswith(APP_PREFIX):
@@ -118,7 +120,7 @@ def commits(base, tag, prefix):
     rng = f"{base}..{tag}" if base else tag
     args = ["log", "--format=%H%x00%s%x00%b%x1e", rng]
     if prefix in IMAGE_PATHS:
-        args += ["--", IMAGE_PATHS[prefix]]
+        args += ["--", *IMAGE_PATHS[prefix]]
     out = []
     for rec in git(*args).split("\x1e"):
         rec = rec.strip("\n")

@@ -5,17 +5,24 @@ release is a git tag; pushing it runs `.github/workflows/release.yml` on
 GitHub-hosted runners, which builds from that tag and publishes to public
 GHCR. Nothing else runs in GitHub Actions.
 
-Three things are released, independently:
+Four things are released, independently:
 
 | Git tag | Publishes |
 |---|---|
 | `vX.Y.Z` | `ghcr.io/vadimzharov/agenthive:vX.Y.Z` (+ `:latest`), Helm chart `oci://ghcr.io/vadimzharov/charts/agenthive` version `X.Y.Z`, GitHub Release |
 | `agent-tools-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-tools:vX.Y.Z` (+ `:latest`), GitHub Release |
 | `agent-runtime-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-agent-runtime:vX.Y.Z` (+ `:latest`), GitHub Release |
+| `browser-vX.Y.Z` | `ghcr.io/vadimzharov/agenthive-browser:vX.Y.Z` and `ghcr.io/vadimzharov/agenthive-browser-headless:vX.Y.Z` (both + `:latest`), GitHub Release |
 
 Tags with a suffix (`v0.2.0-rc.1`) are published as pre-releases and don't
 move `:latest`. Images are `linux/amd64` only (agent-tools downloads amd64
 static binaries).
+
+The `browser-vX.Y.Z` stream builds both non-root browser images from
+`agents/browser/` and `agents/browser-headless/`, using Debian stable's
+Chromium package available at build time. The workflow includes the installed
+Chromium version in the run summary. Stable releases update both `:latest`
+tags; prereleases do not.
 
 ## Version numbers
 
@@ -39,12 +46,14 @@ The release workflow writes the GitHub Release notes with
 GitHub's `--generate-notes`. For a tag it:
 
 - compares against the **previous release of the same kind**: app tags with
-  app tags, `agent-tools-v*` with `agent-tools-v*`. A stable release skips
+  app tags, `agent-tools-v*` with `agent-tools-v*`, and `browser-v*` with
+  `browser-v*`. A stable release skips
   pre-releases, so `v0.2.0` is compared with `v0.1.0`, not `v0.2.0-rc.1`;
 - groups the commits in that range (squash-merged PR titles) by Conventional
   Commit type: Features, Fixes, Documentation, Other. agent-tools releases
-  only list commits that touched `agents/agent-tools/`, and the release PR
-  (`chore(release): ...`) is left out;
+  only list commits that touched `agents/agent-tools/`, browser releases only
+  list commits that touched `agents/browser/` or `agents/browser-headless/`,
+  and the release PR (`chore(release): ...`) is left out;
 - puts an **Upgrade notes** section first. It holds every breaking change
   (`!` in the title or `BREAKING CHANGE:` in the commit body) and the
   `## Upgrade notes` section of each PR body (see `AGENTS.md`). Sections that
@@ -91,6 +100,15 @@ mounts this image, so the app needs it: set
 agent-runtime tag **before** the app tag (it must already exist on GHCR).
 Without a runtime tag, creating or editing any instance fails until one is
 set on the Harness page.
+
+## Checklist: browser image release
+
+The `browser-vX.Y.Z` stream releases both browser images together. Follow the
+agent-tools checklist, substituting `browser-vX.Y.Z` for the tag; release
+notes include changes under `agents/browser/` and
+`agents/browser-headless/`. The workflow prints each image's installed
+Chromium version in the run summary. Stable tags update both `:latest` tags;
+prerelease tags do not.
 
 ## Checklist: AgentHive release
 

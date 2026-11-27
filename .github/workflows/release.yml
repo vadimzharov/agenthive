@@ -10,6 +10,9 @@
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
 #   agent-runtime-vX.Y.Z -> ghcr.io/<owner>/agenthive-agent-runtime:vX.Y.Z (+ :latest)
 #                          GitHub Release (notes: .github/scripts/release_notes.py)
+#   browser-vX.Y.Z       -> ghcr.io/<owner>/agenthive-browser:vX.Y.Z (+ :latest)
+#                          ghcr.io/<owner>/agenthive-browser-headless:vX.Y.Z (+ :latest)
+#                          GitHub Release (notes: .github/scripts/release_notes.py)
 #
 # See RELEASING.md for the full checklist.
 name: release
@@ -20,6 +23,7 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+*"
       - "agent-tools-v[0-9]+.[0-9]+.[0-9]+*"
       - "agent-runtime-v[0-9]+.[0-9]+.[0-9]+*"
+      - "browser-v[0-9]+.[0-9]+.[0-9]+*"
 
 permissions:
   contents: write       # create the GitHub Release
@@ -152,6 +156,74 @@ jobs:
           fi
           gh release create "$GITHUB_REF_NAME" --verify-tag $notes --latest=false $prerelease \
             --title "agent-tools ${{ steps.v.outputs.version }}"
+
+  browser:
+    if: startsWith(github.ref_name, 'browser-v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: echo "version=${GITHUB_REF_NAME#browser-}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push browser images
+        uses: docker/build-push-action@v6
+        with:
+          context: agents/browser
+          file: agents/browser/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/agenthive-browser:${{ steps.v.outputs.version }}
+            ${{ !contains(steps.v.outputs.version, '-') && format('{0}/{1}/agenthive-browser:latest', env.REGISTRY, env.OWNER) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Build and push headless browser image
+        uses: docker/build-push-action@v6
+        with:
+          context: agents/browser-headless
+          file: agents/browser-headless/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.OWNER }}/agenthive-browser-headless:${{ steps.v.outputs.version }}
+            ${{ !contains(steps.v.outputs.version, '-') && format('{0}/{1}/agenthive-browser-headless:latest', env.REGISTRY, env.OWNER) || '' }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Report Chromium version
+        run: |
+          for image in agenthive-browser agenthive-browser-headless; do
+            docker pull "$REGISTRY/$OWNER/$image:${{ steps.v.outputs.version }}"
+            version="$(docker run --rm --entrypoint cat "$REGISTRY/$OWNER/$image:${{ steps.v.outputs.version }}" /usr/share/agenthive-browser/chromium-version)"
+            echo "- $image: $version" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prerelease=""; case "${{ steps.v.outputs.version }}" in *-*) prerelease="--prerelease";; esac
+          if python3 .github/scripts/release_notes.py "$GITHUB_REF_NAME" > notes.md; then
+            cat notes.md; notes="--notes-file notes.md"
+          else
+            echo "::warning::release_notes.py failed -- falling back to --generate-notes"; notes="--generate-notes"
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag $notes --latest=false $prerelease \\
+            --title "Browser ${{ steps.v.outputs.version }}"
 
   agent-runtime:
     if: startsWith(github.ref_name, 'agent-runtime-v')
