@@ -20,8 +20,15 @@ import (
 //
 // Always returns a non-empty config for every Codex instance. The system
 // config always includes `check_for_update_on_startup = false` to disable
-// the in-pod npm self-update check (issue #180). When a gateway is configured,
-// it also includes the default model and `[model_providers.llm]` table.
+// the in-pod npm self-update check (issue #180). It also sets
+// `[shell.sandbox] mode = "danger-full-access"` (Codex's bubblewrap sandbox
+// cannot run under restricted PSS — issue #374),
+// `[shell_environment_policy] ignore_default_excludes = true` (so commands
+// see all env vars including attached credentials, matching Claude/opencode),
+// and `[tui] alternate_screen = "never"` (keeps the chat on the normal
+// screen so tmux mouse and copy work — issue #375). When a gateway is
+// configured, it also includes the default model and `[model_providers.llm]`
+// table.
 func buildCodexConfigTOML(spec StoredSpec) (string, error) {
 	// check_for_update_on_startup is a top-level key that MUST appear
 	// before any [table] header -- TOML places bare keys after a table
@@ -29,7 +36,17 @@ func buildCodexConfigTOML(spec StoredSpec) (string, error) {
 	// Codex's in-pod npm self-update check. Users can re-enable it in
 	// ~/.codex/config.toml (User layer, precedence 20 > System layer 10).
 	var buf strings.Builder
-	buf.WriteString("check_for_update_on_startup = false\n")
+	buf.WriteString(`check_for_update_on_startup = false
+sandbox_mode = "danger-full-access"
+`)
+
+	buf.WriteString(`
+[shell_environment_policy]
+ignore_default_excludes = true
+
+[tui]
+alternate_screen = "never"
+`)
 
 	if spec.LLMBaseURL == "" {
 		return buf.String(), nil

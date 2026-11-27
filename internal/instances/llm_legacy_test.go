@@ -178,3 +178,50 @@ func TestBuildCodexConfigTOMLNoGateway(t *testing.T) {
 		t.Error("no-gateway config must not contain model")
 	}
 }
+
+func TestBuildCodexConfigTOMLSandboxAndTUI(t *testing.T) {
+	// Both gateway and no-gateway configs must include the sandbox,
+	// env-policy, and TUI settings (issues #374, #375).
+	for _, tc := range []struct {
+		name string
+		spec StoredSpec
+	}{
+		{"no-gateway", StoredSpec{}},
+		{"gateway", StoredSpec{LLMBaseURL: "https://gw", LLMModels: []string{"m"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := buildCodexConfigTOML(tc.spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var parsed map[string]interface{}
+			if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
+				t.Fatalf("invalid TOML: %v\n%s", err, out)
+			}
+
+			// sandbox_mode is a top-level Codex config key.
+			if parsed["sandbox_mode"] != "danger-full-access" {
+				t.Errorf("sandbox_mode = %v, want danger-full-access", parsed["sandbox_mode"])
+			}
+
+			// [shell_environment_policy] ignore_default_excludes = true
+			envPolicy, ok := parsed["shell_environment_policy"].(map[string]interface{})
+			if !ok {
+				t.Fatal("missing [shell_environment_policy] table")
+			}
+			if envPolicy["ignore_default_excludes"] != true {
+				t.Errorf("ignore_default_excludes = %v, want true", envPolicy["ignore_default_excludes"])
+			}
+
+			// [tui] alternate_screen = "never"
+			tui, ok := parsed["tui"].(map[string]interface{})
+			if !ok {
+				t.Fatal("missing [tui] table")
+			}
+			if tui["alternate_screen"] != "never" {
+				t.Errorf("tui.alternate_screen = %v, want never", tui["alternate_screen"])
+			}
+		})
+	}
+}

@@ -316,6 +316,32 @@ Read this before exposing AgentHive beyond your own workstation.
   open (next point). Use it to keep an agent to chatting and editing files,
   not as an isolation boundary. For isolation, use a RuntimeClass (gVisor,
   Kata) and an egress policy.
+- **The pod is the sandbox; Codex's inner sandbox is disabled.** AgentHive
+  generates a system config at `/etc/codex/config.toml` that sets the
+  top-level `sandbox_mode = "danger-full-access"` for Codex instances. Codex's own
+  bubblewrap sandbox requires unprivileged user namespaces, which are not
+  available under the restricted Pod Security Standards applied to agent
+  pods (no `CAP_SYS_ADMIN`, RuntimeDefault seccomp). Without the sandbox
+  disabled, every command the agent runs fails silently, making tools like
+  `git` and `gh` appear missing. The Kubernetes pod itself provides the
+  isolation boundary: the agent runs as UID 1000 with all capabilities
+  dropped, in a namespace with network policies. Users who want Codex's
+  sandbox   modes can re-enable them per session by changing `sandbox_mode` in
+  `~/.codex/config.toml` (User layer, precedence 20 > System layer 10) or
+  through `/permissions`. Commands will fail with a namespace error unless
+  the pod security policy is relaxed.
+- **Every command an agent runs sees all env vars.** AgentHive sets
+  `[shell_environment_policy] ignore_default_excludes = true` in Codex's
+  system config, so Codex commands see all environment variables, including
+  attached env credentials and the LLM API key. This matches the behavior
+  of Claude Code and opencode: credentials are attached to the agent's
+  environment so the agent can use them (e.g. `GH_TOKEN` for `gh` CLI
+  access). It means anything the agent runs — or a prompt-injected
+  command — can read those variables. To limit exposure: attach only the
+  credentials the agent actually needs, use narrowly scoped tokens with
+  short lifetimes, and consider network policies to restrict where those
+  credentials can be used. This applies to **all agent types**, not just
+  Codex: Claude Code and opencode also expose all env vars to commands.
 - **Egress from instance namespaces is intentionally left open.** The
   default-deny `NetworkPolicy` AgentHive applies only covers *ingress*
   -- opencode needs outbound access to git remotes, package registries, and

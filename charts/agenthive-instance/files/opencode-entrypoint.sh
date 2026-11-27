@@ -59,16 +59,19 @@ fi
 #   OSC 52 (web/src/lib/terminalClipboard.js).
 # - `set -g mouse on` (issue #83): with tmux's default (off), the mouse
 #   wheel never reaches tmux's own scrollback -- and xterm.js has none of
-#   its own, since tmux draws on its alternate screen. Agents that print
-#   to the normal screen (Claude Code, Codex) therefore couldn't be
-#   scrolled at all; opencode only could because its TUI turns on mouse
-#   tracking itself. With "on", the wheel enters copy-mode and scrolls
-#   tmux's history, and a plain drag becomes a tmux selection that
-#   set-clipboard turns into OSC 52 on release. tmux still hands mouse
-#   events to an app that asks for them (the opencode TUI), so opencode
-#   behaves as before. Shift+drag (Option+drag on Mac) still forces a raw
-#   xterm.js selection -- the way to copy on a page that doesn't handle
-#   OSC 52, such as the instance's own public ttyd URL.
+#   its own, since tmux draws on its alternate screen. Claude Code prints
+#   to the normal screen. Codex used to run on the alternate screen with
+#   mouse tracking on (issue #375); the system config now sets
+#   alternate_screen = "never" so it also prints to the normal screen and
+#   tmux handles mouse and selection. Opencode only could be scrolled
+#   before because its TUI turns on mouse tracking itself. With "on", the
+#   wheel enters copy-mode and scrolls tmux's history, and a plain drag
+#   becomes a tmux selection that set-clipboard turns into OSC 52 on
+#   release. tmux still hands mouse events to an app that asks for them
+#   (the opencode TUI), so opencode behaves as before. Shift+drag
+#   (Option+drag on Mac) still forces a raw xterm.js selection -- the way
+#   to copy on a page that doesn't handle OSC 52, such as the instance's
+#   own public ttyd URL.
 # - `set -g history-limit 20000`: tmux's default keeps only 2000 lines.
 # The options are set before new-session (a new pane's history size comes
 # from history-limit when the pane is created), and re-set harmlessly when

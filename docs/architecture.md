@@ -522,7 +522,9 @@ This prevents Codex from attempting an `npm install -g @openai/codex`
 self-update inside the pod — which fails with an npm ICU error in the
 node:22-alpine runtime and would bypass AgentHive's controlled image
 rollouts. Users can re-enable it in `~/.codex/config.toml` (User layer,
-precedence 20, overrides the System layer at precedence 10).
+precedence 20, overrides the System layer at precedence 10). The same system
+config defaults Codex to `sandbox_mode = "danger-full-access"`, exposes all
+environment variables to shell commands, and sets `tui.alternate_screen = "never"`.
 
 ### Per-agent-type default image
 
