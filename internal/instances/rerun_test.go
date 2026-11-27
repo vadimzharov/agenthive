@@ -3,9 +3,14 @@ package instances
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"strings"
 	"testing"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -164,6 +169,110 @@ func TestRerunKeepsInstructions(t *testing.T) {
 
 	if inst.Spec.TaskRun != 1 {
 		t.Fatalf("expected taskRun 1, got %d", inst.Spec.TaskRun)
+	}
+}
+
+// TestApplyRerunDeletesJobAndResetsStatus verifies the core applyRerun logic:
+// old Job is deleted, status is reset, observedTaskRun is updated.
+func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+
+	spec := StoredSpec{
+		Name:               "rerun-test",
+		ID:                 "bcdfghjklmnp",
+		Namespace:          "hive-bcdfghjklmnp",
+		AgentType:          AgentOpenCode,
+		Mode:               "task",
+		TaskInstructions:   "original",
+		TaskRun:            2,
+		TaskStatus:         "Succeeded",
+		TaskCompletedAt:    ptrTime(time.Now().Add(-time.Hour)),
+	}
+	createTestCR(t, p, spec, 2, "req-rerun")
+
+	// Set up status: observed run 1.
+	cr, _ := p.store.GetCR(ctx, spec.ID)
+	cr.Status.ObservedTaskRun = 1
+	cr.Status.ObservedRequest = "req-create"
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create the old Job (run 1).
+	jobName := spec.taskJobName()
+	oldJob := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        jobName,
+			Namespace:   spec.Namespace,
+			Annotations: map[string]string{"agenthive.io/task-run": "1"},
+		},
+		Status: batchv1.JobStatus{Succeeded: 1},
+	}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, oldJob, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// No pods for the job (already gone) — applyRerun's pod-wait loop
+	// completes immediately.
+
+	// Call applyRerun directly — it will delete the Job, reset status,
+	// then call applyUpdate which will panic on nil helm.
+	// We need to catch the panic and verify the pre-Helm work.
+	panicMsg := ""
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicMsg = fmt.Sprintf("%v", r)
+			}
+		}()
+		_, _ = p.applyRerun(ctx, cr, spec)
+	}()
+
+	// Verify the Job was deleted.
+	_, err := client.BatchV1().Jobs(spec.Namespace).Get(ctx, jobName, metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("Job still exists: %v", err)
+	}
+
+	// Verify status was reset.
+	cr, _ = p.store.GetCR(ctx, spec.ID)
+	if cr.Status.TaskStatus != "Running" {
+		t.Fatalf("TaskStatus = %q, want Running", cr.Status.TaskStatus)
+	}
+	if cr.Status.TaskCompletedAt != nil {
+		t.Fatal("TaskCompletedAt should be nil after rerun")
+	}
+	if cr.Status.ObservedTaskRun != 2 {
+		t.Fatalf("ObservedTaskRun = %d, want 2", cr.Status.ObservedTaskRun)
+	}
+
+	// applyUpdate should have panicked on nil helm.
+	if panicMsg == "" {
+		t.Log("applyUpdate did not panic on nil helm — this is acceptable if helm is stubbed")
+	}
+}
+
+// TestCloneHookIsPreInstallOnly verifies that the clone hook in
+// clone-job.yaml is a pre-install hook only, so it does NOT fire on
+// helm upgrade (important for rerun: workspace must be preserved).
+func TestCloneHookIsPreInstallOnly(t *testing.T) {
+	// Read the clone-job.yaml template and verify the hook annotation.
+	data, err := os.ReadFile("../../charts/agenthive-instance/templates/clone-job.yaml")
+	if err != nil {
+		t.Skipf("clone-job.yaml not found: %v", err)
+	}
+	content := string(data)
+
+	// The hook must be "pre-install" (not "pre-install,pre-upgrade" etc.).
+	if !strings.Contains(content, `"helm.sh/hook": pre-install`) {
+		t.Error("clone-job.yaml must have helm.sh/hook: pre-install (not pre-upgrade)")
+	}
+	// Must NOT contain pre-upgrade.
+	if strings.Contains(content, "pre-upgrade") {
+		t.Error("clone-job.yaml must NOT contain pre-upgrade — rerun would re-clone the workspace")
 	}
 }
 
