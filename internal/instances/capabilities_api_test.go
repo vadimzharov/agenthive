@@ -543,6 +543,18 @@ func TestRequiresToolbox(t *testing.T) {
 		wantErr string
 	}{
 		{
+			name: "browser and browser-headless conflict",
+			spec: StoredSpec{
+				Capabilities: map[string]json.RawMessage{
+					"toolbox":          json.RawMessage(`{}`),
+					"browser":          json.RawMessage(`{}`),
+					"browser-headless": json.RawMessage(`{}`),
+				},
+				AgentType: AgentOpenCode,
+			},
+			wantErr: "capabilities.browser: conflicts with capabilities.browser-headless",
+		},
+		{
 			name: "buildkit without toolbox",
 			spec: StoredSpec{
 				Capabilities: map[string]json.RawMessage{

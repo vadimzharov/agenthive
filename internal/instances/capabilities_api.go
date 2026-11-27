@@ -732,6 +732,11 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 			if mode != "" && len(info.Compatibility.Modes) > 0 && !containsSlice(info.Compatibility.Modes, mode) {
 				return fmt.Errorf("capabilities.%s: not compatible with mode %s", id, mode)
 			}
+			for _, conflictingID := range info.Compatibility.ConflictsWith {
+				if _, selected := spec.Capabilities[conflictingID]; selected {
+					return fmt.Errorf("capabilities.%s: conflicts with capabilities.%s", id, conflictingID)
+				}
+			}
 			// Terminal is built-in for claude/codex.
 			if id == "terminal" && len(info.Compatibility.BuiltInFor) > 0 {
 				for _, bt := range info.Compatibility.BuiltInFor {

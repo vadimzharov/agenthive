@@ -863,7 +863,7 @@ skills:
     content: |
       ---
       name: Using the in-pod headless Chromium browser
-      description: How to take screenshots and read browser console errors using a headless Chromium browser running in this environment -- use this whenever you need to visually verify or debug a frontend/web app you're working on, or show/validate an HTML mockup or other local file (file:// does not work here), instead of only reading source and server logs.
+      description: How to see a rendered web page, read browser console errors, take screenshots, and interactively drive a headless Chromium browser running in this environment -- use this whenever you need to visually verify or debug a frontend/web app you're working on, or show/validate an HTML mockup or other local file (file:// does not work here), instead of only reading source and server logs.
       ---
 
       This environment has a headless Chromium browser running as another
@@ -988,7 +988,26 @@ skills:
       3. **Don't hand-roll CDP clients or hunt for packages** -- run
          `cdpshot.mjs` first.
       4. **Never close/kill the browser itself** -- it outlives your
-          session on purpose; closing tabs you opened is fine and polite.
+         session on purpose; closing tabs you opened is fine and polite.
+
+      ## 5. Go beyond screenshots with puppeteer-core
+
+      If `npm install` works in your workspace, use `puppeteer-core` (the
+      CDP-client-only package; it never downloads its own Chromium):
+
+      ```js
+      const puppeteer = require("puppeteer-core");
+      const browser = await puppeteer.connect({
+        browserURL: process.env.BROWSER_CDP_URL,
+      });
+      const page = await browser.newPage();
+      page.on("console", (m) => console.log("[console]", m.type(), m.text()));
+      page.on("pageerror", (e) => console.log("[pageerror]", e.message));
+      await page.goto("http://localhost:3000", { waitUntil: "networkidle2" });
+      await page.screenshot({ path: "screenshot.png", fullPage: true });
+      await page.close();
+      await browser.disconnect();   // disconnect, never browser.close()
+      ```
 
   # Issue #67. Not a capability toggle: buildValues enables this only for
   # opencode instances that actually have a managed opencode.json (custom
