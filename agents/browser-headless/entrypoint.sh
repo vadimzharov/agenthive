@@ -9,11 +9,13 @@ export XDG_CONFIG_HOME=/tmp/chrome-config
 export CHROME_CRASHPAD_DIR=/tmp/chrome-crashpad
 
 mkdir -p "$USER_DATA_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$CHROME_CRASHPAD_DIR"
+rm -f "$USER_DATA_DIR"/Singleton*
 
 while true; do
     chromium \
         --headless=new \
         --disable-gpu \
+        --disable-crash-reporter \
         --no-sandbox \
         --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \
         --user-data-dir="$USER_DATA_DIR" \

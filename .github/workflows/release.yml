@@ -222,7 +222,7 @@ jobs:
           else
             echo "::warning::release_notes.py failed -- falling back to --generate-notes"; notes="--generate-notes"
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag $notes --latest=false $prerelease \\
+          gh release create "$GITHUB_REF_NAME" --verify-tag $notes --latest=false $prerelease \
             --title "Browser ${{ steps.v.outputs.version }}"
 
   agent-runtime:
