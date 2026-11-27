@@ -1968,6 +1968,7 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		values["task"] = map[string]interface{}{
 			"instructions": spec.TaskInstructions,
 			"jobName":      spec.taskJobName(),
+			"run":          EffectiveTaskRun(spec.TaskRun),
 		}
 	}
 

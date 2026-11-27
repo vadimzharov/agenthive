@@ -1,0 +1,412 @@
+package instances
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	clienttesting "k8s.io/client-go/testing"
+)
+
+// TestRerunRejectsNonTask ensures the API returns ErrRerunNotTask for a
+// persistent (non-task) instance.
+func TestRerunRejectsNonTask(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Mode = ""
+	spec.TaskInstructions = ""
+	spec.TaskStatus = ""
+	spec.TaskRun = 0
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+
+	_, err := p.Rerun(context.Background(), spec.ID, RerunRequest{})
+	if err != ErrRerunNotTask {
+		t.Fatalf("expected ErrRerunNotTask, got: %v", err)
+	}
+}
+
+// TestRerunRejectsRunning ensures the API returns ErrRerunTaskRunning when
+// the task is still running.
+func TestRerunRejectsRunning(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.TaskStatus = "Running"
+	spec.TaskRun = 1
+	spec.ObservedTaskRun = 1
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+
+	_, err := p.Rerun(context.Background(), spec.ID, RerunRequest{})
+	if err != ErrRerunTaskRunning {
+		t.Fatalf("expected ErrRerunTaskRunning, got: %v", err)
+	}
+}
+
+// TestRerunRejectsProvisioning ensures the API returns ErrProvisioning
+// when the instance is still provisioning.
+func TestRerunRejectsPendingRun(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.TaskStatus = "Succeeded"
+	spec.TaskRun = 2
+	spec.ObservedTaskRun = 1
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+	if _, err := p.Rerun(context.Background(), spec.ID, RerunRequest{}); !errors.Is(err, ErrRerunTaskRunning) {
+		t.Fatalf("expected pending rerun conflict, got %v", err)
+	}
+}
+
+func TestRerunRejectsProvisioning(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = true
+	spec.TaskRun = 0
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+
+	_, err := p.Rerun(context.Background(), spec.ID, RerunRequest{})
+	if err != ErrProvisioning {
+		t.Fatalf("expected ErrProvisioning, got: %v", err)
+	}
+}
+
+// TestRerunRejectsDeleting ensures the API returns ErrNotFound when the
+// instance is being deleted. Deleting is a transient field (not persisted
+// in the CR) so this test uses the Provisioner-level check directly.
+func TestRerunRejectsDeleting(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.Deleting = true
+	spec.TaskRun = 0
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+
+	// The store doesn't persist Deleting, so GetByID returns a spec with
+	// Deleting=false. The API-level Deleting check only works when the
+	// instance is actually being deleted (DeletionTimestamp set on the
+	// CR), which SaveRerun handles. Instead, verify that a CR with a
+	// DeletionTimestamp causes SaveRerun to return ErrNotFound.
+	cr, err := p.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := metav1.Now()
+	cr.DeletionTimestamp = &now
+	// Convert to unstructured for the fake dynamic client.
+	u, err := runtime.DefaultUnstructuredConverter.ToUnstructured(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uns := &unstructured.Unstructured{Object: u}
+	uns.SetGroupVersionKind(schema.GroupVersionKind{Group: agentInstanceGVR.Group, Version: agentInstanceGVR.Version, Kind: "AgentInstance"})
+	if _, err := p.store.dyn.Resource(agentInstanceGVR).Namespace(p.store.namespace).Update(context.Background(), uns, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// SaveRerun checks DeletionTimestamp before applying.
+	if err := p.store.SaveRerun(context.Background(), spec.ID, spec, "test-req"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected ErrNotFound, got: %v", err)
+	}
+}
+
+// TestRerunRejectsNotFound ensures the API returns ErrNotFound when the
+// instance doesn't exist.
+func TestSaveRerunResourceVersionMismatchIsConflict(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.Mode = "task"
+	spec.TaskStatus = "Succeeded"
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+	cr, err := p.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.store.dyn.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "agentinstances", func(clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewInvalid(schema.GroupKind{Group: agentInstanceGVR.Group, Kind: "AgentInstance"}, spec.ID, field.ErrorList{field.Invalid(field.NewPath("metadata", "resourceVersion"), "stale", "test failed")})
+	})
+	if err := p.store.SaveRerun(context.Background(), spec.ID, crToSpec(cr), "test-req"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict for the stale resource version, got %v", err)
+	}
+}
+
+func TestRerunRejectsNotFound(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+
+	_, err := p.Rerun(context.Background(), "nonexistent", RerunRequest{})
+	if err != ErrNotFound {
+		t.Fatalf("expected ErrNotFound, got: %v", err)
+	}
+}
+
+// TestRerunIncrementsTaskRun ensures the API increments the taskRun counter
+// and optionally updates taskInstructions.
+func TestRerunIncrementsTaskRun(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.TaskStatus = "Succeeded"
+	spec.TaskRun = 0
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+
+	newInstructions := "new instructions"
+	inst, err := p.Rerun(context.Background(), spec.ID, RerunRequest{
+		TaskInstructions: &newInstructions,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if inst.Spec.TaskRun != 2 {
+		t.Fatalf("expected taskRun 2 for a pre-rerun instance, got %d", inst.Spec.TaskRun)
+	}
+	latest, err := p.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Annotations[requestAnnotation] == "" || latest.Spec.TaskRun != 2 {
+		t.Fatalf("rerun spec and request annotation were not saved together: taskRun=%d request=%q", latest.Spec.TaskRun, latest.Annotations[requestAnnotation])
+	}
+
+	if inst.Spec.TaskInstructions != newInstructions {
+		t.Fatalf("expected taskInstructions %q, got %q", newInstructions, inst.Spec.TaskInstructions)
+	}
+}
+
+// TestRerunKeepsInstructions ensures that omitting taskInstructions keeps
+// the previous instructions.
+func TestRerunKeepsInstructions(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.TaskStatus = "Succeeded"
+	spec.TaskInstructions = "original instructions"
+	spec.TaskRun = 0
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+
+	inst, err := p.Rerun(context.Background(), spec.ID, RerunRequest{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if inst.Spec.TaskInstructions != "original instructions" {
+		t.Fatalf("expected original instructions, got %q", inst.Spec.TaskInstructions)
+	}
+
+	if inst.Spec.TaskRun != 2 {
+		t.Fatalf("expected taskRun 2 for a pre-rerun instance, got %d", inst.Spec.TaskRun)
+	}
+}
+
+// TestApplyRerunDeletesJobAndResetsStatus verifies the core applyRerun logic:
+// old Job is deleted, status is reset, observedTaskRun is updated.
+func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+
+	spec := StoredSpec{
+		Name:             "rerun-test",
+		ID:               "bcdfghjklmnp",
+		Namespace:        "hive-bcdfghjklmnp",
+		AgentType:        AgentOpenCode,
+		Mode:             "task",
+		TaskInstructions: "original",
+		TaskRun:          2,
+		TaskStatus:       "Succeeded",
+		TaskCompletedAt:  ptrTime(time.Now().Add(-time.Hour)),
+	}
+	createTestCR(t, p, spec, 2, "req-rerun")
+
+	// Set up status: observed run 1.
+	cr, _ := p.store.GetCR(ctx, spec.ID)
+	cr.Status.ObservedTaskRun = 1
+	cr.Status.ObservedRequest = "req-create"
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create the old Job (run 1).
+	jobName := spec.taskJobName()
+	oldJob := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        jobName,
+			Namespace:   spec.Namespace,
+			Annotations: map[string]string{"agenthive.io/task-run": "1"},
+		},
+		Status: batchv1.JobStatus{Succeeded: 1},
+	}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, oldJob, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// No pods for the job (already gone) — applyRerun's pod-wait loop
+	// completes immediately.
+
+	// Call applyRerun directly — it will delete the Job, reset status,
+	// then call applyUpdate which will panic on nil helm.
+	// We need to catch the panic and verify the pre-Helm work.
+	panicMsg := ""
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicMsg = fmt.Sprintf("%v", r)
+			}
+		}()
+		_, _ = p.applyRerun(ctx, cr, spec)
+	}()
+
+	// Verify the Job was deleted.
+	_, err := client.BatchV1().Jobs(spec.Namespace).Get(ctx, jobName, metav1.GetOptions{})
+	if !apierrors.IsNotFound(err) {
+		t.Fatalf("Job still exists: %v", err)
+	}
+
+	// Verify status was reset.
+	cr, _ = p.store.GetCR(ctx, spec.ID)
+	if cr.Status.TaskStatus != "Running" {
+		t.Fatalf("TaskStatus = %q, want Running", cr.Status.TaskStatus)
+	}
+	if cr.Status.TaskCompletedAt != nil {
+		t.Fatal("TaskCompletedAt should be nil after rerun")
+	}
+	if cr.Status.ObservedTaskRun != 2 {
+		t.Fatalf("ObservedTaskRun = %d, want 2", cr.Status.ObservedTaskRun)
+	}
+
+	// applyUpdate should have panicked on nil helm.
+	if panicMsg == "" {
+		t.Log("applyUpdate did not panic on nil helm — this is acceptable if helm is stubbed")
+	}
+}
+
+// TestCloneHookIsPreInstallOnly verifies that the clone hook in
+// clone-job.yaml is a pre-install hook only, so it does NOT fire on
+// helm upgrade (important for rerun: workspace must be preserved).
+func TestCloneHookIsPreInstallOnly(t *testing.T) {
+	// Read the clone-job.yaml template and verify the hook annotation.
+	data, err := os.ReadFile("../../charts/agenthive-instance/templates/clone-job.yaml")
+	if err != nil {
+		t.Skipf("clone-job.yaml not found: %v", err)
+	}
+	content := string(data)
+
+	// The hook must be "pre-install" (not "pre-install,pre-upgrade" etc.).
+	if !strings.Contains(content, `"helm.sh/hook": pre-install`) {
+		t.Error("clone-job.yaml must have helm.sh/hook: pre-install (not pre-upgrade)")
+	}
+	// Must NOT contain pre-upgrade.
+	if strings.Contains(content, "pre-upgrade") {
+		t.Error("clone-job.yaml must NOT contain pre-upgrade — rerun would re-clone the workspace")
+	}
+}
+
+func mustReserve(t *testing.T, store *Store, spec StoredSpec) {
+	t.Helper()
+	if err := store.Reserve(context.Background(), spec, "r1"); err != nil {
+		t.Fatalf("Reserve: %v", err)
+	}
+}
+
+func mustSaveSpec(t *testing.T, store *Store, spec StoredSpec) {
+	t.Helper()
+	if err := store.SaveSpec(context.Background(), spec, "r2"); err != nil {
+		t.Fatalf("SaveSpec: %v", err)
+	}
+}
+
+// TestJobRunFromAnnotation verifies the run-annotation helper used by
+// captureTaskResult to detect stale Jobs (issue #194).
+func TestCaptureTaskResultIgnoresAnnotationlessOldJobOnFirstRerun(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "rerun-test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Mode: "task", TaskRun: 2}
+	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Succeeded: 1}}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := p.captureTaskResult(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished {
+		t.Fatal("annotation-less run 1 Job must be ignored for effective run 2")
+	}
+}
+
+func TestApplyRerunRequeuesWhileOldPodsRemain(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "rerun-test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Mode: "task", TaskRun: 2}
+	createTestCR(t, p, spec, 2, "req-rerun")
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Status.TaskStatus = "Succeeded"
+	cr.Status.ObservedTaskRun = 1
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "old-task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}}}
+	if _, err := client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := p.applyRerun(ctx, cr, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.requeueAfter <= 0 {
+		t.Fatal("expected a delayed requeue while the old pod remains")
+	}
+	cr, err = p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Status.TaskStatus != "Succeeded" || cr.Status.ObservedTaskRun != 1 {
+		t.Fatalf("status changed before old pods disappeared: status=%q observedRun=%d", cr.Status.TaskStatus, cr.Status.ObservedTaskRun)
+	}
+}
+
+func TestJobRunFromAnnotation(t *testing.T) {
+	cases := []struct {
+		annotations map[string]string
+		want        int
+	}{
+		{nil, 0},
+		{map[string]string{}, 0},
+		{map[string]string{"agenthive.io/task-run": ""}, 0},
+		{map[string]string{"agenthive.io/task-run": "1"}, 1},
+		{map[string]string{"agenthive.io/task-run": "42"}, 42},
+		{map[string]string{"agenthive.io/task-run": "abc"}, 0},
+	}
+	for _, c := range cases {
+		job := &batchv1.Job{
+			ObjectMeta: metav1.ObjectMeta{Annotations: c.annotations},
+		}
+		if got := jobRunFromAnnotation(job); got != c.want {
+			t.Errorf("annotations %v: got %d, want %d", c.annotations, got, c.want)
+		}
+	}
+}

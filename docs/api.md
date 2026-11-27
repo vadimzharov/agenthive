@@ -909,6 +909,29 @@ template. No body.
 | `404` | No such instance. |
 | `409` | Task-mode instances can't be restarted, or the instance is still being created. |
 
+### Rerun a task
+
+`POST /api/instances/{id}/rerun`
+
+Starts a new run of a finished task-mode instance. The request is accepted
+immediately; the controller deletes the old Job and its pods, resets the task
+status to `Running`, then creates a new Job. The `taskRun` counter in the spec
+is incremented, so the controller can distinguish the new Job from the
+previous one and avoid stale-result races.
+
+**Request body** (JSON, all fields optional):
+
+| Field | Type | Effect |
+|---|---|---|
+| `taskInstructions` | string | Replace the task prompt for the new run. Omitted: keep the previous instructions. |
+
+| Status | When |
+|---|---|
+| `202` | Accepted. Body is the [`Instance`](#the-instance-object); the controller applies the rerun asynchronously. |
+| `400` | Invalid request body or the instance is not task-mode. |
+| `404` | No such instance, or it's being deleted. |
+| `409` | Still provisioning, task is still running, a rerun is pending, or a concurrent update is in progress. |
+
 ### Update an instance (apply pending changes)
 
 `POST /api/instances/{id}/update`

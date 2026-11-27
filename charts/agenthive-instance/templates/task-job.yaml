@@ -27,6 +27,8 @@ kind: Job
 metadata:
   name: {{ include "agenthive-instance.taskJobName" . }}
   namespace: {{ .Release.Namespace }}
+  annotations:
+    agenthive.io/task-run: {{ .Values.task.run | default 1 | quote }}
   labels:
     agenthive.io/role: agent
     {{- with .Values.instanceId }}
@@ -37,6 +39,7 @@ spec:
   template:
     metadata:
       annotations:
+        agenthive.io/task-run: {{ .Values.task.run | default 1 | quote }}
         kubectl.kubernetes.io/default-container: agent
       labels:
         app: {{ include "agenthive-instance.taskJobName" . }}

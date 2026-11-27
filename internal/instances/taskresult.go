@@ -6,6 +6,7 @@ import (
 	"log"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -20,10 +21,35 @@ const taskOutputCap = 64 * 1024
 //
 // A failed log fetch still records the terminal status: "Succeeded, no
 // output captured" beats an instance stuck at Running.
+//
+// Run identity (issue #194): the Job must carry the current taskRun
+// annotation. A Job from a previous run is ignored so a stale result
+// can't overwrite a fresh rerun.
+// jobRunFromAnnotation extracts the task run number from the Job's
+// agenthive.io/task-run annotation (issue #194).
+func jobRunFromAnnotation(job *batchv1.Job) int {
+	return parseTaskRun(job.Annotations["agenthive.io/task-run"])
+}
+
+func parseTaskRun(s string) int {
+	var n int
+	_, _ = fmt.Sscanf(s, "%d", &n)
+	return n
+}
+
 func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (bool, error) {
 	job, err := p.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	if err != nil {
 		return false, fmt.Errorf("getting task Job: %w", err)
+	}
+	// Check run identity: the Job must match the current taskRun. A Job
+	// without the annotation (pre-#194) counts as run 1.
+	jobRun := jobRunFromAnnotation(job)
+	if jobRun == 0 {
+		jobRun = 1
+	}
+	if jobRun != EffectiveTaskRun(spec.TaskRun) {
+		return false, nil // stale Job from a previous run
 	}
 	var status string
 	switch {

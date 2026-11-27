@@ -224,6 +224,8 @@ func (s *Server) routes() {
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
 	// edit made (the "Restart pending" badge) -- issue #48.
 	s.route("POST /api/instances/{id}/restart", owner, s.handleRestart)
+	// Starts a new run of a finished task-mode instance (issue #194).
+	s.route("POST /api/instances/{id}/rerun", owner, s.handleRerun)
 	// Re-renders the instance with current chart/settings (#240).
 	s.route("POST /api/instances/{id}/update", owner, s.handleUpdateInstance)
 	// Bulk update all outdated instances (#240).

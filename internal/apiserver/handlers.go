@@ -491,6 +491,35 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// handleRerun starts a new run of a finished task-mode instance (issue #194).
+func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	var req instances.RerunRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.Rerun(ctx, spec.ID, req)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrRerunNotTask):
+		writeError(w, http.StatusBadRequest, err)
+	case errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrRerunTaskRunning), errors.Is(err, instances.ErrConflict):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusAccepted, inst)
+	}
+}
+
 // handleUpdateInstance re-renders the instance with current chart/settings
 // without changing the stored spec (#240). Optional ?restart=true runs
 // the normal Restart after a successful apply.

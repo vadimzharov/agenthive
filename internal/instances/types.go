@@ -425,6 +425,11 @@ type StoredSpec struct {
 	// when Mode == "task".
 	TaskInstructions string `json:"taskInstructions,omitempty"`
 
+	// TaskRun is the monotonically increasing run counter for task-mode
+	// instances (issue #194). Absent (zero) is treated as run 1 for
+	// backwards compatibility. The controller uses this to distinguish a new Job from the previous one.
+	TaskRun int `json:"taskRun,omitempty"`
+
 	// TaskStatus/TaskOutput/TaskCompletedAt are the one deliberate
 	// exception to this struct otherwise being pure admin-set desired
 	// state: a Job's logs are an ephemeral resource (gone once its pod/
@@ -468,6 +473,9 @@ type StoredSpec struct {
 	// BuildkitIsolationCR is the isolation mode buildkitd was last
 	// applied with (status.buildkitIsolation), populated by crToSpec.
 	BuildkitIsolationCR string `json:"-"`
+	// ObservedTaskRun is the taskRun the controller last applied,
+	// populated by crToSpec (issue #194).
+	ObservedTaskRun int `json:"-"`
 	// CapabilitiesStatus is the per-capability observed state from the
 	// CR status, populated by crToSpec (#324).
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`

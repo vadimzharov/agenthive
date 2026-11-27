@@ -12,6 +12,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -141,6 +142,11 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	var res applyResult
 	if st.Provisioning {
 		res, err = p.applyCreate(ctx, cr, spec)
+	} else if spec.Mode == "task" && EffectiveTaskRun(spec.TaskRun) != EffectiveTaskRun(st.ObservedTaskRun) {
+		res, err = p.applyRerun(ctx, cr, spec)
+		if err == nil && res.requeueAfter > 0 {
+			return reconcile.Result{RequeueAfter: res.requeueAfter}, nil
+		}
 	} else {
 		res, err = p.applyUpdate(ctx, cr, spec)
 	}
@@ -181,6 +187,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		s.Steps = res.steps
 		if s.Provisioning {
 			s.Provisioning = false
+			if spec.Mode == "task" {
+				s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
+			}
 			if s.CreatedAt != nil {
 				t := *s.CreatedAt
 				s.UpdatedAt = &t
@@ -643,6 +652,61 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 	steps.find(last).State = v1alpha1.StepRunning
 	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
+}
+
+// applyRerun handles a task-mode rerun: delete the old Job, wait for pods
+// to go, reset task status, then re-render the Job with the new run.
+func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
+	// (a) Delete the old task Job with Foreground propagation so pods
+	// terminate before the Job object disappears.
+	foreground := metav1.DeletePropagationForeground
+	if err := p.k8s.BatchV1().Jobs(spec.Namespace).Delete(ctx, spec.taskJobName(), metav1.DeleteOptions{PropagationPolicy: &foreground}); err != nil && !apierrors.IsNotFound(err) {
+		return applyResult{}, fmt.Errorf("deleting old task Job: %w", err)
+	}
+	if _, err := p.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{}); err == nil {
+		log.Printf("controller: instance %q (%s): old task Job is terminating; retrying rerun in 2s", spec.Name, cr.Name)
+		return applyResult{requeueAfter: 2 * time.Second}, nil
+	} else if !apierrors.IsNotFound(err) {
+		return applyResult{}, fmt.Errorf("checking old task Job deletion: %w", err)
+	}
+	if err := checkPodsForJobGone(ctx, p.k8s, spec.Namespace, spec.taskJobName()); err != nil {
+		if errors.Is(err, ErrNotZeroPods) {
+			log.Printf("controller: instance %q (%s): old task pods still exist; retrying rerun in 2s", spec.Name, cr.Name)
+			return applyResult{requeueAfter: 2 * time.Second}, nil
+		}
+		return applyResult{}, fmt.Errorf("waiting for task Job pods to disappear: %w", err)
+	}
+
+	// (b) One status write: reset task status and update observedTaskRun.
+	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+		s.TaskStatus = "Running"
+		s.TaskCompletedAt = nil
+		s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
+	}); err != nil {
+		return applyResult{}, fmt.Errorf("resetting task status: %w", err)
+	}
+
+	// (c) Re-render the instance with current spec (new taskRun, possibly
+	// new instructions). The Helm upgrade recreates the Job with the new
+	// run annotation.
+	return p.applyUpdate(ctx, cr, spec)
+}
+
+// ErrNotZeroPods is returned by checkPodsForJobGone while old task Job pods are still present.
+var ErrNotZeroPods = fmt.Errorf("pods still present for job")
+
+// checkPodsForJobGone returns nil when no pods for the given Job remain.
+func checkPodsForJobGone(ctx context.Context, client kubernetes.Interface, namespace, jobName string) error {
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "job-name=" + jobName,
+	})
+	if err != nil {
+		return err
+	}
+	if len(pods.Items) > 0 {
+		return ErrNotZeroPods
+	}
+	return nil
 }
 
 // recordSandbox writes the sandbox namespace (or "" once it's gone) to
