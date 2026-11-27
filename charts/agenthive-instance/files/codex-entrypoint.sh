@@ -18,7 +18,8 @@ export LANG=C.UTF-8
 export LC_ALL=C.UTF-8
 
 # Ensure XDG/config directories exist under the home emptyDir.
-mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp
+mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp /home/codex/.codex/app-server-daemon
+node -e 'const fs = require("fs"); const path = "/home/codex/.codex/app-server-daemon/settings.json"; let settings = {}; try { settings = JSON.parse(fs.readFileSync(path, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; } settings.updater = { ...settings.updater, autoUpdateEnabled: false }; const temporary = `${path}.${process.pid}.tmp`; fs.writeFileSync(temporary, JSON.stringify(settings)); fs.renameSync(temporary, path);'
 
 for path in /home/codex/.codex/packages /home/codex/.codex/.tmp; do
     if [ -L "$path" ] || [ -e "$path" ]; then
