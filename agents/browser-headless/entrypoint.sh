@@ -13,11 +13,11 @@ mkdir -p "$USER_DATA_DIR" "$XDG_CACHE_HOME" "$XDG_CONFIG_HOME" "$CHROME_CRASHPAD
 while true; do
     chromium \
         --headless=new \
-        --disable-gpu \\
-        --disable-crash-reporter \\
-        --no-sandbox \\
-        --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \\
-        --user-data-dir="$USER_DATA_DIR" \\
+        --disable-gpu \
+        --disable-crash-reporter \
+        --no-sandbox \
+        --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \
+        --user-data-dir="$USER_DATA_DIR" \
         --remote-debugging-address=127.0.0.1 \
         --remote-debugging-port=9222 \
         --no-first-run \
