@@ -49,6 +49,23 @@ AgentHive state lives in ConfigMaps and Secrets in its namespace, plus a
 PVC for saved configs. The design behind the CRD and the controller is in
 [design/operator.md](design/operator.md).
 
+### Admin UI routing
+
+The admin UI is a single-page application (SPA) built to `web/dist` and
+served by the Go binary at `/`. The backend serves `index.html` only for a
+path that is **not under `/api/` and has no `.` in its last segment**
+(e.g. `/agents`, `/agents/<id>/terminal`); this allows the frontend to use
+clean path-based URLs instead of hash fragments. Any other unmatched path — a
+missing API path, `/favicon.ico`, etc. — gets a `404` with
+`Cache-Control: no-store`. The browser Back/Forward buttons work correctly,
+and deep links (copied URLs, bookmarks, page reloads) open the right page.
+The root path `/` redirects to `/agents`. Unknown paths are replaced with
+`/agents`. An unknown agent ID is replaced with `/agents` and shows
+"Agent not found". An unknown tab for an agent is replaced with the default
+tab (Terminal for persistent agents, Output for tasks). Task instances that
+finish while you're on TTY, Bash or Browser are redirected to Output. The
+Status tab stays reachable for finished tasks.
+
 ### History
 
 This is the multi-tenant control plane sitting on top of what was
@@ -884,19 +901,26 @@ regardless of mode; `config`/`data` become plain `emptyDir`s instead of
 PVCs for a task, since there's no "next session" of the same instance
 to persist a cache for.
 
-**Browser in task mode (CDP-only, native sidecar).** `browserEnabled` is
-allowed for tasks: the browser runs as a Kubernetes native sidecar
-(init container with `restartPolicy: Always`), terminated when the Job
-ends. The agent accesses it via `BROWSER_CDP_URL`
-(`http://127.0.0.1:9222`) inside the pod. No Service, Ingress, or
-HTTPRoute is rendered for the browser in task mode — the host field is
-not available. A startup probe on the sidecar (TCP on port 9222)
-ensures CDP is listening before the main container starts. This requires
-Kubernetes >= 1.29 (native sidecars, beta, GA in 1.33); on older
-clusters the `restartPolicy` field on an init container is silently
-dropped, causing the Job to hang in `Init:0/N` forever. AgentHive
-checks the server version at create time and rejects the combination
-with a clear error naming the cluster version.
+**Browser and headless browser in task mode (CDP-only, native sidecar).**
+`browserEnabled` and `browserHeadlessEnabled` are allowed for tasks; they are
+mutually exclusive — a create or update whose resulting spec has both enabled is rejected with `400`. To switch, send the other one `false` in the same request. (The **dialog** deselects the other automatically.) The browser runs as a
+Kubernetes native sidecar (init container with `restartPolicy: Always`),
+terminated when the Job ends. The agent accesses it via CDP at
+`http://127.0.0.1:9222` inside the pod. No Service, Ingress, or HTTPRoute
+is rendered for the browser in task mode. A startup probe on the sidecar
+(TCP on port 9222) ensures CDP is listening before the main container
+starts. This requires Kubernetes >= 1.29 (native sidecars, beta, GA in
+1.33); on older clusters the `restartPolicy` field on an init container is
+silently dropped, causing the Job to hang in `Init:0/N` forever. AgentHive
+checks the server version at create time and rejects the combination with a
+clear error naming the cluster version.
+
+The **headless browser** uses a dedicated `agenthive-browser-headless` image
+(CDP-only, no noVNC web UI). It provides a `browser-headless` skill
+(`cdpshot.mjs`) for agents that only need to drive a browser programmatically.
+For persistent agents, the headless browser hides the Browser tab and creates
+no public URL. The full browser uses `agenthive-browser` (Chromium + noVNC)
+and remains available for agents that need a visual desktop.
 
 Watching a Job to completion needs something no HTTP request is still
 around to do. The AgentInstance controller does it: it watches task Jobs,
@@ -912,6 +936,19 @@ previously-listed "no log viewer" gap, for task-mode instances
 specifically. The dashboard's "New instance" dialog gained a Mode toggle
 (hiding the now-meaningless Exposure/code-server/terminal sections when
 task is picked) and a "View output" page per task instance.
+
+**Re-run (issue #194).** `POST /api/instances/{id}/rerun` starts a new run
+of a finished task. The controller deletes the old Job and its pods, resets
+the task status to `Running`, clears the captured output, and creates a new
+Job. The `taskRun` counter in the spec increments on each re-run so the
+controller can distinguish the new Job from a stale previous one and avoid
+stale-result races. The annotation `agenthive.io/task-run` on the Job
+carries the same counter value. The `taskStartedAt` and `taskCompletedAt`
+timestamps are reset on re-run. A user may optionally send new task
+instructions in the rerun request body; omitting them keeps the previous
+instructions. The UI shows a **Re-run** button in the Output tab header for
+finished tasks the current user may edit. The button hides while the task
+runs.
 
 A real failure caught a real bug in `Create`'s own error handling, not
 just task mode's: a k8s-sandbox-enabled instance whose Helm install
@@ -1216,14 +1253,14 @@ Each instance can span several namespaces:
 
 | Namespace | PSA | Contents |
 |---|---|---|
-| `hive-<id>` | `restricted` (default), `baseline` (if browser enabled) | Agent pod (StatefulSet or Job), sidecars (browser, code-server), init containers |
+| `hive-<id>` | `restricted` | Agent pod (StatefulSet or Job), sidecars (browser, code-server), init containers |
 | `hive-<id>-build` | `privileged` | buildkitd Deployment + Service + cache PVC (only when `buildkitEnabled`) |
 | `hive-<id>-sandbox` | `restricted` (default, configurable to `baseline`) | Agent-deployed workloads via k8s-sandbox capability (only when `k8sSandboxEnabled`) |
 | `hive-<id>-registry` | `restricted` | Container registry Deployment + Service + PVC (when the registry capability is on) |
 | `hive-<id>-<cap>` | definition's `podSecurity` (≤ `baseline`) | Capability namespace for extensions with a `namespace` block |
 
-The browser sidecar is the only component that lowers `hive-<id>` from
-`restricted` to `baseline`. Buildkitd no longer affects the agent
+The browser sidecar (full or headless) runs under `restricted` PSA and no
+longer lowers the agent namespace. Buildkitd no longer affects the agent
 namespace — it always runs in `hive-<id>-build` with PSA `privileged`,
 regardless of isolation mode. The registry now lives in its own
 `hive-<id>-registry` namespace (PSA `restricted`), not in the agent

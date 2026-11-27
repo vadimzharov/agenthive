@@ -52,11 +52,11 @@ unless `--rows` selects a subset.
 | Row ID | Steps | Pass condition | Prerequisites | Time |
 |---|---|---|---|---|
 | `create-opencode-browser-off` | POST with `agentType:opencode`, `browserEnabled:false`, SSH repo. Poll to Running. Check spec, PSA, clone. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean in agent container | SSH credential | ~2 min |
-| `create-opencode-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`baseline`, clone clean | SSH credential | ~2 min |
+| `create-opencode-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
 | `create-claude-browser-off` | POST with `agentType:claude`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
-| `create-claude-browser-on` | Same, `browserEnabled:true`. | Same as opencode-browser-on | SSH credential | ~2 min |
+| `create-claude-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
 | `create-codex-browser-off` | POST with `agentType:codex`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
-| `create-codex-browser-on` | Same, `browserEnabled:true`. | Same as opencode-browser-on | SSH credential | ~2 min |
+| `create-codex-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
 | `create-buildkit` | POST with `buildkitEnabled:true`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
 | `create-registry` | POST with `registryEnabled:true`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent | — | ~2 min |
 | `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |

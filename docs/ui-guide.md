@@ -9,6 +9,37 @@ its GitHub release notes, or `sha-<shortsha>` for a dev build.
 The screenshots come from a demo install with throwaway data (`example.com`
 hostnames, fake credentials).
 
+## Path URLs
+
+Every page and agent tab has a unique, shareable URL path. The browser
+Back/Forward buttons work correctly, and deep links (copied URLs, bookmarks,
+page reloads) open the right page instead of a 404.
+
+| Page / tab | URL pattern |
+|---|---|
+| Agents list | `/agents` |
+| Agent page (default tab) | `/agents/<id>` |
+| Agent terminal | `/agents/<id>/terminal` |
+| Agent shell (Bash) | `/agents/<id>/shell` |
+| Agent browser | `/agents/<id>/browser` |
+| Agent status | `/agents/<id>/status` |
+| Agent output (task) | `/agents/<id>/output` |
+| Settings | `/settings` |
+| Harness | `/harness` |
+| Credentials | `/credentials` |
+| Repositories | `/repositories` |
+| Saved configs | `/saved-configs` |
+| Saved config files | `/saved-configs/<id>/files` |
+| API keys (local auth mode) | `/api-keys` |
+
+The root path `/` redirects to `/agents`. Unknown paths (e.g. `/what/ever`)
+are replaced with `/agents`. An unknown agent ID is replaced with `/agents`
+and shows "Agent not found". An unknown tab for an agent is replaced with
+the default tab (Terminal for persistent agents, Output for tasks).
+
+Task instances that finish while you're on TTY, Bash or Browser are
+redirected to Output. The Status tab stays reachable for finished tasks.
+
 ## Multi-user
 
 In `auth.mode=local` and `auth.mode=proxy`, AgentHive distinguishes between
@@ -352,7 +383,7 @@ Added capabilities show **View** / **Configure** / **Remove** buttons,
 image information, and dependency chips such as "NEEDS TOOLBOX" and
 "+ SKILL". The Hive preview on the right shows the agent hub with enabled
 capability hexes (TOOLS, WEB, REG, …) and the pod security level
-(BASELINE when the browser is on).
+(RESTRICTED — the browser no longer lowers it).
 
 ### Step 4: Skills
 
@@ -382,8 +413,7 @@ an **Add env secret** button, and a "Values are write-only" note.
 ![Review step — one row per area](images/new-instance-review.png)
 
 The Review step shows one row per configuration area with an **Edit →**
-link to jump back. Pod security level (BASELINE) with the reason
-("the browser runs as root with added capabilities") appears at the bottom.
+link to jump back. Pod security level (RESTRICTED) appears at the bottom.
 
 ### Disabled Create and Save
 
@@ -509,16 +539,26 @@ code-server, Kubernetes awareness and opencode's terminal work either way.
 You can switch the toolbox on or off later with **Edit**. The instance shows
 **Restart pending** and the change applies when you restart it.
 
-### Browser in task mode
+### Browser and headless browser in task mode
 
-In task mode, the browser section is visible and the checkbox is enabled,
-but the hostname field is hidden. The browser runs as a native Kubernetes
+In task mode, the browser section offers two mutually exclusive options:
+**Browser** (full, with noVNC) and **Browser (headless)** (CDP-only). The
+hostname field is hidden for both — the browser runs as a native Kubernetes
 sidecar (init container with `restartPolicy: Always`), terminated when the
 Job ends. The agent accesses it via CDP at `http://127.0.0.1:9222` inside
-the pod — no Service, Ingress, or public URL is created. An informational
-hint explains that only CDP is available, not the web VNC UI. Task-mode
-browser requires Kubernetes >= 1.29; on older clusters the create will
-fail with a clear version error.
+the pod — no Service, Ingress, or public URL is created. Task-mode browser
+requires Kubernetes >= 1.29; on older clusters the create will fail with a
+clear version error.
+
+For persistent agents, the **Browser** capability provides a full Chromium
+desktop visible in the agent page's Browser tab (and optionally over the
+network via its public hostname). The **Browser (headless)** capability is CDP-only with
+no web UI — the Browser tab is hidden, and no public URL is created. The
+headless browser provides a `browser-headless` skill (with `cdpshot.mjs`)
+for tasks and agents that only need to drive a browser programmatically.
+Selecting one browser automatically deselects the other.
+
+![Capabilities step with the Browser added (Web UI off); Browser (headless) is in the Add capability picker](images/create-browser-choice.png)
 
 ### Volume retention
 
@@ -611,6 +651,16 @@ the tooltip "Task finished: no running pod"; Status stays available.
   log shows the task's local start and finish times, duration and result;
   timestamps include the time zone in their tooltip. Its elapsed counter
   pauses while the page is hidden. It cannot be opened for persistent instances.
+  A **Re-run** button appears in the header controls for finished tasks
+  the current user may edit. Clicking it opens a dialog prefilled with the
+  task's instructions; you can edit them or keep them as-is. Submitting
+  starts a new run: the old output is cleared, the task transitions through
+  Running, and the new output appears when it finishes. The button hides
+  while the task runs.
+
+![Finished task Output tab with summary bar and Re-run button](images/task-output.png)
+
+![Re-run dialog with instructions prefilled](images/rerun-dialog.png)
 - The Agents table and page header use a mode icon beside each instance name:
   a bot for persistent agents and a checklist for one-shot tasks. The task
   tooltip includes its result and available run times. The table also shows a
@@ -631,11 +681,10 @@ the tooltip "Task finished: no running pod"; Status stays available.
   **Pod Security badge.** The agent page shows a shield badge next to the
   instance name indicating the namespace's Pod Security Standard level:
   green for `restricted`, amber for `baseline`, red for `privileged`. The
-  tooltip shows the reason (e.g. "browser: runs as root with added
-  capabilities"). Only the browser sidecar lowers the agent namespace from
-  `restricted` to `baseline`; buildkitd runs in a separate
-  `hive-<id>-build` namespace and does not affect the agent namespace's
-  PSA level.
+  tooltip shows the reason. The browser sidecar (full or headless) runs
+   under `restricted` PSA and no longer lowers the agent namespace.
+   Buildkitd runs in a separate `hive-<id>-build` namespace and does not
+   affect the agent namespace's PSA level.
 
   ![Agent page PSA badge](images/agent-page-psa-badge.png)
 
@@ -654,7 +703,7 @@ the tooltip "Task finished: no running pod"; Status stays available.
   The New/Edit dialog's Hive preview shows which Pod Security level the
   agent's namespace will get, and why, before you save:
 
-  ![Review step — BASELINE pod security and reason](images/new-instance-review.png)
+  ![Review step — RESTRICTED pod security](images/new-instance-review.png)
 - **Status** shows what's going on with the instance, refreshed every few
   seconds:
   - for a Degraded instance, a banner with the reason, a hint when it's a
