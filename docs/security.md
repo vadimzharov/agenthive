@@ -516,13 +516,21 @@ summarizes the security posture of each container.
   a git repository into an emptyDir volume at install time.
 - **Browser (Chromium, full or headless)** runs as UID/GID 1000 with a
   read-only root filesystem and all capabilities dropped. Chromium's own
-  sandbox is *disabled* — `--no-sandbox` is required because the
-  `restricted` Pod Security Standard does not allow the `CAP_SYS_ADMIN`
-  capability that Chromium's Zygote sandbox needs. This is documented and
-  accepted: the pod itself provides the isolation boundary (non-root,
-  dropped capabilities, seccomp RuntimeDefault, network policies). The
-  browser container shows an "unsupported command-line flag: --no-sandbox"
-  infobar at the top of every session; this is expected and harmless. The
+  sandbox is *disabled* (`--no-sandbox`): it needs user namespaces or a
+  setuid helper, and the `restricted` Pod Security Standard (non-root,
+  no added capabilities, seccomp `RuntimeDefault`) allows neither. This is
+  a real trade-off, not a free one: a web page that exploits a Chromium
+  renderer bug is contained only by the container, not by Chromium's
+  per-process sandbox. Such code runs as UID 1000 in the browser
+  container, without the agent's files (the containers share no volumes
+  apart from their own emptyDirs) and without a Kubernetes token (the pod
+  has `automountServiceAccountToken: false`), but **inside the agent pod's network
+  namespace**: it can reach whatever the agent can reach over the network
+  (`localhost` ports in the pod, and the destinations the instance's
+  network policy allows). Point the browser at sites you'd let the agent
+  itself talk to. The browser shows an "unsupported command-line flag:
+  --no-sandbox" warning bar at the top of each session because of this;
+  the bar itself is cosmetic. The
   full browser image (with noVNC) and the headless image (CDP only) both
   run under `restricted` PSA — the browser no longer forces the agent
   namespace down from `restricted` to `baseline`.
