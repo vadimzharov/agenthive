@@ -215,6 +215,7 @@ spec:
             # endpoint, reachable over localhost because the browser is
             # another container in this same pod.
             - name: BROWSER_CDP_URL
+              value: "http://127.0.0.1:9222"
             {{- end }}
             {{- if .Values.llm.enabled }}
             # Claude Code itself reads ANTHROPIC_BASE_URL -- no config
