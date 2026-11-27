@@ -542,7 +542,7 @@ You can switch the toolbox on or off later with **Edit**. The instance shows
 ### Browser and headless browser in task mode
 
 In task mode, the browser section offers two mutually exclusive options:
-**Browser** (full, with noVNC) and **Headless browser** (CDP-only). The
+**Browser** (full, with noVNC) and **Browser (headless)** (CDP-only). The
 hostname field is hidden for both — the browser runs as a native Kubernetes
 sidecar (init container with `restartPolicy: Always`), terminated when the
 Job ends. The agent accesses it via CDP at `http://127.0.0.1:9222` inside
@@ -552,13 +552,13 @@ clear version error.
 
 For persistent agents, the **Browser** capability provides a full Chromium
 desktop visible in the agent page's Browser tab (and optionally over the
-network via its public hostname). The **Headless browser** is CDP-only with
+network via its public hostname). The **Browser (headless)** capability is CDP-only with
 no web UI — the Browser tab is hidden, and no public URL is created. The
 headless browser provides a `browser-headless` skill (with `cdpshot.mjs`)
 for tasks and agents that only need to drive a browser programmatically.
 Selecting one browser automatically deselects the other.
 
-![Capabilities step with the Browser added (Web UI off); Headless browser is in the Add capability picker](images/create-browser-choice.png)
+![Capabilities step with the Browser added (Web UI off); Browser (headless) is in the Add capability picker](images/create-browser-choice.png)
 
 ### Volume retention
 
