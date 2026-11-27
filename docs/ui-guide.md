@@ -558,6 +558,8 @@ headless browser provides a `browser-headless` skill (with `cdpshot.mjs`)
 for tasks and agents that only need to drive a browser programmatically.
 Selecting one browser automatically deselects the other.
 
+![Create dialog — Browser and Headless browser options](images/create-browser-choice.png)
+
 ### Volume retention
 
 ![Volume retention selector in the Storage part of Advanced](images/volume-retention.png)
@@ -655,6 +657,10 @@ the tooltip "Task finished: no running pod"; Status stays available.
   starts a new run: the old output is cleared, the task transitions through
   Running, and the new output appears when it finishes. The button hides
   while the task runs.
+
+![Finished task Output tab with summary bar and Re-run button](images/task-output.png)
+
+![Re-run dialog with instructions prefilled](images/rerun-dialog.png)
 - The Agents table and page header use a mode icon beside each instance name:
   a bot for persistent agents and a checklist for one-shot tasks. The task
   tooltip includes its result and available run times. The table also shows a
