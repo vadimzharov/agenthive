@@ -1,0 +1,231 @@
+// Hand-rolled SPA router (issue #252). No external dependency.
+// Provides parseLocation() and pathForView() for the URL ↔ view mapping,
+// plus a createRouter() helper that wires pushState/popstate into App.jsx.
+
+// Valid agent tab names.
+const AGENT_TABS = ["terminal", "shell", "browser", "status"];
+
+// Agent tabs in display order; default tab is the first one the instance
+// actually has (terminal for regular instances, output for tasks).
+const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "status", "output"];
+
+/**
+ * Parse a URL pathname into a view object.
+ * Returns null for paths that don't match any known route.
+ */
+export function parseLocation(location) {
+  const base = new URL(location, "http://localhost").pathname;
+  const segments = base.split("/").filter(Boolean);
+
+  // /agents
+  if (segments.length === 1 && segments[0] === "agents") {
+    return { type: "agents" };
+  }
+
+  // /agents/<id>/output  (task output — renders as agent view's output tab)
+  if (segments.length === 3 && segments[0] === "agents" && segments[2] === "output") {
+    return { type: "agent", id: decodeURIComponent(segments[1]), tab: "output" };
+  }
+
+  // /agents/<id>/<tab>
+  if (segments.length === 3 && segments[0] === "agents") {
+    const id = decodeURIComponent(segments[1]);
+    const tab = segments[2];
+    return { type: "agent", id, tab };
+  }
+
+  // /settings
+  if (segments.length === 1 && segments[0] === "settings") {
+    return { type: "settings" };
+  }
+
+  // /credentials
+  if (segments.length === 1 && segments[0] === "credentials") {
+    return { type: "credentials" };
+  }
+
+  // /api-keys
+  if (segments.length === 1 && segments[0] === "api-keys") {
+    return { type: "api-keys" };
+  }
+
+  // /repositories
+  if (segments.length === 1 && segments[0] === "repositories") {
+    return { type: "repositories" };
+  }
+
+  // /saved-configs
+  if (segments.length === 1 && segments[0] === "saved-configs") {
+    return { type: "saved-configs" };
+  }
+
+  // /saved-configs/<config-id>/files
+  if (segments.length === 3 && segments[0] === "saved-configs" && segments[2] === "files") {
+    return { type: "saved-config-files", name: decodeURIComponent(segments[1]) };
+  }
+
+  // /harness
+  if (segments.length === 1 && segments[0] === "harness") {
+    return { type: "harness" };
+  }
+
+  // /login
+  if (segments.length === 1 && segments[0] === "login") {
+    return { type: "login" };
+  }
+
+  return null;
+}
+
+/**
+ * Build a URL pathname from a view object.
+ */
+export function pathForView(view) {
+  switch (view.type) {
+    case "agents":
+      return "/agents";
+    case "agent": {
+      const id = encodeURIComponent(view.id);
+      const tab = view.tab || "terminal";
+      return `/agents/${id}/${tab}`;
+    }
+    case "task-output":
+      // Task output renders at /agents/<id>/output so #251 only changes
+      // the component, not the URL.
+      return `/agents/${encodeURIComponent(view.id)}/output`;
+    case "settings":
+      return "/settings";
+    case "credentials":
+      return "/credentials";
+    case "api-keys":
+      return "/api-keys";
+    case "repositories":
+      return "/repositories";
+    case "saved-configs":
+      return "/saved-configs";
+    case "saved-config-files":
+      return `/saved-configs/${encodeURIComponent(view.name)}/files`;
+    case "harness":
+      return "/harness";
+    case "login":
+      return "/login";
+    default:
+      return "/agents";
+  }
+}
+
+/**
+ * Resolve a view with a canonical tab. For agent views: if the tab is
+ * unknown or the instance doesn't have it (e.g. browser off), fall back
+ * to the default tab. For task-output views, keep "output".
+ *
+ * @param {object} view - The view object (may have an invalid tab)
+ * @param {Array} availableTabs - Array of tab IDs the instance actually has
+ *   (e.g. ["terminal", "shell", "status"] or ["terminal", "shell", "browser", "status"])
+ * @param {boolean} isTask - Whether this is a task instance
+ * @returns {object} The view with a valid tab
+ */
+export function resolveTab(view, availableTabs, isTask) {
+  if (view.type !== "agent") return view;
+
+  const tabs = availableTabs || AGENT_TABS;
+  // For task instances, the default tab is "output"
+  if (isTask) {
+    return { ...view, tab: "output" };
+  }
+
+  // If no tab specified, use default
+  if (!view.tab) {
+    return { ...view, tab: "terminal" };
+  }
+
+  // Check if tab exists in available tabs (for agent view) or is "output"
+  if (view.tab === "output" || tabs.includes(view.tab)) {
+    return view;
+  }
+
+  // Unknown tab → default
+  return { ...view, tab: "terminal" };
+}
+
+/**
+ * Create a router that integrates with the browser history API.
+ *
+ * @param {object} opts
+ * @param {function} opts.setView - Callback to set the current view
+ * @param {function} opts.getLeaveGuard - Returns the current leave guard (or null)
+ * @param {function} opts.pathForViewFn - pathForView function to use (allows injecting defaults)
+ * @returns {object} Router with navigate, setLoginRedirect, getLoginRedirect
+ */
+export function createRouter({ setView, getLeaveGuard, pathForViewFn }) {
+  const _pathForView = pathForViewFn || pathForView;
+  let loginRedirect = null;
+
+  /**
+   * Navigate to a new view, updating the URL via pushState.
+   * Runs the leave guard first; returns false if cancelled.
+   *
+   * @param {object} next - View object
+   * @param {object} [opts] - Options
+   * @param {boolean} [opts.force] - Skip leave guard
+   * @param {boolean} [opts.replace] - Use replaceState instead of pushState
+   * @returns {boolean} false if navigation was cancelled
+   */
+  function navigate(next, { force = false, replace = false } = {}) {
+    if (!force) {
+      const guard = getLeaveGuard?.();
+      if (guard && !guard()) return false;
+    }
+
+    const path = _pathForView(next);
+    const method = replace ? history.replaceState : history.pushState;
+    method.call(history, { view: next }, "", path);
+    setView(next);
+    return true;
+  }
+
+  /**
+   * Store the current URL as the redirect target for login.
+   */
+  function setLoginRedirect() {
+    loginRedirect = window.location.pathname + window.location.search;
+  }
+
+  /**
+   * Get and clear the stored login redirect target.
+   */
+  function getLoginRedirect() {
+    const redirect = loginRedirect;
+    loginRedirect = null;
+    return redirect;
+  }
+
+  /**
+   * Handle popstate (Back/Forward). Parse the new URL, run the leave
+   * guard (if it returns false, push the current state back), and set
+   * the view.
+   */
+  function onPopState(event) {
+    // popstate can't be cancelled, so we handle it by pushing back
+    // if the guard rejects.
+    const view = parseLocation(window.location);
+    if (!view) {
+      // Unknown path → replace with agents
+      history.replaceState({ view: { type: "agents" } }, "", "/agents");
+      setView({ type: "agents" });
+      return;
+    }
+
+    const guard = getLeaveGuard?.();
+    if (guard && !guard()) {
+      // Push the current URL back to undo the Back/Forward
+      const currentPath = _pathForView(setView._current || { type: "agents" });
+      history.pushState({ view: setView._current || { type: "agents" } }, "", currentPath);
+      return;
+    }
+
+    setView(view);
+  }
+
+  return { navigate, setLoginRedirect, getLoginRedirect, onPopState };
+}
