@@ -257,8 +257,15 @@ spec:
                 type: string
               taskInstructions:
                 description: TaskInstructions is the prompt a task-mode instance runs.
-                  Immutable.
+                  Immutable except via the rerun endpoint (issue #194).
                 type: string
+              taskRun:
+                description: |-
+                  TaskRun is the monotonically increasing run counter for task-mode
+                  instances. Absent (zero) means the first run. Incremented by the
+                  rerun endpoint (issue #194). The controller uses it to distinguish
+                  a new Job from the previous one and avoid stale-result races.
+                type: integer
               toolboxDisabled:
                 description: ToolboxDisabled runs the agent on the minimal runtime
                   only (#102).
@@ -306,9 +313,10 @@ spec:
             - message: storageClassName is immutable
               rule: has(self.storageClassName) == has(oldSelf.storageClassName) &&
                 (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)
-            - message: taskInstructions is immutable
+            - message: taskInstructions can only change on a new task run
               rule: has(self.taskInstructions) == has(oldSelf.taskInstructions) &&
-                (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions)
+                (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions
+                || self.taskRun > oldSelf.taskRun)
             - message: restoredConfigFrom is immutable
               rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
                 && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)
@@ -648,6 +656,12 @@ spec:
               taskCompletedAt:
                 format: date-time
                 type: string
+              observedTaskRun:
+                description: |-
+                  ObservedTaskRun is the taskRun the controller last applied. The
+                  controller uses this to detect a rerun and tear down the old Job
+                  before recreating it (issue #194).
+                type: integer
               taskStatus:
                 description: |-
                   TaskStatus is a task-mode instance's result: Running, Succeeded or

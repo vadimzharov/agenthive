@@ -12,6 +12,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/util/workqueue"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
@@ -141,6 +142,8 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	var res applyResult
 	if st.Provisioning {
 		res, err = p.applyCreate(ctx, cr, spec)
+	} else if spec.Mode == "task" && spec.TaskRun != st.ObservedTaskRun {
+		res, err = p.applyRerun(ctx, cr, spec)
 	} else {
 		res, err = p.applyUpdate(ctx, cr, spec)
 	}
@@ -643,6 +646,60 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	}
 	steps.find(last).State = v1alpha1.StepRunning
 	return applyResult{appliedSkills: customSkillContentHashes(skills), replaced: replaced, steps: steps.steps, renderedWith: renderedWith, buildkitCertExpires: ptrTime(buildkitCertExpires), buildkitIsolation: appliedIsolation}, nil
+}
+
+// applyRerun handles a task-mode rerun: delete the old Job, wait for pods
+// to go, reset task status, then re-render the Job with the new run.
+func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance, spec StoredSpec) (applyResult, error) {
+	// (a) Delete the old task Job with Foreground propagation so pods
+	// terminate before the Job object disappears.
+	foreground := metav1.DeletePropagationForeground
+	if err := p.k8s.BatchV1().Jobs(spec.Namespace).Delete(ctx, spec.taskJobName(), metav1.DeleteOptions{PropagationPolicy: &foreground}); err != nil && !apierrors.IsNotFound(err) {
+		return applyResult{}, fmt.Errorf("deleting old task Job: %w", err)
+	}
+	// Wait for old pods to disappear so a terminating agent can't write
+	// to the workspace while the new one starts.
+	for attempt := 0; ; attempt++ {
+		if err := checkPodsForJobGone(ctx, p.k8s, spec.Namespace, spec.taskJobName()); err == nil {
+			break
+		} else if errors.Is(err, ErrNotZeroPods) && attempt < 12 {
+			time.Sleep(500 * time.Millisecond)
+			continue
+		} else if !errors.Is(err, ErrNotZeroPods) {
+			return applyResult{}, fmt.Errorf("waiting for task Job pods to disappear: %w", err)
+		}
+	}
+
+	// (b) One status write: reset task status and update observedTaskRun.
+	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
+		s.TaskStatus = "Running"
+		s.TaskCompletedAt = nil
+		s.ObservedTaskRun = spec.TaskRun
+	}); err != nil {
+		return applyResult{}, fmt.Errorf("resetting task status: %w", err)
+	}
+
+	// (c) Re-render the instance with current spec (new taskRun, possibly
+	// new instructions). The Helm upgrade recreates the Job with the new
+	// run annotation.
+	return p.applyUpdate(ctx, cr, spec)
+}
+
+// ErrNotZeroPods is returned by checkPodsForJobGone while old task Job pods are still present.
+var ErrNotZeroPods = fmt.Errorf("pods still present for job")
+
+// checkPodsForJobGone returns nil when no pods for the given Job remain.
+func checkPodsForJobGone(ctx context.Context, client kubernetes.Interface, namespace, jobName string) error {
+	pods, err := client.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "job-name=" + jobName,
+	})
+	if err != nil {
+		return err
+	}
+	if len(pods.Items) > 0 {
+		return ErrNotZeroPods
+	}
+	return nil
 }
 
 // recordSandbox writes the sandbox namespace (or "" once it's gone) to

@@ -27,6 +27,10 @@ kind: Job
 metadata:
   name: {{ include "agenthive-instance.taskJobName" . }}
   namespace: {{ .Release.Namespace }}
+  annotations:
+    {{- if .Values.task.run }}
+    agenthive.io/task-run: {{ .Values.task.run | quote }}
+    {{- end }}
   labels:
     agenthive.io/role: agent
     {{- with .Values.instanceId }}

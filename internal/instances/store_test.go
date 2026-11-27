@@ -57,7 +57,7 @@ func fullSpec() StoredSpec {
 		SSHCredentialName: "ssh", SSHCredentialID: "qrstvwxz2456", EnvCredentialNames: []string{"env1"}, EnvCredentialIDs: []string{"bcdfghjklmnp"}, DockerConfigCredentialNames: []string{"dc1"}, DockerConfigCredentialIDs: []string{"qrstvwxz2456"},
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
-		Mode: "task", TaskInstructions: "do it", TaskStatus: "Succeeded", TaskCompletedAt: &done,
+		Mode: "task", TaskInstructions: "do it", TaskRun: 1, TaskStatus: "Succeeded", TaskCompletedAt: &done,
 		Owner: "local:testuser",
 	}
 	// Capabilities map is built from flat fields by normalizeCapabilities.
@@ -87,7 +87,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 		f := v.Type().Field(i).Name
 		switch f {
 		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "RequestID", "ObservedRequest", "ReplacedStuckPods",
-			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "CapabilitiesStatus":
+			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "ObservedTaskRun", "CapabilitiesStatus":
 			continue
 		}
 		if v.Field(i).IsZero() {

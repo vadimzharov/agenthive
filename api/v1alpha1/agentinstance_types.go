@@ -56,7 +56,7 @@ type AgentInstanceList struct {
 // +kubebuilder:validation:XValidation:rule="has(self.mode) == has(oldSelf.mode) && (!has(self.mode) || self.mode == oldSelf.mode)",message="mode is immutable"
 // +kubebuilder:validation:XValidation:rule="has(self.workloadName) == has(oldSelf.workloadName) && (!has(self.workloadName) || self.workloadName == oldSelf.workloadName)",message="workloadName is immutable"
 // +kubebuilder:validation:XValidation:rule="has(self.storageClassName) == has(oldSelf.storageClassName) && (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)",message="storageClassName is immutable"
-// +kubebuilder:validation:XValidation:rule="has(self.taskInstructions) == has(oldSelf.taskInstructions) && (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions)",message="taskInstructions is immutable"
+// +kubebuilder:validation:XValidation:rule="has(self.taskInstructions) == has(oldSelf.taskInstructions) && (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions || self.taskRun > oldSelf.taskRun)",message="taskInstructions can only change on a new task run"
 // +kubebuilder:validation:XValidation:rule="has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom) && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)",message="restoredConfigFrom is immutable"
 // +kubebuilder:validation:XValidation:rule="has(self.repos) == has(oldSelf.repos) && (!has(self.repos) || self.repos == oldSelf.repos)",message="repos is immutable"
 // +kubebuilder:validation:XValidation:rule="(has(self.cloneIntoSubdir) && self.cloneIntoSubdir) == (has(oldSelf.cloneIntoSubdir) && oldSelf.cloneIntoSubdir)",message="cloneIntoSubdir is immutable"
@@ -241,9 +241,16 @@ type AgentInstanceSpec struct {
 
 	// ---- Task mode ----
 
-	// TaskInstructions is the prompt a task-mode instance runs. Immutable.
+	// TaskInstructions is the prompt a task-mode instance runs. Immutable
+	// except via the rerun endpoint (issue #194).
 	// +optional
 	TaskInstructions string `json:"taskInstructions,omitempty"`
+	// TaskRun is the monotonically increasing run counter for task-mode
+	// instances. Absent (zero) means the first run. Incremented by the
+	// rerun endpoint (issue #194). The controller uses it to distinguish
+	// a new Job from the previous one and avoid stale-result races.
+	// +optional
+	TaskRun int `json:"taskRun,omitempty"`
 }
 
 // RepoSpec is one repository cloned into the workspace at create.
@@ -369,6 +376,11 @@ type AgentInstanceStatus struct {
 	TaskStatus string `json:"taskStatus,omitempty"`
 	// +optional
 	TaskCompletedAt *metav1.Time `json:"taskCompletedAt,omitempty"`
+	// ObservedTaskRun is the taskRun the controller last applied. The
+	// controller uses this to detect a rerun and tear down the old Job
+	// before recreating it (issue #194).
+	// +optional
+	ObservedTaskRun int `json:"observedTaskRun,omitempty"`
 
 	// HostConflicts lists every hostname from this instance's spec that
 	// collides with another Ingress or HTTPRoute on the cluster (issue

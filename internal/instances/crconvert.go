@@ -90,6 +90,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			DockerConfigCredentialIDs:   spec.DockerConfigCredentialIDs,
 			CustomSkills:                spec.CustomSkills,
 			TaskInstructions:            spec.TaskInstructions,
+			TaskRun:                     spec.TaskRun,
 		},
 		Status: v1alpha1.AgentInstanceStatus{
 			Provisioning:        spec.Provisioning,
@@ -182,6 +183,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		DockerConfigCredentialNames: s.DockerConfigCredentialNames,
 		DockerConfigCredentialIDs:   s.DockerConfigCredentialIDs,
 		CustomSkills:                s.CustomSkills,
+		TaskRun:                     s.TaskRun,
 		AppliedCustomSkills:         st.AppliedCustomSkills,
 		Mode:                        s.Mode,
 		TaskInstructions:            s.TaskInstructions,
@@ -199,6 +201,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		RenderedWithCR:              st.RenderedWith,
 		BuildkitCertExpiresCR:       st.BuildkitCertExpires,
 		BuildkitIsolationCR:         st.BuildkitIsolation,
+		ObservedTaskRun:             st.ObservedTaskRun,
 	}
 	// Normalize so flat fields agree with the map.
 	normalizeCapabilities(&spec)
