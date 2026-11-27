@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useTicker } from "../lib/useTicker";
 import { AlertTriangle, Check, CircleDashed, Loader2, X, Minus, Pencil, Trash2, RefreshCw } from "lucide-react";
 import { PhaseBadge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -50,16 +51,6 @@ export function formatElapsed(ms) {
   const m = Math.floor((s % 3600) / 60);
   const ss = String(s % 60).padStart(2, "0");
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
-}
-
-// Re-renders every second while `on`, for elapsed-time counters.
-export function useTicker(on) {
-  const [, setNow] = useState(0);
-  useEffect(() => {
-    if (!on) return undefined;
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [on]);
 }
 
 function firstLine(s) {

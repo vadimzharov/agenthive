@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "./ui/button";
+import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
@@ -278,13 +279,7 @@ function TaskSummaryBar({ instance, isRunning }) {
 	const completedAt = instance.taskCompletedAt ? new Date(instance.taskCompletedAt) : null;
 	const isFinished = !isRunning && instance.taskStatus;
 
-	// Live elapsed counter for running tasks.
-	const [, setTick] = useState(0);
-	useEffect(() => {
-		if (!isRunning || !startedAt) return undefined;
-		const t = setInterval(() => setTick((n) => n + 1), 1000);
-		return () => clearInterval(t);
-	}, [isRunning, startedAt]);
+	useTicker(isRunning && !!startedAt);
 
 	const parts = [];
 	if (startedAt) {

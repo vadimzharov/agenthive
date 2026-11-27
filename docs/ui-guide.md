@@ -607,8 +607,14 @@ succeeds or fails, TTY, Bash, and Browser remain visible but are disabled with
 the tooltip "Task finished: no running pod"; Status stays available.
 
 - **Output** (task mode only) streams the live task log while it runs and
-  shows its complete captured output after it finishes. It cannot be opened
-  for persistent instances.
+  shows its complete captured output after it finishes. A summary above the
+  log shows the task's local start and finish times, duration and result;
+  timestamps include the time zone in their tooltip. Its elapsed counter
+  pauses while the page is hidden. It cannot be opened for persistent instances.
+- The Agents table and page header use a mode icon beside each instance name:
+  a bot for persistent agents and a checklist for one-shot tasks. The task
+  tooltip includes its result and available run times. The table also shows a
+  compact task timing line under the phase.
 - **TTY** is the agent's own terminal (Claude Code and Codex always; opencode
   when its terminal is enabled), embedded with no extra login. The session
   keeps running when you close the tab, and everyone who opens it shares

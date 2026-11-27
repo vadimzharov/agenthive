@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ListChecks } from "lucide-react";
+import { Bot, ListChecks } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
@@ -444,7 +444,8 @@ function CapabilityHex({ cap, abbr, pos, w, h, instance }) {
 // progress or why it's Degraded/Failed, on a second line.
 // For tasks, includes timing info.
 function hubTip(instance, agentLabel, tipMode) {
-  const head = `${instance.spec.name} — ${agentLabel}${tipMode} · ${instance.phase}`;
+  const modeLabel = instance.spec.mode === "task" ? "One-shot task" : "Persistent agent";
+  const head = `${instance.spec.name} — ${agentLabel} · ${modeLabel} · ${instance.phase}`;
   const progress = stepProgress(instance);
   const reason = statusReason(instance);
   let detail = reason?.text || "";
@@ -465,7 +466,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
-  const tipMode = isTask ? " · Task" : "";
+  const tipMode = "";
   return (
     <Hex
       left={pos.left}
@@ -476,7 +477,10 @@ function HubHex({ instance, pos, w, h, onRestart }) {
       style={{ "--glow": PHASE_GLOW_HUE[phase] || "43 96% 56%" }}
       tip={hubTip(instance, agentLabel, tipMode)}
     >
-      <span className="max-w-[92px] truncate text-sm font-bold leading-tight">{instance.spec.name}</span>
+      <span className="flex max-w-[92px] items-center gap-1 truncate text-sm font-bold leading-tight">
+        {isTask ? <ListChecks className="h-3 w-3 shrink-0" /> : <Bot className="h-3 w-3 shrink-0" />}
+        {instance.spec.name}
+      </span>
       <span className="rounded border border-border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-muted-foreground">
         {agentLabel}
       </span>

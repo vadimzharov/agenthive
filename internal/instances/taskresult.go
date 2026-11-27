@@ -103,6 +103,13 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 		log.Printf("controller: task %q: fetching its pod log: %v", spec.Name, err)
 	}
 
+	// Determine taskStartedAt from the agent container in case the observe loop
+	// first sees the pod after it has already terminated.
+	startedAt := spec.TaskStartedAt
+	if startedAt == nil {
+		startedAt = p.taskContainerStartedAt(ctx, spec)
+	}
+
 	// Determine taskCompletedAt from the agent container's finishedAt,
 	// falling back to the Job's completionTime, then to now.
 	completedAt := taskContainerFinishedAt(ctx, p.k8s, spec)
@@ -117,6 +124,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 
 	spec.TaskStatus = status
 	spec.TaskOutput = output
+	spec.TaskStartedAt = startedAt
 	spec.TaskCompletedAt = completedAt
 	spec.UpdatedAt = time.Now()
 	if err := p.store.SaveTaskResult(ctx, spec); err != nil {
