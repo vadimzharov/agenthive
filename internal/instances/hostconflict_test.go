@@ -1232,4 +1232,3 @@ func TestBuildHostIndexBothOK(t *testing.T) {
 		t.Errorf("expected 1 HTTPRoute ref for b.example.com, got %v", routeRefs)
 	}
 }
-
