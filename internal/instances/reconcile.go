@@ -798,8 +798,19 @@ func (p *Provisioner) namespaceTerminatingReason(ctx context.Context, names []st
 // nsConditionReason extracts a human-readable reason from the namespace's
 // termination conditions, or returns a generic message.
 func nsConditionReason(ns *corev1.Namespace) string {
+	// Prefer NamespaceFinalizersRemaining (most specific), then
+	// NamespaceContentRemaining, then failure conditions.
 	for _, c := range ns.Status.Conditions {
-		if c.Status == corev1.ConditionTrue && (c.Type == "NamespaceFinalizersRemaining" || c.Type == "NamespaceContentRemaining" || c.Type == "NamespaceDeletionContentFailure" || c.Type == "NamespaceDeletionDiscoveryFailure") {
+		if c.Status == corev1.ConditionTrue && c.Type == "NamespaceFinalizersRemaining" {
+			msg := strings.TrimSpace(c.Message)
+			if msg != "" {
+				return msg
+			}
+			return c.Reason
+		}
+	}
+	for _, c := range ns.Status.Conditions {
+		if c.Status == corev1.ConditionTrue && (c.Type == "NamespaceContentRemaining" || c.Type == "NamespaceDeletionContentFailure" || c.Type == "NamespaceDeletionDiscoveryFailure") {
 			msg := strings.TrimSpace(c.Message)
 			if msg != "" {
 				return msg
