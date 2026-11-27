@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"k8s.io/apimachinery/pkg/api/errors"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -149,7 +149,7 @@ func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	// in which case HTTPRoutes legitimately have no entries. The dynamic
 	// client returns a 404 (IsNotFound), not a NoMatchError (which only
 	// comes from RESTMapper lookups).
-	if routeErr != nil && (errors.IsNotFound(routeErr) || meta.IsNoMatchError(routeErr)) {
+	if routeErr != nil && (apierrors.IsNotFound(routeErr) || meta.IsNoMatchError(routeErr)) {
 		routeErr = nil
 	}
 
