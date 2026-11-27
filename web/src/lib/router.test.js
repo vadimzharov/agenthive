@@ -115,10 +115,6 @@ test("pathForView: agent without tab → defaults to terminal", () => {
   assert.equal(pathForView({ type: "agent", id: "abc123" }), "/agents/abc123/terminal");
 });
 
-test("pathForView: task-output → /agents/<id>/output", () => {
-  assert.equal(pathForView({ type: "task-output", id: "task-001" }), "/agents/task-001/output");
-});
-
 test("pathForView: special chars in agent ID are encoded", () => {
   assert.equal(pathForView({ type: "agent", id: "my/agent", tab: "terminal" }), "/agents/my%2Fagent/terminal");
 });
@@ -192,18 +188,32 @@ test("round-trip: parse → pathForView → parse for all view types", () => {
 
 // --- resolveTab tests ---
 
-test("resolveTab: keeps valid tab", () => {
-  const view = resolveTab({ type: "agent", id: "x", tab: "shell" }, ["terminal", "shell", "status"], false);
+test("resolveTab: keeps valid tab (running)", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "shell" }, ["terminal", "shell", "status"], false, false);
   assert.equal(view.tab, "shell");
 });
 
 test("resolveTab: falls back for unknown tab", () => {
-  const view = resolveTab({ type: "agent", id: "x", tab: "browser" }, ["terminal", "shell", "status"], false);
+  const view = resolveTab({ type: "agent", id: "x", tab: "browser" }, ["terminal", "shell", "status"], false, false);
   assert.equal(view.tab, "terminal");
 });
 
-test("resolveTab: a task keeps its pod tabs (Status of a running task)", () => {
-  const view = resolveTab({ type: "agent", id: "x", tab: "status" }, ["terminal", "shell", "status"], true);
+test("resolveTab: a running task keeps its pod tabs", () => {
+  for (const tab of ["terminal", "shell", "status"]) {
+    const view = resolveTab({ type: "agent", id: "x", tab }, ["terminal", "shell", "status"], true, false);
+    assert.equal(view.tab, tab);
+  }
+});
+
+test("resolveTab: a finished task redirects pod tabs to output", () => {
+  for (const tab of ["terminal", "shell", "browser"]) {
+    const view = resolveTab({ type: "agent", id: "x", tab }, ["terminal", "shell", "status", "browser"], true, true);
+    assert.equal(view.tab, "output");
+  }
+});
+
+test("resolveTab: a finished task keeps its Status tab", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "status" }, ["terminal", "shell", "status"], true, true);
   assert.equal(view.tab, "status");
 });
 

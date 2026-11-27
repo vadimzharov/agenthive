@@ -29,7 +29,6 @@ export function AgentsPage({
   onCreate,
   createError,
   onDismissCreateError,
-  onViewTaskOutput,
   onOpenStatus,
   onOpenAgent,
   showOwners,
@@ -330,8 +329,7 @@ export function AgentsPage({
             error={error}
             onEdit={openEdit}
             onDelete={handleDelete}
-            onViewTaskOutput={onViewTaskOutput}
-            onRestart={setRestartTarget}
+             onRestart={setRestartTarget}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
             showOwners={showOwners}
@@ -350,7 +348,7 @@ export function AgentsPage({
             instances={updateFilteredInstances}
             loading={loading}
             error={error}
-            onSelect={openEdit}
+            onSelect={(inst) => onOpenAgent(inst)}
             onRestart={setRestartTarget}
           />
         </Card>

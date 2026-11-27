@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Sidebar } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
-import { TaskOutputPage } from "./components/TaskOutputPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { CredentialsPage } from "./components/CredentialsPage";
 import { APIKeysPage } from "./components/APIKeysPage";
@@ -295,7 +294,8 @@ export default function App() {
     if (!instance) return;
     const hasBrowser = instance.spec.browserEnabled === true;
     const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), "status"];
-    const resolved = resolveTab(view, availableTabs, instance.spec.mode === "task");
+    const isFinishedTask = instance.spec.mode === "task" && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
+    const resolved = resolveTab(view, availableTabs, instance.spec.mode === "task", isFinishedTask);
     if (resolved.tab !== view.tab) {
       router.navigate(resolved, { force: true, replace: true });
     }
@@ -328,42 +328,17 @@ export default function App() {
     // Resolve tab: unknown tab or unavailable tab (e.g. browser off) → default.
     const hasBrowser = instance?.spec.browserEnabled === true;
     const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), "status"];
-    const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task");
-    // "output" tab renders TaskOutputPage (issue #252, preparing for #251
-    // which will fold it into AgentPage's tab bar).
-    if (resolved.tab === "output") {
-      page = (
-        <TaskOutputPage
-          instance={instance}
-          loading={instancesLoading && !instance}
-          onBack={() => navigate({ type: "agents" })}
-          onRefresh={refreshInstances}
-        />
-      );
-    } else {
-      page = (
-        <AgentPage
-          instance={instance}
-          loading={instancesLoading && !instance}
-          tab={resolved.tab}
-          onTabChange={(tab) => navigate({ type: "agent", id: activeView.id, tab })}
-          onBack={() => navigate({ type: "agents" })}
-          onRefresh={refreshInstances}
-          user={user}
-          authMode={authMode}
-        />
-      );
-    }
-  } else if (activeView.type === "task-output") {
-    // Legacy: task-output view type still reaches here from the Agents
-    // table's onViewTaskOutput. Render the same component.
-    const instance = instances.find((i) => i.spec.id === activeView.id);
+    const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task", instance?.taskStatus === "Succeeded" || instance?.taskStatus === "Failed");
     page = (
-      <TaskOutputPage
+      <AgentPage
         instance={instance}
         loading={instancesLoading && !instance}
+        tab={resolved.tab}
+        onTabChange={(tab) => navigate({ type: "agent", id: activeView.id, tab })}
         onBack={() => navigate({ type: "agents" })}
         onRefresh={refreshInstances}
+        user={user}
+        authMode={authMode}
       />
     );
   } else if (activeView.type === "settings") {
@@ -406,9 +381,8 @@ export default function App() {
         onCreate={handleCreate}
         createError={createError}
         onDismissCreateError={() => setCreateError("")}
-        onViewTaskOutput={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "output" })}
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
-        onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "terminal" })}
+        onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: inst.spec.mode === "task" ? "output" : "terminal" })}
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}
@@ -421,7 +395,7 @@ export default function App() {
   // The agent page (TTY/Shell tabs) wants the full viewport (no centered
   // max-width column, no page padding) -- a real terminal panel should
   // fill the space it's given, same reasoning a code editor panel would.
-  const isFullBleed = (activeView.type === "agent") || activeView.type === "saved-config-files" || activeView.type === "task-output";
+  const isFullBleed = activeView.type === "agent" || activeView.type === "saved-config-files";
 
   // Login view (or an unauthenticated session): no sidebar, full-width
   // centered form or prompt.

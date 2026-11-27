@@ -144,12 +144,12 @@ Row actions:
   volumes**, unless the instance's [volume retention](#volume-retention) is
   **Retain**. You have to confirm; the confirmation says which of the two
   will happen.
-- **View output** (task instances) opens the task output page. While the
-  task is still running, it shows a live log streamed from the pod via SSE,
-  with a **Follow** checkbox to auto-scroll. If the connection drops the
-  page reconnects automatically and resumes from where it left off (no
-  duplicate or missing lines). Once the task finishes, the page switches
-  to the captured output (ANSI codes stripped).
+- **View output** (task instances) opens the agent page's **Output** tab.
+  While the task is still running, it shows a live log streamed from the pod
+  via SSE, with a **Follow** checkbox to auto-scroll. If the connection drops
+  the stream reconnects automatically and resumes from where it left off (no
+  duplicate or missing lines). Once the task finishes, the tab shows the full
+  captured output (ANSI codes stripped).
 
 ### Task instances
 
@@ -600,8 +600,15 @@ In `auth.mode=none` everyone is admin, so field gating has no effect.
 
 ![Embedded terminal](images/terminal.png)
 
-Click an instance under **Agents** in the sidebar to open it:
+Click an instance under **Agents** in the sidebar to open it. Persistent
+instances open on **TTY**; task-mode instances open on **Output**. Tasks also
+have **TTY**, **Bash**, and **Status** tabs while they run. Once a task
+succeeds or fails, TTY, Bash, and Browser remain visible but are disabled with
+the tooltip "Task finished: no running pod"; Status stays available.
 
+- **Output** (task mode only) streams the live task log while it runs and
+  shows its complete captured output after it finishes. It cannot be opened
+  for persistent instances.
 - **TTY** is the agent's own terminal (Claude Code and Codex always; opencode
   when its terminal is enabled), embedded with no extra login. The session
   keeps running when you close the tab, and everyone who opens it shares
