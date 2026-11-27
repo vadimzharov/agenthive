@@ -88,7 +88,7 @@ func TestConfiguredProxyHeadersStrippedByProxies(t *testing.T) {
 
 	for name, h := range map[string]http.Handler{
 		"terminal": newTerminalProxy(u, "/api/instances/test/terminal", "Basic dHl0OjEyMw=="),
-		"browser":  newBrowserProxy(u, "/api/instances/test/browser", "session123", true, "/retry", func() {}),
+		"browser":  newBrowserProxy(u, "/api/instances/test/browser", "session123"),
 	} {
 		got = nil
 		req := httptest.NewRequest("GET", "/api/instances/test/"+name+"/", nil)

@@ -40,7 +40,7 @@ const TIPS = {
   skills: { t: "Skills", what: "Instructions the agent reads, one <code>SKILL.md</code> each. Capability skills come and go with their capability; the others come from the Harness skill library.", impact: [["restart", "Adding or removing one restarts the agent's pod."]] },
   ssh: { t: "SSH deploy key", what: "The SSH key the agent uses for git: cloning repositories at creation and pulling or pushing later.", impact: [["key", "Needs access to every repository you clone."], ["restart", "Changing it restarts the agent."]] },
   env: { t: "Environment secrets", what: "Saved secrets whose keys become environment variables in the agent.", impact: [["key", "Only variable names are shown, never the values."], ["restart", "Changing them restarts the agent."]] },
-  psa: { t: "Pod security", what: "The Pod Security level enforced on the agent's namespace. <b>restricted</b> by default, <b>baseline</b> with the browser.", impact: [["info", "Docker build doesn't raise it: buildkitd runs in its own namespace."]] },
+  psa: { t: "Pod security", what: "The Pod Security level enforced on the agent's namespace. <b>restricted</b> always — the browser sidecar also runs under restricted (non-root, read-only root filesystem).", impact: [["info", "Buildkitd runs in its own namespace and doesn't affect the agent namespace PSA."]] },
 };
 
 function renderHTML(str) {

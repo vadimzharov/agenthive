@@ -16,14 +16,12 @@ import (
 // the reasons for it, based on the instance's capabilities. Buildkitd runs
 // in a separate build namespace (hive-<id>-build) which always enforces
 // "privileged" regardless of isolation mode. The agent namespace is never
-// raised to "privileged" for buildkit. Browser → "baseline" (Chromium runs
-// as root with added capabilities), everything else → "restricted". This
-// single function is used by both applyNamespace (for the namespace label)
-// and the API response (podSecurityLevel field), so the two can never drift.
+// raised to "privileged" for buildkit. All capabilities including browser
+// now run under "restricted" (non-root, read-only root filesystem, no
+// added capabilities). This single function is used by both applyNamespace
+// (for the namespace label) and the API response (podSecurityLevel field),
+// so the two can never drift.
 func podSecurityFor(spec StoredSpec) (level string, reasons []string) {
-	if spec.BrowserEnabled {
-		return "baseline", []string{"browser: runs as root with added capabilities"}
-	}
 	return "restricted", nil
 }
 
@@ -35,14 +33,14 @@ func podSecurityFor(spec StoredSpec) (level string, reasons []string) {
 //   - managedByLabel/instanceNameLabel, so `kubectl get ns -l ...` gives an
 //     honest inventory of everything AgentHive owns, independent of its
 //     own ConfigMap-backed store.
-//   - Pod Security Standards labels. "restricted" enforcement is the
-//     default: agent containers start as non-root (UID 1000), drop ALL
-//     capabilities, and require no privileged operations. When browser is
-//     enabled the level goes to "baseline" (Chromium runs as root with
-//     added capabilities). Buildkitd runs in a separate build namespace
-//     (hive-<id>-build) which always enforces "privileged"; the agent
-//     namespace is never raised for buildkit. "audit"/"warn" stay at
-//     "restricted" regardless.
+//   - Pod Security Standards labels. "restricted" enforcement is always
+//     used: agent containers start as non-root (UID 1000), drop ALL
+//     capabilities, and require no privileged operations. The browser
+//     sidecar also runs under restricted (non-root, read-only root
+//     filesystem, no added capabilities). Buildkitd runs in a separate
+//     build namespace (hive-<id>-build) which always enforces "privileged";
+//     the agent namespace is never raised for buildkit. "audit"/"warn"
+//     stay at "restricted" regardless.
 func (p *Provisioner) ensureNamespace(ctx context.Context, spec StoredSpec) error {
 	return p.applyNamespace(ctx, spec, false)
 }

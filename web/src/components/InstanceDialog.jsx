@@ -796,10 +796,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     )
   );
   const willExposeServer = willExposeHost("ingressHost", "ingress");
-  const hasBrowser = Object.hasOwn(capabilities, "browser");
-  const podSecurity = hasBrowser
-    ? { level: "baseline", reason: "browser runs as root with added capabilities" }
-    : { level: "restricted", reason: "" };
+  const podSecurity = { level: "restricted", reason: "" };
 
   // Left-nav sections -- each maps 1:1 to what used to be a top-level
   // Field/Fieldset/CollapsibleFieldset in the old single scrolling form.

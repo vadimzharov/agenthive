@@ -172,6 +172,10 @@ type AgentInstanceSpec struct {
 	BrowserEnabled bool `json:"browserEnabled,omitempty"`
 	// +optional
 	BrowserHost string `json:"browserHost,omitempty"`
+	// BrowserHeadlessEnabled enables the headless browser sidecar
+	// (CDP only, no noVNC). Mutually exclusive with BrowserEnabled.
+	// +optional
+	BrowserHeadlessEnabled bool `json:"browserHeadlessEnabled,omitempty"`
 	// +optional
 	OpencodeTerminalEnabled bool `json:"opencodeTerminalEnabled,omitempty"`
 	// +optional

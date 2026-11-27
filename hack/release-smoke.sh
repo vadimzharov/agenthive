@@ -416,6 +416,63 @@ check_clone() {
 
 # ---- Rows ----
 
+create_headless_row() {
+    local row=$1 agent=$2 start=$SECONDS
+    local ssh_id payload instance id psa
+    ssh_id=$(credential_id "$SSH_CREDENTIAL" ssh) || { cleanup_row_ids "$row"; return 0; }
+    if [[ -z "$ssh_id" ]]; then
+        skip_row "$row" "SSH credential '$SSH_CREDENTIAL' not found"
+        return 0
+    fi
+    psa=restricted
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" \
+        '{name:$name, agentType:$agent, browserHeadlessEnabled:true, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    id=$(jq -r '.spec.id' <<<"$instance")
+    if ! check_psa "$id" "$psa"; then
+        fail_row "$row" "$((SECONDS-start))s" "PSA mismatch: expected $psa"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    # Verify no browser service or ingress for headless
+    local svc_count
+    svc_count=$(kubectl get svc -n "hive-$id" -l 'app.kubernetes.io/component=browser' --no-headers 2>/dev/null | wc -l)
+    if [[ "$svc_count" -gt 0 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'headless should have no browser service'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! check_clone "$id"; then
+        fail_row "$row" "$((SECONDS-start))s" 'clone API or container check failed'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    # Verify headless skill ConfigMap has non-empty SKILL.md and cdpshot.mjs
+    local cm_data skill_size
+    cm_data=$(kubectl get cm -n "hive-$id" "hive-$id-skill-browser-headless" -o json 2>/dev/null) || {
+        fail_row "$row" "$((SECONDS-start))s" 'headless skill ConfigMap missing'
+        cleanup_row_ids "$row"
+        return 0
+    }
+    skill_size=$(jq -r '.data["SKILL.md"] | length // 0' <<<"$cm_data")
+    if [[ "$skill_size" -lt 100 ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "headless skill SKILL.md too small (${skill_size} bytes)"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! jq -e '.data["cdpshot.mjs"]' <<<"$cm_data" >/dev/null 2>&1; then
+        fail_row "$row" "$((SECONDS-start))s" 'headless skill ConfigMap missing cdpshot.mjs'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, PSA=$psa, no browser service, clone clean, skill OK (pod: $(jq -r '.spec.workloadName // "unknown"' <<<"$instance")-0)"
+    cleanup_row_ids "$row"
+}
+
 create_repo_row() {
     local row=$1 agent=$2 browser=$3 start=$SECONDS
     local ssh_id payload instance id psa
@@ -425,7 +482,6 @@ create_repo_row() {
         return 0
     fi
     psa=restricted
-    [[ "$browser" == true ]] && psa=baseline
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
         '{name:$name, agentType:$agent, browserEnabled:$browser, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
@@ -1054,6 +1110,9 @@ run_row() {
         create-opencode-browser-off|create-opencode-browser-on) create_repo_row "$row_name" opencode "$browser" ;;
         create-claude-browser-off|create-claude-browser-on) create_repo_row "$row_name" claude "$browser" ;;
         create-codex-browser-off|create-codex-browser-on) create_repo_row "$row_name" codex "$browser" ;;
+        create-opencode-headless-on) create_headless_row "$row_name" opencode ;;
+        create-claude-headless-on) create_headless_row "$row_name" claude ;;
+        create-codex-headless-on) create_headless_row "$row_name" codex ;;
         create-buildkit) run_capability_row "$row_name" buildkitEnabled ;;
         create-sandbox) run_capability_row "$row_name" k8sSandboxEnabled ;;
 create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;

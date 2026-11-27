@@ -314,6 +314,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		LLMSetDefault:               req.LLMSetDefault != nil && *req.LLMSetDefault,
 		CodeServerEnabled:           req.CodeServerEnabled != nil && *req.CodeServerEnabled,
 		BrowserEnabled:              req.BrowserEnabled != nil && *req.BrowserEnabled,
+		BrowserHeadlessEnabled:      req.BrowserHeadlessEnabled != nil && *req.BrowserHeadlessEnabled,
 		OpencodeTerminalEnabled:     defaultOpencodeTerminalEnabled(agentType, mode, req.OpencodeTerminalEnabled),
 		BuildkitEnabled:             req.BuildkitEnabled != nil && *req.BuildkitEnabled,
 		RegistryEnabled:             req.RegistryEnabled != nil && *req.RegistryEnabled,
@@ -899,6 +900,9 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 	if req.BrowserEnabled != nil {
 		proposed.BrowserEnabled = *req.BrowserEnabled
 	}
+	if req.BrowserHeadlessEnabled != nil {
+		proposed.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
+	}
 	if req.OpencodeTerminalEnabled != nil {
 		proposed.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
 	}
@@ -1031,6 +1035,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if req.BrowserEnabled != nil {
 		spec.BrowserEnabled = *req.BrowserEnabled
+	}
+	if req.BrowserHeadlessEnabled != nil {
+		spec.BrowserHeadlessEnabled = *req.BrowserHeadlessEnabled
 	}
 	if req.OpencodeTerminalEnabled != nil {
 		spec.OpencodeTerminalEnabled = *req.OpencodeTerminalEnabled
@@ -2039,21 +2046,6 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		}
 	}
 	values["skills"] = skills
-
-	// Browser only (issue #35): Strict keeps containerd 2.2+ from
-	// resolving jlesage/chromium's symlinked /etc/group, which otherwise
-	// fails the whole pod -- see supplementalGroupsPolicyStrictSupported.
-	// Left unset everywhere else so instances without the browser keep
-	// their image-derived supplementary groups exactly as before.
-	if spec.BrowserEnabled {
-		strict, err := p.supplementalGroupsPolicyStrictSupported(ctx)
-		if err != nil {
-			log.Printf("buildValues %s: checking node supplementalGroupsPolicy support (leaving it unset): %v", spec.Name, err)
-		}
-		if strict {
-			values["supplementalGroupsPolicy"] = "Strict"
-		}
-	}
 
 	return values, nil
 }

@@ -12,6 +12,7 @@ import (
 func HasFlatCapabilityFields(req *CreateRequest) bool {
 	return req.ToolboxEnabled != nil || req.ToolsDeliveryMode != "" ||
 		req.BrowserEnabled != nil || req.BrowserHost != nil ||
+		req.BrowserHeadlessEnabled != nil ||
 		req.CodeServerEnabled != nil || req.CodeServerHost != nil ||
 		req.OpencodeTerminalEnabled != nil || req.OpencodeTerminalHost != nil ||
 		req.BuildkitEnabled != nil ||
@@ -23,6 +24,7 @@ func HasFlatCapabilityFields(req *CreateRequest) bool {
 func HasFlatCapabilityFieldsUpdate(req *UpdateRequest) bool {
 	return req.ToolboxEnabled != nil || req.ToolsDeliveryMode != "" ||
 		req.BrowserEnabled != nil || req.BrowserHost != nil ||
+		req.BrowserHeadlessEnabled != nil ||
 		req.CodeServerEnabled != nil || req.CodeServerHost != nil ||
 		req.OpencodeTerminalEnabled != nil || req.OpencodeTerminalHost != nil ||
 		req.BuildkitEnabled != nil ||
@@ -171,6 +173,20 @@ func applyCreateFlatFieldsStrict(req *CreateRequest, capMap map[string]json.RawM
 		host := *req.BrowserHost
 		if err := mergeSurfaceHostStrict(capMap, "browser", "web", host); err != nil {
 			return err
+		}
+	}
+
+	// Browser headless (CDP only)
+	if req.BrowserHeadlessEnabled != nil {
+		if *req.BrowserHeadlessEnabled {
+			if _, ok := capMap["browser-headless"]; !ok {
+				capMap["browser-headless"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["browser-headless"]; ok {
+				return &CapabilityConflictError{FlatField: "browserHeadlessEnabled", MapPath: "capabilities.browser-headless"}
+			}
+			delete(capMap, "browser-headless")
 		}
 	}
 
@@ -467,6 +483,20 @@ func applyUpdateFlatFieldsStrict(req *UpdateRequest, capMap map[string]json.RawM
 		}
 	}
 
+	// Browser headless (CDP only)
+	if req.BrowserHeadlessEnabled != nil {
+		if *req.BrowserHeadlessEnabled {
+			if _, ok := capMap["browser-headless"]; !ok {
+				capMap["browser-headless"] = json.RawMessage(`{}`)
+			}
+		} else {
+			if _, ok := capMap["browser-headless"]; ok {
+				return &CapabilityConflictError{FlatField: "browserHeadlessEnabled", MapPath: "capabilities.browser-headless"}
+			}
+			delete(capMap, "browser-headless")
+		}
+	}
+
 	// Code-server
 	if req.CodeServerEnabled != nil {
 		if *req.CodeServerEnabled {
@@ -701,6 +731,11 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 			}
 			if mode != "" && len(info.Compatibility.Modes) > 0 && !containsSlice(info.Compatibility.Modes, mode) {
 				return fmt.Errorf("capabilities.%s: not compatible with mode %s", id, mode)
+			}
+			for _, conflictingID := range info.Compatibility.ConflictsWith {
+				if _, selected := spec.Capabilities[conflictingID]; selected {
+					return fmt.Errorf("capabilities.%s: conflicts with capabilities.%s", id, conflictingID)
+				}
 			}
 			// Terminal is built-in for claude/codex.
 			if id == "terminal" && len(info.Compatibility.BuiltInFor) > 0 {
