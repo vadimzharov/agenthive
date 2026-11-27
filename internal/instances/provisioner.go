@@ -651,25 +651,32 @@ func (p *Provisioner) retainPersistentVolumes(ctx context.Context, spec StoredSp
 // so, or always when forceSandboxDelete is set (a Create that never
 // finished has nothing in its sandbox worth keeping). NotFound is never an
 // error -- this is also how Delete recovers an interrupted Create.
-func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, forceSandboxDelete bool) error {
+// Returns the list of namespaces it deleted (not retained), so the caller
+// can wait for them to disappear before finalizing the record.
+func (p *Provisioner) teardownInstance(ctx context.Context, spec StoredSpec, forceSandboxDelete bool) ([]string, error) {
 	if err := p.helm.Uninstall(ctx, spec.Namespace, spec.releaseName()); err != nil {
-		return fmt.Errorf("uninstalling release: %w", err)
+		return nil, fmt.Errorf("uninstalling release: %w", err)
 	}
 	if err := p.k8s.CoreV1().Namespaces().Delete(ctx, spec.Namespace, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("deleting namespace: %w", err)
+		return nil, fmt.Errorf("deleting namespace: %w", err)
 	}
+	// Collect namespaces to wait for: the instance namespace always.
+	var deleted []string
+	deleted = append(deleted, spec.Namespace)
 	// Tear down build namespace when buildkit is enabled (always delete on
 	// instance delete).
 	if spec.BuildkitEnabled {
 		if err := p.teardownBuildNamespace(ctx, spec.buildNamespace()); err != nil {
-			return err
+			return nil, err
 		}
+		deleted = append(deleted, spec.buildNamespace())
 	}
 	// Tear down capability namespaces (includes sandbox via generic path, #326).
-	if err := p.teardownCapabilityNamespaces(ctx, spec); err != nil {
-		return err
+	capDeleted, err := p.teardownCapabilityNamespaces(ctx, spec)
+	if err != nil {
+		return nil, err
 	}
-	return nil
+	return append(deleted, capDeleted...), nil
 }
 
 // checkNameAvailable is Create's own first checks (name shape, duplicate
@@ -2421,9 +2428,11 @@ func parseFleetDefault(raw json.RawMessage) interface{} {
 	return v
 }
 
-// teardownCapabilityNamespaces removes the namespace, access policies, and
+// teardownSpecCapabilityNamespaces removes the namespace, access policies, and
 // RBAC for each extension capability in spec.Capabilities that has a shortName.
-func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
+// Returns the list of namespaces it deleted (not retained).
+func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec StoredSpec) ([]string, error) {
+	var deleted []string
 	// Handle the sandbox capability through the generic path (#326).
 	if spec.K8sSandboxEnabled {
 		cap, err := p.getSandboxCapability(ctx)
@@ -2433,7 +2442,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 			// under an earlier definition with a chart must not be left behind
 			// (Uninstall ignores a missing release).
 			if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
-				return fmt.Errorf("k8s-sandbox: uninstalling chart: %w", err)
+				return nil, fmt.Errorf("k8s-sandbox: uninstalling chart: %w", err)
 			}
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
@@ -2443,13 +2452,16 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 				deletePolicy = "retain"
 			}
 			if delErr := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); delErr != nil {
-				return fmt.Errorf("k8s-sandbox: %w", delErr)
+				return nil, fmt.Errorf("k8s-sandbox: %w", delErr)
+			}
+			if deletePolicy != "retain" {
+				deleted = append(deleted, capNS)
 			}
 		}
 	}
 
 	if p.extensionRenderer == nil || spec.Capabilities == nil {
-		return nil
+		return deleted, nil
 	}
 
 	ids := make([]string, 0, len(spec.Capabilities))
@@ -2484,7 +2496,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 		// Unconditional, as above: the chart may have been removed from the
 		// definition after the release was installed.
 		if err := p.uninstallCapabilityChart(ctx, capNS); err != nil {
-			return fmt.Errorf("capability %s: uninstalling chart: %w", id, err)
+			return nil, fmt.Errorf("capability %s: uninstalling chart: %w", id, err)
 		}
 		// Remove RBAC.
 		_ = p.teardownCapabilityRBAC(ctx, capNS)
@@ -2492,11 +2504,14 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 		p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
 		// Remove namespace.
 		if err := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); err != nil {
-			return fmt.Errorf("capability %s: %w", id, err)
+			return nil, fmt.Errorf("capability %s: %w", id, err)
+		}
+		if deletePolicy != "retain" {
+			deleted = append(deleted, capNS)
 		}
 	}
 
-	return nil
+	return deleted, nil
 }
 
 // applyCapabilityNamespaces creates or updates the namespace, access
@@ -2650,17 +2665,24 @@ func (p *Provisioner) applyCapabilityNamespaces(ctx context.Context, spec Stored
 	if err := p.ensureDesiredCapabilityNamespaces(ctx, spec, requireAbsent); err != nil {
 		return err
 	}
-	return p.teardownOrphanCapabilityNamespaces(ctx, spec, p.desiredCapabilityNamespaces(ctx, spec))
+	_, err := p.teardownOrphanCapabilityNamespaces(ctx, spec, p.desiredCapabilityNamespaces(ctx, spec))
+	return err
 }
 
 // teardownCapabilityNamespaces removes every capability namespace of the
 // agent: those its spec still names, and any left from capabilities removed
-// earlier (found by label, not by the current spec).
-func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) error {
-	if err := p.teardownSpecCapabilityNamespaces(ctx, spec); err != nil {
-		return err
+// earlier (found by label, not by the current spec). Returns the list of
+// namespaces it deleted (not retained), so the caller can wait for them.
+func (p *Provisioner) teardownCapabilityNamespaces(ctx context.Context, spec StoredSpec) ([]string, error) {
+	specDeleted, err := p.teardownSpecCapabilityNamespaces(ctx, spec)
+	if err != nil {
+		return nil, err
 	}
-	return p.teardownOrphanCapabilityNamespaces(ctx, spec, nil)
+	orphanDeleted, err := p.teardownOrphanCapabilityNamespaces(ctx, spec, nil)
+	if err != nil {
+		return nil, err
+	}
+	return append(specDeleted, orphanDeleted...), nil
 }
 
 // desiredCapabilityNamespaces is the set of capability namespaces the agent's
@@ -2688,16 +2710,22 @@ func (p *Provisioner) desiredCapabilityNamespaces(ctx context.Context, spec Stor
 
 // teardownOrphanCapabilityNamespaces tears down the agent's capability
 // namespaces (labelled with its instance ID and a capability) that aren't in
-// keep, honouring the capability's delete policy.
-func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, spec StoredSpec, keep map[string]bool) error {
+// keep, honouring the capability's delete policy. Returns the list of
+// namespaces it deleted (not retained), so the caller can wait for them.
+func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, spec StoredSpec, keep map[string]bool) ([]string, error) {
 	list, err := p.k8s.CoreV1().Namespaces().List(ctx, metav1.ListOptions{
 		LabelSelector: instanceIDLabel + "=" + spec.ID + ",agenthive.io/capability",
 	})
 	if err != nil {
-		return fmt.Errorf("listing capability namespaces: %w", err)
+		return nil, fmt.Errorf("listing capability namespaces: %w", err)
 	}
+	var deleted []string
 	for _, ns := range list.Items {
-		if keep[ns.Name] || ns.DeletionTimestamp != nil {
+		if keep[ns.Name] {
+			continue
+		}
+		if ns.DeletionTimestamp != nil {
+			deleted = append(deleted, ns.Name)
 			continue
 		}
 		capID := ns.Labels["agenthive.io/capability"]
@@ -2718,15 +2746,18 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		}
 		// Unconditional: the definition may be gone or no longer have a chart.
 		if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
-			return fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
+			return nil, fmt.Errorf("capability %s: uninstalling chart: %w", capID, err)
 		}
 		_ = p.teardownCapabilityRBAC(ctx, ns.Name)
 		if cap != nil {
 			p.cleanupCapabilityAccessPolicies(ctx, ns.Name, cap)
 		}
 		if err := p.teardownCapabilityNamespace(ctx, ns.Name, deletePolicy); err != nil {
-			return fmt.Errorf("capability %s: %w", capID, err)
+			return nil, fmt.Errorf("capability %s: %w", capID, err)
+		}
+		if deletePolicy != "retain" {
+			deleted = append(deleted, ns.Name)
 		}
 	}
-	return nil
+	return deleted, nil
 }

@@ -111,7 +111,7 @@ func TestCapabilityOffUninstallsOrphanChartBeforeNamespaceTeardown(t *testing.T)
 		return false, nil, nil
 	})
 	spec := StoredSpec{ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa"}
-	if err := p.teardownOrphanCapabilityNamespaces(context.Background(), spec, nil); err != nil {
+	if _, err := p.teardownOrphanCapabilityNamespaces(context.Background(), spec, nil); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"uninstall:hive-aaaaaaaa-code:hive-aaaaaaaa-code", "teardown:hive-aaaaaaaa-code"}
@@ -135,7 +135,7 @@ func TestCapabilityChartUninstallPrecedesNamespaceTeardown(t *testing.T) {
 		return false, nil, nil
 	})
 	spec := StoredSpec{ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{}`)}}
-	if err := p.teardownCapabilityNamespaces(context.Background(), spec); err != nil {
+	if _, err := p.teardownCapabilityNamespaces(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"uninstall:hive-aaaaaaaa-code:hive-aaaaaaaa-code", "teardown:hive-aaaaaaaa-code"}
@@ -215,7 +215,7 @@ func TestTeardownUninstallsChartRemovedFromDefinition(t *testing.T) {
 	installer := &recordingCapabilityCharts{}
 	p.capabilityCharts = installer
 	spec := StoredSpec{ID: "aaaaaaaa", Namespace: "hive-aaaaaaaa", Capabilities: map[string]json.RawMessage{"code-server": json.RawMessage(`{}`)}}
-	if err := p.teardownCapabilityNamespaces(context.Background(), spec); err != nil {
+	if _, err := p.teardownCapabilityNamespaces(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
 	if len(installer.calls) == 0 || installer.calls[0] != "uninstall:hive-aaaaaaaa-code:hive-aaaaaaaa-code" {
