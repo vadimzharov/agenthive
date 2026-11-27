@@ -296,3 +296,17 @@ func TestValidateSettingValueQuantity(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateQuantitiesDeterministicError(t *testing.T) {
+	fields := map[string]string{
+		"storageWorkspaceSize": "bad",
+		"resourceLimitsMemory": "0",
+		"storageDataSize":      "nope",
+	}
+	for i := 0; i < 50; i++ {
+		err := validateQuantities(fields)
+		if err == nil || !strings.HasPrefix(err.Error(), "resourceLimitsMemory ") {
+			t.Fatalf("run %d: want the error for resourceLimitsMemory (first by name), got %v", i, err)
+		}
+	}
+}

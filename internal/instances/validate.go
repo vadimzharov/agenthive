@@ -2,6 +2,7 @@ package instances
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -38,12 +39,46 @@ func normalizeRetention(policy string) string {
 	return policy
 }
 
+// createQuantityFields and updateQuantityFields list the request fields
+// that must be Kubernetes quantities (#233), keyed by their JSON names so
+// the error names the field the client sent. An update falls back to the
+// stored value for a field it doesn't set.
+func createQuantityFields(req CreateRequest) map[string]string {
+	return map[string]string{
+		"storageConfigSize":      req.StorageConfigSize,
+		"storageDataSize":        req.StorageDataSize,
+		"storageWorkspaceSize":   req.StorageWorkspaceSize,
+		"resourceRequestsCpu":    req.ResourceRequestsCPU,
+		"resourceRequestsMemory": req.ResourceRequestsMemory,
+		"resourceLimitsMemory":   req.ResourceLimitsMemory,
+	}
+}
+
+func updateQuantityFields(req UpdateRequest, existing *StoredSpec) map[string]string {
+	return map[string]string{
+		"storageConfigSize":      firstNonEmpty(req.StorageConfigSize, existing.StorageConfigSize),
+		"storageDataSize":        firstNonEmpty(req.StorageDataSize, existing.StorageDataSize),
+		"storageWorkspaceSize":   firstNonEmpty(req.StorageWorkspaceSize, existing.StorageWorkspaceSize),
+		"resourceRequestsCpu":    firstNonEmpty(req.ResourceRequestsCPU, existing.ResourceRequestsCPU),
+		"resourceRequestsMemory": firstNonEmpty(req.ResourceRequestsMemory, existing.ResourceRequestsMemory),
+		"resourceLimitsMemory":   firstNonEmpty(req.ResourceLimitsMemory, existing.ResourceLimitsMemory),
+	}
+}
+
+// validateQuantities checks fields in name order, so the error for a
+// request with several bad values is always the same one.
 func validateQuantities(fields map[string]string, requiredFields ...string) error {
 	required := make(map[string]bool, len(requiredFields))
 	for _, field := range requiredFields {
 		required[field] = true
 	}
-	for field, value := range fields {
+	names := make([]string, 0, len(fields))
+	for field := range fields {
+		names = append(names, field)
+	}
+	sort.Strings(names)
+	for _, field := range names {
+		value := fields[field]
 		if value == "" && !required[field] {
 			continue
 		}
