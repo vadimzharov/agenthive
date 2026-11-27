@@ -14,8 +14,9 @@ while true; do
     chromium \
         --headless=new \
         --disable-gpu \
-        --disable-crash-reporter \\
-        --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \\
+        --disable-crash-reporter \
+        --no-sandbox \
+        --crash-dumps-dir="$CHROME_CRASHPAD_DIR" \
         --user-data-dir="$USER_DATA_DIR" \
         --remote-debugging-address=127.0.0.1 \
         --remote-debugging-port=9222 \
