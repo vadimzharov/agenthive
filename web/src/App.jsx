@@ -148,8 +148,9 @@ export default function App() {
     });
     routerRef.current = router;
 
-    // Canonical redirect: / → /agents (replaceState, no extra history entry).
-    if (window.location.pathname === "/") {
+    // Canonical redirect: / and unknown paths → /agents (replaceState, no
+    // extra history entry).
+    if (window.location.pathname === "/" || !parseLocation(window.location)) {
       history.replaceState({ view: { type: "agents" } }, "", "/agents");
       setView({ type: "agents" });
       viewRef.current = { type: "agents" };

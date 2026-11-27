@@ -385,8 +385,12 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// File doesn't exist. SPA fallback: serve index.html for non-API paths.
-	if !strings.HasPrefix(p, "/api/") {
+	// File doesn't exist. SPA fallback: serve index.html for page paths
+	// only. Not under /api/, and not for a missing file-like path
+	// (/favicon.ico, /robots.txt): an extension in the last segment means a
+	// file was asked for, and answering with the page (200, text/html)
+	// would hide the 404. UI routes never have one (/agents/<id>/<tab>).
+	if !strings.HasPrefix(p, "/api/") && !strings.Contains(path.Base(p), ".") {
 		if etag := s.staticETag("/"); etag != "" {
 			w.Header().Set("ETag", etag)
 		}
@@ -400,7 +404,8 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// No fallback — 404 for missing API or other unknown path.
+	// No fallback: 404 for a missing API path or file.
+	w.Header().Set("Cache-Control", "no-store")
 	http.Error(w, "not found", http.StatusNotFound)
 }
 

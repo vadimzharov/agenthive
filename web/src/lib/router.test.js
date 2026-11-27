@@ -202,9 +202,31 @@ test("resolveTab: falls back for unknown tab", () => {
   assert.equal(view.tab, "terminal");
 });
 
-test("resolveTab: uses output tab for tasks", () => {
-  const view = resolveTab({ type: "agent", id: "x", tab: "terminal" }, ["terminal", "shell", "status"], true);
+test("resolveTab: a task keeps its pod tabs (Status of a running task)", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "status" }, ["terminal", "shell", "status"], true);
+  assert.equal(view.tab, "status");
+});
+
+test("resolveTab: a task keeps the output tab", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "output" }, ["terminal", "shell", "status"], true);
   assert.equal(view.tab, "output");
+});
+
+test("resolveTab: unknown tab on a task → output", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "nope" }, ["terminal", "shell", "status"], true);
+  assert.equal(view.tab, "output");
+});
+
+test("resolveTab: output on a non-task → terminal", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "output" }, ["terminal", "shell", "status"], false);
+  assert.equal(view.tab, "terminal");
+});
+
+test("parseLocation: /agents/<id> → agent view with no tab", () => {
+  const view = parseLocation("/agents/abc123");
+  assert.equal(view.type, "agent");
+  assert.equal(view.id, "abc123");
+  assert.equal(view.tab, undefined);
 });
 
 test("resolveTab: no-op for non-agent views", () => {

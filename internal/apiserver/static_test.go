@@ -138,6 +138,10 @@ func TestSPAFallback(t *testing.T) {
 		{"/api/unknown", http.StatusNotFound, false, true},
 		// /assets/missing → 404, not index.html
 		{"/assets/missing.js", http.StatusNotFound, false, true},
+		// A missing file-like path → 404, not the page with a 200
+		{"/favicon.ico", http.StatusNotFound, false, true},
+		{"/robots.txt", http.StatusNotFound, false, true},
+		{"/agents/x/report.json", http.StatusNotFound, false, true},
 	}
 
 	for _, tc := range cases {
@@ -153,6 +157,11 @@ func TestSPAFallback(t *testing.T) {
 			}
 			if tc.notHTML && strings.Contains(body, "SPA") {
 				t.Errorf("expected NOT index.html, got %q", body)
+			}
+			if tc.status == http.StatusNotFound {
+				if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+					t.Errorf("Cache-Control %q on a 404, want no-store", got)
+				}
 			}
 			// SPA fallback pages get no-cache with ETag.
 			if tc.isHTML {

@@ -22,6 +22,11 @@ export function parseLocation(location) {
     return { type: "agents" };
   }
 
+  // /agents/<id>  (no tab: App replaces it with the instance's default tab)
+  if (segments.length === 2 && segments[0] === "agents") {
+    return { type: "agent", id: decodeURIComponent(segments[1]) };
+  }
+
   // /agents/<id>/output  (task output — renders as agent view's output tab)
   if (segments.length === 3 && segments[0] === "agents" && segments[2] === "output") {
     return { type: "agent", id: decodeURIComponent(segments[1]), tab: "output" };
@@ -129,23 +134,21 @@ export function resolveTab(view, availableTabs, isTask) {
   if (view.type !== "agent") return view;
 
   const tabs = availableTabs || AGENT_TABS;
-  // For task instances, the default tab is "output"
-  if (isTask) {
-    return { ...view, tab: "output" };
-  }
-
-  // If no tab specified, use default
+  const fallback = isTask ? "output" : "terminal";
+  // No tab → the default: Output for a task, TTY otherwise.
   if (!view.tab) {
-    return { ...view, tab: "terminal" };
+    return { ...view, tab: fallback };
   }
 
-  // Check if tab exists in available tabs (for agent view) or is "output"
-  if (view.tab === "output" || tabs.includes(view.tab)) {
+  // A task keeps its pod tabs (Terminal, Status, ...) as well as Output, so
+  // a running or stuck task's Status is still reachable; Output exists only
+  // for tasks.
+  if (tabs.includes(view.tab) || (isTask && view.tab === "output")) {
     return view;
   }
 
-  // Unknown tab → default
-  return { ...view, tab: "terminal" };
+  // Unknown or unavailable tab → the default
+  return { ...view, tab: fallback };
 }
 
 /**
