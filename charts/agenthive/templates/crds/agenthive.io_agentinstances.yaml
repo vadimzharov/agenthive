@@ -256,8 +256,9 @@ spec:
               storageWorkspaceSize:
                 type: string
               taskInstructions:
-                description: TaskInstructions is the prompt a task-mode instance runs.
-                  Immutable except via the rerun endpoint (issue #194).
+                description: |-
+                  TaskInstructions is the prompt a task-mode instance runs. Immutable
+                  except via the rerun endpoint (issue #194).
                 type: string
               taskRun:
                 description: |-
@@ -314,9 +315,10 @@ spec:
               rule: has(self.storageClassName) == has(oldSelf.storageClassName) &&
                 (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)
             - message: taskInstructions can only change on a new task run
-              rule: has(self.taskInstructions) == has(oldSelf.taskInstructions) &&
+              rule: 'has(self.taskInstructions) == has(oldSelf.taskInstructions) &&
                 (!has(self.taskInstructions) || self.taskInstructions == oldSelf.taskInstructions
-                || self.taskRun > oldSelf.taskRun)
+                || (has(self.taskRun) ? self.taskRun : 0) > (has(oldSelf.taskRun)
+                ? oldSelf.taskRun : 0))'
             - message: restoredConfigFrom is immutable
               rule: has(self.restoredConfigFrom) == has(oldSelf.restoredConfigFrom)
                 && (!has(self.restoredConfigFrom) || self.restoredConfigFrom == oldSelf.restoredConfigFrom)
@@ -516,6 +518,12 @@ spec:
                   controller handled, successfully or not. AgentHive's API sets the
                   annotation on every change and waits for it to show up here.
                 type: string
+              observedTaskRun:
+                description: |-
+                  ObservedTaskRun is the taskRun the controller last applied. The
+                  controller uses this to detect a rerun and tear down the old Job
+                  before recreating it (issue #194).
+                type: integer
               phase:
                 description: |-
                   Phase is the summary shown in the UI: Provisioning, Running,
@@ -656,12 +664,6 @@ spec:
               taskCompletedAt:
                 format: date-time
                 type: string
-              observedTaskRun:
-                description: |-
-                  ObservedTaskRun is the taskRun the controller last applied. The
-                  controller uses this to detect a rerun and tear down the old Job
-                  before recreating it (issue #194).
-                type: integer
               taskStatus:
                 description: |-
                   TaskStatus is a task-mode instance's result: Running, Succeeded or

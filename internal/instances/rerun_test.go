@@ -179,15 +179,15 @@ func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
 	ctx := context.Background()
 
 	spec := StoredSpec{
-		Name:               "rerun-test",
-		ID:                 "bcdfghjklmnp",
-		Namespace:          "hive-bcdfghjklmnp",
-		AgentType:          AgentOpenCode,
-		Mode:               "task",
-		TaskInstructions:   "original",
-		TaskRun:            2,
-		TaskStatus:         "Succeeded",
-		TaskCompletedAt:    ptrTime(time.Now().Add(-time.Hour)),
+		Name:             "rerun-test",
+		ID:               "bcdfghjklmnp",
+		Namespace:        "hive-bcdfghjklmnp",
+		AgentType:        AgentOpenCode,
+		Mode:             "task",
+		TaskInstructions: "original",
+		TaskRun:          2,
+		TaskStatus:       "Succeeded",
+		TaskCompletedAt:  ptrTime(time.Now().Add(-time.Hour)),
 	}
 	createTestCR(t, p, spec, 2, "req-rerun")
 
