@@ -120,7 +120,7 @@ func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`model_provider = "llm"`, `[model_providers.llm]`, `env_key = "LLM_API_KEY"`} {
+	for _, want := range []string{`model_provider = "llm"`, `[model_providers.llm]`, `env_key = "LLM_API_KEY"`, `check_for_update_on_startup = false`, `sandbox_mode = "danger-full-access"`, `[shell_environment_policy]`, `[tui]`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("config.toml missing %q:\n%s", want, out)
 		}
@@ -131,11 +131,11 @@ func TestBuildCodexConfigTOMLUsesGenericNames(t *testing.T) {
 	if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
 		t.Fatalf("gateway config is not valid TOML: %v\n%s", err, out)
 	}
-	// check_for_update_on_startup must be a top-level false.
-	if v, ok := parsed["check_for_update_on_startup"]; !ok {
-		t.Error("gateway config missing top-level check_for_update_on_startup")
-	} else if v != false {
-		t.Errorf("check_for_update_on_startup = %v, want false", v)
+	if parsed["check_for_update_on_startup"] != false {
+		t.Errorf("check_for_update_on_startup = %v, want false", parsed["check_for_update_on_startup"])
+	}
+	if parsed["sandbox_mode"] != "danger-full-access" {
+		t.Errorf("sandbox_mode = %v, want danger-full-access", parsed["sandbox_mode"])
 	}
 	// The gateway provider structure must still parse.
 	mp, ok := parsed["model_providers"].(map[string]interface{})
@@ -165,10 +165,11 @@ func TestBuildCodexConfigTOMLNoGateway(t *testing.T) {
 	if err := toml.Unmarshal([]byte(out), &parsed); err != nil {
 		t.Fatalf("no-gateway config is not valid TOML: %v\n%s", err, out)
 	}
-	if v, ok := parsed["check_for_update_on_startup"]; !ok {
-		t.Error("no-gateway config missing top-level check_for_update_on_startup")
-	} else if v != false {
-		t.Errorf("check_for_update_on_startup = %v, want false", v)
+	if parsed["check_for_update_on_startup"] != false {
+		t.Errorf("check_for_update_on_startup = %v, want false", parsed["check_for_update_on_startup"])
+	}
+	if parsed["sandbox_mode"] != "danger-full-access" {
+		t.Errorf("sandbox_mode = %v, want danger-full-access", parsed["sandbox_mode"])
 	}
 	// Should not contain gateway-specific content.
 	if _, hasMP := parsed["model_providers"]; hasMP {
