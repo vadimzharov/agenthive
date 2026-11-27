@@ -28,7 +28,11 @@ export default function App() {
     // Unknown path → /agents (canonical redirect happens in the effect below).
     return { type: "agents" };
   });
-  const [instances, setInstances] = useState([]);
+  const [instances, _setInstances] = useState([]);
+  const setInstances = useCallback((list) => {
+    _setInstances(list);
+    instancesLoadedRef.current = true;
+  }, []);
   const [instancesLoading, setInstancesLoading] = useState(true);
   const [instancesError, setInstancesError] = useState("");
   const [createError, setCreateError] = useState("");
@@ -103,6 +107,8 @@ export default function App() {
       setUser({ name: me.name, email: me.email, role: me.role, mode: me.mode, subject: me.subject });
       setPermissionError("");
       setSessionExpired(false);
+      // Refresh instances after login so the agent-ID check has data (issue #252).
+      refreshInstances();
       // Restore the page the user was trying to reach before login (issue #252).
       const router = routerRef.current;
       if (router) {
@@ -119,12 +125,16 @@ export default function App() {
     } catch (err) {
       setLoginError(err.message);
     }
-  }, []);
+  }, [refreshInstances]);
 
   // Router integration (issue #252).
   const routerRef = useRef(null);
   const viewRef = useRef(view);
   viewRef.current = view;
+  // Track whether instances have loaded at least once, so the unknown-ID
+  // check doesn't fire before the first successful fetch (e.g. after login
+  // when the initial fetch returned 401 and instances were empty).
+  const instancesLoadedRef = useRef(false);
 
   // Initialize router and wire popstate on mount.
   useEffect(() => {
@@ -260,8 +270,8 @@ export default function App() {
       return;
     }
 
-    // Unknown agent ID (after instances have loaded, whatever the count).
-    if (view.type === "agent" && !instancesLoading) {
+    // Unknown agent ID (after instances have loaded at least once, whatever the count).
+    if (view.type === "agent" && !instancesLoading && instancesLoadedRef.current) {
       const exists = instances.some((i) => i.spec.id === view.id);
       if (!exists) {
         setAgentNotFound(`Agent "${view.id}" not found.`);
