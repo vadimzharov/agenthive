@@ -349,6 +349,10 @@ func (in *AgentInstanceStatus) DeepCopyInto(out *AgentInstanceStatus) {
 		in, out := &in.UpdatedAt, &out.UpdatedAt
 		*out = (*in).DeepCopy()
 	}
+	if in.TaskStartedAt != nil {
+		in, out := &in.TaskStartedAt, &out.TaskStartedAt
+		*out = (*in).DeepCopy()
+	}
 	if in.TaskCompletedAt != nil {
 		in, out := &in.TaskCompletedAt, &out.TaskCompletedAt
 		*out = (*in).DeepCopy()

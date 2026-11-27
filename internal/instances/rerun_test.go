@@ -288,6 +288,9 @@ func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
 	if cr.Status.TaskStatus != "Running" {
 		t.Fatalf("TaskStatus = %q, want Running", cr.Status.TaskStatus)
 	}
+	if cr.Status.TaskStartedAt != nil {
+		t.Fatal("TaskStartedAt should be nil after rerun")
+	}
 	if cr.Status.TaskCompletedAt != nil {
 		t.Fatal("TaskCompletedAt should be nil after rerun")
 	}

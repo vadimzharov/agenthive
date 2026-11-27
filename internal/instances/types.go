@@ -441,8 +441,12 @@ type StoredSpec struct {
 	// taskwatcher.go) so it's always safe to inline in the normal
 	// Instance JSON response with no pagination/streaming needed. All
 	// three are empty/nil for a persistent (Mode != "task") instance.
+	// TaskStartedAt is the agent container's startedAt (not the Job's
+	// startTime), set by the observe loop as soon as the container is
+	// running or terminated.
 	TaskStatus      string     `json:"taskStatus,omitempty"`
 	TaskOutput      string     `json:"taskOutput,omitempty"`
+	TaskStartedAt   *time.Time `json:"taskStartedAt,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
 
 	// ReconcileError and Deleting are read from the AgentInstance's
@@ -930,6 +934,7 @@ type Instance struct {
 	// task-specific fields and everything else from the top level.
 	TaskStatus      string     `json:"taskStatus,omitempty"`
 	TaskOutput      string     `json:"taskOutput,omitempty"`
+	TaskStartedAt   *time.Time `json:"taskStartedAt,omitempty"`
 	TaskCompletedAt *time.Time `json:"taskCompletedAt,omitempty"`
 
 	// SkillsOutdated lists custom skill names whose current library content hash

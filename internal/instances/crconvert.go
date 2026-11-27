@@ -102,6 +102,9 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			TaskStatus:          spec.TaskStatus,
 		},
 	}
+	if spec.TaskStartedAt != nil {
+		cr.Status.TaskStartedAt = metaTime(*spec.TaskStartedAt)
+	}
 	if spec.TaskCompletedAt != nil {
 		cr.Status.TaskCompletedAt = metaTime(*spec.TaskCompletedAt)
 	}
@@ -220,6 +223,10 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		spec.UpdatedAt = st.UpdatedAt.Time
 	}
 	spec.UpdatedBy = cr.Annotations[updatedByAnnotation]
+	if st.TaskStartedAt != nil {
+		t := st.TaskStartedAt.Time
+		spec.TaskStartedAt = &t
+	}
 	if st.TaskCompletedAt != nil {
 		t := st.TaskCompletedAt.Time
 		spec.TaskCompletedAt = &t
