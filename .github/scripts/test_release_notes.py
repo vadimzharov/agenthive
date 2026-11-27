@@ -168,6 +168,7 @@ class BuildInRepo(unittest.TestCase):
         self.commit("feat(browser): add headless image (#8)")
         self.write("agents/agent-tools/Dockerfile", "FROM busybox\n")
         self.commit("fix(tools): unrelated change (#9)")
+        self.git("tag", "browser-v0.1.1")
         notes = rn.build("browser-v0.1.1", "o/r", fetch_pr_bodies=False)
         self.assertIn("add full image (#7)", notes)
         self.assertIn("add headless image (#8)", notes)

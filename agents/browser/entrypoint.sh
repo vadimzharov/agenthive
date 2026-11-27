@@ -26,15 +26,26 @@ websockify --web /usr/share/novnc --web-auth --auth-plugin BasicHTTPAuth \
     5800 localhost:5900 &
 websockify_pid=$!
 
+watch_services() {
+    while :; do
+        if ! kill -0 "$xvfb_pid" 2>/dev/null || ! kill -0 "$x11vnc_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
+            echo "[entrypoint] a required browser service exited" >&2
+            kill -TERM "$$"
+            exit 1
+        fi
+        sleep 1
+    done
+}
+
+watch_services &
+watcher_pid=$!
 cleanup() {
-    kill "$xvfb_pid" "$wm_pid" "$x11vnc_pid" "$websockify_pid" 2>/dev/null || true
+    kill "$watcher_pid" "$xvfb_pid" "$wm_pid" "$x11vnc_pid" "$websockify_pid" 2>/dev/null || true
 }
 trap cleanup EXIT INT TERM
 
+sleep 1
 while :; do
-    if ! kill -0 "$xvfb_pid" 2>/dev/null || ! kill -0 "$x11vnc_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
-        exit 1
-    fi
     DISPLAY=:99 chromium \\
         --no-sandbox \\
         --disable-gpu \\
@@ -45,14 +56,6 @@ while :; do
         --no-default-browser-check \\
         about:blank &
     chromium_pid=$!
-    while kill -0 "$chromium_pid" 2>/dev/null; do
-        if ! kill -0 "$xvfb_pid" 2>/dev/null || ! kill -0 "$x11vnc_pid" 2>/dev/null || ! kill -0 "$websockify_pid" 2>/dev/null; then
-            kill "$chromium_pid" 2>/dev/null || true
-            wait "$chromium_pid" || true
-            exit 1
-        fi
-        sleep 1
-    done
     wait "$chromium_pid" || true
     echo "[entrypoint] Chromium exited, relaunching in 1s" >&2
     sleep 1
