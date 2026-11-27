@@ -701,131 +701,61 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       return;
     }
 
-    // If host warnings are showing, the user clicked "Save anyway" / "Create anyway".
-    // Re-run the precheck to stop on errors, ignore warnings, then proceed.
-    if (hostWarnings.length > 0) {
-      if (editingName) {
-        // Save anyway: re-check for errors.
-        setSubmitting(true);
-        try {
-          const result = await api.checkUpdateInstance(editingId, buildPayload(false));
-          const w = result?.warnings || [];
-          if (w.length > 0) {
-            // Still has warnings -- user confirmed, proceed.
-          }
-        } catch (err) {
-          handlePrecheckError(err);
-          setSubmitting(false);
-          return;
-        }
+    const isCreate = !editingName;
+    const confirmed = hostWarnings.length > 0; // the user clicked "Create anyway" / "Save anyway"
+
+    // The precheck is awaited so errors surface before the dialog closes
+    // (AGENTS.md: "A dialog shouldn't close before a fast, knowable failure
+    // comes back"). Errors always stop the save; hostname warnings stop it
+    // unless the user already confirmed them.
+    setSubmitting(true);
+    try {
+      const res = isCreate
+        ? await api.checkCreateInstance(buildPayload(true))
+        : await api.checkUpdateInstance(editingId, buildPayload(false));
+      const warnings = res?.warnings || [];
+      if (warnings.length > 0 && !confirmed) {
+        setHostWarnings(formatConflictWarnings(warnings));
         setSubmitting(false);
-        setHostWarnings([]);
-        // Proceed with save.
-        setSubmitting(true);
-        let accepted = null;
-        try {
-          accepted = await api.updateInstance(editingId, buildPayload(false));
-          setApplying(true);
-          const ctrl = new AbortController();
-          waitAbort.current = ctrl;
-          setProgress(null);
-          const updated = await api.waitForRequest(editingId, accepted.requestId, {
-            signal: ctrl.signal,
-            onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
-          });
-          onSaved(updated);
-        } catch (err) {
-          if (err.name === "AbortError") return;
-          setError(
-            accepted
-              ? `Saved, but applying it failed -- AgentHive keeps retrying; fix it here and save again: ${err.message}`
-              : err.message
-          );
-        } finally {
-          waitAbort.current = null;
-          setApplying(false);
-          setSubmitting(false);
-        }
-        return;
-      } else {
-        // Create anyway: re-check for errors, proceed on success.
-        // The precheck is awaited so errors surface before the dialog closes
-        // (AGENTS.md: "A dialog shouldn't close before a fast, knowable failure comes back").
-        setSubmitting(true);
-        try {
-          const result = await api.checkCreateInstance(buildPayload(true));
-          // Warnings exist but user confirmed -- proceed with create.
-        } catch (err) {
-          handlePrecheckError(err);
-          setSubmitting(false);
-          return;
-        }
-        setSubmitting(false);
-        setHostWarnings([]);
-        onCreate(buildPayload(true));
         return;
       }
-    } else if (editingName) {
-      // Pre-check for hostname conflicts before saving.
-      try {
-        const result = await api.checkUpdateInstance(editingId, buildPayload(false));
-        const warnings = result?.warnings || [];
-        if (warnings.length > 0) {
-          setHostWarnings(formatConflictWarnings(warnings));
-          return;
-        }
-      } catch (err) {
-        handlePrecheckError(err);
-        return;
-      }
-      // Proceed with save.
-      setSubmitting(true);
-      let accepted = null;
-      try {
-        accepted = await api.updateInstance(editingId, buildPayload(false));
-        setApplying(true);
-        const ctrl = new AbortController();
-        waitAbort.current = ctrl;
-        setProgress(null);
-        const updated = await api.waitForRequest(editingId, accepted.requestId, {
-          signal: ctrl.signal,
-          onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
-        });
-        onSaved(updated);
-      } catch (err) {
-        if (err.name === "AbortError") return;
-        setError(
-          accepted
-            ? `Saved, but applying it failed -- AgentHive keeps retrying; fix it here and save again: ${err.message}`
-            : err.message
-        );
-      } finally {
-        waitAbort.current = null;
-        setApplying(false);
-        setSubmitting(false);
-      }
+    } catch (err) {
+      handlePrecheckError(err);
+      setSubmitting(false);
       return;
-    } else {
-      // Create path: pre-check first.
-      // The precheck is awaited so errors surface before the dialog closes
-      // (AGENTS.md: "A dialog shouldn't close before a fast, knowable failure comes back").
-      setSubmitting(true);
-      try {
-        const result = await api.checkCreateInstance(buildPayload(true));
-        const warnings = result?.warnings || [];
-        if (warnings.length > 0) {
-          setHostWarnings(formatConflictWarnings(warnings));
-          setSubmitting(false);
-          return;
-        }
-      } catch (err) {
-        handlePrecheckError(err);
-        setSubmitting(false);
-        return;
-      }
+    }
+    setHostWarnings([]);
+
+    if (isCreate) {
       setSubmitting(false);
       onCreate(buildPayload(true));
       return;
+    }
+
+    // Save (Edit): `submitting` stays on until the apply finishes.
+    let accepted = null;
+    try {
+      accepted = await api.updateInstance(editingId, buildPayload(false));
+      setApplying(true);
+      const ctrl = new AbortController();
+      waitAbort.current = ctrl;
+      setProgress(null);
+      const updated = await api.waitForRequest(editingId, accepted.requestId, {
+        signal: ctrl.signal,
+        onProgress: (inst) => setProgress(inst.stepsRequestId === accepted.requestId ? inst.steps : null),
+      });
+      onSaved(updated);
+    } catch (err) {
+      if (err.name === "AbortError") return;
+      setError(
+        accepted
+          ? `Saved, but applying it failed -- AgentHive keeps retrying; fix it here and save again: ${err.message}`
+          : err.message
+      );
+    } finally {
+      waitAbort.current = null;
+      setApplying(false);
+      setSubmitting(false);
     }
   }
 

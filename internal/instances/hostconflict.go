@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -144,17 +145,20 @@ func (p *Provisioner) buildHostIndex(ctx context.Context) claimedHostIndex {
 	// HTTPRoutes: use dynamic client (Gateway API may not be installed).
 	routeErr := p.listHTTPRoutes(ctx, &idx)
 
-	// If both failed, return empty index to signal failure.
-	if ingErr != nil && routeErr != nil {
-		log.Printf("buildHostIndex: both Ingress and HTTPRoute lists failed: %v, %v", ingErr, routeErr)
+	// A missing CRD is not a failure: Gateway API may not be installed,
+	// in which case HTTPRoutes legitimately have no entries. The dynamic
+	// client returns a 404 (IsNotFound), not a NoMatchError (which only
+	// comes from RESTMapper lookups).
+	if routeErr != nil && (apierrors.IsNotFound(routeErr) || meta.IsNoMatchError(routeErr)) {
+		routeErr = nil
+	}
+
+	// Any transient error (Ingress always fails, or HTTPRoute non-CRD
+	// error) means the whole refresh is unreliable — return zero index
+	// so the cache keeps the previous one.
+	if ingErr != nil || routeErr != nil {
+		log.Printf("buildHostIndex: transient list error: ingresses=%v, httproutes=%v", ingErr, routeErr)
 		return claimedHostIndex{}
-	}
-	// Log individual errors at most once per refresh.
-	if ingErr != nil {
-		log.Printf("buildHostIndex: listing Ingresses: %v", ingErr)
-	}
-	if routeErr != nil {
-		log.Printf("buildHostIndex: listing HTTPRoutes: %v", routeErr)
 	}
 
 	idx.refreshedAt = time.Now()
