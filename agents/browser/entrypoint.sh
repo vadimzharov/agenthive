@@ -35,16 +35,8 @@ wm_pid=$!
 x11vnc -display :99 -localhost -nopw -forever -shared &
 x11vnc_pid=$!
 
-# Wait for x11vnc to listen on 5900 (up to 10s)
-_wait=0
-while ! (echo > /dev/tcp/localhost/5900) 2>/dev/null && [ "$_wait" -lt 40 ]; do
-    sleep 0.25
-    _wait=$(( _wait + 1 ))
-done
-if ! (echo > /dev/tcp/localhost/5900) 2>/dev/null; then
-    echo "[entrypoint] x11vnc did not listen on 5900 in time" >&2
-    exit 1
-fi
+# Give x11vnc time to bind port 5900
+sleep 1
 
 websockify --web /usr/share/novnc --web-auth --auth-plugin BasicHTTPAuth \
     --auth-source "$WEB_AUTHENTICATION_USERNAME:$WEB_AUTHENTICATION_PASSWORD" \
