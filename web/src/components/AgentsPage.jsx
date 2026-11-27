@@ -195,6 +195,38 @@ export function AgentsPage({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap" title={finishedTaskCount === 0 ? "No finished tasks" : "Hide completed (Succeeded or Failed) task instances"}>
+            <input
+              type="checkbox"
+              aria-label="Show finished tasks"
+              checked={showFinishedTasks}
+              disabled={finishedTaskCount === 0}
+              onChange={(e) => setShowFinishedTasks(e.target.checked)}
+              className="rounded border-border"
+            />
+            Show finished tasks
+            <span className={cn("text-muted-foreground/70 tabular-nums", showFinishedTasks && "invisible")}>
+              ({finishedTaskCount} hidden)
+            </span>
+          </label>
+          {ownerFilteringEnabled && (
+            <select
+              value={effectiveOwnerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              className="text-xs rounded-md border border-border bg-background px-2 py-1.5 text-muted-foreground focus:outline-none focus:ring-1 focus:ring-accent"
+              aria-label="Filter by owner"
+            >
+              <option value="all">All owners</option>
+              <option value="mine">Mine</option>
+              <option value="unowned">Unowned</option>
+              {uniqueOwners.map((o) => (
+                <option key={o} value={o}>{ownerLabel(o)}</option>
+              ))}
+            </select>
+          )}
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" /> New instance
+          </Button>
           <div className="flex rounded-md border border-border overflow-hidden">
             <button
               type="button"
@@ -217,37 +249,6 @@ export function AgentsPage({
               Hive
             </button>
           </div>
-          {finishedTaskCount > 0 && (
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none whitespace-nowrap" title="Hide completed (Succeeded or Failed) task instances">
-              <input
-                type="checkbox"
-                aria-label="Show finished tasks"
-                checked={showFinishedTasks}
-                onChange={(e) => setShowFinishedTasks(e.target.checked)}
-                className="rounded border-border"
-              />
-              Show finished tasks
-              {!showFinishedTasks && <span className="text-muted-foreground/70">({finishedTaskCount} hidden)</span>}
-            </label>
-          )}
-           {ownerFilteringEnabled && (
-            <select
-              value={effectiveOwnerFilter}
-              onChange={(e) => setOwnerFilter(e.target.value)}
-              className="text-xs rounded-md border border-border bg-background px-2 py-1.5 text-muted-foreground focus:outline-none focus:ring-1 focus:ring-accent"
-              aria-label="Filter by owner"
-            >
-              <option value="all">All owners</option>
-              <option value="mine">Mine</option>
-              <option value="unowned">Unowned</option>
-              {uniqueOwners.map((o) => (
-                <option key={o} value={o}>{ownerLabel(o)}</option>
-              ))}
-            </select>
-          )}
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> New instance
-          </Button>
         </div>
       </div>
 
