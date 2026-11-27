@@ -19,9 +19,8 @@ mkdir -m 1777 -p /tmp/.X11-unix
 Xvfb :99 -screen 0 1280x800x24 -nolisten tcp &
 xvfb_pid=$!
 
-# Wait for X11 display socket (up to 10s) before starting clients
 _wait=0
-while [ ! -e /tmp/.X11-unix/X99 ] && [ "$_wait" -lt 10 ]; do
+while [ ! -e /tmp/.X11-unix/X99 ] && [ "$_wait" -lt 40 ]; do
     sleep 0.25
     _wait=$(( _wait + 1 ))
 done
@@ -37,11 +36,11 @@ x11vnc_pid=$!
 
 # Wait for x11vnc to listen on 5900 (up to 10s)
 _wait=0
-while ! head -c 1 >/dev/tcp/localhost/5900 2>/dev/null && [ "$_wait" -lt 10 ]; do
+while ! (echo > /dev/tcp/localhost/5900) 2>/dev/null && [ "$_wait" -lt 40 ]; do
     sleep 0.25
     _wait=$(( _wait + 1 ))
 done
-if ! head -c 1 >/dev/tcp/localhost/5900 2>/dev/null; then
+if ! (echo > /dev/tcp/localhost/5900) 2>/dev/null; then
     echo "[entrypoint] x11vnc did not listen on 5900 in time" >&2
     exit 1
 fi
