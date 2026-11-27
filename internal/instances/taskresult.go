@@ -28,13 +28,10 @@ const taskOutputCap = 64 * 1024
 // jobRunFromAnnotation extracts the task run number from the Job's
 // agenthive.io/task-run annotation (issue #194).
 func jobRunFromAnnotation(job *batchv1.Job) int {
-	if job.Annotations == nil {
-		return 0
-	}
-	s := job.Annotations["agenthive.io/task-run"]
-	if s == "" {
-		return 0
-	}
+	return parseTaskRun(job.Annotations["agenthive.io/task-run"])
+}
+
+func parseTaskRun(s string) int {
 	var n int
 	_, _ = fmt.Sscanf(s, "%d", &n)
 	return n
@@ -51,7 +48,7 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 	if jobRun == 0 {
 		jobRun = 1
 	}
-	if jobRun != spec.TaskRun && spec.TaskRun != 0 {
+	if jobRun != EffectiveTaskRun(spec.TaskRun) {
 		return false, nil // stale Job from a previous run
 	}
 	var status string

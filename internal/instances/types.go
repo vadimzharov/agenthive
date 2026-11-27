@@ -426,8 +426,8 @@ type StoredSpec struct {
 	TaskInstructions string `json:"taskInstructions,omitempty"`
 
 	// TaskRun is the monotonically increasing run counter for task-mode
-	// instances (issue #194). Absent (zero) means the first run. The
-	// controller uses this to distinguish a new Job from the previous one.
+	// instances (issue #194). Absent (zero) is treated as run 1 for
+	// backwards compatibility. The controller uses this to distinguish a new Job from the previous one.
 	TaskRun int `json:"taskRun,omitempty"`
 
 	// TaskStatus/TaskOutput/TaskCompletedAt are the one deliberate

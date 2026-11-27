@@ -129,16 +129,30 @@ func computeLiveStatus(ctx context.Context, client kubernetes.Interface, spec St
 // Provisioner.taskPodLog (taskresult.go), ResolveShellTarget
 // (shell.go), and Provisioner.TaskLog (logs.go).
 func findTaskPod(ctx context.Context, client kubernetes.Interface, spec StoredSpec) (*corev1.Pod, error) {
+	job, jobErr := client.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	pods, err := client.CoreV1().Pods(spec.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "job-name=" + spec.taskJobName(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("listing task pod: %w", err)
 	}
-	if len(pods.Items) == 0 {
+	if apierrors.IsNotFound(jobErr) {
 		return nil, fmt.Errorf("no pod found for task Job %q", spec.taskJobName())
 	}
-	return &pods.Items[0], nil
+	if jobErr != nil {
+		return nil, fmt.Errorf("getting task Job: %w", jobErr)
+	}
+	for i := range pods.Items {
+		if job.UID == "" {
+			return &pods.Items[i], nil
+		}
+		for _, owner := range pods.Items[i].OwnerReferences {
+			if owner.UID == job.UID {
+				return &pods.Items[i], nil
+			}
+		}
+	}
+	return nil, fmt.Errorf("no pod found for task Job %q", spec.taskJobName())
 }
 
 // computeTaskStatus is computeStatus's task-mode branch. Once the controller

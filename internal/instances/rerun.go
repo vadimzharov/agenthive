@@ -16,9 +16,19 @@ import (
 // ErrRerunNotTask is returned when the caller tries to rerun a non-task instance.
 var ErrRerunNotTask = fmt.Errorf("only task-mode instances can be re-run")
 
-// ErrRerunTaskRunning is returned when the caller tries to rerun a task that
-// is still running.
-var ErrRerunTaskRunning = fmt.Errorf("task is still running")
+// ErrRerunTaskRunning is returned when the task is still running or a rerun is pending.
+var ErrRerunTaskRunning = fmt.Errorf("task is still running or a re-run is pending")
+
+// ErrConflict is returned when a concurrent request changed the instance.
+var ErrConflict = fmt.Errorf("instance changed concurrently; retry the request")
+
+// EffectiveTaskRun normalizes legacy records whose taskRun was absent.
+func EffectiveTaskRun(taskRun int) int {
+	if taskRun < 1 {
+		return 1
+	}
+	return taskRun
+}
 
 // RerunRequest is the request body for POST /api/instances/{id}/rerun.
 type RerunRequest struct {
@@ -46,13 +56,13 @@ func (p *Provisioner) Rerun(ctx context.Context, id string, req RerunRequest) (*
 	if spec.Deleting {
 		return nil, ErrNotFound
 	}
-	if spec.TaskStatus == "Running" {
+	if spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed" || EffectiveTaskRun(spec.TaskRun) != EffectiveTaskRun(spec.ObservedTaskRun) {
 		return nil, ErrRerunTaskRunning
 	}
 
-	// Build the new spec: increment taskRun, optionally update instructions.
+	// Build the new spec: increment the effective taskRun, optionally update instructions.
 	newSpec := *spec
-	newSpec.TaskRun = spec.TaskRun + 1
+	newSpec.TaskRun = EffectiveTaskRun(spec.TaskRun) + 1
 	if req.TaskInstructions != nil {
 		newSpec.TaskInstructions = *req.TaskInstructions
 	}
@@ -67,7 +77,7 @@ func (p *Provisioner) Rerun(ctx context.Context, id string, req RerunRequest) (*
 	// annotation + updatedBy/updatedAt, with a resourceVersion test for
 	// optimistic concurrency.
 	if err := p.store.SaveRerun(ctx, spec.ID, newSpec, reqID); err != nil {
-		if errors.Is(err, ErrNotFound) {
+		if errors.Is(err, ErrNotFound) || errors.Is(err, ErrConflict) {
 			return nil, err
 		}
 		return nil, fmt.Errorf("saving rerun: %w", err)
@@ -124,11 +134,18 @@ func (s *Store) SaveRerun(ctx context.Context, id string, spec StoredSpec, reque
 		return err
 	}
 	if _, err := s.crs().Patch(ctx, id, types.JSONPatchType, patch, metav1.PatchOptions{}); err != nil {
-		if apierrors.IsNotFound(err) || apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test") {
+		if apierrors.IsNotFound(err) {
 			return ErrNotFound
 		}
-		if apierrors.IsConflict(err) {
-			return fmt.Errorf("concurrent update, please try again")
+		if (apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test")) || apierrors.IsConflict(err) {
+			latest, getErr := s.GetCR(ctx, id)
+			if errors.Is(getErr, ErrNotFound) || getErr == nil && cr.UID != "" && latest.UID != cr.UID {
+				return ErrNotFound
+			}
+			if getErr != nil {
+				return fmt.Errorf("checking concurrent rerun: %w", getErr)
+			}
+			return ErrConflict
 		}
 		return fmt.Errorf("writing rerun for %q: %w", id, err)
 	}

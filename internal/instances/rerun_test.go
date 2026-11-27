@@ -10,6 +10,7 @@ import (
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -42,7 +43,8 @@ func TestRerunRejectsRunning(t *testing.T) {
 	spec := fullSpec()
 	spec.Provisioning = false
 	spec.TaskStatus = "Running"
-	spec.TaskRun = 0
+	spec.TaskRun = 1
+	spec.ObservedTaskRun = 1
 	mustReserve(t, p.store, spec)
 	mustSaveSpec(t, p.store, spec)
 
@@ -54,6 +56,20 @@ func TestRerunRejectsRunning(t *testing.T) {
 
 // TestRerunRejectsProvisioning ensures the API returns ErrProvisioning
 // when the instance is still provisioning.
+func TestRerunRejectsPendingRun(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Provisioning = false
+	spec.TaskStatus = "Succeeded"
+	spec.TaskRun = 2
+	spec.ObservedTaskRun = 1
+	mustReserve(t, p.store, spec)
+	mustSaveSpec(t, p.store, spec)
+	if _, err := p.Rerun(context.Background(), spec.ID, RerunRequest{}); !errors.Is(err, ErrRerunTaskRunning) {
+		t.Fatalf("expected pending rerun conflict, got %v", err)
+	}
+}
+
 func TestRerunRejectsProvisioning(t *testing.T) {
 	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
 	spec := fullSpec()
@@ -137,8 +153,15 @@ func TestRerunIncrementsTaskRun(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if inst.Spec.TaskRun != 1 {
-		t.Fatalf("expected taskRun 1, got %d", inst.Spec.TaskRun)
+	if inst.Spec.TaskRun != 2 {
+		t.Fatalf("expected taskRun 2 for a pre-rerun instance, got %d", inst.Spec.TaskRun)
+	}
+	latest, err := p.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest.Annotations[requestAnnotation] == "" || latest.Spec.TaskRun != 2 {
+		t.Fatalf("rerun spec and request annotation were not saved together: taskRun=%d request=%q", latest.Spec.TaskRun, latest.Annotations[requestAnnotation])
 	}
 
 	if inst.Spec.TaskInstructions != newInstructions {
@@ -167,8 +190,8 @@ func TestRerunKeepsInstructions(t *testing.T) {
 		t.Fatalf("expected original instructions, got %q", inst.Spec.TaskInstructions)
 	}
 
-	if inst.Spec.TaskRun != 1 {
-		t.Fatalf("expected taskRun 1, got %d", inst.Spec.TaskRun)
+	if inst.Spec.TaskRun != 2 {
+		t.Fatalf("expected taskRun 2 for a pre-rerun instance, got %d", inst.Spec.TaskRun)
 	}
 }
 
@@ -292,6 +315,57 @@ func mustSaveSpec(t *testing.T, store *Store, spec StoredSpec) {
 
 // TestJobRunFromAnnotation verifies the run-annotation helper used by
 // captureTaskResult to detect stale Jobs (issue #194).
+func TestCaptureTaskResultIgnoresAnnotationlessOldJobOnFirstRerun(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "rerun-test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Mode: "task", TaskRun: 2}
+	job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: spec.taskJobName(), Namespace: spec.Namespace}, Status: batchv1.JobStatus{Succeeded: 1}}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, job, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	finished, err := p.captureTaskResult(ctx, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished {
+		t.Fatal("annotation-less run 1 Job must be ignored for effective run 2")
+	}
+}
+
+func TestApplyRerunRequeuesWhileOldPodsRemain(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{Name: "rerun-test", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", Mode: "task", TaskRun: 2}
+	createTestCR(t, p, spec, 2, "req-rerun")
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Status.TaskStatus = "Succeeded"
+	cr.Status.ObservedTaskRun = 1
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "old-task-pod", Namespace: spec.Namespace, Labels: map[string]string{"job-name": spec.taskJobName()}}}
+	if _, err := client.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := p.applyRerun(ctx, cr, spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.requeueAfter <= 0 {
+		t.Fatal("expected a delayed requeue while the old pod remains")
+	}
+	cr, err = p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Status.TaskStatus != "Succeeded" || cr.Status.ObservedTaskRun != 1 {
+		t.Fatalf("status changed before old pods disappeared: status=%q observedRun=%d", cr.Status.TaskStatus, cr.Status.ObservedTaskRun)
+	}
+}
+
 func TestJobRunFromAnnotation(t *testing.T) {
 	cases := []struct {
 		annotations map[string]string

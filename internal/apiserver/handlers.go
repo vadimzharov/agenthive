@@ -509,16 +509,14 @@ func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrRerunNotTask), errors.Is(err, instances.ErrProvisioning):
-		writeError(w, http.StatusConflict, err)
-	case errors.Is(err, instances.ErrRerunTaskRunning):
-		writeError(w, http.StatusConflict, err)
-	case err != nil && strings.Contains(err.Error(), "concurrent update"):
+	case errors.Is(err, instances.ErrRerunNotTask):
+		writeError(w, http.StatusBadRequest, err)
+	case errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrRerunTaskRunning), errors.Is(err, instances.ErrConflict):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	default:
-		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
+		writeJSON(w, http.StatusAccepted, inst)
 	}
 }
 

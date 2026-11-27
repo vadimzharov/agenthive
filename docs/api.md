@@ -913,10 +913,11 @@ template. No body.
 
 `POST /api/instances/{id}/rerun`
 
-Starts a new run of a finished task-mode instance. The old Job is deleted,
-the task status is reset to `Running`, and a new Job is created. The
-`taskRun` counter in the spec is incremented, so the controller can
-distinguish the new Job from the previous one and avoid stale-result races.
+Starts a new run of a finished task-mode instance. The request is accepted
+immediately; the controller deletes the old Job and its pods, resets the task
+status to `Running`, then creates a new Job. The `taskRun` counter in the spec
+is incremented, so the controller can distinguish the new Job from the
+previous one and avoid stale-result races.
 
 **Request body** (JSON, all fields optional):
 
@@ -924,19 +925,12 @@ distinguish the new Job from the previous one and avoid stale-result races.
 |---|---|---|
 | `taskInstructions` | string | Replace the task prompt for the new run. Omitted: keep the previous instructions. |
 
-**Query parameter:**
-
-| Param | Effect |
-|---|---|
-| `wait=true` | Wait for the controller to apply the change. Default: return `202` immediately. |
-
 | Status | When |
 |---|---|
-| `200` | Done (only with `?wait=true`). Body is the [`Instance`](#the-instance-object) with `taskStatus: Running`. |
-| `202` | Accepted. Body is the [`Instance`](#the-instance-object) with `taskStatus: Running`. |
+| `202` | Accepted. Body is the [`Instance`](#the-instance-object); the controller applies the rerun asynchronously. |
+| `400` | Invalid request body or the instance is not task-mode. |
 | `404` | No such instance, or it's being deleted. |
-| `409` | Not a task-mode instance, still provisioning, task is still running, or a concurrent update is in progress. |
-| `400` | Invalid request body. |
+| `409` | Still provisioning, task is still running, a rerun is pending, or a concurrent update is in progress. |
 
 ### Update an instance (apply pending changes)
 

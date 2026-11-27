@@ -142,8 +142,11 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	var res applyResult
 	if st.Provisioning {
 		res, err = p.applyCreate(ctx, cr, spec)
-	} else if spec.Mode == "task" && spec.TaskRun != st.ObservedTaskRun {
+	} else if spec.Mode == "task" && EffectiveTaskRun(spec.TaskRun) != EffectiveTaskRun(st.ObservedTaskRun) {
 		res, err = p.applyRerun(ctx, cr, spec)
+		if err == nil && res.requeueAfter > 0 {
+			return reconcile.Result{RequeueAfter: res.requeueAfter}, nil
+		}
 	} else {
 		res, err = p.applyUpdate(ctx, cr, spec)
 	}
@@ -184,6 +187,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 		s.Steps = res.steps
 		if s.Provisioning {
 			s.Provisioning = false
+			if spec.Mode == "task" {
+				s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
+			}
 			if s.CreatedAt != nil {
 				t := *s.CreatedAt
 				s.UpdatedAt = &t
@@ -657,24 +663,25 @@ func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance
 	if err := p.k8s.BatchV1().Jobs(spec.Namespace).Delete(ctx, spec.taskJobName(), metav1.DeleteOptions{PropagationPolicy: &foreground}); err != nil && !apierrors.IsNotFound(err) {
 		return applyResult{}, fmt.Errorf("deleting old task Job: %w", err)
 	}
-	// Wait for old pods to disappear so a terminating agent can't write
-	// to the workspace while the new one starts.
-	for attempt := 0; ; attempt++ {
-		if err := checkPodsForJobGone(ctx, p.k8s, spec.Namespace, spec.taskJobName()); err == nil {
-			break
-		} else if errors.Is(err, ErrNotZeroPods) && attempt < 12 {
-			time.Sleep(500 * time.Millisecond)
-			continue
-		} else if !errors.Is(err, ErrNotZeroPods) {
-			return applyResult{}, fmt.Errorf("waiting for task Job pods to disappear: %w", err)
+	if _, err := p.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{}); err == nil {
+		log.Printf("controller: instance %q (%s): old task Job is terminating; retrying rerun in 2s", spec.Name, cr.Name)
+		return applyResult{requeueAfter: 2 * time.Second}, nil
+	} else if !apierrors.IsNotFound(err) {
+		return applyResult{}, fmt.Errorf("checking old task Job deletion: %w", err)
+	}
+	if err := checkPodsForJobGone(ctx, p.k8s, spec.Namespace, spec.taskJobName()); err != nil {
+		if errors.Is(err, ErrNotZeroPods) {
+			log.Printf("controller: instance %q (%s): old task pods still exist; retrying rerun in 2s", spec.Name, cr.Name)
+			return applyResult{requeueAfter: 2 * time.Second}, nil
 		}
+		return applyResult{}, fmt.Errorf("waiting for task Job pods to disappear: %w", err)
 	}
 
 	// (b) One status write: reset task status and update observedTaskRun.
 	if err := p.store.UpdateStatus(ctx, cr.Name, func(s *v1alpha1.AgentInstanceStatus) {
 		s.TaskStatus = "Running"
 		s.TaskCompletedAt = nil
-		s.ObservedTaskRun = spec.TaskRun
+		s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
 	}); err != nil {
 		return applyResult{}, fmt.Errorf("resetting task status: %w", err)
 	}
