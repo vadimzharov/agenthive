@@ -121,13 +121,6 @@ export default function App() {
     }
   }, []);
 
-  const handleLogout = useCallback(async () => {
-    await api.logout();
-    setUser(null);
-    setPermissionError("");
-    navigate({ type: "login" }, { replace: true });
-  }, [navigate]);
-
   // Router integration (issue #252).
   const routerRef = useRef(null);
   const viewRef = useRef(view);
@@ -185,6 +178,13 @@ export default function App() {
     },
     []
   );
+
+  const handleLogout = useCallback(async () => {
+    await api.logout();
+    setUser(null);
+    setPermissionError("");
+    navigate({ type: "login" }, { replace: true });
+  }, [navigate]);
 
   // Busy = any instance mid-change (not taskStatus "Running" — tasks
   // run for 30-60+ minutes; the 5 s idle poll catches completion).
