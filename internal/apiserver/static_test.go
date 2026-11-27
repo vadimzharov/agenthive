@@ -72,6 +72,31 @@ func TestStaticCacheControl(t *testing.T) {
 	}
 }
 
+// Issue #252: SPA fallback must not mutate the original request's URL,
+// otherwise downstream logging/auditing sees "/" instead of the actual path.
+func TestSPAFallbackNoMutate(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte("<html>SPA</html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := newOwnershipTestServer(t)
+	s.webDir = dir
+
+	path := "/agents/x/terminal"
+	req := httptest.NewRequest("GET", path, nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", rec.Code)
+	}
+	if req.URL.Path != path {
+		t.Errorf("request URL mutated to %q, want %q", req.URL.Path, path)
+	}
+}
+
 // Issue #252: SPA fallback — unknown page paths return index.html,
 // but /api/… and /assets/… still return 404.
 func TestSPAFallback(t *testing.T) {

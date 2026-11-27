@@ -40,6 +40,7 @@ export default function App() {
   const [user, setUser] = useState(null); // { name, email, role, mode } or null
   const [loginError, setLoginError] = useState("");
   const [permissionError, setPermissionError] = useState("");
+  const [agentNotFound, setAgentNotFound] = useState("");
   // Set by any 401 (on mount or from a poll). What to show for it is
   // decided at render time from authMode: a 401 can arrive before
   // GET /api/auth/config has answered, and deciding in the handler then
@@ -171,6 +172,10 @@ export default function App() {
         const guard = leaveGuardRef.current;
         if (guard && !guard()) return;
       }
+      // Clear permission error on any successful navigation so the user
+      // can reach other pages after being blocked from an admin-only one.
+      setPermissionError("");
+      setAgentNotFound("");
       const router = routerRef.current;
       if (router) {
         router.navigate(next, { force: true, replace });
@@ -255,15 +260,32 @@ export default function App() {
       return;
     }
 
-    // Unknown agent ID (after instances have loaded).
-    if (view.type === "agent" && !instancesLoading && instances.length > 0) {
+    // Unknown agent ID (after instances have loaded, whatever the count).
+    if (view.type === "agent" && !instancesLoading) {
       const exists = instances.some((i) => i.spec.id === view.id);
       if (!exists) {
+        setAgentNotFound(`Agent "${view.id}" not found.`);
         // Replace with /agents — don't retain the bad URL.
         router.navigate({ type: "agents" }, { force: true, replace: true });
       }
     }
   }, [user, isAdmin, view.type, view.id, instancesLoading, instances.length]);
+
+  // Replace the URL when the tab resolves to something different from what's
+  // in the view (e.g. /agents/x/browser when browser is off → terminal).
+  useEffect(() => {
+    if (view.type !== "agent") return;
+    const router = routerRef.current;
+    if (!router) return;
+    const instance = instances.find((i) => i.spec.id === view.id);
+    if (!instance) return;
+    const hasBrowser = instance.spec.browserEnabled === true;
+    const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), "status"];
+    const resolved = resolveTab(view, availableTabs, instance.spec.mode === "task");
+    if (resolved.tab !== view.tab) {
+      router.navigate(resolved, { force: true, replace: true });
+    }
+  }, [view.type, view.id, view.tab, instances]);
 
   const activeView = permissionError ? { type: "agents" } : view;
 
@@ -376,6 +398,8 @@ export default function App() {
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}
+        agentNotFound={agentNotFound}
+        onDismissAgentNotFound={() => setAgentNotFound("")}
       />
     );
   }

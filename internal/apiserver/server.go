@@ -390,9 +390,13 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		if etag := s.staticETag("/"); etag != "" {
 			w.Header().Set("ETag", etag)
 		}
-		indexReq := *r
-		indexReq.URL.Path = "/"
-		fs.ServeHTTP(w, &indexReq)
+		// Clone the URL so we don't mutate the original request (anything
+		// that logs or audits after the handler would see "/").
+		indexURL := *r.URL
+		indexURL.Path = "/"
+		indexReq := r.Clone(r.Context())
+		indexReq.URL = &indexURL
+		fs.ServeHTTP(w, indexReq)
 		return
 	}
 
