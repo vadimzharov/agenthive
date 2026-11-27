@@ -3,17 +3,21 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -1040,3 +1044,192 @@ func TestCheckHostConflictsRealConflictStillReported(t *testing.T) {
 		t.Errorf("conflict namespace = %q, want %q", conflicts[0].ConflictsWith.Namespace, otherNS)
 	}
 }
+
+func TestBuildHostIndexHTTPRouteNotFound(t *testing.T) {
+	ctx := context.Background()
+
+	k8sClient := fake.NewSimpleClientset()
+	k8sClient.NetworkingV1().Ingresses("other-ns").Create(ctx, newTestIngress("test-ingress", "other-ns", "a.example.com"), metav1.CreateOptions{})
+
+	scheme := runtime.NewScheme()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+		agentInstanceGVR: "AgentInstanceList",
+		{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}: "HTTPRouteList",
+	})
+
+	dyn.PrependReactor("list", "httproutes", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewNotFound(schema.GroupResource{Group: "gateway.networking.k8s.io", Resource: "httproutes"}, "")
+	})
+
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	p := &Provisioner{
+		k8s:   k8sClient,
+		store: store,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	idx := p.hostCache.Get(ctx)
+
+	// Index should be fresh (refreshedAt is non-zero).
+	if idx.refreshedAt.IsZero() {
+		t.Fatal("expected fresh index (refreshedAt is zero), but HTTPRoute 404 should not be a failure")
+	}
+
+	// Should contain the Ingress entry.
+	refs, ok := idx.hosts["a.example.com"]
+	if !ok {
+		t.Fatal("expected a.example.com in index")
+	}
+	if len(refs) != 1 || refs[0].Kind != "Ingress" {
+		t.Errorf("expected 1 Ingress ref for a.example.com, got %v", refs)
+	}
+}
+
+func TestBuildHostIndexHTTPRouteTransientError(t *testing.T) {
+	ctx := context.Background()
+
+	k8sClient := fake.NewSimpleClientset()
+	k8sClient.NetworkingV1().Ingresses("other-ns").Create(ctx, newTestIngress("test-ingress", "other-ns", "a.example.com"), metav1.CreateOptions{})
+
+	scheme := runtime.NewScheme()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+		agentInstanceGVR: "AgentInstanceList",
+		{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}: "HTTPRouteList",
+	})
+
+	// Reactor: return a transient error for HTTPRoute list.
+	dyn.PrependReactor("list", "httproutes", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("connection refused")
+	})
+
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	p := &Provisioner{
+		k8s:   k8sClient,
+		store: store,
+	}
+
+	// buildHostIndex must return a zero index on transient error.
+	zeroIdx := p.buildHostIndex(ctx)
+	if !zeroIdx.refreshedAt.IsZero() {
+		t.Error("buildHostIndex should return zero refreshedAt on transient HTTPRoute error")
+	}
+
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	// Seed the cache with a previous index so we can verify it's kept.
+	p.hostCache.mu.Lock()
+	p.hostCache.index = claimedHostIndex{
+		hosts:               map[string][]resourceRefWithInstance{"previous.example.com": {{Kind: "Ingress", Namespace: "prev-ns", Name: "prev-ingress"}}},
+		refreshedAt:         time.Now().Add(-2 * time.Minute), // stale
+		namespaceToInstance: map[string]string{},
+	}
+	p.hostCache.mu.Unlock()
+
+	idx := p.hostCache.Get(ctx)
+
+	// Should return the previous index (not the fresh one with a.example.com).
+	_, hasPrevious := idx.hosts["previous.example.com"]
+	if !hasPrevious {
+		t.Error("expected previous index to be kept on transient HTTPRoute error")
+	}
+	_, hasNew := idx.hosts["a.example.com"]
+	if hasNew {
+		t.Error("expected new Ingress entry NOT to appear when HTTPRoute fails")
+	}
+}
+
+// TestBuildHostIndexIngressError treats an Ingress list error as a
+// transient failure — the whole refresh fails, previous index kept.
+func TestBuildHostIndexIngressError(t *testing.T) {
+	ctx := context.Background()
+
+	k8sClient := fake.NewSimpleClientset()
+
+	scheme := runtime.NewScheme()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+		agentInstanceGVR: "AgentInstanceList",
+		{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}: "HTTPRouteList",
+	})
+
+	// Reactor: fail Ingress list.
+	k8sClient.PrependReactor("list", "ingresses", func(a clienttesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("context deadline exceeded")
+	})
+
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	p := &Provisioner{
+		k8s:   k8sClient,
+		store: store,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	// Seed the cache with a previous index.
+	p.hostCache.mu.Lock()
+	p.hostCache.index = claimedHostIndex{
+		hosts:               map[string][]resourceRefWithInstance{"previous.example.com": {{Kind: "Ingress", Namespace: "prev-ns", Name: "prev-ingress"}}},
+		refreshedAt:         time.Now().Add(-2 * time.Minute),
+		namespaceToInstance: map[string]string{},
+	}
+	p.hostCache.mu.Unlock()
+
+	idx := p.hostCache.Get(ctx)
+
+	// Should return the previous index.
+	_, hasPrevious := idx.hosts["previous.example.com"]
+	if !hasPrevious {
+		t.Error("expected previous index to be kept on Ingress error")
+	}
+}
+
+// TestBuildHostIndexBothOK returns a fresh index with entries from both
+// Ingresses and HTTPRoutes when both succeed.
+func TestBuildHostIndexBothOK(t *testing.T) {
+	ctx := context.Background()
+
+	k8sClient := fake.NewSimpleClientset()
+	k8sClient.NetworkingV1().Ingresses("other-ns").Create(ctx, newTestIngress("test-ingress", "other-ns", "a.example.com"), metav1.CreateOptions{})
+
+	scheme := runtime.NewScheme()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
+		agentInstanceGVR: "AgentInstanceList",
+		{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}: "HTTPRouteList",
+	})
+
+	httpRoute := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "test-route", "namespace": "other-ns"},
+		"spec":     map[string]any{"hostnames": []any{"b.example.com"}},
+	}}
+	httpRoute.SetGroupVersionKind(schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"})
+	dyn.Resource(schema.GroupVersionResource{Group: "gateway.networking.k8s.io", Version: "v1", Resource: "httproutes"}).Namespace("other-ns").Create(ctx, httpRoute, metav1.CreateOptions{})
+
+	store := NewStore(k8sClient, dyn, storeTestNS)
+	p := &Provisioner{
+		k8s:   k8sClient,
+		store: store,
+	}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+
+	idx := p.hostCache.Get(ctx)
+
+	if idx.refreshedAt.IsZero() {
+		t.Fatal("expected fresh index")
+	}
+
+	// Should have both Ingress and HTTPRoute entries.
+	ingRefs, ok := idx.hosts["a.example.com"]
+	if !ok {
+		t.Fatal("expected a.example.com in index")
+	}
+	if len(ingRefs) != 1 || ingRefs[0].Kind != "Ingress" {
+		t.Errorf("expected 1 Ingress ref for a.example.com, got %v", ingRefs)
+	}
+
+	routeRefs, ok := idx.hosts["b.example.com"]
+	if !ok {
+		t.Fatal("expected b.example.com in index")
+	}
+	if len(routeRefs) != 1 || routeRefs[0].Kind != "HTTPRoute" {
+		t.Errorf("expected 1 HTTPRoute ref for b.example.com, got %v", routeRefs)
+	}
+}
+
