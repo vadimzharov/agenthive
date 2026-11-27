@@ -21,7 +21,7 @@ export function ModeIcon({ instance }) {
   }
 
   return (
-    <span className="shrink-0 text-muted-foreground" title={tooltip} aria-label={ariaLabel}>
+    <span className="shrink-0 text-muted-foreground" role="img" title={tooltip} aria-label={ariaLabel}>
       {isTask ? <ListChecks className="h-3.5 w-3.5" /> : <Bot className="h-3.5 w-3.5" />}
     </span>
   );
