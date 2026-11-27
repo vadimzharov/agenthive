@@ -12,6 +12,7 @@ import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
+import { RerunDialog } from "./RerunDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -36,6 +37,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [deleteOpen, setDeleteOpen] = useState(false);
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
+  const [rerunOpen, setRerunOpen] = useState(false);
 
   if (loading) {
     return (
@@ -60,6 +62,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const hasBrowser = instance.spec.browserEnabled === true;
   const isTask = instance.spec.mode === "task";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
+  const canEdit = authMode === "none" || user?.role === "admin" || effectiveOwner(instance.spec.owner) === effectiveOwner(user?.subject);
   // Ownership banner: show when admin viewing another user's instance.
   const showOwnerBanner =
     authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
@@ -241,7 +244,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
       )}
 
       <div className="flex-1 overflow-hidden">
-        {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} />}
+        {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? () => setRerunOpen(true) : null} />}
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
@@ -283,6 +286,12 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         onOpenChange={setUpdateOpen}
         instance={instance}
         onUpdated={() => onRefresh?.()}
+      />
+      <RerunDialog
+        instance={instance}
+        open={rerunOpen}
+        onOpenChange={setRerunOpen}
+        onRerun={() => onRefresh?.()}
       />
     </div>
   );

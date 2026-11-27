@@ -17,6 +17,39 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
+func TestHandleRerunEmptyAndMalformedBody(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name:             "rerun-handler-test",
+		ID:               "bcdfghjklmnp",
+		Namespace:        "hive-bcdfghjklmnp",
+		Mode:             "task",
+		AgentType:        instances.AgentOpenCode,
+		WorkloadName:     "opencode-01",
+		TaskInstructions: "run existing instructions",
+		TaskRun:          1,
+		TaskStatus:       "Succeeded",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	s.mux.HandleFunc("POST /api/instances/{id}/rerun", s.handleRerun)
+
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/rerun", nil)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("empty body status = %d, want %d: %s", rec.Code, http.StatusAccepted, rec.Body.String())
+	}
+
+	req = httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/rerun", strings.NewReader("{"))
+	rec = httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("malformed body status = %d, want %d: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
 func TestDetachedContextSurvivesCancellation(t *testing.T) {
 	// Build a request whose context is already cancelled.
 	parentCtx, cancel := context.WithCancel(context.Background())

@@ -919,7 +919,7 @@ status to `Running`, then creates a new Job. The `taskRun` counter in the spec
 is incremented, so the controller can distinguish the new Job from the
 previous one and avoid stale-result races.
 
-**Request body** (JSON, all fields optional):
+**Request body** (optional JSON object; an empty body is treated as `{}`):
 
 | Field | Type | Effect |
 |---|---|---|
