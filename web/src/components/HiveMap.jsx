@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ListChecks } from "lucide-react";
+import { Bot, ListChecks, Power } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
@@ -251,7 +251,6 @@ const PHASE_GLOW_HUE = {
   Succeeded: "173 58% 50%",
   Failed: "0 84% 65%",
   Stopping: "38 92% 55%",
-  Stopped: "0 0% 45%",
   Starting: "38 92% 55%",
 };
 const PHASE_DOT = {
@@ -472,6 +471,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
+  const isStopped = phase === "Stopped";
   const tipMode = "";
   return (
     <Hex
@@ -480,7 +480,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
       w={w}
       h={h}
       className="hive-hub-glow flex-col gap-1 bg-card text-foreground px-2"
-      style={{ "--glow": PHASE_GLOW_HUE[phase] || "43 96% 56%" }}
+      style={isStopped ? {} : { "--glow": PHASE_GLOW_HUE[phase] || "43 96% 56%" }}
       tip={hubTip(instance, agentLabel, tipMode)}
     >
       <span className="flex max-w-[92px] items-center gap-1 truncate text-sm font-bold leading-tight">
@@ -495,7 +495,13 @@ function HubHex({ instance, pos, w, h, onRestart }) {
           <ListChecks className="h-2.5 w-2.5" /> TASK
         </span>
       )}
-      <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
+      {isStopped ? (
+        <span className="flex items-center gap-1 text-[10px] text-zinc-400">
+          <Power className="h-2.5 w-2.5" /> Stopped
+        </span>
+      ) : (
+        <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
+      )}
       <RestartBadge inst={instance} onRestart={onRestart} compact />
       <UpdateBadge updateAvailable={instance.updateAvailable} onUpdate={() => onSelect?.(instance)} onRestart={onRestart} inst={instance} compact />
     </Hex>
@@ -508,8 +514,9 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels
   const lift = hovered && !reducedMotion ? -6 : 0;
   const hoverScale = hovered && !reducedMotion ? 1.045 : 1;
   const isFinishedTask = instance.spec.mode === "task" && (instance.phase === "Succeeded" || instance.phase === "Failed");
-  const opacity = dimmed ? 0.4 : (hovered ? 1 : (isFinishedTask ? 0.6 : 1));
-  const filter = dimmed ? "saturate(.5)" : (isFinishedTask && !hovered ? "saturate(.4)" : "none");
+  const isStopped = instance.phase === "Stopped";
+  const opacity = dimmed ? 0.4 : (hovered ? 1 : (isStopped ? 0.45 : (isFinishedTask ? 0.6 : 1)));
+  const filter = dimmed ? "saturate(.5)" : (isStopped && !hovered ? "saturate(0)" : (isFinishedTask && !hovered ? "saturate(.4)" : "none"));
 
   return (
     <div
