@@ -21,7 +21,7 @@ func BuildSurfaceObjects(
 	namespace string,
 	settings map[string]interface{},
 	routeType RouteType,
-	parentRefs []map[string]interface{},
+	parentRefs []interface{},
 	ingressClassName string,
 	labels map[string]interface{},
 	annotations map[string]interface{},
@@ -124,7 +124,7 @@ func buildSurfaceRoute(
 	name, namespace string,
 	routeType RouteType,
 	host string,
-	parentRefs []map[string]interface{},
+	parentRefs []interface{},
 	ingressClassName string,
 	labels map[string]interface{},
 	annotations map[string]interface{},
@@ -182,7 +182,7 @@ func buildIngress(name, namespace, host, ingressClassName string, labels, annota
 	}}
 }
 
-func buildHTTPRoute(name, namespace, host string, parentRefs []map[string]interface{}, labels, annotations map[string]interface{}) *unstructured.Unstructured {
+func buildHTTPRoute(name, namespace, host string, parentRefs []interface{}, labels, annotations map[string]interface{}) *unstructured.Unstructured {
 	meta := map[string]interface{}{
 		"name":      name,
 		"namespace": namespace,

@@ -226,7 +226,7 @@ func (p *Provisioner) SetRoutingSettings(ctx context.Context, rs RoutingSettings
 // exposes a host gets all of it by calling one method.
 type routeValues struct {
 	routeType        RouteType
-	parentRefs       []map[string]interface{}
+	parentRefs       []interface{}
 	ingressClassName string
 	labels           map[string]interface{}
 	annotations      map[string]interface{}

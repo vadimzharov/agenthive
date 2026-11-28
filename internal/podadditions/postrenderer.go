@@ -343,9 +343,12 @@ func (r *PostRenderer) Run(input *bytes.Buffer) (*bytes.Buffer, error) {
 				return nil, fmt.Errorf("extension %q and %s both define object %s", owner, ownerName(previous), key)
 			}
 			objectNames[key] = owner
-			copy := obj.DeepCopy()
-			copy.SetNamespace(r.namespace)
-			generatedPVCs = append(generatedPVCs, copy)
+			copied, err := deepCopyObject(obj, owner)
+			if err != nil {
+				return nil, err
+			}
+			copied.SetNamespace(r.namespace)
+			generatedPVCs = append(generatedPVCs, copied)
 		}
 	}
 	if err := r.applyServiceAccountToken(podSpec, agentIndex); err != nil {
@@ -608,6 +611,22 @@ func toUnstructured(value interface{}) (*unstructured.Unstructured, error) {
 		return nil, err
 	}
 	return &unstructured.Unstructured{Object: object}, nil
+}
+
+// deepCopyObject copies an unstructured object through a JSON round-trip,
+// catching any panic from DeepCopy (e.g. non-JSON values like typed slices
+// that runtime.DeepCopyJSONValue cannot handle). Returns an error naming
+// the extension and the object instead of crashing the reconcile.
+func deepCopyObject(obj *unstructured.Unstructured, owner string) (*unstructured.Unstructured, error) {
+	data, err := json.Marshal(obj.Object)
+	if err != nil {
+		return nil, fmt.Errorf("extension %q: encoding %s/%s for copy: %w", owner, obj.GetKind(), obj.GetName(), err)
+	}
+	var copied map[string]interface{}
+	if err := json.Unmarshal(data, &copied); err != nil {
+		return nil, fmt.Errorf("extension %q: decoding %s/%s for copy: %w", owner, obj.GetKind(), obj.GetName(), err)
+	}
+	return &unstructured.Unstructured{Object: copied}, nil
 }
 
 func validatePSA(meta metav1.ObjectMeta, spec corev1.PodSpec, level string) error {
