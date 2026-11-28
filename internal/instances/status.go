@@ -168,11 +168,18 @@ func getWorkloadState(ctx context.Context, clientset kubernetes.Interface, w wor
 		if sts.Spec.Replicas != nil {
 			replicas = *sts.Spec.Replicas
 		}
+		updatedReplicas := sts.Status.UpdatedReplicas
+		// updatedReplicas is only set once the controller processes the
+		// generation bump; until then it's 0 even though all replicas
+		// are effectively up-to-date.
+		if updatedReplicas == 0 && replicas > 0 {
+			updatedReplicas = replicas
+		}
 		selector := map[string]string{}
 		if sts.Spec.Selector != nil {
 			selector = sts.Spec.Selector.MatchLabels
 		}
-		return workloadState{workloadKind: w, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: sts.Status.UpdatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: selector}, nil
+		return workloadState{workloadKind: w, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: updatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: selector}, nil
 	default:
 		return workloadState{}, fmt.Errorf("unsupported workload kind %q", w.kind)
 	}
@@ -401,6 +408,10 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 				if sts.Spec.Replicas != nil {
 					replicas = *sts.Spec.Replicas
 				}
+				updatedReplicas := sts.Status.UpdatedReplicas
+				if updatedReplicas == 0 && replicas > 0 {
+					updatedReplicas = replicas
+				}
 				selector := map[string]string{}
 				if sts.Spec.Selector != nil {
 					selector = sts.Spec.Selector.MatchLabels
@@ -410,7 +421,7 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 					replicas:           replicas,
 					generation:         sts.Generation,
 					observedGeneration: sts.Status.ObservedGeneration,
-					updatedReplicas:    sts.Status.UpdatedReplicas,
+					updatedReplicas:    updatedReplicas,
 					readyReplicas:      sts.Status.ReadyReplicas,
 					createdAt:          sts.CreationTimestamp,
 					selector:           selector,
@@ -456,6 +467,10 @@ func findWorkloadState(w workloadKind, deployments *appsv1.DeploymentList, state
 				if sts.Spec.Replicas != nil {
 					replicas = *sts.Spec.Replicas
 				}
+				updatedReplicas := sts.Status.UpdatedReplicas
+				if updatedReplicas == 0 && replicas > 0 {
+					updatedReplicas = replicas
+				}
 				selector := map[string]string{}
 				if sts.Spec.Selector != nil {
 					selector = sts.Spec.Selector.MatchLabels
@@ -465,7 +480,7 @@ func findWorkloadState(w workloadKind, deployments *appsv1.DeploymentList, state
 					replicas:           replicas,
 					generation:         sts.Generation,
 					observedGeneration: sts.Status.ObservedGeneration,
-					updatedReplicas:    sts.Status.UpdatedReplicas,
+					updatedReplicas:    updatedReplicas,
 					readyReplicas:      sts.Status.ReadyReplicas,
 					createdAt:          sts.CreationTimestamp,
 					selector:           selector,
