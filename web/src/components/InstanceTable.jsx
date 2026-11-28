@@ -158,7 +158,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             title={`Open ${inst.spec.name}'s page`}
             onClick={() => onOpenAgent?.(inst)}
           >
-            {inst.spec.name}{inst.spec.deletionProtection && <Lock className="ml-1 inline h-3 w-3 text-amber-400" aria-label="Deletion protection enabled" title="Deletion protection is on" />}
+            {inst.spec.name}{inst.spec.deletionProtection && <span className="ml-1 inline-block" aria-label="Deletion protection enabled" title="Deletion protection is on"><Lock className="inline h-3 w-3 text-amber-400" /></span>}
           </button>
         </div>
         {showOwners && (
@@ -249,9 +249,11 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>
-          <Button variant="danger" size="sm" disabled={inst.spec.deletionProtection === true} title={inst.spec.deletionProtection ? "Turn off deletion protection before deleting this agent" : undefined} onClick={() => onDelete(inst.spec.id)}>
-            <Trash2 className="h-3.5 w-3.5" /> Delete
-          </Button>
+          <span title={inst.spec.deletionProtection ? "Turn off deletion protection before deleting this agent" : undefined}>
+            <Button variant="danger" size="sm" disabled={inst.spec.deletionProtection === true} onClick={() => onDelete(inst.spec.id)}>
+              <Trash2 className="h-3.5 w-3.5" /> Delete
+            </Button>
+          </span>
         </div>
       </Td>
 
