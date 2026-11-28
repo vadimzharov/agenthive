@@ -162,8 +162,12 @@ on the instance page's **Browser** tab.
 
 Row actions:
 
-- **Copy password** copies the instance's generated basic-auth password, for
-  opening its public URLs directly. It is fetched only when you click.
+- Surface-specific copy buttons fetch only the selected password when clicked:
+  **Copy TTY password** (username `admin`), **Copy UI password** (username
+  `opencode`), or **Copy UI/TTY password** when both opencode surfaces share
+  the same password; **Copy browser password** (username `admin`) and **Copy
+  IDE password** are separate. The IDE is password-only and has no username.
+  The public URL columns show the corresponding username beside each link.
 - **Save config** (Claude Code and Codex) saves the agent's login and session
   history so a future instance can start from it. See
   [Saved configs](#saved-configs).
@@ -738,9 +742,9 @@ the tooltip "Task finished: no running pod"; Status stays available.
 ![Status tab](images/status.png)
 
 **Open in new tab** opens the instance's own public URL for that view (its
-hostname from the create dialog). That page asks for the instance password;
-**Copy password** on the Agents page gets it, and the Browser tab has its own
-**Copy password** button.
+hostname from the create dialog). Use the username shown beside the link and
+the matching surface-specific copy button on the Agents page. The Browser tab
+has its own **Copy browser password** button (username `admin`).
 
 ### Scrolling and copying in the TTY
 

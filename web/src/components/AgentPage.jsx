@@ -16,6 +16,7 @@ import { RerunDialog } from "./RerunDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -71,6 +72,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const showOwnerBanner =
     authMode !== "none" && user?.role === "admin" && effectiveOwner(instance.spec.owner) !== user.subject;
   const ownerDisplay = ownerLabel(instance.spec.owner);
+  const publicUrls = surfaceUrls(instance);
   const tabs = [
     ...(isTask ? [{ id: "output", label: "Output" }] : []),
     { id: "terminal", label: "TTY", pod: true },
@@ -112,16 +114,21 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   if (activeTab === "output") {
     headerRight = outputControls;
   } else if (activeTab === "terminal" && instance.url) {
+    const publicSurface = publicUrls.webUi.href ? "ui" : "tty";
+    const publicHref = instance.url;
     headerRight = (
-      <a
-        href={instance.url}
-        target="_blank"
-        rel="noreferrer"
-        className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-        title="Open in new tab"
-      >
-        <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
-      </a>
+      <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+        <span className="shrink-0 text-[10px]">user: {SURFACE_AUTH[publicSurface].username}</span>
+        <a
+          href={publicHref}
+          target="_blank"
+          rel="noreferrer"
+          className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
+          title="Open in new tab"
+        >
+          <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
+        </a>
+      </div>
     );
   } else if (activeTab === "browser") {
     headerRight = (
@@ -137,24 +144,27 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
               type="button"
               onClick={handleCopyBrowserPassword}
               disabled={copying}
-              title="Copy the browser web UI's own login password (username: admin) -- only needed for the public URL; this embedded view is signed in automatically"
+              title="Copy browser password. Username: admin"
               className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
             >
               {copied ? <Check className="h-3 w-3 shrink-0" /> : <KeyRound className="h-3 w-3 shrink-0" />}
-              <span className="truncate">{copied ? "Copied" : "Copy password"}</span>
+              <span className="truncate">{copied ? "Copied" : "Copy browser password"}</span>
             </button>
           </>
         )}
         {instance.browserUrl && (
-          <a
-            href={instance.browserUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground"
-            title="Open in new tab"
-          >
-            <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
-          </a>
+          <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+            <span className="shrink-0 text-[10px]">user: {SURFACE_AUTH.browser.username}</span>
+            <a
+              href={instance.browserUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex min-w-0 items-center gap-1.5 hover:text-foreground"
+              title="Open in new tab"
+            >
+              <span className="truncate">Open in new tab</span> <ExternalLink className="h-3 w-3 shrink-0" />
+            </a>
+          </div>
         )}
       </div>
     );
