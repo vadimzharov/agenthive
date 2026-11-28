@@ -241,10 +241,6 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 		return WorkspaceStatus{}, err
 	}
 	image := repo + ":" + tag
-	delivery := spec.ToolsDeliveryMode
-	if delivery == "" {
-		delivery = "copy"
-	}
 	volumes := []corev1.Volume{
 		{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: spec.releaseName() + "-workspace"}}},
 		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
@@ -252,19 +248,9 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 		{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
 	mounts := append([]corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}, {Name: "tmp", MountPath: "/tmp"}}, workspaceIdentityMounts()...)
-	initContainers := []corev1.Container{{Name: "passwd", Image: image, Command: []string{"sh", "-c", "printf 'agent:x:1000:1000::/home/agent:/bin/sh\\n' > /etc/agent-passwd/passwd; printf 'agent:x:1000:\\n' > /etc/agent-passwd/group"}, VolumeMounts: []corev1.VolumeMount{{Name: "passwd", MountPath: "/etc/agent-passwd"}}, SecurityContext: workspaceSecurityContext()}}
 	path := "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/bin:/usr/local/bin:/usr/bin:/bin"
 	toolRoot := "/opt/agent-tools/root"
-	if delivery == "image-volume" {
-		volumes = append(volumes, corev1.Volume{Name: "agent-tools", VolumeSource: corev1.VolumeSource{Image: &corev1.ImageVolumeSource{Reference: image, PullPolicy: corev1.PullIfNotPresent}}})
-		mounts = append(mounts, corev1.VolumeMount{Name: "agent-tools", MountPath: "/mnt/agent-tools-image", ReadOnly: true})
-		path = "/mnt/agent-tools-image/opt/agent-tools/bin:/mnt/agent-tools-image/opt/agent-tools-root/usr/local/bin:/mnt/agent-tools-image/opt/agent-tools-root/usr/bin:/mnt/agent-tools-image/opt/agent-tools-root/bin:/usr/local/bin:/usr/bin:/bin"
-		toolRoot = "/mnt/agent-tools-image/opt/agent-tools-root"
-	} else {
-		volumes = append(volumes, corev1.Volume{Name: "agent-tools", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
-		initContainers = append(initContainers, corev1.Container{Name: "agent-tools-copy", Image: image, Command: []string{"sh", "-c", "set -euo pipefail; tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -; mkdir -p /mnt/agent-tools/root; tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -"}, VolumeMounts: []corev1.VolumeMount{{Name: "agent-tools", MountPath: "/mnt/agent-tools"}}, SecurityContext: workspaceSecurityContext()})
-		mounts = append(mounts, corev1.VolumeMount{Name: "agent-tools", MountPath: "/opt/agent-tools"})
-	}
+	initContainers := []corev1.Container{{Name: "passwd", Image: image, Command: []string{"sh", "-c", "printf 'agent:x:1000:1000::/home/agent:/bin/sh\\n' > /etc/agent-passwd/passwd; printf 'agent:x:1000:\\n' > /etc/agent-passwd/group"}, VolumeMounts: []corev1.VolumeMount{{Name: "passwd", MountPath: "/etc/agent-passwd"}}, SecurityContext: workspaceSecurityContext()}}
 	envFrom := []corev1.EnvFromSource{}
 	if len(credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)) > 0 {
 		envFrom = append(envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: envSecretName(spec.releaseName())}}})
