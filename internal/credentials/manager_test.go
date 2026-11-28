@@ -425,6 +425,39 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 	}
 }
 
+func TestCredentialMetadataListUsesSingleConfigMapList(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	for i := 0; i < 3; i++ {
+		if _, err := manager.Create(context.Background(), CreateRequest{Name: "cred-" + string(rune('a'+i)), Kind: KindEnv, EnvValues: map[string]string{"TOKEN": "sentinel"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.ClearActions()
+	items, err := manager.CredentialMetadataList(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("metadata count = %d, want 3", len(items))
+	}
+	var lists, gets int
+	for _, action := range client.Actions() {
+		if action.GetResource().Resource != "configmaps" {
+			continue
+		}
+		switch action.GetVerb() {
+		case "list":
+			lists++
+		case "get":
+			gets++
+		}
+	}
+	if lists != 1 || gets != 0 {
+		t.Fatalf("credential metadata actions: %d lists, %d gets; want 1 list and no gets", lists, gets)
+	}
+}
+
 func TestNameIsNotAcceptedForSecretOperations(t *testing.T) {
 	ctx := actor.With(context.Background(), "local:alice")
 	client := fake.NewSimpleClientset()
