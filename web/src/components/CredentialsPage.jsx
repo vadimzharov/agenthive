@@ -44,6 +44,7 @@ export function CredentialsPage({ user, authMode }) {
 
   function openSSH() {
     setEditTarget(null);
+    setShowTyped(false);
     setError("");
     setSshForm(EMPTY_SSH_FORM);
     setActiveForm("ssh");
@@ -51,6 +52,7 @@ export function CredentialsPage({ user, authMode }) {
 
   function openEnv() {
     setEditTarget(null);
+    setShowTyped(false);
     setError("");
     setEnvForm({ name: "", rows: [] });
     setActiveForm("env");
@@ -58,6 +60,7 @@ export function CredentialsPage({ user, authMode }) {
 
   function openRegistry() {
     setEditTarget(null);
+    setShowTyped(false);
     setError("");
     setRegistryForm(EMPTY_REGISTRY_FORM);
     setActiveForm("registry");
@@ -238,6 +241,7 @@ export function CredentialsPage({ user, authMode }) {
           <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} />
           <form onSubmit={submitSSH}>
             <DialogBody>
+              <label className="text-xs flex items-center gap-1 mb-2"><input type="checkbox" checked={showTyped} onChange={(e) => setShowTyped(e.target.checked)} /> Show typed values</label>
               <Field label="Name">
                 <Input
                   required
@@ -257,13 +261,14 @@ export function CredentialsPage({ user, authMode }) {
                   required={!editTarget}
                   rows={4}
                   placeholder={editTarget ? "•••••••• (stored value hidden)" : "-----BEGIN OPENSSH PRIVATE KEY-----"}
+                  style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
                   value={sshForm.sshPrivateKey}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshPrivateKey: e.target.value }))}
                 />
               </Field>
               <Field label="Public key" hint={editTarget ? "Stored value hidden. Leave blank to keep it." : undefined}>
                 <Textarea
-                  rows={2} placeholder={editTarget ? "•••••••• (stored value hidden)" : "ssh-ed25519 ..."}
+                  rows={2} placeholder={editTarget ? "•••••••• (stored value hidden)" : "ssh-ed25519 ..."} style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
                   value={sshForm.sshPublicKey}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshPublicKey: e.target.value }))}
                 />
@@ -283,6 +288,7 @@ export function CredentialsPage({ user, authMode }) {
                 <Textarea
                   rows={3}
                   placeholder={editTarget ? "•••••••• (stored value hidden)" : "github.com ssh-ed25519 ..."}
+                  style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
                   value={sshForm.sshKnownHosts}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshKnownHosts: e.target.value }))}
                 />

@@ -1577,7 +1577,11 @@ func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, sha
 			ids = append(ids, id)
 		}
 		for _, id := range ids {
-			if meta, found, err := reader.CredentialByID(ctx, id); err == nil && found && !meta.UpdatedAt.IsZero() {
+			meta, found, err := reader.CredentialByID(ctx, id)
+			if err == nil && !found {
+				meta, found, err = reader.CredentialByName(ctx, id)
+			}
+			if err == nil && found && !meta.UpdatedAt.IsZero() {
 				if in.credentialStamps == nil {
 					in.credentialStamps = map[string]string{}
 				}
