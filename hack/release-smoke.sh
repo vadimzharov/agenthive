@@ -1212,7 +1212,7 @@ run_row() {
         create-codex-headless-on) create_headless_row "$row_name" codex ;;
         create-buildkit) run_capability_row "$row_name" buildkitEnabled ;;
         create-sandbox) run_capability_row "$row_name" k8sSandboxEnabled ;;
-create-codeserver) run_codeserver_row "$row_name" ;;
+        create-codeserver) run_codeserver_row "$row_name" ;;
          create-terminal) run_capability_row "$row_name" opencodeTerminalEnabled ;;
          create-registry) run_capability_row "$row_name" registryEnabled ;;
         create-task) run_task_row ;;
