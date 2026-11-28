@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +72,36 @@ func TestHandleDeleteProtectedWithConfirmationReturnsConflict(t *testing.T) {
 	}
 	if cr.DeletionTimestamp != nil {
 		t.Fatal("protected delete initiated teardown")
+	}
+}
+
+func TestDeletionProtectionToggleOwnerAdminAndForeignUser(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{Name: "toggle", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentClaude, Owner: "local:alice"}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	call := func(subject, role string, enabled bool) *httptest.ResponseRecorder {
+		ctx := actor.With(context.Background(), subject)
+		if role == "admin" {
+			ctx = actor.WithRole(ctx, "admin")
+		}
+		ctx = withIdentity(ctx, Identity{Subject: subject}, role)
+		body := `{"enabled":` + strconv.FormatBool(enabled) + `}`
+		req := httptest.NewRequest("PUT", "/api/instances/"+spec.ID+"/deletion-protection", strings.NewReader(body)).WithContext(ctx)
+		req.SetPathValue("id", spec.ID)
+		rec := httptest.NewRecorder()
+		s.handleSetDeletionProtection(rec, req)
+		return rec
+	}
+	if rec := call("local:alice", "", true); rec.Code != http.StatusOK {
+		t.Fatalf("owner status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := call("local:admin", "admin", false); rec.Code != http.StatusOK {
+		t.Fatalf("admin status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := call("local:bob", "", true); rec.Code != http.StatusNotFound {
+		t.Fatalf("foreign status=%d body=%s", rec.Code, rec.Body.String())
 	}
 }
 

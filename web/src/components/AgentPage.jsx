@@ -263,7 +263,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); }} />
+          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} />
         )}
       </div>
 
