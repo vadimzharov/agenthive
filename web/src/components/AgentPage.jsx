@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react";
-import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert } from "lucide-react";
+import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
 import { cn } from "../lib/utils";
@@ -70,6 +70,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const hasBrowser = instance.spec.browserEnabled === true;
   const isTask = instance.spec.mode === "task";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
+  const isStopped = instance.spec.stopped === true;
   const canEdit = authMode === "none" || user?.role === "admin" || effectiveOwner(instance.spec.owner) === effectiveOwner(user?.subject);
   // Ownership banner: show when admin viewing another user's instance.
   const showOwnerBanner =
@@ -212,27 +213,36 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         </div>
 
         <div className="flex items-center rounded-md bg-muted p-0.5">
-          {tabs.map(({ id, label, pod }) => (
-            <span key={id} className="relative" tabIndex={pod && isFinishedTask ? 0 : undefined} title={pod && isFinishedTask ? "Task finished: no running pod" : undefined}>
-              <button
-                type="button"
-                onClick={() => onTabChange(id)}
-                disabled={pod && isFinishedTask}
-                aria-disabled={pod && isFinishedTask ? "true" : undefined}
-                className={cn(
-                  "rounded-[5px] px-3 py-1 text-xs font-medium transition-colors",
-                  activeTab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  pod && isFinishedTask && "cursor-not-allowed opacity-50"
-                )}
-              >
-                {label}
-              </button>
-            </span>
-          ))}
+          {tabs.map(({ id, label, pod }) => {
+            const disabled = (pod && isFinishedTask) || (pod && isStopped);
+            const title = pod && isStopped ? "Agent is stopped; start it to use the terminal" : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
+            return (
+              <span key={id} className="relative" tabIndex={disabled ? 0 : undefined} title={title}>
+                <button
+                  type="button"
+                  onClick={() => onTabChange(id)}
+                  disabled={disabled}
+                  aria-disabled={disabled ? "true" : undefined}
+                  className={cn(
+                    "rounded-[5px] px-3 py-1 text-xs font-medium transition-colors",
+                    activeTab === id ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+                    disabled && "cursor-not-allowed opacity-50"
+                  )}
+                >
+                  {label}
+                </button>
+              </span>
+            );
+          })}
         </div>
 
         <div className="-m-1 flex min-w-0 justify-end overflow-hidden p-1">
           <div className="flex items-center gap-3">
+            {isStopped && canEdit && (
+              <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
+                <Play className="h-3.5 w-3.5" /> Start agent
+              </Button>
+            )}
             {instance.updateAvailable && (
               <UpdateBadge
                 updateAvailable={instance.updateAvailable}
@@ -267,12 +277,24 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
       <div className="flex-1 overflow-hidden">
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
-        {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
-        {activeTab === "shell" && <ShellPage instance={instance} />}
-        {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "status" && (
           <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
+        {isStopped && activeTab !== "output" && activeTab !== "status" && (
+          <div className="flex h-full items-center justify-center">
+            <div className="max-w-md text-center px-6">
+              <p className="text-base text-muted-foreground mb-4">This agent is shut down. Its workspace, config and credentials are kept.</p>
+              {canEdit && (
+                <Button variant="secondary" size="sm" onClick={() => handleStopOrStart("start", instance)}>
+                  <Play className="h-3.5 w-3.5" /> Start agent
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
+        {!isStopped && activeTab === "shell" && <ShellPage instance={instance} />}
+        {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
       </div>
 
       <InstanceDialog
