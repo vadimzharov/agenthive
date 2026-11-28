@@ -25,6 +25,7 @@ const workspacePrepareCommand = "mkdir -p /home/agent/.config/opencode; cd /work
 func workspaceEnvironment(toolRoot, path string) []corev1.EnvVar {
 	return []corev1.EnvVar{
 		{Name: "HOME", Value: "/home/agent"},
+		{Name: "TMPDIR", Value: "/tmp"},
 		{Name: "DOCKER_CONFIG", Value: "/home/agent/.docker"},
 		{Name: "GIT_CONFIG_GLOBAL", Value: "/home/agent/.config/opencode/.gitconfig"},
 		{Name: "PATH", Value: path},
@@ -248,8 +249,9 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 		{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: spec.releaseName() + "-workspace"}}},
 		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 		{Name: "passwd", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
-	mounts := append([]corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}}, workspaceIdentityMounts()...)
+	mounts := append([]corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}, {Name: "tmp", MountPath: "/tmp"}}, workspaceIdentityMounts()...)
 	initContainers := []corev1.Container{{Name: "passwd", Image: image, Command: []string{"sh", "-c", "printf 'agent:x:1000:1000::/home/agent:/bin/sh\\n' > /etc/agent-passwd/passwd; printf 'agent:x:1000:\\n' > /etc/agent-passwd/group"}, VolumeMounts: []corev1.VolumeMount{{Name: "passwd", MountPath: "/etc/agent-passwd"}}, SecurityContext: workspaceSecurityContext()}}
 	path := "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/bin:/usr/local/bin:/usr/bin:/bin"
 	toolRoot := "/opt/agent-tools/root"
