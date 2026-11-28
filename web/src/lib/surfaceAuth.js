@@ -5,17 +5,25 @@ export const SURFACE_AUTH = {
   ide: { username: null, passwordKey: "codeServerPassword" },
 };
 
+export function surfaceUrls(instance) {
+  const mainIsTTY = !!instance.terminalEnabled && !instance.spec.opencodeTerminalEnabled;
+  return {
+    terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty" },
+    webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },
+    browser: { href: instance.browserUrl, surface: "browser" },
+    ide: { href: instance.codeServerUrl, surface: "ide" },
+  };
+}
+
 export function passwordButtons(instance) {
   const agentType = instance.spec.agentType || "opencode";
-  const hasTTY = !!instance.terminalEnabled && !instance.spec.opencodeTerminalEnabled;
-  const ttyUrl = hasTTY ? instance.url : instance.opencodeTerminalUrl;
-  const uiUrl = hasTTY ? "" : instance.url;
+  const urls = surfaceUrls(instance);
   const surfaces = [];
 
-  if (ttyUrl) surfaces.push("tty");
-  if (uiUrl) surfaces.push("ui");
-  if (instance.browserUrl) surfaces.push("browser");
-  if (instance.codeServerUrl) surfaces.push("ide");
+  if (urls.terminal.href) surfaces.push("tty");
+  if (urls.webUi.href) surfaces.push("ui");
+  if (urls.browser.href) surfaces.push("browser");
+  if (urls.ide.href) surfaces.push("ide");
 
   const grouped = new Map();
   for (const surface of surfaces) {

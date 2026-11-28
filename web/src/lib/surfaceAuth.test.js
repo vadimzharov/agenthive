@@ -1,8 +1,21 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { passwordButtons, SURFACE_AUTH } from "./surfaceAuth.js";
+import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "./surfaceAuth.js";
 
 const instance = (spec, extra = {}) => ({ spec, ...extra });
+
+test("surface URLs match the Agents table and agent header fields", () => {
+  const urls = surfaceUrls(instance(
+    { agentType: "opencode", opencodeTerminalEnabled: true },
+    { terminalEnabled: true, opencodeTerminalUrl: "https://tty", url: "https://ui", browserUrl: "https://browser", codeServerUrl: "https://ide" },
+  ));
+  assert.deepEqual(urls, {
+    terminal: { href: "https://tty", surface: "tty" },
+    webUi: { href: "https://ui", surface: "ui" },
+    browser: { href: "https://browser", surface: "browser" },
+    ide: { href: "https://ide", surface: "ide" },
+  });
+});
 
 test("Claude without a browser exposes one TTY password button", () => {
   assert.deepEqual(passwordButtons(instance({ agentType: "claude" }, { terminalEnabled: true, url: "https://tty" })), [
