@@ -67,7 +67,8 @@ const (
 	teardownFinalizer = "agenthive.io/teardown"
 	// requestAnnotation carries the ID of the latest change the API
 	// asked for; the controller echoes it in status.observedRequest.
-	requestAnnotation = "agenthive.io/request"
+	requestAnnotation            = "agenthive.io/request"
+	deletionProtectionAnnotation = "agenthive.io/deletion-protection"
 
 	// updatedByAnnotation / updatedAtAnnotation stamp who last edited
 	// the instance and when (issue #223).

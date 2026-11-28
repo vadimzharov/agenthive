@@ -103,6 +103,9 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			TaskStatus:          spec.TaskStatus,
 		},
 	}
+	if spec.DeletionProtection {
+		cr.Annotations = map[string]string{deletionProtectionAnnotation: "true"}
+	}
 	if spec.TaskStartedAt != nil {
 		cr.Status.TaskStartedAt = metaTime(*spec.TaskStartedAt)
 	}
@@ -136,6 +139,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 	capabilities := crCapabilitiesToStoredSpec(s.Capabilities)
 
 	spec := StoredSpec{
+		DeletionProtection:          cr.Annotations[deletionProtectionAnnotation] == "true",
 		Name:                        s.Name,
 		ID:                          s.ID,
 		Namespace:                   s.Namespace,

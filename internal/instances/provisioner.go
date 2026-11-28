@@ -289,6 +289,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	}
 
 	spec := StoredSpec{
+		DeletionProtection:          req.DeletionProtection,
 		Name:                        req.Name,
 		ID:                          id,
 		Namespace:                   instanceNamespace(id),

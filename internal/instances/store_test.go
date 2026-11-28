@@ -37,7 +37,8 @@ func fullSpec() StoredSpec {
 	updated := created.Add(time.Hour)
 	done := updated.Add(time.Minute)
 	spec := StoredSpec{
-		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		DeletionProtection: true,
+		Name:               "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
 		Provisioning: true, AgentType: AgentClaude, WorkloadName: "claude-dev",
 		RuntimeClassName: "kata", ImageRepository: "repo/img", ImageTag: "v1",
 		ToolsImageRepository: "repo/tools", ToolsImageTag: "v2", ToolsDeliveryMode: "image-volume",
