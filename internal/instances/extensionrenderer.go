@@ -327,8 +327,8 @@ func buildSurfaceObjectsForCap(
 	return BuildSurfaceObjects(cap, capID, namespace, settings, rs.Type, buildParentRefs(rs), rs.IngressClassName, buildLabels(rs), buildAnnotations(rs), map[string]string{"app": workloadName})
 }
 
-func buildParentRefs(rs RoutingSettings) []map[string]interface{} {
-	var refs []map[string]interface{}
+func buildParentRefs(rs RoutingSettings) []interface{} {
+	var refs []interface{}
 	for _, ref := range rs.ParentRefs {
 		m := map[string]interface{}{"name": ref.Name}
 		if ref.Namespace != "" {

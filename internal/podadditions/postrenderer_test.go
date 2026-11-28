@@ -747,3 +747,130 @@ func TestPVCWithMountNameRemap(t *testing.T) {
 		}
 	}
 }
+
+// TestPostRendererTypedSliceParentRefs verifies that when an extension
+// object contains a typed []map[string]interface{} for parentRefs (what
+// the old code produced before the fix), the JSON round-trip in
+// deepCopyObject handles it correctly instead of panicking.
+func TestPostRendererTypedSliceParentRefs(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent", nil)
+
+	// Build an HTTPRoute with a typed []map[string]interface{} for parentRefs.
+	// This is what the old code produced before the fix, and would cause
+	// DeepCopy (runtime.DeepCopyJSONValue) to panic.
+	typedRefs := []map[string]interface{}{
+		{"name": "gw", "namespace": "gw-ns"},
+	}
+	obj := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "gateway.networking.k8s.io/v1",
+		"kind":       "HTTPRoute",
+		"metadata": map[string]interface{}{
+			"name":      "route-typed-refs",
+			"namespace": "other",
+		},
+		"spec": map[string]interface{}{
+			"parentRefs": typedRefs,
+			"hostnames":  []interface{}{"test.example.com"},
+			"rules": []interface{}{
+				map[string]interface{}{
+					"backendRefs": []interface{}{
+						map[string]interface{}{"name": "svc", "port": int64(80)},
+					},
+				},
+			},
+		},
+	}}
+
+	// Verify that the old DeepCopy would panic.
+	panicked := false
+	func() {
+		defer func() {
+			if recover() != nil {
+				panicked = true
+			}
+		}()
+		_ = obj.DeepCopy()
+	}()
+	if !panicked {
+		t.Log("DeepCopy did not panic; the underlying k8s lib may have changed behavior")
+	}
+
+	add := Addition{
+		Name: "typed-refs",
+		PodAdditions: PodAdditions{
+			Objects: []*unstructured.Unstructured{obj},
+		},
+	}
+
+	// The post-renderer should NOT panic regardless, since it uses a JSON
+	// round-trip instead of DeepCopy.
+	output, err := NewPostRenderer("hive-target", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Verify the HTTPRoute is in the output.
+	objects := parseObjects(t, output.Bytes())
+	for _, o := range objects {
+		if o.GetKind() == "HTTPRoute" && o.GetName() == "route-typed-refs" {
+			if o.GetNamespace() != "hive-target" {
+				t.Fatalf("HTTPRoute namespace = %q, want hive-target", o.GetNamespace())
+			}
+			return
+		}
+	}
+	t.Fatal("HTTPRoute 'route-typed-refs' not found in output")
+}
+
+// TestPostRendererJSONCompatibleHTTPRoute verifies that an HTTPRoute with
+// JSON-compatible parentRefs ([]interface{} with map[string]interface{}
+// elements) passes through the post-renderer without error.
+func TestPostRendererJSONCompatibleHTTPRoute(t *testing.T) {
+	base := renderChart(t, "opencode", "persistent", nil)
+
+	obj := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "gateway.networking.k8s.io/v1",
+		"kind":       "HTTPRoute",
+		"metadata": map[string]interface{}{
+			"name":      "good-route",
+			"namespace": "other",
+		},
+		"spec": map[string]interface{}{
+			"parentRefs": []interface{}{
+				map[string]interface{}{"name": "gw", "namespace": "gw-ns", "sectionName": "https"},
+			},
+			"hostnames": []interface{}{"test.example.com"},
+			"rules": []interface{}{
+				map[string]interface{}{
+					"backendRefs": []interface{}{
+						map[string]interface{}{"name": "svc", "port": int64(80)},
+					},
+				},
+			},
+		},
+	}}
+
+	add := Addition{
+		Name: "good-ext",
+		PodAdditions: PodAdditions{
+			Objects: []*unstructured.Unstructured{obj},
+		},
+	}
+
+	output, err := NewPostRenderer("hive-target", "restricted", []Addition{add}).Run(bytes.NewBuffer(base))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Verify the HTTPRoute is in the output with the correct namespace.
+	objects := parseObjects(t, output.Bytes())
+	for _, o := range objects {
+		if o.GetKind() == "HTTPRoute" && o.GetName() == "good-route" {
+			if o.GetNamespace() != "hive-target" {
+				t.Fatalf("HTTPRoute namespace = %q, want hive-target", o.GetNamespace())
+			}
+			return
+		}
+	}
+	t.Fatal("HTTPRoute 'good-route' not found in output")
+}

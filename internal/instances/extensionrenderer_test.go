@@ -476,3 +476,158 @@ func TestExtensionCatalogAddsFromDefinition(t *testing.T) {
 		t.Errorf("code-server should list its sidecar and surface: %+v", byID["code-server"].Adds)
 	}
 }
+
+// TestBuildParentRefsJSONCompatible verifies that buildParentRefs returns
+// []interface{} with map[string]interface{} elements, so the values stored
+// in an Unstructured are JSON-compatible and DeepCopy does not panic.
+func TestBuildParentRefsJSONCompatible(t *testing.T) {
+	rs := RoutingSettings{
+		Type: RouteTypeHTTPRoute,
+		ParentRefs: []GatewayParentRef{
+			{Name: "my-gw", Namespace: "gw-ns", SectionName: "https"},
+		},
+	}
+	refs := buildParentRefs(rs)
+
+	// Type check: must be []interface{}
+	if _, ok := interface{}(refs).([]interface{}); !ok {
+		t.Fatalf("buildParentRefs should return []interface{}, got %T", refs)
+	}
+
+	if len(refs) != 1 {
+		t.Fatalf("expected 1 ref, got %d", len(refs))
+	}
+
+	m, ok := refs[0].(map[string]interface{})
+	if !ok {
+		t.Fatalf("ref element should be map[string]interface{}, got %T", refs[0])
+	}
+	if m["name"] != "my-gw" || m["namespace"] != "gw-ns" || m["sectionName"] != "https" {
+		t.Fatalf("unexpected ref values: %v", m)
+	}
+}
+
+// TestHTTPRouteDeepCopy verifies that an extension HTTPRoute with parentRefs
+// can be DeepCopy'd without panicking and that spec.parentRefs round-trips.
+func TestHTTPRouteDeepCopy(t *testing.T) {
+	parentRefs := []interface{}{
+		map[string]interface{}{"name": "my-gw", "namespace": "gw-ns", "sectionName": "https"},
+	}
+	route := buildHTTPRoute("test-route", "test-ns", "test.example.com", parentRefs, nil, nil)
+
+	if route.GetKind() != "HTTPRoute" {
+		t.Fatalf("expected HTTPRoute, got %s", route.GetKind())
+	}
+
+	// This should not panic.
+	copy := route.DeepCopy()
+	if copy == nil {
+		t.Fatal("DeepCopy returned nil")
+	}
+
+	// Verify parentRefs round-trips.
+	spec, ok := copy.Object["spec"].(map[string]interface{})
+	if !ok {
+		t.Fatal("spec is not a map")
+	}
+	pr, ok := spec["parentRefs"].([]interface{})
+	if !ok {
+		t.Fatalf("parentRefs is not []interface{}, got %T", spec["parentRefs"])
+	}
+	if len(pr) != 1 {
+		t.Fatalf("expected 1 parentRef, got %d", len(pr))
+	}
+	ref, ok := pr[0].(map[string]interface{})
+	if !ok {
+		t.Fatalf("parentRef element is not map[string]interface{}, got %T", pr[0])
+	}
+	if ref["name"] != "my-gw" || ref["namespace"] != "gw-ns" || ref["sectionName"] != "https" {
+		t.Fatalf("parentRef values mismatch: %v", ref)
+	}
+}
+
+// TestCodeServerHTTPRouteSurface verifies that code-server with HTTPRoute
+// routing produces an HTTPRoute (not an Ingress) with parentRefs, and that
+// the DeepCopy of the object does not panic.
+func TestCodeServerHTTPRouteSurface(t *testing.T) {
+	ctx := context.Background()
+	ns := "hive-test"
+
+	cap := seededCodeServerCR(t, "agenthive")
+
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(cap).Build()
+	r := NewExtensionRenderer(c, "agenthive")
+
+	spec := StoredSpec{
+		Namespace: ns,
+		Name:      "test",
+		AgentType: AgentOpenCode,
+		Mode:      "persistent",
+		Capabilities: map[string]json.RawMessage{
+			"code-server": json.RawMessage(`{"ide":{"host":"code.example.com","external":true}}`),
+		},
+	}
+
+	fleetValues := map[string]map[string]interface{}{
+		"code-server": {
+			"image": map[string]interface{}{
+				"repository": "codercom/code-server",
+				"tag":        "4.140.0",
+			},
+		},
+	}
+
+	additions, _, errors := r.BuildAdditions(ctx, spec, fleetValues, nil, RoutingSettings{
+		Type: RouteTypeHTTPRoute,
+		ParentRefs: []GatewayParentRef{
+			{Name: "my-gw", Namespace: "gw-ns", SectionName: "https"},
+		},
+	})
+	if len(errors) > 0 {
+		t.Fatalf("BuildAdditions errors: %v", errors)
+	}
+	if len(additions) != 1 {
+		t.Fatalf("expected 1 addition, got %d", len(additions))
+	}
+	add := additions[0]
+
+	// Find HTTPRoute object and verify DeepCopy.
+	var foundHTTPRoute bool
+	for _, obj := range add.Objects {
+		if obj.GetKind() == "HTTPRoute" {
+			foundHTTPRoute = true
+
+			// DeepCopy should not panic.
+			copied := obj.DeepCopy()
+			if copied == nil {
+				t.Fatal("DeepCopy returned nil")
+			}
+
+			// Verify parentRefs.
+			spec, ok := copied.Object["spec"].(map[string]interface{})
+			if !ok {
+				t.Fatal("spec is not a map")
+			}
+			pr, ok := spec["parentRefs"].([]interface{})
+			if !ok {
+				t.Fatalf("parentRefs is not []interface{}, got %T", spec["parentRefs"])
+			}
+			if len(pr) != 1 {
+				t.Fatalf("expected 1 parentRef, got %d", len(pr))
+			}
+			ref, ok := pr[0].(map[string]interface{})
+			if !ok {
+				t.Fatalf("parentRef element is not map[string]interface{}, got %T", pr[0])
+			}
+			if ref["name"] != "my-gw" || ref["namespace"] != "gw-ns" || ref["sectionName"] != "https" {
+				t.Fatalf("parentRef values mismatch: %v", ref)
+			}
+		}
+	}
+	if !foundHTTPRoute {
+		t.Error("expected HTTPRoute object in addition.Objects")
+	}
+}
