@@ -125,6 +125,10 @@ body {
   .sidebar-drawer {
     display: none !important;
   }
+
+  .mobile-header {
+    display: none !important;
+  }
 }
 
 /* Mobile drawer overlay */

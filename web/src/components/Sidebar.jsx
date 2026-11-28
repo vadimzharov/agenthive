@@ -208,7 +208,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
 
 export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
   return (
-    <aside className="sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
+    <aside className="sidebar-desktop sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
       <SidebarContent
         active={active}
         onNavigate={onNavigate}
@@ -261,7 +261,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
 // Compact top bar for narrow screens: brand mark + menu button.
 export function MobileHeader({ onToggleDrawer }) {
   return (
-    <div className="flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/30 sticky top-0 z-40">
+    <div className="mobile-header flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/30 sticky top-0 z-40">
       <button
         type="button"
         onClick={onToggleDrawer}
