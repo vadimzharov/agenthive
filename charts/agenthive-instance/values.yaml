@@ -51,6 +51,11 @@ task:
   # templates/_helpers.tpl). AgentHive sets "task-run" for instances
   # created before issue #38.
   jobName: ""
+  # Maximum seconds the task waits for supporting workloads (buildkitd,
+  # registry) before the agent CLI starts. Only meaningful in task mode.
+  # Defaults to 300 (5 minutes).
+  readiness:
+    timeoutSeconds: 300
 
 # The *unmodified upstream vendor image* -- no custom Dockerfile, no
 # wrapper. For agentType: opencode that's ghcr.io/anomalyco/opencode

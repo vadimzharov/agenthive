@@ -223,6 +223,10 @@ spec:
               value: /home/claude/.claude/.gitconfig
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
+            - name: AGENTHIVE_BUILDKIT_ENABLED
+              value: {{ .Values.buildkit.enabled | quote }}
+            - name: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS
+              value: {{ .Values.task.readiness.timeoutSeconds | quote }}
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
@@ -327,6 +331,10 @@ spec:
               value: /home/codex/.codex/.gitconfig
             - name: AGENT_TASK_INSTRUCTIONS
               value: {{ .Values.task.instructions | quote }}
+            - name: AGENTHIVE_BUILDKIT_ENABLED
+              value: {{ .Values.buildkit.enabled | quote }}
+            - name: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS
+              value: {{ .Values.task.readiness.timeoutSeconds | quote }}
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"
@@ -438,6 +446,10 @@ spec:
             # Persist .gitconfig on the emptyDir so git works during the task.
             - name: GIT_CONFIG_GLOBAL
               value: /home/opencode/.config/opencode/.gitconfig
+            - name: AGENTHIVE_BUILDKIT_ENABLED
+              value: {{ .Values.buildkit.enabled | quote }}
+            - name: AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS
+              value: {{ .Values.task.readiness.timeoutSeconds | quote }}
             - name: BUILDKIT_HOST
               value: {{ if .Values.buildkit.enabled -}}
                 "tcp://{{ .Release.Name }}-buildkitd.{{ .Values.buildkit.namespace }}.svc:1234"

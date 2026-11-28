@@ -174,6 +174,7 @@ cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || tr
 # invocation -- Claude Code's own docs describe this flag as intended
 # exactly for a sandbox like this one.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+    . /etc/agent-entrypoint/task-wait.sh
     exec claude -p "$AGENT_TASK_INSTRUCTIONS" --dangerously-skip-permissions
 fi
 

@@ -163,6 +163,9 @@ func (s *Store) SaveTaskResult(ctx context.Context, spec StoredSpec) error {
 	}
 	if err := s.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
 		st.TaskStatus = spec.TaskStatus
+		if spec.WorkloadMessage != "" {
+			st.WorkloadMessage = spec.WorkloadMessage
+		}
 		st.TaskStartedAt = nil
 		if spec.TaskStartedAt != nil {
 			st.TaskStartedAt = metaTime(*spec.TaskStartedAt)
