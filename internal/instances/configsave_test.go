@@ -166,11 +166,13 @@ func TestBuildTarExcludes_CodexWithSystemConfig(t *testing.T) {
 	})
 
 	excludes := buildTarExcludes(pod, "agent", "/home/codex/.codex",
-		[]string{"./lost+found"})
+		[]string{"./lost+found", "./app-server-control", "./app-server-daemon"})
 
 	got := sortedExcludes(excludes)
 	want := sortedExcludes([]string{
 		"./lost+found",
+		"./app-server-control",
+		"./app-server-daemon",
 	})
 
 	for _, exclude := range excludes {
@@ -294,8 +296,8 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 		},
 		{
 			agentType: AgentCodex,
-			excludes:  []string{"./lost+found"},
-			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "-C", "/home/codex/.codex", "."},
+			excludes:  []string{"./lost+found", "./app-server-control", "./app-server-daemon"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./app-server-control", "--exclude=./app-server-daemon", "-C", "/home/codex/.codex", "."},
 		},
 	}
 

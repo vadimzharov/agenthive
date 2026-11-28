@@ -123,7 +123,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		SupportsCodexConfig:    true,
 		ConfigHomePath:         "/home/codex/.codex",
 		ConfigOwner:            "codex",
-		ConfigSaveExcludes:     []string{"./lost+found"},
+		ConfigSaveExcludes:     []string{"./lost+found", "./app-server-control", "./app-server-daemon"},
 		TerminalAlwaysOn:       true,
 	},
 }

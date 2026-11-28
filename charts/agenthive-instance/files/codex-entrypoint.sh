@@ -19,6 +19,41 @@ export LC_ALL=C.UTF-8
 
 # Ensure XDG/config directories exist under the home emptyDir.
 mkdir -p /home/codex/.codex /home/codex/.cache/codex/packages /home/codex/.cache/codex/tmp /home/codex/.codex/app-server-daemon
+
+# --- AGENTHIVE_CODEX_DAEMON_RESET_START ---
+# Clear stale Codex daemon state from a restored saved config. The daemon
+# binary lives in ~/.cache/codex/packages (not saved), while per-pod
+# runtime state (daemon.lock, pid files, stale socket symlinks) lives in
+# ~/.codex/app-server-daemon/ and ~/.codex/app-server-control/ (which IS
+# saved). After a restore, Codex sees the old state, treats the daemon as
+# "installed but broken", and refuses to reinstall it (#392). Nothing can
+# be running at container start (/tmp is fresh), so clearing is always safe.
+#
+# Test harness: the Go test in internal/instances/codex_daemon_reset_test.go
+# extracts this function between the markers and runs it against a temp dir.
+_reset_codex_daemon_state() {
+    _codex_home="${1:-/home/codex/.codex}"
+
+    # Remove app-server-control entirely (dir, file, or symlink).
+    _control="$_codex_home/app-server-control"
+    if [ -e "$_control" ] || [ -L "$_control" ]; then
+        rm -rf "$_control"
+    fi
+
+    # Remove everything in app-server-daemon except settings.json.
+    _daemon="$_codex_home/app-server-daemon"
+    if [ -d "$_daemon" ]; then
+        for _f in "$_daemon"/* "$_daemon"/.[!.]* "$_daemon"/..?*; do
+            [ -e "$_f" ] || [ -L "$_f" ] || continue
+            _base="${_f##*/}"
+            [ "$_base" = "settings.json" ] && continue
+            rm -rf "$_f"
+        done
+    fi
+}
+_reset_codex_daemon_state
+# --- AGENTHIVE_CODEX_DAEMON_RESET_END ---
+
 if ! node -e 'const fs = require("fs"); const path = "/home/codex/.codex/app-server-daemon/settings.json"; let settings = {}; try { const parsed = JSON.parse(fs.readFileSync(path, "utf8")); if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("expected a JSON object"); settings = parsed; } catch (error) { if (error.code !== "ENOENT") console.error(`Ignoring invalid Codex daemon settings: ${error.message}`); } const updater = settings.updater && typeof settings.updater === "object" && !Array.isArray(settings.updater) ? settings.updater : {}; settings.updater = { ...updater, autoUpdateEnabled: false }; const temporary = `${path}.${process.pid}.tmp`; fs.writeFileSync(temporary, JSON.stringify(settings)); fs.renameSync(temporary, path);'; then
     printf '%s\n' 'Unable to disable Codex daemon updates; continuing startup.' >&2
 fi
