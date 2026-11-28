@@ -10,6 +10,7 @@ import { RestartDialog } from "./RestartDialog";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
+import { StopStartDialog } from "./StopStartDialog";
 import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -78,6 +79,8 @@ export function AgentsPage({
   const [updateAllRestart, setUpdateAllRestart] = useState(false);
   const [updateAllPending, setUpdateAllPending] = useState(false);
   const [updateAllResults, setUpdateAllResults] = useState(null);
+  const [stopStartTarget, setStopStartTarget] = useState(null);
+  const [stopStartAction, setStopStartAction] = useState(null);
 
   // Filter finished tasks when toggle is off.
   const finishedTaskCount = useMemo(
@@ -168,6 +171,10 @@ export function AgentsPage({
   async function confirmDelete() {
     await api.deleteInstance(deleteTarget.spec.id);
     await onRefresh();
+  }
+  function handleStopOrStart(action, inst) {
+    setStopStartAction(action);
+    setStopStartTarget(inst);
   }
 
   // Update handlers (issue #240)
@@ -335,6 +342,7 @@ export function AgentsPage({
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
             onUpdate={setSingleUpdateTarget}
+            onStopOrStart={handleStopOrStart}
           />
         </Card>
       ) : (
@@ -432,6 +440,13 @@ export function AgentsPage({
         onOpenChange={(v) => !v && setSingleUpdateTarget(null)}
         instance={singleUpdateTarget}
         onUpdated={() => { setSingleUpdateTarget(null); onRefresh(); }}
+      />
+      <StopStartDialog
+        open={!!stopStartTarget}
+        onOpenChange={(v) => !v && setStopStartTarget(null)}
+        instance={stopStartTarget}
+        action={stopStartAction}
+        onDone={() => { setStopStartTarget(null); onRefresh(); }}
       />
     </div>
   );

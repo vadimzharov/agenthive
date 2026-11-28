@@ -440,4 +440,16 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }),
+  stopInstance: (id) =>
+    request(`/api/instances/${encodeURIComponent(id)}/stop`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }),
+  startInstance: (id) =>
+    request(`/api/instances/${encodeURIComponent(id)}/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+    }),
+  getStopPreview: (id) =>
+    request(`/api/instances/${encodeURIComponent(id)}/stop-preview`),
 };

@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./ui/confirm-dialog";
 import { UpdateBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
+import { StopStartDialog } from "./StopStartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
@@ -39,6 +40,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // Update confirmation (issue #240)
   const [updateOpen, setUpdateOpen] = useState(false);
   const [rerunOpen, setRerunOpen] = useState(false);
+  const [stopStartTarget, setStopStartTarget] = useState(null);
+  const [stopStartAction, setStopStartAction] = useState(null);
   // Stable identity: TaskOutputPage re-publishes its header controls whenever
   // onRerun changes, and that sets state here; a new arrow function on every
   // render made that an endless render loop.
@@ -102,6 +105,11 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     } finally {
       setCopying(false);
     }
+  }
+
+  function handleStopOrStart(action, inst) {
+    setStopStartAction(action);
+    setStopStartTarget(inst);
   }
 
   // The header's right-side slot depends on the active tab: TTY offers
@@ -263,7 +271,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} />
+          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={canEdit ? async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); } : null} onStopOrStart={canEdit ? handleStopOrStart : null} />
         )}
       </div>
 
@@ -307,6 +315,13 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         open={rerunOpen}
         onOpenChange={setRerunOpen}
         onRerun={() => onRefresh?.()}
+      />
+      <StopStartDialog
+        open={!!stopStartTarget}
+        onOpenChange={(v) => !v && setStopStartTarget(null)}
+        instance={stopStartTarget}
+        action={stopStartAction}
+        onDone={() => { setStopStartTarget(null); onRefresh?.(); }}
       />
     </div>
   );

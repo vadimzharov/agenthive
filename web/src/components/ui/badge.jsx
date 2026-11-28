@@ -14,6 +14,10 @@ const PHASE_STYLES = {
   // style, which reads as an error even for a task that finished fine.
   Succeeded: "bg-teal-950 text-teal-300",
   Failed: "bg-red-950 text-red-300",
+  // Stop/start lifecycle phases (issue #220).
+  Stopping: "bg-amber-950 text-amber-300",
+  Stopped: "bg-zinc-800 text-zinc-400",
+  Starting: "bg-amber-950 text-amber-300",
 };
 
 export function PhaseBadge({ phase, title }) {

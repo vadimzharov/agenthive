@@ -250,6 +250,9 @@ const PHASE_GLOW_HUE = {
   Unknown: "0 84% 65%",
   Succeeded: "173 58% 50%",
   Failed: "0 84% 65%",
+  Stopping: "38 92% 55%",
+  Stopped: "0 0% 45%",
+  Starting: "38 92% 55%",
 };
 const PHASE_DOT = {
   Running: "text-emerald-400",
@@ -260,6 +263,9 @@ const PHASE_DOT = {
   Deleting: "text-zinc-400",
   Succeeded: "text-teal-400",
   Failed: "text-red-400",
+  Stopping: "text-amber-400",
+  Stopped: "text-zinc-400",
+  Starting: "text-amber-400",
 };
 
 // Ring 1 + ring 2. Past this the map doesn't grow a third ring: the last

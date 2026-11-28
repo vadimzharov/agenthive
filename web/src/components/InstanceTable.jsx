@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2 } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -20,7 +20,7 @@ import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart }) {
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -57,6 +57,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
             onUpdate={onUpdate}
+            onStopOrStart={onStopOrStart}
           />
         ))}
       </Tbody>
@@ -76,7 +77,7 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
   // Only ever fetched on click, never as part of loading this row/table --
@@ -245,6 +246,22 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             <Button variant="secondary" size="sm" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
               <UserPen className="h-3.5 w-3.5" /> Change owner
             </Button>
+          )}
+          {inst.spec.mode !== "task" && onStopOrStart && (
+            ["Stopping", "Starting"].includes(inst.phase) ? (
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {inst.phase === "Stopping" ? "Stopping…" : "Starting…"}
+              </span>
+            ) : inst.spec.stopped ? (
+              <Button variant="secondary" size="sm" onClick={() => onStopOrStart("start", inst)}>
+                <Play className="h-3.5 w-3.5" /> Start
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => onStopOrStart("stop", inst)}>
+                <Power className="h-3.5 w-3.5" /> Stop
+              </Button>
+            )
           )}
           <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
