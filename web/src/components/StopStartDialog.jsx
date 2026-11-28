@@ -105,7 +105,7 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
             </>
           ) : (
             <p className="text-sm">
-              This will restore all workloads and resume the agent. Any active tasks will be restored from the last checkpoint.
+              This scales the agent and the workloads that Stop scaled down back up. Its workspace and config are as they were; tasks cancelled by the stop are not resumed.
             </p>
           )}
           {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
