@@ -413,7 +413,7 @@ export default function App() {
   const sidebarActive = activeView.type === "saved-config-files" ? { type: "saved-configs" } : activeView;
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="flex min-h-screen bg-background relative">
       <MobileHeader onToggleDrawer={() => setDrawerOpen(true)} />
       <MobileDrawer
         open={drawerOpen}
@@ -435,7 +435,7 @@ export default function App() {
         isAdmin={user === null || isAdmin}
         authMode={authMode}
       />
-      <main className="flex-1 overflow-y-auto min-w-0">
+      <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
         {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}
       </main>
     </div>

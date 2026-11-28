@@ -108,6 +108,10 @@ body {
     min-width: 0 !important;
   }
 
+  .mobile-main {
+    padding-top: 2.75rem;
+  }
+
   /* Agents page header: stack controls vertically so the toolbar row
      doesn't push the page wider than 390px. */
   .agents-header {

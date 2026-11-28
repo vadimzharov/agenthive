@@ -261,7 +261,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
 // Compact top bar for narrow screens: brand mark + menu button.
 export function MobileHeader({ onToggleDrawer }) {
   return (
-    <div className="mobile-header flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/30 sticky top-0 z-40">
+    <div className="mobile-header flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/30 absolute top-0 left-0 right-0 z-40">
       <button
         type="button"
         onClick={onToggleDrawer}
