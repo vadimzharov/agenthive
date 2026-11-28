@@ -229,6 +229,10 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/{id}/rerun", owner, s.handleRerun)
 	// Re-renders the instance with current chart/settings (#240).
 	s.route("POST /api/instances/{id}/update", owner, s.handleUpdateInstance)
+	// Shut down / start an agent (issue #220).
+	s.route("POST /api/instances/{id}/stop", owner, s.handleStop)
+	s.route("POST /api/instances/{id}/start", owner, s.handleStart)
+	s.route("GET /api/instances/{id}/stop-preview", owner, s.handleStopPreview)
 	// Bulk update all outdated instances (#240).
 	s.route("POST /api/instances/update-all", userFiltered, s.handleUpdateAll)
 
