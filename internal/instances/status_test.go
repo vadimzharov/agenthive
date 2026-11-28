@@ -324,3 +324,155 @@ func TestPhaseForWorkload(t *testing.T) {
 		t.Errorf("degraded: phase = %s, want Degraded (msg: %s)", phase, msg)
 	}
 }
+
+// TestDegradedToRunningRecovery verifies that an instance that was Running,
+// whose buildkitd goes CrashLoopBackOff, turns Degraded, then Running again
+// once buildkitd recovers (decision 7, #395).
+func TestDegradedToRunningRecovery(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		BuildkitEnabled: true,
+		CreatedAt:       now.Add(-10 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
+	}
+
+	client := fake.NewSimpleClientset()
+
+	// Agent STS ready.
+	agentReady := func() *appsv1.StatefulSet {
+		r := int32(1)
+		return &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 1, CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute))},
+			Spec: appsv1.StatefulSetSpec{
+				Replicas: &r,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}},
+			},
+			Status: appsv1.StatefulSetStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+		}
+	}
+	if _, err := client.AppsV1().StatefulSets("hive-bcdfghjklmnp").Create(ctx, agentReady(), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-build"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// buildkitd ready -> Running.
+	buildReady := func() *appsv1.Deployment {
+		d := int32(1)
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 1, CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute))},
+			Spec:       appsv1.DeploymentSpec{Replicas: &d, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}}},
+			Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+		}
+	}
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Create(ctx, buildReady(), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	phase, _ := computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseRunning {
+		t.Errorf("initial: phase = %s, want Running", phase)
+	}
+
+	// Simulate CrashLoopBackOff: update Deployment to 0 ready, add a pod with the failure.
+	buildDegraded := func() *appsv1.Deployment {
+		d := int32(1)
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 1, CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute))},
+			Spec:       appsv1.DeploymentSpec{Replicas: &d, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}}},
+			Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 0, ObservedGeneration: 1},
+		}
+	}
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Update(ctx, buildDegraded(), metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Pods("hive-bcdfghjklmnp-build").Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "buildkitd-pod",
+			Namespace:         "hive-bcdfghjklmnp-build",
+			Labels:            map[string]string{"app": "buildkitd"},
+			CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute)),
+		},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  "buildkitd",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+		}}},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	phase, msg := computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseDegraded {
+		t.Errorf("crash: phase = %s, want Degraded (msg: %s)", phase, msg)
+	}
+
+	// Recover: update Deployment back to ready.
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Update(ctx, buildReady(), metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Delete the degraded pod.
+	if err := client.CoreV1().Pods("hive-bcdfghjklmnp-build").Delete(ctx, "buildkitd-pod", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	phase, _ = computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseRunning {
+		t.Errorf("recovered: phase = %s, want Running", phase)
+	}
+}
+
+// TestEditWhileRolling verifies that buildkitd with updatedReplicas < replicas
+// after an edit gives Updating with the message (#395).
+func TestEditWhileRolling(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	created := now.Add(-10 * time.Minute)
+	updated := now.Add(-1 * time.Minute)
+	youngPod := now.Add(-30 * time.Second)
+
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		BuildkitEnabled: true,
+		CreatedAt:       created, UpdatedAt: updated,
+	}
+
+	client := fake.NewSimpleClientset()
+
+	r := int32(1)
+	d := int32(2)
+
+	// Agent ready.
+	if _, err := client.AppsV1().StatefulSets("hive-bcdfghjklmnp").Create(ctx, &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 1, CreationTimestamp: metav1.NewTime(created)},
+		Spec:       appsv1.StatefulSetSpec{Replicas: &r, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}}},
+		Status:     appsv1.StatefulSetStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-build"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// buildkitd rolling: updatedReplicas < replicas, observedGen < generation,
+	// young pod (within grace period).
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Create(ctx, &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 2, CreationTimestamp: metav1.NewTime(youngPod)},
+		Spec:       appsv1.DeploymentSpec{Replicas: &d, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}}},
+		Status:     appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Young pod: no pods in fake client yet, so pod age falls back to
+	// Deployment.CreationTimestamp which is young -> Provisioning.
+	phase, msg := computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseProvisioning {
+		t.Errorf("workload phase = %s, want Provisioning (msg: %s)", phase, msg)
+	}
+	// phaseFor should elevate to Updating since UpdatedAt > CreatedAt.
+	finalPhase, finalMsg := phaseFor(spec, phase, msg)
+	if finalPhase != PhaseUpdating {
+		t.Errorf("phaseFor: phase = %s, want Updating (msg: %s)", finalPhase, finalMsg)
+	}
+}

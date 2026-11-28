@@ -78,7 +78,7 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 		return "", err
 	}
 	if cr.DeletionTimestamp != nil {
-		return "", nil
+		return "", nil // being torn down; the finalizer reports on that
 	}
 	spec := crToSpec(cr)
 	if !spec.Provisioning {
@@ -118,7 +118,9 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 	request := cr.Annotations[requestAnnotation]
 	gen := cr.Generation
 
+	// Evaluate host conflicts (issue #106).
 	p.updateHostConflictCondition(ctx, id, &spec)
+	// Re-compute phase with the host conflict condition.
 	phase, msg = phaseFor(spec, workload, workloadMsg)
 
 	return workload, p.store.UpdateStatus(ctx, id, func(s *v1alpha1.AgentInstanceStatus) {

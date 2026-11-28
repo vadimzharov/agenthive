@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"strings"
 
 	"helm.sh/helm/v3/pkg/postrender"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
@@ -15,12 +14,14 @@ import (
 const instanceIDLabel = "agenthive.io/instance-id"
 
 type PostRenderer struct {
-	Namespace string
+	Namespace  string
+	InstanceID string
 }
 
 var _ postrender.PostRenderer = PostRenderer{}
 
 func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
+	// Helm does not pass hooks through the post-renderer; the client-side dry run validates them separately.
 	if err := ValidateManifests(p.Namespace, manifests.Bytes(), nil); err != nil {
 		return nil, err
 	}
@@ -53,14 +54,15 @@ func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
 			obj.SetAnnotations(annotations)
 		}
 		if obj.GetKind() == "Deployment" || obj.GetKind() == "StatefulSet" {
-			labels := obj.GetLabels()
-			if labels == nil {
-				labels = make(map[string]string)
-			}
-			if labels[instanceIDLabel] == "" {
-				instanceID := extractInstanceID(p.Namespace)
-				labels[instanceIDLabel] = instanceID
-				obj.SetLabels(labels)
+			if p.InstanceID != "" {
+				labels := obj.GetLabels()
+				if labels == nil {
+					labels = make(map[string]string)
+				}
+				if labels[instanceIDLabel] == "" {
+					labels[instanceIDLabel] = p.InstanceID
+					obj.SetLabels(labels)
+				}
 			}
 		}
 		encoded, err := yaml.Marshal(obj.Object)
@@ -72,12 +74,4 @@ func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
 		rendered.WriteString("\n")
 	}
 	return &rendered, nil
-}
-
-func extractInstanceID(namespace string) string {
-	parts := strings.Split(namespace, "-")
-	if len(parts) >= 2 {
-		return parts[1]
-	}
-	return namespace
 }
