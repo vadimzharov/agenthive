@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from ".
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-import { insertPastedRows, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
+import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
 
 const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
 const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
@@ -326,7 +326,7 @@ export function CredentialsPage({ user, authMode }) {
               </Field>
               <Field label="Environment keys and values" hint={editTarget ? "Existing values are hidden. Leave a row unchanged to keep it; removing a row deletes that key." : "Paste KEY=VALUE lines to add rows. Values are hidden after save."}>
                 {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={`${row.key}-${index}`}>
-                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { const rows = parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
+                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
                   <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} />
                   <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}>Remove</Button>
                 </div>)}
