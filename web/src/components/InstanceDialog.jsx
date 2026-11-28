@@ -10,7 +10,8 @@ import { api } from "../lib/api";
 import { StepList } from "./InstanceStatus";
 import { CapabilitiesStep } from "./instance-dialog/CapabilitiesStep";
 import { HivePreview } from "./instance-dialog/HivePreview";
-import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload } from "./instance-dialog/capabilityPayload";
+import { capabilitiesFromInstance, createCapabilitiesPayload, updateCapabilitiesPayload, dropBuiltInCapabilities } from "./instance-dialog/capabilityPayload";
+import { pruneCapabilities } from "./instance-dialog/capabilityCompat";
 import { buildEditDiffRows } from "./instance-dialog/editDiff";
 import { computeBlockingState } from "./instance-dialog/blockingState.js";
 import { ToolboxImagePicker, ToolboxImageView } from "./instance-dialog/ToolboxImagePicker";
@@ -521,7 +522,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       agentType: value,
       restoreConfigFrom: NONE,
     }));
+    setCapabilities((prev) => pruneCapabilities(prev, catalog, value, form.mode));
     if (!editingName) autoFillImage(value);
+  }
+
+  function handleModeChange(value) {
+    setForm((f) => ({ ...f, mode: value, restoreConfigFrom: NONE }));
+    setCapabilities((prev) => pruneCapabilities(prev, catalog, form.agentType, value));
   }
 
   // The LLM gateway select (mockup 01-agent): none, a saved endpoint, or custom.
@@ -632,7 +639,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       customSkills: form.customSkills,
     };
     if (forCreate) {
-      payload.capabilities = createCapabilitiesPayload(capabilities);
+      payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType));
     } else {
       payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, capabilities);
     }
@@ -1471,7 +1478,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         className="max-w-[348px]"
                         options={MODE_TILES}
                         value={form.mode}
-                        onChange={(v) => setForm((f) => ({ ...f, mode: v, restoreConfigFrom: NONE }))}
+                        onChange={handleModeChange}
                         disabled={!!editingName}
                       />
                     </div>

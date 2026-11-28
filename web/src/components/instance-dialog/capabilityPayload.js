@@ -1,3 +1,5 @@
+import { isBuiltIn } from "./capabilityCompat.js";
+
 function cloneSettings(settings = {}) {
   return JSON.parse(JSON.stringify(settings));
 }
@@ -42,6 +44,16 @@ export function capabilitiesFromInstance(instance) {
 
 export function capabilityIdsForDisplay(selected) {
   return Object.keys(selected || {});
+}
+
+export function dropBuiltInCapabilities(selected, catalog, agentType) {
+  const result = {};
+  for (const [id, settings] of Object.entries(selected || {})) {
+    const cap = catalog.find((c) => c.id === id);
+    if (cap && isBuiltIn(cap, agentType)) continue;
+    result[id] = settings;
+  }
+  return result;
 }
 
 export function createCapabilitiesPayload(selected) {
