@@ -1,0 +1,105 @@
+package instances
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestWorkspaceIdleClockAndHardCap(t *testing.T) {
+	oldIdle, oldCap := workspaceIdleTimeout, workspaceMaxLifetime
+	workspaceIdleTimeout, workspaceMaxLifetime = 30*time.Minute, 8*time.Hour
+	t.Cleanup(func() { workspaceIdleTimeout, workspaceMaxLifetime = oldIdle, oldCap })
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	started := created.Add(2 * time.Hour)
+	p := &Provisioner{}
+	p.workspaceSessions.started = started
+	spec := StoredSpec{ID: "task-id", EnvCredentialNames: []string{"env-a"}, SSHCredentialName: "ssh-a", DockerConfigCredentialNames: []string{"registry-a"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(created)}, Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: workspaceContainer, Ready: true}}}}
+	now := started.Add(10 * time.Minute)
+	status := p.workspaceStatusForPod(spec, pod, now)
+	if status.Status != "open" || !status.PodReady {
+		t.Fatalf("unexpected readiness: %#v", status)
+	}
+	if !status.IdleSince.Equal(started) {
+		t.Fatalf("restart clock starts at %v, want %v", status.IdleSince, started)
+	}
+	if status.IdleSecondsRemaining != 1200 {
+		t.Fatalf("idle time remaining = %d, want 1200", status.IdleSecondsRemaining)
+	}
+	if !status.ClosesAt.Equal(created.Add(8 * time.Hour)) {
+		t.Fatalf("hard close time = %v", status.ClosesAt)
+	}
+	if strings.Join(status.Credentials.Env, ",") != "env-a" || strings.Join(status.Credentials.SSH, ",") != "ssh-a" || strings.Join(status.Credentials.Registry, ",") != "registry-a" {
+		t.Fatalf("credential names missing: %#v", status.Credentials)
+	}
+}
+
+func TestWorkspaceReaperIdleAndHardCap(t *testing.T) {
+	oldIdle, oldCap := workspaceIdleTimeout, workspaceMaxLifetime
+	workspaceIdleTimeout, workspaceMaxLifetime = 30*time.Minute, 8*time.Hour
+	t.Cleanup(func() { workspaceIdleTimeout, workspaceMaxLifetime = oldIdle, oldCap })
+	now := time.Now()
+	makePod := func(name, id string, age time.Duration) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "hive-test", CreationTimestamp: metav1.NewTime(now.Add(-age)), Labels: map[string]string{workspaceRoleLabel: "true", "agenthive.io/instance-id": id}}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}
+	}
+	client := fake.NewSimpleClientset(makePod("idle", "idle-id", 31*time.Minute), makePod("cap", "cap-id", 9*time.Hour))
+	p := &Provisioner{k8s: client}
+	p.AttachWorkspaceExec("cap-id") // The hard cap applies even to attached shells.
+	if err := p.reapWorkspaces(context.Background(), now); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"idle", "cap"} {
+		if _, err := client.CoreV1().Pods("hive-test").Get(context.Background(), name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			t.Errorf("pod %q was not reaped: %v", name, err)
+		}
+	}
+}
+
+func TestWorkspaceSSHAndGitEnvironmentMatchesTaskJob(t *testing.T) {
+	env := workspaceEnvironment("/opt/agent-tools/root", "/opt/agent-tools/bin:/opt/agent-tools/root/usr/bin")
+	gotEnv := map[string]string{}
+	for _, e := range env {
+		gotEnv[e.Name] = e.Value
+	}
+	if gotEnv["HOME"] != "/home/agent" || gotEnv["GIT_CONFIG_GLOBAL"] != "/home/agent/.config/opencode/.gitconfig" {
+		t.Fatalf("unexpected writable git home: %#v", gotEnv)
+	}
+	if !strings.Contains(workspacePrepareCommand, "safe.directory '*'") {
+		t.Fatal("workspace does not configure the task's safe.directory wildcard")
+	}
+	init := workspaceInitContainers("tools:test", &StoredSpec{SSHCredentialName: "ssh-a"})
+	if len(init) != 1 || init[0].Name != "ssh-stage" {
+		t.Fatalf("ssh staging container missing: %#v", init)
+	}
+	if !strings.Contains(strings.Join(init[0].Command, " "), "/home/agent/.ssh") {
+		t.Fatal("SSH key is not staged into the helper home")
+	}
+	if init[0].SecurityContext == nil || init[0].SecurityContext.RunAsUser == nil || *init[0].SecurityContext.RunAsUser != 1000 {
+		t.Fatal("SSH stage must run as uid 1000")
+	}
+	chart, err := os.ReadFile("../../charts/agenthive-instance/templates/task-job.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(chart)
+	for _, want := range []string{"/home/opencode/.ssh", "GIT_CONFIG_GLOBAL"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("task Job no longer has expected SSH/git setup %q", want)
+		}
+	}
+	entrypoint, err := os.ReadFile("../../charts/agenthive-instance/files/opencode-entrypoint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(entrypoint), "safe.directory") {
+		t.Fatal("task entrypoint no longer configures git safe.directory")
+	}
+}

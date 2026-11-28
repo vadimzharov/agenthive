@@ -41,6 +41,20 @@ type RerunRequest struct {
 // handles the rest: deleting the old Job, resetting status, and
 // recreating the Job.
 func (p *Provisioner) Rerun(ctx context.Context, id string, req RerunRequest) (*Instance, error) {
+	p.workspaceLifecycleMu.Lock()
+	defer p.workspaceLifecycleMu.Unlock()
+	if p.k8s != nil {
+		if cr, err := p.store.GetCR(ctx, id); err == nil {
+			spec := crToSpec(cr)
+			if pod, perr := p.findWorkspacePod(ctx, spec); perr != nil {
+				return nil, perr
+			} else if pod != nil {
+				return nil, ErrWorkspaceConflict
+			}
+		} else if !apierrors.IsNotFound(err) {
+			return nil, err
+		}
+	}
 	spec, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound

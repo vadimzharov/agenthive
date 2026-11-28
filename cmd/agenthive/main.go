@@ -229,6 +229,9 @@ func run() error {
 	srv.SetCapabilityClient(mgr.GetClient())
 	provisioner.SetCapabilityClient(mgr.GetClient(), storeNamespace)
 	provisioner.SetWorkloadClient(mgr.GetClient())
+	if err := mgr.Add(workspaceReaperRunnable{provisioner: provisioner}); err != nil {
+		return fmt.Errorf("registering workspace reaper: %w", err)
+	}
 	srv.SetKnownUsers(apiserver.NewKnownUsers(clientset, storeNamespace))
 
 	// Created before any goroutine launch below so both the HTTP server

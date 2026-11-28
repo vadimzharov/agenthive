@@ -214,3 +214,9 @@ func (p *Provisioner) ExecAgentByID(ctx context.Context, target ShellTarget, std
 	script := strings.TrimSpace(agentShellScript)
 	return p.execInResolvedTarget(ctx, target, []string{"/bin/sh", "-c", script}, stdin, stdout, sizeQueue)
 }
+
+// ExecWorkspace opens a shell directly as the helper's non-root UID. Unlike
+// an agent container, the toolbox helper has no su-exec runtime wrapper.
+func (p *Provisioner) ExecWorkspace(ctx context.Context, target ShellTarget, stdin io.Reader, stdout io.Writer, sizeQueue remotecommand.TerminalSizeQueue) error {
+	return p.execInResolvedTarget(ctx, target, []string{"/bin/sh", "-c", "cd /workspace 2>/dev/null; exec /bin/sh"}, stdin, stdout, sizeQueue)
+}

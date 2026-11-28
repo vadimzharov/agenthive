@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 
@@ -18,7 +19,17 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/instances"
 )
+
+type workspaceReaperRunnable struct{ provisioner *instances.Provisioner }
+
+func (r workspaceReaperRunnable) Start(ctx context.Context) error {
+	r.provisioner.RunWorkspaceReaper(ctx)
+	return nil
+}
+
+func (r workspaceReaperRunnable) NeedLeaderElection() bool { return true }
 
 // instanceLabelled selects objects carrying the agenthive.io/instance-id
 // label.

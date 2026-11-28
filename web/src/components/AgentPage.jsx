@@ -7,6 +7,7 @@ import { AgentTerminalPage } from "./AgentTerminalPage";
 import { ShellPage } from "./ShellPage";
 import { AgentBrowserPage } from "./AgentBrowserPage";
 import { TaskOutputPage } from "./TaskOutputPage";
+import { WorkspacePage } from "./WorkspacePage";
 import { InstanceStatusPanel, stepSummary } from "./InstanceStatus";
 import { InstanceDialog } from "./InstanceDialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
@@ -75,6 +76,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const publicUrls = surfaceUrls(instance);
   const tabs = [
     ...(isTask ? [{ id: "output", label: "Output" }] : []),
+    ...(isFinishedTask ? [{ id: "workspace", label: "Workspace" }] : []),
     { id: "terminal", label: "TTY", pod: true },
     { id: "shell", label: "Bash", pod: true },
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
@@ -259,6 +261,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
       <div className="flex-1 overflow-hidden">
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
+        {activeTab === "workspace" && isFinishedTask && <WorkspacePage instance={instance} />}
         {activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}

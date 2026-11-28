@@ -119,6 +119,9 @@ export const api = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }),
+  getWorkspace: (id) => request(`/api/instances/${encodeURIComponent(id)}/workspace`),
+  openWorkspace: (id) => request(`/api/instances/${encodeURIComponent(id)}/workspace`, { method: "POST" }),
+  closeWorkspace: (id) => request(`/api/instances/${encodeURIComponent(id)}/workspace`, { method: "DELETE" }),
   // Admin owners overview and bulk move (issue #275). rekeyOwner resolves
   // with { status, body } instead of throwing on 409, so the caller can
   // show which names clash.

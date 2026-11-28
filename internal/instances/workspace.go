@@ -14,10 +14,24 @@ import (
 const (
 	workspaceRoleLabel    = "agenthive.io/workspace-helper"
 	workspaceContainer    = "workspace"
-	workspaceIdleTimeout  = 30 * time.Minute
-	workspaceMaxLifetime  = 8 * time.Hour
 	workspaceReapInterval = time.Minute
 )
+
+var workspaceIdleTimeout = 30 * time.Minute
+var workspaceMaxLifetime = 8 * time.Hour
+
+const workspacePrepareCommand = "mkdir -p /home/agent/.config/opencode; cd /workspace; git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'; exec sleep 28800"
+
+func workspaceEnvironment(toolRoot, path string) []corev1.EnvVar {
+	return []corev1.EnvVar{
+		{Name: "HOME", Value: "/home/agent"},
+		{Name: "DOCKER_CONFIG", Value: "/home/agent/.docker"},
+		{Name: "GIT_CONFIG_GLOBAL", Value: "/home/agent/.config/opencode/.gitconfig"},
+		{Name: "PATH", Value: path},
+		{Name: "LD_LIBRARY_PATH", Value: toolRoot + "/lib:" + toolRoot + "/usr/lib"},
+		{Name: "TERMINFO_DIRS", Value: toolRoot + "/etc/terminfo:" + toolRoot + "/usr/share/terminfo"},
+	}
+}
 
 var ErrWorkspaceConflict = fmt.Errorf("workspace helper is open; close it first")
 var ErrWorkspaceUnavailable = fmt.Errorf("workspace is only available for a finished task with an existing workspace volume")
@@ -38,6 +52,7 @@ type WorkspaceStatus struct {
 	IdleDeadline         time.Time            `json:"idleDeadline"`
 	IdleSecondsRemaining int64                `json:"idleSecondsRemaining"`
 	ClosesAt             time.Time            `json:"closesAt"`
+	ActiveExecSessions   int                  `json:"activeExecSessions"`
 	Credentials          WorkspaceCredentials `json:"credentials"`
 }
 
@@ -82,6 +97,15 @@ func (p *Provisioner) WorkspaceStatus(ctx context.Context, id string) (Workspace
 	if spec.Mode != "task" {
 		return WorkspaceStatus{}, ErrWorkspaceUnavailable
 	}
+	if spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed" {
+		return WorkspaceStatus{}, ErrWorkspaceUnavailable
+	}
+	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, spec.releaseName()+"-workspace", metav1.GetOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return WorkspaceStatus{}, ErrWorkspaceUnavailable
+		}
+		return WorkspaceStatus{}, err
+	}
 	pod, err := p.findWorkspacePod(ctx, *spec)
 	if err != nil {
 		return WorkspaceStatus{}, err
@@ -109,24 +133,37 @@ func (p *Provisioner) workspaceStatusForPod(spec StoredSpec, pod *corev1.Pod, no
 		created = now
 	}
 	idleSince := created
-	if s := p.workspaceSessions.get(spec.ID, created); s != nil {
-		idleSince = s
-	}
+	idleSince = p.workspaceSessions.get(spec.ID, created)
 	deadline := idleSince.Add(workspaceIdleTimeout)
 	closesAt := created.Add(workspaceMaxLifetime)
+	p.workspaceSessions.mu.Lock()
+	active := 0
+	if session := p.workspaceSessions.byID[spec.ID]; session != nil {
+		active = session.attached
+	}
+	p.workspaceSessions.mu.Unlock()
+	if active > 0 {
+		deadline = closesAt
+	}
 	if closesAt.Before(deadline) {
 		deadline = closesAt
 	}
 	status := "starting"
 	ready := false
-	if pod.Status.Phase == corev1.PodRunning && pod.DeletionTimestamp == nil {
-		status, ready = "open", true
+	if pod.DeletionTimestamp != nil || pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
+		status = "closing"
+	} else if pod.Status.Phase == corev1.PodRunning {
+		for _, container := range pod.Status.ContainerStatuses {
+			if container.Name == workspaceContainer && container.Ready {
+				status, ready = "open", true
+			}
+		}
 	}
 	remaining := int64(deadline.Sub(now).Seconds() + 0.999)
 	if remaining < 0 {
 		remaining = 0
 	}
-	return WorkspaceStatus{Status: status, PodReady: ready, IdleSince: idleSince, IdleDeadline: deadline, IdleSecondsRemaining: remaining, ClosesAt: closesAt, Credentials: workspaceCredentialNames(spec)}
+	return WorkspaceStatus{Status: status, PodReady: ready, IdleSince: idleSince, IdleDeadline: deadline, IdleSecondsRemaining: remaining, ClosesAt: closesAt, ActiveExecSessions: active, Credentials: workspaceCredentialNames(spec)}
 }
 
 func (s *workspaceSessions) get(id string, created time.Time) time.Time {
@@ -145,4 +182,214 @@ func (s *workspaceSessions) get(id string, created time.Time) time.Time {
 		s.byID[id] = entry
 	}
 	return entry.lastDetached
+}
+
+// CreateWorkspace opens the toolbox helper on a task's retained PVC. Its
+// pod name is deterministic, making retries and concurrent opens idempotent.
+func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (WorkspaceStatus, error) {
+	p.workspaceLifecycleMu.Lock()
+	defer p.workspaceLifecycleMu.Unlock()
+	spec, err := p.store.GetByID(ctx, id)
+	if apierrors.IsNotFound(err) {
+		return WorkspaceStatus{}, ErrNotFound
+	}
+	if err != nil {
+		return WorkspaceStatus{}, err
+	}
+	if spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed") {
+		return WorkspaceStatus{}, ErrWorkspaceUnavailable
+	}
+	if _, err = p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, spec.releaseName()+"-workspace", metav1.GetOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return WorkspaceStatus{}, ErrWorkspaceUnavailable
+		}
+		return WorkspaceStatus{}, err
+	}
+	if pod, e := p.findWorkspacePod(ctx, *spec); e != nil {
+		return WorkspaceStatus{}, e
+	} else if pod != nil {
+		return p.workspaceStatusForPod(*spec, pod, time.Now()), nil
+	}
+	repo, tag := spec.ToolsImageRepository, spec.ToolsImageTag
+	if repo == "" || tag == "" {
+		repo, tag, err = p.agentSettings.GetToolsImage(ctx)
+		if err != nil {
+			return WorkspaceStatus{}, err
+		}
+	}
+	if err = requireToolsImage(repo, tag); err != nil {
+		return WorkspaceStatus{}, err
+	}
+	image := repo + ":" + tag
+	delivery := spec.ToolsDeliveryMode
+	if delivery == "" {
+		delivery = "copy"
+	}
+	volumes := []corev1.Volume{
+		{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: spec.releaseName() + "-workspace"}}},
+		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+	}
+	mounts := []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}}
+	initContainers := []corev1.Container{}
+	path := "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/bin:/usr/local/bin:/usr/bin:/bin"
+	toolRoot := "/opt/agent-tools/root"
+	if delivery == "image-volume" {
+		volumes = append(volumes, corev1.Volume{Name: "agent-tools", VolumeSource: corev1.VolumeSource{Image: &corev1.ImageVolumeSource{Reference: image, PullPolicy: corev1.PullIfNotPresent}}})
+		mounts = append(mounts, corev1.VolumeMount{Name: "agent-tools", MountPath: "/mnt/agent-tools-image", ReadOnly: true})
+		path = "/mnt/agent-tools-image/opt/agent-tools/bin:/mnt/agent-tools-image/opt/agent-tools-root/usr/local/bin:/mnt/agent-tools-image/opt/agent-tools-root/usr/bin:/mnt/agent-tools-image/opt/agent-tools-root/bin:/usr/local/bin:/usr/bin:/bin"
+		toolRoot = "/mnt/agent-tools-image/opt/agent-tools-root"
+	} else {
+		volumes = append(volumes, corev1.Volume{Name: "agent-tools", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
+		initContainers = append(initContainers, corev1.Container{Name: "agent-tools-copy", Image: image, Command: []string{"sh", "-c", "set -euo pipefail; tar -C /opt/agent-tools -cf - . | tar -C /mnt/agent-tools -xf -; mkdir -p /mnt/agent-tools/root; tar -C /opt/agent-tools-root --exclude=./lib/apk/exec -cf - . | tar -C /mnt/agent-tools/root -xf -"}, VolumeMounts: []corev1.VolumeMount{{Name: "agent-tools", MountPath: "/mnt/agent-tools"}}, SecurityContext: workspaceSecurityContext()})
+		mounts = append(mounts, corev1.VolumeMount{Name: "agent-tools", MountPath: "/opt/agent-tools"})
+	}
+	envFrom := []corev1.EnvFromSource{}
+	if len(credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)) > 0 {
+		envFrom = append(envFrom, corev1.EnvFromSource{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: envSecretName(spec.releaseName())}}})
+	}
+	if len(credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)) > 0 {
+		volumes = append(volumes, corev1.Volume{Name: "docker-config", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: dockerConfigSecretName(spec.releaseName()), Items: []corev1.KeyToPath{{Key: ".dockerconfigjson", Path: "config.json"}}}}})
+		mounts = append(mounts, corev1.VolumeMount{Name: "docker-config", MountPath: "/home/agent/.docker", ReadOnly: true})
+	}
+	if spec.SSHCredentialID != "" || spec.SSHCredentialName != "" {
+		volumes = append(volumes, corev1.Volume{Name: "ssh-secret", VolumeSource: corev1.VolumeSource{Secret: &corev1.SecretVolumeSource{SecretName: sshSecretName(spec.releaseName())}}})
+	}
+	labels := map[string]string{"agenthive.io/instance-id": spec.ID, workspaceRoleLabel: "true"}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: p.workspacePodName(spec.ID), Namespace: spec.Namespace, Labels: labels}, Spec: corev1.PodSpec{RestartPolicy: corev1.RestartPolicyAlways, AutomountServiceAccountToken: ptrBool(false), SecurityContext: &corev1.PodSecurityContext{RunAsUser: ptrI64(1000), RunAsGroup: ptrI64(1000), RunAsNonRoot: ptrBool(true), FSGroup: ptrI64(1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, Volumes: volumes, Containers: []corev1.Container{{Name: workspaceContainer, Image: image, Command: []string{"sh", "-c", workspacePrepareCommand}, Env: workspaceEnvironment(toolRoot, path), EnvFrom: envFrom, VolumeMounts: mounts, SecurityContext: workspaceSecurityContext()}}, InitContainers: append(initContainers, workspaceInitContainers(image, spec)...)}}
+	created, err := p.k8s.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		created, err = p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	}
+	if err != nil {
+		return WorkspaceStatus{}, err
+	}
+	p.workspaceSessions.mu.Lock()
+	if p.workspaceSessions.started.IsZero() {
+		p.workspaceSessions.started = time.Now()
+	}
+	p.workspaceSessions.mu.Unlock()
+	return p.workspaceStatusForPod(*spec, created, time.Now()), nil
+}
+
+func workspaceSecurityContext() *corev1.SecurityContext {
+	return &corev1.SecurityContext{RunAsUser: ptrI64(1000), RunAsGroup: ptrI64(1000), RunAsNonRoot: ptrBool(true), ReadOnlyRootFilesystem: ptrBool(true), AllowPrivilegeEscalation: ptrBool(false), Capabilities: &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}}
+}
+func ptrI64(v int64) *int64 { return &v }
+func ptrBool(v bool) *bool  { return &v }
+func workspaceInitContainers(image string, spec *StoredSpec) []corev1.Container {
+	if spec.SSHCredentialID == "" && spec.SSHCredentialName == "" {
+		return nil
+	}
+	return []corev1.Container{{Name: "ssh-stage", Image: image, Command: []string{"sh", "-c", "set -eu; mkdir -m 700 /home/agent/.ssh; for f in /etc/agent-ssh/*; do [ -f \"$f\" ] || [ -L \"$f\" ] || continue; cp -L \"$f\" /home/agent/.ssh/; done; chmod 600 /home/agent/.ssh/*"}, VolumeMounts: []corev1.VolumeMount{{Name: "ssh-secret", MountPath: "/etc/agent-ssh", ReadOnly: true}, {Name: "home", MountPath: "/home/agent"}}, SecurityContext: workspaceSecurityContext()}}
+}
+
+func (p *Provisioner) CloseWorkspace(ctx context.Context, id string) error {
+	p.workspaceLifecycleMu.Lock()
+	defer p.workspaceLifecycleMu.Unlock()
+	if p.k8s == nil {
+		return nil
+	}
+	spec, err := p.store.GetByID(ctx, id)
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	pod, err := p.findWorkspacePod(ctx, *spec)
+	if err != nil || pod == nil {
+		return err
+	}
+	if err := p.k8s.CoreV1().Pods(spec.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return p.waitForPodGone(ctx, spec.Namespace, pod.Name)
+}
+
+func (p *Provisioner) AttachWorkspaceExec(id string) {
+	p.workspaceSessions.mu.Lock()
+	defer p.workspaceSessions.mu.Unlock()
+	if p.workspaceSessions.byID == nil {
+		p.workspaceSessions.byID = map[string]*workspaceSession{}
+	}
+	s := p.workspaceSessions.byID[id]
+	if s == nil {
+		s = &workspaceSession{lastDetached: time.Now()}
+		p.workspaceSessions.byID[id] = s
+	}
+	s.attached++
+}
+func (p *Provisioner) DetachWorkspaceExec(id string) {
+	p.workspaceSessions.mu.Lock()
+	defer p.workspaceSessions.mu.Unlock()
+	if s := p.workspaceSessions.byID[id]; s != nil {
+		if s.attached > 0 {
+			s.attached--
+		}
+		if s.attached == 0 {
+			s.lastDetached = time.Now()
+		}
+	}
+}
+
+func (p *Provisioner) WorkspaceShellTarget(ctx context.Context, id string) (ShellTarget, error) {
+	spec, err := p.store.GetByID(ctx, id)
+	if apierrors.IsNotFound(err) {
+		return ShellTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return ShellTarget{}, err
+	}
+	if spec.Mode != "task" || (spec.TaskStatus != "Succeeded" && spec.TaskStatus != "Failed") {
+		return ShellTarget{}, ErrWorkspaceUnavailable
+	}
+	if _, err := p.k8s.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, spec.releaseName()+"-workspace", metav1.GetOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return ShellTarget{}, ErrWorkspaceUnavailable
+		}
+		return ShellTarget{}, err
+	}
+	pod, err := p.findWorkspacePod(ctx, *spec)
+	if err != nil {
+		return ShellTarget{}, err
+	}
+	if pod == nil || pod.Status.Phase != corev1.PodRunning {
+		return ShellTarget{}, ErrPodNotRunning
+	}
+	return ShellTarget{Namespace: spec.Namespace, PodName: pod.Name, ContainerName: workspaceContainer}, nil
+}
+
+func (p *Provisioner) RunWorkspaceReaper(ctx context.Context) {
+	t := time.NewTicker(workspaceReapInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			_ = p.reapWorkspaces(ctx, now)
+		}
+	}
+}
+func (p *Provisioner) reapWorkspaces(ctx context.Context, now time.Time) error {
+	pods, err := p.k8s.CoreV1().Pods("").List(ctx, metav1.ListOptions{LabelSelector: workspaceRoleLabel + "=true"})
+	if err != nil {
+		return err
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		id := pod.Labels["agenthive.io/instance-id"]
+		if id == "" {
+			continue
+		}
+		since := p.workspaceSessions.get(id, pod.CreationTimestamp.Time)
+		p.workspaceSessions.mu.Lock()
+		sess := p.workspaceSessions.byID[id]
+		active := sess != nil && sess.attached > 0
+		p.workspaceSessions.mu.Unlock()
+		if now.Sub(pod.CreationTimestamp.Time) >= workspaceMaxLifetime || (!active && now.Sub(since) >= workspaceIdleTimeout) || pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
+			_ = p.k8s.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{})
+		}
+	}
+	return nil
 }
