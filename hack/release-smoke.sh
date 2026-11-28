@@ -599,16 +599,16 @@ run_capability_row() {
 http_route_has_surface() {
     local route_json=$1 host=$2 parents_json=$3
     jq -e --arg host "$host" --argjson parents "$parents_json" '
+        def same_parent($a; $b):
+            $a.name==$b.name and
+            (($a.namespace // "")==($b.namespace // "")) and
+            (($a.sectionName // "")==($b.sectionName // ""));
         any(.items[]?;
             ((.spec.hostnames // [] | index($host)) != null) and
             ((.spec.parentRefs // []) as $actual | ($actual|length)>0 and
              ($actual|length)==($parents|length) and
-             all($actual[]; . as $ref | any($parents[]; .name==$ref.name and
-                 ((.namespace // "") == ($ref.namespace // "")) and
-                 ((.sectionName // "") == ($ref.sectionName // "")))) and
-             all($parents[]; . as $ref | any($actual[]; .name==$ref.name and
-                 ((.namespace // "") == ($ref.namespace // "")) and
-                 ((.sectionName // "") == ($ref.sectionName // "")))))
+             all($actual[]; . as $ref | any($parents[]; same_parent($ref;.))) and
+             all($parents[]; . as $ref | any($actual[]; same_parent($ref;.)))))
     ' <<<"$route_json" >/dev/null 2>&1
 }
 
