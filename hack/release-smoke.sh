@@ -639,7 +639,7 @@ run_codeserver_row() {
         return 0
     fi
     id=$(jq -r '.spec.id' <<<"$instance")
-    host=$(jq -r '.spec.codeServerHost // empty' <<<"$instance")
+    host=$(jq -r '.codeServerUrl // empty' <<<"$instance" | sed -E 's#^https?://([^/:]+).*#\1#')
     if [[ -z "$host" || "$host" != *."$domain" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'code-server public hostname missing or outside configured domain'
         cleanup_row_ids "$row"
@@ -672,7 +672,7 @@ run_codeserver_row() {
         cleanup_row_ids "$row"
         return 0
     fi
-    pass_row "$row" "$((SECONDS-start))s" "phase=Running, code-server pod and public route verified ($host)"
+    pass_row "$row" "$((SECONDS-start))s" 'phase=Running, code-server pod and public route verified'
     cleanup_row_ids "$row"
 }
 
