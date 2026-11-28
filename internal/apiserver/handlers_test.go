@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -17,6 +18,54 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 )
+
+func TestRejectDuplicateEnvKeys(t *testing.T) {
+	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one","TOKEN":"two"}}`)); err == nil {
+		t.Fatal("duplicate env key accepted")
+	}
+	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one=two"}}`)); err != nil {
+		t.Fatalf("valid env body rejected: %v", err)
+	}
+}
+
+func TestCredentialHandlersNeverReturnSecretValues(t *testing.T) {
+	ts := newTestServer(t)
+	ts.creds = credentials.NewManager(ts.k8s, testNS)
+	ctx := withIdentity(actor.With(context.Background(), "local:alice"), Identity{Subject: "local:alice"}, "user")
+	const sentinel = "unique-secret-sentinel-370"
+	create := httptest.NewRequest(http.MethodPost, "/api/credentials", strings.NewReader(`{"name":"edit-me","kind":"env","envValues":{"TOKEN":"`+sentinel+`"}}`)).WithContext(ctx)
+	created := httptest.NewRecorder()
+	ts.handleCreateCredential(created, create)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create status %d: %s", created.Code, created.Body.String())
+	}
+	var meta credentials.Credential
+	if err := json.Unmarshal(created.Body.Bytes(), &meta); err != nil {
+		t.Fatal(err)
+	}
+	check := func(label, body string) {
+		t.Helper()
+		if strings.Contains(body, sentinel) {
+			t.Errorf("%s response contains secret sentinel", label)
+		}
+	}
+	check("create", created.Body.String())
+	listReq := httptest.NewRequest(http.MethodGet, "/api/credentials", nil).WithContext(ctx)
+	list := httptest.NewRecorder()
+	ts.handleListCredentials(list, listReq)
+	if list.Code != http.StatusOK {
+		t.Fatalf("list status %d: %s", list.Code, list.Body.String())
+	}
+	check("list", list.Body.String())
+	update := httptest.NewRequest(http.MethodPut, "/api/credentials/"+meta.ID, strings.NewReader(`{"envValues":{"TOKEN":"replacement"}}`)).WithContext(ctx)
+	update.SetPathValue("id", meta.ID)
+	updated := httptest.NewRecorder()
+	ts.handleUpdateCredential(updated, update)
+	if updated.Code != http.StatusOK {
+		t.Fatalf("update status %d: %s", updated.Code, updated.Body.String())
+	}
+	check("update", updated.Body.String())
+}
 
 func TestHandleRerunEmptyAndMalformedBody(t *testing.T) {
 	s := newTestServer(t)

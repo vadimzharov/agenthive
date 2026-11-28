@@ -165,6 +165,21 @@ func TestComputeUpdateAvailableOlderAndTask(t *testing.T) {
 	}
 }
 
+func TestCredentialUpdateFingerprintAndLegacyCompatibility(t *testing.T) {
+	legacy := &v1alpha1.RenderedWithStatus{ChartHash: "chart", HarnessHashes: map[string]string{"runtimeImage": "runtime"}}
+	if reasons := computeUpdateReasonsFromCR(legacy, "chart", map[string]string{"runtimeImage": "runtime", "credentialStamp.abc.token": "2026-01-02T00:00:00Z"}); len(reasons) != 0 {
+		t.Fatalf("legacy instance reasons = %v", reasons)
+	}
+	stored := &v1alpha1.RenderedWithStatus{ChartHash: "chart", HarnessHashes: map[string]string{"credentialStamp.abc.token": "old"}}
+	reasons := computeUpdateReasonsFromCR(stored, "chart", map[string]string{"credentialStamp.abc.token": "new"})
+	if len(reasons) != 1 || reasons[0] != "credential token changed" {
+		t.Fatalf("credential change reasons = %v", reasons)
+	}
+	if reasons := computeUpdateReasonsFromCR(stored, "chart", map[string]string{"credentialStamp.abc.token": "old"}); len(reasons) != 0 {
+		t.Fatalf("after sync reasons = %v", reasons)
+	}
+}
+
 func TestUpdateAvailableSettingsUnavailableDoesNotReportDriftCategories(t *testing.T) {
 	stored := &v1alpha1.RenderedWithStatus{
 		ChartHash:     "old-chart",

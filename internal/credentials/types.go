@@ -79,3 +79,17 @@ type CreateRequest struct {
 	RegistryUsername string `json:"registryUsername,omitempty"`
 	RegistryPassword string `json:"registryPassword,omitempty"`
 }
+
+// UpdateRequest changes credential material without ever returning it. Nil
+// fields preserve existing values; envValues is the complete desired key set.
+type UpdateRequest struct {
+	Name             *string            `json:"name,omitempty"`
+	Kind             *Kind              `json:"kind,omitempty"`
+	SSHPrivateKey    *string            `json:"sshPrivateKey,omitempty"`
+	SSHPublicKey     *string            `json:"sshPublicKey,omitempty"`
+	SSHKnownHosts    *string            `json:"sshKnownHosts,omitempty"`
+	EnvValues        map[string]*string `json:"envValues,omitempty"`
+	RegistryServer   *string            `json:"registryServer,omitempty"`
+	RegistryUsername *string            `json:"registryUsername,omitempty"`
+	RegistryPassword *string            `json:"registryPassword,omitempty"`
+}

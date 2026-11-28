@@ -888,6 +888,16 @@ func (s *Server) handleListCredentials(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) {
 	var req credentials.CreateRequest
+	body, readErr := io.ReadAll(r.Body)
+	if readErr != nil {
+		writeError(w, http.StatusBadRequest, readErr)
+		return
+	}
+	if err := rejectDuplicateEnvKeys(body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	r.Body = io.NopCloser(strings.NewReader(string(body)))
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
@@ -906,6 +916,73 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	default:
 		writeJSON(w, http.StatusCreated, cred)
 	}
+}
+
+func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) {
+	cred, ok := s.credentialFor(w, r, true)
+	if !ok {
+		return
+	}
+	var req credentials.UpdateRequest
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := rejectDuplicateEnvKeys(body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.creds.Update(r.Context(), cred.ID, req)
+	switch {
+	case errors.Is(err, credentials.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
+func rejectDuplicateEnvKeys(body []byte) error {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(body, &top); err != nil {
+		return nil
+	}
+	raw, ok := top["envValues"]
+	if !ok || string(raw) == "null" {
+		return nil
+	}
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return nil
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		tok, err := d.Token()
+		if err != nil {
+			return err
+		}
+		key, ok := tok.(string)
+		if !ok {
+			return errors.New("invalid envValues object")
+		}
+		if seen[key] {
+			return fmt.Errorf("duplicate env key %q", key)
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := d.Decode(&value); err != nil {
+			return err
+		}
+	}
+	_, err := d.Token()
+	return err
 }
 
 func (s *Server) handleShareCredential(w http.ResponseWriter, r *http.Request) {

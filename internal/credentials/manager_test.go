@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -53,6 +54,126 @@ func TestCreateUsesIDAndOwnerMetadata(t *testing.T) {
 		t.Fatalf("secret labels = %#v", secret.Labels)
 	}
 }
+
+func TestCredentialMetadataNeverContainsSecretMaterial(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	const sentinel = "sentinel-credential-secret-value"
+	created, err := manager.Create(ctx, CreateRequest{Name: "sentinel", Kind: KindEnv, EnvValues: map[string]string{"TOKEN": sentinel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := "replacement-secret"
+	updated, err := manager.Update(ctx, created.ID, UpdateRequest{EnvValues: map[string]*string{"TOKEN": &replacement}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := manager.List(ctx, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, response := range []any{created, updated, list} {
+		encoded, err := json.Marshal(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), sentinel) || strings.Contains(string(encoded), replacement) {
+			t.Fatalf("credential response contains secret material: %s", encoded)
+		}
+	}
+}
+
+func TestUpdateRegistryKeepsOrReplacesPairedLogin(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	cred, err := manager.Create(ctx, CreateRequest{Name: "registry", Kind: KindRegistry, RegistryServer: "registry.example", RegistryUsername: "before", RegistryPassword: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Update(ctx, cred.ID, UpdateRequest{RegistryUsername: strPtr("only-one")}); err == nil {
+		t.Fatal("partial registry replacement accepted")
+	}
+	if _, err := manager.Update(ctx, cred.ID, UpdateRequest{RegistryServer: strPtr("other.example")}); err == nil {
+		t.Fatal("registry server change accepted")
+	}
+	username, password := "after", "new"
+	if _, err := manager.Update(ctx, cred.ID, UpdateRequest{RegistryUsername: &username, RegistryPassword: &password}); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(cred.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Auths map[string]struct {
+			Auth string `json:"auth"`
+		} `json:"auths"`
+	}
+	if err := json.Unmarshal(secret.Data[corev1.DockerConfigJsonKey], &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auths["registry.example"].Auth != base64.StdEncoding.EncodeToString([]byte("after:new")) {
+		t.Fatalf("registry auth not replaced: %#v", cfg.Auths)
+	}
+}
+
+func TestUpdateEnvKeepsReplacesAndRemovesValues(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	created, err := manager.Create(ctx, CreateRequest{Name: "bundle", Kind: KindEnv, EnvValues: map[string]string{"KEEP": "old", "DROP": "gone", "REMOVE": "gone"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdSecret, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdSecret.Data = map[string][]byte{"KEEP": []byte("old"), "DROP": []byte("gone"), "REMOVE": []byte("gone")}
+	createdSecret.StringData = nil
+	if _, err := client.CoreV1().Secrets("agenthive").Update(ctx, createdSecret, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	replacement := "new"
+	updated, err := manager.Update(ctx, created.ID, UpdateRequest{Name: strPtr("bundle"), Kind: kindPtr(KindEnv), EnvValues: map[string]*string{"KEEP": nil, "DROP": &replacement, "ADD": &replacement}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.UpdatedAt.IsZero() || updated.Name != created.Name {
+		t.Fatalf("updated metadata = %#v", updated)
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["KEEP"]) != "old" || string(secret.Data["DROP"]) != "new" || string(secret.Data["ADD"]) != "new" {
+		t.Fatalf("updated secret keys/values unexpected: %#v", secret.Data)
+	}
+	if _, ok := secret.Data["REMOVE"]; ok {
+		t.Fatal("unexpected removed key")
+	}
+	if _, err := manager.Update(ctx, created.ID, UpdateRequest{Name: strPtr("renamed"), EnvValues: map[string]*string{"KEEP": nil}}); err == nil {
+		t.Fatal("name change accepted")
+	}
+}
+
+func TestValidateEnvKeys(t *testing.T) {
+	for _, key := range []string{"TOKEN", "_TOKEN", "a1"} {
+		if err := ValidateEnvValues(map[string]string{key: "value"}); err != nil {
+			t.Errorf("valid key %q: %v", key, err)
+		}
+	}
+	for _, key := range []string{"", "1TOKEN", "bad-key", "BAD.KEY"} {
+		if err := ValidateEnvValues(map[string]string{key: "value"}); err == nil {
+			t.Errorf("invalid key %q accepted", key)
+		}
+	}
+}
+
+func strPtr(s string) *string { return &s }
+func kindPtr(k Kind) *Kind    { return &k }
 
 func TestListFiltersOwnerAndIncludesShared(t *testing.T) {
 	client := fake.NewSimpleClientset()
@@ -301,6 +422,39 @@ func TestMetadataResolutionAndAccessibleIDs(t *testing.T) {
 	}
 	if _, found, err := manager.ResolveCredentialName(alice, "deploy", nil); err != nil || found {
 		t.Fatalf("empty allowlist found=%v err=%v", found, err)
+	}
+}
+
+func TestCredentialMetadataListUsesSingleConfigMapList(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	for i := 0; i < 3; i++ {
+		if _, err := manager.Create(context.Background(), CreateRequest{Name: "cred-" + string(rune('a'+i)), Kind: KindEnv, EnvValues: map[string]string{"TOKEN": "sentinel"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.ClearActions()
+	items, err := manager.CredentialMetadataList(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("metadata count = %d, want 3", len(items))
+	}
+	var lists, gets int
+	for _, action := range client.Actions() {
+		if action.GetResource().Resource != "configmaps" {
+			continue
+		}
+		switch action.GetVerb() {
+		case "list":
+			lists++
+		case "get":
+			gets++
+		}
+	}
+	if lists != 1 || gets != 0 {
+		t.Fatalf("credential metadata actions: %d lists, %d gets; want 1 list and no gets", lists, gets)
 	}
 }
 

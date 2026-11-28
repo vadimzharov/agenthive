@@ -1,26 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { KeyRound, Plus, Container, Trash2, Users } from "lucide-react";
+import { KeyRound, Plus, Container, Trash2, Users, Pencil } from "lucide-react";
 import { Card } from "./ui/card";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input, Textarea } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
-
-function parseEnvLines(raw) {
-  const out = {};
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const idx = trimmed.indexOf("=");
-    if (idx === -1) continue;
-    out[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1);
-  }
-  return out;
-}
+import { insertPastedRows, parseEnvPaste, serializeEnvRows, validateEnvRows } from "../lib/credentialEnv";
 
 const EMPTY_SSH_FORM = { name: "", sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" };
 const EMPTY_ENV_FORM = { name: "", envValuesRaw: "" };
@@ -29,12 +19,15 @@ const EMPTY_REGISTRY_FORM = { name: "", registryServer: "", registryUsername: ""
 export function CredentialsPage({ user, authMode }) {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env" | "registry"
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
   const [registryForm, setRegistryForm] = useState(EMPTY_REGISTRY_FORM);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [shareTarget, setShareTarget] = useState(null);
+  const [editTarget, setEditTarget] = useState(null);
+  const [showTyped, setShowTyped] = useState(false);
   const isAdmin = user?.role === "admin";
   const showOwners = !!authMode && authMode !== "none" && isAdmin;
   const canManage = (credential) => isAdmin || effectiveOwner(credential.owner) === effectiveOwner(user?.subject);
@@ -52,36 +45,69 @@ export function CredentialsPage({ user, authMode }) {
   }
 
   function openSSH() {
+    setEditTarget(null);
+    setShowTyped(false);
     setError("");
     setSshForm(EMPTY_SSH_FORM);
     setActiveForm("ssh");
   }
 
   function openEnv() {
+    setEditTarget(null);
+    setShowTyped(false);
     setError("");
-    setEnvForm(EMPTY_ENV_FORM);
+    setEnvForm({ name: "", rows: [] });
     setActiveForm("env");
   }
 
   function openRegistry() {
+    setEditTarget(null);
+    setShowTyped(false);
     setError("");
     setRegistryForm(EMPTY_REGISTRY_FORM);
     setActiveForm("registry");
   }
 
+  function editCredential(c) {
+    setError(""); setEditTarget(c); setShowTyped(false);
+    if (c.kind === "ssh") {
+      setSshForm({ name: c.name, sshPrivateKey: "", sshPublicKey: "", sshKnownHosts: "" }); setActiveForm("ssh");
+    } else if (c.kind === "env") {
+      setEnvForm({ name: c.name, rows: (c.envKeys || []).map((key) => ({ key, value: "", unchanged: true })) }); setActiveForm("env");
+    } else {
+      setRegistryForm({ name: c.name, registryServer: c.registryServer, registryUsername: "", registryPassword: "" }); setActiveForm("registry");
+    }
+  }
+
   async function submitSSH(ev) {
     ev.preventDefault();
+    if (editTarget) return submitUpdate({ name: sshForm.name, kind: "ssh", ...(sshForm.sshPrivateKey ? { sshPrivateKey: sshForm.sshPrivateKey } : {}), ...(sshForm.sshPublicKey ? { sshPublicKey: sshForm.sshPublicKey } : {}), ...(sshForm.sshKnownHosts ? { sshKnownHosts: sshForm.sshKnownHosts } : {}) });
     await submit({ name: sshForm.name, kind: "ssh", ...sshForm });
   }
 
   async function submitEnv(ev) {
     ev.preventDefault();
-    await submit({ name: envForm.name, kind: "env", envValues: parseEnvLines(envForm.envValuesRaw) });
+    if (editTarget) {
+      const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
+      return submitUpdate({ name: envForm.name, kind: "env", envValues: serializeEnvRows(envForm.rows || []) });
+    }
+    const validation = validateEnvRows(envForm.rows || []); if (validation) { setError(validation); return; }
+    await submit({ name: envForm.name, kind: "env", envValues: Object.fromEntries(envForm.rows.map(({key,value}) => [key,value])) });
   }
 
   async function submitRegistry(ev) {
     ev.preventDefault();
+    if (editTarget) {
+      if (!!registryForm.registryUsername !== !!registryForm.registryPassword) { setError("Enter both username and password to replace registry credentials."); return; }
+      return submitUpdate({ name: registryForm.name, kind: "registry", registryServer: registryForm.registryServer, ...(registryForm.registryUsername ? { registryUsername: registryForm.registryUsername, registryPassword: registryForm.registryPassword } : {}) });
+    }
     await submit({ name: registryForm.name, kind: "registry", ...registryForm });
+  }
+
+  async function submitUpdate(payload) {
+    setError(""); setNotice("");
+    try { await api.updateCredential(editTarget.id, payload); setActiveForm(null); setEditTarget(null); await refresh(); setNotice("Saved. Agents using this credential show an update; apply it to pick up the change."); }
+    catch (err) { setError(err.message); }
   }
 
   async function submit(payload) {
@@ -89,6 +115,7 @@ export function CredentialsPage({ user, authMode }) {
     try {
       await api.createCredential(payload);
       setActiveForm(null);
+      setEditTarget(null);
       setSshForm(EMPTY_SSH_FORM);
       setEnvForm(EMPTY_ENV_FORM);
       setRegistryForm(EMPTY_REGISTRY_FORM);
@@ -146,6 +173,8 @@ export function CredentialsPage({ user, authMode }) {
           </Button>
         </div>
       </div>
+      {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
+      {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 
       <Card className="overflow-hidden">
         <Table>
@@ -192,6 +221,7 @@ export function CredentialsPage({ user, authMode }) {
                           <Users className="h-3.5 w-3.5" /> {c.shared ? "Unshare" : "Share"}
                         </Button>
                       )}
+                      {canManage(c) && <Button variant="secondary" size="sm" className="mr-2" onClick={() => editCredential(c)}><Pencil className="h-3.5 w-3.5" /> Edit</Button>}
                       {canManage(c) && <Button
                         variant="danger"
                         size="sm"
@@ -211,14 +241,16 @@ export function CredentialsPage({ user, authMode }) {
 
       <Dialog open={activeForm === "ssh"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent>
-          <DialogHeader title="New SSH key" />
+          <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} />
           <form onSubmit={submitSSH}>
             <DialogBody>
+              <label className="text-xs flex items-center gap-1 mb-2"><Checkbox checked={showTyped} onCheckedChange={(v) => setShowTyped(v === true)} /> Show typed values</label>
               <Field label="Name">
                 <Input
                   required
                   pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
+                  readOnly={!!editTarget}
                   placeholder="github-deploy-key"
                   value={sshForm.name}
                   onChange={(e) => setSshForm((f) => ({ ...f, name: e.target.value }))}
@@ -227,18 +259,19 @@ export function CredentialsPage({ user, authMode }) {
               <p className="text-xs text-muted-foreground mb-2">
                 A dedicated deploy keypair for opencode's own git clone/push -- not your real ~/.ssh.
               </p>
-              <Field label="Private key">
+              <Field label="Private key" hint={editTarget ? "Stored value hidden. Enter a replacement or leave blank to keep it." : undefined}>
                 <Textarea
-                  required
+                  required={!editTarget}
                   rows={4}
-                  placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
+                  placeholder={editTarget ? "•••••••• (stored value hidden)" : "-----BEGIN OPENSSH PRIVATE KEY-----"}
+                  style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
                   value={sshForm.sshPrivateKey}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshPrivateKey: e.target.value }))}
                 />
               </Field>
-              <Field label="Public key">
+              <Field label="Public key" hint={editTarget ? "Stored value hidden. Leave blank to keep it." : undefined}>
                 <Textarea
-                  rows={2}
+                  rows={2} placeholder={editTarget ? "•••••••• (stored value hidden)" : "ssh-ed25519 ..."} style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
                   value={sshForm.sshPublicKey}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshPublicKey: e.target.value }))}
                 />
@@ -257,7 +290,8 @@ export function CredentialsPage({ user, authMode }) {
               >
                 <Textarea
                   rows={3}
-                  placeholder="github.com ssh-ed25519 ..."
+                  placeholder={editTarget ? "•••••••• (stored value hidden)" : "github.com ssh-ed25519 ..."}
+                  style={{ WebkitTextSecurity: showTyped ? "none" : "disc" }}
                   value={sshForm.sshKnownHosts}
                   onChange={(e) => setSshForm((f) => ({ ...f, sshKnownHosts: e.target.value }))}
                 />
@@ -276,7 +310,7 @@ export function CredentialsPage({ user, authMode }) {
 
       <Dialog open={activeForm === "env"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent>
-          <DialogHeader title="New env bundle" />
+          <DialogHeader title={editTarget ? `Edit env bundle: ${editTarget.name}` : "New env bundle"} />
           <form onSubmit={submitEnv}>
             <DialogBody>
               <Field label="Name">
@@ -284,19 +318,23 @@ export function CredentialsPage({ user, authMode }) {
                   required
                   pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
+                  readOnly={!!editTarget}
                   placeholder="github-token"
                   value={envForm.name}
                   onChange={(e) => setEnvForm((f) => ({ ...f, name: e.target.value }))}
                 />
               </Field>
-              <Field label="One KEY=VALUE per line">
-                <Textarea
-                  required
-                  rows={5}
-                  placeholder="GH_TOKEN=ghp_..."
-                  value={envForm.envValuesRaw}
-                  onChange={(e) => setEnvForm((f) => ({ ...f, envValuesRaw: e.target.value }))}
-                />
+              <Field label="Environment keys and values" hint={editTarget ? "Existing values are hidden. Leave a row unchanged to keep it; removing a row deletes that key." : "Paste KEY=VALUE lines to add rows. Values are hidden after save."}>
+                {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={`${row.key}-${index}`}>
+                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: insertPastedRows(f.rows || [], index, raw) })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
+                  <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} />
+                  <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}>Remove</Button>
+                </div>)}
+                <div className="flex gap-2">
+                  <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: [...(f.rows || []), { key:"", value:"", unchanged:false }] }))}>Add row</Button>
+                  <span className="text-xs text-muted-foreground">Paste KEY=VALUE lines into a key field to add rows.</span>
+                  <label className="text-xs flex items-center gap-1"><Checkbox checked={showTyped} onCheckedChange={(v)=>setShowTyped(v === true)} /> Show values while typing</label>
+                </div>
               </Field>
               {error && <p className="text-sm text-destructive mb-2">{error}</p>}
             </DialogBody>
@@ -312,12 +350,13 @@ export function CredentialsPage({ user, authMode }) {
 
       <Dialog open={activeForm === "registry"} onOpenChange={(v) => !v && setActiveForm(null)}>
         <DialogContent>
-          <DialogHeader title="New registry credential" />
+          <DialogHeader title={editTarget ? `Edit registry credential: ${editTarget.name}` : "New registry credential"} />
           <form onSubmit={submitRegistry}>
             <DialogBody>
               <Field label="Name">
                 <Input
-                  required
+                  required={!editTarget}
+                  readOnly={!!editTarget}
                   pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?"
                   maxLength={63}
                   placeholder="ghcr-push"
@@ -333,22 +372,24 @@ export function CredentialsPage({ user, authMode }) {
                 <Input
                   required
                   placeholder="ghcr.io"
+                  readOnly={!!editTarget}
                   value={registryForm.registryServer}
                   onChange={(e) => setRegistryForm((f) => ({ ...f, registryServer: e.target.value }))}
                 />
               </Field>
-              <Field label="Username">
+              <Field label="Username" hint={editTarget ? "Stored username hidden. Enter both username and password to replace them." : undefined}>
                 <Input
-                  required
-                  placeholder="your-github-username"
+                  required={!editTarget}
+                  placeholder={editTarget ? "•••••••• (stored value hidden)" : "your-github-username"}
+                  type={showTyped ? "text" : "password"}
                   value={registryForm.registryUsername}
                   onChange={(e) => setRegistryForm((f) => ({ ...f, registryUsername: e.target.value }))}
                 />
               </Field>
-              <Field label="Password" hint="(a classic PAT with write:packages, for ghcr.io)">
+              <Field label="Password" hint={editTarget ? "Stored value hidden. Leave blank to keep username and password." : "(a classic PAT with write:packages, for ghcr.io)"}>
                 <Input
-                  required
-                  type="password"
+                  required={!editTarget}
+                  type={showTyped ? "text" : "password"}
                   autoComplete="new-password"
                   value={registryForm.registryPassword}
                   onChange={(e) => setRegistryForm((f) => ({ ...f, registryPassword: e.target.value }))}

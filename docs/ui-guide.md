@@ -911,6 +911,15 @@ var bundles (`ANTHROPIC_API_KEY`, `LLM_API_KEY`, `GH_TOKEN`, ...) and
 registry logins. Values are never shown again after creation, only the name
 and, for env bundles, the variable names.
 
+Use **Edit** to replace credential material. SSH fields and registry
+username/password are masked replace-only inputs; blank fields keep the stored
+value. Registry username and password must be replaced together. Env bundles
+use key/value rows: existing values remain hidden and unchanged until typed
+over, removing a row removes that key, and pasted `KEY=VALUE` lines split at
+the first `=`. Editing saves the library value only. Attached instances show an
+available update; apply their normal Update to copy the new value, then restart
+when the instance reports one is pending.
+
 ### Credentials in multi-user mode
 
 In `auth.mode=local` and `auth.mode=proxy`, credentials are personal by

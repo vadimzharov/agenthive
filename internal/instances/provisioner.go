@@ -1545,9 +1545,10 @@ func (p *Provisioner) List(ctx context.Context) ([]*Instance, error) {
 		log.Printf("warning: could not compare instance fingerprints for list: %v", settingsErr)
 	}
 	currentChartHash := ChartHash()
+	credentialMetadata := p.credentialMetadata(ctx)
 	out := make([]*Instance, 0, len(specs))
 	for _, spec := range specs {
-		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs), settingsErr, currentChartHash))
+		out = append(out, p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs, credentialMetadata), settingsErr, currentChartHash))
 	}
 	return out, nil
 }
@@ -1607,17 +1608,56 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 	if err != nil {
 		log.Printf("warning: could not compare instance fingerprint for %q: %v", spec.Name, err)
 	}
-	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs), err, ChartHash())
+	return p.toInstanceWithLibraryAndFingerprint(ctx, spec, library, p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx)), err, ChartHash())
 }
 
 // specRenderInputs adds one spec's capability definition hashes (only the
 // capabilities it has) to the fleet-wide render inputs, as the render path
 // does. List and Get must both use it: without the hashes every agent with
 // an extension capability looks outdated ("capability <id> changed").
-func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs) renderInputs {
+func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs, credentials map[string]CredentialMetadata) renderInputs {
 	in := shared
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+	if _, ok := p.creds.(CredentialMetadataReader); ok {
+		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
+		ids = append(ids, credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)...)
+		if id := firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName); id != "" {
+			ids = append(ids, id)
+		}
+		for _, id := range ids {
+			meta, found := credentials[id]
+			if !found {
+				continue
+			}
+			if !meta.UpdatedAt.IsZero() {
+				if in.credentialStamps == nil {
+					in.credentialStamps = map[string]string{}
+				}
+				in.credentialStamps[id+"."+meta.Name] = meta.UpdatedAt.UTC().Format(time.RFC3339Nano)
+			}
+		}
+	}
 	return in
+}
+
+func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]CredentialMetadata {
+	reader, ok := p.creds.(CredentialMetadataLister)
+	if !ok {
+		return nil
+	}
+	items, err := reader.CredentialMetadataList(ctx)
+	if err != nil {
+		log.Printf("warning: could not load credential metadata: %v", err)
+		return nil
+	}
+	out := make(map[string]CredentialMetadata, len(items)*2)
+	for _, item := range items {
+		out[item.ID] = item
+		if _, exists := out[item.Name]; !exists {
+			out[item.Name] = item
+		}
+	}
+	return out
 }
 
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
@@ -1769,6 +1809,9 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		for id, hash := range inputs.capabilityHashes {
 			currentHarnessHashes["capability."+id+".definition"] = hash
 		}
+	}
+	for name, stamp := range inputs.credentialStamps {
+		currentHarnessHashes["credentialStamp."+name] = stamp
 	}
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
 	// Buildkit cert expiry check (stored in status, no Secret reads).

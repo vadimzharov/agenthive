@@ -462,7 +462,7 @@ func (p *Provisioner) applyCreate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		// Compute capability definition hashes for update detection (#325).
-		inputs = p.specRenderInputs(ctx, spec, inputs)
+		inputs = p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx))
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).
@@ -608,7 +608,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			return err
 		}
 		// Compute capability definition hashes for update detection (#325).
-		inputs = p.specRenderInputs(ctx, spec, inputs)
+		inputs = p.specRenderInputs(ctx, spec, inputs, p.credentialMetadata(ctx))
 		renderedWith = computeRenderedWith(spec, inputs)
 		psaLevel, _ := podSecurityFor(spec)
 		// Build extension additions from AgentCapability CRs (#325).

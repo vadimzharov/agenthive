@@ -557,13 +557,13 @@ func TestSpecRenderInputsNoFalseUpdate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rendered := p.specRenderInputs(ctx, spec, shared)
+	rendered := p.specRenderInputs(ctx, spec, shared, nil)
 	if rendered.capabilityHashes["registry"] == "" {
 		t.Fatalf("no registry definition hash: %v", rendered.capabilityHashes)
 	}
 	spec.RenderedWithCR = computeRenderedWith(spec, rendered).toCR()
 
-	if got := computeUpdateAvailable(spec, p.specRenderInputs(ctx, spec, shared), nil, ChartHash()); got != nil {
+	if got := computeUpdateAvailable(spec, p.specRenderInputs(ctx, spec, shared, nil), nil, ChartHash()); got != nil {
 		t.Errorf("update available right after rendering: %v", got.Reasons)
 	}
 	// The old List behaviour (shared inputs, no per-spec hashes) reports a
