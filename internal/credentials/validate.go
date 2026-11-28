@@ -3,11 +3,26 @@ package credentials
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
 	"k8s.io/apimachinery/pkg/util/validation"
 )
+
+var envKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+func ValidateEnvValues(values map[string]string) error {
+	if len(values) == 0 {
+		return fmt.Errorf("envValues must have at least one entry for an env credential")
+	}
+	for key := range values {
+		if !envKeyPattern.MatchString(key) {
+			return fmt.Errorf("invalid env key %q", key)
+		}
+	}
+	return nil
+}
 
 // ValidateName checks a credential name is safe to use as a Kubernetes
 // object name component (it becomes part of both a ConfigMap and a Secret

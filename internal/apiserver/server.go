@@ -270,6 +270,7 @@ func (s *Server) routes() {
 
 	s.route("GET /api/credentials", userFiltered, s.handleListCredentials)
 	s.route("POST /api/credentials", user, s.handleCreateCredential)
+	s.route("PUT /api/credentials/{id}", owner, s.handleUpdateCredential)
 	s.route("DELETE /api/credentials/{id}", owner, s.handleDeleteCredential)
 	s.route("PUT /api/credentials/{id}/shared", admin, s.handleShareCredential)
 

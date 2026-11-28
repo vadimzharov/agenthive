@@ -49,6 +49,7 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"POST /api/saved-configs/{id}/edit-session/save":  false,
 	"GET /api/credentials":                            true,
 	"POST /api/credentials":                           false,
+	"PUT /api/credentials/{id}":                       false,
 	"DELETE /api/credentials/{id}":                    false,
 	"PUT /api/credentials/{id}/shared":                false,
 	"GET /api/custom-skills":                          true,

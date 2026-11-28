@@ -865,6 +865,27 @@ func (s *Server) handleCreateCredential(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+func (s *Server) handleUpdateCredential(w http.ResponseWriter, r *http.Request) {
+	cred, ok := s.credentialFor(w, r, true)
+	if !ok {
+		return
+	}
+	var req credentials.UpdateRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.creds.Update(r.Context(), cred.ID, req)
+	switch {
+	case errors.Is(err, credentials.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case err != nil:
+		writeError(w, http.StatusBadRequest, err)
+	default:
+		writeJSON(w, http.StatusOK, updated)
+	}
+}
+
 func (s *Server) handleShareCredential(w http.ResponseWriter, r *http.Request) {
 	cred, ok := s.credentialFor(w, r, true)
 	if !ok {

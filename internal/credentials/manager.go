@@ -179,8 +179,8 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 			"known_hosts":    req.SSHKnownHosts,
 		}
 	case KindEnv:
-		if len(req.EnvValues) == 0 {
-			return nil, fmt.Errorf("envValues must have at least one entry for an env credential")
+		if err := ValidateEnvValues(req.EnvValues); err != nil {
+			return nil, err
 		}
 		secretData = req.EnvValues
 		cred.EnvKeys = sortedKeys(req.EnvValues)
@@ -237,6 +237,145 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest) (*Credential, e
 		_ = m.k8s.CoreV1().Secrets(m.namespace).Delete(ctx, name, metav1.DeleteOptions{})
 		_ = m.releaseClaim(ctx, cred)
 		return nil, err
+	}
+	return &cred, nil
+}
+
+// Update replaces only supplied secret fields. It writes the Secret first,
+// then updates metadata; on metadata failure the old Secret is restored.
+func (m *Manager) Update(ctx context.Context, id string, req UpdateRequest) (*Credential, error) {
+	if !validID(id) {
+		return nil, ErrNotFound
+	}
+	cms := m.k8s.CoreV1().ConfigMaps(m.namespace)
+	cm, err := cms.Get(ctx, objectName(id), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	var cred Credential
+	if err := json.Unmarshal([]byte(cm.Data[metaKey]), &cred); err != nil {
+		return nil, fmt.Errorf("reading credential metadata: %w", err)
+	}
+	if req.Name != nil && *req.Name != cred.Name {
+		return nil, fmt.Errorf("credential name is immutable")
+	}
+	if req.Kind != nil && *req.Kind != cred.Kind {
+		return nil, fmt.Errorf("credential kind is immutable")
+	}
+	secrets := m.k8s.CoreV1().Secrets(m.namespace)
+	secret, err := secrets.Get(ctx, objectName(id), metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	oldData := map[string][]byte{}
+	for k, v := range secret.Data {
+		oldData[k] = append([]byte(nil), v...)
+	}
+	data := map[string][]byte{}
+	for k, v := range oldData {
+		data[k] = v
+	}
+	switch cred.Kind {
+	case KindSSH:
+		for field, key := range map[string]string{"sshPrivateKey": "id_ed25519", "sshPublicKey": "id_ed25519.pub", "sshKnownHosts": "known_hosts"} {
+			var value *string
+			switch field {
+			case "sshPrivateKey":
+				value = req.SSHPrivateKey
+			case "sshPublicKey":
+				value = req.SSHPublicKey
+			case "sshKnownHosts":
+				value = req.SSHKnownHosts
+			}
+			if value == nil {
+				continue
+			}
+			normalized := NormalizePastedSSHText(*value)
+			if field == "sshPrivateKey" {
+				if err := ValidateSSHPrivateKey(normalized); err != nil {
+					return nil, err
+				}
+			} else if field == "sshPublicKey" && normalized != "\n" {
+				if err := ValidateSSHPublicKey(normalized); err != nil {
+					return nil, err
+				}
+			}
+			if *value == "" && field != "sshPrivateKey" {
+				delete(data, key)
+			} else {
+				data[key] = []byte(normalized)
+			}
+		}
+		if len(data["id_ed25519"]) == 0 {
+			return nil, fmt.Errorf("sshPrivateKey must remain present")
+		}
+	case KindEnv:
+		if req.EnvValues == nil {
+			return nil, fmt.Errorf("envValues is required for env updates")
+		}
+		merged := map[string]string{}
+		for key, value := range req.EnvValues {
+			if !envKeyPattern.MatchString(key) {
+				return nil, fmt.Errorf("invalid env key %q", key)
+			}
+			if value == nil {
+				old, ok := oldData[key]
+				if !ok {
+					return nil, fmt.Errorf("new env key %q must have a value", key)
+				}
+				merged[key] = string(old)
+			} else {
+				merged[key] = *value
+			}
+		}
+		if err := ValidateEnvValues(merged); err != nil {
+			return nil, err
+		}
+		data = map[string][]byte{}
+		for k, v := range merged {
+			data[k] = []byte(v)
+		}
+		cred.EnvKeys = sortedKeys(merged)
+	case KindRegistry:
+		if req.RegistryServer != nil && strings.TrimSpace(*req.RegistryServer) != cred.RegistryServer {
+			return nil, fmt.Errorf("registry server is immutable")
+		}
+		if (req.RegistryUsername == nil) != (req.RegistryPassword == nil) {
+			return nil, fmt.Errorf("registry username and password must be replaced together")
+		}
+		if req.RegistryUsername != nil {
+			u, p := strings.TrimSpace(*req.RegistryUsername), strings.TrimSpace(*req.RegistryPassword)
+			if u == "" || p == "" {
+				return nil, fmt.Errorf("registry username and password are required")
+			}
+			data[corev1.DockerConfigJsonKey] = []byte(GenerateDockerConfigJSON(cred.RegistryServer, u, p))
+		}
+	default:
+		return nil, fmt.Errorf("unknown credential kind %q", cred.Kind)
+	}
+	previous := secret.DeepCopy()
+	secret.Data = data
+	if _, err = secrets.Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+		return nil, fmt.Errorf("updating credential secret: %w", err)
+	}
+	if a := actor.From(ctx); a != "" {
+		cred.UpdatedBy = a
+	}
+	cred.UpdatedAt = time.Now().UTC()
+	encoded, err := json.Marshal(cred)
+	if err == nil {
+		cm.Data[metaKey] = string(encoded)
+		_, err = cms.Update(ctx, cm, metav1.UpdateOptions{})
+	}
+	if err != nil {
+		_, restoreErr := secrets.Update(ctx, previous, metav1.UpdateOptions{})
+		if restoreErr != nil {
+			return nil, fmt.Errorf("updating metadata failed (%v) and secret rollback failed: %w", err, restoreErr)
+		}
+		return nil, fmt.Errorf("updating credential metadata: %w", err)
 	}
 	return &cred, nil
 }
