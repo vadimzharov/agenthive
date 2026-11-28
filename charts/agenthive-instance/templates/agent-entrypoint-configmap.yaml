@@ -14,3 +14,5 @@ data:
     {{- .Files.Get "files/claude-entrypoint.sh" | nindent 4 }}
   codex-entrypoint.sh: |
     {{- .Files.Get "files/codex-entrypoint.sh" | nindent 4 }}
+  task-wait.sh: |
+    {{- .Files.Get "files/task-wait.sh" | nindent 4 }}

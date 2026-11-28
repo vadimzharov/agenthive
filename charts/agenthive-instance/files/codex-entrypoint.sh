@@ -92,6 +92,7 @@ cd "${AGENT_WORKDIR:-/workspace}" 2>/dev/null || cd /workspace 2>/dev/null || tr
 # docs describe this flag as intended for exactly this kind of isolated,
 # unattended environment.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+    . /etc/agent-entrypoint/task-wait.sh
     exec codex exec "$AGENT_TASK_INSTRUCTIONS" --dangerously-bypass-approvals-and-sandbox
 fi
 

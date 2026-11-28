@@ -110,6 +110,17 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 		startedAt = p.taskContainerStartedAt(ctx, spec)
 	}
 
+	// Read the agent container's exit code to set a workload-named failure
+	// reason for known readiness-timeout exit codes (42 = buildkitd, 43 = registry).
+	// spec comes from the CR (crToSpec), so WorkloadMessage still holds
+	// whatever observe last wrote, e.g. the interim "waiting for output to
+	// be captured". Reset it: a terminal task keeps a message only when it
+	// failed on a readiness timeout.
+	spec.WorkloadMessage = ""
+	if status == "Failed" {
+		spec.WorkloadMessage = taskWorkloadMessage(ctx, p.k8s, spec)
+	}
+
 	// Determine taskCompletedAt from the agent container's finishedAt,
 	// falling back to the Job's completionTime, then to now.
 	completedAt := taskContainerFinishedAt(ctx, p.k8s, spec)
@@ -149,4 +160,42 @@ func (p *Provisioner) taskPodLog(ctx context.Context, spec StoredSpec) (string, 
 		raw = raw[len(raw)-taskOutputCap:]
 	}
 	return StripANSI(string(raw)), nil
+}
+
+// taskWorkloadMessage reads the agent container's exit code from the task pod
+// and returns a workload-named failure message for known readiness-timeout
+// exit codes (42 = buildkitd, 43 = registry). Returns empty string for other
+// exit codes or if the container status is unavailable.
+func taskWorkloadMessage(ctx context.Context, client kubernetes.Interface, spec StoredSpec) string {
+	pod, err := findTaskPod(ctx, client, spec)
+	if err != nil {
+		return ""
+	}
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.Name != "agent" || cs.State.Terminated == nil {
+			continue
+		}
+		exitCode := cs.State.Terminated.ExitCode
+		switch exitCode {
+		case 42:
+			return "timed out waiting for buildkitd after " + taskReadinessTimeout(pod) + "s"
+		case 43:
+			return "timed out waiting for registry after " + taskReadinessTimeout(pod) + "s"
+		}
+	}
+	return ""
+}
+
+func taskReadinessTimeout(pod *corev1.Pod) string {
+	for _, c := range pod.Spec.Containers {
+		if c.Name != "agent" {
+			continue
+		}
+		for _, e := range c.Env {
+			if e.Name == "AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS" {
+				return e.Value
+			}
+		}
+	}
+	return "300"
 }

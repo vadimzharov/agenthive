@@ -739,6 +739,7 @@ func (p *Provisioner) applyRerun(ctx context.Context, cr *v1alpha1.AgentInstance
 		s.TaskStatus = "Running"
 		s.TaskStartedAt = nil
 		s.TaskCompletedAt = nil
+		s.WorkloadMessage = ""
 		s.ObservedTaskRun = EffectiveTaskRun(spec.TaskRun)
 	}); err != nil {
 		return applyResult{}, fmt.Errorf("resetting task status: %w", err)
