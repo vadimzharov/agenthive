@@ -3,6 +3,7 @@ import { Button } from "./ui/button";
 import { RotateCcw, ChevronDown, ChevronUp } from "lucide-react";
 import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
+import { instructionsOverflow } from "../lib/instructionsOverflow";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
 const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
@@ -55,6 +56,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 	const [instructionsExpanded, setInstructionsExpanded] = useState(readExpandedFromStorage);
 	const [instructionsOverflow, setInstructionsOverflow] = useState(false);
 	const instructionsRef = useRef(null);
+	const logPreRef = useRef(null);
 
 	followRef.current = follow;
 
@@ -90,18 +92,44 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 	}, []);
 
 	// Measure whether instructions overflow the two-line clamp.
+	// Uses the pure instructionsOverflow function so the decision is
+	// stable regardless of the current expanded/collapsed state.
 	useLayoutEffect(() => {
 		const el = instructionsRef.current;
 		if (!el) return;
 		const check = () => {
-			// scrollHeight > clientHeight means content exceeds the clamp.
-			setInstructionsOverflow(el.scrollHeight > el.clientHeight);
+			const style = getComputedStyle(el);
+			const lineHeight = parseFloat(style.lineHeight);
+			const paddingTop = parseFloat(style.paddingTop);
+			const paddingBottom = parseFloat(style.paddingBottom);
+			setInstructionsOverflow(
+				instructionsOverflow(
+					el.scrollHeight,
+					lineHeight,
+					paddingTop,
+					paddingBottom,
+				),
+			);
 		};
 		check();
 		const ro = new ResizeObserver(check);
 		ro.observe(el);
 		return () => ro.disconnect();
 	}, [instance?.spec.taskInstructions]);
+
+	// Re-pin to bottom when the log <pre> is resized (e.g. because the
+	// instructions panel expanded and shrank the available height).
+	useEffect(() => {
+		const el = logPreRef.current;
+		if (!el) return;
+		const ro = new ResizeObserver(() => {
+			if (followRef.current) {
+				requestAnimationFrame(scrollToBottom);
+			}
+		});
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [scrollToBottom]);
 
 	// Open SSE stream when task is running. Effect depends only on
 	// instance and isRunning — follow is read from a ref to avoid
@@ -300,21 +328,23 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 	};
 
 	return (
-		<div className="flex h-full min-h-0 flex-col gap-3">
+		<div className="flex h-full min-h-0 flex-col gap-3 p-4">
 			{showInstructions && (
 				<div className="shrink-0">
 					<div className="text-sm mb-1">
 						<span className="font-medium text-foreground">Instructions:</span>
 					</div>
-					<div
-						ref={instructionsRef}
-						className={`whitespace-pre-wrap rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground ${
-							instructionsExpanded
-								? "max-h-[33vh] overflow-y-auto"
-								: "line-clamp-2"
-						}`}
-					>
-						{taskInstructions}
+					<div className="rounded-md border border-border bg-muted/30 px-3 py-2">
+						<div
+							ref={instructionsRef}
+							className={`whitespace-pre-wrap text-xs text-muted-foreground ${
+								instructionsExpanded
+									? "max-h-[33vh] overflow-y-auto"
+									: "line-clamp-2"
+							}`}
+						>
+							{taskInstructions}
+						</div>
 					</div>
 					{instructionsOverflow && (
 						<button
@@ -348,7 +378,10 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 							: "Still running -- showing the live log."}
 					</p>
 					<pre
-						ref={scrollRef}
+						ref={(node) => {
+							scrollRef.current = node;
+							logPreRef.current = node;
+						}}
 						onScroll={handleScroll}
 						className="min-h-0 flex-1 whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono overflow-y-auto"
 					>
@@ -356,7 +389,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 					</pre>
 				</div>
 			) : instance.taskOutput ? (
-				<pre className="min-h-0 flex-1 whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono overflow-y-auto">
+				<pre ref={logPreRef} className="min-h-0 flex-1 whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono overflow-y-auto">
 					{stripANSI(instance.taskOutput)}
 				</pre>
 			) : (
