@@ -110,6 +110,8 @@ body {
 
   .mobile-main {
     padding-top: 2.75rem;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 
   .mobile-page-content {
