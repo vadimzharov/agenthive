@@ -112,10 +112,13 @@ func (p *Provisioner) captureTaskResult(ctx context.Context, spec StoredSpec) (b
 
 	// Read the agent container's exit code to set a workload-named failure
 	// reason for known readiness-timeout exit codes (42 = buildkitd, 43 = registry).
+	// spec comes from the CR (crToSpec), so WorkloadMessage still holds
+	// whatever observe last wrote, e.g. the interim "waiting for output to
+	// be captured". Reset it: a terminal task keeps a message only when it
+	// failed on a readiness timeout.
+	spec.WorkloadMessage = ""
 	if status == "Failed" {
-		if msg := taskWorkloadMessage(ctx, p.k8s, spec); msg != "" {
-			spec.WorkloadMessage = msg
-		}
+		spec.WorkloadMessage = taskWorkloadMessage(ctx, p.k8s, spec)
 	}
 
 	// Determine taskCompletedAt from the agent container's finishedAt,

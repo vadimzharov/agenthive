@@ -499,6 +499,9 @@ func TestCaptureTaskResultOtherExitCodeNoMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Production passes the spec read back from the CR (observe.go), which
+	// carries the interim message; reproduce that.
+	spec.WorkloadMessage = cr.Status.WorkloadMessage
 	finished, err := p.captureTaskResult(ctx, spec)
 	if err != nil {
 		t.Fatal(err)
