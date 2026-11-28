@@ -157,11 +157,15 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
-	if err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
+	if _, err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
 		return nil, err
 	}
-	if err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, req.IngressHost); err != nil {
+	wantDefaultTerminal, err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, req.IngressHost)
+	if err != nil {
 		return nil, err
+	}
+	if wantDefaultTerminal {
+		req.DefaultHosts = append(req.DefaultHosts, "ingress")
 	}
 	mode := firstNonEmpty(req.Mode, "persistent")
 	if mode != "persistent" && mode != "task" {
@@ -357,7 +361,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
-	if err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, nil); err != nil {
+	if _, err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, nil); err != nil {
 		return nil, err
 	}
 	if req.IngressHost != nil {

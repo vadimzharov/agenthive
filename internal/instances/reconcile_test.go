@@ -401,9 +401,8 @@ func TestClaudeTerminalCapabilityProvisionerPaths(t *testing.T) {
 	}
 
 	generated, err := p.Create(ctx, CreateRequest{
-		Name:         "terminal-map-default",
-		AgentType:    "claude",
-		DefaultHosts: []string{"ingress"},
+		Name:      "terminal-map-default",
+		AgentType: "claude",
 		Capabilities: map[string]json.RawMessage{
 			"terminal": json.RawMessage(`{"tty":{"external":true}}`),
 		},

@@ -126,6 +126,10 @@ func specFromMap(spec *StoredSpec) {
 			}
 		case "terminal":
 			if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+				// Explicitly reset opencode-only fields so a stale value
+				// can never reach opencodeTerminalCapability.Validate.
+				spec.OpencodeTerminalEnabled = false
+				spec.OpencodeTerminalHost = ""
 				if surface, ok := obj["tty"]; ok {
 					var tty struct {
 						External bool   `json:"external"`

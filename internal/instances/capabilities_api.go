@@ -43,32 +43,37 @@ func (e *CapabilityConflictError) Error() string {
 	return fmt.Sprintf("%s conflicts with %s", e.FlatField, e.MapPath)
 }
 
-func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, flatIngressHost *string) error {
+// syncTerminalTTYIngressHost syncs capabilities.terminal.tty with the flat
+// ingressHost for claude/codex. Returns an error on conflict, and a boolean
+// indicating whether the caller should request a default host (when
+// external:true with no explicit host).
+func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, flatIngressHost *string) (bool, error) {
 	if agentType != AgentClaude && agentType != AgentCodex {
-		return nil
+		return false, nil
 	}
 	raw, ok := capabilities["terminal"]
 	if !ok || len(raw) == 0 || string(raw) == "null" {
-		return nil
+		return false, nil
 	}
 	var terminal struct {
 		TTY json.RawMessage `json:"tty"`
 	}
 	if err := json.Unmarshal(raw, &terminal); err != nil || len(terminal.TTY) == 0 {
-		return nil
+		return false, nil
 	}
 	var surface struct {
 		External bool   `json:"external"`
 		Host     string `json:"host"`
 	}
 	if err := json.Unmarshal(terminal.TTY, &surface); err != nil {
-		return nil
+		return false, nil
 	}
 	if flatIngressHost != nil && surface.External && surface.Host != "" && *flatIngressHost != surface.Host {
-		return &CapabilityConflictError{FlatField: "ingressHost", MapPath: "capabilities.terminal.tty.host"}
+		return false, &CapabilityConflictError{FlatField: "ingressHost", MapPath: "capabilities.terminal.tty.host"}
 	}
 	if ingressHost == nil {
-		return nil
+		// Check if caller should request a default host.
+		return surface.External && surface.Host == "", nil
 	}
 	if !surface.External {
 		empty := ""
@@ -76,8 +81,11 @@ func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capab
 	} else if surface.Host != "" && flatIngressHost == nil {
 		host := surface.Host
 		*ingressHost = &host
+	} else if surface.External && surface.Host == "" && flatIngressHost == nil {
+		// external:true with no host: signal caller to request default.
+		return true, nil
 	}
-	return nil
+	return false, nil
 }
 
 // translateCreateFlatToCapabilities translates flat capability fields in a
@@ -142,7 +150,7 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
-	if err := syncTerminalTTYIngressHost(AgentType(req.AgentType), nil, req.Capabilities, req.IngressHost); err != nil {
+	if _, err := syncTerminalTTYIngressHost(AgentType(req.AgentType), nil, req.Capabilities, req.IngressHost); err != nil {
 		return usedFlat, nil, err
 	}
 
@@ -463,7 +471,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	}
 
 	if req.Capabilities != nil {
-		if err := syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, req.IngressHost); err != nil {
+		if _, err := syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, req.IngressHost); err != nil {
 			return usedFlat, nil, err
 		}
 		if req.IngressHost != nil {
