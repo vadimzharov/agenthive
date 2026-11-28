@@ -720,6 +720,19 @@ func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMeta
 	return metadata(cred), true, nil
 }
 
+// CredentialMetadataList returns one metadata snapshot for update fingerprinting.
+func (m *Manager) CredentialMetadataList(ctx context.Context) ([]CredentialMetadata, error) {
+	creds, err := m.credentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]CredentialMetadata, 0, len(creds))
+	for _, cred := range creds {
+		out = append(out, metadata(cred))
+	}
+	return out, nil
+}
+
 func (m *Manager) credentials(ctx context.Context) ([]Credential, error) {
 	list, err := m.k8s.CoreV1().ConfigMaps(m.namespace).List(ctx, metav1.ListOptions{LabelSelector: managedByLabel + "=" + managedByValue})
 	if err != nil {

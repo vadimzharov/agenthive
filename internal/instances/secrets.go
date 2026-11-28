@@ -38,6 +38,10 @@ type CredentialMetadataReader interface {
 	AccessibleCredentialIDs(ctx context.Context, owner string) ([]string, error)
 }
 
+type CredentialMetadataLister interface {
+	CredentialMetadataList(ctx context.Context) ([]CredentialMetadata, error)
+}
+
 // sshSecretName/envSecretName are the deterministic per-instance Secret
 // names AgentHive creates directly via the Kubernetes API -- not
 // through Helm values -- specifically so raw secret material never gets
