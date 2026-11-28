@@ -53,7 +53,7 @@ func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
 func taskMonitorScript(id string) string {
 	d := shellQuote(taskPrivateDir(id))
-	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -- \"-$p\" 2>/dev/null && live=1; if [ -f /proc/$p/environ ]; then env=$(tr '\\000' '\\n' < /proc/$p/environ 2>/dev/null); case \"$env\" in *AGENTHIVE_TASK_ID=\"" + id + "\") match=1;; esac; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
+	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *runner*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
@@ -400,7 +400,7 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
 		if request.Labels[taskStateLabel] == "cancel-requested" {
-			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -- \"-$p\" 2>/dev/null; sleep 2; kill -KILL -- \"-$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(active.ID)}, nil)
+			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(active.ID)}, nil)
 			active.Status = "Cancelled"
 			now := time.Now().UTC()
 			active.CompletedAt = &now
@@ -569,7 +569,7 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 				target, e = p.ResolveShellTargetByID(ctx, id)
 			}
 			if e == nil {
-				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -- \"-$p\" 2>/dev/null; sleep 2; kill -KILL -- \"-$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(req.ID)}, nil)
+				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(req.ID)}, nil)
 				if execErr != nil {
 					log.Printf("tasks: best-effort cancellation of task %s failed: %v", req.ID, execErr)
 				}
