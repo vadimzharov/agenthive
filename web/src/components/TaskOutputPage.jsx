@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./ui/button";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, ChevronDown, ChevronUp } from "lucide-react";
 import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
 
@@ -19,6 +19,24 @@ function taskJobName(spec) {
 // maxLogLines caps the in-memory line buffer to prevent unbounded growth.
 const maxLogLines = 10000;
 
+const instructionsExpandedKey = "agenthive.taskOutput.instructionsExpanded";
+
+function readExpandedFromStorage() {
+	try {
+		return localStorage.getItem(instructionsExpandedKey) === "true";
+	} catch {
+		return false;
+	}
+}
+
+function writeExpandedToStorage(v) {
+	try {
+		localStorage.setItem(instructionsExpandedKey, String(v));
+	} catch {
+		/* quota or private-mode */
+	}
+}
+
 export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange, onRerun }) {
 	// All hooks must be before any early return (React rules of hooks).
 	const [logLines, setLogLines] = useState([]);
@@ -33,6 +51,11 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 	const doneRef = useRef(false);
 	const hasReceivedLineRef = useRef(false);
 	const outputPollTimerRef = useRef(null);
+
+	// Collapsible instructions state.
+	const [instructionsExpanded, setInstructionsExpanded] = useState(readExpandedFromStorage);
+	const [instructionsOverflow, setInstructionsOverflow] = useState(false);
+	const instructionsRef = useRef(null);
 
 	followRef.current = follow;
 
@@ -66,6 +89,20 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 			outputPollTimerRef.current = null;
 		}
 	}, []);
+
+	// Measure whether instructions overflow the two-line clamp.
+	useLayoutEffect(() => {
+		const el = instructionsRef.current;
+		if (!el) return;
+		const check = () => {
+			// scrollHeight > clientHeight means content exceeds the clamp.
+			setInstructionsOverflow(el.scrollHeight > el.clientHeight);
+		};
+		check();
+		const ro = new ResizeObserver(check);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [instance?.spec.taskInstructions]);
 
 	// Open SSE stream when task is running. Effect depends only on
 	// instance and isRunning — follow is read from a ref to avoid
@@ -254,16 +291,59 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 		return <p className="text-sm text-destructive">This instance no longer exists.</p>;
 	}
 
+	const taskInstructions = instance.spec.taskInstructions;
+	const showInstructions = !!taskInstructions;
+
+	const toggleInstructions = () => {
+		const next = !instructionsExpanded;
+		setInstructionsExpanded(next);
+		writeExpandedToStorage(next);
+	};
+
 	return (
-		<div>
-			<p className="text-sm text-muted-foreground mb-3">
-				<span className="font-medium text-foreground">Instructions:</span> {instance.spec.taskInstructions}
-			</p>
-			<TaskSummaryBar instance={instance} isRunning={isRunning} />
+		<div className="flex h-full min-h-0 flex-col gap-3">
+			{showInstructions && (
+				<div className="shrink-0">
+					<div className="text-sm mb-1">
+						<span className="font-medium text-foreground">Instructions:</span>
+					</div>
+					<div
+						ref={instructionsRef}
+						className={`whitespace-pre-wrap rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground ${
+							instructionsExpanded
+								? "max-h-[33vh] overflow-y-auto"
+								: "line-clamp-2"
+						}`}
+					>
+						{taskInstructions}
+					</div>
+					{instructionsOverflow && (
+						<button
+							className="mt-1 flex items-center gap-1 text-xs text-primary hover:underline"
+							onClick={toggleInstructions}
+							aria-expanded={instructionsExpanded}
+						>
+							{instructionsExpanded ? (
+								<>
+									<ChevronUp className="h-3.5 w-3.5" /> Show less
+								</>
+							) : (
+								<>
+									<ChevronDown className="h-3.5 w-3.5" /> Show more
+								</>
+							)}
+						</button>
+					)}
+				</div>
+			)}
+
+			<div className="shrink-0">
+				<TaskSummaryBar instance={instance} isRunning={isRunning} />
+			</div>
 
 			{isRunning ? (
-				<div>
-					<p className="text-sm text-muted-foreground mb-2">
+				<div className="flex min-h-0 flex-1 flex-col">
+					<p className="text-sm text-muted-foreground mb-2 shrink-0">
 						{waitingForPod
 							? "Waiting for the task container to start…"
 							: "Still running -- showing the live log."}
@@ -271,13 +351,13 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 					<pre
 						ref={scrollRef}
 						onScroll={handleScroll}
-						className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono max-h-[70vh] overflow-y-auto"
+						className="min-h-0 flex-1 whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono overflow-y-auto"
 					>
 						{logLines.join("\n")}
 					</pre>
 				</div>
 			) : instance.taskOutput ? (
-				<pre className="whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono max-h-[70vh] overflow-y-auto">
+				<pre className="min-h-0 flex-1 whitespace-pre-wrap rounded-md border border-border bg-muted/30 p-4 text-xs font-mono overflow-y-auto">
 					{stripANSI(instance.taskOutput)}
 				</pre>
 			) : (
@@ -336,7 +416,7 @@ function TaskSummaryBar({ instance, isRunning }) {
 	if (parts.length === 0) return null;
 
 	return (
-		<div className="mb-3 flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+		<div className="flex items-center gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
 			{parts.map((p, i) => (
 				<React.Fragment key={i}>
 					{p}
