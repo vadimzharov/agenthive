@@ -1,0 +1,104 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
+	"github.com/vadimzharov/agenthive/internal/instances"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+)
+
+func addRunningPersistentTaskAgent(t *testing.T, s *testServer) string {
+	t.Helper()
+	ctx := context.Background()
+	spec := instances.StoredSpec{Name: "task-agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentOpenCode, Owner: "local:alice"}
+	if err := s.store.Reserve(ctx, spec, "create"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UpdateStatus(ctx, spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+		st.Phase = string(instances.PhaseRunning)
+		st.WorkloadPhase = string(instances.PhaseRunning)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return spec.ID
+}
+
+func ownerTaskRequest(r *http.Request) *http.Request {
+	ctx := withIdentity(r.Context(), Identity{Subject: "local:alice", Via: "local"}, "user")
+	ctx = actor.With(ctx, "local:alice")
+	return r.WithContext(ctx)
+}
+
+func TestTaskAPIStartAndMetadataDoNotReturnPrompt(t *testing.T) {
+	s := newTestServer(t)
+	id := addRunningPersistentTaskAgent(t, s)
+	prompt := strings.Repeat("x", 3000) + "private-prompt-sentinel"
+	request := ownerTaskRequest(httptest.NewRequest(http.MethodPost, "/api/instances/"+id+"/tasks", strings.NewReader(`{"instructions":"`+prompt+`"}`)))
+	request.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	s.handleStartTask(w, request)
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("start status=%d body=%s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "private-prompt-sentinel") {
+		t.Fatal("start response exposed full prompt")
+	}
+	var started instances.TaskRecord
+	if err := json.Unmarshal(w.Body.Bytes(), &started); err != nil {
+		t.Fatal(err)
+	}
+	get := ownerTaskRequest(httptest.NewRequest(http.MethodGet, "/api/instances/"+id+"/tasks", nil))
+	get.SetPathValue("id", id)
+	list := httptest.NewRecorder()
+	s.handleListTasks(list, get)
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), started.ID) || strings.Contains(list.Body.String(), "private-prompt-sentinel") {
+		t.Fatalf("task list response=%d %s", list.Code, list.Body.String())
+	}
+	detail := ownerTaskRequest(httptest.NewRequest(http.MethodGet, "/api/instances/"+id+"/tasks/"+started.ID, nil))
+	detail.SetPathValue("id", id)
+	detail.SetPathValue("taskId", started.ID)
+	dw := httptest.NewRecorder()
+	s.handleGetTask(dw, detail)
+	if dw.Code != http.StatusOK || strings.Contains(dw.Body.String(), "private-prompt-sentinel") {
+		t.Fatalf("task detail response=%d %s", dw.Code, dw.Body.String())
+	}
+	cm, err := s.k8s.CoreV1().ConfigMaps(testNS).Get(context.Background(), "agenthive-task-req-"+id+"-"+started.ID, metav1.GetOptions{})
+	if err != nil || !strings.Contains(cm.Data["request.json"], "private-prompt-sentinel") {
+		t.Fatalf("prompt missing from owned request ConfigMap: %v", err)
+	}
+}
+
+func TestTaskAPIRejectsOversizedPrompt(t *testing.T) {
+	s := newTestServer(t)
+	id := addRunningPersistentTaskAgent(t, s)
+	request := ownerTaskRequest(httptest.NewRequest(http.MethodPost, "/api/instances/"+id+"/tasks", strings.NewReader(`{"instructions":"`+strings.Repeat("x", 64*1024+1)+`"}`)))
+	request.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	s.handleStartTask(w, request)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("oversized prompt status=%d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestTaskAPIRejectsCredentialBearingRepoURLWithoutEcho(t *testing.T) {
+	s := newTestServer(t)
+	id := addRunningPersistentTaskAgent(t, s)
+	body := `{"instructions":"clone","repos":[{"url":"ssh://git:do-not-echo@code.example/team/repo.git"}]}`
+	request := ownerTaskRequest(httptest.NewRequest(http.MethodPost, "/api/instances/"+id+"/tasks", strings.NewReader(body)))
+	request.SetPathValue("id", id)
+	w := httptest.NewRecorder()
+	s.handleStartTask(w, request)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("credential-bearing repo URL status=%d body=%s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "do-not-echo") {
+		t.Fatalf("API echoed credential-like repository URL: %s", w.Body.String())
+	}
+}

@@ -215,6 +215,12 @@ func (s *Server) routes() {
 	// closing itself -- see handleCheckCreate's own doc comment.
 	s.route("POST /api/instances/check", user, s.handleCheckCreate)
 	s.route("GET /api/instances/{id}", owner, s.handleGet)
+	s.route("GET /api/instances/{id}/tasks", owner, s.handleListTasks)
+	s.route("POST /api/instances/{id}/tasks", owner, s.handleStartTask)
+	s.route("GET /api/instances/{id}/tasks/{taskId}", owner, s.handleGetTask)
+	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/output", owner, s.handleTaskOutput)
+	s.routeSensitive("GET /api/instances/{id}/tasks/{taskId}/logs", owner, s.handleTaskLogs)
+	s.route("DELETE /api/instances/{id}/tasks/{taskId}", owner, s.handleCancelTask)
 	s.route("GET /api/instances/{id}/details", owner, s.handleDetails)
 	s.route("PUT /api/instances/{id}", owner, s.handleUpdate)
 	// Pre-flight for Edit: the edit dialog calls this before saving, so

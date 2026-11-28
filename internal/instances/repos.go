@@ -75,6 +75,14 @@ func ValidateSSHRepoURL(raw string) error {
 		if parsed.Hostname() == "" {
 			return fmt.Errorf("repository URL %q: missing host", u)
 		}
+		if parsed.RawQuery != "" || parsed.Fragment != "" {
+			return errors.New("SSH repository URLs must not include query or fragment data")
+		}
+		if parsed.User != nil {
+			if _, hasPassword := parsed.User.Password(); hasPassword {
+				return errors.New("SSH repository URLs must not include a password")
+			}
+		}
 		if strings.Trim(parsed.Path, "/") == "" {
 			return fmt.Errorf("repository URL %q: missing repository path", u)
 		}

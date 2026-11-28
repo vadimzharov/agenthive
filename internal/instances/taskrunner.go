@@ -117,25 +117,35 @@ func taskWorkdir(req TaskRequest, id string) string {
 }
 
 func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req TaskRequest) (TaskRecord, error) {
+	cr, err := p.store.GetCR(ctx, instanceID)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if cr.Spec.Mode == "task" {
+		return TaskRecord{}, fmt.Errorf("%w: tasks are only supported on persistent instances", ErrTaskConflict)
+	}
+	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
+		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
+	}
 	spec, err := p.store.GetByID(ctx, instanceID)
 	if err != nil {
 		return TaskRecord{}, err
 	}
 	if req.Workdir != "" && ((path.Clean(req.Workdir) != "/workspace" && !strings.HasPrefix(path.Clean(req.Workdir), "/workspace/")) || !path.IsAbs(req.Workdir)) {
-		return TaskRecord{}, fmt.Errorf("workdir must be inside /workspace")
+		return TaskRecord{}, fmt.Errorf("%w: workdir must be inside /workspace", ErrTaskInvalid)
 	}
 	if len(req.Workdir) > 1024 {
-		return TaskRecord{}, fmt.Errorf("workdir must be at most 1 KiB")
+		return TaskRecord{}, fmt.Errorf("%w: workdir must be at most 1 KiB", ErrTaskInvalid)
 	}
 	if len(req.Repos) > 0 {
 		if spec.ToolboxDisabled {
-			return TaskRecord{}, fmt.Errorf("repository cloning requires the toolbox")
+			return TaskRecord{}, fmt.Errorf("%w: repository cloning requires the toolbox", ErrTaskInvalid)
 		}
 		if spec.SSHCredentialID == "" && spec.SSHCredentialName == "" {
-			return TaskRecord{}, fmt.Errorf("repository cloning requires an attached SSH credential")
+			return TaskRecord{}, fmt.Errorf("%w: repository cloning requires an attached SSH credential", ErrTaskInvalid)
 		}
 		if err := validateClonePlan(req.Repos, false, firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName)); err != nil {
-			return TaskRecord{}, err
+			return TaskRecord{}, fmt.Errorf("%w: repos are invalid or conflict with the attached SSH credential", ErrTaskInvalid)
 		}
 	}
 	return p.store.CreateTaskRequest(ctx, instanceID, req, ActorFrom(ctx))
@@ -345,20 +355,24 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 			}
 		}
 		if request == nil {
-			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			target, e := p.ResolveShellTargetByID(ctx, cr.Spec.ID)
+			if e != nil {
+				return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			}
+			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
 		}
 		target, terr := p.ResolveShellTargetByID(ctx, cr.Spec.ID)
 		if terr != nil {
 			spec := crToSpec(cr)
 			pod, podErr := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, spec.podName(), metav1.GetOptions{})
 			if apierrors.IsNotFound(podErr) {
-				return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", ShellTarget{Namespace: spec.Namespace, PodName: spec.podName(), ContainerName: "agent"})
+				return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			}
+			if podErr == nil && (pod.Status.Phase != corev1.PodRunning || !podReady(pod)) {
+				return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 			}
 			if podErr == nil && string(pod.UID) != active.PodUID {
 				return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "the agent restarted during the task", ShellTarget{Namespace: spec.Namespace, PodName: pod.Name, ContainerName: "agent"})
-			}
-			if podErr == nil && pod.Status.Phase != corev1.PodRunning {
-				return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", ShellTarget{Namespace: spec.Namespace, PodName: pod.Name, ContainerName: "agent"})
 			}
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
@@ -367,7 +381,7 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 			active.Status = "Cancelled"
 			now := time.Now().UTC()
 			active.CompletedAt = &now
-			active.Reason = "cancelled by " + firstNonEmpty(request.Annotations[taskCancelActorAnnotation], "requester")
+			active.Reason = truncate("cancelled by "+firstNonEmpty(request.Annotations[taskCancelActorAnnotation], "requester"), 1024)
 			output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil)
 			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, *active, output)
 		}
@@ -513,6 +527,14 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 			continue
 		}
 		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024)}
+		for _, old := range cr.Status.Tasks {
+			if old.ID == req.ID {
+				rec.StartedAt = timePtr(old.StartedAt)
+				rec.PodUID = old.PodUID
+				rec.ExitCode = old.ExitCode
+				break
+			}
+		}
 		if cm.Labels[taskStateLabel] == "running" {
 			if target.PodName == "" {
 				target, e = p.ResolveShellTargetByID(ctx, id)

@@ -107,12 +107,17 @@ func TestOwnerRoutesHideForeignInstances(t *testing.T) {
 	s := newOwnershipTestServer(t)
 	specA := s.addInstance(t, "inst-a", "bcdfghjklmnp", "local:alice")
 	_ = s.addInstance(t, "inst-b", "qrstvwxz2456", "local:bob")
+	const ownerTestTaskID = "0123456789abcdef"
+	if err := s.store.SaveTaskRecord(context.Background(), specA.ID, instances.TaskRecord{ID: ownerTestTaskID, Status: "Succeeded"}, "done"); err != nil {
+		t.Fatalf("seed task record for ownership routes: %v", err)
+	}
 
 	unknownID := "zzzzzzzzzzzz"
 
 	for _, ri := range routeInfos {
 		t.Run(ri.method+" "+ri.path, func(t *testing.T) {
 			pathA := strings.ReplaceAll(ri.path, "{id}", specA.ID)
+			pathA = strings.ReplaceAll(pathA, "{taskId}", ownerTestTaskID)
 
 			// User B requests A's instance -> 404.
 			s.authenticator = &fakeAuthenticator{id: Identity{Subject: "local:bob", Via: "local"}}

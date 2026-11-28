@@ -14,7 +14,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -38,6 +37,7 @@ const (
 var ErrTaskNotFound = fmt.Errorf("task not found")
 var ErrTaskConflict = fmt.Errorf("task cannot be started in the current instance state or queue")
 var ErrTaskOutputNotFound = fmt.Errorf("task output not found")
+var ErrTaskInvalid = fmt.Errorf("invalid task request")
 
 func validTaskID(id string) bool {
 	if len(id) != 16 {
@@ -74,23 +74,6 @@ func newTaskID() (string, error) {
 }
 
 func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req TaskRequest, requester string) (TaskRecord, error) {
-	if len([]byte(req.Instructions)) == 0 || len([]byte(req.Instructions)) > maxTaskPromptBytes || !utf8.ValidString(req.Instructions) {
-		return TaskRecord{}, fmt.Errorf("instructions must be between 1 byte and 64 KiB")
-	}
-	if req.TimeoutSeconds == 0 {
-		req.TimeoutSeconds = 3600
-	}
-	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 86400 {
-		return TaskRecord{}, fmt.Errorf("timeoutSeconds must be between 1 and 86400")
-	}
-	for _, repo := range req.Repos {
-		if err := ValidateSSHRepoURL(repo.URL); err != nil {
-			return TaskRecord{}, err
-		}
-		if err := validateRepoRef(repo.Ref); err != nil {
-			return TaskRecord{}, err
-		}
-	}
 	cr, err := s.GetCR(ctx, instanceID)
 	if err != nil {
 		return TaskRecord{}, err
@@ -100,6 +83,23 @@ func (s *Store) CreateTaskRequest(ctx context.Context, instanceID string, req Ta
 	}
 	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
 		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
+	}
+	if len([]byte(req.Instructions)) == 0 || len([]byte(req.Instructions)) > maxTaskPromptBytes || !utf8.ValidString(req.Instructions) || strings.ContainsRune(req.Instructions, 0) {
+		return TaskRecord{}, fmt.Errorf("%w: instructions must be valid UTF-8 and between 1 byte and 64 KiB", ErrTaskInvalid)
+	}
+	if req.TimeoutSeconds == 0 {
+		req.TimeoutSeconds = 3600
+	}
+	if req.TimeoutSeconds < 1 || req.TimeoutSeconds > 86400 {
+		return TaskRecord{}, fmt.Errorf("%w: timeoutSeconds must be between 1 and 86400", ErrTaskInvalid)
+	}
+	for _, repo := range req.Repos {
+		if err := ValidateSSHRepoURL(repo.URL); err != nil {
+			return TaskRecord{}, fmt.Errorf("%w: repository URL must be a supported SSH URL", ErrTaskInvalid)
+		}
+		if err := validateRepoRef(repo.Ref); err != nil {
+			return TaskRecord{}, fmt.Errorf("%w: repository branch or tag is invalid", ErrTaskInvalid)
+		}
 	}
 	list, err := s.client.CoreV1().ConfigMaps(s.namespace).List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + instanceID + "," + taskStateLabel + "=queued"})
 	if err != nil {
@@ -286,5 +286,3 @@ func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 func taskRecordFromCR(r v1alpha1.AgentTaskRecord) TaskRecord {
 	return TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount}
 }
-
-var _ = types.UID("")
