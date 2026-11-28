@@ -168,13 +168,7 @@ func getWorkloadState(ctx context.Context, clientset kubernetes.Interface, w wor
 		if sts.Spec.Replicas != nil {
 			replicas = *sts.Spec.Replicas
 		}
-		updatedReplicas := sts.Status.UpdatedReplicas
-		// updatedReplicas is only set once the controller processes the
-		// generation bump; until then it's 0 even though all replicas
-		// are effectively up-to-date.
-		if updatedReplicas == 0 && replicas > 0 {
-			updatedReplicas = replicas
-		}
+		updatedReplicas := statefulSetUpdatedReplicas(sts, replicas)
 		selector := map[string]string{}
 		if sts.Spec.Selector != nil {
 			selector = sts.Spec.Selector.MatchLabels
@@ -408,10 +402,7 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 				if sts.Spec.Replicas != nil {
 					replicas = *sts.Spec.Replicas
 				}
-				updatedReplicas := sts.Status.UpdatedReplicas
-				if updatedReplicas == 0 && replicas > 0 {
-					updatedReplicas = replicas
-				}
+				updatedReplicas := statefulSetUpdatedReplicas(sts, replicas)
 				selector := map[string]string{}
 				if sts.Spec.Selector != nil {
 					selector = sts.Spec.Selector.MatchLabels
@@ -467,10 +458,7 @@ func findWorkloadState(w workloadKind, deployments *appsv1.DeploymentList, state
 				if sts.Spec.Replicas != nil {
 					replicas = *sts.Spec.Replicas
 				}
-				updatedReplicas := sts.Status.UpdatedReplicas
-				if updatedReplicas == 0 && replicas > 0 {
-					updatedReplicas = replicas
-				}
+				updatedReplicas := statefulSetUpdatedReplicas(sts, replicas)
 				selector := map[string]string{}
 				if sts.Spec.Selector != nil {
 					selector = sts.Spec.Selector.MatchLabels
@@ -623,4 +611,18 @@ func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec St
 	default:
 		return PhaseProvisioning, "pod not scheduled yet"
 	}
+}
+
+// statefulSetUpdatedReplicas is the updatedReplicas value used for the
+// readiness check. The agent StatefulSet uses the OnDelete strategy: its pod
+// is only replaced when AgentHive restarts it, and a pending restart is
+// reported separately (restartPending), not as "not ready". For OnDelete,
+// updatedReplicas legitimately stays below replicas until that restart, so
+// it doesn't gate readiness. RollingUpdate StatefulSets (capability charts)
+// must have every replica updated.
+func statefulSetUpdatedReplicas(sts *appsv1.StatefulSet, replicas int32) int32 {
+	if sts.Spec.UpdateStrategy.Type == appsv1.OnDeleteStatefulSetStrategyType {
+		return replicas
+	}
+	return sts.Status.UpdatedReplicas
 }

@@ -476,3 +476,27 @@ func TestEditWhileRolling(t *testing.T) {
 		t.Errorf("phaseFor: phase = %s, want Updating (msg: %s)", finalPhase, finalMsg)
 	}
 }
+
+// TestStatefulSetUpdatedReplicas: OnDelete StatefulSets (the agent) don't gate
+// readiness on updatedReplicas -- a pending restart is reported separately --
+// while RollingUpdate StatefulSets (capability charts) must be fully updated.
+func TestStatefulSetUpdatedReplicas(t *testing.T) {
+	onDelete := &appsv1.StatefulSet{
+		Spec:   appsv1.StatefulSetSpec{UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: appsv1.OnDeleteStatefulSetStrategyType}},
+		Status: appsv1.StatefulSetStatus{UpdatedReplicas: 0, ReadyReplicas: 1},
+	}
+	if got := statefulSetUpdatedReplicas(onDelete, 1); got != 1 {
+		t.Errorf("OnDelete with a pending restart: updatedReplicas = %d, want 1 (not gating)", got)
+	}
+	rolling := &appsv1.StatefulSet{
+		Spec:   appsv1.StatefulSetSpec{UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: appsv1.RollingUpdateStatefulSetStrategyType}},
+		Status: appsv1.StatefulSetStatus{UpdatedReplicas: 0, ReadyReplicas: 2},
+	}
+	if got := statefulSetUpdatedReplicas(rolling, 2); got != 0 {
+		t.Errorf("RollingUpdate mid-rollout: updatedReplicas = %d, want 0", got)
+	}
+	state := workloadState{replicas: 2, generation: 3, observedGeneration: 3, updatedReplicas: statefulSetUpdatedReplicas(rolling, 2), readyReplicas: 2}
+	if phase, _ := workloadStatePhase(context.Background(), fake.NewSimpleClientset(), state); phase == PhaseRunning {
+		t.Errorf("RollingUpdate StatefulSet with 0/2 updated replicas reported Running")
+	}
+}
