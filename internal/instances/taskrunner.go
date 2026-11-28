@@ -2,8 +2,10 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"path"
 	"sort"
 	"strconv"
@@ -14,8 +16,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
@@ -47,7 +47,8 @@ func (p *Provisioner) taskExec() TaskExec {
 	return podTaskExec{p: p}
 }
 
-func taskPrivateDir(id string) string { return "/workspace/.agenthive/tasks/" + id }
+var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/tasks/" + id }
+
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
 func taskMonitorScript(id string) string {
@@ -60,11 +61,11 @@ func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'
 func taskCLI(agent AgentType) ([]string, error) {
 	switch agent {
 	case AgentOpenCode:
-		return []string{"opencode", "run", "$AGENTHIVE_INSTRUCTIONS", "--auto"}, nil
+		return []string{"opencode", "run", `"$AGENTHIVE_INSTRUCTIONS"`, "--auto"}, nil
 	case AgentClaude:
-		return []string{"claude", "-p", "$AGENTHIVE_INSTRUCTIONS", "--dangerously-skip-permissions"}, nil
+		return []string{"claude", "-p", `"$AGENTHIVE_INSTRUCTIONS"`, "--dangerously-skip-permissions"}, nil
 	case AgentCodex:
-		return []string{"codex", "exec", "$AGENTHIVE_INSTRUCTIONS", "--dangerously-bypass-approvals-and-sandbox"}, nil
+		return []string{"codex", "exec", `"$AGENTHIVE_INSTRUCTIONS"`, "--dangerously-bypass-approvals-and-sandbox"}, nil
 	default:
 		return nil, fmt.Errorf("unsupported agent type")
 	}
@@ -157,7 +158,14 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 			return TaskRecord{}, fmt.Errorf("%w: repos are invalid or conflict with the attached SSH credential", ErrTaskInvalid)
 		}
 	}
-	return p.store.CreateTaskRequest(ctx, instanceID, req, ActorFrom(ctx))
+	record, err := p.store.CreateTaskRequest(ctx, instanceID, req, ActorFrom(ctx))
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if err := p.nudgeTasks(ctx, instanceID); err != nil {
+		return TaskRecord{}, err
+	}
+	return record, nil
 }
 
 func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]TaskRecord, error) {
@@ -249,7 +257,22 @@ func (p *Provisioner) CancelTask(ctx context.Context, instanceID, taskID string)
 	}
 	cm.Annotations[taskCancelActorAnnotation] = ActorFrom(ctx)
 	_, err = p.k8s.CoreV1().ConfigMaps(p.store.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	if err == nil {
+		err = p.nudgeTasks(ctx, instanceID)
+	}
 	return true, err
+}
+
+const taskNudgeAnnotation = "agenthive.io/task-nudge"
+
+func (p *Provisioner) nudgeTasks(ctx context.Context, id string) error {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{taskNudgeAnnotation: fmt.Sprint(time.Now().UnixNano())}}})
+	_, err = p.store.crs().Patch(ctx, cr.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+	return err
 }
 
 func (p *Provisioner) TaskLiveLog(ctx context.Context, target ShellTarget, taskID string, follow bool) (io.ReadCloser, error) {
@@ -297,16 +320,6 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 	}
 	now := time.Now().UTC()
 	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID}, nil
-}
-
-func (p *Provisioner) taskRequestToInstance() handler.MapFunc {
-	return func(_ context.Context, obj client.Object) []reconcile.Request {
-		cm, ok := obj.(*corev1.ConfigMap)
-		if !ok || !strings.HasPrefix(cm.Name, taskRequestPrefix) || cm.Labels[instanceIDLabel] == "" {
-			return nil
-		}
-		return []reconcile.Request{{NamespacedName: types.NamespacedName{Namespace: p.store.namespace, Name: cm.Labels[instanceIDLabel]}}}
-	}
 }
 
 func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.AgentInstance) (bool, reconcile.Result, error) {
@@ -557,11 +570,10 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 			if e == nil {
 				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -- \"-$p\" 2>/dev/null; sleep 2; kill -KILL -- \"-$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(req.ID)}, nil)
 				if execErr != nil {
-					return fmt.Errorf("cancelling task %s: %w", req.ID, execErr)
+					log.Printf("tasks: best-effort cancellation of task %s failed: %v", req.ID, execErr)
 				}
 				rec.Status = "Cancelled"
 				now := time.Now().UTC()
-				rec.StartedAt = &now
 				rec.CompletedAt = &now
 				if pod, podErr := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{}); podErr == nil {
 					rec.PodUID = string(pod.UID)

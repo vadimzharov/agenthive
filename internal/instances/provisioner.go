@@ -1284,9 +1284,6 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.store.WritePendingSurfacePasswords(ctx, spec.ID, extUpdatePasswords); err != nil {
 		return nil, fmt.Errorf("saving extension surface passwords: %w", err)
 	}
-	if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
-		return nil, fmt.Errorf("cancelling agent task before update: %w", err)
-	}
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
@@ -1321,8 +1318,11 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	if spec.Mode == "task" {
 		return nil, fmt.Errorf("task-mode instances cannot be updated")
 	}
-	if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
-		return nil, err
+
+	if restart {
+		if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+			return nil, err
+		}
 	}
 
 	// Trigger a fresh apply with a new request annotation. The controller
