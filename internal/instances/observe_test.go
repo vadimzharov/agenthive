@@ -40,7 +40,15 @@ func TestObservePersistentInstance(t *testing.T) {
 	ctx := context.Background()
 	spec := StoredSpec{Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, WorkloadName: "claude-01"}
 	observeTestInstance(t, p, client, spec, []v1alpha1.Step{{Name: stepRelease, State: v1alpha1.StepDone}, {Name: stepPodReady, State: v1alpha1.StepRunning}})
-	sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: spec.Namespace}, Status: appsv1.StatefulSetStatus{Replicas: 1}}
+	sts := &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "claude-01", Namespace: spec.Namespace},
+		Spec:       appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "claude"}}},
+		Status: appsv1.StatefulSetStatus{
+			Replicas:        1,
+			UpdatedReplicas: 1,
+			ReadyReplicas:   0,
+		},
+	}
 	if _, err := client.AppsV1().StatefulSets(spec.Namespace).Create(ctx, sts, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +72,7 @@ func TestObservePersistentInstance(t *testing.T) {
 	}
 
 	got.Status.ReadyReplicas = 1
+	got.Status.ObservedGeneration = got.Generation
 	if _, err := client.AppsV1().StatefulSets(spec.Namespace).UpdateStatus(ctx, got, metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
 	}

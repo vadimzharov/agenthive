@@ -139,7 +139,11 @@ func getWorkloadState(ctx context.Context, clientset kubernetes.Interface, w wor
 		if dep.Spec.Replicas != nil {
 			replicas = *dep.Spec.Replicas
 		}
-		return workloadState{workloadKind: w, replicas: replicas, generation: dep.Generation, observedGeneration: dep.Status.ObservedGeneration, updatedReplicas: dep.Status.UpdatedReplicas, readyReplicas: dep.Status.ReadyReplicas, createdAt: dep.CreationTimestamp, selector: dep.Spec.Selector.MatchLabels}, nil
+		selector := map[string]string{}
+		if dep.Spec.Selector != nil {
+			selector = dep.Spec.Selector.MatchLabels
+		}
+		return workloadState{workloadKind: w, replicas: replicas, generation: dep.Generation, observedGeneration: dep.Status.ObservedGeneration, updatedReplicas: dep.Status.UpdatedReplicas, readyReplicas: dep.Status.ReadyReplicas, createdAt: dep.CreationTimestamp, selector: selector}, nil
 	case "StatefulSet":
 		sts, err := clientset.AppsV1().StatefulSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{})
 		if err != nil {
@@ -149,7 +153,11 @@ func getWorkloadState(ctx context.Context, clientset kubernetes.Interface, w wor
 		if sts.Spec.Replicas != nil {
 			replicas = *sts.Spec.Replicas
 		}
-		return workloadState{workloadKind: w, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: sts.Status.UpdatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: sts.Spec.Selector.MatchLabels}, nil
+		selector := map[string]string{}
+		if sts.Spec.Selector != nil {
+			selector = sts.Spec.Selector.MatchLabels
+		}
+		return workloadState{workloadKind: w, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: sts.Status.UpdatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: selector}, nil
 	default:
 		return workloadState{}, fmt.Errorf("unsupported workload kind %q", w.kind)
 	}
@@ -312,9 +320,9 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 			sts := &statefulSets.Items[i]
 			if namespace == spec.Namespace && sts.Name == spec.workloadName() {
 				replicas := int32(1)
-					if sts.Spec.Replicas != nil {
-						replicas = *sts.Spec.Replicas
-					}
+				if sts.Spec.Replicas != nil {
+					replicas = *sts.Spec.Replicas
+				}
 				states = append(states, workloadState{workloadKind: workloadKind{name: sts.Name, namespace: namespace, kind: "StatefulSet"}, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: sts.Status.UpdatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: sts.Spec.Selector.MatchLabels})
 				continue
 			}
@@ -439,6 +447,9 @@ func displayWorkloadName(w workloadKind) string {
 }
 
 func computePersistentWorkloadsReadyController(ctx context.Context, p *Provisioner, spec StoredSpec) (Phase, string) {
+	if p.workloadClient == nil {
+		return computePersistentWorkloadsReady(ctx, p.k8s, spec)
+	}
 	states, missing, err := controllerPersistentWorkloads(ctx, p, spec)
 	if err != nil {
 		return PhaseUnknown, fmt.Sprintf("checking workloads: %v", err)

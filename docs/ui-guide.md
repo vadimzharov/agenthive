@@ -222,9 +222,10 @@ The phase badge says where an instance is:
 Under the badge, a line says what's going on:
 
 - While a change is being applied: a progress bar, the step count, the time
-  since it started, and the current step, e.g. *Agent pod ready: starting:
-  pod Unschedulable: … unbound immediate PersistentVolumeClaims* while the
-  volume binds.
+   since it started, and the current step, e.g. *Workloads ready: starting:
+   buildkitd 0/1 ready (ContainerCreating)* while buildkitd starts, or
+   *Workloads ready: starting: agent pod Unschedulable: …* while the volume
+   binds.
 - When an instance is **Degraded** or **Failed**: the reason, taken from
   the pod, e.g. *agent: CrashLoopBackOff (6 restarts, last exit 1)*,
   *agent: ImagePullBackOff (image node:does-not-exist)*, or, for a create
