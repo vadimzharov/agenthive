@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -53,13 +54,20 @@ func TestWorkspaceReaperIdleAndHardCap(t *testing.T) {
 	makePod := func(name, id string, age time.Duration) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "hive-test", CreationTimestamp: metav1.NewTime(now.Add(-age)), Labels: map[string]string{workspaceRoleLabel: "true", "agenthive.io/instance-id": id}}, Status: corev1.PodStatus{Phase: corev1.PodRunning}}
 	}
-	client := fake.NewSimpleClientset(makePod("idle", "idle-id", 31*time.Minute), makePod("cap", "cap-id", 9*time.Hour))
-	p := &Provisioner{k8s: client}
+	client := fake.NewSimpleClientset(makePod("workspace-idle-id", "idle-id", 31*time.Minute), makePod("workspace-cap-id", "cap-id", 9*time.Hour))
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"})
+	for _, id := range []string{"idle-id", "cap-id"} {
+		obj := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "agenthive.io/v1alpha1", "kind": "AgentInstance", "metadata": map[string]any{"name": id, "namespace": "agenthive"}, "spec": map[string]any{"id": id, "name": id, "namespace": "hive-test", "agentType": "opencode", "mode": "task"}}}
+		if _, err := dyn.Resource(agentInstanceGVR).Namespace("agenthive").Create(context.Background(), obj, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &Provisioner{k8s: client, store: NewStore(client, dyn, "agenthive")}
 	p.AttachWorkspaceExec("cap-id") // The hard cap applies even to attached shells.
 	if err := p.reapWorkspaces(context.Background(), now); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"idle", "cap"} {
+	for _, name := range []string{"workspace-idle-id", "workspace-cap-id"} {
 		if _, err := client.CoreV1().Pods("hive-test").Get(context.Background(), name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 			t.Errorf("pod %q was not reaped: %v", name, err)
 		}
