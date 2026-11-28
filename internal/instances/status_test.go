@@ -9,7 +9,11 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/kubernetes/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 // TestComputePersistentWorkloadsReady covers the table from the plan's
@@ -498,5 +502,100 @@ func TestStatefulSetUpdatedReplicas(t *testing.T) {
 	state := workloadState{replicas: 2, generation: 3, observedGeneration: 3, updatedReplicas: statefulSetUpdatedReplicas(rolling, 2), readyReplicas: 2}
 	if phase, _ := workloadStatePhase(context.Background(), fake.NewSimpleClientset(), state); phase == PhaseRunning {
 		t.Errorf("RollingUpdate StatefulSet with 0/2 updated replicas reported Running")
+	}
+}
+
+func newFakeClient(t *testing.T, objs ...runtime.Object) client.Client {
+	t.Helper()
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	return fakeclient.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objs...).Build()
+}
+
+// TestControllerPersistentWorkloadsNoCachedNamespaceGet verifies that
+// controllerPersistentWorkloads reads namespaces via the uncached clientset
+// and not through the cached workloadClient (#419). The cached client here
+// has no Namespace objects, so a cached Get would fail. The k8s clientset
+// has the Namespace, so the test passes only if the uncached path is taken.
+func TestControllerPersistentWorkloadsNoCachedNamespaceGet(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+
+	agentReady := func() *appsv1.StatefulSet {
+		r := int32(1)
+		return &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 1, CreationTimestamp: metav1.NewTime(now)},
+			Spec: appsv1.StatefulSetSpec{
+				Replicas: &r,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}},
+			},
+			Status: appsv1.StatefulSetStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+		}
+	}
+
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		CreatedAt: now, UpdatedAt: now,
+	}
+
+	// k8s clientset has the namespace and the agent StatefulSet.
+	k8sClient := fake.NewSimpleClientset(
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp"}},
+		agentReady(),
+	)
+
+	// workloadClient (cached) has only the StatefulSet, no Namespace.
+	// If the code path used p.workloadClient.Get() for the Namespace,
+	// it would fail with a cache error. Since we use the uncached
+	// clientset, the Namespace lookup succeeds.
+	ctrlClient := newFakeClient(t, agentReady())
+
+	p := &Provisioner{
+		k8s:            k8sClient,
+		workloadClient: ctrlClient,
+	}
+
+	states, missing, err := controllerPersistentWorkloads(ctx, p, spec)
+	if err != nil {
+		t.Fatalf("controllerPersistentWorkloads: %v", err)
+	}
+	if missing != "" {
+		t.Fatalf("unexpected missing: %s", missing)
+	}
+	if len(states) != 1 {
+		t.Fatalf("expected 1 workload state, got %d", len(states))
+	}
+	if states[0].workloadKind.name != "dev-01" {
+		t.Errorf("workload name = %q, want %q", states[0].workloadKind.name, "dev-01")
+	}
+}
+
+// TestControllerPersistentWorkloadsNotFoundNamespace verifies that when the
+// namespace doesn't exist in the clientset either, the NotFound path returns
+// the expected "namespace not created yet" message (#419).
+func TestControllerPersistentWorkloadsNotFoundNamespace(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		CreatedAt: now, UpdatedAt: now,
+	}
+
+	// k8s clientset has nothing -- no namespace, no workloads.
+	k8sClient := fake.NewSimpleClientset()
+
+	p := &Provisioner{
+		k8s: k8sClient,
+	}
+
+	_, missing, err := controllerPersistentWorkloads(ctx, p, spec)
+	if err != nil {
+		t.Fatalf("controllerPersistentWorkloads: %v", err)
+	}
+	if !strings.Contains(missing, "namespace not created yet") {
+		t.Errorf("missing = %q, want substring %q", missing, "namespace not created yet")
 	}
 }
