@@ -41,17 +41,18 @@ import (
 // (shell.go): remotecommand.NewSPDYExecutor takes the raw *rest.Config
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
-	k8s           kubernetes.Interface
-	dyn           dynamic.Interface
-	helm          *helmutil.Installer
-	store         *Store
-	creds         CredentialReader
-	agentSettings *AgentSettingsStore
-	savedConfigs  *SavedConfigStore
-	cfg           ProvisionerConfig
-	restConfig    *rest.Config
-	configEditors configEditors
-	customSkills  *CustomSkillManager
+	k8s               kubernetes.Interface
+	dyn               dynamic.Interface
+	helm              *helmutil.Installer
+	store             *Store
+	creds             CredentialReader
+	agentSettings     *AgentSettingsStore
+	savedConfigs      *SavedConfigStore
+	cfg               ProvisionerConfig
+	restConfig        *rest.Config
+	configEditors     configEditors
+	workspaceSessions workspaceSessions
+	customSkills      *CustomSkillManager
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
