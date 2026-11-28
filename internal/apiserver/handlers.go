@@ -484,7 +484,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning):
+	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrInstanceStopped):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
@@ -546,6 +546,61 @@ func (s *Server) handleUpdateInstance(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusOK, inst)
 	}
+}
+
+func (s *Server) handleStop(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.Stop(ctx, spec.ID)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrStopTaskMode), errors.Is(err, instances.ErrStopProvisioning), errors.Is(err, instances.ErrAlreadyStopped):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusAccepted, inst)
+	}
+}
+
+func (s *Server) handleStart(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
+	defer cancel()
+
+	inst, err := s.provisioner.Start(ctx, spec.ID)
+	switch {
+	case errors.Is(err, instances.ErrNotFound):
+		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrStopTaskMode), errors.Is(err, instances.ErrStopProvisioning), errors.Is(err, instances.ErrAlreadyRunning):
+		writeError(w, http.StatusConflict, err)
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, err)
+	default:
+		writeJSON(w, http.StatusAccepted, inst)
+	}
+}
+
+func (s *Server) handleStopPreview(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	preview, err := s.provisioner.StopPreview(r.Context(), *spec)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, preview)
 }
 
 // UpdateAllResponse is the bulk result of POST /api/instances/update-all.

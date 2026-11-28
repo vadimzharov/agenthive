@@ -20,7 +20,7 @@ metadata:
     {{- end }}
 spec:
   serviceName: {{ include "agenthive-instance.agentName" . }}
-  replicas: 1
+  replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   # OnDelete: Helm updates the pod template on every save, but the
   # controller won't replace the running pod until AgentHive explicitly
   # deletes it (see internal/instances/restart.go, issue #56). This

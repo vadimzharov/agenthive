@@ -10,6 +10,10 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -676,5 +680,183 @@ func TestCapabilityNamespaceDefaultsHandler(t *testing.T) {
 		if !strings.Contains(rec.Body.String(), "defaultRequestCpu") {
 			t.Fatalf("invalid limitRange: body = %s", rec.Body.String())
 		}
+	}
+}
+
+func TestHandleStopTaskMode(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name: "taskstop", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		Mode: "task", AgentType: instances.AgentOpenCode, Owner: "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/stop", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleStop(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stop task-mode: status = %d, want 409", rec.Code)
+	}
+}
+
+func TestHandleStopAlreadyStopped(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: instances.AgentOpenCode, Stopped: true, Owner: "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/stop", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleStop(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("stop already stopped: status = %d, want 409", rec.Code)
+	}
+}
+
+func TestHandleStopNotFound(t *testing.T) {
+	s := newTestServer(t)
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/nonexistent/stop", nil).WithContext(ctx)
+	req.SetPathValue("id", "nonexistent")
+	rec := httptest.NewRecorder()
+	s.handleStop(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("stop not found: status = %d, want 404", rec.Code)
+	}
+}
+
+func TestHandleStartAlreadyRunning(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: instances.AgentOpenCode, Stopped: false, Owner: "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/start", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleStart(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("start already running: status = %d, want 409", rec.Code)
+	}
+}
+
+func TestHandleStartNotFound(t *testing.T) {
+	s := newTestServer(t)
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/nonexistent/start", nil).WithContext(ctx)
+	req.SetPathValue("id", "nonexistent")
+	rec := httptest.NewRecorder()
+	s.handleStart(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("start not found: status = %d, want 404", rec.Code)
+	}
+}
+
+func TestHandleStopPreviewSandboxDisabled(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: instances.AgentOpenCode, Owner: "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("GET", "/api/instances/"+spec.ID+"/stop-preview", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleStopPreview(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop-preview: status = %d, want 200", rec.Code)
+	}
+	var preview instances.SandboxStopPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+		t.Fatalf("stop-preview response: %v", err)
+	}
+	if preview.SandboxNamespace != "" {
+		t.Errorf("SandboxNamespace = %q, want empty", preview.SandboxNamespace)
+	}
+}
+
+func TestHandleStopPreviewWithSandbox(t *testing.T) {
+	s := newTestServer(t)
+	ns := "hive-bcdfghjklmnp-sandbox"
+	depReplicas := int32(2)
+
+	if _, err := s.k8s.AppsV1().Deployments(ns).Create(context.Background(), &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: ns},
+		Spec:       appsv1.DeploymentSpec{Replicas: &depReplicas},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType:         instances.AgentOpenCode,
+		K8sSandboxEnabled: true,
+		Owner:             "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("GET", "/api/instances/"+spec.ID+"/stop-preview", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleStopPreview(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stop-preview: status = %d, want 200", rec.Code)
+	}
+	var preview instances.SandboxStopPreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+		t.Fatalf("stop-preview response: %v", err)
+	}
+	if preview.SandboxNamespace != ns {
+		t.Errorf("SandboxNamespace = %q, want %q", preview.SandboxNamespace, ns)
+	}
+	if len(preview.Scaled) != 1 || preview.Scaled[0].Name != "web" {
+		t.Errorf("Scaled = %v, want [{Kind:Deployment Name:web Replicas:2}]", preview.Scaled)
+	}
+}
+
+func TestHandleRestartStoppedIsConflict(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnq", Namespace: "hive-bcdfghjklmnq",
+		AgentType: instances.AgentOpenCode, Stopped: true, Owner: "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(st *v1alpha1.AgentInstanceStatus) { st.Provisioning = false }); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/restart", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleRestart(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "stopped") {
+		t.Fatalf("restart stopped: status = %d body %q, want 409 mentioning stopped", rec.Code, rec.Body.String())
 	}
 }

@@ -599,3 +599,79 @@ func TestControllerPersistentWorkloadsNotFoundNamespace(t *testing.T) {
 		t.Errorf("missing = %q, want substring %q", missing, "namespace not created yet")
 	}
 }
+
+// TestPhaseForStopped covers the stop/start phase transitions in phaseFor.
+func TestPhaseForStopped(t *testing.T) {
+	now := time.Now()
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		CreatedAt: now, UpdatedAt: now,
+	}
+
+	// Running normally.
+	phase, msg := phaseFor(spec, PhaseRunning, "")
+	if phase != PhaseRunning {
+		t.Errorf("running: phase = %s, want Running (msg: %s)", phase, msg)
+	}
+
+	// Request in-flight, Stopped=true → Stopping
+	spec.RequestID = "req-stop"
+	spec.ObservedRequest = ""
+	spec.Stopped = true
+	phase, msg = phaseFor(spec, PhaseRunning, "")
+	if phase != PhaseStopping {
+		t.Errorf("stopping: phase = %s, want Stopping (msg: %s)", phase, msg)
+	}
+	if msg != "shutting down" {
+		t.Errorf("stopping message = %q, want %q", msg, "shutting down")
+	}
+
+	// Request observed, Stopped=true → Stopped
+	spec.ObservedRequest = spec.RequestID
+	phase, msg = phaseFor(spec, PhaseRunning, "")
+	if phase != PhaseStopped {
+		t.Errorf("stopped: phase = %s, want Stopped (msg: %s)", phase, msg)
+	}
+	if msg != "stopped" {
+		t.Errorf("stopped message = %q, want %q", msg, "stopped")
+	}
+
+	// Stopped=false, workload Stopped → Starting (workload caught up)
+	spec.Stopped = false
+	spec.RequestID = "req-start"
+	spec.ObservedRequest = ""
+	phase, msg = phaseFor(spec, PhaseStopped, "")
+	if phase != PhaseStarting {
+		t.Errorf("starting (workload stopped): phase = %s, want Starting (msg: %s)", phase, msg)
+	}
+	if msg != "starting" {
+		t.Errorf("starting message = %q, want %q", msg, "starting")
+	}
+
+	// Request in-flight, Stopped=false, workload Running → Updating (not Starting)
+	phase, msg = phaseFor(spec, PhaseRunning, "")
+	if phase != PhaseUpdating {
+		t.Errorf("updating: phase = %s, want Updating (msg: %s)", phase, msg)
+	}
+}
+
+// TestPhaseForZeroReplicasNotRunning verifies that zero replicas on a
+// non-stopped agent is never Running — it should be Starting (the workload
+// phase is Stopped, so phaseFor returns Starting). This is the fix for the
+// baseline bug where zero replicas was incorrectly reported as Running.
+func TestPhaseForZeroReplicasNotRunning(t *testing.T) {
+	now := time.Now()
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		CreatedAt: now, UpdatedAt: now,
+		Stopped: false,
+	}
+
+	// Workload phase is Stopped (zero replicas) but agent is not stopped → Starting
+	phase, msg := phaseFor(spec, PhaseStopped, "")
+	if phase != PhaseStarting {
+		t.Errorf("zero replicas, not stopped: phase = %s, want Starting (msg: %s)", phase, msg)
+	}
+}
