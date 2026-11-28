@@ -137,6 +137,38 @@ body {
     justify-content: flex-start !important;
     width: 100% !important;
   }
+
+  /* Agent page header: wrap to two rows so the identity (name, phase) isn't clipped (issue #345).
+     Desktop three-column grid collapses to: row 1 = back + identity, row 2 = tabs + right controls. */
+  .agent-header {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.5rem !important;
+  }
+  /* Force the three grid cells to stack: identity row first, tabs+controls second. */
+  .agent-header > div:first-child {
+    order: 1 !important;
+  }
+  .agent-header > div:nth-child(2) {
+    order: 2 !important;
+    justify-content: center !important;
+  }
+  .agent-header > div:last-child {
+    order: 3 !important;
+  }
+
+  /* Status tab status line: stack badge+refresh on top, message full-width below (issue #345). */
+  .status-status-line {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  .status-status-line > span:first-child {
+    /* PhaseBadge */
+  }
+  .status-status-line > span:nth-child(2) {
+    /* message — full width */
+    width: 100% !important;
+  }
 }
 
 @media (min-width: 768px) {

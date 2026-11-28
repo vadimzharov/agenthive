@@ -180,7 +180,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           than overflow: an overflowing header widens the page, and the
           scrollbars that brings shift the centered tabs too. The
           namespace gives way before the name. */}
-      <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0">
+      <header className="agent-header grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-4 border-b border-border px-6 py-3 shrink-0">
         <div className="-m-1 flex min-w-0 items-center gap-3 overflow-hidden p-1">
           <Button variant="ghost" size="sm" onClick={onBack} className="shrink-0">
             <ArrowLeft className="h-3.5 w-3.5" /> Agents
@@ -235,8 +235,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             {headerRight}
           </div>
         </div>
-      </div>
-      {showOwnerBanner && (
+       </header>
+       {showOwnerBanner && (
         <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-400 shrink-0 border-b border-border">
           <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
           <span>

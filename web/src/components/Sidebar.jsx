@@ -245,7 +245,7 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
       onClick={(e) => { if (e.target === e.currentTarget || e.target.classList.contains("sidebar-drawer-backdrop")) onClose(); }}
     >
       <div className="sidebar-drawer-backdrop" onClick={onClose} />
-      <div className="sidebar-drawer-panel w-56 h-screen bg-muted/30 border-r border-border flex flex-col">
+      <div className="sidebar-drawer-panel w-56 h-screen bg-background border-r border-border flex flex-col">
         <SidebarContent
           active={active}
           onNavigate={onNavigate}
