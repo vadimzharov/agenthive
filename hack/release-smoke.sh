@@ -1295,7 +1295,9 @@ run_row() {
         CONTROLLER_RBAC_COUNT=$((CONTROLLER_RBAC_COUNT + rbac_count))
         if [[ -z "$CONTROLLER_RBAC_FIRST_LINE" ]]; then
             raw_line=$(first_controller_rbac_error "$panic_log")
-            # Redact anything that looks like a hostname (host:port, domain.tld)
+            # Redact anything that looks like a hostname (domain.tld, host:port)
+            # before cutting: the table is pasted into GitHub.
+            raw_line=$(sed -E 's/[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:[0-9]+)?/[host]/g' <<<"$raw_line")
             CONTROLLER_RBAC_FIRST_LINE=$(printf '%.200s' "$raw_line")
         fi
     fi
