@@ -18,11 +18,13 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
     }
   }, [open]);
 
+  const instanceId = instance?.spec.id;
+
   useEffect(() => {
-    if (!open || !instance || action !== "stop") return;
+    if (!open || !instanceId || action !== "stop") return;
     let cancelled = false;
     setLoadingPreview(true);
-    api.getStopPreview(instance.spec.id).then((data) => {
+    api.getStopPreview(instanceId).then((data) => {
       if (!cancelled) setPreview(data);
     }).catch(() => {
       if (!cancelled) setPreview(null);
@@ -30,7 +32,7 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
       if (!cancelled) setLoadingPreview(false);
     });
     return () => { cancelled = true; };
-  }, [open, action, instance.spec.id]);
+  }, [open, action, instanceId]);
 
   async function handleConfirm() {
     setPending(true);
@@ -70,13 +72,13 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking sandbox workloads…
                 </div>
               )}
-              {!loadingPreview && preview && (preview.scaled.length > 0 || preview.leftRunning.length > 0) && (
+              {!loadingPreview && preview && ((preview.scaled || []).length > 0 || (preview.leftRunning || []).length > 0) && (
                 <div className="rounded-md border border-border p-3 text-xs space-y-2">
-                  {preview.scaled.length > 0 && (
+                  {(preview.scaled || []).length > 0 && (
                     <div>
                       <div className="font-medium mb-1">Workloads scaled to zero:</div>
                       <ul className="space-y-0.5 pl-4 text-muted-foreground">
-                        {preview.scaled.map((w, i) => (
+                        {(preview.scaled || []).map((w, i) => (
                           <li key={i}>
                             <span className="font-mono">{w.name}</span> ({w.kind})
                             {w.replicas > 0 && ` — ${w.replicas} replica${w.replicas > 1 ? "s" : ""}`}
@@ -85,11 +87,11 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
                       </ul>
                     </div>
                   )}
-                  {preview.leftRunning.length > 0 && (
+                  {(preview.leftRunning || []).length > 0 && (
                     <div>
                       <div className="font-medium mb-1">Workloads that keep running:</div>
                       <ul className="space-y-0.5 pl-4 text-muted-foreground">
-                        {preview.leftRunning.map((w, i) => (
+                        {(preview.leftRunning || []).map((w, i) => (
                           <li key={i}>
                             <span className="font-mono">{w.name}</span> ({w.kind})
                             {w.source && ` — ${w.source}`}

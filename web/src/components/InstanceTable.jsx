@@ -20,7 +20,8 @@ import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit }) {
+  const canEditFn = typeof canEdit === "function" ? canEdit : null;
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -57,7 +58,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
             onUpdate={onUpdate}
-            onStopOrStart={onStopOrStart}
+            onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
           />
         ))}
       </Tbody>

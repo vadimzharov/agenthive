@@ -15,6 +15,11 @@ import { api } from "../lib/api";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
+function canEditInstance(inst, user, showOwners) {
+  if (showOwners) return true;
+  return effectiveOwner(inst.spec.owner) === "none:" || effectiveOwner(inst.spec.owner) === effectiveOwner(user?.subject);
+}
+
 // instances/loading/error/onRefresh come from App.jsx now, not a local
 // fetch here -- the sidebar's per-instance nav list reads the same list,
 // and a create/delete here needs to reach it too. onCreate/createError/
@@ -343,6 +348,7 @@ export function AgentsPage({
             onTransferOwner={onTransferOwner}
             onUpdate={setSingleUpdateTarget}
             onStopOrStart={handleStopOrStart}
+            canEdit={(inst) => canEditInstance(inst, user, showOwners)}
           />
         </Card>
       ) : (
