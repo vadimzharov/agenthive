@@ -557,8 +557,8 @@ run_capability_row() {
             fi
             ;;
         codeServerEnabled)
-            # Check code-server pod exists.
-            if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' >/dev/null 2>&1; then
+            # Check code-server pod exists. kubectl succeeds for an empty list.
+            if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' -o name 2>/dev/null | grep -q .; then
                 fail_row "$row" "$((SECONDS-start))s" 'code-server pod not found'
                 cleanup_row_ids "$row"
                 return 0
@@ -593,6 +593,86 @@ run_capability_row() {
             ;;
     esac
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
+    cleanup_row_ids "$row"
+}
+
+http_route_has_surface() {
+    local route_json=$1 host=$2 parents_json=$3
+    jq -e --arg host "$host" --argjson parents "$parents_json" '
+        any(.items[]?;
+            ((.spec.hostnames // [] | index($host)) != null) and
+            ((.spec.parentRefs // []) as $actual | ($actual|length)>0 and
+             all($actual[]; . as $ref | any($parents[]; .name==$ref.name and
+                 ((.namespace // "") == ($ref.namespace // "")) and
+                 ((.sectionName // "") == ($ref.sectionName // ""))))))
+    ' <<<"$route_json" >/dev/null 2>&1
+}
+
+first_controller_panic() {
+    grep -m1 -E 'Observed a panic|panic:' <<<"$1" || true
+}
+
+run_codeserver_row() {
+    local row=$1 start=$SECONDS domain routing parent_refs payload instance id host route_type
+    domain=$(ah_curl_short "$AH/api/settings/domain" | jq -r '.domain // empty' 2>/dev/null || true)
+    if [[ -z "$domain" ]]; then
+        skip_row "$row" 'no public routing configured'
+        return 0
+    fi
+    routing=$(ah_curl_short "$AH/api/settings/routing" 2>/dev/null || true)
+    route_type=$(jq -r '.type // empty' <<<"$routing" 2>/dev/null || true)
+    if [[ "$route_type" == httpRoute ]]; then
+        parent_refs=$(jq -c '.parentRefs // []' <<<"$routing")
+        if [[ "$parent_refs" == '[]' ]]; then
+            skip_row "$row" 'no public routing configured'
+            return 0
+        fi
+    elif [[ "$route_type" != ingress ]]; then
+        skip_row "$row" 'no public routing configured'
+        return 0
+    fi
+    payload=$(jq -n --arg name "$PREFIX-$row" \
+        '{name:$name,agentType:"opencode",defaultHosts:["codeServer"],capabilities:{"code-server":{"ide":{"external":true}}}}')
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    id=$(jq -r '.spec.id' <<<"$instance")
+    host=$(jq -r '.spec.codeServerHost // empty' <<<"$instance")
+    if [[ -z "$host" || "$host" != *."$domain" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'code-server public hostname missing or outside configured domain'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' -o name 2>/dev/null | grep -q .; then
+        fail_row "$row" "$((SECONDS-start))s" 'code-server pod not found'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if [[ "$route_type" == httpRoute ]]; then
+        local route
+        route=$(kubectl get httproutes -n "hive-$id" -o json 2>/dev/null || true)
+        if ! http_route_has_surface "$route" "$host" "$parent_refs"; then
+            fail_row "$row" "$((SECONDS-start))s" 'HTTPRoute host or configured parentRefs missing'
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    else
+        local ingress
+        ingress=$(kubectl get ingress -n "hive-$id" -o json 2>/dev/null || true)
+        if ! jq -e --arg host "$host" 'any(.items[]?.spec.rules[]?; .host==$host)' <<<"$ingress" >/dev/null; then
+            fail_row "$row" "$((SECONDS-start))s" 'Ingress host missing'
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    fi
+    if ! jq -e --arg host "$host" '.codeServerUrl | contains($host)' <<<"$instance" >/dev/null; then
+        fail_row "$row" "$((SECONDS-start))s" 'API codeServerUrl does not contain configured host'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    pass_row "$row" "$((SECONDS-start))s" "phase=Running, code-server pod and public route verified ($host)"
     cleanup_row_ids "$row"
 }
 
@@ -1104,7 +1184,9 @@ run_delete_row() {
 }
 
 run_row() {
-    local row_name="$1" browser=false
+    local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count
+    row_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    result_count=${#RESULTS[@]}
     [[ "$row_name" == *-on ]] && browser=true
     case "$row_name" in
         create-opencode-browser-off|create-opencode-browser-on) create_repo_row "$row_name" opencode "$browser" ;;
@@ -1115,7 +1197,7 @@ run_row() {
         create-codex-headless-on) create_headless_row "$row_name" codex ;;
         create-buildkit) run_capability_row "$row_name" buildkitEnabled ;;
         create-sandbox) run_capability_row "$row_name" k8sSandboxEnabled ;;
-create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;
+create-codeserver) run_codeserver_row "$row_name" ;;
          create-terminal) run_capability_row "$row_name" opencodeTerminalEnabled ;;
          create-registry) run_capability_row "$row_name" registryEnabled ;;
         create-task) run_task_row ;;
@@ -1127,6 +1209,23 @@ create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;
         delete) run_delete_row ;;
         *) die "unknown row: $row_name" ;;
     esac
+
+    # Attribute controller panics to the row that triggered them. Log access
+    # failures are included in the row detail but do not change its result.
+    panic_log=$(kubectl -n "$NAMESPACE" logs deploy/agenthive --since-time="$row_started_at" 2>&1) || {
+        if ((${#RESULTS[@]} > result_count)); then
+            RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]::-2}; controller logs unavailable |"
+        fi
+        panic_log=""
+    }
+    local panic_count
+    panic_count=$(grep -Ec 'Observed a panic|panic:' <<<"$panic_log" || true)
+    panic_line=$(first_controller_panic "$panic_log")
+    if ((panic_count > 0)) && ((${#RESULTS[@]} > result_count)); then
+        panic_line=${panic_line:0:200}
+        [[ "${RESULTS[$(( ${#RESULTS[@]} - 1 ))]}" == *'| FAIL |'* ]] || FAILURES=$((FAILURES + 1))
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="| $row_name | FAIL | $((SECONDS-run_started_seconds))s | controller panicked during row: $panic_line |"
+    fi
 }
 
 # ---- Self-tests ----
@@ -1140,6 +1239,15 @@ run_self_test() {
     }
 
     local pruned table filtered canned owned prev_tag
+
+    local route_ok
+    route_ok='{"items":[{"spec":{"hostnames":["ide.example.test"],"parentRefs":[{"name":"gw","namespace":"gateway"}]}}]}'
+    http_route_has_surface "$route_ok" ide.example.test '[{"name":"gw","namespace":"gateway"}]' && owned=yes || owned=no
+    assert_eq 'HTTPRoute surface matches host and configured parent' yes "$owned"
+    http_route_has_surface "$route_ok" ide.example.test '[{"name":"other","namespace":"gateway"}]' && owned=yes || owned=no
+    assert_eq 'HTTPRoute surface rejects mismatched parent' no "$owned"
+    assert_eq 'panic helper counts matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
+    assert_eq 'panic helper ignores normal logs' '' "$(first_controller_panic 'normal reconcile')"
 
     # Test prune_difference.
     pruned=$(prune_difference $'Deployment/a\nServiceAccount/b' $'Deployment/a')
