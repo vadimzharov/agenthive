@@ -111,7 +111,7 @@ export function APIKeysPage({ user, authMode }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-4 mb-6">
+      <div className="flex items-center justify-between gap-4 mb-6 agents-header">
         <div>
           <h2 className="text-lg font-semibold">API keys</h2>
           <p className="text-sm text-muted-foreground mt-0.5">Create and revoke bearer keys for programmatic access. Key values are shown only once.</p>

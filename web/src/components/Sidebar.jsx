@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -94,17 +94,35 @@ function VersionLabel() {
   );
 }
 
-export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
+// Shared sidebar content -- used by both the inline desktop sidebar and
+// the mobile drawer.  `onClose` is called when a nav action completes in
+// drawer mode (to close the overlay).
+function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin, authMode, onClose }) {
+  function handleNavigate(view) {
+    onNavigate(view);
+    onClose?.();
+  }
+
   return (
-    <aside className="sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
-      <div className="flex items-center gap-2 px-4 py-5 border-b border-border">
+    <>
+      <div className="flex items-center gap-2 px-4 py-5 border-b border-border relative">
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute right-3 top-4 text-muted-foreground hover:text-foreground transition-colors"
+            aria-label="Close menu"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
         <BeeMark className="h-5 w-5 text-accent" />
         <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
       </div>
       <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
         <button
           type="button"
-          onClick={() => onNavigate({ type: "agents" })}
+          onClick={() => handleNavigate({ type: "agents" })}
           className={cn(
             "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
             active.type === "agents"
@@ -125,7 +143,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
             <button
               key={id}
               type="button"
-              onClick={() => onNavigate({ type: "agent", id, tab: isTask ? "output" : "terminal" })}
+              onClick={() => handleNavigate({ type: "agent", id, tab: isTask ? "output" : "terminal" })}
               title={isTask ? `${name} — one-shot task` : name}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-md py-1.5 pl-8 pr-3 text-sm transition-colors truncate min-w-0",
@@ -148,7 +166,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
             <button
               key={id}
               type="button"
-              onClick={() => onNavigate({ type: id })}
+              onClick={() => handleNavigate({ type: id })}
               className={cn(
                 "flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
                 active.type === id
@@ -156,7 +174,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
-              <Icon className="h-4 w-4" />
+              <Icon className="h-4 w--4" />
               {label}
             </button>
           ))}
@@ -173,7 +191,7 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
             ) : (
               <button
                 type="button"
-                onClick={onLogout}
+                onClick={() => { onLogout(); onClose?.(); }}
                 className="flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
               >
                 <LogOut className="h-4 w-4" />
@@ -184,6 +202,76 @@ export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin
         )}
       </nav>
       <VersionLabel />
+    </>
+  );
+}
+
+export function Sidebar({ active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
+  return (
+    <aside className="sticky top-0 h-screen w-56 shrink-0 border-r border-border bg-muted/30 flex flex-col">
+      <SidebarContent
+        active={active}
+        onNavigate={onNavigate}
+        instances={instances}
+        user={user}
+        onLogout={onLogout}
+        isAdmin={isAdmin}
+        authMode={authMode}
+      />
     </aside>
+  );
+}
+
+// Mobile drawer: overlay sidebar with backdrop, opens/closes with state.
+// Closes on navigation, backdrop click, and Escape key.
+export function MobileDrawer({ open, onClose, active, onNavigate, instances, user, onLogout, isAdmin, authMode }) {
+  useEffect(() => {
+    if (!open) return;
+    function handleKey(e) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className={cn("sidebar-drawer sidebar-drawer-open", { "sidebar-drawer-closed": false })}
+      onClick={(e) => { if (e.target === e.currentTarget || e.target.classList.contains("sidebar-drawer-backdrop")) onClose(); }}
+    >
+      <div className="sidebar-drawer-backdrop" onClick={onClose} />
+      <div className="sidebar-drawer-panel w-56 h-screen bg-muted/30 border-r border-border flex flex-col">
+        <SidebarContent
+          active={active}
+          onNavigate={onNavigate}
+          instances={instances}
+          user={user}
+          onLogout={onLogout}
+          isAdmin={isAdmin}
+          authMode={authMode}
+          onClose={onClose}
+        />
+      </div>
+    </div>
+  );
+}
+
+// Compact top bar for narrow screens: brand mark + menu button.
+export function MobileHeader({ onToggleDrawer }) {
+  return (
+    <div className="flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/30 sticky top-0 z-40">
+      <button
+        type="button"
+        onClick={onToggleDrawer}
+        className="text-muted-foreground hover:text-foreground transition-colors"
+        aria-label="Open menu"
+      >
+        <Menu className="h-5 w-5" />
+      </button>
+      <BeeMark className="h-5 w-5 text-accent" />
+      <h1 className="font-mono text-sm font-bold tracking-tight">AgentHive</h1>
+    </div>
   );
 }

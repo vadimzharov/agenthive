@@ -89,3 +89,72 @@ body {
   }
   .hive-hub-glow { animation: hivePulse 3s ease-in-out infinite; }
 }
+
+/* Narrow viewport: sidebar becomes an overlay drawer (issue #345).
+   The breakpoint is 768px -- below this the fixed 224px sidebar would
+   leave less than half the viewport for content.  The drawer sits
+   behind a semi-transparent backdrop and slides in from the left. */
+@media (max-width: 767px) {
+  .sidebar-desktop {
+    display: none !important;
+  }
+
+  .sidebar-drawer {
+    display: flex !important;
+  }
+
+  /* Give the main column room to shrink without forcing the flex row wide. */
+  main {
+    min-width: 0 !important;
+  }
+
+  /* Agents page header: stack controls vertically so the toolbar row
+     doesn't push the page wider than 390px. */
+  .agents-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  .agents-header > div:last-child {
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .sidebar-drawer {
+    display: none !important;
+  }
+}
+
+/* Mobile drawer overlay */
+.sidebar-drawer {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.sidebar-drawer-open {
+  pointer-events: auto;
+}
+
+.sidebar-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.sidebar-drawer-panel {
+  position: relative;
+  z-index: 1;
+  transition: transform 0.2s ease;
+}
+
+.sidebar-drawer-closed .sidebar-drawer-panel {
+  transform: translateX(-100%);
+}
+
+.sidebar-drawer-open:not(.sidebar-drawer-closed) .sidebar-drawer-panel {
+  transform: translateX(0);
+}

@@ -188,7 +188,7 @@ export function AgentsPage({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex items-center justify-between mb-6 agents-header">
         <div>
           <h2 className="text-lg font-semibold">Agents</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
