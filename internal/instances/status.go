@@ -240,8 +240,18 @@ func workloadStatePhase(ctx context.Context, clientset kubernetes.Interface, sta
 }
 
 func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec StoredSpec) ([]workloadState, string, error) {
-	workloads := baseWorkloads(spec)
-	namespaceCapabilities := map[string]string{}
+	states := make([]workloadState, 0)
+
+	// Discover all namespaces to check: agent namespace, build namespace,
+	// registry namespace, and extension capability namespaces.
+	nsToCapability := map[string]string{}
+	nsToCapability[spec.Namespace] = ""
+	if spec.BuildkitEnabled {
+		nsToCapability[spec.buildNamespace()] = ""
+	}
+	if spec.RegistryEnabled {
+		nsToCapability[spec.Namespace+"-registry"] = "registry"
+	}
 	if p.extensionRenderer != nil {
 		ids := make([]string, 0, len(spec.Capabilities))
 		for id, raw := range spec.Capabilities {
@@ -256,29 +266,35 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 				return nil, "", fmt.Errorf("loading capability %s: %w", id, err)
 			}
 			if cap.Spec.Namespace != nil && cap.Spec.ShortName != "" {
-				namespaceCapabilities[capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)] = cap.Spec.ShortName
+				nsToCapability[capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)] = cap.Spec.ShortName
 			}
 		}
 	}
 
-	states := make([]workloadState, 0)
-	namespaces := map[string]string{spec.Namespace: ""}
-	if spec.BuildkitEnabled {
-		namespaces[spec.buildNamespace()] = ""
+	// Process each namespace.
+	nsNames := make([]string, 0, len(nsToCapability))
+	for ns := range nsToCapability {
+		nsNames = append(nsNames, ns)
 	}
-	for namespace, capability := range namespaceCapabilities {
-		namespaces[namespace] = capability
-	}
-	namespaceNames := make([]string, 0, len(namespaces))
-	for namespace := range namespaces {
-		namespaceNames = append(namespaceNames, namespace)
-	}
-	sort.Strings(namespaceNames)
+	sort.Strings(nsNames)
 
-	for _, namespace := range namespaceNames {
-		capability := namespaces[namespace]
-		if p.workloadClient == nil {
-			return nil, "", fmt.Errorf("cached workload client is unavailable")
+	for _, namespace := range nsNames {
+		capability := nsToCapability[namespace]
+
+		// Check namespace exists.
+		_, err := p.k8s.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			// For base workloads, check if any workload in this namespace is expected.
+			for _, w := range baseWorkloads(spec) {
+				if w.namespace == namespace {
+					return nil, fmt.Sprintf("starting: %s namespace not created yet", displayWorkloadName(w)), nil
+				}
+			}
+			// For capability namespaces, check if we expect workloads there.
+			if capability != "" {
+				return nil, fmt.Sprintf("starting: %s namespace not created yet", capability), nil
+			}
+			continue
 		}
 		deployments := &appsv1.DeploymentList{}
 		statefulSets := &appsv1.StatefulSetList{}
@@ -288,118 +304,134 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 		if err := p.workloadClient.List(ctx, statefulSets, client.InNamespace(namespace)); err != nil {
 			return nil, "", fmt.Errorf("listing StatefulSets in %s: %w", namespace, err)
 		}
-
-		for i := range deployments.Items {
-			dep := &deployments.Items[i]
-			if namespace == spec.buildNamespace() && !spec.BuildkitEnabled {
-				continue
-			}
-			if namespace == spec.Namespace && dep.Name != spec.releaseName()+"-buildkitd" {
-				continue
-			}
-			if namespace == spec.Namespace && capability == "" && dep.Name != spec.releaseName()+"-buildkitd" {
-				continue
-			}
-			if namespace == spec.buildNamespace() && dep.Name != spec.releaseName()+"-buildkitd" {
-				continue
-			}
-			if namespace == spec.Namespace && dep.Name == spec.releaseName()+"-buildkitd" {
-				continue
-			}
-			if capability != "" && dep.Labels[instanceIDLabel] != spec.ID {
-				continue
-			}
-			if capability != "" {
-				workloads = append(workloads, workloadKind{name: dep.Name, namespace: namespace, kind: "Deployment", capability: capability})
-			}
-			if namespace == spec.buildNamespace() {
-				workloads = append(workloads, workloadKind{name: dep.Name, namespace: namespace, kind: "Deployment"})
-			}
-		}
-		for i := range statefulSets.Items {
-			sts := &statefulSets.Items[i]
-			if namespace == spec.Namespace && sts.Name == spec.workloadName() {
-				replicas := int32(1)
-				if sts.Spec.Replicas != nil {
-					replicas = *sts.Spec.Replicas
-				}
-				states = append(states, workloadState{workloadKind: workloadKind{name: sts.Name, namespace: namespace, kind: "StatefulSet"}, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: sts.Status.UpdatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: sts.Spec.Selector.MatchLabels})
-				continue
-			}
-			if capability != "" && sts.Labels[instanceIDLabel] == spec.ID {
-				workloads = append(workloads, workloadKind{name: sts.Name, namespace: namespace, kind: "StatefulSet", capability: capability})
-			}
-		}
-
 		if capability != "" {
 			if err := p.labelCapabilityWorkloads(ctx, spec, namespace, deployments.Items, statefulSets.Items); err != nil {
 				return nil, "", err
 			}
 		}
-		for _, w := range workloads {
-			if w.namespace != namespace || w.capability == "" || w.kind != "Deployment" {
+
+		// Process base workloads for this namespace.
+		for _, w := range baseWorkloads(spec) {
+			if w.namespace != namespace {
 				continue
 			}
-			for i := range deployments.Items {
-				dep := &deployments.Items[i]
-				if dep.Name == w.name {
-					replicas := int32(1)
-					if dep.Spec.Replicas != nil {
-						replicas = *dep.Spec.Replicas
-					}
-					states = append(states, workloadState{workloadKind: w, replicas: replicas, generation: dep.Generation, observedGeneration: dep.Status.ObservedGeneration, updatedReplicas: dep.Status.UpdatedReplicas, readyReplicas: dep.Status.ReadyReplicas, createdAt: dep.CreationTimestamp, selector: dep.Spec.Selector.MatchLabels})
-				}
+			state, found := findWorkloadState(w, deployments, statefulSets)
+			if found {
+				states = append(states, state)
+			} else {
+				return nil, fmt.Sprintf("starting: %s 0/1 ready", displayWorkloadName(w)), nil
 			}
 		}
-		for _, w := range workloads {
-			if w.namespace != namespace || w.capability == "" || w.kind != "StatefulSet" {
-				continue
+
+		// Process capability workloads (all Deployments/StatefulSets owned by
+		// this instance in the capability namespace).
+		if capability != "" {
+			for i := range deployments.Items {
+				dep := &deployments.Items[i]
+				if dep.Labels[instanceIDLabel] != spec.ID {
+					continue
+				}
+				replicas := int32(1)
+				if dep.Spec.Replicas != nil {
+					replicas = *dep.Spec.Replicas
+				}
+				selector := map[string]string{}
+				if dep.Spec.Selector != nil {
+					selector = dep.Spec.Selector.MatchLabels
+				}
+				states = append(states, workloadState{
+					workloadKind:       workloadKind{name: dep.Name, namespace: namespace, kind: "Deployment", capability: capability},
+					replicas:           replicas,
+					generation:         dep.Generation,
+					observedGeneration: dep.Status.ObservedGeneration,
+					updatedReplicas:    dep.Status.UpdatedReplicas,
+					readyReplicas:      dep.Status.ReadyReplicas,
+					createdAt:          dep.CreationTimestamp,
+					selector:           selector,
+				})
 			}
 			for i := range statefulSets.Items {
 				sts := &statefulSets.Items[i]
-				if sts.Name == w.name {
-					replicas := int32(1)
-					if sts.Spec.Replicas != nil {
-						replicas = *sts.Spec.Replicas
-					}
-					states = append(states, workloadState{workloadKind: w, replicas: replicas, generation: sts.Generation, observedGeneration: sts.Status.ObservedGeneration, updatedReplicas: sts.Status.UpdatedReplicas, readyReplicas: sts.Status.ReadyReplicas, createdAt: sts.CreationTimestamp, selector: sts.Spec.Selector.MatchLabels})
+				if sts.Labels[instanceIDLabel] != spec.ID {
+					continue
 				}
+				replicas := int32(1)
+				if sts.Spec.Replicas != nil {
+					replicas = *sts.Spec.Replicas
+				}
+				selector := map[string]string{}
+				if sts.Spec.Selector != nil {
+					selector = sts.Spec.Selector.MatchLabels
+				}
+				states = append(states, workloadState{
+					workloadKind:       workloadKind{name: sts.Name, namespace: namespace, kind: "StatefulSet", capability: capability},
+					replicas:           replicas,
+					generation:         sts.Generation,
+					observedGeneration: sts.Status.ObservedGeneration,
+					updatedReplicas:    sts.Status.UpdatedReplicas,
+					readyReplicas:      sts.Status.ReadyReplicas,
+					createdAt:          sts.CreationTimestamp,
+					selector:           selector,
+				})
 			}
 		}
 	}
 
-	for _, w := range baseWorkloads(spec) {
-		found := false
-		for _, state := range states {
-			if state.namespace == w.namespace && state.name == w.name {
-				found = true
-				break
-			}
-		}
-		if found {
-			continue
-		}
-		if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, w.namespace, metav1.GetOptions{}); apierrors.IsNotFound(err) {
-			return nil, fmt.Sprintf("starting: %s namespace not created yet", displayWorkloadName(w)), nil
-		}
-		return nil, fmt.Sprintf("starting: %s 0/1 ready", displayWorkloadName(w)), nil
-	}
-
-	for namespace, capability := range namespaceCapabilities {
-		found := false
-		for _, state := range states {
-			if state.namespace == namespace && state.capability == capability {
-				found = true
-				break
-			}
-		}
-		if !found {
-			if _, err := p.k8s.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{}); apierrors.IsNotFound(err) {
-				return nil, fmt.Sprintf("starting: %s namespace not created yet", capability), nil
-			}
-		}
-	}
 	return states, "", nil
+}
+
+func findWorkloadState(w workloadKind, deployments *appsv1.DeploymentList, statefulSets *appsv1.StatefulSetList) (workloadState, bool) {
+	switch w.kind {
+	case "Deployment":
+		for i := range deployments.Items {
+			dep := &deployments.Items[i]
+			if dep.Name == w.name {
+				replicas := int32(1)
+				if dep.Spec.Replicas != nil {
+					replicas = *dep.Spec.Replicas
+				}
+				selector := map[string]string{}
+				if dep.Spec.Selector != nil {
+					selector = dep.Spec.Selector.MatchLabels
+				}
+				return workloadState{
+					workloadKind:       w,
+					replicas:           replicas,
+					generation:         dep.Generation,
+					observedGeneration: dep.Status.ObservedGeneration,
+					updatedReplicas:    dep.Status.UpdatedReplicas,
+					readyReplicas:      dep.Status.ReadyReplicas,
+					createdAt:          dep.CreationTimestamp,
+					selector:           selector,
+				}, true
+			}
+		}
+	case "StatefulSet":
+		for i := range statefulSets.Items {
+			sts := &statefulSets.Items[i]
+			if sts.Name == w.name {
+				replicas := int32(1)
+				if sts.Spec.Replicas != nil {
+					replicas = *sts.Spec.Replicas
+				}
+				selector := map[string]string{}
+				if sts.Spec.Selector != nil {
+					selector = sts.Spec.Selector.MatchLabels
+				}
+				return workloadState{
+					workloadKind:       w,
+					replicas:           replicas,
+					generation:         sts.Generation,
+					observedGeneration: sts.Status.ObservedGeneration,
+					updatedReplicas:    sts.Status.UpdatedReplicas,
+					readyReplicas:      sts.Status.ReadyReplicas,
+					createdAt:          sts.CreationTimestamp,
+					selector:           selector,
+				}, true
+			}
+		}
+	}
+	return workloadState{}, false
 }
 
 func (p *Provisioner) labelCapabilityWorkloads(ctx context.Context, spec StoredSpec, namespace string, deployments []appsv1.Deployment, statefulSets []appsv1.StatefulSet) error {
@@ -413,12 +445,12 @@ func (p *Provisioner) labelCapabilityWorkloads(ctx context.Context, spec StoredS
 	if ns.Labels[instanceIDLabel] != spec.ID {
 		return nil
 	}
+	patch := []byte(fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, instanceIDLabel, spec.ID))
 	for i := range deployments {
 		dep := &deployments[i]
 		if dep.Labels[instanceIDLabel] == spec.ID {
 			continue
 		}
-		patch := []byte(fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, instanceIDLabel, spec.ID))
 		if _, err := p.k8s.AppsV1().Deployments(namespace).Patch(ctx, dep.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
 			return fmt.Errorf("labelling capability Deployment %s/%s: %w", namespace, dep.Name, err)
 		}
@@ -428,7 +460,6 @@ func (p *Provisioner) labelCapabilityWorkloads(ctx context.Context, spec StoredS
 		if sts.Labels[instanceIDLabel] == spec.ID {
 			continue
 		}
-		patch := []byte(fmt.Sprintf(`{"metadata":{"labels":{%q:%q}}}`, instanceIDLabel, spec.ID))
 		if _, err := p.k8s.AppsV1().StatefulSets(namespace).Patch(ctx, sts.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
 			return fmt.Errorf("labelling capability StatefulSet %s/%s: %w", namespace, sts.Name, err)
 		}
