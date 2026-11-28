@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import { Button } from "./ui/button";
 import { ExecTerminal } from "./ExecTerminal";
+import { workspaceViewState } from "../lib/workspace.js";
 
 export function WorkspacePage({ instance }) {
   const [status, setStatus] = useState(null);
@@ -11,7 +12,7 @@ export function WorkspacePage({ instance }) {
   const id = instance.spec.id;
   useEffect(() => {
     let alive = true;
-    const refresh = () => api.getWorkspace(id).then((value) => { if (alive) setStatus(value); }).catch((e) => { if (alive) setError(e.message); });
+    const refresh = () => api.getWorkspace(id).then((value) => { if (alive) { setStatus(value); setError(""); } }).catch((e) => { if (alive) setError(e.status === 409 ? "The workspace volume is gone or unavailable." : e.message); });
     refresh();
     const timer = setInterval(refresh, 5000);
     return () => { alive = false; clearInterval(timer); };
@@ -21,10 +22,12 @@ export function WorkspacePage({ instance }) {
     try { setStatus(await fn(id)); } catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
+  const view = workspaceViewState(status);
   return <div className="flex h-full min-h-0 flex-col gap-3 p-4">
     <div className="flex flex-wrap items-center gap-3">
       <strong>Workspace</strong>
-      {!status || status.status === "closed" ? <Button disabled={busy} onClick={() => act(api.openWorkspace)}>Open workspace</Button> : <>
+      <span className="text-sm text-muted-foreground">A temporary shell on this task&apos;s workspace, with its credentials. Closes after 30 min idle.</span>
+      {view === "closed" ? <Button disabled={busy} onClick={() => act(api.openWorkspace)}>Open workspace</Button> : <>
         <span className="text-sm text-muted-foreground">{status.status === "starting" ? "Starting…" : `Shell ${connection}`}</span>
         <span className="text-sm text-muted-foreground">Closes at {new Date(status.closesAt).toLocaleTimeString()}</span>
         <span className="text-sm text-muted-foreground">{status.activeExecSessions ? "Idle timer paused while shell is attached" : `Idle expiry in ${Math.ceil(status.idleSecondsRemaining / 60)} min`}</span>
@@ -32,7 +35,7 @@ export function WorkspacePage({ instance }) {
       </>}
     </div>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {status?.credentials && <p className="text-xs text-muted-foreground">Attached credentials: {[...status.credentials.env, ...status.credentials.ssh, ...status.credentials.registry].join(", ") || "none"}</p>}
+    {status?.credentials && <p className="text-xs text-muted-foreground">Env: {status.credentials.env.join(", ") || "none"} · SSH: {status.credentials.ssh.join(", ") || "none"} · Registry: {status.credentials.registry.join(", ") || "none"}</p>}
     {status?.podReady && <div className="min-h-0 flex-1 rounded border"><ExecTerminal wsPath={`/api/instances/${encodeURIComponent(id)}/workspace/shell`} onStatus={setConnection} /></div>}
   </div>;
 }
