@@ -137,7 +137,7 @@ _migrate_claude_json() {
 }
 
 if [ -z "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
-    _migrate_claude_json
+    _migrate_claude_json "${CLAUDE_CONFIG_DIR:-/home/claude/.claude}"
 fi
 # --- AGENTHIVE_CLAUDE_JSON_MIGRATION_END ---
 
