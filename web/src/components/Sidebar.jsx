@@ -174,7 +174,7 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
               )}
             >
-              <Icon className="h-4 w--4" />
+              <Icon className="h-4 w-4" />
               {label}
             </button>
           ))}
