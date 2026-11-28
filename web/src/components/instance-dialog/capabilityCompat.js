@@ -18,7 +18,6 @@ export function pruneCapabilities(selected, catalog, agentType, mode) {
   for (const [id, settings] of Object.entries(selected || {})) {
     const cap = catalogMap.get(id);
     if (!cap) {
-      // Unknown capability: keep it, we can't guess.
       result[id] = settings;
       continue;
     }

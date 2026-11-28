@@ -641,7 +641,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (forCreate) {
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType));
     } else {
-      payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, capabilities);
+      payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType));
     }
     if (forCreate) {
       payload.name = form.name;
