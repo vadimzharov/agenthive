@@ -13,6 +13,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
@@ -834,5 +835,28 @@ func TestHandleStopPreviewWithSandbox(t *testing.T) {
 	}
 	if len(preview.Scaled) != 1 || preview.Scaled[0].Name != "web" {
 		t.Errorf("Scaled = %v, want [{Kind:Deployment Name:web Replicas:2}]", preview.Scaled)
+	}
+}
+
+func TestHandleRestartStoppedIsConflict(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnq", Namespace: "hive-bcdfghjklmnq",
+		AgentType: instances.AgentOpenCode, Stopped: true, Owner: "local:alice",
+	}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.store.UpdateStatus(context.Background(), spec.ID, func(st *v1alpha1.AgentInstanceStatus) { st.Provisioning = false }); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("POST", "/api/instances/"+spec.ID+"/restart", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleRestart(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "stopped") {
+		t.Fatalf("restart stopped: status = %d body %q, want 409 mentioning stopped", rec.Code, rec.Body.String())
 	}
 }
