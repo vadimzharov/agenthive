@@ -9,7 +9,14 @@ At the end of each row the script checks AgentHive's controller logs for
 one of the row's instance IDs, or names no instance, fails the row. Panics
 that name another instance are noted without changing the row result. The final
 `controller-panics` row reports the total panic count and observed instance
-IDs. If logs cannot be read, the row detail records that fact.
+IDs.
+
+The script also scans for RBAC errors: lines matching `Failed to watch` or
+`Failed to list` with `is forbidden`. These indicate a controller reflector
+trying to watch a resource it doesn't have RBAC for (e.g. namespaces without
+`watch` — see #419). The final `controller-rbac` row reports the total count
+and the first offending line. If logs cannot be read, the row detail records
+that fact.
 
 ## Marker ConfigMap
 
@@ -76,6 +83,8 @@ unless `--rows` selects a subset.
 | `auth-none` | GET `/api/auth/config`, verify `mode:none`, GET `/api/auth/me`. | `role:admin` | `auth.mode:none` | ~1 min |
 | `auth-local` | POST `/api/auth/login`, create with session cookie, verify non-admin isolation. | Login returns session, non-admin gets 404 on admin's instance | `auth.mode:local` | ~2 min |
 | `delete` | DELETE each instance this run created, wait for namespaces gone, poll for instance records gone. | API 404, `hive-<id>`, `-build`, `-sandbox` namespaces gone, no leftover records (polled, timeout 180 s) | — | ~30s |
+| `controller-panics` | Summary row: scan full controller log for panics. | 0 panics | — | instant |
+| `controller-rbac` | Summary row: scan full controller log for `Failed to watch`/`Failed to list` with `is forbidden`. | 0 forbidden watch/list errors | — | instant |
 
 ## Upgrade path: re-render row
 

@@ -29,6 +29,8 @@ FAILURES=0
 RESULTS=()
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
+CONTROLLER_RBAC_COUNT=0
+CONTROLLER_RBAC_FIRST_LINE=""
 
 usage() {
     printf '%s\n' \
@@ -635,6 +637,15 @@ classify_controller_panic() {
     else
         printf 'other:%s' "$id"
     fi
+}
+
+first_controller_rbac_error() {
+    # Match lines that contain both "Failed to watch" or "Failed to list" AND "is forbidden"
+    grep -m1 -E 'Failed to (watch|list)' <<<"$1" | grep -m1 'is forbidden' || true
+}
+
+count_controller_rbac_errors() {
+    grep -E 'Failed to (watch|list)' <<<"$1" | grep -c 'is forbidden' || true
 }
 
 pod_has_running_container() {
@@ -1277,6 +1288,17 @@ run_row() {
                 ;;
         esac
     done < <(grep -E 'Observed a panic|panic:' <<<"$panic_log" || true)
+
+    # Also scan for RBAC errors (forbidden watch/list from reflectors).
+    rbac_count=$(count_controller_rbac_errors "$panic_log")
+    if ((rbac_count > 0)); then
+        CONTROLLER_RBAC_COUNT=$((CONTROLLER_RBAC_COUNT + rbac_count))
+        if [[ -z "$CONTROLLER_RBAC_FIRST_LINE" ]]; then
+            raw_line=$(first_controller_rbac_error "$panic_log")
+            # Redact anything that looks like a hostname (host:port, domain.tld)
+            CONTROLLER_RBAC_FIRST_LINE=$(printf '%.200s' "$raw_line")
+        fi
+    fi
     if [[ -n "$notes" ]] && ((${#RESULTS[@]} > result_count)); then
         RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]% |}${notes} |"
     fi
@@ -1297,6 +1319,14 @@ append_controller_panic_summary() {
         pass_row controller-panics - '0 panics'
     else
         fail_row controller-panics - "$CONTROLLER_PANIC_COUNT panics; instance IDs: ${ids:-unknown}"
+    fi
+}
+
+append_controller_rbac_summary() {
+    if ((CONTROLLER_RBAC_COUNT == 0)); then
+        pass_row controller-rbac - '0 forbidden watch/list errors'
+    else
+        fail_row controller-rbac - "$CONTROLLER_RBAC_COUNT forbidden watch/list errors; first: ${CONTROLLER_RBAC_FIRST_LINE}"
     fi
 }
 
@@ -1330,6 +1360,15 @@ run_self_test() {
     assert_eq 'own instance panic is attributed to row' own:inst-own "$(classify_controller_panic "$panic_own" 'inst-own')"
     assert_eq 'other instance panic is only noted' other:inst-other "$(classify_controller_panic "$panic_other" 'inst-own')"
     assert_eq 'panic without instance is attributed to row' unknown "$(classify_controller_panic "$panic_unknown" 'inst-own')"
+    local rbac_log rbac_ok rbac_clean
+    rbac_log=$'normal log line\nFailed to watch *v1.Namespace: namespaces is forbidden: User "system:serviceaccount:agenthive:agenthive" cannot watch resource "namespaces"\nmore normal lines'
+    assert_eq 'RBAC helper counts forbidden watch errors' '1' "$(count_controller_rbac_errors "$rbac_log")"
+    assert_eq 'RBAC helper returns first forbidden line' 'Failed to watch *v1.Namespace: namespaces is forbidden: User "system:serviceaccount:agenthive:agenthive" cannot watch resource "namespaces"' "$(first_controller_rbac_error "$rbac_log")"
+    rbac_ok=$'Failed to list *v1.ConfigMap: configmaps is forbidden: User "x" cannot list'
+    assert_eq 'RBAC helper counts forbidden list errors' '1' "$(count_controller_rbac_errors "$rbac_ok")"
+    rbac_clean='normal reconcile loop'
+    assert_eq 'RBAC helper ignores normal logs' '0' "$(count_controller_rbac_errors "$rbac_clean")"
+    assert_eq 'RBAC helper first line empty for clean log' '' "$(first_controller_rbac_error "$rbac_clean")"
     local pod_json
     pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server","ready":true}]}}]}'
     pod_has_running_container "$pod_json" code-server && owned=yes || owned=no
@@ -1837,6 +1876,7 @@ main() {
         CURRENT_ROW=""
     done
     append_controller_panic_summary
+    append_controller_rbac_summary
     render_results
     ((FAILURES == 0))
 }
