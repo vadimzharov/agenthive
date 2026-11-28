@@ -2,6 +2,7 @@ package credentials
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -51,6 +52,70 @@ func TestCreateUsesIDAndOwnerMetadata(t *testing.T) {
 	}
 	if secret.Labels[credentialIDLabel] != created.ID || secret.Labels[ownerLabel] != ownerKey(created.Owner) || secret.Labels[sharedLabel] != "true" {
 		t.Fatalf("secret labels = %#v", secret.Labels)
+	}
+}
+
+func TestCredentialMetadataNeverContainsSecretMaterial(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	const sentinel = "sentinel-credential-secret-value"
+	created, err := manager.Create(ctx, CreateRequest{Name: "sentinel", Kind: KindEnv, EnvValues: map[string]string{"TOKEN": sentinel}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement := "replacement-secret"
+	updated, err := manager.Update(ctx, created.ID, UpdateRequest{EnvValues: map[string]*string{"TOKEN": &replacement}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := manager.List(ctx, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, response := range []any{created, updated, list} {
+		encoded, err := json.Marshal(response)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), sentinel) || strings.Contains(string(encoded), replacement) {
+			t.Fatalf("credential response contains secret material: %s", encoded)
+		}
+	}
+}
+
+func TestUpdateRegistryKeepsOrReplacesPairedLogin(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	cred, err := manager.Create(ctx, CreateRequest{Name: "registry", Kind: KindRegistry, RegistryServer: "registry.example", RegistryUsername: "before", RegistryPassword: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := manager.Update(ctx, cred.ID, UpdateRequest{RegistryUsername: strPtr("only-one")}); err == nil {
+		t.Fatal("partial registry replacement accepted")
+	}
+	if _, err := manager.Update(ctx, cred.ID, UpdateRequest{RegistryServer: strPtr("other.example")}); err == nil {
+		t.Fatal("registry server change accepted")
+	}
+	username, password := "after", "new"
+	if _, err := manager.Update(ctx, cred.ID, UpdateRequest{RegistryUsername: &username, RegistryPassword: &password}); err != nil {
+		t.Fatal(err)
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(cred.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Auths map[string]struct {
+			Auth string `json:"auth"`
+		} `json:"auths"`
+	}
+	if err := json.Unmarshal(secret.Data[corev1.DockerConfigJsonKey], &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auths["registry.example"].Auth != base64.StdEncoding.EncodeToString([]byte("after:new")) {
+		t.Fatalf("registry auth not replaced: %#v", cfg.Auths)
 	}
 }
 
