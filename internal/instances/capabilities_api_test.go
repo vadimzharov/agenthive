@@ -962,8 +962,8 @@ func TestSpecFromMapTerminalTTYToIngressHost(t *testing.T) {
 
 func TestSpecFromMapTerminalTTYExternalFalseClearsIngressHost(t *testing.T) {
 	spec := StoredSpec{
-		AgentType:     AgentClaude,
-		IngressHost:   "existing.example.com",
+		AgentType:   AgentClaude,
+		IngressHost: "existing.example.com",
 		Capabilities: map[string]json.RawMessage{
 			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
 		},
@@ -999,7 +999,7 @@ func TestUpdateTerminalTTYExternalTrueWithHost(t *testing.T) {
 
 func TestUpdateTerminalTTYExternalFalseClearsHost(t *testing.T) {
 	spec := &StoredSpec{
-		AgentType: AgentClaude,
+		AgentType:   AgentClaude,
 		IngressHost: "existing.example.com",
 		Capabilities: map[string]json.RawMessage{
 			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"existing.example.com"}}`),
