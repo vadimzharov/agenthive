@@ -616,6 +616,15 @@ count_controller_panics() {
     grep -Ec 'Observed a panic|panic:' <<<"$1" || true
 }
 
+pod_has_running_container() {
+    local pods_json=$1 container=$2
+    jq -e --arg container "$container" '
+        any(.items[]?;
+            any(.spec.containers[]?; .name==$container) and
+            any(.status.containerStatuses[]?; .name==$container))
+    ' <<<"$pods_json" >/dev/null 2>&1
+}
+
 run_codeserver_row() {
     local row=$1 start=$SECONDS domain routing parent_refs payload instance id host route_type
     domain=$(ah_curl_short "$AH/api/settings/domain" | jq -r '.domain // empty' 2>/dev/null || true)
@@ -649,8 +658,10 @@ run_codeserver_row() {
         cleanup_row_ids "$row"
         return 0
     fi
-    if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' -o name 2>/dev/null | grep -q .; then
-        fail_row "$row" "$((SECONDS-start))s" 'code-server pod not found'
+    local pods
+    pods=$(kubectl get pods -n "hive-$id" -o json 2>/dev/null || true)
+    if ! pod_has_running_container "$pods" code-server; then
+        fail_row "$row" "$((SECONDS-start))s" 'code-server container not found in a pod'
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1253,6 +1264,12 @@ run_self_test() {
     assert_eq 'panic helper counts matching lines' '2' "$(count_controller_panics $'panic: boom\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper returns first matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper ignores normal logs' '' "$(first_controller_panic 'normal reconcile')"
+    local pod_json
+    pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server"}]}}]}'
+    pod_has_running_container "$pod_json" code-server && owned=yes || owned=no
+    assert_eq 'code-server sidecar exists in a pod' yes "$owned"
+    pod_has_running_container '{"items":[{"spec":{"containers":[{"name":"agent"}]},"status":{"containerStatuses":[{"name":"agent"}]}}]}' code-server && owned=yes || owned=no
+    assert_eq 'code-server sidecar missing from pod' no "$owned"
 
     # Test prune_difference.
     pruned=$(prune_difference $'Deployment/a\nServiceAccount/b' $'Deployment/a')
