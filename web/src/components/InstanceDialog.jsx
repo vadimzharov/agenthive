@@ -458,7 +458,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
           setCapabilities(baseline);
         } else {
           setCapabilitiesBaseline({});
-          setCapabilities({ toolbox: { delivery: "copy" } });
+          // Pre-add terminal for persistent mode (all agents)
+          setCapabilities({ toolbox: { delivery: "copy" }, terminal: {} });
         }
       })
       .catch(() => setCatalog([]));
@@ -617,6 +618,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   function buildPayload(forCreate) {
+    // For claude/codex, ingressHost is controlled through terminal.tty.
+    let ingressHost = form.ingressHost;
+    if (form.agentType === "claude" || form.agentType === "codex") {
+      const terminalTty = capabilities.terminal?.tty;
+      ingressHost = terminalTty?.external && terminalTty.host ? terminalTty.host : "";
+    }
     const payload = {
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       imageRepository: form.imageRepository,
@@ -627,7 +634,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
       volumeRetentionPolicy: form.volumeRetentionPolicy,
-      ingressHost: form.ingressHost,
+      ingressHost,
       serverPassword: form.serverPassword,
       opencodeConfigJson: form.opencodeConfigJson,
       llmBaseUrl: form.llmBaseUrl,
@@ -641,7 +648,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     if (forCreate) {
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType));
     } else {
-      payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType));
+      payload.capabilities = updateCapabilitiesPayload(capabilitiesBaseline, dropBuiltInCapabilities(capabilities, catalog, form.agentType), form.agentType);
     }
     if (forCreate) {
       payload.name = form.name;
@@ -877,7 +884,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     const spec = instance.spec;
     if (index === 0) return form.runtimeClassName !== (spec.runtimeClassName || NONE) || form.imageRepository !== (spec.imageRepository || "") || form.imageTag !== (spec.imageTag || "") || form.toolsImageRepository !== (spec.toolsImageRepository || "") || form.toolsImageTag !== (spec.toolsImageTag || "") || form.storageConfigSize !== (spec.storageConfigSize || "") || form.storageDataSize !== (spec.storageDataSize || "") || form.storageWorkspaceSize !== (spec.storageWorkspaceSize || "") || form.volumeRetentionPolicy !== (spec.volumeRetentionPolicy || "") || form.llmBaseUrl !== (spec.llmBaseUrl || "") || form.llmModels !== (spec.llmModels || []).join("\n") || form.opencodeConfigJson !== (instance.opencodeConfigEffective || spec.opencodeConfigJson || "");
     if (index === 1) return false;
-    if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities)) !== JSON.stringify({});
+    if (index === 2) return JSON.stringify(Object.keys(capabilities).sort()) !== JSON.stringify(Object.keys(capabilitiesBaseline).sort()) || JSON.stringify(updateCapabilitiesPayload(capabilitiesBaseline, capabilities, form.agentType)) !== JSON.stringify({});
     if (index === 3) return JSON.stringify([...form.customSkills].sort()) !== JSON.stringify([...(spec.customSkills || [])].sort());
     if (index === 4) return form.sshCredentialId !== (spec.sshCredentialId || spec.sshCredentialName || NONE) || JSON.stringify([...form.envCredentialIds].sort()) !== JSON.stringify([...(spec.envCredentialIds || spec.envCredentialNames || [])].sort()) || JSON.stringify([...registryCredentialIds].sort()) !== JSON.stringify([...(spec.dockerConfigCredentialIds || spec.dockerConfigCredentialNames || [])].sort());
     return false;
@@ -1727,21 +1734,25 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     {showPersistentOnly && (
                       <>
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mt-5 mb-2">Exposure</p>
-                        {allowHostnames ? (
-                          <HostField
-                            label="Ingress host"
-                            suffix={form.agentType === "opencode" ? "ui" : "tty"}
-                            {...hostFieldProps("ingressHost", "ingress")}
-                          />
-                        ) : (
-                          <Field label="Ingress host" hint="Set by an admin; the default hostname is used.">
-                            <Input disabled value={form.ingressHost || "(auto-assigned)"} />
-                          </Field>
-                        )}
-                        {form.agentType === "opencode" && !willExposeHost("ingressHost", "ingress") && (
-                          <p className="text-xs text-muted-foreground -mt-2 mb-2">
-                            The opencode web UI has no embedded tab. Without an external URL, use the Terminal tab.
-                          </p>
+                        {form.agentType !== "claude" && form.agentType !== "codex" && (
+                          <>
+                            {allowHostnames ? (
+                              <HostField
+                                label="Ingress host"
+                                suffix="ui"
+                                {...hostFieldProps("ingressHost", "ingress")}
+                              />
+                            ) : (
+                              <Field label="Ingress host" hint="Set by an admin; the default hostname is used.">
+                                <Input disabled value={form.ingressHost || "(auto-assigned)"} />
+                              </Field>
+                            )}
+                            {form.agentType === "opencode" && !willExposeHost("ingressHost", "ingress") && (
+                              <p className="text-xs text-muted-foreground -mt-2 mb-2">
+                                The opencode web UI has no embedded tab. Without an external URL, use the Terminal tab.
+                              </p>
+                            )}
+                          </>
                         )}
                         {willExposeServer && (
                           <Field label="Server password" hint="(leave empty to auto-generate; basic-auth only, put a real authenticating proxy in front)">

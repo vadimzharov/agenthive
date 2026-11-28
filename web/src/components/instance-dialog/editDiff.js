@@ -69,7 +69,7 @@ export function buildEditDiffRows({ baseline = {}, current = {}, labels = {}, ca
     }
   }
 
-  const capabilityChanges = updateCapabilitiesPayload(baseline.capabilities, current.capabilities);
+  const capabilityChanges = updateCapabilitiesPayload(baseline.capabilities, current.capabilities, current.agentType);
   const catalogById = new Map(capabilityCatalog.map((capability) => [capability.id, capability]));
   for (const [id, change] of Object.entries(capabilityChanges)) {
     const capability = catalogById.get(id);
