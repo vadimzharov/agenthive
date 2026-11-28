@@ -14,6 +14,7 @@ import { Field } from "./ui/label";
 import { api } from "../lib/api";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
+import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
@@ -71,14 +72,13 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
 // the latter is rejected for anything but opencode (capabilities.go), so
 // "terminal on but not the opencode add-on" means TerminalAlwaysOn.
 function rowUrls(inst) {
-  const mainIsTerminal = !!inst.terminalEnabled && !inst.spec.opencodeTerminalEnabled;
-  return mainIsTerminal
-    ? { terminal: inst.url, webUi: "" }
-    : { terminal: inst.opencodeTerminalUrl, webUi: inst.url };
+  const urls = surfaceUrls(inst);
+  return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
 function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
   const urls = rowUrls(inst);
+  const authButtons = passwordButtons(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
   // deliberate exception to "a password never round-trips back out of
@@ -116,13 +116,13 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
     }
   }
 
-  async function handleCopyPassword() {
+  async function handleCopyPassword(passwordKey) {
     setCopyError("");
-    setCopying(true);
+    setCopying(passwordKey);
     try {
       const pw = await api.getInstancePasswords(inst.spec.id);
-      await navigator.clipboard.writeText(pw.serverPassword || "");
-      setCopied(true);
+      await navigator.clipboard.writeText(pw[passwordKey] || "");
+      setCopied(passwordKey);
       setTimeout(() => setCopied(false), 2000);
     } catch (err) {
       setCopyError(err.message);
@@ -189,13 +189,13 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
         {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}
       </Td>
       <Td>
-        <UrlActions href={urls.terminal} />
+        <UrlActions href={urls.terminal} username={urls.terminal ? SURFACE_AUTH.tty.username : null} />
       </Td>
       <Td>
-        <UrlActions href={urls.webUi} />
+        <UrlActions href={urls.webUi} username={urls.webUi ? SURFACE_AUTH.ui.username : null} />
       </Td>
       <Td>
-        <UrlActions href={inst.codeServerUrl} />
+        <UrlActions href={inst.codeServerUrl} username={inst.codeServerUrl ? "password only" : null} />
       </Td>
       <Td className="text-right">
         {/* Wraps instead of overflowing when the admin-only "Change owner" button
@@ -206,18 +206,29 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             <Button variant="secondary" size="sm" onClick={() => onOpenAgent?.(inst)}>
               View output
             </Button>
-          ) : inst.spec.ingressHost || inst.spec.opencodeTerminalHost ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              title="Copy this instance's web UI / terminal password to the clipboard. Username: admin"
-              onClick={handleCopyPassword}
-              disabled={copying}
-            >
-              {copied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
-              {copied ? "Copied" : "Copy password"}
-            </Button>
-          ) : null}
+          ) : authButtons.map(({ label, passwordKey, usernames }) => {
+            const buttonCopied = copied === passwordKey;
+            const buttonCopying = copying === passwordKey;
+            const visibleUsernames = [...new Set(usernames)];
+            const usernameLabel = visibleUsernames.includes(null)
+              ? "password only"
+              : `user${visibleUsernames.length > 1 ? "s" : ""}: ${visibleUsernames.join(", ")}`;
+            return (
+              <span key={passwordKey} className="inline-flex items-center gap-1.5">
+                {passwordKey === "browserPassword" && <span className="text-[10px] text-muted-foreground">user: admin</span>}
+                <Button
+                variant="secondary"
+                size="sm"
+                title={`${label}. ${usernameLabel}`}
+                onClick={() => handleCopyPassword(passwordKey)}
+                disabled={!!copying}
+              >
+                {buttonCopied ? <Check className="h-3.5 w-3.5" /> : <KeyRound className="h-3.5 w-3.5" />}
+                {buttonCopied ? "Copied" : buttonCopying ? "Copying…" : label}
+                </Button>
+              </span>
+            );
+          })}
           {CONFIG_SAVEABLE_AGENT_TYPES.has(inst.spec.agentType) && inst.spec.mode !== "task" && (
             <Button
               variant="secondary"
@@ -374,7 +385,7 @@ const ICON_BUTTON =
 // under the icons in a mixed column (#247).
 const ICON_PAIR = "inline-flex h-7 w-[3.625rem] items-center justify-center";
 
-function UrlActions({ href }) {
+function UrlActions({ href, username }) {
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
   if (!href) {
@@ -400,13 +411,16 @@ function UrlActions({ href }) {
 
   const copyLabel = copyFailed ? `Couldn't copy ${href}` : copied ? `Copied ${href}` : `Copy ${href}`;
   return (
-    <div className="flex items-center gap-0.5">
-      <button type="button" className={cn(ICON_BUTTON, copyFailed && "text-destructive")} title={copyLabel} aria-label={copyLabel} onClick={handleCopy}>
-        {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
-      </button>
-      <a href={href} target="_blank" rel="noopener" className={ICON_BUTTON} title={`Open ${href}`} aria-label={`Open ${href}`}>
-        <ExternalLink className="h-3.5 w-3.5" />
-      </a>
+    <div className="flex flex-wrap items-center gap-1">
+      <span className="text-[10px] text-muted-foreground">{username === "password only" ? username : `user: ${username}`}</span>
+      <div className="flex items-center gap-0.5">
+        <button type="button" className={cn(ICON_BUTTON, copyFailed && "text-destructive")} title={copyLabel} aria-label={copyLabel} onClick={handleCopy}>
+          {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+        </button>
+        <a href={href} target="_blank" rel="noopener" className={ICON_BUTTON} title={`Open ${href}`} aria-label={`Open ${href}`}>
+          <ExternalLink className="h-3.5 w-3.5" />
+        </a>
+      </div>
     </div>
   );
 }
