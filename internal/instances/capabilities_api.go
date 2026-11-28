@@ -796,9 +796,6 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 			}
 			for _, conflictingID := range info.Compatibility.ConflictsWith {
 				if _, selected := spec.Capabilities[conflictingID]; selected {
-					if id == "browser-headless" && conflictingID == "browser" {
-						return fmt.Errorf("capabilities.browser: conflicts with capabilities.browser-headless")
-					}
 					return fmt.Errorf("capabilities.%s: conflicts with capabilities.%s", id, conflictingID)
 				}
 			}
