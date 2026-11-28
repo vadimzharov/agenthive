@@ -631,8 +631,8 @@ run_codeserver_row() {
         skip_row "$row" 'no public routing configured'
         return 0
     fi
-    payload=$(jq -n --arg name "$PREFIX-$row" \
-        '{name:$name,agentType:"opencode",defaultHosts:["codeServer"],capabilities:{"code-server":{"ide":{"external":true}}}}')
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg host "$PREFIX-$row-ide.$domain" \
+        '{name:$name,agentType:"opencode",capabilities:{"code-server":{"ide":{"external":true,"host":$host}}}}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
         cleanup_row_ids "$row"
