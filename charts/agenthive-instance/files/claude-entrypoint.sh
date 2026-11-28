@@ -108,37 +108,38 @@ _migrate_claude_sessions() {
 _migrate_claude_sessions
 # --- AGENTHIVE_SESSION_MIGRATION_END ---
 
-# Migrate .claude.json into the PVC so it survives pod restarts.
-# With CLAUDE_CONFIG_DIR=/home/claude/.claude set, Claude Code writes
-# .claude.json inside ~/.claude/ (the PVC mount) instead of the
-# ephemeral $HOME overlay. On first boot after the fix, the PVC may
-# not have .claude.json yet -- restore it from the overlay or from
-# the newest backup that is above the size threshold.
-if [ ! -f /home/claude/.claude/.claude.json ]; then
-    if [ -f /home/claude/.claude.json ]; then
-        cp /home/claude/.claude.json /home/claude/.claude/.claude.json
-    else
-        # Pick the newest backup (highest epoch-ms suffix) that is
-        # larger than 1024 bytes, to skip tiny post-restart files.
-        best=""
-        for f in /home/claude/.claude/backups/.claude.json.backup.*; do
-            [ -f "$f" ] || continue
-            sz=$(wc -c < "$f")
-            [ "$sz" -gt 1024 ] || continue
-            suffix="${f##*.}"
-            if [ -z "$best" ]; then
-                best="$f"
-                best_suffix="$suffix"
-            elif [ "$suffix" -gt "$best_suffix" ] 2>/dev/null; then
-                best="$f"
-                best_suffix="$suffix"
+# --- AGENTHIVE_CLAUDE_JSON_MIGRATION_START ---
+_migrate_claude_json() {
+    local config_dir="${1:-/home/claude/.claude}"
+    local marker="$config_dir/.agenthive-claude-json-migrated"
+
+    if [ ! -f "$marker" ]; then
+        if [ ! -f "$config_dir/.claude.json" ]; then
+            local best=""
+            local best_suffix=""
+            for f in "$config_dir"/backups/.claude.json.backup.*; do
+                [ -f "$f" ] || continue
+                local size
+                size=$(wc -c < "$f")
+                [ "$size" -gt 1024 ] || continue
+                local suffix="${f##*.}"
+                if [ -z "$best" ] || [ "$suffix" -gt "$best_suffix" ] 2>/dev/null; then
+                    best="$f"
+                    best_suffix="$suffix"
+                fi
+            done
+            if [ -n "$best" ]; then
+                cp "$best" "$config_dir/.claude.json"
             fi
-        done
-        if [ -n "$best" ]; then
-            cp "$best" /home/claude/.claude/.claude.json
         fi
+        : > "$marker"
     fi
+}
+
+if [ -z "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+    _migrate_claude_json
 fi
+# --- AGENTHIVE_CLAUDE_JSON_MIGRATION_END ---
 
 # Guarded: with the toolbox off (issue #102) the minimal agent-runtime
 # image has no git at all, and `set -e` would end the container here.
