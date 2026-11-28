@@ -5,6 +5,7 @@ import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Input, Textarea } from "./ui/input";
 import { Field } from "./ui/label";
 import { Button } from "./ui/button";
+import { Checkbox } from "./ui/checkbox";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { ConfirmDialog } from "./ui/confirm-dialog";
 import { api } from "../lib/api";
@@ -18,6 +19,7 @@ const EMPTY_REGISTRY_FORM = { name: "", registryServer: "", registryUsername: ""
 export function CredentialsPage({ user, authMode }) {
   const [creds, setCreds] = useState([]);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [activeForm, setActiveForm] = useState(null); // null | "ssh" | "env" | "registry"
   const [sshForm, setSshForm] = useState(EMPTY_SSH_FORM);
   const [envForm, setEnvForm] = useState(EMPTY_ENV_FORM);
@@ -103,8 +105,8 @@ export function CredentialsPage({ user, authMode }) {
   }
 
   async function submitUpdate(payload) {
-    setError("");
-    try { await api.updateCredential(editTarget.id, payload); setActiveForm(null); setEditTarget(null); await refresh(); setError("Saved. Agents using this credential show an update; apply it to pick up the change."); }
+    setError(""); setNotice("");
+    try { await api.updateCredential(editTarget.id, payload); setActiveForm(null); setEditTarget(null); await refresh(); setNotice("Saved. Agents using this credential show an update; apply it to pick up the change."); }
     catch (err) { setError(err.message); }
   }
 
@@ -172,6 +174,7 @@ export function CredentialsPage({ user, authMode }) {
         </div>
       </div>
       {error && <p role="status" className="text-sm text-destructive mb-3">{error}</p>}
+      {notice && <p role="status" className="text-sm text-emerald-600 mb-3">{notice}</p>}
 
       <Card className="overflow-hidden">
         <Table>
@@ -241,7 +244,7 @@ export function CredentialsPage({ user, authMode }) {
           <DialogHeader title={editTarget ? `Edit SSH key: ${editTarget.name}` : "New SSH key"} />
           <form onSubmit={submitSSH}>
             <DialogBody>
-              <label className="text-xs flex items-center gap-1 mb-2"><input type="checkbox" checked={showTyped} onChange={(e) => setShowTyped(e.target.checked)} /> Show typed values</label>
+              <label className="text-xs flex items-center gap-1 mb-2"><Checkbox checked={showTyped} onCheckedChange={(v) => setShowTyped(v === true)} /> Show typed values</label>
               <Field label="Name">
                 <Input
                   required
@@ -323,14 +326,14 @@ export function CredentialsPage({ user, authMode }) {
               </Field>
               <Field label="Environment keys and values" hint={editTarget ? "Existing values are hidden. Leave a row unchanged to keep it; removing a row deletes that key." : "Paste KEY=VALUE lines to add rows. Values are hidden after save."}>
                 {(envForm.rows || []).map((row, index) => <div className="flex gap-2 mb-2" key={`${row.key}-${index}`}>
-                  <Input aria-label="Environment key" value={row.key} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
+                  <Input aria-label="Environment key" value={row.key} onPaste={(e) => { const raw = e.clipboardData.getData("text"); if (!/[\r\n=]/.test(raw)) return; e.preventDefault(); try { const rows = parseEnvPaste(raw); setEnvForm((f) => ({ ...f, rows: [...(f.rows || []), ...rows] })); setError(""); } catch (err) { setError(err.message); } }} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,key:e.target.value } : r) }))} />
                   <Input aria-label="Environment value" type={showTyped ? "text" : "password"} placeholder={row.unchanged ? "•••••••• (unchanged)" : "Value"} value={row.value} onChange={(e) => setEnvForm((f) => ({ ...f, rows: f.rows.map((r,i) => i===index ? { ...r,value:e.target.value,unchanged:false } : r) }))} />
                   <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: f.rows.filter((_,i) => i!==index) }))}>Remove</Button>
                 </div>)}
                 <div className="flex gap-2">
                   <Button type="button" variant="secondary" onClick={() => setEnvForm((f) => ({ ...f, rows: [...(f.rows || []), { key:"", value:"", unchanged:false }] }))}>Add row</Button>
-                  <Button type="button" variant="secondary" onClick={() => { const raw=window.prompt("Paste KEY=VALUE lines"); if(raw==null)return; try { const rows=parseEnvPaste(raw); setEnvForm((f)=>({ ...f, rows:[...(f.rows||[]),...rows] })); setError(""); } catch(e) { setError(e.message); } }}>Paste KEY=VALUE</Button>
-                  <label className="text-xs flex items-center gap-1"><input type="checkbox" checked={showTyped} onChange={(e)=>setShowTyped(e.target.checked)} /> Show values while typing</label>
+                  <span className="text-xs text-muted-foreground">Paste KEY=VALUE lines into a key field to add rows.</span>
+                  <label className="text-xs flex items-center gap-1"><Checkbox checked={showTyped} onCheckedChange={(v)=>setShowTyped(v === true)} /> Show values while typing</label>
                 </div>
               </Field>
               {error && <p className="text-sm text-destructive mb-2">{error}</p>}
