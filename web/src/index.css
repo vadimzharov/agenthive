@@ -99,7 +99,7 @@ body {
     display: none !important;
   }
 
-  .sidebar-drawer {
+  .sidebar-drawer.sidebar-drawer-open {
     display: flex !important;
   }
 
