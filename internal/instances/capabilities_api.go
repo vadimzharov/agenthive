@@ -43,6 +43,56 @@ func (e *CapabilityConflictError) Error() string {
 	return fmt.Sprintf("%s conflicts with %s", e.FlatField, e.MapPath)
 }
 
+// syncTerminalTTYIngressHost syncs capabilities.terminal.tty with the flat
+// ingressHost for claude/codex. Returns an error on conflict, and a boolean
+// indicating whether the caller should request a default host (when
+// external:true with no explicit host).
+func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, flatIngressHost *string) (bool, error) {
+	if agentType != AgentClaude && agentType != AgentCodex {
+		return false, nil
+	}
+	raw, ok := capabilities["terminal"]
+	if !ok || len(raw) == 0 || string(raw) == "null" {
+		return false, nil
+	}
+	var terminal struct {
+		TTY json.RawMessage `json:"tty"`
+	}
+	if err := json.Unmarshal(raw, &terminal); err != nil || len(terminal.TTY) == 0 {
+		return false, nil
+	}
+	var surface struct {
+		External bool   `json:"external"`
+		Host     string `json:"host"`
+	}
+	if err := json.Unmarshal(terminal.TTY, &surface); err != nil {
+		return false, nil
+	}
+	if flatIngressHost != nil && surface.External && surface.Host != "" && *flatIngressHost != surface.Host {
+		return false, &CapabilityConflictError{FlatField: "ingressHost", MapPath: "capabilities.terminal.tty.host"}
+	}
+	// ingressHost: "" (explicitly empty) + tty.external: true is a conflict:
+	// the flat field says "don't expose" while the map says "expose it".
+	if flatIngressHost != nil && *flatIngressHost == "" && surface.External {
+		return false, &CapabilityConflictError{FlatField: "ingressHost", MapPath: "capabilities.terminal.tty.external"}
+	}
+	if ingressHost == nil {
+		// Check if caller should request a default host.
+		return surface.External && surface.Host == "", nil
+	}
+	if !surface.External {
+		empty := ""
+		*ingressHost = &empty
+	} else if surface.Host != "" && flatIngressHost == nil {
+		host := surface.Host
+		*ingressHost = &host
+	} else if surface.External && surface.Host == "" && flatIngressHost == nil {
+		// external:true with no host: signal caller to request default.
+		return true, nil
+	}
+	return false, nil
+}
+
 // translateCreateFlatToCapabilities translates flat capability fields in a
 // CreateRequest into map operations on spec.Capabilities.
 //
@@ -103,6 +153,10 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 			extPasswords["code-server"] = map[string]string{}
 		}
 		extPasswords["code-server"]["ide"] = req.CodeServerPassword
+	}
+
+	if _, err := syncTerminalTTYIngressHost(AgentType(req.AgentType), nil, req.Capabilities, req.IngressHost); err != nil {
+		return usedFlat, nil, err
 	}
 
 	// Start with the map from the request.
@@ -361,8 +415,8 @@ func flatFieldForSurface(capID, surfaceKey, field string) string {
 // translateUpdateFlatToCapabilities translates flat capability fields in an
 // UpdateRequest into map operations on spec.Capabilities. It merges with the
 // existing map and detects conflicts.
-// Returns: usedFlat, extensionSurfacePasswords, error.
-func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, map[string]map[string]string, error) {
+// Returns: usedFlat, wantDefaultTerminal, extensionSurfacePasswords, error.
+func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, extensionSets ...[]CapabilityInfo) (bool, bool, map[string]map[string]string, error) {
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
@@ -370,7 +424,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	usedFlat := HasFlatCapabilityFieldsUpdate(req)
 
 	if req.Capabilities == nil && !usedFlat {
-		return false, nil, nil
+		return false, false, nil, nil
 	}
 
 	// Ensure spec has a map.
@@ -381,7 +435,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	// Validate the map's types before any merging.
 	if req.Capabilities != nil {
 		if err := validateCapabilitiesMapTypes(req.Capabilities, extensions); err != nil {
-			return usedFlat, nil, err
+			return usedFlat, false, nil, err
 		}
 	}
 
@@ -392,10 +446,10 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		var err error
 		pws, err = takeSurfacePasswords(req.Capabilities)
 		if err != nil {
-			return usedFlat, nil, err
+			return usedFlat, false, nil, err
 		}
 		if err := routeSurfacePassword(&req.BrowserPassword, "browserPassword", "capabilities.browser.web.password", pws["browser"]["web"]); err != nil {
-			return usedFlat, nil, err
+			return usedFlat, false, nil, err
 		}
 	}
 
@@ -413,7 +467,7 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 	// surface password store (deprecated, removed in #328).
 	if req.CodeServerPassword != "" {
 		if pws != nil && pws["code-server"]["ide"] != "" && req.CodeServerPassword != pws["code-server"]["ide"] {
-			return usedFlat, nil, &CapabilityConflictError{FlatField: "codeServerPassword", MapPath: "capabilities.code-server.ide.password"}
+			return usedFlat, false, nil, &CapabilityConflictError{FlatField: "codeServerPassword", MapPath: "capabilities.code-server.ide.password"}
 		}
 		if extPasswords["code-server"] == nil {
 			extPasswords["code-server"] = map[string]string{}
@@ -421,18 +475,34 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
+	var wantDefaultTerminal bool
+	var err error
+	if req.Capabilities != nil {
+		wantDefaultTerminal, err = syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, req.IngressHost)
+		if err != nil {
+			return usedFlat, false, nil, err
+		}
+		if req.IngressHost != nil {
+			spec.IngressHost = *req.IngressHost
+		}
+	}
+
 	// Process the capabilities map first (merge or remove).
 	if req.Capabilities != nil {
 		for id, raw := range req.Capabilities {
 			var v interface{}
 			if err := json.Unmarshal(raw, &v); err != nil {
-				return usedFlat, nil, fmt.Errorf("capabilities.%s: invalid JSON", id)
+				return usedFlat, false, nil, fmt.Errorf("capabilities.%s: invalid JSON", id)
 			}
 			if v == nil {
+				// Built-in capabilities cannot be removed.
+				if id == "terminal" && (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) {
+					return usedFlat, false, nil, fmt.Errorf("capabilities.terminal: the terminal is built in for %s and can't be removed", spec.AgentType)
+				}
 				delete(spec.Capabilities, id)
 			} else {
 				if err := mergeCapabilitySettings(spec.Capabilities, id, raw); err != nil {
-					return usedFlat, nil, err
+					return usedFlat, false, nil, err
 				}
 			}
 		}
@@ -440,10 +510,10 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 
 	// Apply flat fields strictly against the merged map.
 	if err := applyUpdateFlatFieldsStrict(req, spec.Capabilities); err != nil {
-		return usedFlat, nil, err
+		return usedFlat, false, nil, err
 	}
 
-	return usedFlat, extPasswords, nil
+	return usedFlat, wantDefaultTerminal, extPasswords, nil
 }
 
 // applyUpdateFlatFieldsStrict applies flat fields to a capabilities map with
@@ -703,7 +773,7 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 // - wrong types
 // - compatibility (agent type/mode)
 // - requires.toolbox
-// - terminal on claude/codex
+// - terminal settings and compatibility
 func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string, extensionSets ...[]CapabilityInfo) error {
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
@@ -735,14 +805,6 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 			for _, conflictingID := range info.Compatibility.ConflictsWith {
 				if _, selected := spec.Capabilities[conflictingID]; selected {
 					return fmt.Errorf("capabilities.%s: conflicts with capabilities.%s", id, conflictingID)
-				}
-			}
-			// Terminal is built-in for claude/codex.
-			if id == "terminal" && len(info.Compatibility.BuiltInFor) > 0 {
-				for _, bt := range info.Compatibility.BuiltInFor {
-					if string(agentType) == bt {
-						return fmt.Errorf("capabilities.terminal: terminal is built-in for %s", agentType)
-					}
 				}
 			}
 		}

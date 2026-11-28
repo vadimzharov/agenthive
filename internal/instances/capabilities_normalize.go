@@ -20,6 +20,11 @@ func normalizeCapabilities(spec *StoredSpec) {
 		return
 	}
 	specFromMap(spec)
+	// Claude/Codex: terminal is always-on and synthesized from ingressHost.
+	// Ensure the map always contains a terminal entry derived from IngressHost.
+	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
+	}
 }
 
 // buildCapabilitiesMap creates a capabilities map from the flat fields.
@@ -35,8 +40,13 @@ func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
 		m["toolbox"] = v
 	}
 
-	if spec.OpencodeTerminalEnabled {
+	if spec.OpencodeTerminalEnabled && spec.AgentType != AgentClaude && spec.AgentType != AgentCodex {
 		m["terminal"] = marshalSurfaceCapability("tty", spec.OpencodeTerminalHost)
+	}
+
+	// Claude/Codex: terminal is always-on; emit it from ingressHost.
+	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		m["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
 	}
 
 	if spec.BrowserEnabled {
@@ -115,9 +125,29 @@ func specFromMap(spec *StoredSpec) {
 				}
 			}
 		case "terminal":
-			spec.OpencodeTerminalEnabled = true
-			if surface, ok := obj["tty"]; ok {
-				spec.OpencodeTerminalHost = surfaceHostFromCapability(surface)
+			if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+				// Explicitly reset opencode-only fields so a stale value
+				// can never reach opencodeTerminalCapability.Validate.
+				spec.OpencodeTerminalEnabled = false
+				spec.OpencodeTerminalHost = ""
+				if surface, ok := obj["tty"]; ok {
+					var tty struct {
+						External bool   `json:"external"`
+						Host     string `json:"host"`
+					}
+					if json.Unmarshal(surface, &tty) == nil {
+						if !tty.External {
+							spec.IngressHost = ""
+						} else if tty.Host != "" {
+							spec.IngressHost = tty.Host
+						}
+					}
+				}
+			} else {
+				spec.OpencodeTerminalEnabled = true
+				if surface, ok := obj["tty"]; ok {
+					spec.OpencodeTerminalHost = surfaceHostFromCapability(surface)
+				}
 			}
 		case "browser":
 			spec.BrowserEnabled = true

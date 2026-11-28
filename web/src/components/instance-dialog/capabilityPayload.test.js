@@ -190,17 +190,17 @@ test("capabilitiesFromInstance does not backfill toolbox from capabilities map",
 
 // --- dropBuiltInCapabilities tests (reviewer point) ---
 
-test("dropBuiltInCapabilities drops terminal for codex", () => {
+test("dropBuiltInCapabilities keeps terminal for codex (now accepted)", () => {
   assert.deepStrictEqual(
     dropBuiltInCapabilities({ toolbox: { delivery: "copy" }, terminal: {} }, catalog, "codex"),
-    { toolbox: { delivery: "copy" } }
+    { toolbox: { delivery: "copy" }, terminal: {} }
   );
 });
 
-test("dropBuiltInCapabilities drops terminal for claude", () => {
+test("dropBuiltInCapabilities keeps terminal for claude (now accepted)", () => {
   assert.deepStrictEqual(
     dropBuiltInCapabilities({ toolbox: { delivery: "copy" }, terminal: {} }, catalog, "claude"),
-    { toolbox: { delivery: "copy" } }
+    { toolbox: { delivery: "copy" }, terminal: {} }
   );
 });
 
@@ -222,8 +222,68 @@ test("dropBuiltInCapabilities handles null selected", () => {
   assert.deepStrictEqual(dropBuiltInCapabilities(null, catalog, "claude"), {});
 });
 
-test("createCapabilitiesPayload with dropBuiltInCapabilities drops terminal for codex", () => {
+test("createCapabilitiesPayload with dropBuiltInCapabilities keeps terminal for codex", () => {
   const selected = { toolbox: { delivery: "copy" }, terminal: {} };
   const pruned = dropBuiltInCapabilities(selected, catalog, "codex");
-  assert.deepStrictEqual(createCapabilitiesPayload(pruned), { toolbox: { delivery: "copy" } });
+  assert.deepStrictEqual(createCapabilitiesPayload(pruned), { toolbox: { delivery: "copy" }, terminal: {} });
+});
+
+// --- updateCapabilitiesPayload includes terminal for all agents ---
+
+test("updateCapabilitiesPayload includes terminal changes for claude", () => {
+  const baseline = { terminal: { tty: { external: false } } };
+  const current = { terminal: { tty: { external: true, host: "x" } } };
+  assert.deepStrictEqual(
+    updateCapabilitiesPayload(baseline, current, "claude"),
+    { terminal: { tty: { external: true, host: "x" } } }
+  );
+});
+
+test("updateCapabilitiesPayload includes terminal removal for codex", () => {
+  const baseline = { terminal: { tty: { external: false } } };
+  const current = {};
+  assert.deepStrictEqual(
+    updateCapabilitiesPayload(baseline, current, "codex"),
+    { terminal: null }
+  );
+});
+
+test("updateCapabilitiesPayload includes terminal changes for opencode", () => {
+  const baseline = { terminal: { tty: { external: false } } };
+  const current = { terminal: { tty: { external: true, host: "x" } } };
+  assert.deepStrictEqual(
+    updateCapabilitiesPayload(baseline, current, "opencode"),
+    { terminal: { tty: { external: true, host: "x" } } }
+  );
+});
+
+// --- capabilitiesFromInstance backfills terminal for claude/codex ---
+
+test("capabilitiesFromInstance backfills terminal from ingressHost for claude", () => {
+  const inst = { spec: { agentType: "claude", ingressHost: "ui.example.com" } };
+  assert.deepStrictEqual(
+    capabilitiesFromInstance(inst),
+    { terminal: { tty: { external: true, host: "ui.example.com" } } }
+  );
+});
+
+test("capabilitiesFromInstance backfills terminal from ingressHost for codex", () => {
+  const inst = { spec: { agentType: "codex", ingressHost: "ui.example.com" } };
+  assert.deepStrictEqual(
+    capabilitiesFromInstance(inst),
+    { terminal: { tty: { external: true, host: "ui.example.com" } } }
+  );
+});
+
+test("capabilitiesFromInstance does not backfill terminal for opencode", () => {
+  const inst = { spec: { agentType: "opencode", ingressHost: "ui.example.com" } };
+  assert.deepStrictEqual(capabilitiesFromInstance(inst), {});
+});
+
+test("capabilitiesFromInstance backfills terminal with no host for claude", () => {
+  const inst = { spec: { agentType: "claude", ingressHost: "" } };
+  assert.deepStrictEqual(
+    capabilitiesFromInstance(inst),
+    { terminal: { tty: { external: false } } }
+  );
 });

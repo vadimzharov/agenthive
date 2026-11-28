@@ -21,7 +21,14 @@ export function pruneCapabilities(selected, catalog, agentType, mode) {
       result[id] = settings;
       continue;
     }
-    if (!isBuiltIn(cap, agentType) && isCompatible(cap, agentType, mode)) {
+    // Built-in caps are kept unless the mode is incompatible.
+    if (isBuiltIn(cap, agentType)) {
+      if (isCompatible(cap, agentType, mode)) {
+        result[id] = settings;
+      }
+      continue;
+    }
+    if (isCompatible(cap, agentType, mode)) {
       result[id] = settings;
     }
   }

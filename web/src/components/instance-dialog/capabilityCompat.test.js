@@ -78,9 +78,15 @@ test("isOfferable: toolbox is offerable for all agents and modes", () => {
 
 // --- pruneCapabilities ---
 
-test("pruneCapabilities: pruning {toolbox:{}, terminal:{}} for claude drops terminal and keeps toolbox", () => {
+test("pruneCapabilities: pruning {toolbox:{}, terminal:{}} for claude persistent keeps both (terminal is built-in and compatible)", () => {
   const selected = { toolbox: { delivery: "copy" }, terminal: {} };
   const result = pruneCapabilities(selected, catalog, "claude", "persistent");
+  assert.deepStrictEqual(result, { toolbox: { delivery: "copy" }, terminal: {} });
+});
+
+test("pruneCapabilities: pruning for claude task drops terminal (mode mismatch)", () => {
+  const selected = { toolbox: { delivery: "copy" }, terminal: {} };
+  const result = pruneCapabilities(selected, catalog, "claude", "task");
   assert.deepStrictEqual(result, { toolbox: { delivery: "copy" } });
 });
 

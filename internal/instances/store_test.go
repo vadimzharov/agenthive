@@ -52,9 +52,8 @@ func fullSpec() StoredSpec {
 		IngressHost:       "ui.example.com",
 		CodeServerEnabled: true, CodeServerHost: "code.example.com",
 		BrowserEnabled: true, BrowserHost: "browser.example.com",
-		BrowserHeadlessEnabled:  true,
-		OpencodeTerminalEnabled: true, OpencodeTerminalHost: "tty.example.com",
-		BuildkitEnabled: true, RegistryEnabled: true,
+		BrowserHeadlessEnabled: true,
+		BuildkitEnabled:        true, RegistryEnabled: true,
 		K8sSandboxEnabled: true, K8sSandboxNamespace: "hive-bcdfghjklmnp-sandbox", K8sAwarenessEnabled: true,
 		Repos:           []RepoSpec{{URL: "https://example.com/a.git", Ref: "main"}, {URL: "https://example.com/b.git"}},
 		CloneIntoSubdir: true, RestoredConfigFrom: "saved-1", RestoredConfigFromID: "bcdfghjklmnp",
@@ -91,7 +90,7 @@ func TestCRConversionRoundTrip(t *testing.T) {
 	for i := 0; i < v.NumField(); i++ {
 		f := v.Type().Field(i).Name
 		switch f {
-		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "RequestID", "ObservedRequest", "ReplacedStuckPods",
+		case "TaskOutput", "RepoURL", "RepoRef", "ReconcileError", "Deleting", "RequestID", "ObservedRequest", "ReplacedStuckPods", "OpencodeTerminalEnabled", "OpencodeTerminalHost",
 			"WorkloadPhase", "WorkloadMessage", "Steps", "StepsRequest", "Conditions", "HostConflicts", "UpdatedBy", "RenderedWithCR", "BuildkitCertExpiresCR", "BuildkitIsolationCR", "ObservedTaskRun", "CapabilitiesStatus":
 			continue
 		}

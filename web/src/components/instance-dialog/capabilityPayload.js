@@ -39,7 +39,19 @@ export function capabilitiesFromInstance(instance) {
       result.toolbox = { delivery: spec.toolsDeliveryMode || "copy" };
     }
   }
+  // Backfill terminal from ingressHost for claude/codex (legacy instances)
+  if (!Object.hasOwn(result, "terminal")) {
+    const spec = instance?.spec;
+    if (spec && (spec.agentType === "claude" || spec.agentType === "codex")) {
+      result.terminal = buildTerminalTty(spec.ingressHost);
+    }
+  }
   return result;
+}
+
+function buildTerminalTty(host) {
+  if (!host) return { tty: { external: false } };
+  return { tty: { external: true, host } };
 }
 
 export function capabilityIdsForDisplay(selected) {
@@ -50,7 +62,9 @@ export function dropBuiltInCapabilities(selected, catalog, agentType) {
   const result = {};
   for (const [id, settings] of Object.entries(selected || {})) {
     const cap = catalog.find((c) => c.id === id);
-    if (cap && isBuiltIn(cap, agentType)) continue;
+    // Terminal is now accepted for claude/codex (it's a default capability),
+    // so don't drop it. Only drop built-in caps that are NOT terminal.
+    if (cap && isBuiltIn(cap, agentType) && id !== "terminal") continue;
     result[id] = settings;
   }
   return result;
@@ -83,7 +97,7 @@ function deepDiff(previous, next) {
   return changes;
 }
 
-export function updateCapabilitiesPayload(baseline, current) {
+export function updateCapabilitiesPayload(baseline, current, agentType) {
   const before = baseline || {};
   const after = current || {};
   const result = {};

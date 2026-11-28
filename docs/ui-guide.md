@@ -329,9 +329,9 @@ right shows the agent as you build it.
 
 | Step | What you set |
 |---|---|
-| 1. Agent | Name, agent type (opencode, Claude Code, Codex CLI), mode (persistent or task), LLM gateway, and — in the collapsed **Advanced** section — runtime class, agent image, storage, volume retention, the agent UI hostname and opencode.json. |
+| 1. Agent | Name, agent type (opencode, Claude Code, Codex CLI), mode (persistent or task), LLM gateway, and — in the collapsed **Advanced** section — runtime class, agent image, storage, volume retention, the opencode web UI hostname (opencode only), and opencode.json. |
 | 2. Repositories | Saved repositories to clone, or add by SSH URL. Branch, clone path, and "Clone into a subdirectory" options. |
-| 3. Capabilities | Add capabilities from the catalog (Toolbox, Browser, Docker build, Container registry, …). Each row has View / Configure / Remove and chips such as NEEDS TOOLBOX and + SKILL. The **Toolbox** is configured here too (image, delivery). |
+| 3. Capabilities | Add capabilities from the catalog (Toolbox, Browser, Docker build, Container registry, …). Each row has View / Configure / Remove and chips such as NEEDS TOOLBOX and + SKILL. The **Toolbox** is configured here too (image, delivery). **Terminal** is pre-added for persistent agents. For Claude and Codex it shows a "built in" chip and Remove is hidden (it cannot be removed). The Terminal row's Configure button lets you set an external TTY URL (the agent's main host). |
 | 4. Skills | Built-in skills that come with capabilities (locked, "automatic"), plus library skills you add. A **View** button opens the read-only SKILL.md for built-in skills. |
 | 5. Credentials | SSH deploy key (with "NEEDED TO CLONE YOUR REPOSITORIES" chip), and environment secrets. Values are write-only. Registry credentials for pushes are a setting of **Docker build** (Capabilities → Configure). |
 | 6. Review | One row per area with **Edit →** to jump back. Pod security level and reason. In edit mode, a **Pending changes** diff with added/removed indicators. |
