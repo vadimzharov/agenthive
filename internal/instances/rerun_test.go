@@ -232,7 +232,8 @@ func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
 		Mode:             "task",
 		TaskInstructions: "original",
 		TaskRun:          2,
-		TaskStatus:       "Succeeded",
+		TaskStatus:       "Failed",
+		WorkloadMessage:  "timed out waiting for buildkitd after 300s",
 		TaskCompletedAt:  ptrTime(time.Now().Add(-time.Hour)),
 	}
 	createTestCR(t, p, spec, 2, "req-rerun")
@@ -241,6 +242,7 @@ func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
 	cr, _ := p.store.GetCR(ctx, spec.ID)
 	cr.Status.ObservedTaskRun = 1
 	cr.Status.ObservedRequest = "req-create"
+	cr.Status.WorkloadMessage = "timed out waiting for buildkitd after 300s"
 	now := metav1.Now()
 	cr.Status.CreatedAt = &now
 	if _, err := p.store.updateStatus(ctx, cr); err != nil {
@@ -293,6 +295,9 @@ func TestApplyRerunDeletesJobAndResetsStatus(t *testing.T) {
 	}
 	if cr.Status.TaskCompletedAt != nil {
 		t.Fatal("TaskCompletedAt should be nil after rerun")
+	}
+	if cr.Status.WorkloadMessage != "" {
+		t.Fatalf("WorkloadMessage = %q, want empty after rerun", cr.Status.WorkloadMessage)
 	}
 	if cr.Status.ObservedTaskRun != 2 {
 		t.Fatalf("ObservedTaskRun = %d, want 2", cr.Status.ObservedTaskRun)

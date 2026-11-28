@@ -586,7 +586,7 @@ func computeTaskStatus(ctx context.Context, client kubernetes.Interface, spec St
 	case "Succeeded":
 		return PhaseSucceeded, ""
 	case "Failed":
-		return PhaseFailed, ""
+		return PhaseFailed, spec.WorkloadMessage
 	}
 	job, err := client.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {

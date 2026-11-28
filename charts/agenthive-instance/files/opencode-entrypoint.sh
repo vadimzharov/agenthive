@@ -104,6 +104,7 @@ fi
 # fall through to the persistent-mode exec below) so mode: persistent's
 # behavior is completely untouched when this var is unset.
 if [ -n "${AGENT_TASK_INSTRUCTIONS:-}" ]; then
+    . /etc/agent-entrypoint/task-wait.sh
     exec opencode run "$AGENT_TASK_INSTRUCTIONS" --auto
 fi
 
