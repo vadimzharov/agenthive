@@ -602,9 +602,13 @@ http_route_has_surface() {
         any(.items[]?;
             ((.spec.hostnames // [] | index($host)) != null) and
             ((.spec.parentRefs // []) as $actual | ($actual|length)>0 and
+             ($actual|length)==($parents|length) and
              all($actual[]; . as $ref | any($parents[]; .name==$ref.name and
                  ((.namespace // "") == ($ref.namespace // "")) and
-                 ((.sectionName // "") == ($ref.sectionName // ""))))))
+                 ((.sectionName // "") == ($ref.sectionName // "")))) and
+             all($parents[]; . as $ref | any($actual[]; .name==$ref.name and
+                 ((.namespace // "") == ($ref.namespace // "")) and
+                 ((.sectionName // "") == ($ref.sectionName // "")))))
     ' <<<"$route_json" >/dev/null 2>&1
 }
 
@@ -1261,6 +1265,8 @@ run_self_test() {
     assert_eq 'HTTPRoute surface matches host and configured parent' yes "$owned"
     http_route_has_surface "$route_ok" ide.example.test '[{"name":"other","namespace":"gateway"}]' && owned=yes || owned=no
     assert_eq 'HTTPRoute surface rejects mismatched parent' no "$owned"
+    http_route_has_surface "$route_ok" ide.example.test '[{"name":"gw","namespace":"gateway"},{"name":"extra","namespace":"gateway"}]' && owned=yes || owned=no
+    assert_eq 'HTTPRoute surface rejects missing configured parent' no "$owned"
     assert_eq 'panic helper counts matching lines' '2' "$(count_controller_panics $'panic: boom\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper returns first matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper ignores normal logs' '' "$(first_controller_panic 'normal reconcile')"
