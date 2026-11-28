@@ -279,8 +279,8 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 		},
 		{
 			agentType: AgentClaude,
-			excludes:  []string{"./lost+found", "./skills"},
-			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./skills", "-C", "/home/claude/.claude", "."},
+			excludes:  []string{"./lost+found", "./backups", "./skills"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./backups", "--exclude=./skills", "-C", "/home/claude/.claude", "."},
 		},
 		{
 			agentType: AgentCodex,
