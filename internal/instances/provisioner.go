@@ -2921,9 +2921,3 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 	}
 	return deleted, nil
 }
-
-// cancelActiveTask cancels any running task for the given instance.
-// #406 fills this in with actual task cancellation logic.
-func (p *Provisioner) cancelActiveTask(ctx context.Context, id string, reason string) {
-	// TODO(#406): implement actual task cancellation
-}

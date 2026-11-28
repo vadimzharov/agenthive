@@ -53,7 +53,7 @@ func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
 func taskMonitorScript(id string) string {
 	d := shellQuote(taskPrivateDir(id))
-	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *runner*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
+	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
 }
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
@@ -79,7 +79,6 @@ func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (str
 	var b strings.Builder
 	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
 	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
-	b.WriteString("export AGENTHIVE_TASK_ID=" + shellQuote(id) + "\n")
 	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
 	b.WriteString("mkdir -p \"$WORKDIR\" || finish 125\ncd \"$WORKDIR\" || finish 125\n")
 	for _, repo := range req.Repos {
@@ -131,12 +130,15 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 	if cr.Spec.Mode == "task" {
 		return TaskRecord{}, fmt.Errorf("%w: tasks are only supported on persistent instances", ErrTaskConflict)
 	}
-	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
-		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
-	}
 	spec, err := p.store.GetByID(ctx, instanceID)
 	if err != nil {
 		return TaskRecord{}, err
+	}
+	if spec.Stopped {
+		return TaskRecord{}, fmt.Errorf("%w: the agent is stopped", ErrTaskConflict)
+	}
+	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
+		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
 	}
 	restart := p.computeRestartState(ctx, *spec)
 	if restart.RestartPending || restart.Restarting {

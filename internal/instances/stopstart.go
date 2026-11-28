@@ -46,7 +46,8 @@ func (p *Provisioner) Stop(ctx context.Context, id string) (*Instance, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.cancelActiveTask(ctx, id, "agent stopped")
+	_ = p.cancelActiveTask(ctx, id, "the agent was stopped")
+	_ = p.cancelQueuedTasks(ctx, id, "the agent was stopped")
 	if err := p.store.SaveSpec(ctx, *spec, reqID); err != nil {
 		return nil, err
 	}
