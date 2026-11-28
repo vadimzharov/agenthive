@@ -647,16 +647,21 @@ succeeds or fails, TTY, Bash, and Browser remain visible but are disabled with
 the tooltip "Task finished: no running pod"; Status stays available.
 
 - **Output** (task mode only) streams the live task log while it runs and
-  shows its complete captured output after it finishes. A summary above the
-  log shows the task's local start and finish times, duration and result;
-  timestamps include the time zone in their tooltip. Its elapsed counter
-  pauses while the page is hidden. It cannot be opened for persistent instances.
-  A **Re-run** button appears in the header controls for finished tasks
-  the current user may edit. Clicking it opens a dialog prefilled with the
-  task's instructions; you can edit them or keep them as-is. Submitting
-  starts a new run: the old output is cleared, the task transitions through
-  Running, and the new output appears when it finishes. The button hides
-  while the task runs.
+   shows its complete captured output after it finishes. The log fills the
+   remaining tab height so you can see as much output as possible. Task
+   instructions appear above the log, collapsed to two lines by default;
+   a **Show more** toggle appears when the instructions overflow and
+   expands them to a scrollable block (capped at about a third of the tab).
+   Short instructions have no toggle. The collapse/expand choice is saved
+   in the browser. A summary above the log shows the task's local start
+   and finish times, duration and result; timestamps include the time zone
+   in their tooltip. Its elapsed counter pauses while the page is hidden.
+   It cannot be opened for persistent instances. A **Re-run** button
+   appears in the header controls for finished tasks the current user may
+   edit. Clicking it opens a dialog prefilled with the task's instructions;
+   you can edit them or keep them as-is. Submitting starts a new run: the
+   old output is cleared, the task transitions through Running, and the new
+   output appears when it finishes. The button hides while the task runs.
 
 ![Finished task Output tab with summary bar and Re-run button](images/task-output.png)
 
