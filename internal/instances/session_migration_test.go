@@ -163,6 +163,113 @@ func TestSessionMigration(t *testing.T) {
 	})
 }
 
+func TestClaudeJSONMigration(t *testing.T) {
+	script, err := extractClaudeJSONMigrationScript()
+	if err != nil {
+		t.Fatalf("extract claude json migration script: %v", err)
+	}
+
+	t.Run("restores newest qualifying backup and marks migration", func(t *testing.T) {
+		dir := t.TempDir()
+		backups := filepath.Join(dir, "backups")
+		writeFile(t, filepath.Join(backups, ".claude.json.backup.100"), strings.Repeat("s", 500))
+		writeFile(t, filepath.Join(backups, ".claude.json.backup.200"), strings.Repeat("o", 2048))
+		writeFile(t, filepath.Join(backups, ".claude.json.backup.300"), strings.Repeat("n", 3072))
+
+		runClaudeJSONMigration(t, dir, "", script)
+
+		if got := readFile(t, filepath.Join(dir, ".claude.json")); got != strings.Repeat("n", 3072) {
+			t.Fatal("migration did not restore the newest qualifying backup")
+		}
+		assertFileExists(t, filepath.Join(dir, ".agenthive-claude-json-migrated"), "marker should exist")
+	})
+
+	t.Run("marker prevents restoring after deliberate deletion", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".agenthive-claude-json-migrated"), "")
+		writeFile(t, filepath.Join(dir, "backups", ".claude.json.backup.300"), strings.Repeat("b", 3072))
+
+		runClaudeJSONMigration(t, dir, "", script)
+
+		assertFileNotExists(t, filepath.Join(dir, ".claude.json"), "deleted config should remain absent")
+	})
+
+	t.Run("existing config is unchanged and marked", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, ".claude.json"), "existing")
+		writeFile(t, filepath.Join(dir, "backups", ".claude.json.backup.300"), strings.Repeat("b", 3072))
+
+		runClaudeJSONMigration(t, dir, "", script)
+
+		if got := readFile(t, filepath.Join(dir, ".claude.json")); got != "existing" {
+			t.Fatalf("config changed: got %q", got)
+		}
+		assertFileExists(t, filepath.Join(dir, ".agenthive-claude-json-migrated"), "marker should exist")
+	})
+
+	t.Run("no backups creates marker without config", func(t *testing.T) {
+		dir := t.TempDir()
+
+		runClaudeJSONMigration(t, dir, "", script)
+
+		assertFileNotExists(t, filepath.Join(dir, ".claude.json"), "config should remain absent")
+		assertFileExists(t, filepath.Join(dir, ".agenthive-claude-json-migrated"), "marker should exist")
+	})
+
+	t.Run("task mode skips migration", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "backups", ".claude.json.backup.300"), strings.Repeat("b", 3072))
+
+		runClaudeJSONMigration(t, dir, "x", script)
+
+		assertFileNotExists(t, filepath.Join(dir, ".claude.json"), "task mode should not copy config")
+		assertFileNotExists(t, filepath.Join(dir, ".agenthive-claude-json-migrated"), "task mode should not create marker")
+	})
+}
+
+func extractClaudeJSONMigrationScript() (string, error) {
+	const entrypointPath = "../../charts/agenthive-instance/files/claude-entrypoint.sh"
+	data, err := os.ReadFile(entrypointPath)
+	if err != nil {
+		return "", err
+	}
+
+	return extractMarkedScript(string(data), "AGENTHIVE_CLAUDE_JSON_MIGRATION_START", "AGENTHIVE_CLAUDE_JSON_MIGRATION_END"), nil
+}
+
+func extractMarkedScript(data, startMarker, endMarker string) string {
+	lines := strings.Split(data, "\n")
+	var buf strings.Builder
+	capturing := false
+	for _, line := range lines {
+		if strings.Contains(line, startMarker) {
+			capturing = true
+			continue
+		}
+		if strings.Contains(line, endMarker) {
+			break
+		}
+		if capturing {
+			buf.WriteString(line)
+			buf.WriteString("\n")
+		}
+	}
+	return buf.String()
+}
+
+func runClaudeJSONMigration(t *testing.T, configDir, taskInstructions, script string) {
+	t.Helper()
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Env = append(os.Environ(),
+		"CLAUDE_CONFIG_DIR="+configDir,
+		"AGENT_TASK_INSTRUCTIONS="+taskInstructions,
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("migration failed: %v\n%s", err, out)
+	}
+}
+
 func extractMigrationScript() (string, error) {
 	// Read the entrypoint from the chart files directory.
 	const entrypointPath = "../../charts/agenthive-instance/files/claude-entrypoint.sh"
