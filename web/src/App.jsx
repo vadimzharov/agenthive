@@ -435,8 +435,8 @@ export default function App() {
         isAdmin={user === null || isAdmin}
         authMode={authMode}
       />
-      <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
-        {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}
+       <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
+        {isFullBleed ? page : <div className="px-8 py-8 mobile-page-content">{page}</div>}
       </main>
     </div>
   );
