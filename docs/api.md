@@ -583,6 +583,7 @@ afterwards; recreate the instance instead.
 | `runtimeClassName` | string | RuntimeClass for the pod, e.g. `gvisor`. Empty: the cluster's default runtime. See [`GET /api/runtime-classes`](#get-apiruntime-classes). |
 | `storageConfigSize`, `storageDataSize`, `storageWorkspaceSize` | string | PVC sizes. Must be a valid Kubernetes quantity greater than zero (e.g. `5Gi`, `20G`). Empty uses the default (`1Gi`, `5Gi`, `20Gi`). Invalid values return 400. The StorageClass comes from [Settings](#storage-class) and is fixed at creation. |
 | `volumeRetentionPolicy` | string | What happens to the instance's volumes when it's [deleted](#delete-apiinstancesidconfirmtrue): `delete` (default; an empty value means the same) or `retain`, which keeps the PersistentVolumes behind the `config`, `data`, `workspace` and `code-server-data` PVCs as `Released` so they can be recovered with `kubectl`. Any other value is a `400`. Can be changed at any time, without a restart. See [Retained volumes](architecture.md#retained-volumes). |
+| `deletionProtection` | bool | Defaults to `false`. When true, API deletion is rejected with `409` until turned off. Can be set on create/edit or with [`PUT /api/instances/{id}/deletion-protection`](#put-apiinstancesiddeletion-protection); changing it does not re-render or restart the agent. |
 | `resourceRequestsCpu`, `resourceRequestsMemory`, `resourceLimitsMemory` | string | Agent container resources. Must be a valid Kubernetes quantity greater than zero (e.g. `250m`, `2Gi`). Empty uses the per-agent-type [resource defaults](#agent-resource-defaults). Invalid values return 400. |
 | `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
 | `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Can be turned on or off on an existing instance: it takes effect on the next [restart](#restart-an-instance). Its extensions and settings are on their own PVC, which is kept when code-server is turned off and reused when it's turned back on. |
@@ -1046,8 +1047,19 @@ for finding, recovering and removing them.
 
 Also works on an instance whose create failed or is still running.
 
+When `spec.deletionProtection` is true, returns `409` with `{"error":"deletion protection is on; turn it off first"}` and does not begin teardown. This protection applies to AgentHive's API; a Kubernetes administrator can still delete the AgentInstance or its namespace directly.
+
 ```sh
 curl -s -X DELETE "$AH/api/instances/demo-claude?confirm=true"
+```
+
+### `PUT /api/instances/{id}/deletion-protection`
+
+Owner or admin toggles API deletion protection. Body is `{"enabled":true}` or `{"enabled":false}`. Returns the updated `Instance`. Returns `409` with `instance is being deleted` if teardown has already begun. API keys with read-only scope cannot call this route.
+
+```sh
+curl -s -X PUT "$AH/api/instances/demo-claude/deletion-protection" \
+  -H 'Content-Type: application/json' -d '{"enabled":true}'
 ```
 
 `202` with the [`Instance`](#the-instance-object) (`phase: Deleting`) once the

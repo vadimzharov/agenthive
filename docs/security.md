@@ -287,6 +287,11 @@ Read this before exposing AgentHive beyond your own workstation.
   An instance with `volumeRetentionPolicy: retain` keeps the PVs behind its
   `config`, `data` and `workspace` (and `code-server-data`) volumes instead
   -- see [Retained volumes](architecture.md#retained-volumes).
+- **Deletion protection applies to AgentHive API requests only.** Owners and
+  admins can toggle it; while enabled, AgentHive refuses API deletion until
+  it is turned off. A Kubernetes administrator can still delete the
+  `AgentInstance` resource or its namespace directly; the teardown finalizer
+  handles cleanup but does not enforce this API setting.
 - **Retained volumes outlive the instance's access controls.** A retained
   PV is a cluster-scoped object holding everything the agent had: the
   workspace, session history, and the agent's config directory, which can

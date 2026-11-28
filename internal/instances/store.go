@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -67,7 +68,8 @@ const (
 	teardownFinalizer = "agenthive.io/teardown"
 	// requestAnnotation carries the ID of the latest change the API
 	// asked for; the controller echoes it in status.observedRequest.
-	requestAnnotation = "agenthive.io/request"
+	requestAnnotation            = "agenthive.io/request"
+	deletionProtectionAnnotation = "agenthive.io/deletion-protection"
 
 	// updatedByAnnotation / updatedAtAnnotation stamp who last edited
 	// the instance and when (issue #223).
@@ -294,6 +296,45 @@ func (s *Store) RequestUpdate(ctx context.Context, id string, requestID string) 
 	return s.patchMeta(ctx, cr, false, requestID)
 }
 
+// SetDeletionProtection changes only deletion-protection and editor stamps.
+// The resourceVersion test prevents a toggle from being lost to concurrent writes.
+func (s *Store) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
+	cr, err := s.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	if cr.DeletionTimestamp != nil {
+		return ErrDeleting
+	}
+	value := "false"
+	if enabled {
+		value = "true"
+	}
+	var ops []map[string]any
+	if cr.ResourceVersion != "" {
+		ops = append(ops, map[string]any{"op": "test", "path": "/metadata/resourceVersion", "value": cr.ResourceVersion})
+	}
+	if cr.Annotations == nil {
+		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations", "value": map[string]string{}})
+	}
+	ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(deletionProtectionAnnotation), "value": value})
+	if actor != "" {
+		ops = append(ops, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedByAnnotation), "value": actor}, map[string]any{"op": "add", "path": "/metadata/annotations/" + jsonPointerEscape(updatedAtAnnotation), "value": time.Now().UTC().Format(time.RFC3339)})
+	}
+	patch, err := json.Marshal(ops)
+	if err != nil {
+		return err
+	}
+	_, err = s.crs().Patch(ctx, id, types.JSONPatchType, patch, metav1.PatchOptions{})
+	if apierrors.IsNotFound(err) {
+		return ErrNotFound
+	}
+	if apierrors.IsInvalid(err) && strings.Contains(err.Error(), "test") {
+		return ErrConflict
+	}
+	return err
+}
+
 // RequestDelete starts deleting the record: the CR gets its
 // deletionTimestamp, and the controller's finalizer tears the instance
 // down and then calls FinalizeRecord. requestID stamps the request, so the
@@ -302,12 +343,36 @@ func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, r
 	// The finalizer is set at create (and by the controller on every
 	// reconcile), but make sure: without it the CR would vanish
 	// with nothing torn down.
-	if err := s.patchMeta(ctx, cr, true, requestID); err != nil {
+	if err := s.patchMeta(ctx, cr, true, ""); err != nil {
 		return err
 	}
-	err := s.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &cr.UID}})
+	var latest *v1alpha1.AgentInstance
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var getErr error
+		latest, getErr = s.GetCR(ctx, cr.Name)
+		if getErr != nil {
+			return getErr
+		}
+		if latest.Annotations[deletionProtectionAnnotation] == "true" {
+			return ErrDeletionProtected
+		}
+		uid, rv := latest.UID, latest.ResourceVersion
+		preconditions := &metav1.Preconditions{UID: &uid}
+		if rv != "" {
+			preconditions.ResourceVersion = &rv
+		}
+		return s.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{Preconditions: preconditions})
+	})
 	if apierrors.IsNotFound(err) {
 		return nil
+	}
+	if err == nil && requestID != "" {
+		// Stamp the request only after the resource-version guarded DELETE
+		// succeeds. A concurrent protection toggle then leaves no request
+		// annotation behind to trigger a reconcile on a still-live instance.
+		if patchErr := s.patchMeta(ctx, latest, false, requestID); patchErr != nil && !errors.Is(patchErr, ErrNotFound) {
+			return fmt.Errorf("instance deletion accepted but request stamp failed: %w", patchErr)
+		}
 	}
 	return err
 }
@@ -397,6 +462,9 @@ func (s *Store) createCR(ctx context.Context, spec StoredSpec, requestID string)
 	want := specToCR(spec, s.namespace)
 	want.Finalizers = []string{teardownFinalizer}
 	want.Annotations = map[string]string{}
+	if spec.DeletionProtection {
+		want.Annotations[deletionProtectionAnnotation] = "true"
+	}
 	if requestID != "" {
 		want.Annotations[requestAnnotation] = requestID
 	}

@@ -36,6 +36,7 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
+	DeletionProtection bool `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
 	// /api/instances/{name}, and the Store key). It is NOT a cluster object
 	// name any more (issue #110) -- see ID/Namespace. Must still be a valid
@@ -492,7 +493,8 @@ type StoredSpec struct {
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
 type CreateRequest struct {
-	Name string `json:"name"`
+	DeletionProtection bool   `json:"deletionProtection,omitempty"`
+	Name               string `json:"name"`
 
 	// AgentType: empty defaults to "opencode" (see resolveAgentType) --
 	// unlike most other *Enabled-style fields, there's no UpdateRequest
@@ -732,6 +734,7 @@ type CreateRequest struct {
 // present/absent distinction instead (see their own comments) so a
 // multi-select UI can unambiguously detach everything, not just add.
 type UpdateRequest struct {
+	DeletionProtection *bool `json:"deletionProtection,omitempty"`
 	// RuntimeClassName: empty means "leave as-is" (same firstNonEmpty
 	// convention as IngressHost -- same limitation too: no way to
 	// explicitly clear it back to the cluster default through Update,

@@ -179,6 +179,9 @@ Row actions:
   volumes**, unless the instance's [volume retention](#volume-retention) is
   **Retain**. You have to confirm; the confirmation says which of the two
   will happen.
+- **Deletion protection** on the agent page or in **Edit** prevents API/UI
+  deletion until you turn it off. Protected agents show a lock in the agents
+  table, and their Delete buttons are disabled with an explanation.
 - **View output** (task instances) opens the agent page's **Output** tab.
   While the task is still running, it shows a live log streamed from the pod
   via SSE, with a **Follow** checkbox to auto-scroll. If the connection drops

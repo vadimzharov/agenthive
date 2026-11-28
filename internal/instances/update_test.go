@@ -67,3 +67,43 @@ func TestUpdateInstanceLeavesStoredSpecUnchangedAndWritesRequest(t *testing.T) {
 		t.Fatalf("stored spec changed: before=%#v after=%#v", cr.Spec, after.Spec)
 	}
 }
+
+func TestFlagOnlyUpdateDoesNotWriteRequest(t *testing.T) {
+	ctx := context.Background()
+	k8s := fake.NewSimpleClientset()
+	dyn := newFakeDynamic()
+	store := NewStore(k8s, dyn, storeTestNS)
+	settings := NewAgentSettingsStore(k8s, storeTestNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	spec := StoredSpec{Name: "agent", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentOpenCode, Mode: "persistent", Owner: "local:alice", ImageRepository: "example.com/agent", ImageTag: "v1", RequestID: "old-request"}
+	if err := store.Reserve(ctx, spec, spec.RequestID); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.UpdateStatus(ctx, spec.ID, func(status *v1alpha1.AgentInstanceStatus) {
+		status.Provisioning = false
+		status.ObservedRequest = spec.RequestID
+		status.ObservedGeneration = 1
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{k8s: k8s, store: store, agentSettings: settings}
+	p.hostCache = newHostnameCache(p.buildHostIndex)
+	enabled := true
+	if _, err := p.Update(ctx, spec.ID, UpdateRequest{DeletionProtection: &enabled}, false); err != nil {
+		t.Fatal(err)
+	}
+	after, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Annotations[requestAnnotation] != "old-request" {
+		t.Fatalf("request annotation = %q", after.Annotations[requestAnnotation])
+	}
+	if after.Generation != 0 {
+		t.Fatalf("generation = %d, want unchanged zero generation", after.Generation)
+	}
+	if after.Annotations[deletionProtectionAnnotation] != "true" {
+		t.Fatalf("protection annotation = %q", after.Annotations[deletionProtectionAnnotation])
+	}
+}

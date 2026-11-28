@@ -15,6 +15,7 @@ import (
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -670,6 +671,8 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
+	case errors.Is(err, instances.ErrDeletionProtected):
+		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	case waitRequested(r) || inst == nil:
@@ -677,6 +680,46 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeJSON(w, http.StatusAccepted, inst)
 	}
+}
+
+func (s *Server) handleSetDeletionProtection(w http.ResponseWriter, r *http.Request) {
+	spec, _, _ := s.instanceFor(w, r)
+	if spec == nil {
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Enabled == nil {
+		writeError(w, http.StatusBadRequest, errors.New("enabled is required"))
+		return
+	}
+	actor := identityFromContext(r.Context()).Subject
+	err := s.provisioner.SetDeletionProtection(r.Context(), spec.ID, *req.Enabled, actor)
+	if err != nil {
+		switch {
+		case errors.Is(err, instances.ErrNotFound):
+			writeError(w, http.StatusNotFound, err)
+		case errors.Is(err, instances.ErrDeleting):
+			writeError(w, http.StatusConflict, err)
+		case apierrors.IsConflict(err), errors.Is(err, instances.ErrConflict):
+			writeError(w, http.StatusConflict, err)
+		default:
+			writeError(w, http.StatusInternalServerError, err)
+		}
+		return
+	}
+	log.Printf("audit: deletion protection actor=%q instance=%q enabled=%t", actor, spec.ID, *req.Enabled)
+	inst, err := s.provisioner.GetByID(r.Context(), spec.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, inst)
 }
 
 // handleSaveConfig execs into a running instance and saves its config
