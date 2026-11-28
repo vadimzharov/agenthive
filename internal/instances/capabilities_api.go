@@ -3,6 +3,8 @@ package instances
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 )
@@ -489,7 +491,8 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 
 	// Process the capabilities map first (merge or remove).
 	if req.Capabilities != nil {
-		for id, raw := range req.Capabilities {
+		for _, id := range slices.Sorted(maps.Keys(req.Capabilities)) {
+			raw := req.Capabilities[id]
 			var v interface{}
 			if err := json.Unmarshal(raw, &v); err != nil {
 				return usedFlat, false, nil, fmt.Errorf("capabilities.%s: invalid JSON", id)
@@ -735,7 +738,8 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 	if len(extensionSets) > 0 {
 		extensions = extensionSets[0]
 	}
-	for id, raw := range capMap {
+	for _, id := range slices.Sorted(maps.Keys(capMap)) {
+		raw := capMap[id]
 		info := findCapabilityInfo(id, extensions)
 		if info == nil {
 			return fmt.Errorf("capabilities.%s: unknown capability id", id)
@@ -757,7 +761,7 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 		for _, s := range info.Settings {
 			schemaByKey[s.Key] = s
 		}
-		for key := range obj {
+		for _, key := range slices.Sorted(maps.Keys(obj)) {
 			if _, known := schemaByKey[key]; !known {
 				return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
 			}
@@ -783,7 +787,8 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 		return nil
 	}
 
-	for id, raw := range spec.Capabilities {
+	for _, id := range slices.Sorted(maps.Keys(spec.Capabilities)) {
+		raw := spec.Capabilities[id]
 		info := findCapabilityInfo(id, extensions)
 		if info == nil {
 			return fmt.Errorf("capabilities.%s: unknown capability id", id)
@@ -840,7 +845,8 @@ func validateCapabilitySettingsFromInfo(id string, raw json.RawMessage, info *Ca
 		schemaByKey[s.Key] = s
 	}
 
-	for key, val := range settings {
+	for _, key := range slices.Sorted(maps.Keys(settings)) {
+		val := settings[key]
 		schema, ok := schemaByKey[key]
 		if !ok {
 			return fmt.Errorf("capabilities.%s.%s: unknown setting key", id, key)
@@ -882,7 +888,7 @@ func validateSettingValue(schema SettingSchema, raw json.RawMessage) error {
 		if err := json.Unmarshal(raw, &surface); err != nil {
 			return err
 		}
-		for k := range surface {
+		for _, k := range slices.Sorted(maps.Keys(surface)) {
 			switch k {
 			case "external", "host", "password":
 			default:
