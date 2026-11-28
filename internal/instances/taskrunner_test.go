@@ -74,9 +74,9 @@ func TestValidTaskID(t *testing.T) {
 	}
 }
 
-func TestTaskMonitorChecksProcessGroupAndRunnerPath(t *testing.T) {
+func TestTaskMonitorChecksProcessGroupAndTaskID(t *testing.T) {
 	monitor := taskMonitorScript("0123456789abcdef")
-	for _, want := range []string{"kill -0 -- \"-$p\"", "/proc/$p/cmdline", "runner.sh", "printf 'RUN %s %s %s"} {
+	for _, want := range []string{"kill -0 -- \"-$p\"", "/proc/$p/environ", "AGENTHIVE_TASK_ID=\"0123456789abcdef\"", "printf 'RUN %s %s %s"} {
 		if !strings.Contains(monitor, want) {
 			t.Errorf("monitor missing %q: %s", want, monitor)
 		}
