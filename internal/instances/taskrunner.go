@@ -51,6 +51,19 @@ var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/task
 
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
+func taskExitReason(code int) string {
+	switch code {
+	case 0:
+		return ""
+	case 124, 143:
+		return "timed out"
+	case 125:
+		return "task setup failed"
+	default:
+		return ""
+	}
+}
+
 func taskMonitorScript(id string) string {
 	d := shellQuote(taskPrivateDir(id))
 	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
@@ -428,10 +441,8 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 			status, reason := "Succeeded", ""
 			if code != 0 {
 				status = "Failed"
-				if code == 124 {
-					reason = "timed out"
-				} else if code == 125 {
-					reason = "task setup failed"
+				reason = taskExitReason(code)
+				if reason == "task setup failed" {
 					if output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil); strings.Contains(output, "repository clone failed") {
 						reason = "repository clone failed"
 					}

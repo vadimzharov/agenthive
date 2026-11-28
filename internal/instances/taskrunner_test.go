@@ -20,6 +20,14 @@ import (
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
 
+func TestTaskExitReason(t *testing.T) {
+	for code, want := range map[int]string{0: "", 124: "timed out", 143: "timed out", 125: "task setup failed", 1: ""} {
+		if got := taskExitReason(code); got != want {
+			t.Errorf("taskExitReason(%d) = %q, want %q", code, got, want)
+		}
+	}
+}
+
 func TestTaskRunnerCLIAndEnvironmentParity(t *testing.T) {
 	cases := []struct {
 		agent   AgentType
