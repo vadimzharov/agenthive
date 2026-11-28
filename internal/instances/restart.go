@@ -487,6 +487,9 @@ func deploymentRollingOut(d *appsv1.Deployment) bool {
 // ErrRestartTaskMode: task-mode instances run a one-shot Job.
 var ErrRestartTaskMode = fmt.Errorf("task-mode instances can't be restarted")
 
+// ErrInstanceStopped: the instance is shut down.
+var ErrInstanceStopped = fmt.Errorf("instance is stopped; start it first")
+
 // Restart rolls this instance's workloads so they pick up current
 // Secret/ConfigMap contents. With a restart pending, it restarts exactly
 // the workloads that are stale (the agent, buildkitd, ...); with nothing
@@ -511,6 +514,9 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 	}
 	if spec.Provisioning {
 		return nil, ErrProvisioning
+	}
+	if spec.Stopped {
+		return nil, ErrInstanceStopped
 	}
 
 	workloads, err := p.workloadRestartStates(ctx, *spec)

@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"helm.sh/helm/v3/pkg/postrender"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"sigs.k8s.io/yaml"
 )
@@ -16,6 +17,7 @@ const instanceIDLabel = "agenthive.io/instance-id"
 type PostRenderer struct {
 	Namespace  string
 	InstanceID string
+	Stopped    bool
 }
 
 var _ postrender.PostRenderer = PostRenderer{}
@@ -64,6 +66,11 @@ func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
 					obj.SetLabels(labels)
 				}
 			}
+			if p.Stopped {
+				if err := setReplicasToZero(obj); err != nil {
+					return nil, err
+				}
+			}
 		}
 		encoded, err := yaml.Marshal(obj.Object)
 		if err != nil {
@@ -74,4 +81,17 @@ func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
 		rendered.WriteString("\n")
 	}
 	return &rendered, nil
+}
+
+// setReplicasToZero forces spec.replicas to 0 on a Deployment or StatefulSet.
+func setReplicasToZero(obj *unstructured.Unstructured) error {
+	if _, ok, err := unstructured.NestedMap(obj.Object, "spec"); err != nil {
+		return fmt.Errorf("cannot set replicas: %w", err)
+	} else if !ok {
+		return fmt.Errorf("cannot set replicas: missing spec")
+	}
+	if err := unstructured.SetNestedField(obj.Object, int64(0), "spec", "replicas"); err != nil {
+		return fmt.Errorf("cannot set replicas: %w", err)
+	}
+	return nil
 }

@@ -1,0 +1,133 @@
+import React, { useEffect, useState } from "react";
+import { Loader2, Play, Power } from "lucide-react";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
+import { api } from "../lib/api";
+
+export function StopStartDialog({ open, onOpenChange, instance, action, onDone }) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setError("");
+      setPreview(null);
+      setLoadingPreview(false);
+    }
+  }, [open]);
+
+  const instanceId = instance?.spec.id;
+
+  useEffect(() => {
+    if (!open || !instanceId || action !== "stop") return;
+    let cancelled = false;
+    setLoadingPreview(true);
+    api.getStopPreview(instanceId).then((data) => {
+      if (!cancelled) setPreview(data);
+    }).catch(() => {
+      if (!cancelled) setPreview(null);
+    }).finally(() => {
+      if (!cancelled) setLoadingPreview(false);
+    });
+    return () => { cancelled = true; };
+  }, [open, action, instanceId]);
+
+  async function handleConfirm() {
+    setPending(true);
+    setError("");
+    try {
+      if (action === "stop") {
+        await api.stopInstance(instance.spec.id);
+      } else {
+        await api.startInstance(instance.spec.id);
+      }
+      onOpenChange(false);
+      onDone?.();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (!instance) return null;
+
+  const isStop = action === "stop";
+  const isTransition = ["Stopping", "Starting"].includes(instance.phase);
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => !pending && onOpenChange(v)}>
+      <DialogContent>
+        <DialogHeader title={isStop ? `Stop "${instance.spec.name}"?` : `Start "${instance.spec.name}"?`} />
+        <DialogBody>
+          {isStop ? (
+            <>
+              <p className="text-sm mb-2">
+                This will scale all workloads to zero and cancel any active tasks. The instance's data and configuration will be preserved.
+              </p>
+              {loadingPreview && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking sandbox workloads…
+                </div>
+              )}
+              {!loadingPreview && preview && ((preview.scaled || []).length > 0 || (preview.leftRunning || []).length > 0) && (
+                <div className="rounded-md border border-border p-3 text-xs space-y-2">
+                  {(preview.scaled || []).length > 0 && (
+                    <div>
+                      <div className="font-medium mb-1">Workloads scaled to zero:</div>
+                      <ul className="space-y-0.5 pl-4 text-muted-foreground">
+                        {(preview.scaled || []).map((w, i) => (
+                          <li key={i}>
+                            <span className="font-mono">{w.name}</span> ({w.kind})
+                            {w.replicas > 0 && ` — ${w.replicas} replica${w.replicas > 1 ? "s" : ""}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                  {(preview.leftRunning || []).length > 0 && (
+                    <div>
+                      <div className="font-medium mb-1">Workloads that keep running:</div>
+                      <ul className="space-y-0.5 pl-4 text-muted-foreground">
+                        {(preview.leftRunning || []).map((w, i) => (
+                          <li key={i}>
+                            <span className="font-mono">{w.name}</span> ({w.kind})
+                            {w.source && ` — ${w.source}`}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <p className="text-sm">
+              This scales the agent and the workloads that Stop scaled down back up. Its workspace and config are as they were; tasks cancelled by the stop are not resumed.
+            </p>
+          )}
+          {error && <p className="mt-2 text-sm text-destructive">{error}</p>}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="secondary" onClick={() => onOpenChange(false)} disabled={pending}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant={isStop ? "danger" : "default"}
+            onClick={handleConfirm}
+            disabled={pending || isTransition}
+          >
+            {pending ? "Working…" : isStop ? (
+              <><Power className="h-3.5 w-3.5" /> Stop</>
+            ) : (
+              <><Play className="h-3.5 w-3.5" /> Start</>
+            )}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

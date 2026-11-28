@@ -95,6 +95,12 @@ type AgentInstanceSpec struct {
 	// +optional
 	Owner string `json:"owner,omitempty"`
 
+	// Stopped scales the agent's workloads to zero. Additive: an edit,
+	// a reconcile, or an AgentHive restart will not start a stopped
+	// agent. See issue #220.
+	// +optional
+	Stopped bool `json:"stopped,omitempty"`
+
 	// Mode is "persistent" (empty means the same) or "task" (a one-shot
 	// Job). Immutable.
 	// +optional

@@ -257,3 +257,51 @@ func TestClaudeTerminalNoUpdateBadge(t *testing.T) {
 		t.Errorf("expected no update available, got: %v", got.Reasons)
 	}
 }
+
+// TestStoppedExcludedFromFingerprint verifies that the `stopped` field does
+// not affect the fingerprint: toggling stopped should not trigger an update
+// badge or a Helm re-render beyond the stop/start flow itself.
+func TestStoppedExcludedFromFingerprint(t *testing.T) {
+	spec := StoredSpec{
+		Name: "dev", ID: "abc123", Namespace: "hive-abc123",
+		AgentType: AgentOpenCode,
+	}
+	inputs := renderInputs{
+		runtimeImage: RuntimeImage{Repository: "example/agent", Tag: "v1"},
+	}
+	hashesRunning := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+
+	spec.Stopped = true
+	hashesStopped := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+
+	if len(hashesRunning) != len(hashesStopped) {
+		t.Fatalf("hash count differs: running=%d, stopped=%d", len(hashesRunning), len(hashesStopped))
+	}
+	for k, v := range hashesRunning {
+		if hashesStopped[k] != v {
+			t.Errorf("hash[%q] differs: running=%q, stopped=%q", k, v, hashesStopped[k])
+		}
+	}
+}
+
+// TestUpdateAvailableSuppressedWhileStopped verifies that updateAvailable
+// returns nil while the agent is stopped, so no "Update available" badge
+// appears during the stopped period.
+func TestUpdateAvailableSuppressedWhileStopped(t *testing.T) {
+	spec := StoredSpec{
+		Name: "dev", ID: "abc123", Namespace: "hive-abc123",
+		AgentType: AgentOpenCode,
+		Stopped:   true,
+	}
+	inputs := renderInputs{
+		runtimeImage: RuntimeImage{Repository: "example/agent", Tag: "v1"},
+	}
+	renderedWith := computeRenderedWith(spec, inputs)
+	if renderedWith != nil {
+		spec.RenderedWithCR = renderedWith.toCR()
+	}
+	got := computeUpdateAvailable(spec, inputs, nil, ChartHash())
+	if got != nil {
+		t.Errorf("updateAvailable while stopped = %v, want nil", got.Reasons)
+	}
+}

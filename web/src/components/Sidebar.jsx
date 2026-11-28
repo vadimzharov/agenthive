@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X } from "lucide-react";
+import { Bot, Settings, KeyRound, Archive, Terminal, Wrench, GitBranch, ListChecks, LogOut, Key, ArrowDownCircle, Menu, X, Circle } from "lucide-react";
 import { cn, describeUpdate } from "../lib/utils";
 
 // The brand mark: a hollow hex cell with a small honeycomb cluster inside
@@ -155,6 +155,11 @@ function SidebarContent({ active, onNavigate, instances, user, onLogout, isAdmin
               {inst.updateAvailable && !isTask && (
                 <span className="ml-auto shrink-0" title={`Update available — ${describeUpdate(inst.updateAvailable) ? describeUpdate(inst.updateAvailable) + ": " : ""}${inst.updateAvailable.reasons.join(", ")}`}>
                   <ArrowDownCircle className="h-3 w-3 text-amber-400" />
+                </span>
+              )}
+              {inst.spec.stopped && !isTask && (
+                <span className="ml-auto shrink-0" title="Stopped">
+                  <Circle className="h-2.5 w-2.5 text-zinc-500" />
                 </span>
               )}
             </button>
