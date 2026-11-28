@@ -13,7 +13,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -270,6 +273,132 @@ func TestStoreClaimLifecycle(t *testing.T) {
 	again.Namespace = instanceNamespace(again.ID)
 	if err := store.Reserve(ctx, again, "r1"); err != nil {
 		t.Fatalf("Reserve after Delete: %v", err)
+	}
+}
+
+func TestDeletionProtectionAnnotationAndSaveSpecPreservation(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "protected", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude, DeletionProtection: true}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations[deletionProtectionAnnotation] != "true" {
+		t.Fatalf("annotation = %q", cr.Annotations[deletionProtectionAnnotation])
+	}
+	if err := store.SaveSpec(ctx, spec, "request-2"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err = store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations[deletionProtectionAnnotation] != "true" {
+		t.Fatalf("SaveSpec lost protection annotation: %#v", cr.Annotations)
+	}
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err = store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.Annotations[updatedByAnnotation] != "local:alice" || cr.Annotations[updatedAtAnnotation] == "" {
+		t.Fatalf("toggle stamps = %#v", cr.Annotations)
+	}
+	if err := store.RequestDelete(ctx, cr, "request-3"); !errors.Is(err, ErrDeletionProtected) {
+		t.Fatalf("RequestDelete error = %v", err)
+	}
+	cr, err = store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.DeletionTimestamp != nil {
+		t.Fatal("protected CR acquired deletionTimestamp")
+	}
+	p := NewProvisioner(nil, nil, nil, nil, store, nil, nil, nil, ProvisionerConfig{}, nil)
+	if _, err := p.Delete(ctx, spec, false); !errors.Is(err, ErrDeletionProtected) {
+		t.Fatalf("Delete error = %v", err)
+	}
+	cr, err = store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.DeletionTimestamp != nil {
+		t.Fatal("Provisioner.Delete set deletionTimestamp for protected instance")
+	}
+}
+
+func TestSetDeletionProtectionRejectsDeletingRecord(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "deleting", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamp := metav1.Now()
+	cr.DeletionTimestamp = &stamp
+	u, err := toUnstructured(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.crs().Update(ctx, u, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetDeletionProtection(ctx, spec.ID, true, "local:alice"); !errors.Is(err, ErrDeleting) {
+		t.Fatalf("SetDeletionProtection error = %v", err)
+	}
+}
+
+func TestRequestDeleteUsesResourceVersionPrecondition(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "race", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.ResourceVersion = "rv-7"
+	u, err := toUnstructured(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.crs().Update(ctx, u, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	dyn.PrependReactor("delete", "agentinstances", func(action ktesting.Action) (bool, runtime.Object, error) {
+		options := action.(ktesting.DeleteAction).GetDeleteOptions()
+		if options.Preconditions == nil || options.Preconditions.ResourceVersion == nil || *options.Preconditions.ResourceVersion != "rv-7" {
+			t.Errorf("delete preconditions = %#v, want resourceVersion rv-7", options.Preconditions)
+		}
+		return true, nil, apierrors.NewConflict(agentInstanceGVR.GroupResource(), spec.ID, errors.New("concurrent protection change"))
+	})
+	cr, err = store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = store.RequestDelete(ctx, cr, "request-2")
+	if !apierrors.IsConflict(err) {
+		t.Fatalf("RequestDelete error = %v, want conflict", err)
+	}
+	latest, getErr := store.GetCR(ctx, spec.ID)
+	if getErr != nil {
+		t.Fatal(getErr)
+	}
+	if latest.Annotations[requestAnnotation] != "request-1" || latest.DeletionTimestamp != nil {
+		t.Fatalf("conflicted delete mutated live CR: annotations=%#v deletionTimestamp=%v", latest.Annotations, latest.DeletionTimestamp)
 	}
 }
 

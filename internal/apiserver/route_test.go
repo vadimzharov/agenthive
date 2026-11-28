@@ -252,6 +252,7 @@ var goldenRoutes = []struct {
 	{"PUT /api/instances/{id}", owner, false},
 	{"POST /api/instances/{id}/check", owner, false},
 	{"DELETE /api/instances/{id}", owner, false},
+	{"PUT /api/instances/{id}/deletion-protection", owner, false},
 	{"POST /api/instances/{id}/restart", owner, false},
 	{"POST /api/instances/{id}/rerun", owner, false},
 	{"POST /api/instances/{id}/update", owner, false},

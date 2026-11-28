@@ -197,6 +197,7 @@ const TOOLS_DELIVERY_MODE_OPTIONS = [
 ];
 
 const EMPTY_FORM = {
+  deletionProtection: false,
   name: "",
   agentType: "opencode",
   runtimeClassName: NONE,
@@ -231,6 +232,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   const editingId = instance ? instance.spec.id : null;
   const editingName = instance ? instance.spec.name : null;
   const [form, setForm] = useState(EMPTY_FORM);
+  const initialFormRef = useRef(EMPTY_FORM);
   const [creds, setCreds] = useState([]);
   // null until loaded: "missing" is only known once the library list is in.
   const [credsLoaded, setCredsLoaded] = useState(false);
@@ -465,9 +467,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     if (instance) {
       const s = instance.spec;
-      setForm({
+      const initialForm = {
         ...EMPTY_FORM,
         name: s.name,
+        deletionProtection: s.deletionProtection === true,
         agentType: s.agentType || "opencode",
         runtimeClassName: s.runtimeClassName || NONE,
         mode: s.mode || "persistent",
@@ -490,10 +493,13 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         envCredentialIds: s.envCredentialIds || s.envCredentialNames || [],
         envCredentialNames: s.envCredentialNames || [],
          customSkills: s.customSkills || [],
-      });
+      };
+      setForm(initialForm);
+      initialFormRef.current = initialForm;
       setOriginalOpencodeJson(instance.opencodeConfigEffective || s.opencodeConfigJson || "");
     } else {
       setForm(EMPTY_FORM);
+      initialFormRef.current = EMPTY_FORM;
       setOriginalOpencodeJson("");
       autoFillImage("opencode");
     }
@@ -618,6 +624,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
   function buildPayload(forCreate) {
     const payload = {
+      deletionProtection: form.deletionProtection,
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       imageRepository: form.imageRepository,
       imageTag: form.imageTag,
@@ -710,6 +717,22 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
 
     const isCreate = !editingName;
     const confirmed = hostWarnings.length > 0; // the user clicked "Create anyway" / "Save anyway"
+
+    if (!isCreate && form.deletionProtection !== (instance.spec.deletionProtection === true)) {
+      const current = { ...form, deletionProtection: false };
+      const original = { ...initialFormRef.current, deletionProtection: false };
+      if (JSON.stringify(current) === JSON.stringify(original)) {
+        setSubmitting(true);
+        try {
+          const updated = await api.setDeletionProtection(editingId, form.deletionProtection);
+          onSaved(updated);
+        } catch (err) {
+          setError(err.message);
+          setSubmitting(false);
+        }
+        return;
+      }
+    }
 
     // The precheck is awaited so errors surface before the dialog closes
     // (AGENTS.md: "A dialog shouldn't close before a fast, knowable failure
@@ -1723,6 +1746,10 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </SelectContent>
                       </Select>
                     </Field>
+                    <label className="flex items-start gap-2.5 rounded-md border border-border px-3 py-2.5">
+                      <input type="checkbox" className="mt-0.5 accent-primary" checked={form.deletionProtection} onChange={(e) => setForm((f) => ({ ...f, deletionProtection: e.target.checked }))} />
+                      <span><span className="block text-sm font-medium">Deletion protection</span><span className="block text-xs text-muted-foreground">Prevents this agent from being deleted until you turn this off.</span></span>
+                    </label>
 
                     {showPersistentOnly && (
                       <>

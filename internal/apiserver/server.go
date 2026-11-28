@@ -221,6 +221,7 @@ func (s *Server) routes() {
 	// hostname conflicts are shown before the dialog closes (issue #106).
 	s.route("POST /api/instances/{id}/check", owner, s.handleCheckUpdate)
 	s.route("DELETE /api/instances/{id}", owner, s.handleDelete)
+	s.route("PUT /api/instances/{id}/deletion-protection", owner, s.handleSetDeletionProtection)
 	// Rolls the instance's pods to pick up Secret/ConfigMap changes an
 	// edit made (the "Restart pending" badge) -- issue #48.
 	s.route("POST /api/instances/{id}/restart", owner, s.handleRestart)

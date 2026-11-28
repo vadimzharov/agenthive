@@ -98,6 +98,12 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  setDeletionProtection: (id, enabled) =>
+    request(`/api/instances/${encodeURIComponent(id)}/deletion-protection`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    }),
   // 202: the instance shows as Deleting until the controller's teardown
   // finishes and it drops out of the list.
   deleteInstance: (id) =>

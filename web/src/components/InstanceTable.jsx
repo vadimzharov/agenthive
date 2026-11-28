@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -158,7 +158,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             title={`Open ${inst.spec.name}'s page`}
             onClick={() => onOpenAgent?.(inst)}
           >
-            {inst.spec.name}
+            {inst.spec.name}{inst.spec.deletionProtection && <Lock className="ml-1 inline h-3 w-3 text-amber-400" aria-label="Deletion protection enabled" title="Deletion protection is on" />}
           </button>
         </div>
         {showOwners && (
@@ -249,7 +249,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>
-          <Button variant="danger" size="sm" onClick={() => onDelete(inst.spec.id)}>
+          <Button variant="danger" size="sm" disabled={inst.spec.deletionProtection === true} title={inst.spec.deletionProtection ? "Turn off deletion protection before deleting this agent" : undefined} onClick={() => onDelete(inst.spec.id)}>
             <Trash2 className="h-3.5 w-3.5" /> Delete
           </Button>
         </div>

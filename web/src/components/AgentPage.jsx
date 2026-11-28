@@ -263,7 +263,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {activeTab === "shell" && <ShellPage instance={instance} />}
         {activeTab === "browser" && <AgentBrowserPage instance={instance} />}
         {activeTab === "status" && (
-          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} />
+          <InstanceStatusPanel instance={instance} onEdit={() => setEditOpen(true)} onDelete={() => setDeleteOpen(true)} onProtectionChange={async (enabled) => { await api.setDeletionProtection(instance.spec.id, enabled); onRefresh?.(); }} />
         )}
       </div>
 
@@ -288,6 +288,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
             : "This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
         }
         onConfirm={async () => {
+          if (instance.spec.deletionProtection) throw new Error("Deletion protection is on; turn it off first.");
           await api.deleteInstance(instance.spec.id);
           onRefresh?.();
           onBack();

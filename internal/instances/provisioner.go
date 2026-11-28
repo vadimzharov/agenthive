@@ -101,6 +101,8 @@ func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo
 
 var ErrAlreadyExists = fmt.Errorf("instance already exists")
 var ErrNotFound = fmt.Errorf("instance not found")
+var ErrDeletionProtected = fmt.Errorf("deletion protection is on; turn it off first")
+var ErrDeleting = fmt.Errorf("instance is being deleted")
 
 // ErrProvisioning means the instance's Create is still running (the
 // controller finishes an interrupted one). Only Delete is allowed; a
@@ -953,6 +955,21 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.validateUpdateGating(ctx, req, existing); err != nil {
 		return nil, err
 	}
+	if req.DeletionProtection != nil && *req.DeletionProtection != existing.DeletionProtection {
+		flagOnly := req
+		flagOnly.DeletionProtection = nil
+		if reflect.ValueOf(flagOnly).IsZero() {
+			if err := p.store.SetDeletionProtection(ctx, id, *req.DeletionProtection, ActorFrom(ctx)); err != nil {
+				return nil, err
+			}
+			latest, err := p.store.GetByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			latest.RequestID = ""
+			return p.toInstance(ctx, *latest), nil
+		}
+	}
 
 	// Resolved even though most Updates won't need it, specifically for
 	// instances created before ToolsImageRepository/Tag existed as a
@@ -983,6 +1000,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 
 	spec := *existing
+	if req.DeletionProtection != nil {
+		spec.DeletionProtection = *req.DeletionProtection
+	}
 	customSkills := spec.CustomSkills
 	if req.CustomSkills != nil {
 		if spec.Mode == "task" && !slicesEqualStrings(req.CustomSkills, spec.CustomSkills) {
@@ -1177,6 +1197,20 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := validateCapabilities(spec, spec.AgentType); err != nil {
 		return nil, err
 	}
+	if req.DeletionProtection != nil && spec.DeletionProtection != existing.DeletionProtection {
+		comparison := spec
+		comparison.DeletionProtection = existing.DeletionProtection
+		if reflect.DeepEqual(comparison, *existing) {
+			if err := p.store.SetDeletionProtection(ctx, id, spec.DeletionProtection, ActorFrom(ctx)); err != nil {
+				return nil, err
+			}
+			latest, err := p.store.GetByID(ctx, id)
+			if err != nil {
+				return nil, err
+			}
+			return p.toInstance(ctx, *latest), nil
+		}
+	}
 
 	reqID, err := newRequestID()
 	if err != nil {
@@ -1195,6 +1229,11 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	}
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
+	}
+	if req.DeletionProtection != nil && spec.DeletionProtection != existing.DeletionProtection {
+		if err := p.store.SetDeletionProtection(ctx, spec.ID, spec.DeletionProtection, ActorFrom(ctx)); err != nil {
+			return nil, fmt.Errorf("setting deletion protection: %w", err)
+		}
 	}
 	inst, err := p.finishRequest(ctx, spec, reqID, wait)
 	if err == nil && req.OpencodeConfigJSON != nil && agentProfiles[spec.AgentType].SupportsOpencodeConfig {
@@ -1281,6 +1320,9 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	} else if err != nil {
 		return nil, fmt.Errorf("loading instance: %w", err)
 	}
+	if cr.Annotations[deletionProtectionAnnotation] == "true" && cr.DeletionTimestamp == nil {
+		return nil, ErrDeletionProtected
+	}
 	reqID := cr.Annotations[requestAnnotation]
 	if cr.DeletionTimestamp == nil {
 		// The controller's finalizer does the teardown (issue #140), so a
@@ -1303,6 +1345,10 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		return nil, err
 	}
 	return p.toInstance(ctx, *latest), nil
+}
+
+func (p *Provisioner) SetDeletionProtection(ctx context.Context, id string, enabled bool, actor string) error {
+	return p.store.SetDeletionProtection(ctx, id, enabled, actor)
 }
 
 // TransferOwner changes the owner of an instance to a new subject.

@@ -50,6 +50,30 @@ func TestHandleRerunEmptyAndMalformedBody(t *testing.T) {
 	}
 }
 
+func TestHandleDeleteProtectedWithConfirmationReturnsConflict(t *testing.T) {
+	s := newTestServer(t)
+	spec := instances.StoredSpec{Name: "protected", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: instances.AgentClaude, Owner: "local:alice", DeletionProtection: true}
+	if err := s.store.Reserve(context.Background(), spec, "req1"); err != nil {
+		t.Fatal(err)
+	}
+	ctx := actor.With(context.Background(), "local:alice")
+	ctx = withIdentity(ctx, Identity{Subject: "local:alice"}, "")
+	req := httptest.NewRequest("DELETE", "/api/instances/"+spec.ID+"?confirm=true", nil).WithContext(ctx)
+	req.SetPathValue("id", spec.ID)
+	rec := httptest.NewRecorder()
+	s.handleDelete(rec, req)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "deletion protection is on; turn it off first") {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	cr, err := s.store.GetCR(context.Background(), spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cr.DeletionTimestamp != nil {
+		t.Fatal("protected delete initiated teardown")
+	}
+}
+
 func TestDetachedContextSurvivesCancellation(t *testing.T) {
 	// Build a request whose context is already cancelled.
 	parentCtx, cancel := context.WithCancel(context.Background())

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useTicker } from "../lib/useTicker";
-import { AlertTriangle, Check, CircleDashed, Loader2, X, Minus, Pencil, Trash2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Check, CircleDashed, Loader2, X, Minus, Pencil, Trash2, RefreshCw, Lock } from "lucide-react";
 import { PhaseBadge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { api } from "../lib/api";
@@ -240,7 +240,9 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
+export function InstanceStatusPanel({ instance, onEdit, onDelete, onProtectionChange }) {
+  const [protectionBusy, setProtectionBusy] = useState(false);
+  const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
   const { details, error: detailsError, refresh } = useInstanceDetails(instance.spec.id);
   const progress = stepProgress(instance);
@@ -258,6 +260,13 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
   return (
     <div className="h-full overflow-y-auto">
       <div className="max-w-4xl mx-auto px-8 py-6 space-y-6">
+        <section className="rounded-lg border border-border p-4">
+          <label className="flex items-start justify-between gap-4">
+            <span><span className="flex items-center gap-2 text-sm font-medium">{instance.spec.deletionProtection && <Lock className="h-3.5 w-3.5" />}Deletion protection</span><span className="mt-1 block text-xs text-muted-foreground">Prevents this agent from being deleted until you turn this off.</span></span>
+            <input aria-label="Deletion protection" type="checkbox" className="mt-1 accent-primary" checked={instance.spec.deletionProtection === true} disabled={protectionBusy || !onProtectionChange} onChange={async (e) => { setProtectionBusy(true); setProtectionError(""); try { await onProtectionChange(e.target.checked); } catch (err) { setProtectionError(err.message); } finally { setProtectionBusy(false); } }} />
+          </label>
+          {protectionError && <p className="mt-2 text-xs text-destructive">{protectionError}</p>}
+        </section>
         <section>
           <div className="flex flex-wrap items-center gap-3">
             <PhaseBadge phase={instance.phase} />
@@ -306,7 +315,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
                   </Button>
                 )}
                 {onDelete && (
-                  <Button size="sm" variant="danger" onClick={() => onDelete(instance)}>
+                  <Button size="sm" variant="danger" disabled={instance.spec.deletionProtection === true} title={instance.spec.deletionProtection ? "Turn off deletion protection before deleting this agent" : undefined} onClick={() => onDelete(instance)}>
                     <Trash2 className="h-3.5 w-3.5" /> Delete
                   </Button>
                 )}
