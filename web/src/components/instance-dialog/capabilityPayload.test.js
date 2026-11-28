@@ -228,27 +228,27 @@ test("createCapabilitiesPayload with dropBuiltInCapabilities keeps terminal for 
   assert.deepStrictEqual(createCapabilitiesPayload(pruned), { toolbox: { delivery: "copy" }, terminal: {} });
 });
 
-// --- updateCapabilitiesPayload skips terminal for claude/codex ---
+// --- updateCapabilitiesPayload includes terminal for all agents ---
 
-test("updateCapabilitiesPayload skips terminal changes for claude", () => {
+test("updateCapabilitiesPayload includes terminal changes for claude", () => {
   const baseline = { terminal: { tty: { external: false } } };
   const current = { terminal: { tty: { external: true, host: "x" } } };
   assert.deepStrictEqual(
     updateCapabilitiesPayload(baseline, current, "claude"),
-    {}
+    { terminal: { tty: { external: true, host: "x" } } }
   );
 });
 
-test("updateCapabilitiesPayload skips terminal removal for codex", () => {
+test("updateCapabilitiesPayload includes terminal removal for codex", () => {
   const baseline = { terminal: { tty: { external: false } } };
   const current = {};
   assert.deepStrictEqual(
     updateCapabilitiesPayload(baseline, current, "codex"),
-    {}
+    { terminal: null }
   );
 });
 
-test("updateCapabilitiesPayload does NOT skip terminal for opencode", () => {
+test("updateCapabilitiesPayload includes terminal changes for opencode", () => {
   const baseline = { terminal: { tty: { external: false } } };
   const current = { terminal: { tty: { external: true, host: "x" } } };
   assert.deepStrictEqual(

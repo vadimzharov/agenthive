@@ -330,7 +330,7 @@ func TestUpdateMergeNullAndNestedObjects(t *testing.T) {
 		},
 	}
 
-	usedFlat, _, err := translateUpdateFlatToCapabilities(&req, &existing, []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}, {ID: "registry", Tier: "extension"}})
+	usedFlat, _, _, err := translateUpdateFlatToCapabilities(&req, &existing, []CapabilityInfo{{ID: "code-server", Tier: "extension", Settings: []SettingSchema{{Key: "ide", Type: "surface"}}}, {ID: "registry", Tier: "extension"}})
 	if err != nil {
 		t.Fatalf("translateUpdateFlatToCapabilities: %v", err)
 	}
@@ -655,7 +655,7 @@ func TestTerminalNullUpdateClaude(t *testing.T) {
 			"terminal": json.RawMessage(`null`),
 		},
 	}
-	_, _, err := translateUpdateFlatToCapabilities(req, spec)
+	_, _, _, err := translateUpdateFlatToCapabilities(req, spec)
 	if err == nil {
 		t.Error("expected error for terminal: null on claude")
 	} else if !strings.Contains(err.Error(), "built in") {
@@ -675,7 +675,7 @@ func TestTerminalNullUpdateOpencode(t *testing.T) {
 			"terminal": json.RawMessage(`null`),
 		},
 	}
-	_, _, err := translateUpdateFlatToCapabilities(req, spec)
+	_, _, _, err := translateUpdateFlatToCapabilities(req, spec)
 	if err != nil {
 		t.Errorf("terminal: null should succeed for opencode, got: %v", err)
 	}
@@ -774,7 +774,7 @@ func TestUpdateConflictDetection(t *testing.T) {
 			spec := buildTestCreateSpec(AgentOpenCode, "persistent")
 			spec.Capabilities = tt.existing
 
-			_, _, err := translateUpdateFlatToCapabilities(&tt.req, &spec)
+			_, _, _, err := translateUpdateFlatToCapabilities(&tt.req, &spec)
 			if tt.wantErr == "" {
 				if err != nil {
 					t.Errorf("expected no error, got: %v", err)
@@ -922,5 +922,147 @@ func TestValidateCreateCapabilitiesReportsConflict(t *testing.T) {
 	err := p.validateCreateCapabilities(context.Background(), req)
 	if err == nil || !strings.Contains(err.Error(), "browserEnabled") {
 		t.Fatalf("expected a browserEnabled conflict error, got %v", err)
+	}
+}
+
+// --- syncTerminalTTYIngressHost: ingressHost "" + tty.external:true conflict ---
+
+func TestSyncTerminalTTYIngressHostConflictEmptyFlat(t *testing.T) {
+	empty := ""
+	capabilities := map[string]json.RawMessage{
+		"terminal": json.RawMessage(`{"tty":{"external":true}}`),
+	}
+	_, err := syncTerminalTTYIngressHost(AgentClaude, nil, capabilities, &empty)
+	if err == nil {
+		t.Fatal("expected conflict error for ingressHost='' + tty.external:true")
+	}
+	var ce *CapabilityConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("expected CapabilityConflictError, got %T: %v", err, err)
+	}
+	if ce.FlatField != "ingressHost" {
+		t.Errorf("FlatField = %q, want %q", ce.FlatField, "ingressHost")
+	}
+}
+
+// --- specFromMap: terminal.tty maps to IngressHost for claude ---
+
+func TestSpecFromMapTerminalTTYToIngressHost(t *testing.T) {
+	spec := StoredSpec{
+		AgentType: AgentClaude,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"myhost.example.com"}}`),
+		},
+	}
+	normalizeCapabilities(&spec)
+	if spec.IngressHost != "myhost.example.com" {
+		t.Errorf("IngressHost = %q, want %q", spec.IngressHost, "myhost.example.com")
+	}
+}
+
+func TestSpecFromMapTerminalTTYExternalFalseClearsIngressHost(t *testing.T) {
+	spec := StoredSpec{
+		AgentType:     AgentClaude,
+		IngressHost:   "existing.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
+		},
+	}
+	normalizeCapabilities(&spec)
+	if spec.IngressHost != "" {
+		t.Errorf("IngressHost = %q, want empty", spec.IngressHost)
+	}
+}
+
+// --- translateUpdateFlatToCapabilities: terminal.tty for claude ---
+
+func TestUpdateTerminalTTYExternalTrueWithHost(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType: AgentClaude,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
+		},
+	}
+	req := &UpdateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"newhost.example.com"}}`),
+		},
+	}
+	_, _, _, err := translateUpdateFlatToCapabilities(req, spec)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if spec.IngressHost != "newhost.example.com" {
+		t.Errorf("IngressHost = %q, want %q", spec.IngressHost, "newhost.example.com")
+	}
+}
+
+func TestUpdateTerminalTTYExternalFalseClearsHost(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType: AgentClaude,
+		IngressHost: "existing.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"existing.example.com"}}`),
+		},
+	}
+	req := &UpdateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
+		},
+	}
+	_, wantDefault, _, err := translateUpdateFlatToCapabilities(req, spec)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if wantDefault {
+		t.Error("wantDefault should be false when external:false")
+	}
+	if spec.IngressHost != "" {
+		t.Errorf("IngressHost = %q, want empty", spec.IngressHost)
+	}
+}
+
+func TestUpdateTerminalTTYExternalTrueWantDefault(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType: AgentClaude,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
+		},
+	}
+	req := &UpdateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true}}`),
+		},
+	}
+	_, wantDefault, _, err := translateUpdateFlatToCapabilities(req, spec)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !wantDefault {
+		t.Error("wantDefault should be true when external:true with no host")
+	}
+}
+
+func TestUpdateTerminalConflictIngressHostEmpty(t *testing.T) {
+	empty := ""
+	spec := &StoredSpec{
+		AgentType: AgentClaude,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
+		},
+	}
+	req := &UpdateRequest{
+		IngressHost: &empty,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true}}`),
+		},
+	}
+	_, _, _, err := translateUpdateFlatToCapabilities(req, spec)
+	if err == nil {
+		t.Fatal("expected conflict error")
+	}
+	var ce *CapabilityConflictError
+	if !errors.As(err, &ce) {
+		t.Fatalf("expected CapabilityConflictError, got %T: %v", err, err)
 	}
 }

@@ -98,7 +98,7 @@ func TestUpdateRoutesMapPasswordAndKeepsItOutOfStoredMap(t *testing.T) {
 		"browser": json.RawMessage(`{"web":{"password":"new-secret"}}`),
 	}}
 	spec := existing
-	if _, _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
+	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &spec); err != nil {
 		t.Fatal(err)
 	}
 	normalizeCapabilities(&spec)

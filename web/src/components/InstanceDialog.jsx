@@ -618,12 +618,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
   }
 
   function buildPayload(forCreate) {
-    // For claude/codex, ingressHost is controlled through terminal.tty.
-    let ingressHost = form.ingressHost;
-    if (form.agentType === "claude" || form.agentType === "codex") {
-      const terminalTty = capabilities.terminal?.tty;
-      ingressHost = terminalTty?.external && terminalTty.host ? terminalTty.host : "";
-    }
+    // For claude/codex, ingressHost is controlled through terminal.tty
+    // capability — never send the flat field so the API uses the map only.
+    const terminalOnly = form.agentType === "claude" || form.agentType === "codex";
     const payload = {
       runtimeClassName: form.runtimeClassName === NONE ? "" : form.runtimeClassName,
       imageRepository: form.imageRepository,
@@ -634,7 +631,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       storageDataSize: form.storageDataSize,
       storageWorkspaceSize: form.storageWorkspaceSize,
       volumeRetentionPolicy: form.volumeRetentionPolicy,
-      ingressHost,
       serverPassword: form.serverPassword,
       opencodeConfigJson: form.opencodeConfigJson,
       llmBaseUrl: form.llmBaseUrl,
@@ -645,6 +641,9 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       envCredentialNames: form.envCredentialNames,
       customSkills: form.customSkills,
     };
+    if (!terminalOnly) {
+      payload.ingressHost = form.ingressHost;
+    }
     if (forCreate) {
       payload.capabilities = createCapabilitiesPayload(dropBuiltInCapabilities(capabilities, catalog, form.agentType));
     } else {

@@ -1166,9 +1166,27 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	// Translate flat capability fields into the capabilities map and
 	// validate the map against the catalog (#324).
 	extensions := p.loadExtensionEntries(ctx)
-	_, extUpdatePasswords, err := translateUpdateFlatToCapabilities(&req, &spec, extensions)
+	_, wantDefaultTTY, extUpdatePasswords, err := translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
+	}
+	// Apply default host for claude/codex TTY when the user requested
+	// external:true without an explicit host — same pattern as opencode's
+	// terminal in applyUpdateDefaultHosts.
+	if wantDefaultTTY && (spec.AgentType == AgentClaude || spec.AgentType == AgentCodex) {
+		domain, err := p.agentSettings.GetDomain(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("resolving default domain: %w", err)
+		}
+		if domain == "" {
+			return nil, fmt.Errorf("capabilities.terminal.tty.external requires a configured domain")
+		}
+		host := spec.defaultHost(hostSuffixTerminal, domain)
+		spec.IngressHost = host
+		if spec.Capabilities == nil {
+			spec.Capabilities = make(map[string]json.RawMessage)
+		}
+		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", host)
 	}
 	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
 		if req.IngressHost != nil {
@@ -1579,7 +1597,7 @@ func (p *Provisioner) validateUpdateCapabilities(ctx context.Context, existing *
 	}
 	proposed := *existing
 	extensions := p.loadExtensionEntries(ctx)
-	if _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
+	if _, _, _, err := translateUpdateFlatToCapabilities(&req, &proposed, extensions); err != nil {
 		return err
 	}
 	normalizeCapabilities(&proposed)

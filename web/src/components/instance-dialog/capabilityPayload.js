@@ -1,7 +1,5 @@
 import { isBuiltIn } from "./capabilityCompat.js";
 
-const CLAUDE_CODEX_TERMINAL_AGENTS = new Set(["claude", "codex"]);
-
 function cloneSettings(settings = {}) {
   return JSON.parse(JSON.stringify(settings));
 }
@@ -103,10 +101,7 @@ export function updateCapabilitiesPayload(baseline, current, agentType) {
   const before = baseline || {};
   const after = current || {};
   const result = {};
-  const terminalBuiltIn = CLAUDE_CODEX_TERMINAL_AGENTS.has(agentType);
   for (const id of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    // Skip synthesized terminal for claude/codex (it's derived from ingressHost).
-    if (terminalBuiltIn && id === "terminal") continue;
     if (!(id in after)) {
       result[id] = null;
       continue;

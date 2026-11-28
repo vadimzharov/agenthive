@@ -230,7 +230,7 @@ func TestTranslateUpdateWithK8SAwareness(t *testing.T) {
 	}
 
 	req := UpdateRequest{}
-	_, _, err := translateUpdateFlatToCapabilities(&req, existing, entries)
+	_, _, _, err := translateUpdateFlatToCapabilities(&req, existing, entries)
 	if err != nil {
 		t.Fatalf("update with existing k8s-awareness: %v", err)
 	}
