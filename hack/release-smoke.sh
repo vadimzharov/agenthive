@@ -27,6 +27,8 @@ PF_PID_FILE=""
 STATE_PATH=""
 FAILURES=0
 RESULTS=()
+CONTROLLER_PANIC_COUNT=0
+declare -A CONTROLLER_PANIC_IDS=()
 
 usage() {
     printf '%s\n' \
@@ -158,7 +160,6 @@ cleanup_row_ids() {
         [[ -n "$id" ]] || continue
         delete_instance_via_api "$id" 120
     done < "$row_ids_file"
-    rm -f "$row_ids_file"
 }
 
 stop_port_forward() {
@@ -618,6 +619,22 @@ first_controller_panic() {
 
 count_controller_panics() {
     grep -Ec 'Observed a panic|panic:' <<<"$1" || true
+}
+
+panic_instance_id() {
+    sed -n 's/.*"AgentInstance"={[^}]*"name"="\([^"]*\)".*/\1/p' <<<"$1"
+}
+
+classify_controller_panic() {
+    local line=$1 own_ids=$2 id
+    id=$(panic_instance_id "$line")
+    if [[ -z "$id" ]]; then
+        printf 'unknown'
+    elif grep -Fxq -- "$id" <<<"$own_ids"; then
+        printf 'own:%s' "$id"
+    else
+        printf 'other:%s' "$id"
+    fi
 }
 
 pod_has_running_container() {
@@ -1203,7 +1220,7 @@ run_delete_row() {
 }
 
 run_row() {
-    local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count
+    local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count own_ids classification id own_panic=false notes="" row_result
     row_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     result_count=${#RESULTS[@]}
     [[ "$row_name" == *-on ]] && browser=true
@@ -1237,13 +1254,44 @@ run_row() {
         fi
         panic_log=""
     }
-    local panic_count
-    panic_count=$(count_controller_panics "$panic_log")
-    panic_line=$(first_controller_panic "$panic_log")
-    if ((panic_count > 0)) && ((${#RESULTS[@]} > result_count)); then
-        panic_line=${panic_line:0:200}
+    own_ids=""
+    if [[ -f "$STATE_PATH-row-$row_name.ids" ]]; then
+        own_ids=$(<"$STATE_PATH-row-$row_name.ids")
+    fi
+    while IFS= read -r panic_line; do
+        [[ -n "$panic_line" ]] || continue
+        CONTROLLER_PANIC_COUNT=$((CONTROLLER_PANIC_COUNT + 1))
+        id=$(panic_instance_id "$panic_line")
+        if [[ -n "$id" ]]; then CONTROLLER_PANIC_IDS["$id"]=1; fi
+        classification=$(classify_controller_panic "$panic_line" "$own_ids")
+        case "$classification" in
+            own:*|unknown) own_panic=true ;;
+            other:*)
+                id=${classification#other:}
+                notes+="; controller panicked for another instance $id"
+                ;;
+        esac
+    done < <(grep -E 'Observed a panic|panic:' <<<"$panic_log" || true)
+    if [[ -n "$notes" ]] && ((${#RESULTS[@]} > result_count)); then
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]% |}${notes} |"
+    fi
+    if $own_panic && ((${#RESULTS[@]} > result_count)); then
         [[ "${RESULTS[$(( ${#RESULTS[@]} - 1 ))]}" == *'| FAIL |'* ]] || FAILURES=$((FAILURES + 1))
-        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="| $row_name | FAIL | $((SECONDS-run_started_seconds))s | controller panicked during row: $panic_line |"
+        row_result=${RESULTS[$(( ${#RESULTS[@]} - 1 ))]}
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${row_result/| PASS |/| FAIL |}"
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]% |}; controller panic attributed to row |"
+    fi
+    rm -f "$STATE_PATH-row-$row_name.ids"
+}
+
+append_controller_panic_summary() {
+    local ids="" id
+    for id in "${!CONTROLLER_PANIC_IDS[@]}"; do ids+="${id},"; done
+    ids=${ids%,}
+    if ((CONTROLLER_PANIC_COUNT == 0)); then
+        pass_row controller-panics - '0 panics'
+    else
+        fail_row controller-panics - "$CONTROLLER_PANIC_COUNT panics; instance IDs: ${ids:-unknown}"
     fi
 }
 
@@ -1270,6 +1318,13 @@ run_self_test() {
     assert_eq 'panic helper counts matching lines' '2' "$(count_controller_panics $'panic: boom\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper returns first matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper ignores normal logs' '' "$(first_controller_panic 'normal reconcile')"
+    local panic_own panic_other panic_unknown
+    panic_own='2026/11/28 controller-runtime: "msg"="Observed a panic" "AgentInstance"={"name"="inst-own"}'
+    panic_other='2026/11/28 controller-runtime: "msg"="Observed a panic" "AgentInstance"={"name"="inst-other"}'
+    panic_unknown='panic: boom without an instance'
+    assert_eq 'own instance panic is attributed to row' own:inst-own "$(classify_controller_panic "$panic_own" 'inst-own')"
+    assert_eq 'other instance panic is only noted' other:inst-other "$(classify_controller_panic "$panic_other" 'inst-own')"
+    assert_eq 'panic without instance is attributed to row' unknown "$(classify_controller_panic "$panic_unknown" 'inst-own')"
     local pod_json
     pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server"}]}}]}'
     pod_has_running_container "$pod_json" code-server && owned=yes || owned=no
@@ -1774,6 +1829,7 @@ main() {
         run_row "$row"
         CURRENT_ROW=""
     done
+    append_controller_panic_summary
     render_results
     ((FAILURES == 0))
 }

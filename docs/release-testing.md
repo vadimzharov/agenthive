@@ -5,9 +5,11 @@ Every release candidate is tested against the full matrix below. The
 pass/fail table.
 
 At the end of each row the script checks AgentHive's controller logs for
-`Observed a panic` or `panic:` lines since that row began. Any match fails the
-row and includes the first matching line. If logs cannot be read, the row
-detail records that fact.
+`Observed a panic` or `panic:` lines since that row began. A panic that names
+one of the row's instance IDs, or names no instance, fails the row. Panics
+that name another instance are noted without changing the row result. The final
+`controller-panics` row reports the total panic count and observed instance
+IDs. If logs cannot be read, the row detail records that fact.
 
 ## Marker ConfigMap
 
