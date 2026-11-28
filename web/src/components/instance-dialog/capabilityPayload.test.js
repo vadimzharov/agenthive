@@ -5,7 +5,18 @@ import {
   capabilityIdsForDisplay,
   createCapabilitiesPayload,
   updateCapabilitiesPayload,
+  dropBuiltInCapabilities,
 } from "./capabilityPayload.js";
+
+const terminalCap = {
+  id: "terminal",
+  compatibility: { agentTypes: ["*"], modes: ["persistent"], builtInFor: ["claude", "codex"] },
+};
+const toolboxCap = {
+  id: "toolbox",
+  compatibility: { agentTypes: ["*"], modes: ["persistent", "task"] },
+};
+const catalog = [terminalCap, toolboxCap];
 
 test("capabilityIdsForDisplay returns ids including toolbox", () => {
   assert.deepStrictEqual(
@@ -175,4 +186,44 @@ test("capabilitiesFromInstance does not backfill toolbox from capabilities map",
     capabilitiesFromInstance(inst),
     { toolbox: { delivery: "image-volume" } }
   );
+});
+
+// --- dropBuiltInCapabilities tests (reviewer point) ---
+
+test("dropBuiltInCapabilities drops terminal for codex", () => {
+  assert.deepStrictEqual(
+    dropBuiltInCapabilities({ toolbox: { delivery: "copy" }, terminal: {} }, catalog, "codex"),
+    { toolbox: { delivery: "copy" } }
+  );
+});
+
+test("dropBuiltInCapabilities drops terminal for claude", () => {
+  assert.deepStrictEqual(
+    dropBuiltInCapabilities({ toolbox: { delivery: "copy" }, terminal: {} }, catalog, "claude"),
+    { toolbox: { delivery: "copy" } }
+  );
+});
+
+test("dropBuiltInCapabilities keeps terminal for opencode", () => {
+  assert.deepStrictEqual(
+    dropBuiltInCapabilities({ toolbox: { delivery: "copy" }, terminal: {} }, catalog, "opencode"),
+    { toolbox: { delivery: "copy" }, terminal: {} }
+  );
+});
+
+test("dropBuiltInCapabilities keeps unknown capabilities", () => {
+  assert.deepStrictEqual(
+    dropBuiltInCapabilities({ unknown: { foo: "bar" } }, catalog, "claude"),
+    { unknown: { foo: "bar" } }
+  );
+});
+
+test("dropBuiltInCapabilities handles null selected", () => {
+  assert.deepStrictEqual(dropBuiltInCapabilities(null, catalog, "claude"), {});
+});
+
+test("createCapabilitiesPayload with dropBuiltInCapabilities drops terminal for codex", () => {
+  const selected = { toolbox: { delivery: "copy" }, terminal: {} };
+  const pruned = dropBuiltInCapabilities(selected, catalog, "codex");
+  assert.deepStrictEqual(createCapabilitiesPayload(pruned), { toolbox: { delivery: "copy" } });
 });
