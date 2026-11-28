@@ -3,7 +3,7 @@ import { Button } from "./ui/button";
 import { RotateCcw, ChevronDown, ChevronUp } from "lucide-react";
 import { useTicker } from "../lib/useTicker";
 import { taskSummary, formatDuration, formatLocalTime, formatShortTime, formatLocalTimestamp } from "../lib/taskTimes";
-import { instructionsOverflow } from "../lib/instructionsOverflow";
+import { instructionsOverflow as computeInstructionsOverflow } from "../lib/instructionsOverflow";
 
 // ansiRe mirrors the server-side regex in internal/instances/ansi.go.
 const ansiRe = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\].*?(\x07|\x1b\\)|\x1b\([a-zA-Z]/g;
@@ -103,7 +103,7 @@ export function TaskOutputPage({ instance, loading, onRefresh, onControlsChange,
 			const paddingTop = parseFloat(style.paddingTop);
 			const paddingBottom = parseFloat(style.paddingBottom);
 			setInstructionsOverflow(
-				instructionsOverflow(
+				computeInstructionsOverflow(
 					el.scrollHeight,
 					lineHeight,
 					paddingTop,
