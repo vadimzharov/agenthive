@@ -412,6 +412,14 @@ func (p *Provisioner) reapWorkspaces(ctx context.Context, now time.Time) error {
 		if id == "" {
 			continue
 		}
+		cr, err := p.store.GetCR(ctx, id)
+		if err != nil {
+			continue
+		}
+		spec := crToSpec(cr)
+		if pod.Namespace != spec.Namespace || pod.Name != p.workspacePodName(id) {
+			continue
+		}
 		since := p.workspaceSessions.get(id, pod.CreationTimestamp.Time)
 		p.workspaceSessions.mu.Lock()
 		sess := p.workspaceSessions.byID[id]
