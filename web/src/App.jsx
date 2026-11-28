@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, MobileDrawer, MobileHeader } from "./components/Sidebar";
 import { AgentsPage } from "./components/AgentsPage";
 import { AgentPage } from "./components/AgentPage";
 import { SettingsPage } from "./components/SettingsPage";
@@ -303,6 +303,9 @@ export default function App() {
 
   const activeView = permissionError ? { type: "agents" } : view;
 
+  // Mobile drawer state (issue #345).
+  const [drawerOpen, setDrawerOpen] = useState(false);
+
   let page;
   if (sessionExpired && authMode === null) {
     // 401 before GET /api/auth/config answered: wait for it.
@@ -407,10 +410,15 @@ export default function App() {
     );
   }
 
+  const sidebarActive = activeView.type === "saved-config-files" ? { type: "saved-configs" } : activeView;
+
   return (
-    <div className="flex min-h-screen bg-background">
-      <Sidebar
-        active={activeView.type === "saved-config-files" ? { type: "saved-configs" } : activeView}
+    <div className="app-shell flex min-h-screen bg-background relative">
+      <MobileHeader onToggleDrawer={() => setDrawerOpen(true)} open={drawerOpen} role="navigation" />
+      <MobileDrawer
+        open={drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        active={sidebarActive}
         onNavigate={navigate}
         instances={instances}
         user={user}
@@ -418,8 +426,17 @@ export default function App() {
         isAdmin={user === null || isAdmin}
         authMode={authMode}
       />
-      <main className="flex-1 overflow-y-auto">
-        {isFullBleed ? page : <div className="px-8 py-8">{page}</div>}
+      <Sidebar
+        active={sidebarActive}
+        onNavigate={navigate}
+        instances={instances}
+        user={user}
+        onLogout={handleLogout}
+        isAdmin={user === null || isAdmin}
+        authMode={authMode}
+      />
+       <main className="flex-1 overflow-y-auto min-w-0 mobile-main">
+        {isFullBleed ? page : <div className="px-8 py-8 mobile-page-content">{page}</div>}
       </main>
     </div>
   );

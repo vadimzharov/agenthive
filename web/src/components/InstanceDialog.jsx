@@ -1289,8 +1289,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
             <DialogBody className="flex flex-col px-0 pb-0 sm:min-h-0 sm:flex-1">
               <div className="flex min-h-0 flex-col sm:h-[600px] sm:shrink lg:flex-row">
                 {/* Narrow: the preview is a strip above the form (mockup 13). */}
-                <div className="shrink-0 border-b border-border bg-[hsl(240_4%_6.5%)] px-4 py-2.5 lg:hidden">
-                  <HivePreview {...hivePreviewProps} compact />
+               <div className="shrink-0 border-b border-border bg-[hsl(240_4%_6.5%)] px-4 py-2.5 overflow-x-auto lg:hidden">
+                   <HivePreview {...hivePreviewProps} compact />
                 </div>
                 <div className="min-w-0 flex-1 overflow-y-auto px-4 pb-6 pt-5 sm:px-6">
                   <h3 className="mb-1 text-[15px] font-semibold text-foreground">{stepTitle}</h3>

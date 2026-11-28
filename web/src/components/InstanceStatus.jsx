@@ -259,7 +259,7 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete }) {
     <div className="h-full overflow-y-auto">
       <div className="max-w-4xl mx-auto px-8 py-6 space-y-6">
         <section>
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3 status-status-line">
             <PhaseBadge phase={instance.phase} />
             <span className="min-w-0 flex-1 text-sm text-muted-foreground break-words">
               {createFailed || createRetrying || banner ? "" : instance.message}

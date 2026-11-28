@@ -89,3 +89,126 @@ body {
   }
   .hive-hub-glow { animation: hivePulse 3s ease-in-out infinite; }
 }
+
+/* Narrow viewport: sidebar becomes an overlay drawer (issue #345).
+   The breakpoint is 768px -- below this the fixed 224px sidebar would
+   leave less than half the viewport for content.  The drawer sits
+   behind a semi-transparent backdrop and slides in from the left. */
+@media (max-width: 767px) {
+  html {
+    overflow-x: hidden;
+  }
+
+  .app-shell {
+    overflow-x: hidden;
+  }
+
+  .sidebar-desktop {
+    display: none !important;
+  }
+
+  .sidebar-drawer.sidebar-drawer-open {
+    display: flex !important;
+  }
+
+  /* Give the main column room to shrink without forcing the flex row wide. */
+  main {
+    min-width: 0 !important;
+  }
+
+  .mobile-main {
+    padding-top: 2.75rem;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .mobile-page-content {
+    overflow-x: hidden;
+  }
+
+  /* Agents page header: stack controls vertically so the toolbar row
+     doesn't push the page wider than 390px. */
+  .agents-header {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  .agents-header > div:last-child {
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    width: 100% !important;
+  }
+
+  /* Agent page header: wrap to two rows so the identity (name, phase) isn't clipped (issue #345).
+     Desktop three-column grid collapses to: row 1 = back + identity, row 2 = tabs + right controls. */
+  .agent-header {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.5rem !important;
+  }
+  /* Force the three grid cells to stack: identity row first, tabs+controls second. */
+  .agent-header > div:first-child {
+    order: 1 !important;
+  }
+  .agent-header > div:nth-child(2) {
+    order: 2 !important;
+    justify-content: center !important;
+  }
+  .agent-header > div:last-child {
+    order: 3 !important;
+  }
+
+  /* Status tab status line: stack badge+refresh on top, message full-width below (issue #345). */
+  .status-status-line {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+  .status-status-line > span:first-child {
+    /* PhaseBadge */
+  }
+  .status-status-line > span:nth-child(2) {
+    /* message — full width */
+    width: 100% !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .sidebar-drawer {
+    display: none !important;
+  }
+
+  .mobile-header {
+    display: none !important;
+  }
+}
+
+/* Mobile drawer overlay */
+.sidebar-drawer {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.sidebar-drawer-open {
+  pointer-events: auto;
+}
+
+.sidebar-drawer-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.sidebar-drawer-panel {
+  position: relative;
+  z-index: 1;
+  transition: transform 0.2s ease;
+}
+
+.sidebar-drawer-closed .sidebar-drawer-panel {
+  transform: translateX(-100%);
+}
+
+.sidebar-drawer-open:not(.sidebar-drawer-closed) .sidebar-drawer-panel {
+  transform: translateX(0);
+}
