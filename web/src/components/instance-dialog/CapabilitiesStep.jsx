@@ -6,14 +6,9 @@ import { AddedPicker } from "./AddedPicker";
 import { CapabilityView } from "./CapabilityView";
 import { HintButton } from "./HintButton";
 import { capabilityIdsForDisplay } from "./capabilityPayload.js";
+import { isOfferable } from "./capabilityCompat.js";
 import { Pill } from "./DialogStepper";
 import { cn } from "../../lib/utils";
-
-function compatible(capability, agentType, mode) {
-  const compatibility = capability.compatibility || {};
-  return (compatibility.agentTypes || []).some((type) => type === "*" || type === agentType) &&
-    (compatibility.modes || []).includes(mode);
-}
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -61,20 +56,15 @@ export function CapabilitiesStep({
   const [openId, setOpenId] = useState(null);
   const [viewCap, setViewCap] = useState(null);
 
-  const compatibleCaps = useMemo(() =>
-    catalog.filter((c) => compatible(c, agentType, mode)),
-    [catalog, agentType, mode]
-  );
-
   const addedIds = useMemo(() => new Set(capabilityIdsForDisplay(selected)), [selected]);
   const added = useMemo(() =>
-    compatibleCaps.filter((c) => addedIds.has(c.id)),
-    [compatibleCaps, addedIds]
+    catalog.filter((c) => addedIds.has(c.id)),
+    [catalog, addedIds]
   );
 
   const notAdded = useMemo(() =>
-    compatibleCaps.filter((c) => !addedIds.has(c.id)),
-    [compatibleCaps, addedIds]
+    catalog.filter((c) => isOfferable(c, agentType, mode) && !addedIds.has(c.id)),
+    [catalog, agentType, mode, addedIds]
   );
 
   const unavailable = useMemo(() =>
