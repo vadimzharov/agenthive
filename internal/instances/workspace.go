@@ -16,6 +16,8 @@ const (
 	workspaceRoleLabel    = "agenthive.io/workspace-helper"
 	workspaceContainer    = "workspace"
 	workspaceReapInterval = time.Minute
+	workspaceToolsRoot    = "/opt/agent-tools-root"
+	workspaceToolsPath    = "/opt/agent-tools/bin:/opt/agent-tools-root/usr/local/sbin:/opt/agent-tools-root/usr/local/bin:/opt/agent-tools-root/usr/sbin:/opt/agent-tools-root/usr/bin:/opt/agent-tools-root/sbin:/opt/agent-tools-root/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
 
 var workspaceIdleTimeout = 30 * time.Minute
@@ -249,8 +251,8 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 		{Name: "tmp", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
 	mounts := append([]corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}, {Name: "tmp", MountPath: "/tmp"}}, workspaceIdentityMounts()...)
-	path := "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/bin:/usr/local/bin:/usr/bin:/bin"
-	toolRoot := "/opt/agent-tools-root"
+	path := workspaceToolsPath
+	toolRoot := workspaceToolsRoot
 	initContainers := []corev1.Container{{Name: "passwd", Image: image, Command: []string{"sh", "-c", "printf 'agent:x:1000:1000::/home/agent:/bin/sh\\n' > /etc/agent-passwd/passwd; printf 'agent:x:1000:\\n' > /etc/agent-passwd/group"}, VolumeMounts: []corev1.VolumeMount{{Name: "passwd", MountPath: "/etc/agent-passwd"}}, SecurityContext: workspaceSecurityContext()}}
 	envFrom := []corev1.EnvFromSource{}
 	if len(credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)) > 0 {

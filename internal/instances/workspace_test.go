@@ -75,13 +75,22 @@ func TestWorkspaceReaperIdleAndHardCap(t *testing.T) {
 }
 
 func TestWorkspaceSSHAndGitEnvironmentMatchesTaskJob(t *testing.T) {
-	env := workspaceEnvironment("/opt/agent-tools/root", "/opt/agent-tools/bin:/opt/agent-tools/root/usr/bin")
+	env := workspaceEnvironment(workspaceToolsRoot, workspaceToolsPath)
 	gotEnv := map[string]string{}
 	for _, e := range env {
 		gotEnv[e.Name] = e.Value
 	}
 	if gotEnv["HOME"] != "/home/agent" || gotEnv["GIT_CONFIG_GLOBAL"] != "/home/agent/.config/opencode/.gitconfig" {
 		t.Fatalf("unexpected writable git home: %#v", gotEnv)
+	}
+	if gotEnv["PATH"] != workspaceToolsPath || strings.Contains(gotEnv["PATH"], "/opt/agent-tools/root/") {
+		t.Fatalf("workspace PATH does not point at the helper image toolbox: %q", gotEnv["PATH"])
+	}
+	if gotEnv["LD_LIBRARY_PATH"] != workspaceToolsRoot+"/lib:"+workspaceToolsRoot+"/usr/lib" {
+		t.Fatalf("unexpected toolbox library path: %q", gotEnv["LD_LIBRARY_PATH"])
+	}
+	if gotEnv["TERMINFO_DIRS"] != workspaceToolsRoot+"/etc/terminfo:"+workspaceToolsRoot+"/usr/share/terminfo" {
+		t.Fatalf("unexpected terminfo path: %q", gotEnv["TERMINFO_DIRS"])
 	}
 	if !strings.Contains(workspacePrepareCommand, "safe.directory '*'") {
 		t.Fatal("workspace does not configure the task's safe.directory wildcard")
