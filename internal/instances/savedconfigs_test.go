@@ -251,6 +251,61 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 }
 
+func TestResolveSavedConfigForCreateAdminAnyOwner(t *testing.T) {
+	dir := t.TempDir()
+	s := NewSavedConfigStore(dir)
+
+	// Bob saves a config.
+	bobCfg, err := s.Save(context.Background(), "bob-cfg", AgentClaude, "inst", "local:bob", strings.NewReader("bob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	provisioner := &Provisioner{
+		savedConfigs: s,
+	}
+
+	// Admin can resolve bob's config by ID.
+	adminCtx := WithActor(context.Background(), "local:admin")
+	adminCtx = actor.WithRole(adminCtx, "admin")
+	id, name, owner, err := provisioner.resolveSavedConfigForCreate(adminCtx, "", bobCfg.ID)
+	if err != nil {
+		t.Fatalf("admin resolve foreign ID: %v", err)
+	}
+	if id != bobCfg.ID || name != bobCfg.Name || owner != bobCfg.Owner {
+		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, bobCfg.ID, bobCfg.Name, bobCfg.Owner)
+	}
+
+	// Admin can resolve bob's config by name.
+	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "bob-cfg", "")
+	if err != nil {
+		t.Fatalf("admin resolve foreign name: %v", err)
+	}
+	if id != bobCfg.ID || name != bobCfg.Name || owner != bobCfg.Owner {
+		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, bobCfg.ID, bobCfg.Name, bobCfg.Owner)
+	}
+
+	// Non-admin cannot resolve bob's config.
+	aliceCtx := WithActor(context.Background(), "local:alice")
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", bobCfg.ID)
+	if err == nil {
+		t.Error("non-admin resolve foreign ID: want error")
+	}
+
+	// Admin can resolve own config.
+	adminCfg, err := s.Save(context.Background(), "admin-cfg", AgentClaude, "inst", "local:admin", strings.NewReader("admin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", adminCfg.ID)
+	if err != nil {
+		t.Fatalf("admin resolve own ID: %v", err)
+	}
+	if id != adminCfg.ID || owner != adminCfg.Owner {
+		t.Errorf("resolved = (%q, %q), want (%q, %q)", id, owner, adminCfg.ID, adminCfg.Owner)
+	}
+}
+
 func TestSavedConfigStoreGetByNameOrID(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

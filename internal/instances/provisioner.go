@@ -232,7 +232,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
-	
+
 	}
 	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && agentProfiles[agentType].ConfigHomePath == "" {
 		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
