@@ -33,6 +33,10 @@ func workspaceEnvironment(toolRoot, path string) []corev1.EnvVar {
 	}
 }
 
+func workspaceIdentityMounts() []corev1.VolumeMount {
+	return []corev1.VolumeMount{{Name: "passwd", MountPath: "/etc/passwd", SubPath: "passwd", ReadOnly: true}, {Name: "passwd", MountPath: "/etc/group", SubPath: "group", ReadOnly: true}}
+}
+
 var ErrWorkspaceConflict = fmt.Errorf("workspace helper is open; close it first")
 var ErrWorkspaceUnavailable = fmt.Errorf("workspace is only available for a finished task with an existing workspace volume")
 
@@ -228,9 +232,10 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 	volumes := []corev1.Volume{
 		{Name: "workspace", VolumeSource: corev1.VolumeSource{PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: spec.releaseName() + "-workspace"}}},
 		{Name: "home", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
+		{Name: "passwd", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}},
 	}
-	mounts := []corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}}
-	initContainers := []corev1.Container{}
+	mounts := append([]corev1.VolumeMount{{Name: "workspace", MountPath: "/workspace"}, {Name: "home", MountPath: "/home/agent"}}, workspaceIdentityMounts()...)
+	initContainers := []corev1.Container{{Name: "passwd", Image: image, Command: []string{"sh", "-c", "printf 'agent:x:1000:1000::/home/agent:/bin/sh\\n' > /etc/agent-passwd/passwd; printf 'agent:x:1000:\\n' > /etc/agent-passwd/group"}, VolumeMounts: []corev1.VolumeMount{{Name: "passwd", MountPath: "/etc/agent-passwd"}}, SecurityContext: workspaceSecurityContext()}}
 	path := "/opt/agent-tools/bin:/opt/agent-tools/root/usr/local/bin:/opt/agent-tools/root/usr/bin:/opt/agent-tools/root/bin:/usr/local/bin:/usr/bin:/bin"
 	toolRoot := "/opt/agent-tools/root"
 	if delivery == "image-volume" {

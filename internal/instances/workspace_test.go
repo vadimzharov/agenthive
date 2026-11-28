@@ -103,3 +103,15 @@ func TestWorkspaceSSHAndGitEnvironmentMatchesTaskJob(t *testing.T) {
 		t.Fatal("task entrypoint no longer configures git safe.directory")
 	}
 }
+
+func TestWorkspacePasswdAndGroupMounts(t *testing.T) {
+	mounts := workspaceIdentityMounts()
+	if len(mounts) != 2 || mounts[0].MountPath != "/etc/passwd" || mounts[0].SubPath != "passwd" || mounts[1].MountPath != "/etc/group" || mounts[1].SubPath != "group" {
+		t.Fatalf("identity file mounts = %#v", mounts)
+	}
+	for _, m := range mounts {
+		if m.Name != "passwd" || !m.ReadOnly {
+			t.Fatalf("identity mount must use read-only passwd volume: %#v", m)
+		}
+	}
+}
