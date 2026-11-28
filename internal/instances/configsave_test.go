@@ -268,6 +268,16 @@ func TestConfigSaveErrorWithoutPermissionFailureIsUnchanged(t *testing.T) {
 	}
 }
 
+func TestClaudeConfigSaveCommandExcludesBackups(t *testing.T) {
+	command := buildConfigSaveCommand(agentProfiles[AgentClaude], agentProfiles[AgentClaude].ConfigSaveExcludes)
+	for _, arg := range command {
+		if arg == "--exclude=./backups" {
+			return
+		}
+	}
+	t.Fatalf("Claude save command %q does not exclude backups", command)
+}
+
 func TestBuildConfigSaveCommand(t *testing.T) {
 	testCases := []struct {
 		agentType AgentType
@@ -281,8 +291,8 @@ func TestBuildConfigSaveCommand(t *testing.T) {
 		},
 		{
 			agentType: AgentClaude,
-			excludes:  []string{"./lost+found", "./skills"},
-			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./skills", "-C", "/home/claude/.claude", "."},
+			excludes:  []string{"./lost+found", "./backups", "./skills"},
+			want:      []string{"tar", "czf", "-", "--exclude=./lost+found", "--exclude=./backups", "--exclude=./skills", "-C", "/home/claude/.claude", "."},
 		},
 		{
 			agentType: AgentCodex,
