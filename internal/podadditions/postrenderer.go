@@ -613,10 +613,13 @@ func toUnstructured(value interface{}) (*unstructured.Unstructured, error) {
 	return &unstructured.Unstructured{Object: object}, nil
 }
 
-// deepCopyObject copies an unstructured object through a JSON round-trip,
-// catching any panic from DeepCopy (e.g. non-JSON values like typed slices
-// that runtime.DeepCopyJSONValue cannot handle). Returns an error naming
-// the extension and the object instead of crashing the reconcile.
+// deepCopyObject copies an unstructured object through a JSON round-trip
+// instead of obj.DeepCopy(): DeepCopy panics on values that aren't plain
+// JSON types (a []map[string]interface{} inside an extension's HTTPRoute
+// crash-looped the reconcile, #401), while a round-trip accepts any value
+// json.Marshal can encode and returns an error naming the extension and the
+// object otherwise. Numbers come back as float64; sigs.k8s.io/yaml writes
+// them the same way when the manifest is encoded.
 func deepCopyObject(obj *unstructured.Unstructured, owner string) (*unstructured.Unstructured, error) {
 	data, err := json.Marshal(obj.Object)
 	if err != nil {
