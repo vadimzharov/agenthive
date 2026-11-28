@@ -108,7 +108,7 @@ var agentProfiles = map[AgentType]AgentProfile{
 		SupportsOpencodeConfig: false,
 		ConfigHomePath:         "/home/claude/.claude",
 		ConfigOwner:            "claude",
-		ConfigSaveExcludes:     []string{"./lost+found"},
+		ConfigSaveExcludes:     []string{"./lost+found", "./backups"},
 		TerminalAlwaysOn:       true,
 	},
 	AgentCodex: {
