@@ -364,7 +364,7 @@ check_spec_subset() {
     jq -e --argjson payload "$payload" '
         .spec as $spec |
         $payload | to_entries |
-        map(select(.key != "name" and .key != "defaultHosts")) |
+        map(select(.key != "name")) |
         all(.[]; . as $entry |
             if ($entry.value | type) == "array" then
                 ($spec[$entry.key] // []) as $spec_arr |
@@ -610,6 +610,10 @@ http_route_has_surface() {
 
 first_controller_panic() {
     grep -m1 -E 'Observed a panic|panic:' <<<"$1" || true
+}
+
+count_controller_panics() {
+    grep -Ec 'Observed a panic|panic:' <<<"$1" || true
 }
 
 run_codeserver_row() {
@@ -1219,7 +1223,7 @@ create-codeserver) run_codeserver_row "$row_name" ;;
         panic_log=""
     }
     local panic_count
-    panic_count=$(grep -Ec 'Observed a panic|panic:' <<<"$panic_log" || true)
+    panic_count=$(count_controller_panics "$panic_log")
     panic_line=$(first_controller_panic "$panic_log")
     if ((panic_count > 0)) && ((${#RESULTS[@]} > result_count)); then
         panic_line=${panic_line:0:200}
@@ -1246,7 +1250,8 @@ run_self_test() {
     assert_eq 'HTTPRoute surface matches host and configured parent' yes "$owned"
     http_route_has_surface "$route_ok" ide.example.test '[{"name":"other","namespace":"gateway"}]' && owned=yes || owned=no
     assert_eq 'HTTPRoute surface rejects mismatched parent' no "$owned"
-    assert_eq 'panic helper counts matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
+    assert_eq 'panic helper counts matching lines' '2' "$(count_controller_panics $'panic: boom\nObserved a panic in reconcile\n')"
+    assert_eq 'panic helper returns first matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
     assert_eq 'panic helper ignores normal logs' '' "$(first_controller_panic 'normal reconcile')"
 
     # Test prune_difference.
