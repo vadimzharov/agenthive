@@ -43,6 +43,43 @@ func (e *CapabilityConflictError) Error() string {
 	return fmt.Sprintf("%s conflicts with %s", e.FlatField, e.MapPath)
 }
 
+func syncTerminalTTYIngressHost(agentType AgentType, ingressHost **string, capabilities map[string]json.RawMessage, flatIngressHost *string) error {
+	if agentType != AgentClaude && agentType != AgentCodex {
+		return nil
+	}
+	raw, ok := capabilities["terminal"]
+	if !ok || len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var terminal struct {
+		TTY json.RawMessage `json:"tty"`
+	}
+	if err := json.Unmarshal(raw, &terminal); err != nil || len(terminal.TTY) == 0 {
+		return nil
+	}
+	var surface struct {
+		External bool   `json:"external"`
+		Host     string `json:"host"`
+	}
+	if err := json.Unmarshal(terminal.TTY, &surface); err != nil {
+		return nil
+	}
+	if flatIngressHost != nil && surface.External && surface.Host != "" && *flatIngressHost != surface.Host {
+		return &CapabilityConflictError{FlatField: "ingressHost", MapPath: "capabilities.terminal.tty.host"}
+	}
+	if ingressHost == nil {
+		return nil
+	}
+	if !surface.External {
+		empty := ""
+		*ingressHost = &empty
+	} else if surface.Host != "" && flatIngressHost == nil {
+		host := surface.Host
+		*ingressHost = &host
+	}
+	return nil
+}
+
 // translateCreateFlatToCapabilities translates flat capability fields in a
 // CreateRequest into map operations on spec.Capabilities.
 //
@@ -103,6 +140,10 @@ func translateCreateFlatToCapabilities(req *CreateRequest, spec *StoredSpec, ext
 			extPasswords["code-server"] = map[string]string{}
 		}
 		extPasswords["code-server"]["ide"] = req.CodeServerPassword
+	}
+
+	if err := syncTerminalTTYIngressHost(AgentType(req.AgentType), nil, req.Capabilities, req.IngressHost); err != nil {
+		return usedFlat, nil, err
 	}
 
 	// Start with the map from the request.
@@ -421,6 +462,15 @@ func translateUpdateFlatToCapabilities(req *UpdateRequest, spec *StoredSpec, ext
 		extPasswords["code-server"]["ide"] = req.CodeServerPassword
 	}
 
+	if req.Capabilities != nil {
+		if err := syncTerminalTTYIngressHost(spec.AgentType, &req.IngressHost, req.Capabilities, req.IngressHost); err != nil {
+			return usedFlat, nil, err
+		}
+		if req.IngressHost != nil {
+			spec.IngressHost = *req.IngressHost
+		}
+	}
+
 	// Process the capabilities map first (merge or remove).
 	if req.Capabilities != nil {
 		for id, raw := range req.Capabilities {
@@ -707,7 +757,7 @@ func validateCapabilitiesMapTypes(capMap map[string]json.RawMessage, extensionSe
 // - wrong types
 // - compatibility (agent type/mode)
 // - requires.toolbox
-// - terminal on claude/codex
+// - terminal settings and compatibility
 func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string, extensionSets ...[]CapabilityInfo) error {
 	var extensions []CapabilityInfo
 	if len(extensionSets) > 0 {
@@ -738,6 +788,9 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 			}
 			for _, conflictingID := range info.Compatibility.ConflictsWith {
 				if _, selected := spec.Capabilities[conflictingID]; selected {
+					if id == "browser-headless" && conflictingID == "browser" {
+						return fmt.Errorf("capabilities.browser: conflicts with capabilities.browser-headless")
+					}
 					return fmt.Errorf("capabilities.%s: conflicts with capabilities.%s", id, conflictingID)
 				}
 			}
@@ -751,38 +804,6 @@ func validateCapabilitiesMap(spec *StoredSpec, agentType AgentType, mode string,
 		}
 	}
 
-	if err := validateTerminalIngressHostConflict(spec); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-// validateTerminalIngressHostConflict checks that for claude/codex,
-// ingressHost and capabilities.terminal.tty.host agree (or one is unset).
-func validateTerminalIngressHostConflict(spec *StoredSpec) error {
-	if spec.AgentType != AgentClaude && spec.AgentType != AgentCodex {
-		return nil
-	}
-	if spec.Capabilities == nil {
-		return nil
-	}
-	raw, ok := spec.Capabilities["terminal"]
-	if !ok || len(raw) == 0 {
-		return nil
-	}
-	var capObj map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &capObj); err != nil {
-		return nil
-	}
-	ttyRaw, ok := capObj["tty"]
-	if !ok || len(ttyRaw) == 0 {
-		return nil
-	}
-	ttyHost := surfaceHostFromCapability(ttyRaw)
-	if ttyHost != "" && spec.IngressHost != "" && ttyHost != spec.IngressHost {
-		return &CapabilityConflictError{FlatField: "ingressHost", MapPath: "capabilities.terminal.tty.host"}
-	}
 	return nil
 }
 

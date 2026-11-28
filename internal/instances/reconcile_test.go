@@ -17,6 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 )
 
 func crObj(gen int64, ann map[string]string, deleting bool, finalizers ...string) *v1alpha1.AgentInstance {
@@ -366,6 +367,104 @@ func TestCreateOpencodeTerminalDefaults(t *testing.T) {
 				t.Fatalf("OpencodeTerminalEnabled = %v, want %v", inst.Spec.OpencodeTerminalEnabled, tt.want)
 			}
 		})
+	}
+}
+
+func TestClaudeTerminalCapabilityProvisionerPaths(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ctx = actor.WithRole(WithActor(ctx, "local:admin"), "admin")
+	p, _ := newReconcileTestProvisioner(t)
+	if err := p.agentSettings.SetDomain(ctx, "example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.agentSettings.SetDomainExposeByDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.agentSettings.SetUserFieldGatingSettings(ctx, UserFieldGatingSettings{AllowHostnameOverrides: true}); err != nil {
+		t.Fatal(err)
+	}
+	go fakeController(ctx, p.store)
+
+	inst, err := p.Create(ctx, CreateRequest{
+		Name:      "terminal-map-host",
+		AgentType: "claude",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example.com"}}`),
+		},
+	}, true)
+	if err != nil {
+		t.Fatalf("Create with terminal.tty.host: %v", err)
+	}
+	if inst.Spec.IngressHost != "tty.example.com" {
+		t.Fatalf("IngressHost = %q, want tty.example.com", inst.Spec.IngressHost)
+	}
+
+	generated, err := p.Create(ctx, CreateRequest{
+		Name:      "terminal-map-default",
+		AgentType: "claude",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true}}`),
+		},
+	}, true)
+	if err != nil {
+		t.Fatalf("Create with terminal.tty.external: %v", err)
+	}
+	if generated.Spec.IngressHost != generated.Spec.defaultHost(hostSuffixTerminal, "example.com") {
+		t.Fatalf("generated IngressHost = %q, want default terminal host", generated.Spec.IngressHost)
+	}
+
+	codex, err := p.Create(ctx, CreateRequest{
+		Name:      "codex-terminal-map-host",
+		AgentType: "codex",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"codex.example.com"}}`),
+		},
+	}, true)
+	if err != nil {
+		t.Fatalf("Codex Create with terminal.tty.host: %v", err)
+	}
+	if codex.Spec.IngressHost != "codex.example.com" {
+		t.Fatalf("Codex IngressHost = %q, want codex.example.com", codex.Spec.IngressHost)
+	}
+
+	flatHost := "flat.example.com"
+	_, err = p.Update(ctx, inst.Spec.ID, UpdateRequest{
+		IngressHost: &flatHost,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"map.example.com"}}`),
+		},
+	}, false)
+	var updateConflict *CapabilityConflictError
+	if !errors.As(err, &updateConflict) {
+		t.Fatalf("Update conflict error = %v, want CapabilityConflictError", err)
+	}
+
+	updated, err := p.Update(ctx, inst.Spec.ID, UpdateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":false}}`),
+		},
+	}, true)
+	if err != nil {
+		t.Fatalf("Update clearing terminal exposure: %v", err)
+	}
+	if updated.Spec.IngressHost != "" {
+		t.Fatalf("IngressHost after external:false = %q, want empty", updated.Spec.IngressHost)
+	}
+
+	conflicting := "flat.example.com"
+	_, err = p.Create(ctx, CreateRequest{
+		Name:        "terminal-map-conflict",
+		AgentType:   "claude",
+		IngressHost: &conflicting,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"map.example.com"}}`),
+		},
+	}, false)
+
+	var conflict *CapabilityConflictError
+	if !errors.As(err, &conflict) {
+		t.Fatalf("Create conflict error = %v, want CapabilityConflictError", err)
 	}
 }
 

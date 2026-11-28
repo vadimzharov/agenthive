@@ -96,13 +96,8 @@ func specFromMap(spec *StoredSpec) {
 	if spec.ToolsDeliveryMode == "" {
 		spec.ToolsDeliveryMode = "copy"
 	}
-	// For claude/codex, OpencodeTerminal* fields are not derived from the
-	// capabilities map — they're irrelevant for rendering but must survive
-	// round-trips for backward compatibility.
-	if spec.AgentType != AgentClaude && spec.AgentType != AgentCodex {
-		spec.OpencodeTerminalEnabled = false
-		spec.OpencodeTerminalHost = ""
-	}
+	spec.OpencodeTerminalEnabled = false
+	spec.OpencodeTerminalHost = ""
 	spec.BrowserEnabled = false
 	spec.BrowserHost = ""
 	spec.BrowserHeadlessEnabled = false
@@ -131,8 +126,19 @@ func specFromMap(spec *StoredSpec) {
 			}
 		case "terminal":
 			if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
-				// For claude/codex, IngressHost is the source of truth.
-				// terminal.tty is synthesized from it, so don't read it back.
+				if surface, ok := obj["tty"]; ok {
+					var tty struct {
+						External bool   `json:"external"`
+						Host     string `json:"host"`
+					}
+					if json.Unmarshal(surface, &tty) == nil {
+						if !tty.External {
+							spec.IngressHost = ""
+						} else if tty.Host != "" {
+							spec.IngressHost = tty.Host
+						}
+					}
+				}
 			} else {
 				spec.OpencodeTerminalEnabled = true
 				if surface, ok := obj["tty"]; ok {

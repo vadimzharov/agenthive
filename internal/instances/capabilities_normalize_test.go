@@ -496,9 +496,8 @@ func mapsEqual(a, b map[string]json.RawMessage) bool {
 	return true
 }
 
-// TestClaudeTerminalSynthesis: for claude/codex, buildCapabilitiesMap emits
-// terminal from ingressHost. specFromMap does NOT read it back (ingressHost
-// is the source of truth).
+// TestClaudeTerminalSynthesis: Claude terminal capabilities and ingressHost
+// remain synchronized, and stale opencode terminal fields are cleared.
 func TestClaudeTerminalSynthesis(t *testing.T) {
 	// buildCapabilitiesMap: claude with ingressHost → terminal in map.
 	spec := &StoredSpec{
@@ -516,21 +515,22 @@ func TestClaudeTerminalSynthesis(t *testing.T) {
 		t.Error("terminal should have tty surface")
 	}
 
-	// specFromMap does NOT read terminal.tty back into IngressHost for claude.
-	// IngressHost is the source of truth and is preserved.
+	// specFromMap maps terminal.tty back onto IngressHost.
 	spec2 := &StoredSpec{
-		AgentType:   AgentClaude,
-		IngressHost: "ui.example.com",
+		AgentType:               AgentClaude,
+		IngressHost:             "ui.example.com",
+		OpencodeTerminalEnabled: true,
+		OpencodeTerminalHost:    "stale.example.com",
 		Capabilities: map[string]json.RawMessage{
 			"terminal": mustRaw(t, map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": "tty.example.com"}}),
 		},
 	}
 	normalizeCapabilities(spec2)
-	if spec2.IngressHost != "ui.example.com" {
-		t.Errorf("IngressHost = %q, want ui.example.com (source of truth)", spec2.IngressHost)
+	if spec2.IngressHost != "tty.example.com" {
+		t.Errorf("IngressHost = %q, want tty.example.com from terminal.tty.host", spec2.IngressHost)
 	}
-	if spec2.OpencodeTerminalEnabled {
-		t.Error("OpencodeTerminalEnabled should be false for claude")
+	if spec2.OpencodeTerminalEnabled || spec2.OpencodeTerminalHost != "" {
+		t.Errorf("OpencodeTerminal fields should be reset for claude, got enabled=%v host=%q", spec2.OpencodeTerminalEnabled, spec2.OpencodeTerminalHost)
 	}
 }
 

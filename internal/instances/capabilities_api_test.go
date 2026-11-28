@@ -641,36 +641,6 @@ func TestTerminalOnClaude(t *testing.T) {
 	}
 }
 
-func TestTerminalIngressHostConflict(t *testing.T) {
-	spec := StoredSpec{
-		AgentType:   AgentClaude,
-		IngressHost: "ui.example.com",
-		Capabilities: map[string]json.RawMessage{
-			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"other.example.com"}}`),
-		},
-	}
-	err := validateCapabilitiesMap(&spec, AgentClaude, "persistent")
-	if err == nil {
-		t.Error("expected CapabilityConflictError for conflicting ingressHost and terminal.tty.host")
-	} else if !strings.Contains(err.Error(), "ingressHost") {
-		t.Errorf("error = %q, want contains ingressHost", err.Error())
-	}
-
-	// Same host — no conflict.
-	spec.IngressHost = "other.example.com"
-	err = validateCapabilitiesMap(&spec, AgentClaude, "persistent")
-	if err != nil {
-		t.Errorf("same host should not conflict, got: %v", err)
-	}
-
-	// Opencode — no conflict check.
-	spec.AgentType = AgentOpenCode
-	err = validateCapabilitiesMap(&spec, AgentOpenCode, "persistent")
-	if err != nil {
-		t.Errorf("opencode should not have conflict check, got: %v", err)
-	}
-}
-
 // --- terminal: null on update for claude/codex → 400 ---
 
 func TestTerminalNullUpdateClaude(t *testing.T) {

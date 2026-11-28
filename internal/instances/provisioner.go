@@ -157,6 +157,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err != nil {
 		return nil, err
 	}
+	if err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
+		return nil, err
+	}
 	mode := firstNonEmpty(req.Mode, "persistent")
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
@@ -350,6 +353,12 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	_, extPasswords, err := translateCreateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
+	}
+	if err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, nil); err != nil {
+		return nil, err
+	}
+	if req.IngressHost != nil {
+		spec.IngressHost = *req.IngressHost
 	}
 	normalizeCapabilities(&spec)
 	if err := validateCapabilitiesMap(&spec, agentType, mode, extensions); err != nil {
@@ -1153,6 +1162,21 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	_, extUpdatePasswords, err := translateUpdateFlatToCapabilities(&req, &spec, extensions)
 	if err != nil {
 		return nil, err
+	}
+	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		if req.IngressHost != nil {
+			if spec.Capabilities == nil {
+				spec.Capabilities = make(map[string]json.RawMessage)
+			}
+			spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
+		} else if req.Capabilities != nil {
+			if _, hasTerminal := req.Capabilities["terminal"]; hasTerminal {
+				if spec.Capabilities == nil {
+					spec.Capabilities = make(map[string]json.RawMessage)
+				}
+				spec.Capabilities["terminal"] = req.Capabilities["terminal"]
+			}
+		}
 	}
 	normalizeCapabilities(&spec)
 	if err := validateCapabilitiesMap(&spec, spec.AgentType, spec.Mode, extensions); err != nil {
