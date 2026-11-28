@@ -10,6 +10,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 )
 
@@ -129,5 +132,20 @@ func TestWorkspaceReopenResetsIdleClock(t *testing.T) {
 	}
 	if elapsed := reopened.Add(time.Minute).Sub(sessions.get("task-id", opened)); elapsed >= workspaceIdleTimeout {
 		t.Fatalf("one minute after reopen unexpectedly expired: elapsed %v", elapsed)
+	}
+}
+
+func TestWorkspaceReaperSkipsSpoofedPodWithoutInstance(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	spoof := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "workspace-spoof-id", Namespace: "other-namespace", CreationTimestamp: metav1.NewTime(now.Add(-time.Hour)), Labels: map[string]string{workspaceRoleLabel: "true", "agenthive.io/instance-id": "spoof-id"}}}
+	kube := fake.NewSimpleClientset(spoof)
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{agentInstanceGVR: "AgentInstanceList"})
+	p := &Provisioner{k8s: kube, store: NewStore(kube, dyn, "agenthive")}
+	if err := p.reapWorkspaces(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kube.CoreV1().Pods(spoof.Namespace).Get(ctx, spoof.Name, metav1.GetOptions{}); err != nil {
+		t.Fatalf("spoofed pod should be skipped: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package instances
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -401,10 +402,12 @@ func (p *Provisioner) reapWorkspaces(ctx context.Context, now time.Time) error {
 		}
 		cr, err := p.store.GetCR(ctx, id)
 		if err != nil {
+			slog.Debug("skipping workspace pod without an instance", "namespace", pod.Namespace, "pod", pod.Name, "instanceID", id)
 			continue
 		}
 		spec := crToSpec(cr)
 		if pod.Namespace != spec.Namespace || pod.Name != p.workspacePodName(id) {
+			slog.Debug("skipping workspace pod with mismatched ownership", "namespace", pod.Namespace, "pod", pod.Name, "instanceID", id)
 			continue
 		}
 		since := p.workspaceSessions.get(id, pod.CreationTimestamp.Time)
