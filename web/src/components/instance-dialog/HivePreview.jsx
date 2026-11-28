@@ -206,14 +206,14 @@ export function HivePreview({
           {editing && <span className="flex items-center gap-1"><i className="inline-block h-3 w-[11px] bg-red-500" style={{ clipPath: HEX_CLIP }} />removed</span>}
         </div>
       )}
-      <div className="flex justify-between gap-2 border-t border-border py-1"><span>{capLabel} · {skillLabel}</span></div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1"><span>{capLabel} · {skillLabel}</span></div>
       {podSecurity && (
-        <div className="flex items-center justify-between gap-2 border-t border-border py-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1">
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap">Pod security <HintButton tip="psa" /></span>
           <Pill className={psaPillClass}>{podSecurity.level}</Pill>
         </div>
       )}
-      <div className="flex justify-between gap-2 border-t border-border py-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border py-1">
         <span>Credentials</span>
         <span>{credsLabel}</span>
       </div>

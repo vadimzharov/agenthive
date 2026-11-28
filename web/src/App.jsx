@@ -414,7 +414,7 @@ export default function App() {
 
   return (
     <div className="app-shell flex min-h-screen bg-background relative">
-      <MobileHeader onToggleDrawer={() => setDrawerOpen(true)} />
+      <MobileHeader onToggleDrawer={() => setDrawerOpen(true)} open={drawerOpen} />
       <MobileDrawer
         open={drawerOpen}
         onClose={() => setDrawerOpen(false)}

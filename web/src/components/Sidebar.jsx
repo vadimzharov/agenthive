@@ -238,7 +238,10 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
 
   return (
     <div
-      className={cn("sidebar-drawer sidebar-drawer-open", { "sidebar-drawer-closed": false })}
+      className="sidebar-drawer sidebar-drawer-open"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Navigation menu"
       onClick={(e) => { if (e.target === e.currentTarget || e.target.classList.contains("sidebar-drawer-backdrop")) onClose(); }}
     >
       <div className="sidebar-drawer-backdrop" onClick={onClose} />
@@ -259,14 +262,15 @@ export function MobileDrawer({ open, onClose, active, onNavigate, instances, use
 }
 
 // Compact top bar for narrow screens: brand mark + menu button.
-export function MobileHeader({ onToggleDrawer }) {
+export function MobileHeader({ onToggleDrawer, open }) {
   return (
-    <div className="mobile-header flex items-center gap-2 px-4 py-3 border-b border-border bg-muted/30 absolute top-0 left-0 right-0 z-40">
+    <div className="mobile-header flex items-center gap-2 px-4 py-3 border-b border-border bg-background absolute top-0 left-0 right-0 z-40">
       <button
         type="button"
         onClick={onToggleDrawer}
         className="text-muted-foreground hover:text-foreground transition-colors"
         aria-label="Open menu"
+        aria-expanded={open ? "true" : "false"}
       >
         <Menu className="h-5 w-5" />
       </button>
