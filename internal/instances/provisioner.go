@@ -160,6 +160,9 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 	if err := syncTerminalTTYIngressHost(agentType, nil, req.Capabilities, req.IngressHost); err != nil {
 		return nil, err
 	}
+	if err := syncTerminalTTYIngressHost(agentType, &req.IngressHost, req.Capabilities, req.IngressHost); err != nil {
+		return nil, err
+	}
 	mode := firstNonEmpty(req.Mode, "persistent")
 	if mode != "persistent" && mode != "task" {
 		return nil, fmt.Errorf(`mode must be "persistent" or "task" (or omitted), got %q`, mode)
