@@ -18,6 +18,7 @@ import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
+import { instanceActions } from "../lib/instanceActions";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -71,6 +72,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const isTask = instance.spec.mode === "task";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
   const isStopped = instance.spec.stopped === true;
+  const actions = instanceActions(instance);
   const canEdit = authMode === "none" || user?.role === "admin" || effectiveOwner(instance.spec.owner) === effectiveOwner(user?.subject);
   // Ownership banner: show when admin viewing another user's instance.
   const showOwnerBanner =
@@ -214,8 +216,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
 
         <div className="flex items-center rounded-md bg-muted p-0.5">
           {tabs.map(({ id, label, pod }) => {
-            const disabled = (pod && isFinishedTask) || (pod && isStopped);
-            const title = pod && isStopped ? "Agent is stopped; start it to use the terminal" : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
+            const disabled = (pod && isFinishedTask) || (pod && !actions.podTabsEnabled);
+            const title = pod && !actions.podTabsEnabled ? "Agent is stopped; start it to use the terminal" : (pod && isFinishedTask ? "Task finished: no running pod" : undefined);
             return (
               <span key={id} className="relative" tabIndex={disabled ? 0 : undefined} title={title}>
                 <button
