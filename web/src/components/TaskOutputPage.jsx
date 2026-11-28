@@ -33,7 +33,6 @@ function writeExpandedToStorage(v) {
 	try {
 		localStorage.setItem(instructionsExpandedKey, String(v));
 	} catch {
-		/* quota or private-mode */
 	}
 }
 
