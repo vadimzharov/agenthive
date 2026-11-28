@@ -402,6 +402,58 @@ func TestRequestDeleteUsesResourceVersionPrecondition(t *testing.T) {
 	}
 }
 
+func TestRequestDeleteRetriesUnprotectedResourceVersionConflict(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "retry-delete", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	deletes := 0
+	dyn.PrependReactor("delete", "agentinstances", func(ktesting.Action) (bool, runtime.Object, error) {
+		deletes++
+		if deletes == 1 {
+			return true, nil, apierrors.NewConflict(agentInstanceGVR.GroupResource(), spec.ID, errors.New("status update raced delete"))
+		}
+		return false, nil, nil
+	})
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RequestDelete(ctx, cr, "request-2"); err != nil {
+		t.Fatalf("RequestDelete error = %v, want successful retry", err)
+	}
+	if deletes != 2 {
+		t.Fatalf("delete attempts = %d, want 2", deletes)
+	}
+}
+
+func TestRequestDeleteIgnoresMissingRequestStamp(t *testing.T) {
+	store, _ := newCRTestStore()
+	ctx := context.Background()
+	spec := StoredSpec{Name: "fast-delete", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp", AgentType: AgentClaude}
+	if err := store.Reserve(ctx, spec, "request-1"); err != nil {
+		t.Fatal(err)
+	}
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	dyn.PrependReactor("patch", "agentinstances", func(action ktesting.Action) (bool, runtime.Object, error) {
+		patch := action.(ktesting.PatchAction).GetPatch()
+		if strings.Contains(string(patch), requestAnnotation) {
+			return true, nil, apierrors.NewNotFound(agentInstanceGVR.GroupResource(), spec.ID)
+		}
+		return false, nil, nil
+	})
+	cr, err := store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RequestDelete(ctx, cr, "request-2"); err != nil {
+		t.Fatalf("RequestDelete error = %v, want accepted delete despite vanished record", err)
+	}
+}
+
 // deleteRecord does what the controller's finalizer does once the
 // instance is torn down (the fake client ignores finalizers).
 func deleteRecord(ctx context.Context, store *Store, name string) error {

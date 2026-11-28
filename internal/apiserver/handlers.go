@@ -673,8 +673,6 @@ func (s *Server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrDeletionProtected):
 		writeError(w, http.StatusConflict, err)
-	case apierrors.IsConflict(err):
-		writeError(w, http.StatusConflict, instances.ErrDeletionProtected)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
 	case waitRequested(r) || inst == nil:

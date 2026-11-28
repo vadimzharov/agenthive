@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
 )
@@ -339,28 +340,29 @@ func (s *Store) SetDeletionProtection(ctx context.Context, id string, enabled bo
 // down and then calls FinalizeRecord. requestID stamps the request, so the
 // caller can tell a failed teardown attempt apart (WaitForDeletion).
 func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, requestID string) error {
-	if cr.Annotations[deletionProtectionAnnotation] == "true" {
-		return ErrDeletionProtected
-	}
 	// The finalizer is set at create (and by the controller on every
 	// reconcile), but make sure: without it the CR would vanish
 	// with nothing torn down.
 	if err := s.patchMeta(ctx, cr, true, ""); err != nil {
 		return err
 	}
-	latest, err := s.GetCR(ctx, cr.Name)
-	if err != nil {
-		return err
-	}
-	if latest.Annotations[deletionProtectionAnnotation] == "true" {
-		return ErrDeletionProtected
-	}
-	uid, rv := latest.UID, latest.ResourceVersion
-	preconditions := &metav1.Preconditions{UID: &uid}
-	if rv != "" {
-		preconditions.ResourceVersion = &rv
-	}
-	err = s.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{Preconditions: preconditions})
+	var latest *v1alpha1.AgentInstance
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var getErr error
+		latest, getErr = s.GetCR(ctx, cr.Name)
+		if getErr != nil {
+			return getErr
+		}
+		if latest.Annotations[deletionProtectionAnnotation] == "true" {
+			return ErrDeletionProtected
+		}
+		uid, rv := latest.UID, latest.ResourceVersion
+		preconditions := &metav1.Preconditions{UID: &uid}
+		if rv != "" {
+			preconditions.ResourceVersion = &rv
+		}
+		return s.crs().Delete(ctx, cr.Name, metav1.DeleteOptions{Preconditions: preconditions})
+	})
 	if apierrors.IsNotFound(err) {
 		return nil
 	}
@@ -368,7 +370,7 @@ func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, r
 		// Stamp the request only after the resource-version guarded DELETE
 		// succeeds. A concurrent protection toggle then leaves no request
 		// annotation behind to trigger a reconcile on a still-live instance.
-		if patchErr := s.patchMeta(ctx, latest, false, requestID); patchErr != nil && !apierrors.IsNotFound(patchErr) {
+		if patchErr := s.patchMeta(ctx, latest, false, requestID); patchErr != nil && !errors.Is(patchErr, ErrNotFound) {
 			return fmt.Errorf("instance deletion accepted but request stamp failed: %w", patchErr)
 		}
 	}
