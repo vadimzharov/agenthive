@@ -57,6 +57,7 @@ type Provisioner struct {
 	extensionRenderer *ExtensionRenderer
 	workloadClient    client.Client
 	capabilityCharts  capabilityChartInstaller
+	taskExecutor      TaskExec
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
 	// results are cached so a transient discovery error at startup
@@ -1283,6 +1284,9 @@ func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, 
 	if err := p.store.WritePendingSurfacePasswords(ctx, spec.ID, extUpdatePasswords); err != nil {
 		return nil, fmt.Errorf("saving extension surface passwords: %w", err)
 	}
+	if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		return nil, fmt.Errorf("cancelling agent task before update: %w", err)
+	}
 	if err := p.store.SaveSpec(ctx, spec, reqID); err != nil {
 		return nil, fmt.Errorf("saving instance record: %w", err)
 	}
@@ -1316,6 +1320,9 @@ func (p *Provisioner) UpdateInstance(ctx context.Context, id string, restart boo
 	}
 	if spec.Mode == "task" {
 		return nil, fmt.Errorf("task-mode instances cannot be updated")
+	}
+	if err := p.cancelActiveTask(ctx, id, "cancelled: agent updated by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		return nil, err
 	}
 
 	// Trigger a fresh apply with a new request annotation. The controller
@@ -1378,6 +1385,11 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	}
 	if cr.Annotations[deletionProtectionAnnotation] == "true" && cr.DeletionTimestamp == nil {
 		return nil, ErrDeletionProtected
+	}
+	if cr.DeletionTimestamp == nil {
+		if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+			return nil, err
+		}
 	}
 	reqID := cr.Annotations[requestAnnotation]
 	if cr.DeletionTimestamp == nil {
@@ -1719,6 +1731,9 @@ func (p *Provisioner) credentialMetadata(ctx context.Context) map[string]Credent
 func (p *Provisioner) toInstanceWithLibraryAndFingerprint(ctx context.Context, spec StoredSpec, library map[string]string, inputs renderInputs, settingsErr error, chartHash string) *Instance {
 	phase, msg := computeStatus(ctx, p.k8s, spec)
 	inst := &Instance{Spec: spec, Phase: phase, Message: msg}
+	if active := activeTask(spec.TaskRecords); active != nil {
+		inst.ActiveTask = &TaskSummary{ID: active.ID, Status: active.Status, StartedAt: active.StartedAt, Preview: active.Preview, QueuedCount: active.QueuedCount}
+	}
 	if spec.IngressHost != "" {
 		inst.URL = "https://" + spec.IngressHost
 	}

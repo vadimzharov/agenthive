@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -71,11 +72,19 @@ func (p *Provisioner) SetupController(mgr ctrl.Manager) error {
 		Watches(&appsv1.StatefulSet{}, p.workloadToInstance()).
 		Watches(&appsv1.Deployment{}, p.workloadToInstance()).
 		Watches(&batchv1.Job{}, p.workloadToInstance()).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(p.taskRequestToInstance()), builder.WithPredicates(taskRequestChanged())).
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: 4,
 			RateLimiter:             workqueue.NewTypedItemExponentialFailureRateLimiter[reconcile.Request](controllerRetryBase, controllerRetryMax),
 		}).
 		Complete(&instanceReconciler{p: p})
+}
+
+func taskRequestChanged() predicate.Predicate {
+	isRequest := func(obj interface{ GetName() string }) bool {
+		return strings.HasPrefix(obj.GetName(), taskRequestPrefix)
+	}
+	return predicate.Funcs{CreateFunc: func(e event.CreateEvent) bool { return isRequest(e.Object) }, DeleteFunc: func(e event.DeleteEvent) bool { return false }, GenericFunc: func(e event.GenericEvent) bool { return isRequest(e.Object) }, UpdateFunc: func(e event.UpdateEvent) bool { return isRequest(e.ObjectNew) }}
 }
 
 // workChanged lets through only the updates that can mean new work. Status
@@ -147,6 +156,9 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
+		if handled, result, err := r.reconcileTasks(ctx, cr); handled {
+			return result, err
+		}
 		return p.observeResult(ctx, cr.Name)
 	}
 
@@ -160,6 +172,11 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 			return reconcile.Result{RequeueAfter: res.requeueAfter}, nil
 		}
 	} else {
+		if spec.Mode != "task" {
+			if cerr := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent updated by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); cerr != nil {
+				return reconcile.Result{}, cerr
+			}
+		}
 		res, err = p.applyUpdate(ctx, cr, spec)
 	}
 	if err == nil && res.requeueAfter > 0 {
@@ -228,6 +245,9 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 		return nil
 	}
 	spec := crToSpec(cr)
+	if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+		return err
+	}
 	// The sandbox exists if status recorded it, whatever spec now says.
 	spec.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
 	// Retain PVs before teardown — only for a finished instance whose

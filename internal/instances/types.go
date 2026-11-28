@@ -36,7 +36,7 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	TaskRecords        []TaskRecord `json:"taskRecords,omitempty"`
+	TaskRecords        []TaskRecord `json:"-"`
 	DeletionProtection bool         `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
 	// /api/instances/{name}, and the Store key). It is NOT a cluster object
@@ -508,6 +508,21 @@ type TaskRecord struct {
 	QueuedCount    int        `json:"queuedCount,omitempty"`
 }
 
+type TaskRequest struct {
+	Instructions   string     `json:"instructions"`
+	Repos          []RepoSpec `json:"repos,omitempty"`
+	Workdir        string     `json:"workdir,omitempty"`
+	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
+}
+
+type TaskSummary struct {
+	ID          string     `json:"id"`
+	Status      string     `json:"status"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	Preview     string     `json:"preview,omitempty"`
+	QueuedCount int        `json:"queuedCount,omitempty"`
+}
+
 // CreateRequest is the full payload the "new instance" form submits,
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
@@ -938,13 +953,14 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
-	Spec                StoredSpec `json:"spec"`
-	Phase               Phase      `json:"phase"`
-	Message             string     `json:"message,omitempty"`
-	URL                 string     `json:"url,omitempty"`
-	CodeServerURL       string     `json:"codeServerUrl,omitempty"`
-	BrowserURL          string     `json:"browserUrl,omitempty"`
-	OpencodeTerminalURL string     `json:"opencodeTerminalUrl,omitempty"`
+	Spec                StoredSpec   `json:"spec"`
+	ActiveTask          *TaskSummary `json:"activeTask,omitempty"`
+	Phase               Phase        `json:"phase"`
+	Message             string       `json:"message,omitempty"`
+	URL                 string       `json:"url,omitempty"`
+	CodeServerURL       string       `json:"codeServerUrl,omitempty"`
+	BrowserURL          string       `json:"browserUrl,omitempty"`
+	OpencodeTerminalURL string       `json:"opencodeTerminalUrl,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets

@@ -382,6 +382,18 @@ func (s *Store) RequestDelete(ctx context.Context, cr *v1alpha1.AgentInstance, r
 // the controller once the instance itself is torn down.
 func (s *Store) FinalizeRecord(ctx context.Context, cr *v1alpha1.AgentInstance) error {
 	cms := s.client.CoreV1().ConfigMaps(s.namespace)
+	owned, err := cms.List(ctx, metav1.ListOptions{LabelSelector: instanceIDLabel + "=" + cr.Name})
+	if err != nil {
+		return err
+	}
+	for i := range owned.Items {
+		name := owned.Items[i].Name
+		if strings.HasPrefix(name, taskRequestPrefix) || strings.HasPrefix(name, taskOutputRecordName(cr.Name, "")) {
+			if err := cms.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+				return err
+			}
+		}
+	}
 	if err := cms.Delete(ctx, taskOutputName(cr.Name), metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
