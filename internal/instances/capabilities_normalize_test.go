@@ -495,3 +495,75 @@ func mapsEqual(a, b map[string]json.RawMessage) bool {
 	}
 	return true
 }
+
+// TestClaudeTerminalSynthesis: for claude/codex, buildCapabilitiesMap emits
+// terminal from ingressHost. specFromMap does NOT read it back (ingressHost
+// is the source of truth).
+func TestClaudeTerminalSynthesis(t *testing.T) {
+	// buildCapabilitiesMap: claude with ingressHost → terminal in map.
+	spec := &StoredSpec{
+		AgentType:   AgentClaude,
+		IngressHost: "ui.example.com",
+	}
+	normalizeCapabilities(spec)
+	raw, ok := spec.Capabilities["terminal"]
+	if !ok {
+		t.Fatal("missing terminal in capabilities map for claude")
+	}
+	var capObj map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &capObj)
+	if capObj["tty"] == nil {
+		t.Error("terminal should have tty surface")
+	}
+
+	// specFromMap does NOT read terminal.tty back into IngressHost for claude.
+	// IngressHost is the source of truth and is preserved.
+	spec2 := &StoredSpec{
+		AgentType:   AgentClaude,
+		IngressHost: "ui.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": mustRaw(t, map[string]interface{}{"tty": map[string]interface{}{"external": true, "host": "tty.example.com"}}),
+		},
+	}
+	normalizeCapabilities(spec2)
+	if spec2.IngressHost != "ui.example.com" {
+		t.Errorf("IngressHost = %q, want ui.example.com (source of truth)", spec2.IngressHost)
+	}
+	if spec2.OpencodeTerminalEnabled {
+		t.Error("OpencodeTerminalEnabled should be false for claude")
+	}
+}
+
+// TestCodexTerminalSynthesis: same for codex.
+func TestCodexTerminalSynthesis(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType:   AgentCodex,
+		IngressHost: "ui.example.com",
+	}
+	normalizeCapabilities(spec)
+	if _, ok := spec.Capabilities["terminal"]; !ok {
+		t.Error("terminal should be in capabilities map for codex")
+	}
+}
+
+// TestOpencodeTerminalUnchanged: opencode terminal still uses
+// OpencodeTerminalEnabled/Host, not IngressHost.
+func TestOpencodeTerminalUnchanged(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType:               AgentOpenCode,
+		OpencodeTerminalEnabled: true,
+		OpencodeTerminalHost:    "tty.example.com",
+	}
+	normalizeCapabilities(spec)
+	raw, ok := spec.Capabilities["terminal"]
+	if !ok {
+		t.Fatal("missing terminal in capabilities map for opencode")
+	}
+	var capObj map[string]json.RawMessage
+	_ = json.Unmarshal(raw, &capObj)
+	var ttyObj map[string]interface{}
+	_ = json.Unmarshal(capObj["tty"], &ttyObj)
+	if ttyObj["external"] != true || ttyObj["host"] != "tty.example.com" {
+		t.Errorf("terminal.tty = %v", ttyObj)
+	}
+}

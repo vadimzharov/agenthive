@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"strings"
 	"testing"
@@ -183,4 +184,61 @@ func contains(values []string, value string) bool {
 		}
 	}
 	return false
+}
+
+// TestClaudeTerminalNoUpdateBadge: synthesizing terminal in the claude/codex
+// capabilities map must not change the fingerprint (no update badge, no restart).
+func TestClaudeTerminalNoUpdateBadge(t *testing.T) {
+	// Build a claude spec the way the previous code stored it:
+	// no terminal key in capabilities, ingressHost set.
+	spec := StoredSpec{
+		ID:          "aaaaaaaa",
+		Name:        "claude-test",
+		Namespace:   "hive-aaaaaaaa",
+		AgentType:   AgentClaude,
+		Mode:        "persistent",
+		IngressHost: "ui.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"toolbox": json.RawMessage(`{"delivery":"copy"}`),
+		},
+	}
+
+	// Normalize: this will synthesize terminal from ingressHost.
+	normalizeCapabilities(&spec)
+
+	// The terminal entry should be present.
+	if _, ok := spec.Capabilities["terminal"]; !ok {
+		t.Fatal("terminal should be synthesized for claude")
+	}
+
+	// HarnessHashesFromSpec should produce the same hashes as before the change
+	// (opencodeTerminal.enabled is false, ingressHost is unchanged).
+	inputs := renderInputs{
+		runtimeImage: RuntimeImage{Repository: "example/agent", Tag: "v1"},
+		routing:      RoutingSettings{Type: "httproute"},
+	}
+	hashes := HarnessHashesFromSpec(spec, inputs.harness, inputs.capResources, inputs.runtimeImage, inputs.routing, inputs.builtinSkills, inputs.buildkitIsolation)
+
+	// Routing hash should be present (ingressHost is set).
+	if hashes["routing"] == "" {
+		t.Error("routing hash should be present when ingressHost is set")
+	}
+
+	// No opencodeTerminal-related hashes should appear.
+	for k := range hashes {
+		if strings.Contains(k, "terminal") {
+			t.Errorf("unexpected terminal-related hash key: %s", k)
+		}
+	}
+
+	// Verify that computeUpdateAvailable returns nil (no update) when
+	// renderedWith matches current hashes.
+	renderedWith := computeRenderedWith(spec, inputs)
+	if renderedWith == nil {
+		t.Fatal("renderedWith should not be nil for persistent mode")
+	}
+	spec.RenderedWithCR = renderedWith.toCR()
+	if got := computeUpdateAvailable(spec, inputs, nil, ChartHash()); got != nil {
+		t.Errorf("expected no update available, got: %v", got.Reasons)
+	}
 }

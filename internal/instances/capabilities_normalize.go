@@ -20,6 +20,11 @@ func normalizeCapabilities(spec *StoredSpec) {
 		return
 	}
 	specFromMap(spec)
+	// Claude/Codex: terminal is always-on and synthesized from ingressHost.
+	// Ensure the map always contains a terminal entry derived from IngressHost.
+	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		spec.Capabilities["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
+	}
 }
 
 // buildCapabilitiesMap creates a capabilities map from the flat fields.
@@ -35,8 +40,13 @@ func buildCapabilitiesMap(spec *StoredSpec) map[string]json.RawMessage {
 		m["toolbox"] = v
 	}
 
-	if spec.OpencodeTerminalEnabled {
+	if spec.OpencodeTerminalEnabled && spec.AgentType != AgentClaude && spec.AgentType != AgentCodex {
 		m["terminal"] = marshalSurfaceCapability("tty", spec.OpencodeTerminalHost)
+	}
+
+	// Claude/Codex: terminal is always-on; emit it from ingressHost.
+	if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+		m["terminal"] = marshalSurfaceCapability("tty", spec.IngressHost)
 	}
 
 	if spec.BrowserEnabled {
@@ -86,8 +96,13 @@ func specFromMap(spec *StoredSpec) {
 	if spec.ToolsDeliveryMode == "" {
 		spec.ToolsDeliveryMode = "copy"
 	}
-	spec.OpencodeTerminalEnabled = false
-	spec.OpencodeTerminalHost = ""
+	// For claude/codex, OpencodeTerminal* fields are not derived from the
+	// capabilities map — they're irrelevant for rendering but must survive
+	// round-trips for backward compatibility.
+	if spec.AgentType != AgentClaude && spec.AgentType != AgentCodex {
+		spec.OpencodeTerminalEnabled = false
+		spec.OpencodeTerminalHost = ""
+	}
 	spec.BrowserEnabled = false
 	spec.BrowserHost = ""
 	spec.BrowserHeadlessEnabled = false
@@ -115,9 +130,14 @@ func specFromMap(spec *StoredSpec) {
 				}
 			}
 		case "terminal":
-			spec.OpencodeTerminalEnabled = true
-			if surface, ok := obj["tty"]; ok {
-				spec.OpencodeTerminalHost = surfaceHostFromCapability(surface)
+			if spec.AgentType == AgentClaude || spec.AgentType == AgentCodex {
+				// For claude/codex, IngressHost is the source of truth.
+				// terminal.tty is synthesized from it, so don't read it back.
+			} else {
+				spec.OpencodeTerminalEnabled = true
+				if surface, ok := obj["tty"]; ok {
+					spec.OpencodeTerminalHost = surfaceHostFromCapability(surface)
+				}
 			}
 		case "browser":
 			spec.BrowserEnabled = true

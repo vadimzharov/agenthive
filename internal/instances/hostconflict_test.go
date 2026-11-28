@@ -1232,3 +1232,27 @@ func TestBuildHostIndexBothOK(t *testing.T) {
 		t.Errorf("expected 1 HTTPRoute ref for b.example.com, got %v", routeRefs)
 	}
 }
+
+// TestExposedHostsClaudeTTYCountedOnce: for claude/codex, the TTY host is
+// ingressHost. Whether set through ingressHost or terminal.tty, it must
+// appear exactly once in exposedHosts.
+func TestExposedHostsClaudeTTYCountedOnce(t *testing.T) {
+	spec := StoredSpec{
+		Mode:        "persistent",
+		AgentType:   AgentClaude,
+		IngressHost: "tty.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"tty.example.com"}}`),
+		},
+	}
+	hosts := exposedHosts(spec)
+	// Should have exactly 1 entry: ingressHost.
+	// terminal.tty is a hardcoded catalog ID, so it's skipped in the
+	// extension loop. ingressHost is the only host.
+	if len(hosts) != 1 {
+		t.Fatalf("got %d hosts, want 1: %v", len(hosts), hosts)
+	}
+	if hosts[0].field != "ingressHost" || hosts[0].host != "tty.example.com" {
+		t.Errorf("host = %+v, want ingressHost/tty.example.com", hosts[0])
+	}
+}

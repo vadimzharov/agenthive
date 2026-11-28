@@ -615,7 +615,7 @@ func TestRequiresToolbox(t *testing.T) {
 	}
 }
 
-// --- terminal on claude → 400 ---
+// --- terminal on claude/codex is now accepted ---
 
 func TestTerminalOnClaude(t *testing.T) {
 	spec := StoredSpec{
@@ -625,10 +625,8 @@ func TestTerminalOnClaude(t *testing.T) {
 		AgentType: AgentClaude,
 	}
 	err := validateCapabilitiesMap(&spec, AgentClaude, "persistent")
-	if err == nil {
-		t.Error("expected error for terminal on claude")
-	} else if !strings.Contains(err.Error(), "capabilities.terminal") {
-		t.Errorf("error = %q, want contains terminal", err.Error())
+	if err != nil {
+		t.Errorf("expected no error for terminal on claude, got: %v", err)
 	}
 
 	spec2 := StoredSpec{
@@ -638,8 +636,81 @@ func TestTerminalOnClaude(t *testing.T) {
 		AgentType: AgentCodex,
 	}
 	err2 := validateCapabilitiesMap(&spec2, AgentCodex, "persistent")
-	if err2 == nil {
-		t.Error("expected error for terminal on codex")
+	if err2 != nil {
+		t.Errorf("expected no error for terminal on codex, got: %v", err2)
+	}
+}
+
+func TestTerminalIngressHostConflict(t *testing.T) {
+	spec := StoredSpec{
+		AgentType:   AgentClaude,
+		IngressHost: "ui.example.com",
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{"tty":{"external":true,"host":"other.example.com"}}`),
+		},
+	}
+	err := validateCapabilitiesMap(&spec, AgentClaude, "persistent")
+	if err == nil {
+		t.Error("expected CapabilityConflictError for conflicting ingressHost and terminal.tty.host")
+	} else if !strings.Contains(err.Error(), "ingressHost") {
+		t.Errorf("error = %q, want contains ingressHost", err.Error())
+	}
+
+	// Same host — no conflict.
+	spec.IngressHost = "other.example.com"
+	err = validateCapabilitiesMap(&spec, AgentClaude, "persistent")
+	if err != nil {
+		t.Errorf("same host should not conflict, got: %v", err)
+	}
+
+	// Opencode — no conflict check.
+	spec.AgentType = AgentOpenCode
+	err = validateCapabilitiesMap(&spec, AgentOpenCode, "persistent")
+	if err != nil {
+		t.Errorf("opencode should not have conflict check, got: %v", err)
+	}
+}
+
+// --- terminal: null on update for claude/codex → 400 ---
+
+func TestTerminalNullUpdateClaude(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType: AgentClaude,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{}`),
+		},
+	}
+	req := &UpdateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`null`),
+		},
+	}
+	_, _, err := translateUpdateFlatToCapabilities(req, spec)
+	if err == nil {
+		t.Error("expected error for terminal: null on claude")
+	} else if !strings.Contains(err.Error(), "built in") {
+		t.Errorf("error = %q, want contains 'built in'", err.Error())
+	}
+}
+
+func TestTerminalNullUpdateOpencode(t *testing.T) {
+	spec := &StoredSpec{
+		AgentType: AgentOpenCode,
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`{}`),
+		},
+	}
+	req := &UpdateRequest{
+		Capabilities: map[string]json.RawMessage{
+			"terminal": json.RawMessage(`null`),
+		},
+	}
+	_, _, err := translateUpdateFlatToCapabilities(req, spec)
+	if err != nil {
+		t.Errorf("terminal: null should succeed for opencode, got: %v", err)
+	}
+	if _, ok := spec.Capabilities["terminal"]; ok {
+		t.Error("terminal should be removed from capabilities")
 	}
 }
 
