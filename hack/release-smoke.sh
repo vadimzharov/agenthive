@@ -1222,6 +1222,7 @@ run_delete_row() {
 
 run_row() {
     local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count own_ids classification id own_panic=false notes="" row_result
+    local -A noted_other_ids=()
     row_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     result_count=${#RESULTS[@]}
     [[ "$row_name" == *-on ]] && browser=true
@@ -1269,7 +1270,10 @@ run_row() {
             own:*|unknown) own_panic=true ;;
             other:*)
                 id=${classification#other:}
-                notes+="; controller panicked for another instance $id"
+                if [[ -z "${noted_other_ids[$id]+x}" ]]; then
+                    notes+="; controller panicked for another instance $id"
+                    noted_other_ids["$id"]=1
+                fi
                 ;;
         esac
     done < <(grep -E 'Observed a panic|panic:' <<<"$panic_log" || true)
