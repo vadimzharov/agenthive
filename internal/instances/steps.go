@@ -27,7 +27,7 @@ const (
 	stepStuckPods            = "Replace stuck pods"
 	stepSandboxOff           = "Remove sandbox access"
 	stepBuildOff             = "Remove build namespace"
-	stepPodReady             = "Agent pod ready"
+	stepPodReady             = "Workloads ready"
 	stepTaskRunning          = "Task running"
 )
 

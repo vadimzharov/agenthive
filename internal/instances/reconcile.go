@@ -69,6 +69,7 @@ func (p *Provisioner) SetupController(mgr ctrl.Manager) error {
 		// The agents' workloads, by their instance-ID label (#141): every
 		// change re-observes the instance's phase.
 		Watches(&appsv1.StatefulSet{}, p.workloadToInstance()).
+		Watches(&appsv1.Deployment{}, p.workloadToInstance()).
 		Watches(&batchv1.Job{}, p.workloadToInstance()).
 		WithOptions(controller.Options{
 			MaxConcurrentReconciles: 4,

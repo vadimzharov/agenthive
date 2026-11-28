@@ -24,6 +24,8 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}-buildkitd
   namespace: {{ .Values.buildkit.namespace }}
+  labels:
+    agenthive.io/instance-id: {{ .Release.Name }}
 spec:
   replicas: 1
   strategy:

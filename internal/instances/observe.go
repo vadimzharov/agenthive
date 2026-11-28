@@ -108,7 +108,11 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 	var workload Phase
 	var workloadMsg string
 	if !spec.Provisioning {
-		workload, workloadMsg = computeLiveStatus(ctx, p.k8s, spec)
+		if spec.Mode == "task" {
+			workload, workloadMsg = computeTaskStatus(ctx, p.k8s, spec)
+		} else {
+			workload, workloadMsg = computePersistentWorkloadsReadyController(ctx, p, spec)
+		}
 	}
 	phase, msg := phaseFor(spec, workload, workloadMsg)
 	request := cr.Annotations[requestAnnotation]
@@ -146,7 +150,6 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 		}
 		meta.SetStatusCondition(&s.Conditions, ready)
 
-		// The apply's last step belongs to the workload.
 		for i := range s.Steps {
 			st := &s.Steps[i]
 			if (st.Name != stepPodReady && st.Name != stepTaskRunning) || st.State != v1alpha1.StepRunning {
@@ -164,33 +167,39 @@ func (p *Provisioner) observeWorkload(ctx context.Context, id string) (Phase, er
 	})
 }
 
-// labelWorkload adds the instance-ID label to an instance's StatefulSet or
-// task Job if it lacks it -- the ones created before the chart set it --
-// so the controller's watch sees them. Only the object's own labels: the
-// pod template (and so the pod) is untouched. Best effort.
+// labelWorkload adds the instance-ID label to an instance's StatefulSet,
+// buildkitd Deployment, or task Job if it lacks it, so the controller's
+// watches see them. Only object metadata, never pod templates or selectors.
+// Best effort.
 func (p *Provisioner) labelWorkload(ctx context.Context, spec StoredSpec) {
 	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"labels": map[string]string{instanceIDLabel: spec.ID}}})
-	var labels map[string]string
-	var err error
+	var lastErr error
 	if spec.Mode == "task" {
 		job, gerr := p.k8s.BatchV1().Jobs(spec.Namespace).Get(ctx, spec.taskJobName(), metav1.GetOptions{})
-		if err = gerr; err == nil {
-			if labels = job.Labels; labels[instanceIDLabel] == spec.ID {
-				return
+		if err := gerr; err == nil {
+			if job.Labels == nil || job.Labels[instanceIDLabel] != spec.ID {
+				_, lastErr = p.k8s.BatchV1().Jobs(spec.Namespace).Patch(ctx, job.Name, types.MergePatchType, patch, metav1.PatchOptions{})
 			}
-			_, err = p.k8s.BatchV1().Jobs(spec.Namespace).Patch(ctx, job.Name, types.MergePatchType, patch, metav1.PatchOptions{})
 		}
 	} else {
 		sts, gerr := p.k8s.AppsV1().StatefulSets(spec.Namespace).Get(ctx, spec.workloadName(), metav1.GetOptions{})
-		if err = gerr; err == nil {
-			if labels = sts.Labels; labels[instanceIDLabel] == spec.ID {
-				return
+		if err := gerr; err == nil {
+			if sts.Labels == nil || sts.Labels[instanceIDLabel] != spec.ID {
+				_, lastErr = p.k8s.AppsV1().StatefulSets(spec.Namespace).Patch(ctx, sts.Name, types.MergePatchType, patch, metav1.PatchOptions{})
 			}
-			_, err = p.k8s.AppsV1().StatefulSets(spec.Namespace).Patch(ctx, sts.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+		}
+		if spec.BuildkitEnabled {
+			buildkitName := spec.releaseName() + "-buildkitd"
+			dep, gerr := p.k8s.AppsV1().Deployments(spec.buildNamespace()).Get(ctx, buildkitName, metav1.GetOptions{})
+			if err := gerr; err == nil {
+				if dep.Labels == nil || dep.Labels[instanceIDLabel] != spec.ID {
+					_, lastErr = p.k8s.AppsV1().Deployments(spec.buildNamespace()).Patch(ctx, dep.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+				}
+			}
 		}
 	}
-	if err != nil && !apierrors.IsNotFound(err) {
-		log.Printf("controller: instance %q: labelling its workload: %v", spec.Name, err)
+	if lastErr != nil && !apierrors.IsNotFound(lastErr) {
+		log.Printf("controller: instance %q: labelling its workload: %v", spec.Name, lastErr)
 	}
 }
 

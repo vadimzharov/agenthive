@@ -142,7 +142,7 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		if err := capabilitycharts.ValidateManifests(namespace, []byte(rendered.Manifest), rendered.Hooks); err != nil {
 			return fmt.Errorf("capability %s: chart validation failed: %w", id, err)
 		}
-		if _, err := p.capabilityCharts.InstallOrUpgradeChart(ctx, namespace, name, chrt, values, capabilitycharts.PostRenderer{Namespace: namespace}); err != nil {
+		if _, err := p.capabilityCharts.InstallOrUpgradeChart(ctx, namespace, name, chrt, values, capabilitycharts.PostRenderer{Namespace: namespace, InstanceID: spec.ID}); err != nil {
 			return fmt.Errorf("capability %s: installing chart: %w", id, err)
 		}
 	}

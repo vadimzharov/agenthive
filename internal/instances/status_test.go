@@ -1,0 +1,502 @@
+package instances
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+// TestComputePersistentWorkloadsReady covers the table from the plan's
+// Tests section minus the pod-label/backfill-without-restart cases, plus
+// the reviewer's additional cases (#395).
+func TestComputePersistentWorkloadsReady(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+
+	buildPending := func() *appsv1.Deployment {
+		d := int32(1)
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 1, CreationTimestamp: metav1.NewTime(now)},
+			Spec: appsv1.DeploymentSpec{
+				Replicas: &d,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}},
+			},
+			Status: appsv1.DeploymentStatus{
+				Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 0, ObservedGeneration: 1,
+			},
+		}
+	}
+
+	agentSTS := func(ready bool) *appsv1.StatefulSet {
+		r := int32(1)
+		rr := int32(0)
+		if ready {
+			rr = 1
+		}
+		return &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 1},
+			Spec: appsv1.StatefulSetSpec{
+				Replicas: &r,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}},
+			},
+			Status: appsv1.StatefulSetStatus{
+				Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: rr, ObservedGeneration: 1,
+			},
+		}
+	}
+
+	baseSpec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		CreatedAt: now, UpdatedAt: now,
+	}
+
+	cases := []struct {
+		name       string
+		spec       StoredSpec
+		objects    []interface{}
+		wantPhase  Phase
+		wantMsgSub string
+	}{
+		{
+			name:      "all ready -> Running",
+			spec:      baseSpec,
+			objects:   []interface{}{agentSTS(true)},
+			wantPhase: PhaseRunning,
+		},
+		{
+			name:      "agent not ready -> Degraded",
+			spec:      baseSpec,
+			objects:   []interface{}{agentSTS(false)},
+			wantPhase: PhaseDegraded,
+		},
+		{
+			name: "buildkitd 0/1 -> Provisioning",
+			spec: StoredSpec{
+				Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+				AgentType: AgentOpenCode, WorkloadName: "dev-01",
+				BuildkitEnabled: true,
+				CreatedAt:       now, UpdatedAt: now,
+			},
+			objects: []interface{}{
+				agentSTS(true),
+				buildPending(),
+				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-build"}},
+			},
+			wantPhase:  PhaseProvisioning,
+			wantMsgSub: "starting: buildkitd",
+		},
+		{
+			name: "buildkitd ImagePullBackOff -> Degraded",
+			spec: StoredSpec{
+				Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+				AgentType: AgentOpenCode, WorkloadName: "dev-01",
+				BuildkitEnabled: true,
+				CreatedAt:       now, UpdatedAt: now,
+			},
+			objects: []interface{}{
+				agentSTS(true),
+				buildPending(),
+				&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-build"}},
+				&corev1.Pod{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:              "dev-buildkitd-abc123",
+						Namespace:         "hive-bcdfghjklmnp-build",
+						Labels:            map[string]string{"app": "buildkitd"},
+						CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute)),
+					},
+					Status: corev1.PodStatus{
+						ContainerStatuses: []corev1.ContainerStatus{
+							{
+								Name:  "buildkitd",
+								Image: "nonexistent-image:latest",
+								State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff"}},
+							},
+						},
+					},
+				},
+			},
+			wantPhase:  PhaseDegraded,
+			wantMsgSub: "buildkitd: ImagePullBackOff",
+		},
+		{
+			name: "observedGeneration lag -> Provisioning",
+			spec: baseSpec,
+			objects: []interface{}{
+				func() interface{} {
+					r := int32(1)
+					return &appsv1.StatefulSet{
+						ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 2, CreationTimestamp: metav1.NewTime(now.Add(-1 * time.Minute))},
+						Spec: appsv1.StatefulSetSpec{
+							Replicas: &r,
+							Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}},
+						},
+						Status: appsv1.StatefulSetStatus{
+							Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1,
+						},
+					}
+				}(),
+			},
+			wantPhase:  PhaseProvisioning,
+			wantMsgSub: "starting: agent",
+		},
+		{
+			name: "missing build namespace -> Provisioning",
+			spec: StoredSpec{
+				Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+				AgentType: AgentOpenCode, WorkloadName: "dev-01",
+				BuildkitEnabled: true,
+				CreatedAt:       now, UpdatedAt: now,
+			},
+			objects: []interface{}{
+				agentSTS(true),
+			},
+			wantPhase:  PhaseProvisioning,
+			wantMsgSub: "buildkitd namespace not created yet",
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			client := fake.NewSimpleClientset()
+			for _, obj := range c.objects {
+				switch o := obj.(type) {
+				case *appsv1.Deployment:
+					if _, err := client.AppsV1().Deployments(o.Namespace).Create(ctx, o, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				case *appsv1.StatefulSet:
+					if _, err := client.AppsV1().StatefulSets(o.Namespace).Create(ctx, o, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				case *corev1.Namespace:
+					if _, err := client.CoreV1().Namespaces().Create(ctx, o, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				case *corev1.Pod:
+					if _, err := client.CoreV1().Pods(o.Namespace).Create(ctx, o, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			phase, msg := computePersistentWorkloadsReady(ctx, client, c.spec)
+			if phase != c.wantPhase {
+				t.Errorf("phase = %s, want %s (message: %s)", phase, c.wantPhase, msg)
+			}
+			if c.wantMsgSub != "" && !strings.Contains(msg, c.wantMsgSub) {
+				t.Errorf("message %q does not contain %q", msg, c.wantMsgSub)
+			}
+		})
+	}
+}
+
+// TestWorkloadLessDeterministicOrder verifies that workload sorting is
+// deterministic: agent first, then buildkitd, then capability workloads
+// sorted by capability name then workload name (#395).
+func TestWorkloadLessDeterministicOrder(t *testing.T) {
+	workloads := []workloadKind{
+		{name: "dev-01", namespace: "hive-x", kind: "StatefulSet"},
+		{name: "dev-buildkitd", namespace: "hive-x-build", kind: "Deployment"},
+		{name: "registry", namespace: "hive-x-registry", kind: "Deployment", capability: "registry"},
+	}
+	for i := 0; i < len(workloads)-1; i++ {
+		for j := i + 1; j < len(workloads); j++ {
+			if !workloadLess(workloads[i], workloads[j]) {
+				t.Errorf("workloadLess(%s, %s) = false, want true", workloads[i].name, workloads[j].name)
+			}
+		}
+	}
+}
+
+// TestWorkloadStatePhase covers the phase/message rules for a single
+// workload: ready, not ready, hard failure, young pod grace period (#395).
+func TestWorkloadStatePhase(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	young := metav1.NewTime(now.Add(-1 * time.Minute))
+	old := metav1.NewTime(now.Add(-10 * time.Minute))
+
+	client := fake.NewSimpleClientset()
+
+	st := workloadState{
+		workloadKind: workloadKind{name: "test", namespace: "ns", kind: "Deployment"},
+		replicas:     1, generation: 1, observedGeneration: 1,
+		updatedReplicas: 1, readyReplicas: 1, createdAt: metav1.Now(),
+		selector: map[string]string{"app": "test"},
+	}
+
+	// All ready.
+	phase, _ := workloadStatePhase(ctx, client, st)
+	if phase != PhaseRunning {
+		t.Errorf("all ready: phase = %s, want Running", phase)
+	}
+
+	// Not ready, young pod (within grace period).
+	st2 := st
+	st2.readyReplicas = 0
+	st2.createdAt = young
+	st2.selector = map[string]string{}
+	phase, msg := workloadStatePhase(ctx, client, st2)
+	if phase != PhaseProvisioning {
+		t.Errorf("young not ready: phase = %s, want Provisioning (msg: %s)", phase, msg)
+	}
+
+	// Not ready, old pod (past grace period).
+	st3 := st
+	st3.readyReplicas = 0
+	st3.createdAt = old
+	st3.selector = map[string]string{}
+	phase, _ = workloadStatePhase(ctx, client, st3)
+	if phase != PhaseDegraded {
+		t.Errorf("old not ready: phase = %s, want Degraded", phase)
+	}
+
+	// Zero replicas counts as ready.
+	st4 := st
+	st4.replicas = 0
+	st4.readyReplicas = 0
+	phase, _ = workloadStatePhase(ctx, client, st4)
+	if phase != PhaseRunning {
+		t.Errorf("zero replicas: phase = %s, want Running", phase)
+	}
+}
+
+// TestDisplayWorkloadName checks that the display names match the spec:
+// "agent" for the agent StatefulSet, "buildkitd" for buildkitd, and the
+// workload name for everything else (#395).
+func TestDisplayWorkloadName(t *testing.T) {
+	cases := []struct {
+		w    workloadKind
+		want string
+	}{
+		{workloadKind{name: "dev-01", namespace: "hive-x", kind: "StatefulSet"}, "agent"},
+		{workloadKind{name: "dev-buildkitd", namespace: "hive-x-build", kind: "Deployment"}, "buildkitd"},
+		{workloadKind{name: "registry", namespace: "hive-x-registry", kind: "Deployment", capability: "registry"}, "registry"},
+		{workloadKind{name: "my-cap-deploy", namespace: "hive-x-cap", kind: "Deployment", capability: "my-cap"}, "my-cap-deploy"},
+	}
+	for _, c := range cases {
+		if got := displayWorkloadName(c.w); got != c.want {
+			t.Errorf("displayWorkloadName(%+v) = %q, want %q", c.w, got, c.want)
+		}
+	}
+}
+
+// TestPhaseForWorkload checks the phaseFor function with the new workload
+// phases, ensuring Updating is applied after an edit, and Provisioning
+// during initial create (#395).
+func TestPhaseForWorkload(t *testing.T) {
+	now := time.Now()
+	updated := now.Add(-1 * time.Minute)
+	created := now.Add(-10 * time.Minute)
+
+	// Initial create: Provisioning from workload.
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		CreatedAt: created, UpdatedAt: created,
+	}
+	phase, msg := phaseFor(spec, PhaseProvisioning, "starting: agent 0/1 ready")
+	if phase != PhaseProvisioning {
+		t.Errorf("initial create: phase = %s, want Provisioning (msg: %s)", phase, msg)
+	}
+
+	// After edit: Updating from workload.
+	spec.UpdatedAt = updated
+	phase, msg = phaseFor(spec, PhaseProvisioning, "starting: buildkitd 0/1 ready")
+	if phase != PhaseUpdating {
+		t.Errorf("after edit: phase = %s, want Updating (msg: %s)", phase, msg)
+	}
+
+	// All workloads ready.
+	phase, msg = phaseFor(spec, PhaseRunning, "")
+	if phase != PhaseRunning {
+		t.Errorf("all ready: phase = %s, want Running (msg: %s)", phase, msg)
+	}
+
+	// Hard failure: Degraded.
+	phase, msg = phaseFor(spec, PhaseDegraded, "buildkitd: ImagePullBackOff")
+	if phase != PhaseDegraded {
+		t.Errorf("degraded: phase = %s, want Degraded (msg: %s)", phase, msg)
+	}
+}
+
+// TestDegradedToRunningRecovery verifies that an instance that was Running,
+// whose buildkitd goes CrashLoopBackOff, turns Degraded, then Running again
+// once buildkitd recovers (decision 7, #395).
+func TestDegradedToRunningRecovery(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		BuildkitEnabled: true,
+		CreatedAt:       now.Add(-10 * time.Minute), UpdatedAt: now.Add(-10 * time.Minute),
+	}
+
+	client := fake.NewSimpleClientset()
+
+	// Agent STS ready.
+	agentReady := func() *appsv1.StatefulSet {
+		r := int32(1)
+		return &appsv1.StatefulSet{
+			ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 1, CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute))},
+			Spec: appsv1.StatefulSetSpec{
+				Replicas: &r,
+				Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}},
+			},
+			Status: appsv1.StatefulSetStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+		}
+	}
+	if _, err := client.AppsV1().StatefulSets("hive-bcdfghjklmnp").Create(ctx, agentReady(), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-build"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// buildkitd ready -> Running.
+	buildReady := func() *appsv1.Deployment {
+		d := int32(1)
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 1, CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute))},
+			Spec:       appsv1.DeploymentSpec{Replicas: &d, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}}},
+			Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+		}
+	}
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Create(ctx, buildReady(), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	phase, _ := computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseRunning {
+		t.Errorf("initial: phase = %s, want Running", phase)
+	}
+
+	// Simulate CrashLoopBackOff: update Deployment to 0 ready, add a pod with the failure.
+	buildDegraded := func() *appsv1.Deployment {
+		d := int32(1)
+		return &appsv1.Deployment{
+			ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 1, CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute))},
+			Spec:       appsv1.DeploymentSpec{Replicas: &d, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}}},
+			Status:     appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 0, ObservedGeneration: 1},
+		}
+	}
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Update(ctx, buildDegraded(), metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Pods("hive-bcdfghjklmnp-build").Create(ctx, &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "buildkitd-pod",
+			Namespace:         "hive-bcdfghjklmnp-build",
+			Labels:            map[string]string{"app": "buildkitd"},
+			CreationTimestamp: metav1.NewTime(now.Add(-10 * time.Minute)),
+		},
+		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
+			Name:  "buildkitd",
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+		}}},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	phase, msg := computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseDegraded {
+		t.Errorf("crash: phase = %s, want Degraded (msg: %s)", phase, msg)
+	}
+
+	// Recover: update Deployment back to ready.
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Update(ctx, buildReady(), metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Delete the degraded pod.
+	if err := client.CoreV1().Pods("hive-bcdfghjklmnp-build").Delete(ctx, "buildkitd-pod", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	phase, _ = computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseRunning {
+		t.Errorf("recovered: phase = %s, want Running", phase)
+	}
+}
+
+// TestEditWhileRolling verifies that buildkitd with updatedReplicas < replicas
+// after an edit gives Updating with the message (#395).
+func TestEditWhileRolling(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	created := now.Add(-10 * time.Minute)
+	updated := now.Add(-1 * time.Minute)
+	youngPod := now.Add(-30 * time.Second)
+
+	spec := StoredSpec{
+		Name: "dev", ID: "bcdfghjklmnp", Namespace: "hive-bcdfghjklmnp",
+		AgentType: AgentOpenCode, WorkloadName: "dev-01",
+		BuildkitEnabled: true,
+		CreatedAt:       created, UpdatedAt: updated,
+	}
+
+	client := fake.NewSimpleClientset()
+
+	r := int32(1)
+	d := int32(2)
+
+	// Agent ready.
+	if _, err := client.AppsV1().StatefulSets("hive-bcdfghjklmnp").Create(ctx, &appsv1.StatefulSet{
+		ObjectMeta: metav1.ObjectMeta{Name: "dev-01", Namespace: "hive-bcdfghjklmnp", Generation: 1, CreationTimestamp: metav1.NewTime(created)},
+		Spec:       appsv1.StatefulSetSpec{Replicas: &r, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "dev"}}},
+		Status:     appsv1.StatefulSetStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-build"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// buildkitd rolling: updatedReplicas < replicas, observedGen < generation,
+	// young pod (within grace period).
+	if _, err := client.AppsV1().Deployments("hive-bcdfghjklmnp-build").Create(ctx, &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "hive-bcdfghjklmnp-buildkitd", Namespace: "hive-bcdfghjklmnp-build", Generation: 2, CreationTimestamp: metav1.NewTime(youngPod)},
+		Spec:       appsv1.DeploymentSpec{Replicas: &d, Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "buildkitd"}}},
+		Status:     appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 1, ReadyReplicas: 1, ObservedGeneration: 1},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Young pod: no pods in fake client yet, so pod age falls back to
+	// Deployment.CreationTimestamp which is young -> Provisioning.
+	phase, msg := computePersistentWorkloadsReady(ctx, client, spec)
+	if phase != PhaseProvisioning {
+		t.Errorf("workload phase = %s, want Provisioning (msg: %s)", phase, msg)
+	}
+	// phaseFor should elevate to Updating since UpdatedAt > CreatedAt.
+	finalPhase, finalMsg := phaseFor(spec, phase, msg)
+	if finalPhase != PhaseUpdating {
+		t.Errorf("phaseFor: phase = %s, want Updating (msg: %s)", finalPhase, finalMsg)
+	}
+}
+
+// TestStatefulSetUpdatedReplicas: OnDelete StatefulSets (the agent) don't gate
+// readiness on updatedReplicas -- a pending restart is reported separately --
+// while RollingUpdate StatefulSets (capability charts) must be fully updated.
+func TestStatefulSetUpdatedReplicas(t *testing.T) {
+	onDelete := &appsv1.StatefulSet{
+		Spec:   appsv1.StatefulSetSpec{UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: appsv1.OnDeleteStatefulSetStrategyType}},
+		Status: appsv1.StatefulSetStatus{UpdatedReplicas: 0, ReadyReplicas: 1},
+	}
+	if got := statefulSetUpdatedReplicas(onDelete, 1); got != 1 {
+		t.Errorf("OnDelete with a pending restart: updatedReplicas = %d, want 1 (not gating)", got)
+	}
+	rolling := &appsv1.StatefulSet{
+		Spec:   appsv1.StatefulSetSpec{UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: appsv1.RollingUpdateStatefulSetStrategyType}},
+		Status: appsv1.StatefulSetStatus{UpdatedReplicas: 0, ReadyReplicas: 2},
+	}
+	if got := statefulSetUpdatedReplicas(rolling, 2); got != 0 {
+		t.Errorf("RollingUpdate mid-rollout: updatedReplicas = %d, want 0", got)
+	}
+	state := workloadState{replicas: 2, generation: 3, observedGeneration: 3, updatedReplicas: statefulSetUpdatedReplicas(rolling, 2), readyReplicas: 2}
+	if phase, _ := workloadStatePhase(context.Background(), fake.NewSimpleClientset(), state); phase == PhaseRunning {
+		t.Errorf("RollingUpdate StatefulSet with 0/2 updated replicas reported Running")
+	}
+}

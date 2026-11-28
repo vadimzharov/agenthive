@@ -11,8 +11,11 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
+const instanceIDLabel = "agenthive.io/instance-id"
+
 type PostRenderer struct {
-	Namespace string
+	Namespace  string
+	InstanceID string
 }
 
 var _ postrender.PostRenderer = PostRenderer{}
@@ -49,6 +52,18 @@ func (p PostRenderer) Run(manifests *bytes.Buffer) (*bytes.Buffer, error) {
 			}
 			annotations["helm.sh/resource-policy"] = "keep"
 			obj.SetAnnotations(annotations)
+		}
+		if obj.GetKind() == "Deployment" || obj.GetKind() == "StatefulSet" {
+			if p.InstanceID != "" {
+				labels := obj.GetLabels()
+				if labels == nil {
+					labels = make(map[string]string)
+				}
+				if labels[instanceIDLabel] == "" {
+					labels[instanceIDLabel] = p.InstanceID
+					obj.SetLabels(labels)
+				}
+			}
 		}
 		encoded, err := yaml.Marshal(obj.Object)
 		if err != nil {

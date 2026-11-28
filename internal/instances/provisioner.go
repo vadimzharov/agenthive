@@ -55,6 +55,7 @@ type Provisioner struct {
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
+	workloadClient    client.Client
 	capabilityCharts  capabilityChartInstaller
 	// Cached server version for feature-gate checks (e.g. native
 	// sidecars require >= 1.29). Populated lazily; only successful
@@ -87,6 +88,12 @@ func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig 
 // capabilities from AgentCapability objects (#325).
 func (p *Provisioner) SetCapabilityClient(c client.Client, namespace string) {
 	p.extensionRenderer = NewExtensionRenderer(c, namespace)
+}
+
+// SetWorkloadClient sets the controller-runtime cached client used to list
+// Deployments and StatefulSets for workload readiness checks (#395).
+func (p *Provisioner) SetWorkloadClient(c client.Client) {
+	p.workloadClient = c
 }
 
 // loadExtensionEntries returns the list of valid AgentCapability CRs as
