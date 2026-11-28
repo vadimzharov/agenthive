@@ -642,7 +642,8 @@ pod_has_running_container() {
     jq -e --arg container "$container" '
         any(.items[]?;
             any(.spec.containers[]?; .name==$container) and
-            any(.status.containerStatuses[]?; .name==$container))
+            any(.status.containerStatuses[]?;
+                .name==$container and (.ready == true or .state.running != null)))
     ' <<<"$pods_json" >/dev/null 2>&1
 }
 
@@ -1326,9 +1327,11 @@ run_self_test() {
     assert_eq 'other instance panic is only noted' other:inst-other "$(classify_controller_panic "$panic_other" 'inst-own')"
     assert_eq 'panic without instance is attributed to row' unknown "$(classify_controller_panic "$panic_unknown" 'inst-own')"
     local pod_json
-    pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server"}]}}]}'
+    pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server","ready":true}]}}]}'
     pod_has_running_container "$pod_json" code-server && owned=yes || owned=no
-    assert_eq 'code-server sidecar exists in a pod' yes "$owned"
+    assert_eq 'ready code-server sidecar exists in a pod' yes "$owned"
+    pod_has_running_container '{"items":[{"spec":{"containers":[{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"code-server","ready":false,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}' code-server && owned=yes || owned=no
+    assert_eq 'not-ready code-server sidecar is rejected' no "$owned"
     pod_has_running_container '{"items":[{"spec":{"containers":[{"name":"agent"}]},"status":{"containerStatuses":[{"name":"agent"}]}}]}' code-server && owned=yes || owned=no
     assert_eq 'code-server sidecar missing from pod' no "$owned"
 
