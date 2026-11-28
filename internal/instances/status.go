@@ -296,10 +296,19 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 	for _, namespace := range nsNames {
 		capability := nsToCapability[namespace]
 
-		// Check namespace exists via cached client.
+		// Check namespace exists via cached client, falling back to the
+		// clientset when the cache doesn't know about it yet.
 		ns := &corev1.Namespace{}
-		if err := p.workloadClient.Get(ctx, client.ObjectKey{Name: namespace}, ns); err != nil {
-			if apierrors.IsNotFound(err) {
+		nsErr := p.workloadClient.Get(ctx, client.ObjectKey{Name: namespace}, ns)
+		if nsErr != nil && !apierrors.IsNotFound(nsErr) {
+			// Cache may not know about the namespace; try clientset.
+			if !strings.Contains(nsErr.Error(), "unknown namespace for the cache") {
+				return nil, "", fmt.Errorf("checking namespace %s: %w", namespace, nsErr)
+			}
+			ns, nsErr = p.k8s.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+		}
+		if nsErr != nil {
+			if apierrors.IsNotFound(nsErr) {
 				// For base workloads, check if any workload in this namespace is expected.
 				for _, w := range baseWorkloads(spec) {
 					if w.namespace == namespace {
@@ -312,16 +321,32 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 				}
 				continue
 			}
-			return nil, "", fmt.Errorf("checking namespace %s: %w", namespace, err)
+			return nil, "", fmt.Errorf("checking namespace %s: %w", namespace, nsErr)
 		}
 
 		deployments := &appsv1.DeploymentList{}
 		statefulSets := &appsv1.StatefulSetList{}
 		if err := p.workloadClient.List(ctx, deployments, client.InNamespace(namespace)); err != nil {
-			return nil, "", fmt.Errorf("listing Deployments in %s: %w", namespace, err)
+			// The cached client may not know about a freshly-created
+			// namespace yet; fall back to the clientset.
+			if !strings.Contains(err.Error(), "unknown namespace for the cache") {
+				return nil, "", fmt.Errorf("listing Deployments in %s: %w", namespace, err)
+			}
+			depList, csErr := p.k8s.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{})
+			if csErr != nil {
+				return nil, "", fmt.Errorf("listing Deployments in %s: %w", namespace, csErr)
+			}
+			deployments = depList
 		}
 		if err := p.workloadClient.List(ctx, statefulSets, client.InNamespace(namespace)); err != nil {
-			return nil, "", fmt.Errorf("listing StatefulSets in %s: %w", namespace, err)
+			if !strings.Contains(err.Error(), "unknown namespace for the cache") {
+				return nil, "", fmt.Errorf("listing StatefulSets in %s: %w", namespace, err)
+			}
+			stsList, csErr := p.k8s.AppsV1().StatefulSets(namespace).List(ctx, metav1.ListOptions{})
+			if csErr != nil {
+				return nil, "", fmt.Errorf("listing StatefulSets in %s: %w", namespace, csErr)
+			}
+			statefulSets = stsList
 		}
 		if capability != "" {
 			p.labelCapabilityWorkloads(ctx, spec, ns, deployments.Items, statefulSets.Items)
