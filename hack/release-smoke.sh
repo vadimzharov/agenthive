@@ -913,6 +913,112 @@ run_edit_restart() {
     cleanup_row_ids "$row"
 }
 
+run_stop_start() {
+    local start=$SECONDS payload instance id row=stop-start sandbox_ns
+    # Create opencode with buildkit + sandbox
+    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",buildkitEnabled:true,k8sSandboxEnabled:true}')
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'create failed'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    id=$(jq -r '.spec.id' <<<"$instance")
+    sandbox_ns="hive-$id-sandbox"
+
+    # Put a Deployment (replicas 2) and a bare Pod into the sandbox
+    kubectl -n "$sandbox_ns" create deployment web --image=busybox:1.36 --replicas=2 --command -- sh -c 'sleep infinity' --dry-run=client -o yaml | kubectl apply -f - 2>/dev/null || true
+    kubectl -n "$sandbox_ns" run debug-pod --image=busybox:1.36 --command -- sh -c 'sleep infinity' --dry-run=client -o yaml | kubectl apply -f - 2>/dev/null || true
+
+    # stop-preview
+    local preview
+    preview=$(ah_curl_short "$AH/api/instances/$id/stop-preview") || true
+    local preview_ns
+    preview_ns=$(jq -r '.sandboxNamespace // empty' <<<"$preview")
+    if [[ "$preview_ns" != "$sandbox_ns" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "stop-preview sandboxNamespace=$preview_ns, want $sandbox_ns"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Stop
+    local http_code
+    http_code=$(ah_curl_short -X POST "$AH/api/instances/$id/stop" -w '%{http_code}' -o /dev/null -H 'Content-Type: application/json') || http_code=000
+    if [[ "$http_code" != "202" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "stop returned $http_code"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Poll until Stopped
+    local elapsed=0 phase
+    while ((elapsed < 300)); do
+        phase=$(ah_curl_short "$AH/api/instances/$id" | jq -r '.status.phase // empty') || true
+        if [[ "$phase" == "Stopped" ]]; then
+            break
+        fi
+        sleep 5
+        elapsed=$((elapsed + 5))
+    done
+    if [[ "$phase" != "Stopped" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "phase=$phase, want Stopped"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Assert sandbox Deployment replicas are 0
+    local web_replicas
+    web_replicas=$(kubectl get deploy web -n "$sandbox_ns" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "missing")
+    if [[ "$web_replicas" != "0" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "web replicas=$web_replicas, want 0"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Assert bare Pod still running
+    local pod_phase
+    pod_phase=$(kubectl get pod debug-pod -n "$sandbox_ns" -o jsonpath='{.status.phase}' 2>/dev/null || echo "missing")
+    if [[ "$pod_phase" == "missing" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'bare Pod debug-pod missing (should keep running)'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Start
+    http_code=$(ah_curl_short -X POST "$AH/api/instances/$id/start" -w '%{http_code}' -o /dev/null -H 'Content-Type: application/json') || http_code=000
+    if [[ "$http_code" != "202" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "start returned $http_code"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Poll until Running
+    elapsed=0
+    while ((elapsed < 300)); do
+        phase=$(ah_curl_short "$AH/api/instances/$id" | jq -r '.status.phase // empty') || true
+        if [[ "$phase" == "Running" ]]; then
+            break
+        fi
+        sleep 5
+        elapsed=$((elapsed + 5))
+    done
+    if [[ "$phase" != "Running" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "phase after start=$phase, want Running"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    # Assert sandbox Deployment replicas restored to 2
+    web_replicas=$(kubectl get deploy web -n "$sandbox_ns" -o jsonpath='{.spec.replicas}' 2>/dev/null || echo "missing")
+    if [[ "$web_replicas" != "2" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "web replicas after start=$web_replicas, want 2"
+        cleanup_row_ids "$row"
+        return 0
+    fi
+
+    pass_row "$row" "$((SECONDS-start))s" 'stop-preview OK, Stopped, replicas 0, bare Pod kept, Started, replicas restored to 2'
+    cleanup_row_ids "$row"
+}
+
 manifest_resources() {
     awk '
         /^kind: / { kind=$2 }
@@ -1251,6 +1357,7 @@ run_row() {
          create-registry) run_capability_row "$row_name" registryEnabled ;;
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
+        stop-start) run_stop_start ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -1869,7 +1976,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
