@@ -403,7 +403,7 @@ func TestCaptureTaskResultSetsWorkloadMessage(t *testing.T) {
 
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        jobName, Namespace: spec.Namespace, UID: "job-uid",
+			Name: jobName, Namespace: spec.Namespace, UID: "job-uid",
 			Annotations: map[string]string{"agenthive.io/task-run": "1"},
 		},
 		Status: batchv1.JobStatus{Failed: 1},
@@ -414,18 +414,18 @@ func TestCaptureTaskResultSetsWorkloadMessage(t *testing.T) {
 
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "task-pod", Namespace: spec.Namespace,
-			Labels:    map[string]string{"job-name": jobName},
+			Name: "task-pod", Namespace: spec.Namespace,
+			Labels: map[string]string{"job-name": jobName},
 			OwnerReferences: []metav1.OwnerReference{
 				{APIVersion: "batch/v1", Kind: "Job", Name: jobName, UID: "job-uid"},
 			},
 		},
 		Spec: corev1.PodSpec{Containers: []corev1.Container{{
 			Name: "agent",
-			Env: []corev1.EnvVar{{Name: "AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS", Value: "300"}},
+			Env:  []corev1.EnvVar{{Name: "AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS", Value: "300"}},
 		}}},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
-			Name: "agent",
+			Name:  "agent",
 			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 42}},
 		}}},
 	}
@@ -461,13 +461,21 @@ func TestCaptureTaskResultOtherExitCodeNoMessage(t *testing.T) {
 		Mode: "task", TaskRun: 1, TaskStatus: "Running",
 	}
 	createTestCR(t, p, spec, 1, "req-1")
+	cr, err := p.store.GetCR(ctx, spec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cr.Status.WorkloadMessage = "task finished -- waiting for output to be captured"
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := client.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: spec.Namespace}}, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        jobName, Namespace: spec.Namespace, UID: "job-uid",
+			Name: jobName, Namespace: spec.Namespace, UID: "job-uid",
 			Annotations: map[string]string{"agenthive.io/task-run": "1"},
 		},
 		Status: batchv1.JobStatus{Failed: 1},
@@ -478,12 +486,12 @@ func TestCaptureTaskResultOtherExitCodeNoMessage(t *testing.T) {
 
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "task-pod", Namespace: spec.Namespace,
-			Labels:    map[string]string{"job-name": jobName},
+			Name: "task-pod", Namespace: spec.Namespace,
+			Labels:          map[string]string{"job-name": jobName},
 			OwnerReferences: []metav1.OwnerReference{{APIVersion: "batch/v1", Kind: "Job", Name: jobName, UID: "job-uid"}},
 		},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
-			Name: "agent",
+			Name:  "agent",
 			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 1}},
 		}}},
 	}
@@ -498,7 +506,7 @@ func TestCaptureTaskResultOtherExitCodeNoMessage(t *testing.T) {
 	if !finished {
 		t.Fatal("expected captureTaskResult to return true")
 	}
-	cr, err := p.store.GetCR(ctx, spec.ID)
+	cr, err = p.store.GetCR(ctx, spec.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +533,7 @@ func TestCaptureTaskResultSucceededNoMessage(t *testing.T) {
 
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        jobName, Namespace: spec.Namespace, UID: "job-uid",
+			Name: jobName, Namespace: spec.Namespace, UID: "job-uid",
 			Annotations: map[string]string{"agenthive.io/task-run": "1"},
 		},
 		Status: batchv1.JobStatus{Succeeded: 1},
@@ -536,12 +544,12 @@ func TestCaptureTaskResultSucceededNoMessage(t *testing.T) {
 
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "task-pod", Namespace: spec.Namespace,
-			Labels:    map[string]string{"job-name": jobName},
+			Name: "task-pod", Namespace: spec.Namespace,
+			Labels:          map[string]string{"job-name": jobName},
 			OwnerReferences: []metav1.OwnerReference{{APIVersion: "batch/v1", Kind: "Job", Name: jobName, UID: "job-uid"}},
 		},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
-			Name: "agent",
+			Name:  "agent",
 			State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 0}},
 		}}},
 	}
@@ -946,5 +954,51 @@ func TestTaskWaitScriptExists(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "exit 43") {
 		t.Error("task-wait.sh missing exit 43")
+	}
+}
+
+// TestTaskWaitShellInvalidTimeout verifies that when the timeout env var is
+// not a number (e.g. "5m"), the script warns and falls back to 300s.
+func TestTaskWaitShellInvalidTimeout(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, charts.AgentHiveInstanceFS); err != nil {
+		t.Fatal(err)
+	}
+	src, err := os.ReadFile(dir + "/agenthive-instance/files/task-wait.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	waitPath := filepath.Join(dir, "task-wait.sh")
+	if err := os.WriteFile(waitPath, src, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	wrapper := `#!/bin/sh
+AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS="5m"
+AGENTHIVE_BUILDKIT_ENABLED=true
+BUILDKIT_HOST=tcp://localhost:1234
+
+sleep() { :; }
+
+. ` + filepath.Join(dir, "task-wait.sh") + `
+`
+
+	wrapperPath := filepath.Join(dir, "test-invalid-timeout.sh")
+	if err := os.WriteFile(wrapperPath, []byte(wrapper), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command("sh", wrapperPath)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatal("expected non-zero exit code")
+	}
+	output := string(out)
+	if !strings.Contains(output, "invalid readiness timeout") {
+		t.Fatalf("expected warning about invalid timeout, got:\n%s", output)
+	}
+	if !strings.Contains(output, "timed out waiting for buildkitd after 300s") {
+		t.Fatalf("expected fallback to 300s, got:\n%s", output)
 	}
 }

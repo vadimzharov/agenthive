@@ -13,6 +13,9 @@ wait_for_workload() {
     workload=$1
     probe=$2
     timeout=${AGENTHIVE_TASK_READINESS_TIMEOUT_SECONDS:-300}
+    case "$timeout" in
+        ''|*[!0-9]*) printf 'WARNING: invalid readiness timeout %s, using 300s\n' "$timeout" >&2; timeout=300 ;;
+    esac
     elapsed=0
     next_log=0
     while [ "$elapsed" -lt "$timeout" ]; do
