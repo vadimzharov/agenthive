@@ -615,6 +615,29 @@ func TestRequiresToolbox(t *testing.T) {
 	}
 }
 
+// TestCapabilityValidationDeterministic verifies that capability validation
+// errors are deterministic across multiple runs (no map iteration flakiness).
+func TestCapabilityValidationDeterministic(t *testing.T) {
+	spec := StoredSpec{
+		Capabilities: map[string]json.RawMessage{
+			"toolbox":          json.RawMessage(`{}`),
+			"browser":          json.RawMessage(`{}`),
+			"browser-headless": json.RawMessage(`{}`),
+		},
+		AgentType: AgentOpenCode,
+	}
+	wantErr := "capabilities.browser: conflicts with capabilities.browser-headless"
+	for i := 0; i < 50; i++ {
+		err := validateCapabilitiesMap(&spec, spec.AgentType, "persistent")
+		if err == nil {
+			t.Fatalf("iteration %d: expected error, got nil", i)
+		}
+		if err.Error() != wantErr {
+			t.Fatalf("iteration %d: error = %q, want %q", i, err.Error(), wantErr)
+		}
+	}
+}
+
 // --- terminal on claude/codex is now accepted ---
 
 func TestTerminalOnClaude(t *testing.T) {
