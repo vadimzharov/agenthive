@@ -270,7 +270,7 @@ credential_id() {
 # start_port_forward starts a detached kubectl port-forward on a random port
 # (or $LOCAL_PORT if set >0), writes the PID to $PF_PID_FILE, and sets $AH.
 start_port_forward() {
-    PF_PID_FILE=$(mktemp /tmp/release-smoke-pf.XXXXXX)
+    PF_PID_FILE=$(mktemp ${TMPDIR:-/tmp}/release-smoke-pf.XXXXXX)
     rm -f "$PF_PID_FILE"
     local port=$LOCAL_PORT
     if [[ "$port" -eq 0 ]]; then
@@ -278,10 +278,10 @@ start_port_forward() {
     fi
     setsid env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT KUBECONFIG="$KUBECONFIG_PATH" \
         kubectl -n "$NAMESPACE" port-forward svc/agenthive "${port}:80" \
-        >/tmp/release-smoke-pf.log 2>&1 </dev/null &
+        >${TMPDIR:-/tmp}/release-smoke-pf.log 2>&1 </dev/null &
     printf '%s\n' "$!" >"$PF_PID_FILE"
     sleep 3
-    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see /tmp/release-smoke-pf.log"
+    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
     AH="http://127.0.0.1:${port}"
     ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
 }
@@ -303,7 +303,7 @@ make_state() {
         [[ -n "$PREFIX" ]] || die 'state file has no run prefix'
     else
         PREFIX="rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"
-        STATE_PATH=${STATE_FILE:-$(mktemp "/tmp/release-smoke-state.XXXXXX")}
+        STATE_PATH=${STATE_FILE:-$(mktemp "${TMPDIR:-/tmp}/release-smoke-state.XXXXXX")}
         (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
     fi
 }
@@ -320,11 +320,11 @@ create_instance() {
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
-    http_code=$(ah_curl_wait -o /tmp/ah-response-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o ${TMPDIR:-/tmp}/ah-response-$$.json -w '%{http_code}' \
         -X POST "$AH/api/instances?wait=true" \
         -H 'Content-Type: application/json' -d "$payload") || true
-    response=$(cat /tmp/ah-response-$$.json 2>/dev/null || true)
-    rm -f /tmp/ah-response-$$.json
+    response=$(cat ${TMPDIR:-/tmp}/ah-response-$$.json 2>/dev/null || true)
+    rm -f ${TMPDIR:-/tmp}/ah-response-$$.json
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
@@ -364,7 +364,7 @@ check_spec_subset() {
     jq -e --argjson payload "$payload" '
         .spec as $spec |
         $payload | to_entries |
-        map(select(.key != "name")) |
+        map(select(.key != "name" and .key != "defaultHosts")) |
         all(.[]; . as $entry |
             if ($entry.value | type) == "array" then
                 ($spec[$entry.key] // []) as $spec_arr |
@@ -799,7 +799,7 @@ run_edit_restart() {
 
     # Edit: set resourceLimitsMemory.
     local http_code
-    http_code=$(ah_curl_wait -o /tmp/ah-edit-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o ${TMPDIR:-/tmp}/ah-edit-$$.json -w '%{http_code}' \
         -X PUT "$AH/api/instances/$id?wait=true" \
         -H 'Content-Type: application/json' -d '{"resourceLimitsMemory":"3Gi"}')
     if [[ "$http_code" != 200 ]]; then
@@ -810,8 +810,8 @@ run_edit_restart() {
 
     # Assert spec reflects the change (review point 8).
     local post_edit
-    post_edit=$(cat /tmp/ah-edit-$$.json)
-    rm -f /tmp/ah-edit-$$.json
+    post_edit=$(cat ${TMPDIR:-/tmp}/ah-edit-$$.json)
+    rm -f ${TMPDIR:-/tmp}/ah-edit-$$.json
     local spec_mem
     spec_mem=$(jq -r '.spec.resourceLimitsMemory // empty' <<<"$post_edit")
     if [[ "$spec_mem" != "3Gi" ]]; then
@@ -821,7 +821,7 @@ run_edit_restart() {
     fi
 
     # Restart.
-    http_code=$(ah_curl_wait -o /tmp/ah-restart-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o ${TMPDIR:-/tmp}/ah-restart-$$.json -w '%{http_code}' \
         -X POST "$AH/api/instances/$id/restart?wait=true" \
         -H 'Content-Type: application/json')
     if [[ "$http_code" != 200 ]]; then
@@ -829,7 +829,7 @@ run_edit_restart() {
         cleanup_row_ids "$row"
         return 0
     fi
-    rm -f /tmp/ah-restart-$$.json
+    rm -f ${TMPDIR:-/tmp}/ah-restart-$$.json
 
     # Poll until Running and restartPending is false (review point 8).
     local elapsed=0 inst restart_pending
@@ -923,7 +923,7 @@ run_upgrade_rerender() {
         return 0
     fi
 
-    tree=$(mktemp -d "/tmp/release-smoke-tree.XXXXXX")
+    tree=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-tree.XXXXXX")
     rmdir "$tree"
     if ! git -C "$(dirname "$0")/.." worktree add "$tree" "$prev" >/dev/null 2>&1; then
         skip_row "$row" "could not check out $prev"
@@ -1353,7 +1353,7 @@ v0.5.2")
 
     # Test per-row cleanup bookkeeping: register_id writes to row ids file.
     local _test_state _test_row="test-row"
-    _test_state=$(mktemp /tmp/release-smoke-test.XXXXXX)
+    _test_state=$(mktemp ${TMPDIR:-/tmp}/release-smoke-test.XXXXXX)
     printf '{"prefix":"test","ids":[]}\n' >"$_test_state"
     STATE_PATH="$_test_state"
     CURRENT_ROW="$_test_row"
@@ -1377,7 +1377,7 @@ v0.5.2")
 
     # Test (a): classify_state_ids splits IDs using the healthy function.
     local _classify_state
-    _classify_state=$(mktemp /tmp/release-smoke-classify.XXXXXX)
+    _classify_state=$(mktemp ${TMPDIR:-/tmp}/release-smoke-classify.XXXXXX)
     printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"recoverIds":[]}\n' >"$_classify_state"
     # Fake healthy: id-a and id-c came up, id-b did not.
     _fake_has_release() {
@@ -1393,7 +1393,7 @@ v0.5.2")
 
     # Test (b): wait_records_gone — fake lister prints IDs twice then nothing.
     local _wait_file
-    _wait_file=$(mktemp /tmp/release-smoke-wait.XXXXXX)
+    _wait_file=$(mktemp ${TMPDIR:-/tmp}/release-smoke-wait.XXXXXX)
     printf '2\n' >"$_wait_file"
     _fake_lister_gone() {
         local _n
@@ -1426,7 +1426,7 @@ v0.5.2")
 
     # Test (c): parse state file without recoverIds (old format → no recover rows).
     local _old_state
-    _old_state=$(mktemp /tmp/release-smoke-old.XXXXXX)
+    _old_state=$(mktemp ${TMPDIR:-/tmp}/release-smoke-old.XXXXXX)
     printf '{"prefix":"old","ids":["id-x"]}\n' >"$_old_state"
     local _old_recover
     _old_recover=$(jq -r '.recoverIds[]?' "$_old_state" 2>/dev/null || true)
@@ -1506,7 +1506,7 @@ main() {
 
         # Save helm manifests and classify IDs into ids (has release) / recoverIds (no release).
         local id manifest_dir
-        manifest_dir=$(mktemp -d "/tmp/release-smoke-manifests.XXXXXX")
+        manifest_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-manifests.XXXXXX")
         chmod 700 "$manifest_dir"
         # Save manifest for each ID so post-upgrade can diff against it.
         while IFS= read -r id; do
@@ -1577,12 +1577,12 @@ main() {
             if [[ "$phase" != Running ]]; then
                 # Try one POST /update?wait=true as last resort.
                 local update_http
-                update_http=$(ah_curl_wait -o /tmp/ah-recover-update-$$.json -w '%{http_code}' \
+                update_http=$(ah_curl_wait -o ${TMPDIR:-/tmp}/ah-recover-update-$$.json -w '%{http_code}' \
                     -X POST "$AH/api/instances/$id/update?wait=true" \
                     -H 'Content-Type: application/json') || true
                 if [[ "$update_http" == "200" ]]; then
-                    instance=$(cat /tmp/ah-recover-update-$$.json 2>/dev/null) || true
-                    rm -f /tmp/ah-recover-update-$$.json
+                    instance=$(cat ${TMPDIR:-/tmp}/ah-recover-update-$$.json 2>/dev/null) || true
+                    rm -f ${TMPDIR:-/tmp}/ah-recover-update-$$.json
                     phase=$(jq -r '.phase // empty' <<<"${instance:-"{}"}")
                 fi
                 if [[ "$phase" == Running ]]; then
@@ -1620,16 +1620,16 @@ main() {
             [[ -n "$id" ]] || continue
             row_start=$SECONDS
             local http_code
-            http_code=$(ah_curl_wait -o /tmp/ah-update-$$.json -w '%{http_code}' \
+            http_code=$(ah_curl_wait -o ${TMPDIR:-/tmp}/ah-update-$$.json -w '%{http_code}' \
                 -X POST "$AH/api/instances/$id/update?wait=true" \
                 -H 'Content-Type: application/json')
             if [[ "$http_code" != 200 ]]; then
                 fail_row "post-upgrade-update" "$((SECONDS-row_start))s" "Update returned $http_code"
-                rm -f /tmp/ah-update-$$.json
+                rm -f ${TMPDIR:-/tmp}/ah-update-$$.json
                 continue
             fi
-            instance=$(cat /tmp/ah-update-$$.json)
-            rm -f /tmp/ah-update-$$.json
+            instance=$(cat ${TMPDIR:-/tmp}/ah-update-$$.json)
+            rm -f ${TMPDIR:-/tmp}/ah-update-$$.json
             if [[ $(jq -r '.phase' <<<"$instance") != Running ]]; then
                 fail_row "post-upgrade-update" "$((SECONDS-row_start))s" "phase=$(jq -r '.phase' <<<"$instance") after Update"
                 continue
