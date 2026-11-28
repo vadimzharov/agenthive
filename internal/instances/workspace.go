@@ -120,6 +120,21 @@ func (p *Provisioner) WorkspaceStatus(ctx context.Context, id string) (Workspace
 	return p.workspaceStatusForPod(*spec, pod, time.Now()), nil
 }
 
+func (s *workspaceSessions) reset(id string, now time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.byID == nil {
+		s.byID = map[string]*workspaceSession{}
+	}
+	s.byID[id] = &workspaceSession{lastDetached: now}
+}
+
+func (s *workspaceSessions) delete(id string) {
+	s.mu.Lock()
+	delete(s.byID, id)
+	s.mu.Unlock()
+}
+
 func workspaceCredentialNames(spec StoredSpec) WorkspaceCredentials {
 	return WorkspaceCredentials{Env: append([]string{}, spec.EnvCredentialNames...), SSH: nonEmptyCredentialName(spec.SSHCredentialName), Registry: append([]string{}, spec.DockerConfigCredentialNames...)}
 }
@@ -262,11 +277,15 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 	labels := map[string]string{"agenthive.io/instance-id": spec.ID, workspaceRoleLabel: "true"}
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: p.workspacePodName(spec.ID), Namespace: spec.Namespace, Labels: labels}, Spec: corev1.PodSpec{RestartPolicy: corev1.RestartPolicyAlways, AutomountServiceAccountToken: ptrBool(false), SecurityContext: &corev1.PodSecurityContext{RunAsUser: ptrI64(1000), RunAsGroup: ptrI64(1000), RunAsNonRoot: ptrBool(true), FSGroup: ptrI64(1000), SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}}, Volumes: volumes, Containers: []corev1.Container{{Name: workspaceContainer, Image: image, Command: []string{"sh", "-c", workspacePrepareCommand}, Env: workspaceEnvironment(toolRoot, path), EnvFrom: envFrom, VolumeMounts: mounts, SecurityContext: workspaceSecurityContext()}}, InitContainers: append(initContainers, workspaceInitContainers(image, spec)...)}}
 	created, err := p.k8s.CoreV1().Pods(spec.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+	newPod := err == nil
 	if apierrors.IsAlreadyExists(err) {
 		created, err = p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
 	}
 	if err != nil {
 		return WorkspaceStatus{}, err
+	}
+	if newPod {
+		p.workspaceSessions.reset(id, time.Now())
 	}
 	p.workspaceSessions.mu.Lock()
 	if p.workspaceSessions.started.IsZero() {
@@ -308,7 +327,11 @@ func (p *Provisioner) CloseWorkspace(ctx context.Context, id string) error {
 	if err := p.k8s.CoreV1().Pods(spec.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	return p.waitForPodGone(ctx, spec.Namespace, pod.Name)
+	err = p.waitForPodGone(ctx, spec.Namespace, pod.Name)
+	if err == nil || apierrors.IsNotFound(err) {
+		p.workspaceSessions.delete(id)
+	}
+	return err
 }
 
 func (p *Provisioner) AttachWorkspaceExec(id string) {
@@ -393,7 +416,9 @@ func (p *Provisioner) reapWorkspaces(ctx context.Context, now time.Time) error {
 		active := sess != nil && sess.attached > 0
 		p.workspaceSessions.mu.Unlock()
 		if now.Sub(pod.CreationTimestamp.Time) >= workspaceMaxLifetime || (!active && now.Sub(since) >= workspaceIdleTimeout) || pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
-			_ = p.k8s.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{})
+			if err := p.k8s.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{}); err == nil || apierrors.IsNotFound(err) {
+				p.workspaceSessions.delete(id)
+			}
 		}
 	}
 	return nil
