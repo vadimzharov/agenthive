@@ -4,6 +4,13 @@ Every release candidate is tested against the full matrix below. The
 `hack/release-smoke.sh` script drives the matrix and prints a markdown
 pass/fail table.
 
+At the end of each row the script checks AgentHive's controller logs for
+`Observed a panic` or `panic:` lines since that row began. A panic that names
+one of the row's instance IDs, or names no instance, fails the row. Panics
+that name another instance are noted without changing the row result. The final
+`controller-panics` row reports the total panic count and observed instance
+IDs. If logs cannot be read, the row detail records that fact.
+
 ## Marker ConfigMap
 
 The script refuses to run unless the target cluster carries a marker
@@ -58,9 +65,9 @@ unless `--rows` selects a subset.
 | `create-codex-browser-off` | POST with `agentType:codex`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
 | `create-codex-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
 | `create-buildkit` | POST with `buildkitEnabled:true`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
-| `create-registry` | POST with `registryEnabled:true`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent | — | ~2 min |
+| `create-registry` | POST with `registryEnabled:true`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent. The built-in registry has no public surface in the capability catalog, so no route is expected. | — | ~2 min |
 | `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
-| `create-codeserver` | POST with `codeServerEnabled:true`. | `phase=Running`, code-server pod exists | — | ~2 min |
+| `create-codeserver` | POST with `code-server.ide.external:true` and an explicit host under the configured domain. SKIP if no public domain/routing is configured. | `phase=Running`, an agent pod has the code-server sidecar container, route (HTTPRoute with matching configured parentRefs or Ingress) exists for the host, and the API's `codeServerUrl` contains that host | Public domain and routing settings | ~2 min |
 | `create-terminal` | POST with `opencodeTerminalEnabled:true`. | `phase=Running`, `terminalEnabled:true` in response | — | ~2 min |
 | `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |
 | `edit-restart` | Create opencode, PUT `resourceLimitsMemory:3Gi`, POST restart. | `phase=Running`, `restartPending:false`, spec reflects change, pod UID changed | — | ~2 min |

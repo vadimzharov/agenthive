@@ -27,6 +27,8 @@ PF_PID_FILE=""
 STATE_PATH=""
 FAILURES=0
 RESULTS=()
+CONTROLLER_PANIC_COUNT=0
+declare -A CONTROLLER_PANIC_IDS=()
 
 usage() {
     printf '%s\n' \
@@ -158,7 +160,6 @@ cleanup_row_ids() {
         [[ -n "$id" ]] || continue
         delete_instance_via_api "$id" 120
     done < "$row_ids_file"
-    rm -f "$row_ids_file"
 }
 
 stop_port_forward() {
@@ -270,7 +271,7 @@ credential_id() {
 # start_port_forward starts a detached kubectl port-forward on a random port
 # (or $LOCAL_PORT if set >0), writes the PID to $PF_PID_FILE, and sets $AH.
 start_port_forward() {
-    PF_PID_FILE=$(mktemp /tmp/release-smoke-pf.XXXXXX)
+    PF_PID_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-pf.XXXXXX")
     rm -f "$PF_PID_FILE"
     local port=$LOCAL_PORT
     if [[ "$port" -eq 0 ]]; then
@@ -278,10 +279,10 @@ start_port_forward() {
     fi
     setsid env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT KUBECONFIG="$KUBECONFIG_PATH" \
         kubectl -n "$NAMESPACE" port-forward svc/agenthive "${port}:80" \
-        >/tmp/release-smoke-pf.log 2>&1 </dev/null &
+        >"${TMPDIR:-/tmp}/release-smoke-pf.log" 2>&1 </dev/null &
     printf '%s\n' "$!" >"$PF_PID_FILE"
     sleep 3
-    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see /tmp/release-smoke-pf.log"
+    kill -0 "$(<"$PF_PID_FILE")" 2>/dev/null || die "port-forward failed; see ${TMPDIR:-/tmp}/release-smoke-pf.log"
     AH="http://127.0.0.1:${port}"
     ah_curl_short "$AH/healthz" >/dev/null || die 'AgentHive API is not reachable through the port-forward'
 }
@@ -303,7 +304,7 @@ make_state() {
         [[ -n "$PREFIX" ]] || die 'state file has no run prefix'
     else
         PREFIX="rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"
-        STATE_PATH=${STATE_FILE:-$(mktemp "/tmp/release-smoke-state.XXXXXX")}
+        STATE_PATH=${STATE_FILE:-$(mktemp "${TMPDIR:-/tmp}/release-smoke-state.XXXXXX")}
         (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
     fi
 }
@@ -320,11 +321,11 @@ create_instance() {
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
-    http_code=$(ah_curl_wait -o /tmp/ah-response-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-response-$$.json" -w '%{http_code}' \
         -X POST "$AH/api/instances?wait=true" \
         -H 'Content-Type: application/json' -d "$payload") || true
-    response=$(cat /tmp/ah-response-$$.json 2>/dev/null || true)
-    rm -f /tmp/ah-response-$$.json
+    response=$(cat "${TMPDIR:-/tmp}/ah-response-$$.json" 2>/dev/null || true)
+    rm -f "${TMPDIR:-/tmp}/ah-response-$$.json"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
@@ -557,8 +558,8 @@ run_capability_row() {
             fi
             ;;
         codeServerEnabled)
-            # Check code-server pod exists.
-            if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' >/dev/null 2>&1; then
+            # Check code-server pod exists. kubectl succeeds for an empty list.
+            if ! kubectl get pods -n "hive-$id" -l 'app.kubernetes.io/component=code-server' -o name 2>/dev/null | grep -q .; then
                 fail_row "$row" "$((SECONDS-start))s" 'code-server pod not found'
                 cleanup_row_ids "$row"
                 return 0
@@ -593,6 +594,122 @@ run_capability_row() {
             ;;
     esac
     pass_row "$row" "$((SECONDS-start))s" "$field enabled"
+    cleanup_row_ids "$row"
+}
+
+http_route_has_surface() {
+    local route_json=$1 host=$2 parents_json=$3
+    jq -e --arg host "$host" --argjson parents "$parents_json" '
+        def same_parent($a; $b):
+            $a.name==$b.name and
+            (($a.namespace // "")==($b.namespace // "")) and
+            (($a.sectionName // "")==($b.sectionName // ""));
+        any(.items[]?;
+            ((.spec.hostnames // [] | index($host)) != null) and
+            ((.spec.parentRefs // []) as $actual | ($actual|length)>0 and
+             ($actual|length)==($parents|length) and
+             all($actual[]; . as $ref | any($parents[]; same_parent($ref;.))) and
+             all($parents[]; . as $ref | any($actual[]; same_parent($ref;.)))))
+    ' <<<"$route_json" >/dev/null 2>&1
+}
+
+first_controller_panic() {
+    grep -m1 -E 'Observed a panic|panic:' <<<"$1" || true
+}
+
+count_controller_panics() {
+    grep -Ec 'Observed a panic|panic:' <<<"$1" || true
+}
+
+panic_instance_id() {
+    sed -n 's/.*"AgentInstance"={[^}]*"name"="\([^"]*\)".*/\1/p' <<<"$1"
+}
+
+classify_controller_panic() {
+    local line=$1 own_ids=$2 id
+    id=$(panic_instance_id "$line")
+    if [[ -z "$id" ]]; then
+        printf 'unknown'
+    elif grep -Fxq -- "$id" <<<"$own_ids"; then
+        printf 'own:%s' "$id"
+    else
+        printf 'other:%s' "$id"
+    fi
+}
+
+pod_has_running_container() {
+    local pods_json=$1 container=$2
+    jq -e --arg container "$container" '
+        any(.items[]?;
+            any(.spec.containers[]?; .name==$container) and
+            any(.status.containerStatuses[]?;
+                .name==$container and (.ready == true or .state.running != null)))
+    ' <<<"$pods_json" >/dev/null 2>&1
+}
+
+run_codeserver_row() {
+    local row=$1 start=$SECONDS domain routing parent_refs payload instance id host route_type
+    domain=$(ah_curl_short "$AH/api/settings/domain" | jq -r '.domain // empty' 2>/dev/null || true)
+    if [[ -z "$domain" ]]; then
+        skip_row "$row" 'no public routing configured'
+        return 0
+    fi
+    routing=$(ah_curl_short "$AH/api/settings/routing" 2>/dev/null || true)
+    route_type=$(jq -r '.type // empty' <<<"$routing" 2>/dev/null || true)
+    if [[ "$route_type" == httpRoute ]]; then
+        parent_refs=$(jq -c '.parentRefs // []' <<<"$routing")
+        if [[ "$parent_refs" == '[]' ]]; then
+            skip_row "$row" 'no public routing configured'
+            return 0
+        fi
+    elif [[ "$route_type" != ingress ]]; then
+        skip_row "$row" 'no public routing configured'
+        return 0
+    fi
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg host "$PREFIX-$row-ide.$domain" \
+        '{name:$name,agentType:"opencode",capabilities:{"code-server":{"ide":{"external":true,"host":$host}}}}')
+    if ! instance=$(create_instance "$payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    id=$(jq -r '.spec.id' <<<"$instance")
+    host=$(jq -r '.codeServerUrl // empty' <<<"$instance" | sed -E 's#^https?://([^/:]+).*#\1#')
+    if [[ -z "$host" || "$host" != *."$domain" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'code-server public hostname missing or outside configured domain'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    local pods
+    pods=$(kubectl get pods -n "hive-$id" -o json 2>/dev/null || true)
+    if ! pod_has_running_container "$pods" code-server; then
+        fail_row "$row" "$((SECONDS-start))s" 'code-server container not found in a pod'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    if [[ "$route_type" == httpRoute ]]; then
+        local route
+        route=$(kubectl get httproutes -n "hive-$id" -o json 2>/dev/null || true)
+        if ! http_route_has_surface "$route" "$host" "$parent_refs"; then
+            fail_row "$row" "$((SECONDS-start))s" 'HTTPRoute host or configured parentRefs missing'
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    else
+        local ingress
+        ingress=$(kubectl get ingress -n "hive-$id" -o json 2>/dev/null || true)
+        if ! jq -e --arg host "$host" 'any(.items[]?.spec.rules[]?; .host==$host)' <<<"$ingress" >/dev/null; then
+            fail_row "$row" "$((SECONDS-start))s" 'Ingress host missing'
+            cleanup_row_ids "$row"
+            return 0
+        fi
+    fi
+    if ! jq -e --arg host "$host" '.codeServerUrl | contains($host)' <<<"$instance" >/dev/null; then
+        fail_row "$row" "$((SECONDS-start))s" 'API codeServerUrl does not contain configured host'
+        cleanup_row_ids "$row"
+        return 0
+    fi
+    pass_row "$row" "$((SECONDS-start))s" 'phase=Running, code-server pod and public route verified'
     cleanup_row_ids "$row"
 }
 
@@ -719,7 +836,7 @@ run_edit_restart() {
 
     # Edit: set resourceLimitsMemory.
     local http_code
-    http_code=$(ah_curl_wait -o /tmp/ah-edit-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-edit-$$.json" -w '%{http_code}' \
         -X PUT "$AH/api/instances/$id?wait=true" \
         -H 'Content-Type: application/json' -d '{"resourceLimitsMemory":"3Gi"}')
     if [[ "$http_code" != 200 ]]; then
@@ -730,8 +847,8 @@ run_edit_restart() {
 
     # Assert spec reflects the change (review point 8).
     local post_edit
-    post_edit=$(cat /tmp/ah-edit-$$.json)
-    rm -f /tmp/ah-edit-$$.json
+    post_edit=$(cat "${TMPDIR:-/tmp}/ah-edit-$$.json")
+    rm -f "${TMPDIR:-/tmp}/ah-edit-$$.json"
     local spec_mem
     spec_mem=$(jq -r '.spec.resourceLimitsMemory // empty' <<<"$post_edit")
     if [[ "$spec_mem" != "3Gi" ]]; then
@@ -741,7 +858,7 @@ run_edit_restart() {
     fi
 
     # Restart.
-    http_code=$(ah_curl_wait -o /tmp/ah-restart-$$.json -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-restart-$$.json" -w '%{http_code}' \
         -X POST "$AH/api/instances/$id/restart?wait=true" \
         -H 'Content-Type: application/json')
     if [[ "$http_code" != 200 ]]; then
@@ -749,7 +866,7 @@ run_edit_restart() {
         cleanup_row_ids "$row"
         return 0
     fi
-    rm -f /tmp/ah-restart-$$.json
+    rm -f "${TMPDIR:-/tmp}/ah-restart-$$.json"
 
     # Poll until Running and restartPending is false (review point 8).
     local elapsed=0 inst restart_pending
@@ -843,7 +960,7 @@ run_upgrade_rerender() {
         return 0
     fi
 
-    tree=$(mktemp -d "/tmp/release-smoke-tree.XXXXXX")
+    tree=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-tree.XXXXXX")
     rmdir "$tree"
     if ! git -C "$(dirname "$0")/.." worktree add "$tree" "$prev" >/dev/null 2>&1; then
         skip_row "$row" "could not check out $prev"
@@ -1104,7 +1221,10 @@ run_delete_row() {
 }
 
 run_row() {
-    local row_name="$1" browser=false
+    local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count own_ids classification id own_panic=false notes="" row_result
+    local -A noted_other_ids=()
+    row_started_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    result_count=${#RESULTS[@]}
     [[ "$row_name" == *-on ]] && browser=true
     case "$row_name" in
         create-opencode-browser-off|create-opencode-browser-on) create_repo_row "$row_name" opencode "$browser" ;;
@@ -1115,7 +1235,7 @@ run_row() {
         create-codex-headless-on) create_headless_row "$row_name" codex ;;
         create-buildkit) run_capability_row "$row_name" buildkitEnabled ;;
         create-sandbox) run_capability_row "$row_name" k8sSandboxEnabled ;;
-create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;
+        create-codeserver) run_codeserver_row "$row_name" ;;
          create-terminal) run_capability_row "$row_name" opencodeTerminalEnabled ;;
          create-registry) run_capability_row "$row_name" registryEnabled ;;
         create-task) run_task_row ;;
@@ -1127,6 +1247,57 @@ create-codeserver) run_capability_row "$row_name" codeServerEnabled ;;
         delete) run_delete_row ;;
         *) die "unknown row: $row_name" ;;
     esac
+
+    # Attribute controller panics to the row that triggered them. Log access
+    # failures are included in the row detail but do not change its result.
+    panic_log=$(kubectl -n "$NAMESPACE" logs deploy/agenthive --since-time="$row_started_at" 2>&1) || {
+        if ((${#RESULTS[@]} > result_count)); then
+            RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]::-2}; controller logs unavailable |"
+        fi
+        panic_log=""
+    }
+    own_ids=""
+    if [[ -f "$STATE_PATH-row-$row_name.ids" ]]; then
+        own_ids=$(<"$STATE_PATH-row-$row_name.ids")
+    fi
+    while IFS= read -r panic_line; do
+        [[ -n "$panic_line" ]] || continue
+        CONTROLLER_PANIC_COUNT=$((CONTROLLER_PANIC_COUNT + 1))
+        id=$(panic_instance_id "$panic_line")
+        if [[ -n "$id" ]]; then CONTROLLER_PANIC_IDS["$id"]=1; fi
+        classification=$(classify_controller_panic "$panic_line" "$own_ids")
+        case "$classification" in
+            own:*|unknown) own_panic=true ;;
+            other:*)
+                id=${classification#other:}
+                if [[ -z "${noted_other_ids[$id]+x}" ]]; then
+                    notes+="; controller panicked for another instance $id"
+                    noted_other_ids["$id"]=1
+                fi
+                ;;
+        esac
+    done < <(grep -E 'Observed a panic|panic:' <<<"$panic_log" || true)
+    if [[ -n "$notes" ]] && ((${#RESULTS[@]} > result_count)); then
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]% |}${notes} |"
+    fi
+    if $own_panic && ((${#RESULTS[@]} > result_count)); then
+        [[ "${RESULTS[$(( ${#RESULTS[@]} - 1 ))]}" == *'| FAIL |'* ]] || FAILURES=$((FAILURES + 1))
+        row_result=${RESULTS[$(( ${#RESULTS[@]} - 1 ))]}
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${row_result/| PASS |/| FAIL |}"
+        RESULTS[$(( ${#RESULTS[@]} - 1 ))]="${RESULTS[$(( ${#RESULTS[@]} - 1 ))]% |}; controller panic attributed to row |"
+    fi
+    rm -f "$STATE_PATH-row-$row_name.ids"
+}
+
+append_controller_panic_summary() {
+    local ids="" id
+    for id in "${!CONTROLLER_PANIC_IDS[@]}"; do ids+="${id},"; done
+    ids=${ids%,}
+    if ((CONTROLLER_PANIC_COUNT == 0)); then
+        pass_row controller-panics - '0 panics'
+    else
+        fail_row controller-panics - "$CONTROLLER_PANIC_COUNT panics; instance IDs: ${ids:-unknown}"
+    fi
 }
 
 # ---- Self-tests ----
@@ -1140,6 +1311,33 @@ run_self_test() {
     }
 
     local pruned table filtered canned owned prev_tag
+
+    local route_ok
+    route_ok='{"items":[{"spec":{"hostnames":["ide.example.test"],"parentRefs":[{"name":"gw","namespace":"gateway"}]}}]}'
+    http_route_has_surface "$route_ok" ide.example.test '[{"name":"gw","namespace":"gateway"}]' && owned=yes || owned=no
+    assert_eq 'HTTPRoute surface matches host and configured parent' yes "$owned"
+    http_route_has_surface "$route_ok" ide.example.test '[{"name":"other","namespace":"gateway"}]' && owned=yes || owned=no
+    assert_eq 'HTTPRoute surface rejects mismatched parent' no "$owned"
+    http_route_has_surface "$route_ok" ide.example.test '[{"name":"gw","namespace":"gateway"},{"name":"extra","namespace":"gateway"}]' && owned=yes || owned=no
+    assert_eq 'HTTPRoute surface rejects missing configured parent' no "$owned"
+    assert_eq 'panic helper counts matching lines' '2' "$(count_controller_panics $'panic: boom\nObserved a panic in reconcile\n')"
+    assert_eq 'panic helper returns first matching line' 'Observed a panic in reconcile' "$(first_controller_panic $'ok\nObserved a panic in reconcile\n')"
+    assert_eq 'panic helper ignores normal logs' '' "$(first_controller_panic 'normal reconcile')"
+    local panic_own panic_other panic_unknown
+    panic_own='2026/11/28 controller-runtime: "msg"="Observed a panic" "AgentInstance"={"name"="inst-own"}'
+    panic_other='2026/11/28 controller-runtime: "msg"="Observed a panic" "AgentInstance"={"name"="inst-other"}'
+    panic_unknown='panic: boom without an instance'
+    assert_eq 'own instance panic is attributed to row' own:inst-own "$(classify_controller_panic "$panic_own" 'inst-own')"
+    assert_eq 'other instance panic is only noted' other:inst-other "$(classify_controller_panic "$panic_other" 'inst-own')"
+    assert_eq 'panic without instance is attributed to row' unknown "$(classify_controller_panic "$panic_unknown" 'inst-own')"
+    local pod_json
+    pod_json='{"items":[{"spec":{"containers":[{"name":"agent"},{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"agent"},{"name":"code-server","ready":true}]}}]}'
+    pod_has_running_container "$pod_json" code-server && owned=yes || owned=no
+    assert_eq 'ready code-server sidecar exists in a pod' yes "$owned"
+    pod_has_running_container '{"items":[{"spec":{"containers":[{"name":"code-server"}]},"status":{"containerStatuses":[{"name":"code-server","ready":false,"state":{"waiting":{"reason":"CrashLoopBackOff"}}}]}}]}' code-server && owned=yes || owned=no
+    assert_eq 'not-ready code-server sidecar is rejected' no "$owned"
+    pod_has_running_container '{"items":[{"spec":{"containers":[{"name":"agent"}]},"status":{"containerStatuses":[{"name":"agent"}]}}]}' code-server && owned=yes || owned=no
+    assert_eq 'code-server sidecar missing from pod' no "$owned"
 
     # Test prune_difference.
     pruned=$(prune_difference $'Deployment/a\nServiceAccount/b' $'Deployment/a')
@@ -1245,7 +1443,7 @@ v0.5.2")
 
     # Test per-row cleanup bookkeeping: register_id writes to row ids file.
     local _test_state _test_row="test-row"
-    _test_state=$(mktemp /tmp/release-smoke-test.XXXXXX)
+    _test_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-test.XXXXXX")
     printf '{"prefix":"test","ids":[]}\n' >"$_test_state"
     STATE_PATH="$_test_state"
     CURRENT_ROW="$_test_row"
@@ -1269,7 +1467,7 @@ v0.5.2")
 
     # Test (a): classify_state_ids splits IDs using the healthy function.
     local _classify_state
-    _classify_state=$(mktemp /tmp/release-smoke-classify.XXXXXX)
+    _classify_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-classify.XXXXXX")
     printf '{"prefix":"cls","ids":["id-a","id-b","id-c"],"recoverIds":[]}\n' >"$_classify_state"
     # Fake healthy: id-a and id-c came up, id-b did not.
     _fake_has_release() {
@@ -1285,7 +1483,7 @@ v0.5.2")
 
     # Test (b): wait_records_gone — fake lister prints IDs twice then nothing.
     local _wait_file
-    _wait_file=$(mktemp /tmp/release-smoke-wait.XXXXXX)
+    _wait_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-wait.XXXXXX")
     printf '2\n' >"$_wait_file"
     _fake_lister_gone() {
         local _n
@@ -1318,7 +1516,7 @@ v0.5.2")
 
     # Test (c): parse state file without recoverIds (old format → no recover rows).
     local _old_state
-    _old_state=$(mktemp /tmp/release-smoke-old.XXXXXX)
+    _old_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-old.XXXXXX")
     printf '{"prefix":"old","ids":["id-x"]}\n' >"$_old_state"
     local _old_recover
     _old_recover=$(jq -r '.recoverIds[]?' "$_old_state" 2>/dev/null || true)
@@ -1398,7 +1596,7 @@ main() {
 
         # Save helm manifests and classify IDs into ids (has release) / recoverIds (no release).
         local id manifest_dir
-        manifest_dir=$(mktemp -d "/tmp/release-smoke-manifests.XXXXXX")
+        manifest_dir=$(mktemp -d "${TMPDIR:-/tmp}/release-smoke-manifests.XXXXXX")
         chmod 700 "$manifest_dir"
         # Save manifest for each ID so post-upgrade can diff against it.
         while IFS= read -r id; do
@@ -1469,12 +1667,12 @@ main() {
             if [[ "$phase" != Running ]]; then
                 # Try one POST /update?wait=true as last resort.
                 local update_http
-                update_http=$(ah_curl_wait -o /tmp/ah-recover-update-$$.json -w '%{http_code}' \
+                update_http=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-recover-update-$$.json" -w '%{http_code}' \
                     -X POST "$AH/api/instances/$id/update?wait=true" \
                     -H 'Content-Type: application/json') || true
                 if [[ "$update_http" == "200" ]]; then
-                    instance=$(cat /tmp/ah-recover-update-$$.json 2>/dev/null) || true
-                    rm -f /tmp/ah-recover-update-$$.json
+                    instance=$(cat "${TMPDIR:-/tmp}/ah-recover-update-$$.json" 2>/dev/null) || true
+                    rm -f "${TMPDIR:-/tmp}/ah-recover-update-$$.json"
                     phase=$(jq -r '.phase // empty' <<<"${instance:-"{}"}")
                 fi
                 if [[ "$phase" == Running ]]; then
@@ -1512,16 +1710,16 @@ main() {
             [[ -n "$id" ]] || continue
             row_start=$SECONDS
             local http_code
-            http_code=$(ah_curl_wait -o /tmp/ah-update-$$.json -w '%{http_code}' \
+            http_code=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-update-$$.json" -w '%{http_code}' \
                 -X POST "$AH/api/instances/$id/update?wait=true" \
                 -H 'Content-Type: application/json')
             if [[ "$http_code" != 200 ]]; then
                 fail_row "post-upgrade-update" "$((SECONDS-row_start))s" "Update returned $http_code"
-                rm -f /tmp/ah-update-$$.json
+                rm -f "${TMPDIR:-/tmp}/ah-update-$$.json"
                 continue
             fi
-            instance=$(cat /tmp/ah-update-$$.json)
-            rm -f /tmp/ah-update-$$.json
+            instance=$(cat "${TMPDIR:-/tmp}/ah-update-$$.json")
+            rm -f "${TMPDIR:-/tmp}/ah-update-$$.json"
             if [[ $(jq -r '.phase' <<<"$instance") != Running ]]; then
                 fail_row "post-upgrade-update" "$((SECONDS-row_start))s" "phase=$(jq -r '.phase' <<<"$instance") after Update"
                 continue
@@ -1638,6 +1836,7 @@ main() {
         run_row "$row"
         CURRENT_ROW=""
     done
+    append_controller_panic_summary
     render_results
     ((FAILURES == 0))
 }
