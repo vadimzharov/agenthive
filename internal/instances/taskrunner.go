@@ -50,6 +50,11 @@ func (p *Provisioner) taskExec() TaskExec {
 func taskPrivateDir(id string) string { return "/workspace/.agenthive/tasks/" + id }
 func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
 
+func taskMonitorScript(id string) string {
+	d := shellQuote(taskPrivateDir(id))
+	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -- \"-$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
+}
+
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 
 func taskCLI(agent AgentType) ([]string, error) {
@@ -392,7 +397,7 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 		if string(pod.UID) != active.PodUID {
 			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "the agent restarted during the task", target)
 		}
-		monitor := "d=" + shellQuote(taskPrivateDir(active.ID)) + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -- \"-$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; printf 'RUN %s %s\\n' \"$live\" \"$match\"; else echo LOST; fi"
+		monitor := taskMonitorScript(active.ID)
 		state, terr := p.taskExec().Run(ctx, target, []string{"sh", "-c", monitor}, nil)
 		if terr != nil {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
@@ -407,6 +412,9 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 					reason = "timed out"
 				} else if code == 125 {
 					reason = "task setup failed"
+					if output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil); strings.Contains(output, "repository clone failed") {
+						reason = "repository clone failed"
+					}
 				}
 			}
 			active.Status = status
@@ -416,7 +424,7 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 			active.CompletedAt = &now
 			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, status, reason, target)
 		}
-		if len(fields) > 2 && fields[0] == "RUN" && fields[1] == "1" && fields[2] == "1" {
+		if len(fields) > 3 && fields[0] == "RUN" && fields[2] == "1" && fields[3] == "1" {
 			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
 		}
 		return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)

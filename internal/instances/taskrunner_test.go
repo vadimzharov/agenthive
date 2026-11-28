@@ -65,6 +65,15 @@ func TestValidTaskID(t *testing.T) {
 	}
 }
 
+func TestTaskMonitorChecksProcessGroupAndRunnerPath(t *testing.T) {
+	monitor := taskMonitorScript("0123456789abcdef")
+	for _, want := range []string{"kill -0 -- \"-$p\"", "/proc/$p/cmdline", "runner.sh", "printf 'RUN %s %s %s"} {
+		if !strings.Contains(monitor, want) {
+			t.Errorf("monitor missing %q: %s", want, monitor)
+		}
+	}
+}
+
 func TestCancelActiveTaskCancelsQueueAndRemovesPrompt(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	rec, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "do not retain this prompt"}, "local:alice")
