@@ -61,6 +61,7 @@ type StoredSpec struct {
 	// interrupted (e.g. AgentHive restarted mid-create); Delete cleans it
 	// up. Update/Restart/etc. refuse while it's set.
 	Provisioning bool `json:"provisioning,omitempty"`
+	Stopped      bool `json:"stopped,omitempty"`
 
 	// AgentType selects which coding agent this instance runs (see
 	// agents.go) -- create-only, deliberately absent from UpdateRequest.
@@ -908,6 +909,11 @@ const (
 	// PhaseUpdating: an accepted change the controller hasn't finished
 	// applying yet (issue #147).
 	PhaseUpdating Phase = "Updating"
+	// PhaseStopping/PhaseStopped/PhaseStarting are the lifecycle
+	// transitions for shut-down agents (issue #220).
+	PhaseStopping Phase = "Stopping"
+	PhaseStopped  Phase = "Stopped"
+	PhaseStarting Phase = "Starting"
 	PhaseUnknown  Phase = "Unknown"
 	// PhaseSucceeded/PhaseFailed are task-mode-only terminal phases (see
 	// status.go's computeTaskStatus) -- a persistent instance never

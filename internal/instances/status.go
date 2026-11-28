@@ -57,7 +57,17 @@ func phaseFor(spec StoredSpec, workload Phase, workloadMsg string) (Phase, strin
 	case spec.Provisioning:
 		return PhaseProvisioning, "being created"
 	case spec.RequestID != spec.ObservedRequest:
+		if spec.Stopped {
+			return PhaseStopping, "shutting down"
+		}
+		if workload == PhaseStopped {
+			return PhaseStarting, "starting"
+		}
 		return PhaseUpdating, "applying the latest change"
+	case spec.Stopped:
+		return PhaseStopped, "stopped"
+	case workload == PhaseStopped:
+		return PhaseStarting, "starting"
 	}
 	if spec.ReconcileError != "" && (workload == PhaseRunning || workload == PhaseProvisioning || workload == PhaseDegraded) {
 		return PhaseDegraded, "the last change failed to apply (retrying; edit again to fix it): " + spec.ReconcileError

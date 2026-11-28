@@ -27,7 +27,7 @@ metadata:
   labels:
     agenthive.io/instance-id: {{ .Release.Name }}
 spec:
-  replicas: 1
+  replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
   strategy:
     type: Recreate
   selector:
