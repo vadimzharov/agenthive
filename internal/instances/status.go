@@ -297,17 +297,11 @@ func controllerPersistentWorkloads(ctx context.Context, p *Provisioner, spec Sto
 	for _, namespace := range nsNames {
 		capability := nsToCapability[namespace]
 
-		// Check namespace exists via cached client, falling back to the
-		// clientset when the cache doesn't know about it yet.
-		ns := &corev1.Namespace{}
-		nsErr := p.workloadClient.Get(ctx, client.ObjectKey{Name: namespace}, ns)
-		if nsErr != nil && !apierrors.IsNotFound(nsErr) {
-			// Cache may not know about the namespace; try clientset.
-			if !strings.Contains(nsErr.Error(), "unknown namespace for the cache") {
-				return nil, "", fmt.Errorf("checking namespace %s: %w", namespace, nsErr)
-			}
-			ns, nsErr = p.k8s.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
-		}
+		// Check namespace exists using the uncached clientset. A cached Get
+		// on a cluster-scoped kind starts a cluster-wide informer that needs
+		// 'watch' on namespaces, and the chart's ClusterRole intentionally
+		// grants only get/list on namespaces (#419).
+		ns, nsErr := p.k8s.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{})
 		if nsErr != nil {
 			if apierrors.IsNotFound(nsErr) {
 				// For base workloads, check if any workload in this namespace is expected.
