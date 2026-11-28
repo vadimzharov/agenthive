@@ -83,11 +83,12 @@ func ambiguousNameError(creds []Credential) error {
 }
 
 type CredentialMetadata struct {
-	ID     string
-	Name   string
-	Kind   string
-	Owner  string
-	Shared bool
+	ID        string
+	Name      string
+	Kind      string
+	Owner     string
+	Shared    bool
+	UpdatedAt time.Time
 }
 
 func validID(id string) bool {
@@ -705,7 +706,7 @@ func (m *Manager) lookup(ctx context.Context, id string) (*corev1.ConfigMap, Cre
 }
 
 func metadata(cred Credential) CredentialMetadata {
-	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared}
+	return CredentialMetadata{ID: cred.ID, Name: cred.Name, Kind: string(cred.Kind), Owner: cred.Owner, Shared: cred.Shared, UpdatedAt: cred.UpdatedAt}
 }
 
 func (m *Manager) CredentialByID(ctx context.Context, id string) (CredentialMetadata, bool, error) {

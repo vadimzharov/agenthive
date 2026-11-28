@@ -157,6 +157,11 @@ Read this before exposing AgentHive beyond your own workstation.
   shared credential can read its value from their agent's terminal.
   Unsharing doesn't revoke copies already in running agents — rotate the
   credential value to revoke it.
+- **Credential editing is replace-only.** The API and UI never read stored
+  credential values back for editing. Secret fields are masked placeholders;
+  leaving one untouched preserves its stored value. An edit changes the
+  central library only; attached instance copies refresh through normal
+  instance Update.
 - **Admins can't attach another user's personal credential.** If an admin
   tries to attach a credential that belongs to another user (not shared,
   not unowned), the API returns the same "unknown credential" error as a

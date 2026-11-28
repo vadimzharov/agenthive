@@ -17,6 +17,15 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 )
 
+func TestRejectDuplicateEnvKeys(t *testing.T) {
+	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one","TOKEN":"two"}}`)); err == nil {
+		t.Fatal("duplicate env key accepted")
+	}
+	if err := rejectDuplicateEnvKeys([]byte(`{"envValues":{"TOKEN":"one=two"}}`)); err != nil {
+		t.Fatalf("valid env body rejected: %v", err)
+	}
+}
+
 func TestHandleRerunEmptyAndMalformedBody(t *testing.T) {
 	s := newTestServer(t)
 	spec := instances.StoredSpec{

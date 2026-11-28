@@ -190,6 +190,9 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     }),
+  updateCredential: (id, payload) => request(`/api/credentials/${encodeURIComponent(id)}`, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+  }),
   deleteCredential: (id) => request(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
   setCredentialShared: (id, shared) =>
     request(`/api/credentials/${encodeURIComponent(id)}/shared`, {

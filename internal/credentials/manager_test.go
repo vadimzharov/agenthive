@@ -54,6 +54,62 @@ func TestCreateUsesIDAndOwnerMetadata(t *testing.T) {
 	}
 }
 
+func TestUpdateEnvKeepsReplacesAndRemovesValues(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	manager := NewManager(client, "agenthive")
+	ctx := actor.With(context.Background(), "local:alice")
+	created, err := manager.Create(ctx, CreateRequest{Name: "bundle", Kind: KindEnv, EnvValues: map[string]string{"KEEP": "old", "DROP": "gone", "REMOVE": "gone"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdSecret, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdSecret.Data = map[string][]byte{"KEEP": []byte("old"), "DROP": []byte("gone"), "REMOVE": []byte("gone")}
+	createdSecret.StringData = nil
+	if _, err := client.CoreV1().Secrets("agenthive").Update(ctx, createdSecret, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	replacement := "new"
+	updated, err := manager.Update(ctx, created.ID, UpdateRequest{Name: strPtr("bundle"), Kind: kindPtr(KindEnv), EnvValues: map[string]*string{"KEEP": nil, "DROP": &replacement, "ADD": &replacement}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.UpdatedAt.IsZero() || updated.Name != created.Name {
+		t.Fatalf("updated metadata = %#v", updated)
+	}
+	secret, err := client.CoreV1().Secrets("agenthive").Get(ctx, objectName(created.ID), metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(secret.Data["KEEP"]) != "old" || string(secret.Data["DROP"]) != "new" || string(secret.Data["ADD"]) != "new" {
+		t.Fatalf("updated secret keys/values unexpected: %#v", secret.Data)
+	}
+	if _, ok := secret.Data["REMOVE"]; ok {
+		t.Fatal("unexpected removed key")
+	}
+	if _, err := manager.Update(ctx, created.ID, UpdateRequest{Name: strPtr("renamed"), EnvValues: map[string]*string{"KEEP": nil}}); err == nil {
+		t.Fatal("name change accepted")
+	}
+}
+
+func TestValidateEnvKeys(t *testing.T) {
+	for _, key := range []string{"TOKEN", "_TOKEN", "a1"} {
+		if err := ValidateEnvValues(map[string]string{key: "value"}); err != nil {
+			t.Errorf("valid key %q: %v", key, err)
+		}
+	}
+	for _, key := range []string{"", "1TOKEN", "bad-key", "BAD.KEY"} {
+		if err := ValidateEnvValues(map[string]string{key: "value"}); err == nil {
+			t.Errorf("invalid key %q accepted", key)
+		}
+	}
+}
+
+func strPtr(s string) *string { return &s }
+func kindPtr(k Kind) *Kind    { return &k }
+
 func TestListFiltersOwnerAndIncludesShared(t *testing.T) {
 	client := fake.NewSimpleClientset()
 	manager := NewManager(client, "agenthive")

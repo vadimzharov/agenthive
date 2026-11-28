@@ -1570,6 +1570,21 @@ func (p *Provisioner) toInstanceWithLibrary(ctx context.Context, spec StoredSpec
 func (p *Provisioner) specRenderInputs(ctx context.Context, spec StoredSpec, shared renderInputs) renderInputs {
 	in := shared
 	in.capabilityHashes = p.computeCapabilityHashes(ctx, spec)
+	if reader, ok := p.creds.(CredentialMetadataReader); ok {
+		ids := append([]string{}, credentialRefs(spec.EnvCredentialIDs, spec.EnvCredentialNames)...)
+		ids = append(ids, credentialRefs(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)...)
+		if id := firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName); id != "" {
+			ids = append(ids, id)
+		}
+		for _, id := range ids {
+			if meta, found, err := reader.CredentialByID(ctx, id); err == nil && found && !meta.UpdatedAt.IsZero() {
+				if in.credentialStamps == nil {
+					in.credentialStamps = map[string]string{}
+				}
+				in.credentialStamps[id+"."+meta.Name] = meta.UpdatedAt.UTC().Format(time.RFC3339Nano)
+			}
+		}
+	}
 	return in
 }
 
@@ -1722,6 +1737,9 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 		for id, hash := range inputs.capabilityHashes {
 			currentHarnessHashes["capability."+id+".definition"] = hash
 		}
+	}
+	for name, stamp := range inputs.credentialStamps {
+		currentHarnessHashes["credentialStamp."+name] = stamp
 	}
 	reasons := computeUpdateReasonsFromCR(renderedWith, chartHash, currentHarnessHashes)
 	// Buildkit cert expiry check (stored in status, no Secret reads).

@@ -273,6 +273,7 @@ var goldenRoutes = []struct {
 	{"POST /api/saved-configs/{id}/edit-session/save", owner, false},
 	{"GET /api/credentials", userFiltered, false},
 	{"POST /api/credentials", user, false},
+	{"PUT /api/credentials/{id}", owner, false},
 	{"DELETE /api/credentials/{id}", owner, false},
 	{"PUT /api/credentials/{id}/shared", admin, false},
 	{"GET /api/custom-skills", user, false},

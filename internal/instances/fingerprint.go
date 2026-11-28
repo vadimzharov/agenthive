@@ -278,6 +278,11 @@ func ComputeUpdateReasons(renderedWith *RenderedWith, currentChartHash string, c
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
+		if strings.HasPrefix(k, "credentialStamp.") {
+			if _, recorded := renderedWith.HarnessHashes[k]; !recorded {
+				continue
+			}
+		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
 		if oldVal != newVal {
@@ -306,6 +311,11 @@ func computeUpdateReasonsFromCR(renderedWith *v1alpha1.RenderedWithStatus, curre
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
+		if strings.HasPrefix(k, "credentialStamp.") {
+			if _, recorded := renderedWith.HarnessHashes[k]; !recorded {
+				continue
+			}
+		}
 		oldVal := renderedWith.HarnessHashes[k]
 		newVal := currentHarnessHashes[k]
 		if oldVal != newVal {
@@ -334,6 +344,9 @@ func hashKeyToReason(key string) string {
 			return parts[1] + " " + parts[2]
 		}
 		return key
+	case strings.HasPrefix(key, "credentialStamp."):
+		parts := strings.SplitN(strings.TrimPrefix(key, "credentialStamp."), ".", 2)
+		return "credential " + parts[len(parts)-1] + " changed"
 	default:
 		return key
 	}
@@ -368,6 +381,7 @@ type renderInputs struct {
 	// capabilityHashes is a map of capability ID to the hash of its
 	// definition spec plus fleet values, used for update detection (#325).
 	capabilityHashes map[string]string
+	credentialStamps map[string]string
 }
 
 func (p *Provisioner) loadRenderInputs(ctx context.Context) (renderInputs, error) {
@@ -409,6 +423,9 @@ func computeRenderedWith(spec StoredSpec, inputs renderInputs) *RenderedWith {
 		for id, hash := range inputs.capabilityHashes {
 			hashes["capability."+id+".definition"] = hash
 		}
+	}
+	for name, stamp := range inputs.credentialStamps {
+		hashes["credentialStamp."+name] = stamp
 	}
 	return &RenderedWith{
 		AgentHiveVersion: version.Version,
