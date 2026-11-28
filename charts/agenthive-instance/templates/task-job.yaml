@@ -543,8 +543,18 @@ spec:
         # instance to persist a cache for -- an emptyDir, gone with the
         # pod, is strictly simpler and avoids provisioning two PVCs
         # nothing will ever read again after this Job finishes.
+        {{- if .Values.restoreConfig.enabled }}
+        # Task-mode instance with a restored config: use the standalone
+        # PVC created by AgentHive's restoreConfig step (same mechanism
+        # as the StatefulSet above). The helper pod has already extracted
+        # the saved config tarball into it.
+        - name: config
+          persistentVolumeClaim:
+            claimName: {{ .Release.Name }}-config
+        {{- else }}
         - name: config
           emptyDir: {}
+        {{- end }}
         - name: data
           emptyDir: {}
         # A real (always-existing, see workspace-pvc.yaml's guard)

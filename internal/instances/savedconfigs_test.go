@@ -204,7 +204,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 
 	// Alice can resolve her own config by ID.
 	aliceCtx := WithActor(context.Background(), "local:alice")
-	id, name, err := provisioner.resolveSavedConfigForCreate(aliceCtx, "", aliceCfg.ID)
+	id, name, _, err := provisioner.resolveSavedConfigForCreate(aliceCtx, "", aliceCfg.ID)
 	if err != nil {
 		t.Fatalf("resolve own ID: %v", err)
 	}
@@ -213,13 +213,13 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 
 	// Alice cannot resolve bob's config by ID.
-	_, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", bobCfg.ID)
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", bobCfg.ID)
 	if err == nil {
 		t.Error("resolve foreign ID: want error")
 	}
 
 	// Alice cannot resolve unknown config by ID.
-	_, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", "zzzzzzzzzzzz")
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", "zzzzzzzzzzzz")
 	if err == nil {
 		t.Error("resolve unknown ID: want error")
 	}
@@ -227,7 +227,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	// Admin can resolve none: config by ID.
 	adminCtx := WithActor(context.Background(), "local:admin")
 	adminCtx = actor.WithRole(adminCtx, "admin")
-	id, name, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", noneCfg.ID)
+	id, name, _, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", noneCfg.ID)
 	if err != nil {
 		t.Fatalf("admin resolve none: ID: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 
 	// Resolve by name (alice's own).
-	id, name, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "alice-cfg", "")
+	id, name, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "alice-cfg", "")
 	if err != nil {
 		t.Fatalf("resolve own name: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 
 	// Alice cannot resolve bob's config by name.
-	_, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "bob-cfg", "")
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "bob-cfg", "")
 	if err == nil {
 		t.Error("resolve foreign name: want error")
 	}
@@ -308,7 +308,7 @@ func TestSavedConfigRestoreNilStore(t *testing.T) {
 	provisioner := &Provisioner{}
 
 	// With nil store, resolve should pass through the name/ID as-is.
-	id, name, err := provisioner.resolveSavedConfigForCreate(ctx, "myconfig", "")
+	id, name, _, err := provisioner.resolveSavedConfigForCreate(ctx, "myconfig", "")
 	if err != nil {
 		t.Fatalf("resolve with nil store: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestSavedConfigRestoreNilStore(t *testing.T) {
 		t.Errorf("resolved name = %q, want \"myconfig\"", name)
 	}
 
-	id, name, err = provisioner.resolveSavedConfigForCreate(ctx, "", "bcdfghjklmnp")
+	id, name, _, err = provisioner.resolveSavedConfigForCreate(ctx, "", "bcdfghjklmnp")
 	if err != nil {
 		t.Fatalf("resolve by ID with nil store: %v", err)
 	}
