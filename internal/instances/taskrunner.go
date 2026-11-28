@@ -136,6 +136,10 @@ func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req Task
 	if err != nil {
 		return TaskRecord{}, err
 	}
+	restart := p.computeRestartState(ctx, *spec)
+	if restart.RestartPending || restart.Restarting {
+		return TaskRecord{}, fmt.Errorf("%w: agent is restarting", ErrTaskConflict)
+	}
 	if req.Workdir != "" && ((path.Clean(req.Workdir) != "/workspace" && !strings.HasPrefix(path.Clean(req.Workdir), "/workspace/")) || !path.IsAbs(req.Workdir)) {
 		return TaskRecord{}, fmt.Errorf("%w: workdir must be inside /workspace", ErrTaskInvalid)
 	}
@@ -517,8 +521,8 @@ func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record 
 	return p.store.SaveTaskRecord(ctx, instanceID, record, output)
 }
 
-// cancelActiveTask terminates active work and turns queued requests into
-// terminal records before an intentional workload replacement or teardown.
+// cancelActiveTask terminates active work before an intentional workload
+// replacement. Queued requests remain durable and run after the Pod is ready.
 func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) error {
 	cr, err := p.store.GetCR(ctx, id)
 	if err != nil {
@@ -530,6 +534,9 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 	}
 	var target ShellTarget
 	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "running" {
+			continue
+		}
 		req, e := decodeTaskRequest(cm)
 		if e != nil {
 			continue
@@ -591,6 +598,30 @@ func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) e
 			if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
 				return err
 			}
+		}
+	}
+	return nil
+}
+
+// cancelQueuedTasks removes queued prompts during deletion, when the instance
+// and its task history are being torn down.
+func (p *Provisioner) cancelQueuedTasks(ctx context.Context, id, reason string) error {
+	requests, err := p.store.ListTaskRequests(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "queued" {
+			continue
+		}
+		req, err := decodeTaskRequest(cm)
+		if err != nil {
+			continue
+		}
+		now := time.Now().UTC()
+		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024)}
+		if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
+			return err
 		}
 	}
 	return nil

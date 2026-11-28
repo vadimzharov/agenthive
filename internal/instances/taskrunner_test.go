@@ -74,7 +74,7 @@ func TestTaskMonitorChecksProcessGroupAndRunnerPath(t *testing.T) {
 	}
 }
 
-func TestCancelActiveTaskCancelsQueueAndRemovesPrompt(t *testing.T) {
+func TestCancelActiveTaskPreservesQueue(t *testing.T) {
 	store, ctx, id := runningTaskStore(t)
 	rec, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "do not retain this prompt"}, "local:alice")
 	if err != nil {
@@ -84,6 +84,31 @@ func TestCancelActiveTaskCancelsQueueAndRemovesPrompt(t *testing.T) {
 	if err := p.cancelActiveTask(ctx, id, "cancelled: agent restarted by local:alice"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, rec.ID), metav1.GetOptions{}); err != nil {
+		t.Fatalf("queued request was removed: %v", err)
+	}
+	got, err := p.TaskRecord(ctx, id, rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "Queued" {
+		t.Fatalf("queued record = %#v", got)
+	}
+	if _, err := store.TaskOutput(ctx, id, rec.ID); !errors.Is(err, ErrTaskOutputNotFound) {
+		t.Fatalf("queued task unexpectedly has output: %v", err)
+	}
+}
+
+func TestCancelQueuedTasksRemovesPrompt(t *testing.T) {
+	store, ctx, id := runningTaskStore(t)
+	rec, err := store.CreateTaskRequest(ctx, id, TaskRequest{Instructions: "do not retain this prompt"}, "local:alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &Provisioner{store: store, k8s: store.client}
+	if err := p.cancelQueuedTasks(ctx, id, "cancelled: agent deleted by local:alice"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := store.client.CoreV1().ConfigMaps(store.namespace).Get(ctx, taskRequestName(id, rec.ID), metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Fatalf("request object still present: %v", err)
 	}
@@ -91,11 +116,8 @@ func TestCancelActiveTaskCancelsQueueAndRemovesPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != "Cancelled" || got.Reason != "cancelled: agent restarted by local:alice" {
+	if got.Status != "Cancelled" || got.Reason != "cancelled: agent deleted by local:alice" {
 		t.Fatalf("cancelled record = %#v", got)
-	}
-	if _, err := store.TaskOutput(ctx, id, rec.ID); err != nil {
-		t.Fatalf("terminal output object missing: %v", err)
 	}
 }
 

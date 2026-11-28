@@ -1390,6 +1390,9 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 		if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
 			return nil, err
 		}
+		if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+			return nil, err
+		}
 	}
 	reqID := cr.Annotations[requestAnnotation]
 	if cr.DeletionTimestamp == nil {
