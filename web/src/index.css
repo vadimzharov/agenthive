@@ -95,6 +95,14 @@ body {
    leave less than half the viewport for content.  The drawer sits
    behind a semi-transparent backdrop and slides in from the left. */
 @media (max-width: 767px) {
+  html {
+    overflow-x: hidden;
+  }
+
+  .app-shell {
+    overflow-x: hidden;
+  }
+
   .sidebar-desktop {
     display: none !important;
   }

@@ -413,7 +413,7 @@ export default function App() {
   const sidebarActive = activeView.type === "saved-config-files" ? { type: "saved-configs" } : activeView;
 
   return (
-    <div className="flex min-h-screen bg-background relative">
+    <div className="app-shell flex min-h-screen bg-background relative">
       <MobileHeader onToggleDrawer={() => setDrawerOpen(true)} />
       <MobileDrawer
         open={drawerOpen}
