@@ -284,6 +284,41 @@ func TestClusterRoleCoversInstanceChartKinds(t *testing.T) {
 	}
 }
 
+// TestClusterRoleReadOnlyStopPreview verifies that the ClusterRole has
+// read-only get/list on DaemonSets, ReplicaSets and CronJobs for the stop
+// preview endpoint (issue #220, D13).
+func TestClusterRoleReadOnlyStopPreview(t *testing.T) {
+	cr := renderAgentHiveChartClusterRole(t, "false")
+
+	readOnlyKinds := []struct {
+		apiGroup string
+		resource string
+	}{
+		{"apps", "daemonsets"},
+		{"apps", "replicasets"},
+		{"batch", "cronjobs"},
+	}
+
+	for _, rk := range readOnlyKinds {
+		verbs := findRuleVerbs(t, &cr, rk.apiGroup, rk.resource)
+		if !slices.Contains(verbs, "get") {
+			t.Errorf("%s/%s missing verb %q in ClusterRole (has: %v) — needed for stop-preview (issue #220)",
+				rk.apiGroup, rk.resource, "get", verbs)
+		}
+		if !slices.Contains(verbs, "list") {
+			t.Errorf("%s/%s missing verb %q in ClusterRole (has: %v) — needed for stop-preview (issue #220)",
+				rk.apiGroup, rk.resource, "list", verbs)
+		}
+		// Should NOT have write verbs
+		for _, writeVerb := range []string{"create", "update", "patch", "delete", "watch"} {
+			if slices.Contains(verbs, writeVerb) {
+				t.Errorf("%s/%s has write verb %q — should be read-only for stop-preview",
+					rk.apiGroup, rk.resource, writeVerb)
+			}
+		}
+	}
+}
+
 // findRuleVerbs returns the verbs granted for a given (apiGroup, resource)
 // in the ClusterRole. resourceNames-restricted rules are excluded (they
 // only apply to named objects, not all objects of that kind).

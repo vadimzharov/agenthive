@@ -1839,6 +1839,9 @@ func computeUpdateAvailable(spec StoredSpec, inputs renderInputs, settingsErr er
 	if spec.Mode == "task" {
 		return nil
 	}
+	if spec.Stopped {
+		return nil
+	}
 	renderedWith := spec.RenderedWithCR
 	// A create that hasn't finished yet has no fingerprint because nothing
 	// was applied yet, not because an older AgentHive rendered it.
@@ -2038,7 +2041,8 @@ func (p *Provisioner) buildValues(ctx context.Context, spec StoredSpec, inputs r
 		// "persistent" (default, the StatefulSet below) or "task" (a
 		// one-shot Job instead -- see templates/task-job.yaml and
 		// templates/statefulset.yaml's own top-of-file guard).
-		"mode": firstNonEmpty(spec.Mode, "persistent"),
+		"mode":    firstNonEmpty(spec.Mode, "persistent"),
+		"stopped": spec.Stopped,
 		"image": map[string]interface{}{
 			"repository": spec.ImageRepository,
 			"tag":        spec.ImageTag,
@@ -2898,4 +2902,10 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		}
 	}
 	return deleted, nil
+}
+
+// cancelActiveTask cancels any running task for the given instance.
+// #406 fills this in with actual task cancellation logic.
+func (p *Provisioner) cancelActiveTask(ctx context.Context, id string, reason string) {
+	// TODO(#406): implement actual task cancellation
 }

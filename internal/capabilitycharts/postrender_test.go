@@ -176,3 +176,108 @@ metadata:
 		t.Fatalf("Run error = %v, want DaemonSet validation failure", err)
 	}
 }
+
+func TestPostRendererStoppedSetsReplicasZero(t *testing.T) {
+	depYAML := `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-deploy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: test
+  template:
+    metadata:
+      labels:
+        app: test
+    spec:
+      containers:
+        - name: test
+          image: test:latest
+`
+	stsYAML := `apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: test-sts
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: test
+  template:
+    metadata:
+      labels:
+        app: test
+    spec:
+      containers:
+        - name: test
+          image: test:latest
+`
+
+	for _, tc := range []struct {
+		kind  string
+		input string
+	}{
+		{"Deployment", depYAML},
+		{"StatefulSet", stsYAML},
+	} {
+		t.Run(tc.kind+"-stopped", func(t *testing.T) {
+			renderer := PostRenderer{Namespace: "hive-test-cap", InstanceID: "testid", Stopped: true}
+			out, err := renderer.Run(bytes.NewBuffer([]byte(tc.input)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.kind == "Deployment" {
+				var dep appsv1.Deployment
+				if err := yaml.Unmarshal(out.Bytes(), &dep); err != nil {
+					t.Fatal(err)
+				}
+				if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 0 {
+					t.Errorf("Deployment replicas = %v, want 0 when stopped", dep.Spec.Replicas)
+				}
+			} else {
+				var sts appsv1.StatefulSet
+				if err := yaml.Unmarshal(out.Bytes(), &sts); err != nil {
+					t.Fatal(err)
+				}
+				if sts.Spec.Replicas == nil || *sts.Spec.Replicas != 0 {
+					t.Errorf("StatefulSet replicas = %v, want 0 when stopped", sts.Spec.Replicas)
+				}
+			}
+		})
+	}
+}
+
+func TestPostRendererNotStoppedKeepsReplicas(t *testing.T) {
+	depYAML := `apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: test-deploy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: test
+  template:
+    metadata:
+      labels:
+        app: test
+    spec:
+      containers:
+        - name: test
+          image: test:latest
+`
+	renderer := PostRenderer{Namespace: "hive-test-cap", InstanceID: "testid", Stopped: false}
+	out, err := renderer.Run(bytes.NewBuffer([]byte(depYAML)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dep appsv1.Deployment
+	if err := yaml.Unmarshal(out.Bytes(), &dep); err != nil {
+		t.Fatal(err)
+	}
+	if dep.Spec.Replicas == nil || *dep.Spec.Replicas != 2 {
+		t.Errorf("Deployment replicas = %v, want 2 when not stopped", dep.Spec.Replicas)
+	}
+}

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2 } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -15,12 +15,14 @@ import { api } from "../lib/api";
 import { cn, describeUpdate } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { passwordButtons, SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
+import { instanceActions } from "../lib/instanceActions";
 
 // All agent types with AgentProfile.ConfigHomePath set -- see agents.go.
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit }) {
+  const canEditFn = typeof canEdit === "function" ? canEdit : null;
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
   }
@@ -57,6 +59,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
             onUpdate={onUpdate}
+            onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
           />
         ))}
       </Tbody>
@@ -76,9 +79,10 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
+  const actions = instanceActions(inst);
   // Only ever fetched on click, never as part of loading this row/table --
   // see Provisioner.GetPasswords's doc comment on why this is the one
   // deliberate exception to "a password never round-trips back out of
@@ -233,9 +237,12 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             <Button
               variant="secondary"
               size="sm"
-              title={inst.spec.agentType === "opencode"
-                ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
-                : "Save this instance's login + session history so a future instance can restore it"}
+              disabled={!actions.saveConfigEnabled}
+              title={!actions.saveConfigEnabled
+                ? "Start the agent to save its config"
+                : inst.spec.agentType === "opencode"
+                  ? "Save this instance's config (agents, commands, plugins, themes) so a future instance can restore it -- does not include login or session history"
+                  : "Save this instance's login + session history so a future instance can restore it"}
               onClick={openSaveConfig}
             >
               <Archive className="h-3.5 w-3.5" /> Save config
@@ -246,6 +253,19 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
               <UserPen className="h-3.5 w-3.5" /> Change owner
             </Button>
           )}
+          {onStopOrStart && actions.stopStartAction ? (
+            <Button variant="secondary" size="sm" onClick={() => onStopOrStart(actions.stopStartAction, inst)}>
+              {actions.stopStartAction === "start"
+                ? <><Play className="h-3.5 w-3.5" /> Start</>
+                : <><Power className="h-3.5 w-3.5" /> Stop</>
+              }
+            </Button>
+          ) : ["Stopping", "Starting"].includes(inst.phase) ? (
+            <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {inst.phase === "Stopping" ? "Stopping…" : "Starting…"}
+            </span>
+          ) : null}
           <Button variant="secondary" size="sm" onClick={() => onEdit(inst)}>
             <Pencil className="h-3.5 w-3.5" /> Edit
           </Button>

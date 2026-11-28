@@ -78,6 +78,7 @@ unless `--rows` selects a subset.
 | `create-terminal` | POST with `opencodeTerminalEnabled:true`. | `phase=Running`, `terminalEnabled:true` in response | — | ~2 min |
 | `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |
 | `edit-restart` | Create opencode, PUT `resourceLimitsMemory:3Gi`, POST restart. | `phase=Running`, `restartPending:false`, spec reflects change, pod UID changed | — | ~2 min |
+| `stop-start` | Create opencode with buildkit + sandbox, put a Deployment (replicas 2) and a bare Pod into the sandbox, GET stop-preview, POST stop, assert `Stopped`, all sandbox Deployment/StatefulSet replicas 0, bare Pod still running; POST start, assert `Running`, replicas restored to 2. | `phase=Stopped` after stop, sandbox Deployments at 0, bare Pod alive, `phase=Running` after start, replicas restored | — | ~3 min |
 | `upgrade-rerender` | Create 3 agents (opencode/claude/codex), re-render Helm with previous release chart, POST update each. | Each `deployed`, `phase=Running`, no `applyError`, pruned resources gone | SSH credential, previous release tag | ~10 min |
 | `update-all` | POST `/api/instances/update-all`. | `errors:0` if all outdated instances belong to this run; SKIP with reason otherwise | 2+ instances | ~1 min |
 | `auth-none` | GET `/api/auth/config`, verify `mode:none`, GET `/api/auth/me`. | `role:admin` | `auth.mode:none` | ~1 min |

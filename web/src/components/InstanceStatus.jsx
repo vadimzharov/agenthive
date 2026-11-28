@@ -115,6 +115,11 @@ export function statusReason(inst) {
     case "Running":
       // A running task whose pod is stuck, say.
       return inst.message ? { text: inst.message, tone: "warn" } : null;
+    case "Stopping":
+    case "Starting":
+      return inst.message ? { text: inst.message, tone: "progress" } : null;
+    case "Stopped":
+      return null;
     default:
       return null;
   }
@@ -241,7 +246,7 @@ function SectionTitle({ children, right }) {
 }
 
 // Full status view: the agent page's Status tab.
-export function InstanceStatusPanel({ instance, onEdit, onDelete, onProtectionChange }) {
+export function InstanceStatusPanel({ instance, onEdit, onDelete, onProtectionChange, onStopOrStart }) {
   const [protectionBusy, setProtectionBusy] = useState(false);
   const [protectionError, setProtectionError] = useState("");
   const conditions = instance.conditions || [];
@@ -268,6 +273,33 @@ export function InstanceStatusPanel({ instance, onEdit, onDelete, onProtectionCh
           </label>
           {protectionError && <p className="mt-2 text-xs text-destructive">{protectionError}</p>}
         </section>
+        {instance.spec.mode !== "task" && onStopOrStart && (
+          <section className="rounded-lg border border-border p-4">
+            <div className="flex items-center gap-3">
+              {["Stopping", "Starting"].includes(instance.phase) ? (
+                <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  {instance.phase === "Stopping" ? "Shutting down…" : "Starting…"}
+                </span>
+              ) : instance.spec.stopped ? (
+                <>
+                  <Button size="sm" onClick={() => onStopOrStart("start", instance)}>
+                    Start
+                  </Button>
+                  <span className="text-xs text-muted-foreground">Restore workloads and resume the agent</span>
+                </>
+              ) : (
+                <>
+                  <Button size="sm" variant="secondary" onClick={() => onStopOrStart("stop", instance)}>
+                    Stop
+                  </Button>
+                  <span className="text-xs text-muted-foreground">Scale workloads to zero and cancel active tasks</span>
+                </>
+              )}
+            </div>
+          </section>
+        )}
+
         <section>
           <div className="flex flex-wrap items-center gap-3 status-status-line">
             <PhaseBadge phase={instance.phase} />

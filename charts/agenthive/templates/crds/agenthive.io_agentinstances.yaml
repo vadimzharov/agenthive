@@ -249,6 +249,12 @@ spec:
                 type: string
               sshCredentialName:
                 type: string
+              stopped:
+                description: |-
+                  Stopped scales the agent's workloads to zero. Additive: an edit,
+                  a reconcile, or an AgentHive restart will not start a stopped
+                  agent. See issue #220.
+                type: boolean
               storageClassName:
                 description: |-
                   StorageClassName is the StorageClass of every PVC, resolved at
@@ -666,10 +672,10 @@ spec:
                 description: StepsRequest is the request (agenthive.io/request) Steps
                   belong to.
                 type: string
-              taskStartedAt:
+              taskCompletedAt:
                 format: date-time
                 type: string
-              taskCompletedAt:
+              taskStartedAt:
                 format: date-time
                 type: string
               taskStatus:

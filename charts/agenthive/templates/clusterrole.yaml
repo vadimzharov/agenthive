@@ -80,6 +80,16 @@ rules:
     resources: ["jobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 
+  # Read-only access to DaemonSets, ReplicaSets and CronJobs for the stop
+  # preview endpoint that lists sandbox workloads that keep running when
+  # an agent is shut down (issue #220, D13).
+  - apiGroups: ["apps"]
+    resources: ["daemonsets", "replicasets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    verbs: ["get", "list"]
+
   # TaskWatcher (internal/instances/taskwatcher.go): finding a finished
   # task Job's pod (get/list, via the Job's own job-name label selector)
   # and capturing its output (pods/log, get) once the Job reaches a
