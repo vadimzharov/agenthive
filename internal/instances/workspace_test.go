@@ -115,3 +115,19 @@ func TestWorkspacePasswdAndGroupMounts(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkspaceReopenResetsIdleClock(t *testing.T) {
+	var sessions workspaceSessions
+	opened := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	sessions.reset("task-id", opened)
+	closed := opened.Add(40 * time.Minute)
+	sessions.delete("task-id")
+	reopened := closed
+	sessions.reset("task-id", reopened)
+	if got := sessions.get("task-id", opened); !got.Equal(reopened) {
+		t.Fatalf("reopened idle clock = %v, want %v", got, reopened)
+	}
+	if elapsed := reopened.Add(time.Minute).Sub(sessions.get("task-id", opened)); elapsed >= workspaceIdleTimeout {
+		t.Fatalf("one minute after reopen unexpectedly expired: elapsed %v", elapsed)
+	}
+}
