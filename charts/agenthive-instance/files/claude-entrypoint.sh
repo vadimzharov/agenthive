@@ -109,6 +109,14 @@ _migrate_claude_sessions
 # --- AGENTHIVE_SESSION_MIGRATION_END ---
 
 # --- AGENTHIVE_CLAUDE_JSON_MIGRATION_START ---
+# One-time migration of .claude.json into the config PVC (#51, #54).
+# With CLAUDE_CONFIG_DIR=/home/claude/.claude set, Claude Code keeps
+# .claude.json inside the PVC. An instance from before that fix may not
+# have it there yet, so restore it once from the newest backup over 1 KB
+# (smaller ones are post-restart stubs). The marker makes this run only
+# once: a user who later deletes .claude.json on purpose (to reset
+# onboarding or the account) must not get it silently restored. Skipped in
+# task mode, where the config dir is an emptyDir.
 _migrate_claude_json() {
     local config_dir="${1:-/home/claude/.claude}"
     local marker="$config_dir/.agenthive-claude-json-migrated"
