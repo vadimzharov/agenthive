@@ -36,7 +36,8 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	DeletionProtection bool `json:"deletionProtection"`
+	TaskRecords        []TaskRecord `json:"taskRecords,omitempty"`
+	DeletionProtection bool         `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
 	// /api/instances/{name}, and the Store key). It is NOT a cluster object
 	// name any more (issue #110) -- see ID/Namespace. Must still be a valid
@@ -487,6 +488,24 @@ type StoredSpec struct {
 	// CapabilitiesStatus is the per-capability observed state from the
 	// CR status, populated by crToSpec (#324).
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
+}
+
+// TaskRecord is bounded metadata for a persistent agent task. Prompt and
+// output contents are stored separately from AgentInstance status.
+type TaskRecord struct {
+	ID             string     `json:"id"`
+	Status         string     `json:"status"`
+	CreatedAt      *time.Time `json:"createdAt,omitempty"`
+	StartedAt      *time.Time `json:"startedAt,omitempty"`
+	CompletedAt    *time.Time `json:"completedAt,omitempty"`
+	RequestedBy    string     `json:"requestedBy,omitempty"`
+	Preview        string     `json:"preview,omitempty"`
+	Workdir        string     `json:"workdir,omitempty"`
+	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int       `json:"exitCode,omitempty"`
+	PodUID         string     `json:"podUid,omitempty"`
+	Reason         string     `json:"reason,omitempty"`
+	QueuedCount    int        `json:"queuedCount,omitempty"`
 }
 
 // CreateRequest is the full payload the "new instance" form submits,

@@ -94,6 +94,7 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			TaskRun:                     spec.TaskRun,
 		},
 		Status: v1alpha1.AgentInstanceStatus{
+			Tasks:               taskRecordsToCR(spec.TaskRecords),
 			Provisioning:        spec.Provisioning,
 			SandboxNamespace:    spec.K8sSandboxNamespace,
 			AppliedCustomSkills: spec.AppliedCustomSkills,
@@ -102,6 +103,9 @@ func specToCR(spec StoredSpec, namespace string) *v1alpha1.AgentInstance {
 			UpdatedAt:           metaTime(spec.UpdatedAt),
 			TaskStatus:          spec.TaskStatus,
 		},
+	}
+	if active := activeTask(spec.TaskRecords); active != nil {
+		cr.Status.ActiveTask = &v1alpha1.AgentActiveTask{ID: active.ID, Status: active.Status, StartedAt: metaTimePtr(active.StartedAt), Preview: active.Preview, QueuedCount: active.QueuedCount}
 	}
 	if spec.DeletionProtection {
 		cr.Annotations = map[string]string{deletionProtectionAnnotation: "true"}
@@ -197,6 +201,7 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		Mode:                        s.Mode,
 		TaskInstructions:            s.TaskInstructions,
 		TaskStatus:                  st.TaskStatus,
+		TaskRecords:                 taskRecordsFromCR(st.Tasks),
 		ReconcileError:              st.ReconcileError,
 		Deleting:                    cr.DeletionTimestamp != nil,
 		RequestID:                   cr.Annotations[requestAnnotation],
@@ -238,6 +243,50 @@ func crToSpec(cr *v1alpha1.AgentInstance) StoredSpec {
 		spec.TaskCompletedAt = &t
 	}
 	return spec
+}
+
+func taskRecordsToCR(records []TaskRecord) []v1alpha1.AgentTaskRecord {
+	if len(records) == 0 {
+		return nil
+	}
+	out := make([]v1alpha1.AgentTaskRecord, 0, len(records))
+	for _, r := range records {
+		out = append(out, v1alpha1.AgentTaskRecord{ID: r.ID, Status: r.Status, CreatedAt: metaTimePtr(r.CreatedAt), StartedAt: metaTimePtr(r.StartedAt), CompletedAt: metaTimePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount})
+	}
+	return out
+}
+
+func taskRecordsFromCR(records []v1alpha1.AgentTaskRecord) []TaskRecord {
+	if len(records) == 0 {
+		return nil
+	}
+	out := make([]TaskRecord, 0, len(records))
+	for _, r := range records {
+		out = append(out, TaskRecord{ID: r.ID, Status: r.Status, CreatedAt: timePtr(r.CreatedAt), StartedAt: timePtr(r.StartedAt), CompletedAt: timePtr(r.CompletedAt), RequestedBy: r.RequestedBy, Preview: r.Preview, Workdir: r.Workdir, TimeoutSeconds: r.TimeoutSeconds, ExitCode: r.ExitCode, PodUID: r.PodUID, Reason: r.Reason, QueuedCount: r.QueuedCount})
+	}
+	return out
+}
+
+func metaTimePtr(t *time.Time) *metav1.Time {
+	if t == nil {
+		return nil
+	}
+	return metaTime(*t)
+}
+func timePtr(t *metav1.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+func activeTask(records []TaskRecord) *TaskRecord {
+	for i := range records {
+		if records[i].Status == "Running" {
+			return &records[i]
+		}
+	}
+	return nil
 }
 
 func crCapabilitiesToStoredSpec(m map[string]apiextensionsv1.JSON) map[string]json.RawMessage {

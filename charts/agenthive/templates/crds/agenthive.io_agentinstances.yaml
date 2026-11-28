@@ -340,6 +340,25 @@ spec:
               AgentInstanceStatus is the observed state, written by AgentHive (the
               store until #140, the controller after it), never by users.
             properties:
+              activeTask:
+                description: ActiveTask is the compact task summary exposed with instance
+                  listings.
+                properties:
+                  id:
+                    type: string
+                  preview:
+                    type: string
+                  queuedCount:
+                    type: integer
+                  startedAt:
+                    format: date-time
+                    type: string
+                  status:
+                    type: string
+                required:
+                - id
+                - status
+                type: object
               appliedCustomSkills:
                 additionalProperties:
                   type: string
@@ -666,10 +685,10 @@ spec:
                 description: StepsRequest is the request (agenthive.io/request) Steps
                   belong to.
                 type: string
-              taskStartedAt:
+              taskCompletedAt:
                 format: date-time
                 type: string
-              taskCompletedAt:
+              taskStartedAt:
                 format: date-time
                 type: string
               taskStatus:
@@ -682,6 +701,48 @@ spec:
                 - Succeeded
                 - Failed
                 type: string
+              tasks:
+                description: Tasks contains the newest task-mode records, newest first.
+                items:
+                  description: |-
+                    AgentTaskRecord is bounded metadata for a task run. Prompts and logs are
+                    stored separately and are never copied into status.
+                  properties:
+                    completedAt:
+                      format: date-time
+                      type: string
+                    createdAt:
+                      format: date-time
+                      type: string
+                    exitCode:
+                      type: integer
+                    id:
+                      type: string
+                    podUid:
+                      type: string
+                    preview:
+                      type: string
+                    queuedCount:
+                      type: integer
+                    reason:
+                      type: string
+                    requestedBy:
+                      type: string
+                    startedAt:
+                      format: date-time
+                      type: string
+                    status:
+                      type: string
+                    timeoutSeconds:
+                      type: integer
+                    workdir:
+                      type: string
+                  required:
+                  - id
+                  - status
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
               updatedAt:
                 description: UpdatedAt is the last successful edit.
                 format: date-time
