@@ -23,7 +23,7 @@ const (
 var workspaceIdleTimeout = 30 * time.Minute
 var workspaceMaxLifetime = 8 * time.Hour
 
-const workspacePrepareCommand = "mkdir -p /home/agent/.config/opencode; cd /workspace; git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'; exec sleep 28800"
+const workspacePrepareCommand = "mkdir -p /home/agent/.config/opencode; printf 'export PATH=\"%s\"\\nexport TERMINFO_DIRS=\"%s\"\\n' \"$PATH\" \"$TERMINFO_DIRS\" > /home/agent/.profile; cp /home/agent/.profile /home/agent/.bash_profile; cd /workspace; git config --global --get-all safe.directory 2>/dev/null | grep -qxF '*' || git config --global --add safe.directory '*'; exec sleep 28800"
 
 func workspaceEnvironment(toolRoot, path string) []corev1.EnvVar {
 	return []corev1.EnvVar{

@@ -95,6 +95,9 @@ func TestWorkspaceSSHAndGitEnvironmentMatchesTaskJob(t *testing.T) {
 	if !strings.Contains(workspacePrepareCommand, "safe.directory '*'") {
 		t.Fatal("workspace does not configure the task's safe.directory wildcard")
 	}
+	if !strings.Contains(workspacePrepareCommand, "/home/agent/.profile") || !strings.Contains(workspacePrepareCommand, "/home/agent/.bash_profile") || !strings.Contains(workspacePrepareCommand, `"$PATH"`) || !strings.Contains(workspacePrepareCommand, `"$TERMINFO_DIRS"`) {
+		t.Fatal("workspace login profiles do not preserve the toolbox PATH and terminfo settings")
+	}
 	init := workspaceInitContainers("tools:test", &StoredSpec{SSHCredentialName: "ssh-a"})
 	if len(init) != 1 || init[0].Name != "ssh-stage" {
 		t.Fatalf("ssh staging container missing: %#v", init)
