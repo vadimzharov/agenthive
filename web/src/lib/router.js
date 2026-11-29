@@ -143,7 +143,9 @@ export function resolveTab(view, availableTabs, isTask, isFinishedTask = false) 
     return { ...view, tab: "output" };
   }
 
-  if (tabs.includes(view.tab) || (isTask && view.tab === "output")) {
+  // A finished task also has a Workspace tab (#294): a helper shell on its
+  // workspace volume. It isn't a pod tab and only exists once the task ended.
+  if (tabs.includes(view.tab) || (isTask && view.tab === "output") || (isTask && isFinishedTask && view.tab === "workspace")) {
     return view;
   }
 

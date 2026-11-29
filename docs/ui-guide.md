@@ -168,8 +168,9 @@ Row actions:
   the same password; **Copy browser password** (username `admin`) and **Copy
   IDE password** are separate. The IDE is password-only and has no username.
   The public URL columns show the corresponding username beside each link.
-- **Save config** (Claude Code and Codex) saves the agent's login and session
-  history so a future instance can start from it. See
+- **Save config** saves a restorable snapshot for a future instance. Claude
+  Code and Codex snapshots include login and session history; opencode
+  snapshots include config files only, without login or session history. See
   [Saved configs](#saved-configs).
 - **Edit** opens the same dialog as create, with create-only fields locked.
   If the instance still refers to a credential or custom skill that no
@@ -198,6 +199,10 @@ phase and, for completed tasks, when it finished (e.g. "Finished 5m ago").
 In the sidebar, task instances use a checklist icon instead of the terminal
 icon, with a tooltip of "*name* — one-shot task".
 
+### Finished task workspace
+
+Finished task pages have a **Workspace** tab. Choose **Open workspace** to start a temporary shell on the task's workspace volume, then **Close** when finished. The shell starts in `/workspace`. The helper closes after 30 minutes idle and has an eight-hour maximum lifetime. The tab displays attached credential names grouped by kind (Env, SSH, Registry); it never displays credential values. If the workspace volume is unavailable, the page explains that the volume is gone or unavailable.
+
 ### Show finished tasks
 
 When one or more finished tasks (Succeeded or Failed) exist, a **Show
@@ -208,6 +213,10 @@ toggle shows the count of hidden tasks, e.g. "Show finished tasks (3
 hidden)". The setting is not persisted — refreshing the page shows all
 tasks again.
 
+### Stopping and starting agents
+
+Persistent agents can be shut down from the **Stop** action in a table row. The confirmation preview lists the workloads that will be scaled down. Stopped agents show a **Stopped** badge and the Hive view renders them grey and faded. On the agent page, use **Start agent**; the page explains that workspace, config and credentials are kept. TTY, Bash and Browser controls are unavailable while stopped, and Save config is disabled. Starting applies the current chart. Tasks cancelled by Stop are not resumed.
+
 ### Phase badge
 
 The phase badge says where an instance is:
@@ -215,6 +224,8 @@ The phase badge says where an instance is:
 | Phase | Meaning |
 |---|---|
 | **Provisioning** | Being created, or its new pod is still starting (a volume binding, an image pulling) for up to 5 minutes. |
+| **Stopping** / **Starting** | Stop or start is being applied. |
+| **Stopped** | A persistent agent has been scaled down; its stored data is retained. |
 | **Updating** | An edit is saved and being applied. |
 | **Running** | Up (for a task: still running). |
 | **Degraded** | Not up: a container is crash-looping or failed, its image can't be pulled, the pod still isn't running after 5 minutes (e.g. no node can fit it), or the last edit failed to apply. The reason line says which. |
@@ -1011,8 +1022,12 @@ cloned workspace. The delete confirmation names them.
 
 ## Saved configs
 
-Saved logins and session histories from Claude Code and Codex instances. Pick
-one in the create dialog to start a new instance already logged in.
+This page lists config backups saved from running instances. Claude Code and
+Codex backups include login and session history; opencode backups include
+config files only (such as agents, commands, plugins and themes), without
+login or session history. In the create dialog, choose **Start from a saved
+config** to restore one into a new persistent instance of the same agent type.
+The snapshot is applied once at creation.
 **Access files** opens a terminal on a temporary copy of the files, so you can
 inspect or edit them. Then **Save changes**, **Save as** a new saved config,
 or **Discard**.

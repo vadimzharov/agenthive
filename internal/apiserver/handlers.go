@@ -484,7 +484,7 @@ func (s *Server) handleRestart(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, instances.ErrNotFound):
 		writeError(w, http.StatusNotFound, err)
-	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning):
+	case errors.Is(err, instances.ErrRestartTaskMode), errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrInstanceStopped):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)
@@ -513,7 +513,7 @@ func (s *Server) handleRerun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, err)
 	case errors.Is(err, instances.ErrRerunNotTask):
 		writeError(w, http.StatusBadRequest, err)
-	case errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrRerunTaskRunning), errors.Is(err, instances.ErrConflict):
+	case errors.Is(err, instances.ErrProvisioning), errors.Is(err, instances.ErrRerunTaskRunning), errors.Is(err, instances.ErrConflict), errors.Is(err, instances.ErrWorkspaceConflict):
 		writeError(w, http.StatusConflict, err)
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, err)

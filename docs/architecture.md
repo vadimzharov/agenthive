@@ -937,6 +937,8 @@ specifically. The dashboard's "New instance" dialog gained a Mode toggle
 (hiding the now-meaningless Exposure/code-server/terminal sections when
 task is picked) and a "View output" page per task instance.
 
+**Task workload readiness.** Before the task CLI starts, the entrypoint waits for enabled supporting workloads: buildkitd and the local registry. It logs `waiting for <workload>… (<seconds>s)` while probing and `<workload> ready after <seconds>s` on success. `task.readiness.timeoutSeconds` in the instance chart defaults to 300 seconds and applies to each wait. A timeout exits with code 42 for buildkitd or 43 for the registry; task result capture maps those exits to a workload-named `WorkloadMessage`, which is exposed as the failed task's `message`. Invalid timeout values warn and fall back to 300 seconds. Ordinary failures and reruns clear stale workload messages.
+
 **Re-run (issue #194).** `POST /api/instances/{id}/rerun` starts a new run
 of a finished task. The controller deletes the old Job and its pods, resets
 the task status to `Running`, clears the captured output, and creates a new
@@ -1395,29 +1397,52 @@ the container's overlay and is lost on restart. Two pieces of user state
 used to live outside it:
 
 - **Global git config.** Every agent container gets `GIT_CONFIG_GLOBAL`
-  pointing at a `.gitconfig` inside its config directory
-  (`~/.config/opencode/.gitconfig`, `~/.claude/.gitconfig`,
-  `~/.codex/.gitconfig`). It's a container env var, not an entrypoint
-  `export`, so `kubectl exec`, the AgentHive shell and ttyd sessions all
-  see the same file. The entrypoints add `safe.directory = *` only if it
-  isn't there yet: `git config --add` isn't idempotent, and on a
-  persistent file it would add a line on every restart. In task mode
-  the same path is on the task's `emptyDir`, so `git config --global`
-  works for the task's lifetime.
+  pointing at a `.gitconfig` inside its config directory: opencode uses
+  `/home/opencode/.config/opencode/.gitconfig`, Claude uses
+  `/home/claude/.claude/.gitconfig`, and Codex uses
+  `/home/codex/.codex/.gitconfig`. It's a container env var, not an
+  entrypoint `export`, so `kubectl exec`, the AgentHive shell and ttyd
+  sessions all see the same file. These paths are on the config PVC for
+  persistent instances, so user git settings survive pod restarts. In task
+  mode the same path is on the task's `emptyDir`, so settings last for the
+  task's lifetime only. Each entrypoint checks
+  `git config --global --get-all safe.directory` for `*` before adding it;
+  this guard avoids duplicate entries because `git config --add` is not
+  idempotent and the persistent `.gitconfig` survives restarts.
 - **Codex user skills.** Codex discovers user skills in
-  `~/.agents/skills` (and in the deprecated `$CODEX_HOME/skills`). On
-  persistent Codex instances the config PVC is mounted a second time at
-  `~/.agents/skills` (`subPath: agents-skills`), and the entrypoint
-  `chown`s that directory, which kubelet creates as root. opencode's and
-  Claude's skill directories already sit inside their config PVCs.
+  `~/.agents/skills` (and in the deprecated `$CODEX_HOME/skills`, which
+  resolves to `~/.codex/skills` here). On persistent Codex instances the
+  config PVC is mounted a second time at `/home/codex/.agents/skills`
+  (`subPath: agents-skills`), and the entrypoint `chown`s that directory,
+  which kubelet creates as root. opencode's and Claude's skill directories
+  already sit inside their config PVCs.
 
 AgentHive's own skills are read-only ConfigMap mounts nested inside
 these writable directories. A user skill with the same name as an
 enabled AgentHive skill is hidden while the AgentHive mount exists.
 Disabling an AgentHive skill leaves its empty mountpoint directory on
-the PVC; that's harmless and isn't cleaned up. Saved configs include
-`.gitconfig` and, for Codex, `agents-skills/`, since both live in the
-config directory that a saved config captures.
+the PVC; that's harmless and isn't cleaned up. Saved config archives include
+`.gitconfig` and, for Codex, `agents-skills/`: both live in the config PVC
+that is mounted at the agent's config home (`agents-skills/` is the PVC
+directory that is mounted a second time at `~/.agents/skills`, so in the
+config home it appears as `~/.codex/agents-skills`). Restoring a Codex
+config therefore brings its user-created skills back too.
+
+### Saving and restoring agent config
+
+The **Save config** action snapshots a running persistent instance's config
+directory into AgentHive's saved-configs PVC. Claude Code and Codex snapshots
+include login and session history. OpenCode snapshots contain config files
+only; OpenCode login and session history are not included. Restoring is
+available at creation for persistent instances of the same agent type. The
+create request identifies a snapshot with `restoreConfigFromId`.
+
+The tar excludes combine the agent profile's `ConfigSaveExcludes` (disposable
+vendor data such as caches) with excludes derived from the target container's
+live `volumeMounts`. Mounts nested below that agent's config home are excluded,
+so fleet-managed skill ConfigMaps and any active subPath overlays are not
+copied into the snapshot. Reading the live mounts means an overlay is excluded
+only when it is actually present in that pod.
 
 ### Editing a saved config ("Access files")
 

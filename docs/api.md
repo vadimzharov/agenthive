@@ -406,7 +406,7 @@ Top-level fields:
 | `spec.updatedAt` | string | Read-only. RFC3339 UTC timestamp of the last modification. |
 | `spec.namespace` | string | Read-only. The Kubernetes namespace the instance lives in: `hive-<id>`. Also its Helm release name. Use this (or the namespace label `agenthive.io/instance-id`), never the instance name, to find the instance's objects in the cluster. |
 | `spec.provisioning` | bool | Read-only. `true` until the create has finished. AgentHive's controller finishes an interrupted create after a restart. While it's running, edits return `409`; once it has failed (`applyError` set, `phase: Failed`), edits are allowed, to fix it. |
-| `phase` | string | `Provisioning` (workloads are starting; the instance is not usable yet), `Updating` (an accepted change is being applied, or workloads are rolling), `Running` (all workloads are ready), `Degraded` (a workload has failed or has been unhealthy for more than 5 minutes), `Failed` (the create failed), `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
+| `phase` | string | `Stopping` (stop is being applied), `Stopped` (persistent agent is scaled down), `Starting` (start is being applied), `Provisioning` (workloads are starting; the instance is not usable yet), `Updating` (an accepted change is being applied, or workloads are rolling), `Running` (all workloads are ready), `Degraded` (a workload has failed or has been unhealthy for more than 5 minutes), `Failed` (the create failed), `Deleting` or `Unknown`. Task-mode instances also report `Succeeded` or `Failed`. |
 | `requestId` | string | The latest change accepted for this instance. Every `POST`, `PUT` and `DELETE` returns it. See [Following a change](#following-a-change). |
 | `observedRequestId` | string | The latest change AgentHive finished applying, successfully or not. The change is done when this equals `requestId`. |
 | `applyError` | string | Why applying the spec last failed. AgentHive keeps retrying with backoff until a later change fixes it. Empty once an attempt succeeds. |
@@ -421,7 +421,8 @@ Top-level fields:
 | `toolboxEnabled` | bool | The agent-tools toolbox is mounted in the pod. Same as `!spec.toolboxDisabled`. See [Toolbox](#toolbox). |
 | `spec.toolboxDisabled` | bool | Stored form of the toolbox switch, inverted so that instances created before it existed keep their toolbox. Omitted when `false`. Set it with `toolboxEnabled` on create or update. |
 | `cloneTargets` | array | What was cloned where at creation: `[{url, ref, dir, path}]`. |
-| `taskStatus`, `taskOutput`, `taskStartedAt`, `taskCompletedAt` | | Task mode only. Status is `Running`, `Succeeded` or `Failed`. Output is the captured pod log, truncated to the last 64 KB. `taskStartedAt` is the agent container's start time; `taskCompletedAt` is its finish time (falling back to the Job completion time, then the controller's observation time). Both timestamps are RFC3339 UTC and may be absent on older tasks or tasks that never started. |
+| `taskStatus`, `taskOutput`, `taskStartedAt`, `taskCompletedAt` | | Task mode only. Status is `Running`, `Succeeded` or `Failed`. Output is the captured pod log, truncated to the last 64 KB. `taskStartedAt` is the agent container's start time; `taskCompletedAt` is its finish time (falling back to the Job completion time, then the controller's observation time). Both timestamps are RFC3339 UTC and may be absent on older tasks or tasks that never started. A terminal failed task's `message` can name a readiness timeout, e.g. `timed out waiting for buildkitd after 300s`; the chart value `task.readiness.timeoutSeconds` controls the per-workload timeout (default 300). |
+| `spec.stopped` | bool | Persistent instances only. True while stopped; workspace, config and credentials are retained. |
 | `skillsOutdated` | string[] | Attached custom skills whose library version changed since they were applied. Run an update to apply them. A skill that no longer exists in the library isn't listed here; see [Missing credentials and skills](#missing-credentials-and-skills). |
 | `opencodeConfigEffective` | string | opencode only: the `opencode.json` actually rendered, i.e. `spec.opencodeConfigJson` plus the generated LLM gateway provider. |
 | `opencodeConfigRegenerated` | string[] | Only on a create or update response that sent `opencodeConfigJson`: the keys in it that the LLM gateway owns and that were overwritten or removed instead of saved as sent, as dot-joined paths (`provider.llm.options.baseURL`, `provider.llm.models.extra`). See [opencode.json and the LLM gateway](#opencodejson-and-the-llm-gateway). |
@@ -920,6 +921,25 @@ template. No body.
 | `404` | No such instance. |
 | `409` | Task-mode instances can't be restarted, or the instance is still being created. |
 
+### Stop and start an instance
+
+`POST /api/instances/{id}/stop` and `POST /api/instances/{id}/start` take no body. Stop cancels active task workloads and scales the agent and supported chart workloads to zero while retaining instance data. Stop preview returns `sandboxNamespace`, `scaled` (kind, name and prior replicas) and `leftRunning` (including source where present). Start reapplies the current chart and restores stopped workloads. Sandbox Deployments and StatefulSets are scaled and their replica counts restored; DaemonSets, bare Pods and CronJobs are not stopped. Stop preview is available at `GET /api/instances/{id}/stop-preview` and returns the affected workload lists.
+
+Both mutations return `202` with the updated Instance; poll `GET /api/instances/{id}` until `phase` becomes `Stopped` or returns to `Running`. Transitional phases are `Stopping` and `Starting`. `404` means the instance is absent. `409` applies to task-mode or still-provisioning instances and repeated stop/start requests in the already-stopped/already-running state. Restart and Save config on a stopped instance also return `409`; deleting a stopped instance remains allowed. A stopped task's cancelled run is not resumed by Start.
+
+### Finished task workspace
+
+A finished task with an existing workspace volume can expose a temporary shell through these owner-authorized endpoints:
+
+| Method and path | Result |
+|---|---|
+| `GET /api/instances/{id}/workspace` | `200` workspace status; `409` when the task/volume is unavailable. |
+| `POST /api/instances/{id}/workspace` | Open or return the helper status (`200`); `409` if unavailable. |
+| `DELETE /api/instances/{id}/workspace` | Close it (`200`, `{"status":"closed"}`); `409` if unavailable. |
+| `GET /api/instances/{id}/workspace/shell` | Upgrade to the shell WebSocket; `409` if unavailable, `503` if its pod is not running. |
+
+Status includes `status` (`closed`, `starting`, `open`, `closing`), pod readiness, idle deadline/countdown, close time, active exec sessions and credential **names** grouped as env, SSH and registry. Secret values are never returned. The helper runs as uid 1000 and receives the task workspace and selected credential mounts. The idle timeout is 30 minutes; maximum lifetime is 8 hours. Reopening starts a new idle clock. After AgentHive restarts, the idle clock starts over. The reaper runs only on the controller leader. Re-running a task while its workspace helper is open returns `409`; close the workspace first. A read-only API key may call the status GET; POST, DELETE and shell WebSocket are denied by read-only scope.
+
 ### Rerun a task
 
 `POST /api/instances/{id}/rerun`
@@ -1189,9 +1209,11 @@ The audit line's target is `{"kind": "owner", "name": "<from> -> <to>"}`.
 
 ### `POST /api/instances/{id}/save-config`
 
-Saves the running instance's agent config (logins and session history) as a
-tarball on AgentHive's saved-configs PVC, for restoring into a future
-instance with `restoreConfigFrom`. Body is optional:
+Saves the running persistent instance's agent config as a tarball on
+AgentHive's saved-configs PVC. Claude Code and Codex snapshots include login
+and session history; opencode snapshots contain config files only, without
+login or session history. Restore with `restoreConfigFromId` when creating a
+new persistent instance of the same agent type. Body is optional:
 
 ```json
 {"name": "demo-claude-login"}
@@ -1204,7 +1226,7 @@ instance with `restoreConfigFrom`. Body is optional:
 | `201` | Saved. Body is a [`SavedConfig`](#saved-configs). |
 | `400` | Bad name, or this agent type doesn't support saved configs. |
 | `404` | No such instance. |
-| `409` | The pod isn't running, or a saved config with that name exists. |
+| `409` | The pod isn't running, or a saved config with that name already exists for the caller. |
 
 ## Instance terminal, browser, shell and logs
 
@@ -1346,11 +1368,14 @@ buffers streaming responses, configure it accordingly.
 
 ## Saved configs
 
-A saved config is a tarball of an agent's config directory (logins, session
-history) taken from a running Claude Code or Codex instance with
+A saved config is a tarball of an agent's config directory taken from a
+running persistent instance with
 [`save-config`](#post-apiinstancesidsave-config). It is stored on
 AgentHive's own PVC, outlives the instance, and can be restored into new
-instances.
+instances of the same agent type. Claude Code and Codex saved configs include
+logins and session history. OpenCode saved configs contain config files only;
+they do not include login or session history. The save endpoint requires a
+running persistent instance.
 
 **Saved configs are personal.** Each config has an `owner` (the subject who
 saved it) and a stable `id` (12-character base32). Users can only list, edit,
