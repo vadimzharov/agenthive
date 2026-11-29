@@ -304,17 +304,17 @@ func TestResolveSavedConfigForCreateAdminAnyOwner(t *testing.T) {
 		t.Error("non-admin resolve foreign ID: want error")
 	}
 
-	// Admin can resolve own config.
-	adminCfg, err := s.Save(context.Background(), "admin-cfg", AgentClaude, "inst", "local:admin", strings.NewReader("admin"))
+	// Admin can resolve own config by ID.
+	adminIDCfg, err := s.Save(context.Background(), "admin-cfg", AgentClaude, "inst", "local:admin", strings.NewReader("admin"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", adminCfg.ID)
+	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", adminIDCfg.ID)
 	if err != nil {
 		t.Fatalf("admin resolve own ID: %v", err)
 	}
-	if id != adminCfg.ID || owner != adminCfg.Owner {
-		t.Errorf("resolved = (%q, %q), want (%q, %q)", id, owner, adminCfg.ID, adminCfg.Owner)
+	if id != adminIDCfg.ID || owner != adminIDCfg.Owner {
+		t.Errorf("resolved = (%q, %q), want (%q, %q)", id, owner, adminIDCfg.ID, adminIDCfg.Owner)
 	}
 }
 
