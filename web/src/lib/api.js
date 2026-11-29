@@ -476,12 +476,18 @@ export const api = {
     let attempt = 0;
     for (;;) {
       if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-      const res = await fetch(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/logs?follow=true`, {
-        signal,
-      });
+      let res;
+      try {
+        res = await fetch(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/logs?follow=true`, {
+          signal,
+        });
+      } catch (err) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        await sleep([1000, 2000, 5000][Math.min(attempt++, 2)], signal);
+        continue;
+      }
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        if (res.status === 409) return;
         const err = new Error(body.error || `${res.status} ${res.statusText}`);
         err.status = res.status;
         throw err;

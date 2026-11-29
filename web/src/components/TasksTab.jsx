@@ -16,6 +16,8 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
   const [actionError, setActionError] = useState("");
   const logRef = useRef(null);
   const abortRef = useRef(null);
+  const selectedTaskRef = useRef(selectedTask);
+  selectedTaskRef.current = selectedTask;
 
   const instanceId = instance?.spec.id;
 
@@ -25,9 +27,13 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
     try {
       const list = await api.listTasks(instanceId);
       setTasks(list);
-      // If there's a running task and nothing selected, auto-select it.
+      const current = selectedTaskRef.current;
+      const latestSelected = current && list.find((t) => t.id === current.id);
+      if (latestSelected && latestSelected.status !== current.status) {
+        setSelectedTask(latestSelected);
+      }
       const running = list.find((t) => t.status === "Running");
-      if (running && (!selectedTask || selectedTask.status === "Running")) {
+      if (running && (!current || current.status === "Running")) {
         setSelectedTask(running);
       }
     } catch {
@@ -35,7 +41,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
     } finally {
       setLoading(false);
     }
-  }, [instanceId, selectedTask]);
+  }, [instanceId]);
 
   useEffect(() => {
     pollTasks();
@@ -62,16 +68,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
         }
       } catch (e) {
         if (e.name !== "AbortError") {
-          setTimeout(async () => {
-            await pollTasks();
-            if (["Succeeded", "Failed", "Cancelled"].includes(selectedTask.status)) {
-              try {
-                setLogText(await api.getTaskOutput(instanceId, selectedTask.id));
-              } catch {
-                setLogText("");
-              }
-            }
-          }, 500);
+          await pollTasks();
         }
       } finally {
         setLogLoading(false);
@@ -85,6 +82,15 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
       controller.abort();
     };
   }, [selectedTask?.id, instanceId, pollTasks]);
+
+  useEffect(() => {
+    if (!selectedTask || !["Succeeded", "Failed", "Cancelled"].includes(selectedTask.status)) return;
+    let cancelled = false;
+    api.getTaskOutput(instanceId, selectedTask.id)
+      .then((output) => { if (!cancelled) setLogText(output || ""); })
+      .catch(() => { if (!cancelled) setLogText(""); });
+    return () => { cancelled = true; };
+  }, [instanceId, selectedTask?.id, selectedTask?.status]);
 
   // Scroll log to bottom on new content.
   useEffect(() => {
