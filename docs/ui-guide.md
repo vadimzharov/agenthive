@@ -371,6 +371,16 @@ button is available from any step so you can skip remaining steps.
 Name, agent type, mode, repositories and restored config can't be changed
 after creation. Everything else can be changed with **Edit**.
 
+For OpenCode, Claude Code and Codex CLI, the Agent step's **Start from a saved
+config** picker is available in persistent and task mode. Admins see the
+config owner beside configs belonging to other users. In task mode the saved
+config is restored into the config PVC once; reruns reuse that PVC. The saved
+login can be stale if it expired or was rotated after the snapshot, so save a
+fresh config when needed. For Codex, the restored `config.toml` overrides the
+instance's model and provider settings. For Claude, an attached
+`ANTHROPIC_API_KEY` takes precedence over the restored subscription login. For
+OpenCode, the instance `opencode.json` overlay wins over the restored file.
+
 ### Step 2: Repositories
 
 ![Add repositories picker](images/new-instance-repo-picker.png)

@@ -973,6 +973,37 @@ transcript captured; a real Claude task deliberately pointed at the
 wrong credential name correctly reported `Failed` with the real auth
 error captured, not a stuck `Running` state.
 
+### Tasks on persistent agents
+
+The persistent-agent task API runs detached, non-interactive agent commands
+beside the interactive agent process. The task controller stores each request
+in an owner-referenced ConfigMap, launches a runner script in a new process
+group on the agent pod, and checks its process group and runner path every
+five seconds. This lets task execution continue after the API request ends
+without tying task lifetime to an HTTP connection. A task gets a private
+directory below `/workspace/.agenthive/tasks/<id>`; the request is written
+there with restrictive permissions, the runner writes its full log to
+`out.log`, and the controller stores only the last 64 KiB as API output.
+
+Tasks are dispatched FIFO, with at most 10 waiting requests. Instance status
+contains the compact `activeTask` summary and the 20 newest task records;
+request and output ConfigMaps are owner-referenced to the AgentInstance and
+old output records are deleted when history rotates. The full log stays on the
+agent's disk for that pod's lifetime. Task requests are API only for now.
+
+The controller recognizes `Queued`, `Running`, `Succeeded`, `Failed`, and
+`Cancelled`. It detects timeout, repository clone failure, missing runner
+process, and replacement of the agent pod (reported as `the agent restarted
+during the task`). Intentional Restart, Update with restart, Stop, and Delete
+cancel active tasks. Restart and Update with restart keep queued requests
+for the replacement agent. Stop and Delete cancel queued requests
+as well. A regular edit or an Update without restart does not cancel active
+work. The runner uses a process group so cancellation reaches its child agent
+processes even when the CLI forks.
+
+See the [persistent-agent task API](api.md#persistent-agent-tasks) for its
+request, response, authorization, and status details.
+
 ## Capabilities
 
 ### The capability registry
@@ -1434,8 +1465,21 @@ The **Save config** action snapshots a running persistent instance's config
 directory into AgentHive's saved-configs PVC. Claude Code and Codex snapshots
 include login and session history. OpenCode snapshots contain config files
 only; OpenCode login and session history are not included. Restoring is
-available at creation for persistent instances of the same agent type. The
-create request identifies a snapshot with `restoreConfigFromId`.
+available at creation for persistent and task-mode instances of the same
+agent type. The create request identifies a snapshot with
+`restoreConfigFromId`. For task mode, the config PVC is retained across
+reruns and the snapshot is restored only when that PVC is first created.
+
+Restore precedence follows each agent's config layering: Codex's restored
+`~/.codex/config.toml` overrides the instance's generated model/provider
+settings; Claude's attached `ANTHROPIC_API_KEY` overrides the restored login;
+and the instance's `opencode.json` overlay wins over restored OpenCode files.
+Saved login state can be stale if it expires or is rotated after the snapshot.
+Admins can restore any user's snapshot by ID. Deprecated name lookup remains
+scoped to the caller's own and unowned configs; the create dialog shows owners
+to admins. A cross-user restore logs `saved-config: admin <actor> restored
+"<config-name>" (id <config-id>, owner <owner>) into instance
+<instance-name>`; config contents are not logged.
 
 The tar excludes combine the agent profile's `ConfigSaveExcludes` (disposable
 vendor data such as caches) with excludes derived from the target container's
