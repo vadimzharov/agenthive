@@ -97,6 +97,16 @@ func (p *Provisioner) SetWorkloadClient(c client.Client) {
 	p.workloadClient = c
 }
 
+// SetSavedConfigStore sets the saved config store on an existing Provisioner.
+func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
+	p.savedConfigs = s
+}
+
+// SetAgentSettings sets the agent settings store on an existing Provisioner.
+func (p *Provisioner) SetAgentSettings(s *AgentSettingsStore) {
+	p.agentSettings = s
+}
+
 // loadExtensionEntries returns the list of valid AgentCapability CRs as
 // CapabilityInfo entries, for use in capability validation and lookup.
 func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo {

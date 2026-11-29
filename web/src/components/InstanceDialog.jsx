@@ -1540,13 +1540,21 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                              ))}
                          </select>
                          {form.mode === "task" && (
-                           <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
-                             <Info className="h-3.5 w-3.5 mt-px shrink-0" />
-                             <span>
-                               Each task starts from the saved copy; if the login has expired or been rotated since it was saved, save the config again.
-                             </span>
-                           </p>
-                         )}
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>
+                                Each task starts from the saved copy; if the login has expired or been rotated since it was saved, save the config again.
+                              </span>
+                            </p>
+                          )}
+                          {form.restoreConfigFrom !== NONE && form.agentType === "claude" && (
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>
+                                An attached ANTHROPIC_API_KEY env takes precedence over the restored subscription login.
+                              </span>
+                            </p>
+                          )}
                        </div>
                      )}
 

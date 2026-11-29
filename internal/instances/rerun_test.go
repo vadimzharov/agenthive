@@ -456,3 +456,147 @@ func TestJobRunFromAnnotation(t *testing.T) {
 		}
 	}
 }
+
+// TestTaskRestoreConfigValues verifies that buildValues sets
+// restoreConfig.enabled = true when RestoredConfigFrom is set, so the
+// task-job.yaml conditional PVC branch is exercised.
+func TestTaskRestoreConfigValues(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Mode = "task"
+	spec.RestoredConfigFrom = "saved-1"
+	spec.RestoredConfigFromID = "bcdfghjklmnp"
+
+	inputs := renderInputs{
+		harness: HarnessCapabilityImages{},
+		runtimeImage: RuntimeImage{
+			Repository: "example.com/agent-runtime",
+			Tag:        "v1",
+		},
+	}
+
+	values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatalf("buildValues: %v", err)
+	}
+
+	rc, ok := values["restoreConfig"].(map[string]interface{})
+	if !ok {
+		t.Fatal("restoreConfig value missing")
+	}
+	enabled, ok := rc["enabled"].(bool)
+	if !ok || !enabled {
+		t.Fatalf("restoreConfig.enabled = %v, want true", enabled)
+	}
+}
+
+// TestTaskRestoreConfigValuesDisabled verifies that buildValues sets
+// restoreConfig.enabled = false when RestoredConfigFrom is empty.
+func TestTaskRestoreConfigValuesDisabled(t *testing.T) {
+	p, _ := newTestProvisionerNP(t, "none", "open", "auto", false)
+	spec := fullSpec()
+	spec.Mode = "task"
+	spec.RestoredConfigFrom = ""
+	spec.RestoredConfigFromID = ""
+
+	inputs := renderInputs{
+		harness: HarnessCapabilityImages{},
+		runtimeImage: RuntimeImage{
+			Repository: "example.com/agent-runtime",
+			Tag:        "v1",
+		},
+	}
+
+	values, err := p.buildValues(context.Background(), spec, inputs, "", "", nil)
+	if err != nil {
+		t.Fatalf("buildValues: %v", err)
+	}
+
+	rc, ok := values["restoreConfig"].(map[string]interface{})
+	if !ok {
+		t.Fatal("restoreConfig value missing")
+	}
+	enabled, ok := rc["enabled"].(bool)
+	if !ok || enabled {
+		t.Fatalf("restoreConfig.enabled = %v, want false", enabled)
+	}
+}
+
+// TestRerunSkipsRestorePVC verifies that applyRerun does NOT attempt to
+// create or re-extract the config PVC. The rerun path goes through
+// applyUpdate (no stepRestore), so the existing PVC is reused.
+func TestRerunSkipsRestorePVC(t *testing.T) {
+	p, client := newReconcileTestProvisioner(t)
+	ctx := context.Background()
+
+	spec := StoredSpec{
+		Name:                 "rerun-restore-test",
+		ID:                   "bcdfghjklmnq",
+		Namespace:            "hive-bcdfghjklmnq",
+		AgentType:            AgentClaude,
+		Mode:                 "task",
+		TaskInstructions:     "do it",
+		TaskRun:              2,
+		TaskStatus:           "Succeeded",
+		WorkloadMessage:      "",
+		RestoredConfigFrom:   "saved-1",
+		RestoredConfigFromID: "bcdfghjklmnp",
+	}
+	createTestCR(t, p, spec, 2, "req-rerun")
+
+	// Set up status: observed run 1.
+	cr, _ := p.store.GetCR(ctx, spec.ID)
+	cr.Status.ObservedTaskRun = 1
+	cr.Status.ObservedRequest = "req-create"
+	now := metav1.Now()
+	cr.Status.CreatedAt = &now
+	if _, err := p.store.updateStatus(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create the old Job (run 1).
+	jobName := spec.taskJobName()
+	oldJob := &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        jobName,
+			Namespace:   spec.Namespace,
+			Annotations: map[string]string{"agenthive.io/task-run": "1"},
+		},
+		Status: batchv1.JobStatus{Succeeded: 1},
+	}
+	if _, err := client.BatchV1().Jobs(spec.Namespace).Create(ctx, oldJob, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Pre-create the config PVC (simulating what the original create did).
+	pvcName := spec.releaseName() + "-config"
+	existingPVC := &corev1.PersistentVolumeClaim{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      pvcName,
+			Namespace: spec.Namespace,
+		},
+		Spec: corev1.PersistentVolumeClaimSpec{
+			AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+		},
+		Status: corev1.PersistentVolumeClaimStatus{Phase: corev1.ClaimBound},
+	}
+	if _, err := client.CoreV1().PersistentVolumeClaims(spec.Namespace).Create(ctx, existingPVC, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// applyRerun will delete the Job, reset status, then call applyUpdate
+	// which panics on nil helm. Catch the panic.
+	func() {
+		defer func() { recover() }()
+		_, _ = p.applyRerun(ctx, cr, spec)
+	}()
+
+	// Verify the PVC still exists (was NOT deleted or recreated).
+	pvc, err := client.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, pvcName, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("config PVC was deleted during rerun: %v", err)
+	}
+	if pvc.UID != existingPVC.UID {
+		t.Fatal("config PVC was replaced during rerun")
+	}
+}
