@@ -213,6 +213,30 @@ toggle shows the count of hidden tasks, e.g. "Show finished tasks (3
 hidden)". The setting is not persisted — refreshing the page shows all
 tasks again.
 
+### Tasks on persistent agents
+
+Persistent agents have a **Tasks** tab for detached work that runs alongside the interactive agent session. Submit work with **Run task…** in an agents table row or **Run task** on the Tasks tab. The row action is available only for persistent agents and is disabled unless the agent is Running.
+
+![Run task dialog with repositories selected](images/tasks-01-run-dialog.png)
+
+The Run task dialog accepts instructions up to 64 KiB, counted in UTF-8 bytes; the dialog shows the byte count. Under **Add repositories…**, choose saved repositories to clone for the task. Repositories already attached to the agent are pre-checked. The working directory defaults to `/workspace/tasks/<id>`. Choose a timeout of 30 minutes, 60 minutes (the default), or 2 hours. Submission errors appear inline, including a full queue (10 waiting tasks), a stopped agent, or an agent that is not Running.
+
+The Tasks tab separates the running task, the FIFO queue, and history. Select a task to see its details. The running task shows a live log, elapsed time, and **Cancel**. Every queued entry has a cancel button; cancelling a queued task takes effect while another task is running. History keeps up to the last 20 tasks and shows status, exit code when available, duration, and reason when present. Select a finished task to view its output, capped at the last 64 KiB. Succeeded or failed tasks can be submitted again with **Run again**. The dialog is prefilled with the original task preview; only the first 2 KiB of instructions are retained, with a note when truncated. **Purge** removes a terminal task and its saved output.
+
+![Tasks tab showing a running task, live log, queue, and cancelled task in history](images/tasks-03b-queued-cancelled.png)
+
+An active task appears as a chip on its agent's table row and the Hive hub, for example **TASK 3m · 1 queued**. Click the chip to open that agent's Tasks tab. While a task runs, a banner on the agent page warns that typing in TTY can interfere with the task.
+
+![Running task chip on the agents table](images/tasks-04a-table-chip.png)
+
+Actions that stop or replace the agent explain which tasks they affect. **Stop** cancels the running task and all queued tasks. **Restart** and **Update with restart** cancel only the running task; queued tasks stay queued and run after the restart. **Delete** cancels all tasks, including queued tasks.
+
+![Stop confirmation showing task cancellation warning](images/tasks-05a-stop-dialog.png)
+
+![Finished task details and captured output](images/tasks-06a-finished-output.png)
+
+For request fields, status values, authorization, and endpoint behavior, see the [persistent-agent task API](api.md#persistent-agent-tasks).
+
 ### Stopping and starting agents
 
 Persistent agents can be shut down from the **Stop** action in a table row. The confirmation preview lists the workloads that will be scaled down. Stopped agents show a **Stopped** badge and the Hive view renders them grey and faded. On the agent page, use **Start agent**; the page explains that workspace, config and credentials are kept. TTY, Bash and Browser controls are unavailable while stopped, and Save config is disabled. Starting applies the current chart. Tasks cancelled by Stop are not resumed.

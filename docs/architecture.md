@@ -989,7 +989,8 @@ Tasks are dispatched FIFO, with at most 10 waiting requests. Instance status
 contains the compact `activeTask` summary and the 20 newest task records;
 request and output ConfigMaps are owner-referenced to the AgentInstance and
 old output records are deleted when history rotates. The full log stays on the
-agent's disk for that pod's lifetime. Task requests are API only for now.
+agent's disk for that pod's lifetime. Owners can submit and monitor these
+tasks from the admin UI as well as through the API.
 
 The controller recognizes `Queued`, `Running`, `Succeeded`, `Failed`, and
 `Cancelled`. It detects timeout, repository clone failure, missing runner

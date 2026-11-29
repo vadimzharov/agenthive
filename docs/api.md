@@ -931,7 +931,8 @@ Both mutations return `202` with the updated Instance; poll `GET /api/instances/
 ### Persistent-agent tasks
 
 These endpoints run non-interactive tasks on an already-running **persistent**
-agent. This is API only for now; the task API has no task submission UI yet.
+agent. The admin UI provides a Run task dialog and a Tasks tab; see the
+[Tasks on persistent agents](ui-guide.md#tasks-on-persistent-agents) guide.
 
 `POST /api/instances/{id}/tasks` accepts one JSON object:
 
