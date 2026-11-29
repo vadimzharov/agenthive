@@ -1361,6 +1361,181 @@ run_delete_row() {
     fi
 }
 
+# run_empty_settings_row clears fleet settings (k8sSandbox.* and capability.*),
+# creates a sandbox and capability instance to verify defaults apply, then
+# restores settings. Must run serially — never alongside other create rows.
+run_empty_settings_row() {
+    local start=$SECONDS row=create-empty-settings
+    local backup_file removed_keys_file sandbox_id registry_id
+
+    backup_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-backup.XXXXXX")
+    chmod 600 "$backup_file"
+    removed_keys_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-removed-keys.XXXXXX")
+    chmod 600 "$removed_keys_file"
+
+    # Backup agent-settings .data
+    if ! kubectl -n "$NAMESPACE" get cm agent-settings -o json | jq .data >"$backup_file" 2>/dev/null; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not backup agent-settings ConfigMap'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Compute keys to remove: k8sSandbox.* and capability.<id>.* (excluding harness.labels.*)
+    local keys_to_remove
+    keys_to_remove=$(jq -r '.data // {} | keys[]' "$backup_file" | grep -E '^(k8sSandbox\.|capability\.[^.]+\.)' | grep -v '^harness\.labels\.' || true)
+    if [[ -z "$keys_to_remove" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'no fleet settings keys found to remove'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+    printf '%s\n' "$keys_to_remove" >"$removed_keys_file"
+
+    # Print key names only (never values)
+    printf 'Removing fleet settings keys:\n' >&2
+    printf '%s\n' "$keys_to_remove" >&2
+
+    # Remove keys via JSON merge patch (set to null removes them)
+    local remove_patch
+    remove_patch=$(jq -R -s '
+        split("\n") | map(select(length > 0)) |
+        reduce .[] as $key ({}; . + {($key): null})
+    ' "$removed_keys_file")
+
+    if ! kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+        -p "{\"data\":$remove_patch}" >/dev/null 2>&1; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not remove fleet settings keys'
+        # Attempt restore
+        _restore_settings "$backup_file" || true
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Restore function for trap
+    _restore_settings() {
+        local bf=$1
+        if [[ -f "$bf" ]]; then
+            local restore_patch
+            restore_patch=$(jq -c '.data // {}' "$bf")
+            kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+                -p "{\"data\":$restore_patch}" >/dev/null 2>&1 || true
+        fi
+    }
+    trap '_restore_settings "'"$backup_file"'"' EXIT INT TERM
+
+    # --- Create sandbox instance ---
+    local sandbox_payload sandbox_instance
+    sandbox_payload=$(jq -n --arg name "$PREFIX-$row-sandbox" \
+        '{name:$name,agentType:"opencode",k8sSandboxEnabled:true}')
+    if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+    sandbox_id=$(jq -r '.spec.id' <<<"$sandbox_instance")
+
+    # Check sandbox namespace PSA label
+    local sandbox_psa
+    sandbox_psa=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
+    if [[ "$sandbox_psa" != "restricted" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox namespace PSA=$sandbox_psa, want restricted (<no value>)"
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Check sandbox ResourceQuota defaults
+    local rq_pods
+    rq_pods=$(kubectl get resourcequota sandbox-quota -n "hive-$sandbox_id-sandbox" -o jsonpath='{.spec.hard.pods}' 2>/dev/null || true)
+    if [[ "$rq_pods" != "10" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox ResourceQuota pods=$rq_pods, want 10"
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # --- Create registry instance (capability with fleet defaults) ---
+    local registry_payload registry_instance
+    registry_payload=$(jq -n --arg name "$PREFIX-$row-registry" \
+        '{name:$name,agentType:"opencode",registryEnabled:true}')
+    if ! registry_instance=$(create_instance "$registry_payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+    registry_id=$(jq -r '.spec.id' <<<"$registry_instance")
+
+    # Check registry namespace exists
+    if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
+        fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # --- Update sandbox with restart (re-render), verify label unchanged ---
+    local update_http post_update inst_psa_after
+    update_http=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-empty-settings-update-$$.json" -w '%{http_code}' \
+        -X POST "$AH/api/instances/$sandbox_id/update?wait=true" \
+        -H 'Content-Type: application/json') || true
+    if [[ "$update_http" != "200" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox update returned $update_http"
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+    rm -f "${TMPDIR:-/tmp}/ah-empty-settings-update-$$.json"
+
+    # Verify sandbox PSA label still correct after update
+    inst_psa_after=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
+    if [[ "$inst_psa_after" != "restricted" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox PSA after update=$inst_psa_after, want restricted"
+        _restore_settings "$backup_file"
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Restore settings (merge patch puts back exactly the removed keys)
+    if ! _restore_settings "$backup_file"; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not restore agent-settings'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Verify restored settings match backup: key names + checksum of sorted key=value lines
+    local restored_backup current_data
+    current_data=$(kubectl -n "$NAMESPACE" get cm agent-settings -o json | jq .data 2>/dev/null) || true
+
+    # Compare key names
+    local backup_keys current_keys
+    backup_keys=$(jq -r '.data // {} | keys[]' "$backup_file" | sort)
+    current_keys=$(jq -r '.data // {} | keys[]' <<<"$current_data" | sort)
+    if [[ "$backup_keys" != "$current_keys" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'key names differ after restore'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Compare checksum of sorted key=value lines (values not printed)
+    local backup_checksum current_checksum
+    backup_checksum=$(jq -r '.data // {} | to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' "$backup_file" | sha256sum | awk '{print $1}')
+    current_checksum=$(jq -r '.data // {} | to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' <<<"$current_data" | sha256sum | awk '{print $1}')
+    if [[ "$backup_checksum" != "$current_checksum" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'settings checksum differs after restore'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Cleanup instances created by this row
+    cleanup_row_ids "$row"
+
+    trap - EXIT INT TERM
+
+    pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (keys+checksum match)'
+    rm -f "$backup_file" "$removed_keys_file"
+}
+
 run_row() {
     local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count own_ids classification id own_panic=false notes="" row_result
     local -A noted_other_ids=()
@@ -1382,6 +1557,7 @@ run_row() {
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
+        create-empty-settings) run_empty_settings_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -2000,7 +2176,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
