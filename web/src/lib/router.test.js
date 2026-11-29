@@ -253,3 +253,13 @@ test("resolveTab: no tab specified → output for task", () => {
   const view = resolveTab({ type: "agent", id: "x" }, ["terminal", "shell"], true);
   assert.equal(view.tab, "output");
 });
+
+test("resolveTab: a finished task keeps its workspace tab (#294)", () => {
+  const view = resolveTab({ type: "agent", id: "x", tab: "workspace" }, ["terminal", "shell", "status"], true, true);
+  assert.equal(view.tab, "workspace");
+});
+
+test("resolveTab: workspace tab falls back while a task runs or for a persistent agent (#294)", () => {
+  assert.equal(resolveTab({ type: "agent", id: "x", tab: "workspace" }, ["terminal", "shell", "status"], true, false).tab, "output");
+  assert.equal(resolveTab({ type: "agent", id: "x", tab: "workspace" }, ["terminal", "shell", "status"], false, false).tab, "terminal");
+});
