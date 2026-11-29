@@ -25,6 +25,8 @@ CURRENT_ROW=""
 AH=""
 PF_PID_FILE=""
 STATE_PATH=""
+SETTINGS_BACKUP_FILE=""
+SETTINGS_REMOVED_KEYS_FILE=""
 FAILURES=0
 RESULTS=()
 CONTROLLER_PANIC_COUNT=0
@@ -177,7 +179,80 @@ cleanup() {
     local status=$?
     cleanup_ids
     stop_port_forward
+    # Restore settings if a backup exists (from a partially-run empty-settings row).
+    if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
+        if _restore_settings "$SETTINGS_BACKUP_FILE" && _settings_restored "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"; then
+            rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        else
+            _keep_settings_backup "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+            status=1
+        fi
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+    fi
     return "$status"
+}
+
+# _restore_settings puts back the fleet keys that were removed by the
+# empty-settings row. It patches *only* the keys that were in the removed-keys
+# file, so any other keys AgentHive wrote while the row was running are left
+# alone. When the removed-keys file is missing it falls back to the full
+# backup (worst-case: overwrites a few extra keys rather than leave settings
+# broken).
+_restore_settings() {
+    local bf="${1:-$SETTINGS_BACKUP_FILE}"
+    [[ -f "$bf" ]] || return 0
+    local rf="$SETTINGS_REMOVED_KEYS_FILE"
+    if [[ -n "$rf" && -f "$rf" ]]; then
+        local subset
+        subset=$(jq -R -s --slurpfile full "$bf" '
+            split("\n") | map(select(length > 0)) |
+            reduce .[] as $key ({};
+                ($full[0][$key] // null) as $val |
+                if $val != null then . + {($key): $val} else . end)
+        ' "$rf")
+        [[ -n "$subset" && "$subset" != "{}" ]] || return 0
+        kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+            -p "{\"data\":$subset}" >/dev/null 2>&1
+    else
+        local restore_patch
+        restore_patch=$(jq -c '.' "$bf")
+        kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+            -p "{\"data\":$restore_patch}" >/dev/null 2>&1
+    fi
+}
+
+# _settings_restored checks that every removed key is back with its backed-up
+# value. It compares checksums and never prints a value.
+_settings_restored() {
+    local bf=$1 rf=$2 current want got
+    current=$(kubectl -n "$NAMESPACE" get cm agent-settings -o json 2>/dev/null | jq -c '.data // {}') || return 1
+    want=$(jq -r --rawfile keys "$rf" '($keys | split("\n") | map(select(length > 0))) as $k | [$k[] as $key | "\($key)=\(.[$key] // "")"] | sort | .[]' "$bf" | sha256sum)
+    got=$(jq -r --rawfile keys "$rf" '($keys | split("\n") | map(select(length > 0))) as $k | [$k[] as $key | "\($key)=\(.[$key] // "")"] | sort | .[]' <<<"$current" | sha256sum)
+    [[ "$want" == "$got" ]]
+}
+
+# _finish_settings_restore restores the removed keys, verifies them, and only
+# then deletes the backup; otherwise it keeps the backup and warns.
+_finish_settings_restore() {
+    local bf=$SETTINGS_BACKUP_FILE rf=$SETTINGS_REMOVED_KEYS_FILE rc=0
+    [[ -n "$bf" && -f "$bf" ]] || return 0
+    if _restore_settings "$bf" && _settings_restored "$bf" "$rf"; then
+        rm -f "$bf" "$rf"
+    else
+        _keep_settings_backup "$bf" "$rf"
+        rc=1
+    fi
+    SETTINGS_BACKUP_FILE=""
+    SETTINGS_REMOVED_KEYS_FILE=""
+    return $rc
+}
+
+# _keep_settings_backup leaves the backup in place and says where it is, so an
+# operator can restore by hand. Values are never printed.
+_keep_settings_backup() {
+    printf 'WARNING: agent-settings was NOT fully restored. Backup kept (mode 600): %s\n' "$1" >&2
+    printf '         Removed keys listed in: %s\n' "$2" >&2
 }
 
 # ---- State ----
@@ -1361,6 +1436,173 @@ run_delete_row() {
     fi
 }
 
+# run_empty_settings_row clears fleet settings (k8sSandbox.* and capability.*),
+# creates a sandbox and capability instance to verify defaults apply, then
+# restores settings. Must run serially — never alongside other create rows.
+run_empty_settings_row() {
+    local start=$SECONDS row=create-empty-settings
+    local backup_file removed_keys_file sandbox_id registry_id
+
+    backup_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-backup.XXXXXX")
+    chmod 600 "$backup_file"
+    removed_keys_file=$(mktemp "${TMPDIR:-/tmp}/release-smoke-removed-keys.XXXXXX")
+    chmod 600 "$removed_keys_file"
+
+    # Backup agent-settings .data
+    if ! kubectl -n "$NAMESPACE" get cm agent-settings -o json | jq .data >"$backup_file" 2>/dev/null; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not backup agent-settings ConfigMap'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Compute keys to remove: k8sSandbox.* and capability.<id>.* (excluding harness.labels.*)
+    # backup_file contains the .data object directly (kubectl | jq .data).
+    local keys_to_remove
+    keys_to_remove=$(jq -r 'keys[]' "$backup_file" | grep -E '^(k8sSandbox\.|capability\.[^.]+\.)' | grep -v '^harness\.labels\.' || true)
+    if [[ -z "$keys_to_remove" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" 'no fleet settings keys found to remove'
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+    printf '%s\n' "$keys_to_remove" >"$removed_keys_file"
+
+    # Print key names only (never values)
+    printf 'Removing fleet settings keys:\n' >&2
+    printf '%s\n' "$keys_to_remove" >&2
+
+    # Remove keys via JSON merge patch (set to null removes them)
+    local remove_patch
+    remove_patch=$(jq -R -s '
+        split("\n") | map(select(length > 0)) |
+        reduce .[] as $key ({}; . + {($key): null})
+    ' "$removed_keys_file")
+
+    if ! kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+        -p "{\"data\":$remove_patch}" >/dev/null 2>&1; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not remove fleet settings keys'
+        _restore_settings || true
+        rm -f "$backup_file" "$removed_keys_file"
+        return 0
+    fi
+
+    # Register with global state so cleanup() can restore on EXIT/INT/TERM.
+    SETTINGS_BACKUP_FILE="$backup_file"
+    SETTINGS_REMOVED_KEYS_FILE="$removed_keys_file"
+
+    # --- Create sandbox instance ---
+    local sandbox_payload sandbox_instance
+    sandbox_payload=$(jq -n --arg name "$PREFIX-$row-sandbox" \
+        '{name:$name,agentType:"opencode",k8sSandboxEnabled:true}')
+    if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+    sandbox_id=$(jq -r '.spec.id' <<<"$sandbox_instance")
+
+    # Check sandbox namespace PSA label
+    local sandbox_psa
+    sandbox_psa=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
+    if [[ "$sandbox_psa" != "restricted" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox namespace PSA=$sandbox_psa, want restricted (<no value>)"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    # Check sandbox ResourceQuota defaults
+    local rq_pods
+    rq_pods=$(kubectl get resourcequota agent-sandbox-quota -n "hive-$sandbox_id-sandbox" -o jsonpath='{.spec.hard.pods}' 2>/dev/null || true)
+    if [[ "$rq_pods" != "10" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox ResourceQuota pods=$rq_pods, want 10"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    # --- Create registry instance (capability with fleet defaults) ---
+    local registry_payload registry_instance
+    registry_payload=$(jq -n --arg name "$PREFIX-$row-registry" \
+        '{name:$name,agentType:"opencode",registryEnabled:true}')
+    if ! registry_instance=$(create_instance "$registry_payload"); then
+        fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+    registry_id=$(jq -r '.spec.id' <<<"$registry_instance")
+
+    # Check registry namespace exists
+    if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
+        fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    # --- Update sandbox (re-render), verify label unchanged ---
+    local update_http inst_psa_after
+    update_http=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
+        -X POST "$AH/api/instances/$sandbox_id/update?wait=true" \
+        -H 'Content-Type: application/json') || true
+    if [[ "$update_http" != "200" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox update returned $update_http"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    inst_psa_after=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
+    if [[ "$inst_psa_after" != "restricted" ]]; then
+        fail_row "$row" "$((SECONDS-start))s" "sandbox PSA after update=$inst_psa_after, want restricted"
+        cleanup_row_ids "$row"
+        _finish_settings_restore || true
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    # Restore settings (merge patch puts back exactly the removed keys)
+    if ! _restore_settings; then
+        fail_row "$row" "$((SECONDS-start))s" 'could not restore agent-settings (backup kept, see stderr)'
+        cleanup_row_ids "$row"
+        _keep_settings_backup "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    # Verify every removed key is back with its old value (checksums only;
+    # keys AgentHive wrote meanwhile don't matter). On a mismatch keep the
+    # backup so it can be restored by hand.
+    if ! _settings_restored "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"; then
+        fail_row "$row" "$((SECONDS-start))s" 'agent-settings not restored (backup kept, see stderr)'
+        cleanup_row_ids "$row"
+        _keep_settings_backup "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+        return 0
+    fi
+
+    pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (removed keys back, checksum match)'
+    rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+    SETTINGS_BACKUP_FILE=""
+    SETTINGS_REMOVED_KEYS_FILE=""
+}
+
 run_row() {
     local row_name="$1" browser=false row_started_at run_started_seconds=$SECONDS panic_log panic_line result_count own_ids classification id own_panic=false notes="" row_result
     local -A noted_other_ids=()
@@ -1382,6 +1624,7 @@ run_row() {
         create-task) run_task_row ;;
         edit-restart) run_edit_restart ;;
         stop-start) run_stop_start ;;
+        create-empty-settings) run_empty_settings_row ;;
         upgrade-rerender) run_upgrade_rerender ;;
         update-all) run_update_all ;;
         auth-none) run_auth_rows none ;;
@@ -2000,7 +2243,7 @@ main() {
     # Full run (PHASE=all).
     local row
     if [[ "$ROWS" == all ]]; then
-        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,upgrade-rerender,update-all,auth-none,auth-local,delete'
+        ROWS='create-opencode-browser-off,create-opencode-browser-on,create-claude-browser-off,create-claude-browser-on,create-codex-browser-off,create-codex-browser-on,create-buildkit,create-registry,create-sandbox,create-codeserver,create-terminal,create-task,edit-restart,stop-start,create-empty-settings,upgrade-rerender,update-all,auth-none,auth-local,delete'
     fi
     IFS=, read -r -a selected <<<"$ROWS"
     for row in "${selected[@]}"; do
