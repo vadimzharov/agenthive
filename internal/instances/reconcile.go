@@ -528,7 +528,7 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 	if spec.Mode == "task" {
 		last = stepTaskRunning
 	}
-	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last)
+	steps := p.newSteps(ctx, cr.Name, cr.Annotations[requestAnnotation], false, updateStepNames(spec.Mode)...)
 
 	// Capability namespaces: sandbox + extension capabilities (#326).
 	// applyCapabilityNamespaces now handles k8s-sandbox through the

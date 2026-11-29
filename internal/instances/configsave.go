@@ -115,34 +115,36 @@ func (p *Provisioner) ListSavedConfigs(ctx context.Context) ([]SavedConfig, erro
 
 // resolveSavedConfigForCreate resolves the saved config reference for
 // CreateRequest. By ID: the config must be the caller's own; admins may
-// also use none: ones. By name (deprecated): resolve among the same set,
-// ambiguity -> 400 naming the IDs. Unknown or foreign -> error.
-func (p *Provisioner) resolveSavedConfigForCreate(ctx context.Context, name, id string) (string, string, error) {
+// resolve any saved config (including ones owned by other users). By name
+// (deprecated): resolve among the same set, ambiguity -> 400 naming the
+// IDs. Unknown or foreign -> error. Returns (id, name, owner, error); owner
+// is "" when no config was resolved (no saved config store configured).
+func (p *Provisioner) resolveSavedConfigForCreate(ctx context.Context, name, id string) (string, string, string, error) {
 	if p.savedConfigs == nil {
 		// No saved config store configured — pass through as-is for legacy compat.
 		if id != "" {
-			return id, "", nil
+			return id, "", "", nil
 		}
 		if name != "" {
-			return "", name, nil
+			return "", name, "", nil
 		}
-		return "", "", nil
+		return "", "", "", nil
 	}
 	caller := effectiveOwner(ActorFrom(ctx))
 	isAdmin := actor.RoleFrom(ctx) == "admin"
 
 	list, err := p.savedConfigs.List(ctx)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 
-	// Filter to accessible configs.
+	// Admins may resolve any owner's config by ID. Legacy name resolution
+	// remains scoped to the caller and unowned configs to avoid ambiguous
+	// common names across owners.
 	var accessible []SavedConfig
 	for _, cfg := range list {
 		owner := effectiveOwner(cfg.Owner)
-		if owner == caller {
-			accessible = append(accessible, cfg)
-		} else if isAdmin && owner == "none:" {
+		if owner == caller || id != "" && isAdmin || id == "" && owner == "none:" {
 			accessible = append(accessible, cfg)
 		}
 	}
@@ -151,10 +153,10 @@ func (p *Provisioner) resolveSavedConfigForCreate(ctx context.Context, name, id 
 	if id != "" {
 		for _, cfg := range accessible {
 			if cfg.ID == id {
-				return cfg.ID, cfg.Name, nil
+				return cfg.ID, cfg.Name, cfg.Owner, nil
 			}
 		}
-		return "", "", fmt.Errorf("saved config %q does not exist", id)
+		return "", "", "", fmt.Errorf("saved config %q does not exist", id)
 	}
 
 	// Try name resolution among accessible configs.
@@ -166,19 +168,19 @@ func (p *Provisioner) resolveSavedConfigForCreate(ctx context.Context, name, id 
 			}
 		}
 		if len(matches) == 0 {
-			return "", "", fmt.Errorf("saved config %q does not exist", name)
+			return "", "", "", fmt.Errorf("saved config %q does not exist", name)
 		}
 		if len(matches) > 1 {
 			ids := make([]string, 0, len(matches))
 			for _, m := range matches {
 				ids = append(ids, m.ID)
 			}
-			return "", "", fmt.Errorf("saved config name %q is ambiguous; matching IDs: %v", name, ids)
+			return "", "", "", fmt.Errorf("saved config name %q is ambiguous; matching IDs: %v", name, ids)
 		}
-		return matches[0].ID, matches[0].Name, nil
+		return matches[0].ID, matches[0].Name, matches[0].Owner, nil
 	}
 
-	return "", "", nil
+	return "", "", "", nil
 }
 
 // buildTarExcludes returns the --exclude arguments for the tar command in

@@ -844,6 +844,15 @@ func TestCompatibilityValidation(t *testing.T) {
 			mode:    "persistent",
 			wantErr: "",
 		},
+		{
+			name: "built-in terminal with task mode",
+			spec: StoredSpec{
+				Capabilities: map[string]json.RawMessage{"terminal": json.RawMessage(`{"tty":{}}`)},
+				AgentType:    AgentCodex,
+			},
+			mode:    "task",
+			wantErr: "",
+		},
 	}
 
 	for _, tt := range tests {

@@ -25,6 +25,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	"github.com/vadimzharov/agenthive/internal/actor"
 	"github.com/vadimzharov/agenthive/internal/helmutil"
 	"github.com/vadimzharov/agenthive/internal/podadditions"
 	ahversion "github.com/vadimzharov/agenthive/internal/version"
@@ -100,6 +101,16 @@ func (p *Provisioner) SetWorkloadClient(c client.Client) {
 	p.workloadClient = c
 }
 
+// SetSavedConfigStore sets the saved config store on an existing Provisioner.
+func (p *Provisioner) SetSavedConfigStore(s *SavedConfigStore) {
+	p.savedConfigs = s
+}
+
+// SetAgentSettings sets the agent settings store on an existing Provisioner.
+func (p *Provisioner) SetAgentSettings(s *AgentSettingsStore) {
+	p.agentSettings = s
+}
+
 // loadExtensionEntries returns the list of valid AgentCapability CRs as
 // CapabilityInfo entries, for use in capability validation and lookup.
 func (p *Provisioner) loadExtensionEntries(ctx context.Context) []CapabilityInfo {
@@ -146,12 +157,19 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		return nil, err
 	}
 	// Resolve saved config reference (point 6).
-	restoreID, restoreName, err := p.resolveSavedConfigForCreate(ctx, req.RestoreConfigFrom, req.RestoreConfigFromID)
+	restoreID, restoreName, restoreOwner, err := p.resolveSavedConfigForCreate(ctx, req.RestoreConfigFrom, req.RestoreConfigFromID)
 	if err != nil {
 		return nil, err
 	}
 	req.RestoreConfigFrom = restoreName
 	req.RestoreConfigFromID = restoreID
+	// Audit: admin restoring another user's config.
+	if restoreID != "" && restoreOwner != "" {
+		callerOwner := effectiveOwner(ActorFrom(ctx))
+		if actor.RoleFrom(ctx) == "admin" && effectiveOwner(restoreOwner) != callerOwner {
+			log.Printf("saved-config: admin %s restored %q (id %s, owner %s) into instance %s", ActorFrom(ctx), restoreName, restoreID, restoreOwner, req.Name)
+		}
+	}
 	resolvedSkills, err := p.resolveCustomSkills(ctx, req.CustomSkills)
 	if err != nil {
 		return nil, err
@@ -228,9 +246,7 @@ func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) 
 		if req.OpencodeTerminalEnabled != nil && *req.OpencodeTerminalEnabled {
 			return nil, fmt.Errorf(`opencodeTerminalEnabled is not supported for mode "task" -- a one-shot Job has no persistent UI to expose`)
 		}
-		if req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "" {
-			return nil, fmt.Errorf(`restoreConfigFrom is not supported for mode "task" -- its config directory is a plain emptyDir, not the persisted PVC a saved config restores into`)
-		}
+
 	}
 	if (req.RestoreConfigFrom != "" || req.RestoreConfigFromID != "") && agentProfiles[agentType].ConfigHomePath == "" {
 		return nil, fmt.Errorf("restoreConfigFrom is not supported for %q instances", agentType)
@@ -774,7 +790,7 @@ func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateReques
 	// Same saved-config resolution as Create, so the dialog learns about an
 	// unknown or foreign restoreConfigFromId before it closes (AGENTS.md:
 	// fast, knowable failures belong in this precheck).
-	if _, _, err := p.resolveSavedConfigForCreate(ctx, req.RestoreConfigFrom, req.RestoreConfigFromID); err != nil {
+	if _, _, _, err := p.resolveSavedConfigForCreate(ctx, req.RestoreConfigFrom, req.RestoreConfigFromID); err != nil {
 		return checkCreateWarnings{}, err
 	}
 	if err := p.validateCreateGating(ctx, req); err != nil {

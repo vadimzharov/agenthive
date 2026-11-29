@@ -204,7 +204,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 
 	// Alice can resolve her own config by ID.
 	aliceCtx := WithActor(context.Background(), "local:alice")
-	id, name, err := provisioner.resolveSavedConfigForCreate(aliceCtx, "", aliceCfg.ID)
+	id, name, _, err := provisioner.resolveSavedConfigForCreate(aliceCtx, "", aliceCfg.ID)
 	if err != nil {
 		t.Fatalf("resolve own ID: %v", err)
 	}
@@ -213,13 +213,13 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 
 	// Alice cannot resolve bob's config by ID.
-	_, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", bobCfg.ID)
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", bobCfg.ID)
 	if err == nil {
 		t.Error("resolve foreign ID: want error")
 	}
 
 	// Alice cannot resolve unknown config by ID.
-	_, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", "zzzzzzzzzzzz")
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", "zzzzzzzzzzzz")
 	if err == nil {
 		t.Error("resolve unknown ID: want error")
 	}
@@ -227,7 +227,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	// Admin can resolve none: config by ID.
 	adminCtx := WithActor(context.Background(), "local:admin")
 	adminCtx = actor.WithRole(adminCtx, "admin")
-	id, name, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", noneCfg.ID)
+	id, name, _, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", noneCfg.ID)
 	if err != nil {
 		t.Fatalf("admin resolve none: ID: %v", err)
 	}
@@ -236,7 +236,7 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 
 	// Resolve by name (alice's own).
-	id, name, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "alice-cfg", "")
+	id, name, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "alice-cfg", "")
 	if err != nil {
 		t.Fatalf("resolve own name: %v", err)
 	}
@@ -245,9 +245,76 @@ func TestSavedConfigResolveForCreate(t *testing.T) {
 	}
 
 	// Alice cannot resolve bob's config by name.
-	_, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "bob-cfg", "")
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "bob-cfg", "")
 	if err == nil {
 		t.Error("resolve foreign name: want error")
+	}
+}
+
+func TestResolveSavedConfigForCreateAdminAnyOwner(t *testing.T) {
+	dir := t.TempDir()
+	s := NewSavedConfigStore(dir)
+
+	// Bob saves a config.
+	bobCfg, err := s.Save(context.Background(), "bob-cfg", AgentClaude, "inst", "local:bob", strings.NewReader("bob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	provisioner := &Provisioner{
+		savedConfigs: s,
+	}
+
+	// Admin can resolve bob's config by ID.
+	adminCtx := WithActor(context.Background(), "local:admin")
+	adminCtx = actor.WithRole(adminCtx, "admin")
+	id, name, owner, err := provisioner.resolveSavedConfigForCreate(adminCtx, "", bobCfg.ID)
+	if err != nil {
+		t.Fatalf("admin resolve foreign ID: %v", err)
+	}
+	if id != bobCfg.ID || name != bobCfg.Name || owner != bobCfg.Owner {
+		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, bobCfg.ID, bobCfg.Name, bobCfg.Owner)
+	}
+
+	// Admin name lookup remains scoped to the admin's own config. A shared
+	// name must not become ambiguous just because the caller is an admin.
+	adminCfg, err := s.Save(context.Background(), "default", AgentClaude, "inst", "local:admin", strings.NewReader("admin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobDefaultCfg, err := s.Save(context.Background(), "default", AgentClaude, "inst", "local:bob", strings.NewReader("bob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "default", "")
+	if err != nil {
+		t.Fatalf("admin resolve own name with foreign duplicate: %v", err)
+	}
+	if id != adminCfg.ID || name != adminCfg.Name || owner != adminCfg.Owner {
+		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, adminCfg.ID, adminCfg.Name, adminCfg.Owner)
+	}
+	if id == bobDefaultCfg.ID {
+		t.Fatalf("resolved foreign config ID %q instead of admin's own", id)
+	}
+
+	// Non-admin cannot resolve bob's config.
+	aliceCtx := WithActor(context.Background(), "local:alice")
+	_, _, _, err = provisioner.resolveSavedConfigForCreate(aliceCtx, "", bobCfg.ID)
+	if err == nil {
+		t.Error("non-admin resolve foreign ID: want error")
+	}
+
+	// Admin can resolve own config by ID.
+	adminIDCfg, err := s.Save(context.Background(), "admin-cfg", AgentClaude, "inst", "local:admin", strings.NewReader("admin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "", adminIDCfg.ID)
+	if err != nil {
+		t.Fatalf("admin resolve own ID: %v", err)
+	}
+	if id != adminIDCfg.ID || owner != adminIDCfg.Owner {
+		t.Errorf("resolved = (%q, %q), want (%q, %q)", id, owner, adminIDCfg.ID, adminIDCfg.Owner)
 	}
 }
 
@@ -308,7 +375,7 @@ func TestSavedConfigRestoreNilStore(t *testing.T) {
 	provisioner := &Provisioner{}
 
 	// With nil store, resolve should pass through the name/ID as-is.
-	id, name, err := provisioner.resolveSavedConfigForCreate(ctx, "myconfig", "")
+	id, name, _, err := provisioner.resolveSavedConfigForCreate(ctx, "myconfig", "")
 	if err != nil {
 		t.Fatalf("resolve with nil store: %v", err)
 	}
@@ -316,7 +383,7 @@ func TestSavedConfigRestoreNilStore(t *testing.T) {
 		t.Errorf("resolved name = %q, want \"myconfig\"", name)
 	}
 
-	id, name, err = provisioner.resolveSavedConfigForCreate(ctx, "", "bcdfghjklmnp")
+	id, name, _, err = provisioner.resolveSavedConfigForCreate(ctx, "", "bcdfghjklmnp")
 	if err != nil {
 		t.Fatalf("resolve by ID with nil store: %v", err)
 	}

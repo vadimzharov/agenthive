@@ -3,8 +3,10 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -858,5 +860,122 @@ func TestHandleRestartStoppedIsConflict(t *testing.T) {
 	s.handleRestart(rec, req)
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "stopped") {
 		t.Fatalf("restart stopped: status = %d body %q, want 409 mentioning stopped", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateTaskRestoreConfigAuthz(t *testing.T) {
+	s := newTestServer(t)
+	s.mux.HandleFunc("POST /api/instances", s.handleCreate)
+
+	// Set up a saved config store and save a config owned by bob.
+	cfgDir := t.TempDir()
+	savedConfigs := instances.NewSavedConfigStore(cfgDir)
+	bobCfg, err := savedConfigs.Save(context.Background(), "bob-config", instances.AgentClaude, "bob-inst", "local:bob", strings.NewReader("tarball-data"))
+	if err != nil {
+		t.Fatalf("save bob config: %v", err)
+	}
+	s.provisioner.SetSavedConfigStore(savedConfigs)
+
+	// Wire up agent settings so Create doesn't fail on missing defaults.
+	s.provisioner.SetAgentSettings(instances.NewAgentSettingsStore(s.k8s, testNS))
+	// Need to set defaults before they're read.
+	settings := instances.NewAgentSettingsStore(s.k8s, testNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	s.provisioner.SetAgentSettings(settings)
+
+	createTask := func(subject, role string, restoreID string) *httptest.ResponseRecorder {
+		t.Helper()
+		ctx := actor.With(context.Background(), subject)
+		if role == "admin" {
+			ctx = actor.WithRole(ctx, "admin")
+		}
+		ctx = withIdentity(ctx, Identity{Subject: subject}, role)
+		body := map[string]any{
+			"name":                "test-task",
+			"agentType":           "claude",
+			"mode":                "task",
+			"taskInstructions":    "do something",
+			"restoreConfigFromId": restoreID,
+		}
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest("POST", "/api/instances", strings.NewReader(string(raw))).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Non-admin (alice) with own config → should fail (alice has no config).
+	rec := createTask("local:alice", "", bobCfg.ID)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("non-admin foreign config: status = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "does not exist") {
+		t.Fatalf("expected 404-style error, got: %s", body)
+	}
+
+	// Admin with bob's config → should proceed past authz (will fail later on nil helm, but not on authz).
+	rec = createTask("local:admin", "admin", bobCfg.ID)
+	// The request passes authz; it will fail later because helm is nil.
+	// We just verify it's NOT a 400 "does not exist" error.
+	if rec.Code == http.StatusBadRequest && strings.Contains(rec.Body.String(), "does not exist") {
+		t.Fatalf("admin should not get 'does not exist' error: %s", rec.Body.String())
+	}
+}
+
+func TestCreateTaskRestoreConfigAuditLog(t *testing.T) {
+	s := newTestServer(t)
+	s.mux.HandleFunc("POST /api/instances", s.handleCreate)
+
+	// Set up saved config store.
+	cfgDir := t.TempDir()
+	savedConfigs := instances.NewSavedConfigStore(cfgDir)
+	bobCfg, err := savedConfigs.Save(context.Background(), "bob-config", instances.AgentClaude, "bob-inst", "local:bob", strings.NewReader("tarball-data"))
+	if err != nil {
+		t.Fatalf("save bob config: %v", err)
+	}
+	s.provisioner.SetSavedConfigStore(savedConfigs)
+
+	settings := instances.NewAgentSettingsStore(s.k8s, testNS)
+	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
+	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
+	s.provisioner.SetAgentSettings(settings)
+
+	// Capture log output.
+	logFile, err := os.CreateTemp("", "audit-log-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(logFile.Name())
+	log.SetOutput(logFile)
+	defer log.SetOutput(os.Stderr)
+
+	// Admin creates task with bob's config.
+	ctx := actor.WithRole(actor.With(context.Background(), "local:admin"), "admin")
+	ctx = withIdentity(ctx, Identity{Subject: "local:admin"}, "admin")
+	body := map[string]any{
+		"name":                "test-task-audit",
+		"agentType":           "claude",
+		"mode":                "task",
+		"taskInstructions":    "do something",
+		"restoreConfigFromId": bobCfg.ID,
+	}
+	raw, _ := json.Marshal(body)
+	req := httptest.NewRequest("POST", "/api/instances", strings.NewReader(string(raw))).WithContext(ctx)
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, req)
+
+	// The request will fail on nil helm, but the audit log should have been written.
+	logFile.Close()
+	data, err := os.ReadFile(logFile.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	logContent := string(data)
+	if !strings.Contains(logContent, "saved-config") || !strings.Contains(logContent, "local:admin") || !strings.Contains(logContent, "local:bob") {
+		t.Fatalf("audit log missing expected fields: %s", logContent)
 	}
 }

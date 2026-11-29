@@ -1521,24 +1521,48 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         </span>
                       </p>
                     )}
-                    {!editingName && form.mode === "persistent" && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
-                      <div className="mb-4 max-w-[348px]">
-                        <FieldLabel tip="restore" optional>Start from a saved config</FieldLabel>
-                        <select
-                          aria-label="Start from a saved config"
-                          className={NATIVE_SELECT}
-                          value={form.restoreConfigFrom}
-                          onChange={(e) => setForm((f) => ({ ...f, restoreConfigFrom: e.target.value }))}
-                        >
-                          <option value={NONE}>— start empty —</option>
-                          {savedConfigs
-                            .filter((c) => c.agentType === form.agentType)
-                            .map((c) => (
-                              <option key={c.id || c.name} value={c.id}>{c.name} (from {c.sourceInstance})</option>
-                            ))}
-                        </select>
-                      </div>
-                    )}
+                   {!editingName && CONFIG_SAVEABLE_AGENT_TYPES.has(form.agentType) && (
+                       <div className="mb-4 max-w-[348px]">
+                         <FieldLabel tip="restore" optional>Start from a saved config</FieldLabel>
+                         <select
+                           aria-label="Start from a saved config"
+                           className={NATIVE_SELECT}
+                           value={form.restoreConfigFrom}
+                           onChange={(e) => setForm((f) => ({ ...f, restoreConfigFrom: e.target.value }))}
+                         >
+                           <option value={NONE}>— start empty —</option>
+                           {savedConfigs
+                             .filter((c) => c.agentType === form.agentType)
+                             .map((c) => (
+                               <option key={c.id || c.name} value={c.id}>
+                                 {c.name} (from {c.sourceInstance}){isAdmin && c.owner && c.owner !== user?.subject ? ` — ${c.owner}` : ""}
+                               </option>
+                             ))}
+                         </select>
+                         {form.mode === "task" && (
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>
+                                Each task starts from the saved copy; if the login has expired or been rotated since it was saved, save the config again.
+                              </span>
+                            </p>
+                          )}
+                          {form.restoreConfigFrom !== NONE && form.agentType === "claude" && (
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>
+                                An attached ANTHROPIC_API_KEY env takes precedence over the restored subscription login.
+                              </span>
+                            </p>
+                          )}
+                          {form.restoreConfigFrom !== NONE && form.agentType === "codex" && (
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>The restored config.toml overrides this instance's model and provider settings.</span>
+                            </p>
+                          )}
+                       </div>
+                     )}
 
                     {form.mode === "task" && (
                       <Field

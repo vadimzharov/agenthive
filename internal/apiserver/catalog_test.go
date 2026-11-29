@@ -778,8 +778,8 @@ func TestCatalogCompatibility(t *testing.T) {
 			if len(e.Compatibility.BuiltInFor) == 0 {
 				t.Error("terminal should have builtInFor")
 			}
-			if len(e.Compatibility.Modes) != 1 || e.Compatibility.Modes[0] != "persistent" {
-				t.Errorf("terminal modes = %v, want [persistent]", e.Compatibility.Modes)
+			if len(e.Compatibility.Modes) != 2 || e.Compatibility.Modes[0] != "persistent" || e.Compatibility.Modes[1] != "task" {
+				t.Errorf("terminal modes = %v, want [persistent task]", e.Compatibility.Modes)
 			}
 		}
 	}

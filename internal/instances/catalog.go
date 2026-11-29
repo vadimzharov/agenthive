@@ -234,7 +234,7 @@ func (c CatalogCapability) DescribeForCatalog(isAdmin bool, gating UserFieldGati
 	case "terminal":
 		info.HiveLabel = labels.TerminalLabel
 		info.Requires = &CapabilityRequires{Toolbox: false}
-		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent"}, BuiltInFor: []string{"claude", "codex"}}
+		info.Compatibility = &CapabilityCompat{AgentTypes: []string{"*"}, Modes: []string{"persistent", "task"}, BuiltInFor: []string{"claude", "codex"}}
 		info.Adds = &CapabilityAdds{Sidecars: []string{}, Namespaces: []string{}, PodSecurity: "", Surfaces: []string{"web"}}
 		info.Settings = []SettingSchema{
 			{Key: "tty", Type: "surface", Label: "Terminal UI", HostSuffix: "tty"},
