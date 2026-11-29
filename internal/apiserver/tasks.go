@@ -120,10 +120,7 @@ func (s *Server) handleTaskLogs(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusOK)
-		if f, ok := w.(http.Flusher); ok {
-			f.Flush()
-		}
-		_, _ = io.Copy(w, stream)
+		copyFlushing(w, stream)
 		return
 	}
 	out, err := s.provisioner.TaskOutput(r.Context(), id, taskID)
@@ -235,5 +232,30 @@ func taskHTTPStatus(err error) int {
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
+	}
+}
+
+// copyFlushing copies a live log to the client and flushes after every
+// chunk. A plain io.Copy leaves a small, slowly growing log sitting in the
+// response buffer, so a follower would see nothing until the task ends.
+func copyFlushing(w http.ResponseWriter, r io.Reader) {
+	f, _ := w.(http.Flusher)
+	if f != nil {
+		f.Flush()
+	}
+	buf := make([]byte, 4096)
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if f != nil {
+				f.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
 	}
 }
