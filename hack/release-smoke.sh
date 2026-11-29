@@ -181,8 +181,12 @@ cleanup() {
     stop_port_forward
     # Restore settings if a backup exists (from a partially-run empty-settings row).
     if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
-        _restore_settings "$SETTINGS_BACKUP_FILE" || true
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        if _restore_settings "$SETTINGS_BACKUP_FILE" && _settings_restored "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"; then
+            rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        else
+            _keep_settings_backup "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+            status=1
+        fi
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
     fi
@@ -207,15 +211,48 @@ _restore_settings() {
                 ($full[0][$key] // null) as $val |
                 if $val != null then . + {($key): $val} else . end)
         ' "$rf")
-        [[ -n "$subset" && "$subset" != "{}" ]] && \
-            kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
-                -p "{\"data\":$subset}" >/dev/null 2>&1 || true
+        [[ -n "$subset" && "$subset" != "{}" ]] || return 0
+        kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+            -p "{\"data\":$subset}" >/dev/null 2>&1
     else
         local restore_patch
         restore_patch=$(jq -c '.' "$bf")
         kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
-            -p "{\"data\":$restore_patch}" >/dev/null 2>&1 || true
+            -p "{\"data\":$restore_patch}" >/dev/null 2>&1
     fi
+}
+
+# _settings_restored checks that every removed key is back with its backed-up
+# value. It compares checksums and never prints a value.
+_settings_restored() {
+    local bf=$1 rf=$2 current want got
+    current=$(kubectl -n "$NAMESPACE" get cm agent-settings -o json 2>/dev/null | jq -c '.data // {}') || return 1
+    want=$(jq -r --rawfile keys "$rf" '($keys | split("\n") | map(select(length > 0))) as $k | [$k[] as $key | "\($key)=\(.[$key] // "")"] | sort | .[]' "$bf" | sha256sum)
+    got=$(jq -r --rawfile keys "$rf" '($keys | split("\n") | map(select(length > 0))) as $k | [$k[] as $key | "\($key)=\(.[$key] // "")"] | sort | .[]' <<<"$current" | sha256sum)
+    [[ "$want" == "$got" ]]
+}
+
+# _finish_settings_restore restores the removed keys, verifies them, and only
+# then deletes the backup; otherwise it keeps the backup and warns.
+_finish_settings_restore() {
+    local bf=$SETTINGS_BACKUP_FILE rf=$SETTINGS_REMOVED_KEYS_FILE rc=0
+    [[ -n "$bf" && -f "$bf" ]] || return 0
+    if _restore_settings "$bf" && _settings_restored "$bf" "$rf"; then
+        rm -f "$bf" "$rf"
+    else
+        _keep_settings_backup "$bf" "$rf"
+        rc=1
+    fi
+    SETTINGS_BACKUP_FILE=""
+    SETTINGS_REMOVED_KEYS_FILE=""
+    return $rc
+}
+
+# _keep_settings_backup leaves the backup in place and says where it is, so an
+# operator can restore by hand. Values are never printed.
+_keep_settings_backup() {
+    printf 'WARNING: agent-settings was NOT fully restored. Backup kept (mode 600): %s\n' "$1" >&2
+    printf '         Removed keys listed in: %s\n' "$2" >&2
 }
 
 # ---- State ----
@@ -1459,8 +1496,7 @@ run_empty_settings_row() {
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1473,8 +1509,7 @@ run_empty_settings_row() {
     if [[ "$sandbox_psa" != "restricted" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox namespace PSA=$sandbox_psa, want restricted (<no value>)"
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1486,8 +1521,7 @@ run_empty_settings_row() {
     if [[ "$rq_pods" != "10" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox ResourceQuota pods=$rq_pods, want 10"
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1500,8 +1534,7 @@ run_empty_settings_row() {
     if ! registry_instance=$(create_instance "$registry_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1512,8 +1545,7 @@ run_empty_settings_row() {
     if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
         fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1527,8 +1559,7 @@ run_empty_settings_row() {
     if [[ "$update_http" != "200" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox update returned $update_http"
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1538,8 +1569,7 @@ run_empty_settings_row() {
     if [[ "$inst_psa_after" != "restricted" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox PSA after update=$inst_psa_after, want restricted"
         cleanup_row_ids "$row"
-        _restore_settings
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
@@ -1547,46 +1577,27 @@ run_empty_settings_row() {
 
     # Restore settings (merge patch puts back exactly the removed keys)
     if ! _restore_settings; then
-        fail_row "$row" "$((SECONDS-start))s" 'could not restore agent-settings'
+        fail_row "$row" "$((SECONDS-start))s" 'could not restore agent-settings (backup kept, see stderr)'
         cleanup_row_ids "$row"
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _keep_settings_backup "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
-    # Verify restored settings match backup: key names + checksum
-    local current_data
-    current_data=$(kubectl -n "$NAMESPACE" get cm agent-settings -o json | jq .data 2>/dev/null) || true
-
-    local backup_keys current_keys
-    backup_keys=$(jq -r 'keys[]' "$backup_file" | sort)
-    current_keys=$(jq -r 'keys[]' <<<"$current_data" | sort)
-    if [[ "$backup_keys" != "$current_keys" ]]; then
-        fail_row "$row" "$((SECONDS-start))s" 'key names differ after restore'
+    # Verify every removed key is back with its old value (checksums only;
+    # keys AgentHive wrote meanwhile don't matter). On a mismatch keep the
+    # backup so it can be restored by hand.
+    if ! _settings_restored "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"; then
+        fail_row "$row" "$((SECONDS-start))s" 'agent-settings not restored (backup kept, see stderr)'
         cleanup_row_ids "$row"
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        _keep_settings_backup "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
         SETTINGS_BACKUP_FILE=""
         SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
-    local backup_checksum current_checksum
-    backup_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' "$backup_file" | sha256sum | awk '{print $1}')
-    current_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' <<<"$current_data" | sha256sum | awk '{print $1}')
-    if [[ "$backup_checksum" != "$current_checksum" ]]; then
-        fail_row "$row" "$((SECONDS-start))s" 'settings checksum differs after restore'
-        cleanup_row_ids "$row"
-        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
-        SETTINGS_BACKUP_FILE=""
-        SETTINGS_REMOVED_KEYS_FILE=""
-        return 0
-    fi
-
-    # Cleanup instances created by this row
-    cleanup_row_ids "$row"
-
-    pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (keys+checksum match)'
+    pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (removed keys back, checksum match)'
     rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
     SETTINGS_BACKUP_FILE=""
     SETTINGS_REMOVED_KEYS_FILE=""
