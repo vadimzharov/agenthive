@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import strict from "node:assert/strict";
-import { taskChipText, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES } from "./taskHelpers.js";
+import { taskChipText, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi } from "./taskHelpers.js";
 
 test("taskChipText: running task with elapsed time", () => {
   const startedAt = new Date(Date.now() - 12 * 60 * 1000).toISOString();
@@ -124,4 +124,12 @@ test("STATUS_STYLES: has all status colors", () => {
   strict.ok(STATUS_STYLES.Succeeded);
   strict.ok(STATUS_STYLES.Failed);
   strict.ok(STATUS_STYLES.Cancelled);
+});
+
+test("stripAnsi removes colour, OSC and lone escape sequences", () => {
+  strict.equal(stripAnsi("\x1b[0m\n> build · hybrid\n\x1b[0m$ \x1b[0mls"), "\n> build · hybrid\n$ ls");
+  strict.equal(stripAnsi("\x1b[1;32mok\x1b[39m"), "ok");
+  strict.equal(stripAnsi("\x1b]0;title\x07text"), "text");
+  strict.equal(stripAnsi("plain"), "plain");
+  strict.equal(stripAnsi(""), "");
 });

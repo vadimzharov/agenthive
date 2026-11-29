@@ -82,3 +82,12 @@ export function taskActions(task, actions) {
   a.runAgainEnabled = ["Succeeded", "Failed"].includes(status);
   return a;
 }
+
+// Remove ANSI escape sequences (colours, cursor moves) from agent CLI output,
+// which the log view shows as plain text. The non-interactive CLIs still
+// print colour codes, which would otherwise show up as stray "␛[0m".
+// eslint-disable-next-line no-control-regex
+const ANSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]/g;
+export function stripAnsi(text) {
+  return typeof text === "string" ? text.replace(ANSI_RE, "") : text;
+}

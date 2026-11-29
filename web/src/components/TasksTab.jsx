@@ -3,7 +3,7 @@ import { Play, Loader2, Square, Clock, XCircle, CheckCircle, RotateCw, Trash2 } 
 import { Button } from "./ui/button";
 import { api } from "../lib/api";
 import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTimes";
-import { STATUS_STYLES, formatTaskDuration } from "../lib/taskHelpers";
+import { STATUS_STYLES, formatTaskDuration, stripAnsi } from "../lib/taskHelpers";
 
 // TasksTab: shows running task with live log, queue, and history.
 export function TasksTab({ instance, onRunTask, onRefresh }) {
@@ -358,7 +358,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
                 </div>
               )}
               {logText ? (
-                <pre className="whitespace-pre-wrap break-words">{logText}</pre>
+                <pre className="whitespace-pre-wrap break-words">{stripAnsi(logText)}</pre>
               ) : !logLoading && (
                 <div className="text-muted-foreground">No output available.</div>
               )}
