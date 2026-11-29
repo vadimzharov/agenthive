@@ -251,15 +251,17 @@ an agent" section.
 
 ## PR verification: release-testing matrix rows
 
-PRs that touch pod security, RBAC, the instance chart's lifecycle, or
-namespace handling must run the relevant rows from
-[`docs/release-testing.md`](docs/release-testing.md) on k8s-03 and list
-which rows in **Verified**. At minimum: the create rows
+PRs that touch pod security, RBAC, the instance chart's lifecycle,
+namespace handling, capabilities, or fleet settings must run the relevant
+rows from [`docs/release-testing.md`](docs/release-testing.md) on k8s-03
+and list which rows in **Verified**. At minimum: the create rows
 (`create-opencode-browser-off`, `create-opencode-browser-on`,
 `create-claude-browser-off`, `create-claude-browser-on`,
-`create-codex-browser-off`, `create-codex-browser-on`) and
-`upgrade-rerender`. Use `hack/release-smoke.sh` to drive them and
-paste the markdown result table.
+`create-codex-browser-off`, `create-codex-browser-on`),
+`create-empty-settings`, and `upgrade-rerender`. Use
+`hack/release-smoke.sh` to drive them and paste the markdown result table.
+`create-empty-settings` is serial (changes fleet-wide settings) and must
+run after other create rows, before `delete`.
 
 ## Before committing
 
