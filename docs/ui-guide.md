@@ -199,6 +199,10 @@ phase and, for completed tasks, when it finished (e.g. "Finished 5m ago").
 In the sidebar, task instances use a checklist icon instead of the terminal
 icon, with a tooltip of "*name* — one-shot task".
 
+### Finished task workspace
+
+Finished task pages have a **Workspace** tab. Choose **Open workspace** to start a temporary shell on the task's workspace volume, then **Close** when finished. The shell starts in `/workspace`. The helper closes after 30 minutes idle and has an eight-hour maximum lifetime. The tab displays attached credential names grouped by kind (Env, SSH, Registry); it never displays credential values. If the workspace volume is unavailable, the page explains that the volume is gone or unavailable.
+
 ### Show finished tasks
 
 When one or more finished tasks (Succeeded or Failed) exist, a **Show
@@ -209,6 +213,10 @@ toggle shows the count of hidden tasks, e.g. "Show finished tasks (3
 hidden)". The setting is not persisted — refreshing the page shows all
 tasks again.
 
+### Stopping and starting agents
+
+Persistent agents can be shut down from the **Stop** action in a table row. The confirmation preview lists the workloads that will be scaled down. Stopped agents show a **Stopped** badge and the Hive view renders them grey and faded. On the agent page, use **Start agent**; the page explains that workspace, config and credentials are kept. TTY, Bash and Browser controls are unavailable while stopped, and Save config is disabled. Starting applies the current chart. Tasks cancelled by Stop are not resumed.
+
 ### Phase badge
 
 The phase badge says where an instance is:
@@ -216,6 +224,8 @@ The phase badge says where an instance is:
 | Phase | Meaning |
 |---|---|
 | **Provisioning** | Being created, or its new pod is still starting (a volume binding, an image pulling) for up to 5 minutes. |
+| **Stopping** / **Starting** | Stop or start is being applied. |
+| **Stopped** | A persistent agent has been scaled down; its stored data is retained. |
 | **Updating** | An edit is saved and being applied. |
 | **Running** | Up (for a task: still running). |
 | **Degraded** | Not up: a container is crash-looping or failed, its image can't be pulled, the pod still isn't running after 5 minutes (e.g. no node can fit it), or the last edit failed to apply. The reason line says which. |
