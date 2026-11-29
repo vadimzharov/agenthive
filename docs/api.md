@@ -1189,9 +1189,11 @@ The audit line's target is `{"kind": "owner", "name": "<from> -> <to>"}`.
 
 ### `POST /api/instances/{id}/save-config`
 
-Saves the running instance's agent config (logins and session history) as a
-tarball on AgentHive's saved-configs PVC, for restoring into a future
-instance with `restoreConfigFrom`. Body is optional:
+Saves the running persistent instance's agent config as a tarball on
+AgentHive's saved-configs PVC. Claude Code and Codex snapshots include login
+and session history; opencode snapshots contain config files only, without
+login or session history. Restore with `restoreConfigFromId` when creating a
+new persistent instance of the same agent type. Body is optional:
 
 ```json
 {"name": "demo-claude-login"}
@@ -1204,7 +1206,7 @@ instance with `restoreConfigFrom`. Body is optional:
 | `201` | Saved. Body is a [`SavedConfig`](#saved-configs). |
 | `400` | Bad name, or this agent type doesn't support saved configs. |
 | `404` | No such instance. |
-| `409` | The pod isn't running, or a saved config with that name exists. |
+| `409` | The pod isn't running, or a saved config with that name already exists for the caller. |
 
 ## Instance terminal, browser, shell and logs
 
@@ -1346,11 +1348,14 @@ buffers streaming responses, configure it accordingly.
 
 ## Saved configs
 
-A saved config is a tarball of an agent's config directory (logins, session
-history) taken from a running Claude Code or Codex instance with
+A saved config is a tarball of an agent's config directory taken from a
+running persistent instance with
 [`save-config`](#post-apiinstancesidsave-config). It is stored on
 AgentHive's own PVC, outlives the instance, and can be restored into new
-instances.
+instances of the same agent type. Claude Code and Codex saved configs include
+logins and session history. OpenCode saved configs contain config files only;
+they do not include login or session history. The save endpoint requires a
+running persistent instance.
 
 **Saved configs are personal.** Each config has an `owner` (the subject who
 saved it) and a stable `id` (12-character base32). Users can only list, edit,

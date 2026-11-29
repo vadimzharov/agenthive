@@ -168,8 +168,9 @@ Row actions:
   the same password; **Copy browser password** (username `admin`) and **Copy
   IDE password** are separate. The IDE is password-only and has no username.
   The public URL columns show the corresponding username beside each link.
-- **Save config** (Claude Code and Codex) saves the agent's login and session
-  history so a future instance can start from it. See
+- **Save config** saves a restorable snapshot for a future instance. Claude
+  Code and Codex snapshots include login and session history; opencode
+  snapshots include config files only, without login or session history. See
   [Saved configs](#saved-configs).
 - **Edit** opens the same dialog as create, with create-only fields locked.
   If the instance still refers to a credential or custom skill that no
@@ -1011,8 +1012,12 @@ cloned workspace. The delete confirmation names them.
 
 ## Saved configs
 
-Saved logins and session histories from Claude Code and Codex instances. Pick
-one in the create dialog to start a new instance already logged in.
+This page lists config backups saved from running instances. Claude Code and
+Codex backups include login and session history; opencode backups include
+config files only (such as agents, commands, plugins and themes), without
+login or session history. In the create dialog, choose **Start from a saved
+config** to restore one into a new persistent instance of the same agent type.
+The snapshot is applied once at creation.
 **Access files** opens a terminal on a temporary copy of the files, so you can
 inspect or edit them. Then **Save changes**, **Save as** a new saved config,
 or **Discard**.
