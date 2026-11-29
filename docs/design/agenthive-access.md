@@ -1,10 +1,9 @@
 # Design note: `agenthive-access`, agents that create agents
 
-Status: **draft for review** (tracking issue #186). The decisions in
-the [table](#decisions) were taken with the maintainer in the design
-session on 2026-11-29; the note has no open questions left. The rest
-(API shapes, field names, UI details) is a proposal until the note is
-approved.
+Status: **approved** by the maintainer on 2026-11-29 (tracking issue
+#186). Decisions were taken with the maintainer in the design session
+on 2026-11-29. Implementation is split into the sub-issues listed under
+[Phasing](#phasing).
 
 **Conclusion:** a new **core** capability, `agenthive-access`, gives an
 agent an **instance API key** (`ahk_…`, the #288 key format) and the URL
@@ -460,19 +459,19 @@ if set until #105 lands) so adding it isn't a breaking change.
 
 ## Phasing
 
-1. **Key and scope:** the `instance` scope, the authenticator's
+1. **Key and scope** (#459): the `instance` scope, the authenticator's
    resolution through the instance, issue/revoke/rotate, the startup
    sweep, the route allowlist and the children-only check.
-2. **Capability and lineage:** the core capability (Describe, settings,
+2. **Capability and lineage** (#460): the core capability (Describe, settings,
    Secret, env, skill, namespace label), `parentId`, the label, the
    list filter, depth 1, `maxChildren` with the precheck, the chart's
    NetworkPolicy peer.
-3. **Cleanup:** cascade on parent delete, the finished-task TTL, audit.
-4. **UI:** the dialog card, key status and rotate, children on the agent
+3. **Cleanup** (#461): cascade on parent delete, the finished-task TTL, audit.
+4. **UI** (#462): the dialog card, key status and rotate, children on the agent
    page, grouping in the table and Hive, the parent's delete dialog.
-5. **Docs:** `docs/api.md`, `docs/security.md`, `docs/architecture.md`,
+5. **Docs** (#463): `docs/api.md`, `docs/security.md`, `docs/architecture.md`,
    `docs/ui-guide.md`, README.
-6. **Later:** the template lock, after #105.
+6. **Later** (#464): the template lock, after #105.
 
 Phases 1 and 2 touch RBAC-adjacent auth and namespace handling, so their
 PRs run the release-testing create rows and `upgrade-rerender`, plus a
