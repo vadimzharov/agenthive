@@ -114,7 +114,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
   return (
     <Dialog open={open} onOpenChange={(v) => !pending && onOpenChange(v)}>
       <DialogContent size="lg">
-        <DialogHeader title={`Run task on "${instance.spec.name}"`} />
+        <DialogHeader title={`Run task on "${instance.spec.name}"`} description="Submit a detached task that runs alongside the agent's interactive session." />
         <form onSubmit={handleSubmit}>
           <DialogBody>
             <Field label="Instructions" required>
