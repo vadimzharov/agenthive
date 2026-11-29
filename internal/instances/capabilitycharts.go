@@ -109,18 +109,7 @@ func (p *Provisioner) applyCapabilityCharts(ctx context.Context, spec StoredSpec
 		if err != nil {
 			return fmt.Errorf("capability %s: %w", id, err)
 		}
-		fleetSettings, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
-		fleet := make(map[string]interface{})
-		for key, value := range fleetSettings {
-			setNestedValue(fleet, key, value)
-		}
-		for _, setting := range cap.Spec.FleetSettings {
-			def := parseFleetDefault(setting.Default.Raw)
-			if def == nil {
-				continue
-			}
-			fleet = deepMergeFleetKey(fleet, setting.Key, def)
-		}
+		fleet := p.capabilityFleetValues(ctx, id, cap)
 		instanceSettings := make(map[string]interface{})
 		_ = json.Unmarshal(raw, &instanceSettings)
 		valuesYAML, err := capabilityrender.RenderTemplate(cap.Spec.Chart.Values, capabilityTemplateData(spec, id, namespace, instanceSettings, fleet))

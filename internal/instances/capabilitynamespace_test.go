@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -1483,5 +1484,311 @@ func TestNamespaceHashForCapabilityDefinitionQuota(t *testing.T) {
 	}
 	if got := namespaceHashForCapability(partial, defaultCapabilityNamespaceDefaults, defaultCapabilityNamespaceDefaults, nil); got != nil {
 		t.Errorf("built-in defaults should give nil, got %v", got)
+	}
+}
+
+// TestCapabilityNamespacePSANoStoredSettings: when the k8s-sandbox has no
+// stored pod-security settings and the definition's PodSecurity is a
+// fleet template, the namespace should default to "restricted".
+func TestCapabilityNamespacePSANoStoredSettings(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "{{ .fleet.podSecurity }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	quota := defaultK8sSandboxSettings
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, nil, true, defaultCapabilityNamespaceDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatalf("PSA enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+}
+
+// TestCapabilityNamespacePSAWithQuotaNoPodSecurity: when fleet values only
+// store a quota key but no pod-security level, the namespace should still
+// default to "restricted".
+func TestCapabilityNamespacePSAWithQuotaNoPodSecurity(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "{{ .fleet.podSecurity }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	quota := defaultK8sSandboxSettings
+	// Only quota is set in fleet values, no podSecurity key.
+	fleetValues := map[string]interface{}{"quota": map[string]interface{}{"cpu": "2"}}
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, fleetValues, true, defaultCapabilityNamespaceDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatalf("PSA enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+}
+
+// TestCapabilityNamespacePSAStoredBaseline: when a stored "baseline" value
+// exists under the fleet key, the namespace should use it.
+func TestCapabilityNamespacePSAStoredBaseline(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "{{ .fleet.podSecurity }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	quota := defaultK8sSandboxSettings
+	fleetValues := map[string]interface{}{"podSecurity": "baseline"}
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, fleetValues, true, defaultCapabilityNamespaceDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "baseline" {
+		t.Fatalf("PSA enforce = %q, want baseline", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+}
+
+// TestCapabilityNamespacePSAInvalidValue: when the resolved pod security
+// level is invalid, it falls back to the K8sSandboxSettings value
+// (for k8s-sandbox) or "restricted" (for other capabilities).
+func TestCapabilityNamespacePSAInvalidValue(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "{{ .fleet.podSecurity }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	quota := defaultK8sSandboxSettings
+	fleetValues := map[string]interface{}{"podSecurity": "foo"}
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, fleetValues, true, defaultCapabilityNamespaceDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatalf("PSA enforce = %q, want restricted (fallback from invalid)", ns.Labels["pod-security.kubernetes.io/enforce"])
+	}
+}
+
+// TestResolveFleetTemplateMissingKey: resolveFleetTemplate with a missing
+// key should return "" (not "<no value>").
+func TestResolveFleetTemplateMissingKey(t *testing.T) {
+	got := resolveFleetTemplate("{{ .fleet.podSecurity }}", map[string]interface{}{"otherKey": "value"})
+	if got != "" {
+		t.Fatalf("resolveFleetTemplate with missing key = %q, want empty string", got)
+	}
+}
+
+// TestMergeQuotaTemplatedMissingKey: mergeQuota with a templated value
+// whose key is missing in fleetValues should skip the key and keep the
+// default.
+func TestMergeQuotaTemplatedMissingKey(t *testing.T) {
+	defaults := CapabilityNamespaceDefaults{
+		QuotaMaxPods:         "10",
+		QuotaCPURequests:     "4",
+		QuotaMemoryRequests:  "8Gi",
+		QuotaMemoryLimits:    "16Gi",
+		QuotaStorageRequests: "20Gi",
+		QuotaMaxPVCs:         "5",
+	}
+	got := mergeQuota(map[string]string{"cpu": "{{ .fleet.cpu }}"}, defaults, map[string]interface{}{"otherKey": "value"})
+	if got[string(corev1.ResourceRequestsCPU)] != "4" {
+		t.Fatalf("requests.cpu = %q, want 4 (default)", got[string(corev1.ResourceRequestsCPU)])
+	}
+}
+
+// TestCapabilityDeletePolicyResolved: the capabilityDeletePolicy helper
+// resolves the template with fleet values before comparing.
+func TestCapabilityDeletePolicyResolved(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				DeletePolicy: "{{ .fleet.deletePolicy }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{
+					Key:   "deletePolicy",
+					Type:  "enum",
+					Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"delete"`)},
+				},
+			},
+		},
+	}
+	p, _ := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+
+	// No stored fleet value → default from FleetSettings → "delete"
+	got := p.capabilityDeletePolicy(ctx, "k8s-sandbox", cap, "retain")
+	if got != "delete" {
+		t.Fatalf("deletePolicy with no stored value = %q, want delete", got)
+	}
+
+	// Stored "retain" → "retain"
+	p.agentSettings.SetExtensionFleetSettings(ctx, "k8s-sandbox", map[string]string{"deletePolicy": "retain"})
+	got = p.capabilityDeletePolicy(ctx, "k8s-sandbox", cap, "delete")
+	if got != "retain" {
+		t.Fatalf("deletePolicy with stored retain = %q, want retain", got)
+	}
+}
+
+// TestCapabilityDeletePolicyRawRetain: the raw comparison (without
+// template resolution) never matches a template string.
+func TestCapabilityDeletePolicyRawRetain(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				DeletePolicy: "{{ .fleet.deletePolicy }}",
+			},
+		},
+	}
+	// Raw comparison (old code path) would never match "retain".
+	if cap.Spec.Namespace.DeletePolicy == "retain" {
+		t.Fatal("raw template string should not equal retain")
+	}
+}
+
+// TestCapabilityNamespacePSAWithFleetDefaults: when the capability
+// definition has fleet defaults, the namespace path picks them up even
+// when no stored fleet settings exist.
+func TestCapabilityNamespacePSAWithFleetDefaults(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "{{ .fleet.podSecurity }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+			},
+		},
+	}
+	p, _ := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	// capabilityFleetValues with no stored settings should still return
+	// the definition defaults.
+	fleet := p.capabilityFleetValues(ctx, "k8s-sandbox", cap)
+	ps, ok := fleet["podSecurity"]
+	if !ok || ps.(string) != "restricted" {
+		t.Fatalf("fleet defaults = %#v, want podSecurity=restricted", fleet)
+	}
+}
+
+// TestSandboxPSAWithFleetValues: the sandbox path now uses
+// capabilityFleetValues which includes definition defaults, so the
+// template resolves correctly even with no stored settings.
+func TestSandboxPSAWithFleetValues(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			ShortName: "sandbox",
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				PodSecurity: "{{ .fleet.podSecurity }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+			},
+		},
+	}
+	p, client := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+	spec := StoredSpec{
+		Name:      "test-agent",
+		ID:        "aaaaaaaa",
+		Namespace: "hive-aaaaaaaa",
+	}
+	quota := defaultK8sSandboxSettings
+	// Pass fleet values with defaults from the definition.
+	fleetValues := p.capabilityFleetValues(ctx, "k8s-sandbox", cap)
+
+	err := p.ensureCapabilityNamespace(ctx, spec, cap, "sandbox", "hive-aaaaaaaa-sandbox", quota, fleetValues, true, defaultCapabilityNamespaceDefaults)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ns, err := client.CoreV1().Namespaces().Get(ctx, "hive-aaaaaaaa-sandbox", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns.Labels["pod-security.kubernetes.io/enforce"] != "restricted" {
+		t.Fatalf("PSA enforce = %q, want restricted", ns.Labels["pod-security.kubernetes.io/enforce"])
 	}
 }

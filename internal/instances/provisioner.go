@@ -2354,6 +2354,39 @@ func (p *Provisioner) runningBuildkitIsolation(ctx context.Context, spec StoredS
 // attached extension capabilities from AgentCapability CRs (#325).
 // Returns the additions, extension skills map, fleet values map, and any
 // validation errors.
+func (p *Provisioner) capabilityFleetValues(ctx context.Context, id string, cap *v1alpha1.AgentCapability) map[string]interface{} {
+	stored, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
+	fleet := make(map[string]interface{})
+	for key, value := range stored {
+		setNestedValue(fleet, key, value)
+	}
+	if cap != nil {
+		for _, setting := range cap.Spec.FleetSettings {
+			def := parseFleetDefault(setting.Default.Raw)
+			if def != nil {
+				fleet = deepMergeFleetKey(fleet, setting.Key, def)
+			}
+		}
+	}
+
+	return fleet
+}
+
+func (p *Provisioner) capabilityDeletePolicy(ctx context.Context, id string, cap *v1alpha1.AgentCapability, fallback string) string {
+	if cap == nil || cap.Spec.Namespace == nil {
+		return fallback
+	}
+	policy := resolveFleetTemplate(cap.Spec.Namespace.DeletePolicy, p.capabilityFleetValues(ctx, id, cap))
+	if policy == "retain" || policy == "delete" {
+		return policy
+	}
+	return fallback
+}
+
+func validPodSecurityLevel(level string) bool {
+	return level == "privileged" || level == "baseline" || level == "restricted"
+}
+
 func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSpec) ([]podadditions.Addition, map[string]string, map[string]map[string]interface{}, []string) {
 	if p.extensionRenderer == nil {
 		return nil, nil, nil, nil
@@ -2367,14 +2400,9 @@ func (p *Provisioner) buildExtensionAdditions(ctx context.Context, spec StoredSp
 		if isHardcodedCatalogID(id) {
 			continue
 		}
-		rawSettings, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
-		if len(rawSettings) > 0 {
-			fv := make(map[string]interface{})
-			for k, v := range rawSettings {
-				// Nested dot-separated keys (e.g. "image.repository" → fleet.image.repository)
-				setNestedValue(fv, k, v)
-			}
-			fleetValues[id] = fv
+		cap, err := p.extensionRenderer.GetCapabilityCR(ctx, id)
+		if err == nil {
+			fleetValues[id] = p.capabilityFleetValues(ctx, id, cap)
 		}
 	}
 
@@ -2629,7 +2657,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
 			settings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
-			deletePolicy := "delete"
+			deletePolicy := p.capabilityDeletePolicy(ctx, "k8s-sandbox", cap, "delete")
 			if !settings.AutoDeleteNamespace {
 				deletePolicy = "retain"
 			}
@@ -2670,10 +2698,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 		}
 
 		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
-		deletePolicy := "delete"
-		if cap.Spec.Namespace != nil && cap.Spec.Namespace.DeletePolicy == "retain" {
-			deletePolicy = "retain"
-		}
+		deletePolicy := p.capabilityDeletePolicy(ctx, id, cap, "delete")
 
 		// Unconditional, as above: the chart may have been removed from the
 		// definition after the release was installed.
@@ -2714,11 +2739,7 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 			return fmt.Errorf("resolving k8s-sandbox capability: %w", err)
 		}
 		capNS := spec.sandboxNamespace()
-		sandboxFleetValues, _ := p.agentSettings.GetExtensionFleetSettings(ctx, "k8s-sandbox")
-		sandboxFV := make(map[string]interface{})
-		for k, v := range sandboxFleetValues {
-			sandboxFV[k] = v
-		}
+		sandboxFV := p.capabilityFleetValues(ctx, "k8s-sandbox", cap)
 		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, sandboxSettings, sandboxFV, requireAbsent, CapabilityNamespaceDefaults{
 			DefaultRequestCPU:    p.cfg.DefaultResourceRequestsCPU,
 			DefaultRequestMemory: p.cfg.DefaultResourceRequestsMemory,
@@ -2773,11 +2794,7 @@ func (p *Provisioner) ensureDesiredCapabilityNamespaces(ctx context.Context, spe
 		capNS := capabilityNamespaceName(spec.Namespace, cap.Spec.ShortName)
 
 		// Create/update namespace.
-		capFleetValues, _ := p.agentSettings.GetExtensionFleetSettings(ctx, id)
-		capFV := make(map[string]interface{})
-		for k, v := range capFleetValues {
-			capFV[k] = v
-		}
+		capFV := p.capabilityFleetValues(ctx, id, cap)
 		if err := p.ensureCapabilityNamespace(ctx, spec, cap, cap.Spec.ShortName, capNS, K8sSandboxSettings{
 			QuotaMaxPods:         capNSDefaults.QuotaMaxPods,
 			QuotaCPURequests:     capNSDefaults.QuotaCPURequests,
@@ -2916,9 +2933,7 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		if p.extensionRenderer != nil {
 			if c, err := p.extensionRenderer.GetCapabilityCR(ctx, capID); err == nil {
 				cap = c
-				if c.Spec.Namespace != nil && c.Spec.Namespace.DeletePolicy == "retain" {
-					deletePolicy = "retain"
-				}
+				deletePolicy = p.capabilityDeletePolicy(ctx, capID, c, "delete")
 			}
 		}
 		if capID == "k8s-sandbox" {
