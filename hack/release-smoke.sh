@@ -1449,7 +1449,7 @@ run_empty_settings_row() {
 
     # Check sandbox ResourceQuota defaults
     local rq_pods
-    rq_pods=$(kubectl get resourcequota sandbox-quota -n "hive-$sandbox_id-sandbox" -o jsonpath='{.spec.hard.pods}' 2>/dev/null || true)
+    rq_pods=$(kubectl get resourcequota agent-sandbox-quota -n "hive-$sandbox_id-sandbox" -o jsonpath='{.spec.hard.pods}' 2>/dev/null || true)
     if [[ "$rq_pods" != "10" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox ResourceQuota pods=$rq_pods, want 10"
         cleanup_row_ids "$row"
