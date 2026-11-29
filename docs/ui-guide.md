@@ -217,7 +217,7 @@ tasks again.
 
 Persistent agents have a **Tasks** tab for detached work that runs alongside the interactive agent session. Submit work with **Run task…** in an agents table row or **Run task** on the Tasks tab. The row action is available only for persistent agents and is disabled unless the agent is Running.
 
-![Run task dialog with repositories selected](images/tasks-01-run-dialog.png)
+![Run task dialog with instructions, working directory and timeout](images/tasks-01-run-dialog.png)
 
 The Run task dialog accepts instructions up to 64 KiB, counted in UTF-8 bytes; the dialog shows the byte count. Under **Add repositories…**, choose saved repositories to clone for the task. Repositories already attached to the agent are pre-checked. The working directory defaults to `/workspace/tasks/<id>`. Choose a timeout of 30 minutes, 60 minutes (the default), or 2 hours. Submission errors appear inline, including a full queue (10 waiting tasks), a stopped agent, or an agent that is not Running.
 
