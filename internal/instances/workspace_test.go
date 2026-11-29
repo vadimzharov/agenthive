@@ -169,3 +169,31 @@ func TestWorkspaceReaperSkipsSpoofedPodWithoutInstance(t *testing.T) {
 		t.Fatalf("spoofed pod should be skipped: %v", err)
 	}
 }
+
+type namedCreds struct{ fakeCredKinds }
+
+func (n namedCreds) CredentialByID(_ context.Context, id string) (CredentialMetadata, bool, error) {
+	names := map[string]string{"env1": "llm-keys", "ssh1": "deploy-key", "reg1": "harbor-push"}
+	name, ok := names[id]
+	return CredentialMetadata{ID: id, Name: name}, ok, nil
+}
+
+// Credentials attached by ID store no names (create with envCredentialIds);
+// the workspace status must still show them by name.
+func TestWorkspaceCredentialNamesResolvedFromIDs(t *testing.T) {
+	p := &Provisioner{creds: namedCreds{}}
+	spec := p.withCredentialNames(context.Background(), StoredSpec{
+		EnvCredentialIDs:          []string{"env1", "gone"},
+		SSHCredentialID:           "ssh1",
+		DockerConfigCredentialIDs: []string{"reg1"},
+	})
+	got := workspaceCredentialNames(spec)
+	if strings.Join(got.Env, ",") != "llm-keys" || strings.Join(got.SSH, ",") != "deploy-key" || strings.Join(got.Registry, ",") != "harbor-push" {
+		t.Fatalf("credential names = %#v", got)
+	}
+	// Stored names (legacy name-based attachment) are kept as they are.
+	legacy := p.withCredentialNames(context.Background(), StoredSpec{EnvCredentialNames: []string{"old-name"}})
+	if strings.Join(legacy.EnvCredentialNames, ",") != "old-name" {
+		t.Fatalf("legacy names = %#v", legacy.EnvCredentialNames)
+	}
+}

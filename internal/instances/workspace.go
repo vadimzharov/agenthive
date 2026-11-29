@@ -114,14 +114,15 @@ func (p *Provisioner) WorkspaceStatus(ctx context.Context, id string) (Workspace
 		}
 		return WorkspaceStatus{}, err
 	}
+	named := p.withCredentialNames(ctx, *spec)
 	pod, err := p.findWorkspacePod(ctx, *spec)
 	if err != nil {
 		return WorkspaceStatus{}, err
 	}
 	if pod == nil {
-		return WorkspaceStatus{Status: "closed", Credentials: workspaceCredentialNames(*spec)}, nil
+		return WorkspaceStatus{Status: "closed", Credentials: workspaceCredentialNames(named)}, nil
 	}
-	return p.workspaceStatusForPod(*spec, pod, time.Now()), nil
+	return p.workspaceStatusForPod(named, pod, time.Now()), nil
 }
 
 func (s *workspaceSessions) reset(id string, now time.Time) {
@@ -137,6 +138,50 @@ func (s *workspaceSessions) delete(id string) {
 	s.mu.Lock()
 	delete(s.byID, id)
 	s.mu.Unlock()
+}
+
+// withCredentialNames fills in display names for credentials attached by ID
+// only (a create with envCredentialIds stores no names). Names only: no
+// Secret data is read.
+func (p *Provisioner) withCredentialNames(ctx context.Context, spec StoredSpec) StoredSpec {
+	reader, ok := p.creds.(CredentialMetadataReader)
+	if !ok {
+		return spec
+	}
+	name := func(id string) string {
+		if id == "" {
+			return ""
+		}
+		if meta, found, err := reader.CredentialByID(ctx, id); err == nil && found {
+			return meta.Name
+		}
+		return ""
+	}
+	fill := func(ids, names []string) []string {
+		out := make([]string, 0, len(ids))
+		for i, id := range ids {
+			n := ""
+			if i < len(names) {
+				n = names[i]
+			}
+			if n == "" {
+				n = name(id)
+			}
+			if n != "" {
+				out = append(out, n)
+			}
+		}
+		if len(ids) == 0 {
+			return append(out, names...)
+		}
+		return out
+	}
+	spec.EnvCredentialNames = fill(spec.EnvCredentialIDs, spec.EnvCredentialNames)
+	spec.DockerConfigCredentialNames = fill(spec.DockerConfigCredentialIDs, spec.DockerConfigCredentialNames)
+	if spec.SSHCredentialName == "" {
+		spec.SSHCredentialName = name(spec.SSHCredentialID)
+	}
+	return spec
 }
 
 func workspaceCredentialNames(spec StoredSpec) WorkspaceCredentials {
@@ -231,7 +276,7 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 	if pod, e := p.findWorkspacePod(ctx, *spec); e != nil {
 		return WorkspaceStatus{}, e
 	} else if pod != nil {
-		return p.workspaceStatusForPod(*spec, pod, time.Now()), nil
+		return p.workspaceStatusForPod(p.withCredentialNames(ctx, *spec), pod, time.Now()), nil
 	}
 	repo, tag := spec.ToolsImageRepository, spec.ToolsImageTag
 	if repo == "" || tag == "" {
@@ -284,7 +329,7 @@ func (p *Provisioner) CreateWorkspace(ctx context.Context, id string) (Workspace
 		p.workspaceSessions.started = time.Now()
 	}
 	p.workspaceSessions.mu.Unlock()
-	return p.workspaceStatusForPod(*spec, created, time.Now()), nil
+	return p.workspaceStatusForPod(p.withCredentialNames(ctx, *spec), created, time.Now()), nil
 }
 
 func workspaceSecurityContext() *corev1.SecurityContext {
