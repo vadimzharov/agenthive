@@ -3,11 +3,11 @@
 // plus a createRouter() helper that wires pushState/popstate into App.jsx.
 
 // Valid agent tab names.
-const AGENT_TABS = ["terminal", "shell", "browser", "status"];
+const AGENT_TABS = ["terminal", "shell", "browser", "status", "tasks"];
 
 // Agent tabs in display order; default tab is the first one the instance
 // actually has (terminal for regular instances, output for tasks).
-const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "status", "output"];
+const AGENT_TAB_ORDER = ["terminal", "shell", "browser", "tasks", "status", "output"];
 
 /**
  * Parse a URL pathname into a view object.

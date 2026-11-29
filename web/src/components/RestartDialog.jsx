@@ -92,6 +92,12 @@ export function RestartDialog({ instance, onOpenChange, onRestarted }) {
             Restarting replaces the {instance?.spec.agentType || "agent"} pod: the running terminal/tmux session and
             any agent work in progress will end. Files in the workspace are kept.
           </p>
+          {instance?.activeTask?.status === "Running" && (
+            <p className="text-sm text-amber-400 mb-2">
+              This cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;.
+              {instance.activeTask.queuedCount > 0 && ` ${instance.activeTask.queuedCount} queued task${instance.activeTask.queuedCount > 1 ? "s" : ""} stay${instance.activeTask.queuedCount === 1 ? "s" : ""} queued and run after the restart.`}
+            </p>
+          )}
           {error && <p className="text-sm text-destructive mb-2">{error}</p>}
         </DialogBody>
         <DialogFooter>

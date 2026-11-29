@@ -293,7 +293,7 @@ export default function App() {
     const instance = instances.find((i) => i.spec.id === view.id);
     if (!instance) return;
     const hasBrowser = instance.spec.browserEnabled === true;
-    const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), "status"];
+    const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), ...(instance.spec.mode !== "task" ? ["tasks"] : []), "status"];
     const isFinishedTask = instance.spec.mode === "task" && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
     const resolved = resolveTab(view, availableTabs, instance.spec.mode === "task", isFinishedTask);
     if (resolved.tab !== view.tab) {
@@ -330,7 +330,7 @@ export default function App() {
     const instance = instances.find((i) => i.spec.id === activeView.id);
     // Resolve tab: unknown tab or unavailable tab (e.g. browser off) → default.
     const hasBrowser = instance?.spec.browserEnabled === true;
-    const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), "status"];
+    const availableTabs = ["terminal", "shell", ...(hasBrowser ? ["browser"] : []), ...(instance?.spec.mode !== "task" ? ["tasks"] : []), "status"];
     const resolved = resolveTab(activeView, availableTabs, instance?.spec.mode === "task", instance?.taskStatus === "Succeeded" || instance?.taskStatus === "Failed");
     page = (
       <AgentPage
@@ -386,6 +386,7 @@ export default function App() {
         onDismissCreateError={() => setCreateError("")}
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
         onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: inst.spec.mode === "task" ? "output" : "terminal" })}
+        onOpenAgentTab={(inst, tab) => navigate({ type: "agent", id: inst.spec.id, tab })}
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}

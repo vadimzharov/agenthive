@@ -37,6 +37,7 @@ export function AgentsPage({
   onDismissCreateError,
   onOpenStatus,
   onOpenAgent,
+  onOpenAgentTab,
   showOwners,
   onTransferOwner,
   user,
@@ -344,7 +345,10 @@ export function AgentsPage({
              onRestart={setRestartTarget}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
-            showOwners={showOwners}
+             onRunTask={(inst) => onOpenAgentTab?.(inst, "tasks")}
+            onOpenAgentTab={onOpenAgentTab}
+             showOwners={showOwners}
+
             onTransferOwner={onTransferOwner}
             onUpdate={setSingleUpdateTarget}
             onStopOrStart={handleStopOrStart}
@@ -363,6 +367,7 @@ export function AgentsPage({
             loading={loading}
             error={error}
             onSelect={(inst) => onOpenAgent(inst)}
+            onOpenAgentTab={onOpenAgentTab}
             onRestart={setRestartTarget}
           />
         </Card>

@@ -5,32 +5,36 @@
 // Auth state, updated by login/logout handlers and checked by request().
 let _authState = { loggedIn: null }; // null = unknown
 
-async function request(url, options) {
+async function requestResponse(url, options) {
   const res = await fetch(url, options);
   if (!res.ok && res.status !== 204) {
     if (res.status === 401) {
       _authState.loggedIn = false;
-      const body = await res.json().catch(() => ({}));
-      const err = new Error(body.error || `${res.status} ${res.statusText}`);
-      err.status = 401;
-      throw err;
-    }
-    if (res.status === 403) {
-      const body = await res.json().catch(() => ({}));
-      const err = new Error(body.error || `${res.status} ${res.statusText}`);
-      err.status = 403;
-      if (body.fields) {
-        err.fields = body.fields;
-      }
-      throw err;
     }
     const body = await res.json().catch(() => ({}));
     const err = new Error(body.error || `${res.status} ${res.statusText}`);
     err.status = res.status;
+    if (res.status === 403 && body.fields) {
+      err.fields = body.fields;
+    }
     throw err;
   }
+  return res;
+}
+
+async function request(url, options) {
+  const res = await requestResponse(url, options);
   if (res.status === 204) return null;
-  return res.json();
+  // Some successful responses have no body (e.g. 202 from cancelling a
+  // task): treat an empty body as null instead of failing to parse it.
+  const body = await res.text();
+  return body ? JSON.parse(body) : null;
+}
+
+async function requestText(url, options) {
+  const res = await requestResponse(url, options);
+  if (res.status === 204) return null;
+  return res.text();
 }
 
 function sleep(ms, signal) {
@@ -457,4 +461,65 @@ export const api = {
     }),
   getStopPreview: (id) =>
     request(`/api/instances/${encodeURIComponent(id)}/stop-preview`),
+
+  // Task API (issue #406) — persistent-agent detached tasks.
+  listTasks: (id) => request(`/api/instances/${encodeURIComponent(id)}/tasks`),
+  startTask: (id, payload) =>
+    request(`/api/instances/${encodeURIComponent(id)}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getTask: (id, taskId) => request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`),
+  getTaskOutput: (id, taskId) => requestText(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/output`),
+  getTaskLogs: (id, taskId) => requestText(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/logs`),
+  // Stream live logs via SSE-style polling. Returns an async iterator
+  // that yields { lines: string } objects. Pass an AbortSignal to stop.
+  streamTaskLogs: async function* (id, taskId, { signal } = {}) {
+    let attempt = 0;
+    for (;;) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      let res;
+      try {
+        res = await fetch(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/logs?follow=true`, {
+          signal,
+        });
+      } catch (err) {
+        if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+        await sleep([1000, 2000, 5000][Math.min(attempt++, 2)], signal);
+        continue;
+      }
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const err = new Error(body.error || `${res.status} ${res.statusText}`);
+        err.status = res.status;
+        throw err;
+      }
+      yield { lines: "", replace: true };
+      // Read until the server closes (follow mode). Each response replays
+      // the current complete log, replacing rather than duplicating it.
+      const reader = res.body?.getReader();
+      if (!reader) break;
+      const decoder = new TextDecoder();
+      let buffer = "";
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          if (lines.length > 0) {
+            yield { lines: lines.join("\n") };
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      // Server closed the stream — task may be done. Back off before reconnecting.
+      await sleep([1000, 2000, 5000][Math.min(attempt++, 2)], signal);
+    }
+  },
+  cancelTask: (id, taskId) =>
+    request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 };
