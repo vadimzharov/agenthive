@@ -227,6 +227,10 @@ func (s *Server) routes() {
 	s.route("POST /api/instances/{id}/restart", owner, s.handleRestart)
 	// Starts a new run of a finished task-mode instance (issue #194).
 	s.route("POST /api/instances/{id}/rerun", owner, s.handleRerun)
+	s.route("POST /api/instances/{id}/workspace", owner, s.handleOpenWorkspace)
+	s.route("GET /api/instances/{id}/workspace", owner, s.handleGetWorkspace)
+	s.route("DELETE /api/instances/{id}/workspace", owner, s.handleCloseWorkspace)
+	s.routeSensitive("GET /api/instances/{id}/workspace/shell", owner, s.handleWorkspaceShell)
 	// Re-renders the instance with current chart/settings (#240).
 	s.route("POST /api/instances/{id}/update", owner, s.handleUpdateInstance)
 	// Shut down / start an agent (issue #220).

@@ -25,7 +25,9 @@ async function request(url, options) {
       throw err;
     }
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `${res.status} ${res.statusText}`);
+    const err = new Error(body.error || `${res.status} ${res.statusText}`);
+    err.status = res.status;
+    throw err;
   }
   if (res.status === 204) return null;
   return res.json();
@@ -119,6 +121,9 @@ export const api = {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   }),
+  getWorkspace: (id) => request(`/api/instances/${encodeURIComponent(id)}/workspace`),
+  openWorkspace: (id) => request(`/api/instances/${encodeURIComponent(id)}/workspace`, { method: "POST" }),
+  closeWorkspace: (id) => request(`/api/instances/${encodeURIComponent(id)}/workspace`, { method: "DELETE" }),
   // Admin owners overview and bulk move (issue #275). rekeyOwner resolves
   // with { status, body } instead of throwing on 409, so the caller can
   // show which names clash.
