@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"text/template"
 	"time"
 
@@ -36,15 +37,17 @@ func resolveFleetTemplate(raw string, fleetValues map[string]interface{}) string
 	if fleetValues == nil {
 		return raw
 	}
-	tmpl, err := template.New("fleet").Parse(raw)
+	tmpl, err := template.New("fleet").Option("missingkey=error").Parse(raw)
 	if err != nil {
-		return raw
+		slog.Debug("resolveFleetTemplate: parse error", "raw", raw, "err", err)
+		return ""
 	}
 	var buf bytes.Buffer
 	if err := tmpl.Execute(&buf, map[string]interface{}{
 		"fleet": fleetValues,
 	}); err != nil {
-		return raw
+		slog.Debug("resolveFleetTemplate: execute error", "raw", raw, "err", err)
+		return ""
 	}
 	return buf.String()
 }
@@ -71,9 +74,14 @@ func (p *Provisioner) ensureCapabilityNamespace(ctx context.Context, spec Stored
 	psaEnforce := "restricted"
 	if cap.Spec.Namespace != nil && cap.Spec.Namespace.PodSecurity != "" {
 		psaEnforce = resolveFleetTemplate(cap.Spec.Namespace.PodSecurity, fleetValues)
-		if psaEnforce == "" {
-			psaEnforce = "restricted"
+	}
+	if !validPodSecurityLevel(psaEnforce) {
+		fallback := "restricted"
+		if cap.Name == "k8s-sandbox" && validPodSecurityLevel(quota.PodSecurityLevel) {
+			fallback = quota.PodSecurityLevel
 		}
+		slog.Info("invalid capability pod security level; using fallback", "capability", cap.Name, "level", psaEnforce, "fallback", fallback)
+		psaEnforce = fallback
 	}
 
 	labels := map[string]string{
@@ -298,7 +306,11 @@ func mergeQuota(defQuota map[string]string, defaults CapabilityNamespaceDefaults
 		if !validQuotaKeys[canonical] {
 			continue
 		}
-		out[canonical] = resolveFleetTemplate(v, fleetValues)
+		resolved := resolveFleetTemplate(v, fleetValues)
+		if resolved == "" {
+			continue
+		}
+		out[canonical] = resolved
 	}
 	return out
 }

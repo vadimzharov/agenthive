@@ -8,6 +8,7 @@ script.
 - [Health and version](#health-and-version)
 - [Auth](#auth)
 - [Instances](#instances)
+- [Persistent-agent tasks](#persistent-agent-tasks)
 - [Instance terminal, browser, shell and logs](#instance-terminal-browser-and-shell)
 - [Saved configs](#saved-configs)
 - [Credentials](#credentials)
@@ -611,8 +612,8 @@ afterwards; recreate the instance instead.
 | `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires an attached SSH credential (`sshCredentialId`; deprecated `sshCredentialName` is also accepted). |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
-| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own (admins may also use `none:` unowned configs). Supported for persistent OpenCode, Claude and Codex instances; the agent type must match. A saved config carries authentication, session and other agent configuration state. |
-| `restoreConfigFrom` | string | **Create-only, deprecated.** Name of a saved config to restore. Resolves among the caller's own configs; ambiguity returns `400` naming the matching IDs. Prefer `restoreConfigFromId`. |
+| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own, except admins may restore any config by ID (including another user's); the agent type must match. Supported for persistent and task-mode OpenCode, Claude and Codex instances. For task mode, the config PVC is retained and reused across reruns; the snapshot is not restored again. A saved config carries authentication, session and other agent configuration state. |
+| `restoreConfigFrom` | string | **Create-only, deprecated.** Name of a saved config to restore. Resolves among the caller's own and unowned configs (including for admins); ambiguity returns `400` naming the matching IDs. Prefer `restoreConfigFromId`. |
 | `sshCredentialId` | string | Stable ID of an accessible SSH [credential](#credentials) to attach. Must be of kind `ssh`, or it's a `400`. |
 | `envCredentialIds` | string[] | Stable IDs of accessible env credentials to attach. Merged into one env Secret; later IDs win on a key collision. Each must be of kind `env`. |
 | `dockerConfigCredentialIds` | string[] | Stable IDs of accessible registry credentials to attach (for `buildctl` pushes). Each must be of kind `registry`. |
@@ -923,9 +924,84 @@ template. No body.
 
 ### Stop and start an instance
 
-`POST /api/instances/{id}/stop` and `POST /api/instances/{id}/start` take no body. Stop cancels active task workloads and scales the agent and supported chart workloads to zero while retaining instance data. Stop preview returns `sandboxNamespace`, `scaled` (kind, name and prior replicas) and `leftRunning` (including source where present). Start reapplies the current chart and restores stopped workloads. Sandbox Deployments and StatefulSets are scaled and their replica counts restored; DaemonSets, bare Pods and CronJobs are not stopped. Stop preview is available at `GET /api/instances/{id}/stop-preview` and returns the affected workload lists.
+`POST /api/instances/{id}/stop` and `POST /api/instances/{id}/start` take no body. Stop cancels active and queued persistent-agent tasks, then scales the agent and supported chart workloads to zero while retaining instance data. Stop preview returns `sandboxNamespace`, `scaled` (kind, name and prior replicas) and `leftRunning` (including source where present). Start reapplies the current chart and restores stopped workloads. Sandbox Deployments and StatefulSets are scaled and their replica counts restored; DaemonSets, bare Pods and CronJobs are not stopped. Stop preview is available at `GET /api/instances/{id}/stop-preview` and returns the affected workload lists.
 
 Both mutations return `202` with the updated Instance; poll `GET /api/instances/{id}` until `phase` becomes `Stopped` or returns to `Running`. Transitional phases are `Stopping` and `Starting`. `404` means the instance is absent. `409` applies to task-mode or still-provisioning instances and repeated stop/start requests in the already-stopped/already-running state. Restart and Save config on a stopped instance also return `409`; deleting a stopped instance remains allowed. A stopped task's cancelled run is not resumed by Start.
+
+### Persistent-agent tasks
+
+These endpoints run non-interactive tasks on an already-running **persistent**
+agent. This is API only for now; the task API has no task submission UI yet.
+
+`POST /api/instances/{id}/tasks` accepts one JSON object:
+
+```json
+{
+  "instructions": "Update the README and summarize the change",
+  "repos": [{"url": "git@code.example:team/repo.git", "ref": "main"}],
+  "workdir": "/workspace/tasks",
+  "timeoutSeconds": 3600
+}
+```
+
+`instructions` is required, valid UTF-8 and 1 byte through 64 KiB. `repos`
+is optional; each entry has an SSH `url` and optional branch/tag `ref`. It
+requires an attached SSH credential and the toolbox. `workdir` defaults to
+`/workspace/tasks/<task-id>`; if supplied, it must resolve under `/workspace`
+and be at most 1 KiB. `timeoutSeconds` defaults to 3600 and accepts 1 through
+86400 seconds. Unknown fields and invalid values return `400`.
+
+The start response is `202 Accepted` with a task record, initially `Queued`:
+
+```json
+{
+  "id": "0123456789abcdef", "status": "Queued",
+  "createdAt": "2026-11-29T12:00:00Z", "requestedBy": "local:alice",
+  "preview": "Update the README and summarize the change",
+  "workdir": "/workspace/tasks", "timeoutSeconds": 3600, "queuedCount": 1
+}
+```
+
+The preview is limited metadata, not the full request. Task records can also
+include `startedAt`, `completedAt`, `exitCode`, `podUid`, and `reason`. Status
+is `Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`. Reasons include
+`timed out`, `the agent restarted during the task`, `the agent was stopped`,
+`repository clone failed`, and intentional cancellation reasons such as
+`cancelled: agent restarted by <actor>`, `cancelled: agent updated by
+<actor>`, or `cancelled: agent deleted by <actor>`.
+
+| Method and path | Result |
+|---|---|
+| `POST /api/instances/{id}/tasks` | `202` and the queued record; `400` invalid request; `404` missing/inaccessible instance; `409` task-mode, stopped, restarting, non-Running agent, or full queue. |
+| `GET /api/instances/{id}/tasks` | `200` array of newest task records (up to 20); `404` missing/inaccessible instance. |
+| `GET /api/instances/{id}/tasks/{taskId}` | `200` metadata record; `404` unknown task or instance. |
+| `GET /api/instances/{id}/tasks/{taskId}/output` | `200` plain text after completion, limited to the last 64 KiB; `404` missing task/output; `409` while queued or running. |
+| `GET /api/instances/{id}/tasks/{taskId}/logs` | `200` bounded plain-text output; while running, reads the current tail. Add `?follow=true` to stream live output (`200`, only while running; otherwise `409`). Missing task/instance is `404`. |
+| `DELETE /api/instances/{id}/tasks/{taskId}` | `202` requests cancellation of a queued/running task; `204` purges a terminal task and its output; `404` missing task/instance. |
+
+At most 10 tasks may wait in the FIFO queue; one additional task may be
+running. A further submission returns `409`. Cancelling a queued task prevents
+it from running; cancelling a running task terminates its process group.
+Deleting a terminal task purges its record and captured output.
+
+Task request bodies and captured output tails are held in owner-referenced
+ConfigMaps in AgentHive's namespace. Instance status stores an `activeTask`
+summary (`id`, `status`, `startedAt`, `preview`, `queuedCount`) and up to 20
+task records; rotating history also removes the old output ConfigMap. Full
+runner logs remain on the agent pod's disk under
+`/workspace/.agenthive/tasks/<task-id>/out.log`; API output is capped at
+64 KiB.
+
+These routes require ownership of the instance or admin role. A read-only API
+key may list tasks and get task metadata, but cannot start, cancel, purge, read
+`/output`, or read `/logs`. The output and logs routes are sensitive reads.
+Starts and cancellation requests emit `task.start` and `task.cancel` audit
+events; request instructions and output are never included in audit records.
+See [Security](security.md#persistent-agent-tasks) for the scope and data
+boundaries. Editing an instance without restarting it does not cancel tasks;
+Restart, Update with restart, Stop, and Delete cancel active work. Restart
+and Update with restart preserve queued requests. Stop and Delete cancel
+queued requests too.
 
 ### Finished task workspace
 
@@ -1380,8 +1456,10 @@ running persistent instance.
 **Saved configs are personal.** Each config has an `owner` (the subject who
 saved it) and a stable `id` (12-character base32). Users can only list, edit,
 delete, and restore their own saved configs. Admins can access any saved config
-(cross-user access is audited). When an admin saves a user's instance, the
-resulting config belongs to the admin.
+and restore any user's config by ID; cross-user access is audited. The
+deprecated name-based restore remains scoped to the caller's own and unowned
+configs, even for admins. When an admin saves a user's instance, the resulting
+config belongs to the admin.
 
 ```json
 {
@@ -1437,17 +1515,30 @@ The session object:
 When creating an instance, you can restore a saved config:
 
 - **`restoreConfigFromId`** (string, create-only): The stable ID of a saved
-  config to restore. The config must be the caller's own. Admins may also
-  restore `none:` (unowned) configs. Foreign configs (belonging to another
-  user) are refused with `400`.
+  config to restore. The config must be the caller's own, unless the caller
+  is an admin, who may restore any owner's config by ID. The agent type must
+  match. Supported in task mode as well as persistent mode. In task mode the
+  snapshot is extracted when the config PVC is first created; reruns reuse
+  that PVC and do not restore the snapshot again.
 - **`restoreConfigFrom`** (string, create-only, deprecated): Resolves among
-  the same set as `restoreConfigFromId`. If multiple configs share the same
-  name, returns `400` naming the matching IDs. Sends `Deprecation` and
-  `Link` headers.
+  the caller's own and unowned configs (for admins too). If multiple configs
+  share the same name, returns `400` naming the matching IDs. Sends
+  `Deprecation` and `Link` headers. Prefer ID lookup; unlike the ID field, the
+  legacy name form does not let admins select another user's config.
 
 Unknown or foreign configs return the same error text regardless of whether
 the caller used an ID or a name, e.g. `saved config "bcdfghjklmnp" does not
 exist`.
+
+Restored files interact with generated instance configuration by agent type:
+Codex's restored `~/.codex/config.toml` takes precedence over the instance's
+generated model and provider settings. For Claude, an attached
+`ANTHROPIC_API_KEY` environment credential takes precedence over the restored
+login. For OpenCode, the instance's `opencode.json` overlay takes precedence
+over the restored file. Saved logins can expire or be rotated after saving;
+refresh the snapshot if its login no longer works. In task mode, reruns keep
+using the existing config PVC, so changing the saved snapshot later does not
+change an already-created task instance.
 
 ## Credentials
 
@@ -2190,6 +2281,11 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET, PUT, DELETE | `/api/instances/{id}` | [Instances](#instances) |
 | GET | `/api/instances/{id}/details` | [Details](#get-apiinstancesiddetails) |
 | POST | `/api/instances/{id}/restart` | [Restart](#restart-an-instance) |
+| GET, POST | `/api/instances/{id}/tasks` | [Persistent-agent tasks](#persistent-agent-tasks) |
+| GET | `/api/instances/{id}/tasks/{taskId}` | [Persistent-agent tasks](#persistent-agent-tasks) |
+| GET | `/api/instances/{id}/tasks/{taskId}/output` | [Persistent-agent tasks](#persistent-agent-tasks) |
+| GET | `/api/instances/{id}/tasks/{taskId}/logs` | [Persistent-agent tasks](#persistent-agent-tasks) |
+| DELETE | `/api/instances/{id}/tasks/{taskId}` | [Persistent-agent tasks](#persistent-agent-tasks) |
 | POST | `/api/instances/{id}/update` | [Update](#update-an-instance-apply-pending-changes) |
 | POST | `/api/instances/update-all` | [Update all](#update-all-outdated-instances) |
 | GET | `/api/instances/{id}/password` | [Passwords](#get-apiinstancesidpassword) |

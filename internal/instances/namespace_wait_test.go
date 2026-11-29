@@ -215,8 +215,10 @@ func TestTeardownCapabilityNamespacesRetainPolicyNotReturned(t *testing.T) {
 	settings := NewAgentSettingsStore(client, storeTestNS)
 	settings.SetDefaultToolsImage("example.com/agent-tools", "v1")
 	settings.SetDefaultRuntimeImage("example.com/agent-runtime", "v1")
-	settings.SetK8sSandboxSettings(ctx, K8sSandboxSettings{AutoDeleteNamespace: false})
+	settings.SetK8sSandboxSettings(ctx, K8sSandboxSettings{AutoDeleteNamespace: false, PodSecurityLevel: "restricted"})
 	p := &Provisioner{k8s: client, store: store, agentSettings: settings, cfg: DefaultConfig()}
+	// extensionRenderer is nil → getSandboxCapability uses the synthetic
+	// capability with DeletePolicy: "delete" (not a template).
 
 	spec := StoredSpec{
 		ID:                "bbbbbbbb",

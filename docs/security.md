@@ -121,6 +121,14 @@ Read this before exposing AgentHive beyond your own workstation.
   audit line for an admin acting on another user's instance carries
   `"crossUser": true` and `target.owner` (see [Audit log](#audit-log)
   below).
+- **Persistent-agent tasks follow instance ownership.** Only the instance
+  owner or an admin may use its task endpoints. Read-only API keys can list
+  tasks and read task metadata, but cannot submit or delete a task and cannot
+  access the sensitive `/output` or `/logs` routes. Task requests and output
+  tails are stored in owner-referenced ConfigMaps; status exposes a bounded
+  summary and up to 20 records. Prompts and output are not written to audit
+  events. Starts and cancellation requests are recorded as `task.start` and
+  `task.cancel`. See the [task API](api.md#persistent-agent-tasks).
 - **Terminal and browser path tokens as bearer links.** The tokenized
   paths (`…/terminal/t/<token>/`, `…/browser/t/<token>/`) act as
   short-lived bearer links: whoever has the token acts as the subject
@@ -167,10 +175,18 @@ Read this before exposing AgentHive beyond your own workstation.
   not unowned), the API returns the same "unknown credential" error as a
   dangling reference, so it doesn't reveal that the ID exists. Foreign and
   unknown credential IDs get identical errors.
-- **Saved configs are personal and restorable only by their owner.** Saved
-  configs (Claude/Codex: login and session history) are never shared.
-  Only the owner can restore or delete them. Admins can also restore or
-  delete unowned saved configs (`owner: none:`).
+- **Saved configs are personal and never shared.** Claude/Codex snapshots can
+  contain login and session history. Users can restore their own configs.
+  Admins may restore any user's config by stable ID; ID lookups do not grant
+  admins broader name lookup, which remains limited to their own and unowned
+  (`owner: none:`) configs. The create dialog identifies another owner's
+  config to admins. A cross-user restore writes this audit line:
+  `saved-config: admin <actor> restored "<config-name>" (id <config-id>, owner <owner>) into instance <instance-name>`.
+  It records identifiers and ownership, never config contents or credentials.
+  Restoring a task-mode config happens once when its config PVC is created;
+  reruns keep and reuse that PVC without extracting the snapshot again. A
+  saved login may be stale or its credential rotated since the snapshot, so
+  save a fresh config when needed.
 - **Keep your proxy's cookie host-only.** If you put an authenticating proxy
   (oauth2-proxy, Cloudflare Access, etc.) in front of AgentHive, set its
   cookie with no `Domain` attribute (e.g. oauth2-proxy `--cookie-domain`
