@@ -275,10 +275,22 @@ func (s *Store) DeleteTask(ctx context.Context, instanceID, taskID string) error
 
 func setActiveTaskSummary(st *v1alpha1.AgentInstanceStatus) {
 	st.ActiveTask = nil
+	queued := 0
 	for _, r := range st.Tasks {
 		if r.Status == "Running" {
-			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: r.QueuedCount}
+			st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
 			return
+		}
+		if r.Status == "Queued" {
+			queued++
+		}
+	}
+	if queued > 0 {
+		for _, r := range st.Tasks {
+			if r.Status == "Queued" {
+				st.ActiveTask = &v1alpha1.AgentActiveTask{ID: r.ID, Status: r.Status, StartedAt: r.StartedAt, Preview: r.Preview, QueuedCount: queued}
+				return
+			}
 		}
 	}
 }
