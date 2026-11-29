@@ -1420,9 +1420,11 @@ these writable directories. A user skill with the same name as an
 enabled AgentHive skill is hidden while the AgentHive mount exists.
 Disabling an AgentHive skill leaves its empty mountpoint directory on
 the PVC; that's harmless and isn't cleaned up. Saved config archives include
-`.gitconfig` because it is inside the agent's config home. Codex's
-`agents-skills/` subPath is mounted outside `~/.codex`, so it is not part of
-the config directory archive.
+`.gitconfig` and, for Codex, `agents-skills/`: both live in the config PVC
+that is mounted at the agent's config home (`agents-skills/` is the PVC
+directory that is mounted a second time at `~/.agents/skills`, so in the
+config home it appears as `~/.codex/agents-skills`). Restoring a Codex
+config therefore brings its user-created skills back too.
 
 ### Saving and restoring agent config
 
