@@ -457,4 +457,55 @@ export const api = {
     }),
   getStopPreview: (id) =>
     request(`/api/instances/${encodeURIComponent(id)}/stop-preview`),
+
+  // Task API (issue #406) — persistent-agent detached tasks.
+  listTasks: (id) => request(`/api/instances/${encodeURIComponent(id)}/tasks`),
+  startTask: (id, payload) =>
+    request(`/api/instances/${encodeURIComponent(id)}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+  getTask: (id, taskId) => request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`),
+  getTaskOutput: (id, taskId) => request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/output`),
+  // Stream live logs via SSE-style polling. Returns an async iterator
+  // that yields { lines: string } objects. Pass an AbortSignal to stop.
+  streamTaskLogs: async function* (id, taskId, { signal, intervalMs = 1000 } = {}) {
+    for (;;) {
+      if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const res = await fetch(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}/logs?follow=true`, {
+        signal,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const err = new Error(body.error || `${res.status} ${res.statusText}`);
+        err.status = res.status;
+        throw err;
+      }
+      // Read until the server closes (follow mode). Each response is a
+      // chunk of log lines. On close we break and the caller can re-open.
+      const reader = res.body?.getReader();
+      if (!reader) break;
+      const decoder = new TextDecoder();
+      let buffer = "";
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          if (lines.length > 0) {
+            yield { lines: lines.join("\n") };
+          }
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      // Server closed the stream — task may be done. Wait before retry.
+      await sleep(intervalMs, signal);
+    }
+  },
+  cancelTask: (id, taskId) =>
+    request(`/api/instances/${encodeURIComponent(id)}/tasks/${encodeURIComponent(taskId)}`, { method: "DELETE", headers: { "Content-Type": "application/json" } }),
 };
