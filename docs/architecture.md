@@ -937,6 +937,8 @@ specifically. The dashboard's "New instance" dialog gained a Mode toggle
 (hiding the now-meaningless Exposure/code-server/terminal sections when
 task is picked) and a "View output" page per task instance.
 
+**Task workload readiness.** Before the task CLI starts, the entrypoint waits for enabled supporting workloads: buildkitd and the local registry. It logs `waiting for <workload>… (<seconds>s)` while probing and `<workload> ready after <seconds>s` on success. `task.readiness.timeoutSeconds` in the instance chart defaults to 300 seconds and applies to each wait. A timeout exits with code 42 for buildkitd or 43 for the registry; task result capture maps those exits to a workload-named `WorkloadMessage`, which is exposed as the failed task's `message`. Invalid timeout values warn and fall back to 300 seconds. Ordinary failures and reruns clear stale workload messages.
+
 **Re-run (issue #194).** `POST /api/instances/{id}/rerun` starts a new run
 of a finished task. The controller deletes the old Job and its pods, resets
 the task status to `Running`, clears the captured output, and creates a new

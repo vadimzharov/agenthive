@@ -83,3 +83,10 @@ The `hive-<id>` namespace no longer requires a raised PSA level for buildkit. Wi
 Buildkitd connects over mTLS: a per-instance ECDSA CA signs a server cert (SANs for the buildkitd Service DNS) and a client cert. The CA private key is discarded after signing. Certificates are re-issued at apply time when missing or within 30 days of expiry (1-year validity). The agent pod uses a `buildctl` wrapper ConfigMap (mounted at `/opt/agenthive/bin/buildctl`, prepended to PATH) that reads `BUILDKIT_TLS_DIR` and injects `--tlsdir` when connecting.
 
 The admin controls the isolation mode via `GET/PUT /api/settings/buildkit` (Harness page, "Docker build (buildkitd)" tile): `rootless` (default, `hostUsers: false`, UID 1000), `kata` (opt-in, requires a RuntimeClass), or `privileged` (escape hatch). Changing the setting marks buildkit-enabled agents as _Update available_ with reason "buildkit isolation". Running Update moves existing agents to the new mode.
+
+
+## 4. Stop and start a persistent agent
+
+`POST /api/instances/{id}/stop` stores `spec.stopped`, cancels an active task workload, scales sandbox Deployments and StatefulSets to zero, and re-renders the chart. The chart and post-renderer scale the agent StatefulSet, buildkitd and supported capability Deployments to zero. DaemonSets, bare Pods and CronJobs continue running. Replica counts on sandbox Deployments and StatefulSets are annotated and restored on start; objects without the saved annotation are left alone. `GET /api/instances/{id}/stop-preview` lists the affected resources. Start clears the flag, restores sandbox replicas and reapplies the current chart.
+
+The phases report the asynchronous transition: `Stopping`, then `Stopped`; start reports `Starting`, then `Running`. Task-mode and provisioning instances cannot be stopped or started (409). A stopped instance cannot be restarted or have config saved (409); deletion is still supported. Stop uses the **Stop** table action; the page action is **Start agent**. Starting does not resume task runs cancelled by Stop.

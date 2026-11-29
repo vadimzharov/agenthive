@@ -756,3 +756,10 @@ JSON filter is enough.
 - [Installation](installation.md): access-control choices when exposing the UI.
 - [API reference](api.md#conventions): which endpoints return secret values (only one does).
 - `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive gets.
+
+
+## Finished-task workspace helper
+
+Opening a finished task workspace creates a temporary helper pod in the instance namespace. It runs the agent-tools image as uid 1000 with a read-only root filesystem, no service-account token, and a writable `/tmp`. It mounts the task's workspace and only the credentials attached to that task; the UI/API expose credential names only, never Secret data. The helper is removed on close, after 30 minutes idle, or at its eight-hour maximum lifetime. The controller's reaper runs leader-only and checks the instance ID, namespace and deterministic helper name before deleting a pod. Following an AgentHive restart, the in-memory idle clock starts again from the helper pod's creation time.
+
+Workspace API routes follow normal instance owner authorization. Read-only API keys can read `GET .../workspace` status, while opening/closing (`POST`/`DELETE`) and the shell WebSocket are denied. The shell route is sensitive and is not available to read-only keys.
