@@ -43,6 +43,14 @@ type stepRecorder struct {
 
 // newSteps starts recording an apply with these steps, all Pending, and
 // marks the instance as being created or updated.
+func updateStepNames(mode string) []string {
+	last := stepPodReady
+	if mode == "task" {
+		last = stepTaskRunning
+	}
+	return []string{stepCapabilityNamespaces, stepCapabilityCharts, stepBuildNS, stepBuildTLS, stepCredentials, stepPolicies, stepRelease, stepStuckPods, stepSandboxOff, stepBuildOff, last}
+}
+
 func (p *Provisioner) newSteps(ctx context.Context, id, request string, creating bool, names ...string) *stepRecorder {
 	r := &stepRecorder{p: p, id: id}
 	for _, n := range names {

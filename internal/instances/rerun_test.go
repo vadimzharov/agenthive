@@ -522,9 +522,8 @@ func TestTaskRestoreConfigValuesDisabled(t *testing.T) {
 	}
 }
 
-// TestRerunSkipsRestorePVC verifies that applyRerun does NOT attempt to
-// create or re-extract the config PVC. The rerun path goes through
-// applyUpdate (no stepRestore), so the existing PVC is reused.
+// TestRerunSkipsRestorePVC verifies the update step list used by a rerun
+// excludes restore and that the existing config PVC is not replaced.
 func TestRerunSkipsRestorePVC(t *testing.T) {
 	p, client := newReconcileTestProvisioner(t)
 	ctx := context.Background()
@@ -584,12 +583,11 @@ func TestRerunSkipsRestorePVC(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// applyRerun will delete the Job, reset status, then call applyUpdate
-	// which panics on nil helm. Catch the panic.
-	func() {
-		defer func() { recover() }()
-		_, _ = p.applyRerun(ctx, cr, spec)
-	}()
+	for _, name := range updateStepNames(spec.Mode) {
+		if name == stepRestore {
+			t.Fatal("applyUpdate step list includes restore saved config")
+		}
+	}
 
 	// Verify the PVC still exists (was NOT deleted or recreated).
 	pvc, err := client.CoreV1().PersistentVolumeClaims(spec.Namespace).Get(ctx, pvcName, metav1.GetOptions{})

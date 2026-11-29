@@ -1555,6 +1555,12 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                               </span>
                             </p>
                           )}
+                          {form.restoreConfigFrom !== NONE && form.agentType === "codex" && (
+                            <p className="mt-1 flex items-start gap-1 text-xs text-muted-foreground">
+                              <Info className="h-3.5 w-3.5 mt-px shrink-0" />
+                              <span>The restored config.toml overrides this instance's model and provider settings.</span>
+                            </p>
+                          )}
                        </div>
                      )}
 

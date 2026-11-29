@@ -276,13 +276,25 @@ func TestResolveSavedConfigForCreateAdminAnyOwner(t *testing.T) {
 		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, bobCfg.ID, bobCfg.Name, bobCfg.Owner)
 	}
 
-	// Admin can resolve bob's config by name.
-	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "bob-cfg", "")
+	// Admin name lookup remains scoped to the admin's own config. A shared
+	// name must not become ambiguous just because the caller is an admin.
+	adminCfg, err := s.Save(context.Background(), "default", AgentClaude, "inst", "local:admin", strings.NewReader("admin"))
 	if err != nil {
-		t.Fatalf("admin resolve foreign name: %v", err)
+		t.Fatal(err)
 	}
-	if id != bobCfg.ID || name != bobCfg.Name || owner != bobCfg.Owner {
-		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, bobCfg.ID, bobCfg.Name, bobCfg.Owner)
+	bobDefaultCfg, err := s.Save(context.Background(), "default", AgentClaude, "inst", "local:bob", strings.NewReader("bob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, name, owner, err = provisioner.resolveSavedConfigForCreate(adminCtx, "default", "")
+	if err != nil {
+		t.Fatalf("admin resolve own name with foreign duplicate: %v", err)
+	}
+	if id != adminCfg.ID || name != adminCfg.Name || owner != adminCfg.Owner {
+		t.Errorf("resolved = (%q, %q, %q), want (%q, %q, %q)", id, name, owner, adminCfg.ID, adminCfg.Name, adminCfg.Owner)
+	}
+	if id == bobDefaultCfg.ID {
+		t.Fatalf("resolved foreign config ID %q instead of admin's own", id)
 	}
 
 	// Non-admin cannot resolve bob's config.

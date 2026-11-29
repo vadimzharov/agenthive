@@ -138,13 +138,13 @@ func (p *Provisioner) resolveSavedConfigForCreate(ctx context.Context, name, id 
 		return "", "", "", err
 	}
 
-	// Filter to accessible configs.
+	// Admins may resolve any owner's config by ID. Legacy name resolution
+	// remains scoped to the caller and unowned configs to avoid ambiguous
+	// common names across owners.
 	var accessible []SavedConfig
 	for _, cfg := range list {
 		owner := effectiveOwner(cfg.Owner)
-		if owner == caller {
-			accessible = append(accessible, cfg)
-		} else if isAdmin {
+		if owner == caller || id != "" && isAdmin || id == "" && owner == "none:" {
 			accessible = append(accessible, cfg)
 		}
 	}
