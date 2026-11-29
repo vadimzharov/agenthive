@@ -23,24 +23,30 @@ export const STATUS_STYLES = {
 };
 
 // Build the chip text from activeTask summary for the table/Hive.
-// "TASK 12m" (running), "TASK 2 queued", etc.
+// "TASK 12m" (running), "TASK 12m · 2 queued" (running + queued), "TASK 2 queued".
 export function taskChipText(activeTask) {
   if (!activeTask) return null;
   const { status, startedAt, queuedCount } = activeTask;
   if (status === "Running" && startedAt) {
     const elapsed = Date.now() - new Date(startedAt).getTime();
     const mins = Math.floor(elapsed / 60000);
-    return mins < 1 ? "TASK <1m" : `TASK ${mins}m`;
+    const runningPart = mins < 1 ? "TASK <1m" : `TASK ${mins}m`;
+    if (queuedCount > 0) return `${runningPart} · ${queuedCount} queued`;
+    return runningPart;
   }
-  if (status === "Running") return "TASK";
+  if (status === "Running") {
+    if (queuedCount > 0) return `TASK · ${queuedCount} queued`;
+    return "TASK";
+  }
   if (queuedCount > 0) return `TASK ${queuedCount} queued`;
   return null;
 }
 
-// Validate instructions length. Returns error message or null.
+// Validate instructions length (bytes). Returns error message or null.
 export function validateInstructions(text) {
-  if (text.length > MAX_INSTRUCTIONS) {
-    return `Instructions must be ${MAX_INSTRUCTIONS / 1024} KiB or less (${text.length} bytes)`;
+  const byteLen = new TextEncoder().encode(text).length;
+  if (byteLen > MAX_INSTRUCTIONS) {
+    return `Instructions must be ${MAX_INSTRUCTIONS / 1024} KiB or less (${byteLen} bytes)`;
   }
   return null;
 }

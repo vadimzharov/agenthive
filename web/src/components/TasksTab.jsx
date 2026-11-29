@@ -1,10 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Play, Loader2, Square, Clock, XCircle, CheckCircle, ChevronRight, RotateCw, Trash2 } from "lucide-react";
+import { Play, Loader2, Square, Clock, XCircle, CheckCircle, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
 import { api } from "../lib/api";
-import { useTicker } from "../lib/useTicker";
 import { formatDuration, formatShortTime, formatLocalTime } from "../lib/taskTimes";
-import { STATUS_STYLES, taskActions, formatTaskDuration } from "../lib/taskHelpers";
+import { STATUS_STYLES, formatTaskDuration } from "../lib/taskHelpers";
 
 // TasksTab: shows running task with live log, queue, and history.
 export function TasksTab({ instance, onRunTask, onRefresh }) {
@@ -14,6 +13,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
   const [logText, setLogText] = useState("");
   const [logLoading, setLogLoading] = useState(false);
   const [cancellingId, setCancellingId] = useState(null);
+  const [actionError, setActionError] = useState("");
   const logRef = useRef(null);
   const abortRef = useRef(null);
 
@@ -23,8 +23,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
   const pollTasks = useCallback(async () => {
     if (!instanceId) return;
     try {
-      const data = await api.listTasks(instanceId);
-      const list = data.tasks || [];
+      const list = await api.listTasks(instanceId);
       setTasks(list);
       // If there's a running task and nothing selected, auto-select it.
       const running = list.find((t) => t.status === "Running");
@@ -59,15 +58,26 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
       try {
         for await (const chunk of stream) {
           if (controller.signal.aborted) break;
-          setLogText((prev) => prev + chunk.lines);
+          setLogText((prev) => chunk.replace ? chunk.lines : prev + chunk.lines);
         }
       } catch (e) {
         if (e.name !== "AbortError") {
-          // Stream ended — task might be done. Refetch to check.
-          setTimeout(pollTasks, 500);
+          setTimeout(async () => {
+            await pollTasks();
+            if (["Succeeded", "Failed", "Cancelled"].includes(selectedTask.status)) {
+              try {
+                setLogText(await api.getTaskOutput(instanceId, selectedTask.id));
+              } catch {
+                setLogText("");
+              }
+            }
+          }, 500);
         }
       } finally {
         setLogLoading(false);
+        if (!controller.signal.aborted) {
+          await pollTasks();
+        }
       }
     })();
 
@@ -85,17 +95,19 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
 
   async function handleCancel(taskId) {
     setCancellingId(taskId);
+    setActionError("");
     try {
       await api.cancelTask(instanceId, taskId);
       pollTasks();
-    } catch {
-      // Silently fail.
+    } catch (err) {
+      setActionError(err.message || "Cancel failed");
     } finally {
       setCancellingId(null);
     }
   }
 
   async function handlePurge(taskId) {
+    setActionError("");
     try {
       await api.cancelTask(instanceId, taskId);
       if (selectedTask?.id === taskId) {
@@ -103,15 +115,15 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
         setLogText("");
       }
       pollTasks();
-    } catch {
-      // Silently fail.
+    } catch (err) {
+      setActionError(err.message || "Purge failed");
     }
   }
 
   async function handleViewOutput(taskId) {
     try {
-      const data = await api.getTaskOutput(instanceId, taskId);
-      setLogText(data.output || "");
+      const output = await api.getTaskOutput(instanceId, taskId);
+      setLogText(output || "");
     } catch {
       setLogText("");
     }
@@ -127,7 +139,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
     setSelectedTask(task);
     setLogText("");
     if (["Succeeded", "Failed", "Cancelled"].includes(task.status)) {
-      handleViewOutput(task.id);
+      api.getTaskOutput(instanceId, task.id).then((output) => setLogText(output || "")).catch(() => setLogText(""));
     }
   }
 
@@ -145,7 +157,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
       {/* Task list sidebar */}
       <div className="w-64 border-r border-border overflow-y-auto shrink-0">
         <div className="p-3 border-b border-border">
-          <Button size="sm" className="w-full" onClick={onRunTask} disabled={!instance}>
+          <Button size="sm" className="w-full" onClick={() => onRunTask(null)} disabled={!instance}>
             <Play className="h-3.5 w-3.5" /> Run task
           </Button>
         </div>
@@ -272,6 +284,11 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
         {tasks.length === 0 && (
           <div className="p-4 text-xs text-muted-foreground text-center">
             No tasks yet. Click "Run task" to start one.
+          </div>
+        )}
+        {actionError && (
+          <div className="px-3 py-2 border-t border-border">
+            <p className="text-[10px] text-destructive">{actionError}</p>
           </div>
         )}
       </div>

@@ -468,7 +468,7 @@ function hubTip(instance, agentLabel, tipMode) {
   return detail ? `${head}\n${detail}` : head;
 }
 
-function HubHex({ instance, pos, w, h, onRestart }) {
+function HubHex({ instance, pos, w, h, onRestart, onOpenAgentTab }) {
   const phase = instance.phase;
   const agentLabel = AGENT_TYPE_LABEL[instance.spec.agentType] || instance.spec.agentType;
   const isTask = instance.spec.mode === "task";
@@ -504,7 +504,10 @@ function HubHex({ instance, pos, w, h, onRestart }) {
         <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
       )}
       {instance.spec.mode !== "task" && instance.activeTask && taskChipText(instance.activeTask) && (
-        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-950 text-emerald-300 font-medium px-1.5 py-0.5 text-[9px]">
+        <span
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-950 text-emerald-300 font-medium px-1.5 py-0.5 text-[9px] cursor-pointer hover:opacity-80"
+          onClick={(e) => { e.stopPropagation(); onOpenAgentTab?.(instance, "tasks"); }}
+        >
           {instance.activeTask.status === "Running" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
           {taskChipText(instance.activeTask)}
         </span>
@@ -515,7 +518,7 @@ function HubHex({ instance, pos, w, h, onRestart }) {
   );
 }
 
-function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion }) {
+function AgentCluster({ instance, index, pos, scale, onSelect, onOpenAgentTab, onRestart, labels, skillsByName, hovered, dimmed, onHoverChange, reducedMotion }) {
   const layout = computeClusterLayout(instance, skillsByName);
   const variant = FLOAT_VARIANTS[index % FLOAT_VARIANTS.length];
   const lift = hovered && !reducedMotion ? -6 : 0;
@@ -561,13 +564,14 @@ function AgentCluster({ instance, index, pos, scale, onSelect, onRestart, labels
             instance={instance}
           />
         ))}
-        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} />
+        <HubHex instance={instance} pos={layout.hubPos} w={layout.w} h={layout.h} onRestart={onRestart} onOpenAgentTab={onOpenAgentTab} />
       </div>
     </div>
   );
 }
 
-export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
+export function HiveMap({ instances, loading, error, onSelect, onOpenAgentTab, onRestart }) {
+
   // Admin-overridable hex labels (Harness > Capabilities > "Hive map
   // labels") -- fetched once here rather than threaded in as a prop,
   // same reasoning each Harness tile fetches its own settings. Falls
@@ -635,6 +639,7 @@ export function HiveMap({ instances, loading, error, onSelect, onRestart }) {
             pos={pos}
             scale={scale}
             onSelect={onSelect}
+            onOpenAgentTab={onOpenAgentTab}
             onRestart={onRestart}
             labels={labels}
             skillsByName={skillsByName}

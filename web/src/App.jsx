@@ -385,7 +385,8 @@ export default function App() {
         createError={createError}
         onDismissCreateError={() => setCreateError("")}
         onOpenStatus={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: "status" })}
-        onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: inst._tab || (inst.spec.mode === "task" ? "output" : "terminal") })}
+        onOpenAgent={(inst) => navigate({ type: "agent", id: inst.spec.id, tab: inst.spec.mode === "task" ? "output" : "terminal" })}
+        onOpenAgentTab={(inst, tab) => navigate({ type: "agent", id: inst.spec.id, tab })}
         showOwners={showOwners}
         onTransferOwner={handleTransferOwner}
         user={user}

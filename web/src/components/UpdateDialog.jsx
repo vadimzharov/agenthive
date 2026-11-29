@@ -55,11 +55,10 @@ export function UpdateDialog({ open, onOpenChange, instance, onUpdated }) {
           <p className="text-xs text-muted-foreground mb-2">
             buildkitd/registry will restart immediately if their spec changed.
           </p>
-          {instance?.activeTask && restart && (
+          {restart && instance?.activeTask?.status === "Running" && (
             <p className="text-xs text-amber-400 mb-2">
-              Restarting cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;
-              {instance.activeTask.queuedCount > 0 && ` and ${instance.activeTask.queuedCount} queued task${instance.activeTask.queuedCount > 1 ? "s" : ""}`}
-              .
+              Restarting cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;.
+              {instance.activeTask.queuedCount > 0 && ` ${instance.activeTask.queuedCount} queued task${instance.activeTask.queuedCount > 1 ? "s" : ""} stay${instance.activeTask.queuedCount === 1 ? "s" : ""} queued and run after the restart.`}
             </p>
           )}
           <label className="flex items-center gap-2 text-sm mb-1">

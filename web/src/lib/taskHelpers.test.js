@@ -24,6 +24,12 @@ test("taskChipText: queued tasks", () => {
   strict.equal(chip, "TASK 2 queued");
 });
 
+test("taskChipText: running with queued", () => {
+  const startedAt = new Date(Date.now() - 12 * 60 * 1000).toISOString();
+  const chip = taskChipText({ status: "Running", startedAt, queuedCount: 2 });
+  strict.equal(chip, "TASK 12m · 2 queued");
+});
+
 test("taskChipText: no active task", () => {
   strict.equal(taskChipText(null), null);
   strict.equal(taskChipText({}), null);
@@ -41,6 +47,16 @@ test("validateInstructions: at limit", () => {
 test("validateInstructions: over limit", () => {
   const text = "a".repeat(MAX_INSTRUCTIONS + 1);
   strict.ok(validateInstructions(text).includes("64 KiB"));
+});
+
+test("validateInstructions: multi-byte characters pass", () => {
+  // 30 000 × "é" = 60 000 bytes (UTF-8), under 64 KiB
+  strict.equal(validateInstructions("é".repeat(30_000)), null);
+});
+
+test("validateInstructions: multi-byte characters fail", () => {
+  // 40 000 × "é" = 80 000 bytes (UTF-8), over 64 KiB
+  strict.ok(validateInstructions("é".repeat(40_000)).includes("64 KiB"));
 });
 
 test("TIMEOUT_OPTIONS: has expected values", () => {

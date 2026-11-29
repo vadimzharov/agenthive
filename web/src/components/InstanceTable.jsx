@@ -22,7 +22,7 @@ import { instanceActions } from "../lib/instanceActions";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask, onOpenAgentTab }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
@@ -62,6 +62,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onUpdate={onUpdate}
             onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
             onRunTask={onRunTask}
+            onOpenAgentTab={onOpenAgentTab}
           />
         ))}
       </Tbody>
@@ -81,7 +82,7 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask, onOpenAgentTab }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
   const actions = instanceActions(inst);
@@ -191,7 +192,7 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} />
           )}
           {inst.spec.mode !== "task" && inst.activeTask && (
-            <TaskChip activeTask={inst.activeTask} onRunTask={() => onRunTask?.(inst)} />
+            <TaskChip activeTask={inst.activeTask} onOpenAgentTab={() => onOpenAgentTab?.(inst, "tasks")} />
           )}
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
@@ -522,7 +523,7 @@ export function UpdateBadge({ updateAvailable, onUpdate, onRestart, inst, compac
 // TaskChip: shows on persistent agent rows when there's an active task.
 // "TASK 12m" for running, "TASK 2 queued" for queued tasks.
 // Clicking opens the Tasks tab; the Run task button is in the row actions.
-export function TaskChip({ activeTask, onRunTask }) {
+export function TaskChip({ activeTask, onOpenAgentTab }) {
   const text = taskChipText(activeTask);
   if (!text) return null;
   const isRunning = activeTask.status === "Running";
@@ -537,7 +538,7 @@ export function TaskChip({ activeTask, onRunTask }) {
         "px-2.5 py-0.5 text-xs"
       )}
       title={activeTask.preview || `Task: ${activeTask.status}`}
-      onClick={(e) => { e.stopPropagation(); onRunTask?.(); }}
+      onClick={(e) => { e.stopPropagation(); onOpenAgentTab?.(); }}
       role="button"
       tabIndex={0}
     >

@@ -38,6 +38,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
     }
     setPending(false);
   }, [open]);
+  const prefillTruncated = prefillTask && prefillTask.preview && prefillTask.preview.length === 2048 && prefillTask.preview.endsWith("…");
 
   // Pre-check the agent's own repos.
   useEffect(() => {
@@ -87,7 +88,11 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
       // Add repos if selected.
       const selectedRepos = repos.filter((r) => selectedRepoIds.includes(r.id));
       if (selectedRepos.length > 0) {
-        payload.repos = selectedRepos.map((r) => ({ url: r.url, ref: r.ref || "main" }));
+        payload.repos = selectedRepos.map((r) => {
+          const repo = { url: r.url };
+          if (r.ref) repo.ref = r.ref;
+          return repo;
+        });
       }
 
       // Add workdir if provided.
@@ -117,6 +122,9 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
         <DialogHeader title={`Run task on "${instance.spec.name}"`} description="Submit a detached task that runs alongside the agent's interactive session." />
         <form onSubmit={handleSubmit}>
           <DialogBody>
+            {prefillTruncated && (
+              <p className="text-xs text-amber-400 mb-1">Only the first 2 KiB of the original instructions were kept; paste the rest.</p>
+            )}
             <Field label="Instructions" required>
               <Textarea
                 value={instructions}
