@@ -38,7 +38,8 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
     }
     setPending(false);
   }, [open]);
-  const prefillTruncated = prefillTask && prefillTask.preview && prefillTask.preview.length === 2048 && prefillTask.preview.endsWith("…");
+  const prefillTruncated = prefillTask && prefillTask.preview && prefillTask.preview.length > 2048 && prefillTask.preview.endsWith("…");
+  const instructionBytes = new TextEncoder().encode(instructions).length;
 
   // Pre-check the agent's own repos.
   useEffect(() => {
@@ -135,7 +136,7 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
                 className="font-mono text-sm resize-y"
               />
               <div className="mt-1 text-[10px] text-muted-foreground text-right">
-                {instructions.length.toLocaleString()} / {MAX_INSTRUCTIONS.toLocaleString()} characters
+                {instructionBytes.toLocaleString()} / {MAX_INSTRUCTIONS.toLocaleString()} bytes
               </div>
             </Field>
 

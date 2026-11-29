@@ -36,7 +36,7 @@ export function TasksTab({ instance, onRunTask, onRefresh }) {
       if (running && (!current || current.status === "Running")) {
         setSelectedTask(running);
       }
-      if (latestSelected && ["Succeeded", "Failed", "Cancelled"].includes(latestSelected.status)) {
+      if (latestSelected && latestSelected.status !== current?.status && ["Succeeded", "Failed", "Cancelled"].includes(latestSelected.status)) {
         api.getTaskOutput(instanceId, latestSelected.id)
           .then((output) => setLogText(output || ""))
           .catch(() => setLogText(""));
