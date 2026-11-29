@@ -1429,6 +1429,7 @@ run_empty_settings_row() {
         '{name:$name,agentType:"opencode",k8sSandboxEnabled:true}')
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1440,6 +1441,7 @@ run_empty_settings_row() {
     sandbox_psa=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
     if [[ "$sandbox_psa" != "restricted" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox namespace PSA=$sandbox_psa, want restricted (<no value>)"
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1450,6 +1452,7 @@ run_empty_settings_row() {
     rq_pods=$(kubectl get resourcequota sandbox-quota -n "hive-$sandbox_id-sandbox" -o jsonpath='{.spec.hard.pods}' 2>/dev/null || true)
     if [[ "$rq_pods" != "10" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox ResourceQuota pods=$rq_pods, want 10"
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1461,6 +1464,7 @@ run_empty_settings_row() {
         '{name:$name,agentType:"opencode",registryEnabled:true}')
     if ! registry_instance=$(create_instance "$registry_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1470,6 +1474,7 @@ run_empty_settings_row() {
     # Check registry namespace exists
     if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
         fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1482,6 +1487,7 @@ run_empty_settings_row() {
         -H 'Content-Type: application/json') || true
     if [[ "$update_http" != "200" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox update returned $update_http"
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1492,6 +1498,7 @@ run_empty_settings_row() {
     inst_psa_after=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
     if [[ "$inst_psa_after" != "restricted" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox PSA after update=$inst_psa_after, want restricted"
+        cleanup_row_ids "$row"
         _restore_settings "$backup_file"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
@@ -1500,6 +1507,7 @@ run_empty_settings_row() {
     # Restore settings (merge patch puts back exactly the removed keys)
     if ! _restore_settings "$backup_file"; then
         fail_row "$row" "$((SECONDS-start))s" 'could not restore agent-settings'
+        cleanup_row_ids "$row"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
     fi
@@ -1514,6 +1522,7 @@ run_empty_settings_row() {
     current_keys=$(jq -r 'keys[]' <<<"$current_data" | sort)
     if [[ "$backup_keys" != "$current_keys" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'key names differ after restore'
+        cleanup_row_ids "$row"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
     fi
@@ -1524,6 +1533,7 @@ run_empty_settings_row() {
     current_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' <<<"$current_data" | sha256sum | awk '{print $1}')
     if [[ "$backup_checksum" != "$current_checksum" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'settings checksum differs after restore'
+        cleanup_row_ids "$row"
         rm -f "$backup_file" "$removed_keys_file"
         return 0
     fi
