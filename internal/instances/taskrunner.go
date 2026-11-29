@@ -377,6 +377,22 @@ func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha
 			break
 		}
 	}
+	// A cancel request for a task that never started needs nothing from the
+	// agent, so settle it now even while another task runs. Otherwise a
+	// cancelled queued task stays "Queued" until the running one finishes.
+	activeID := ""
+	if active != nil {
+		activeID = active.ID
+	}
+	if cms := unstartedCancelRequests(requests, activeID); len(cms) > 0 {
+		req, derr := decodeTaskRequest(cms[0])
+		if derr == nil {
+			now := time.Now().UTC()
+			rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds}
+			rec.Reason = "cancelled while queued by " + firstNonEmpty(cms[0].Annotations[taskCancelActorAnnotation], "requester")
+			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
+		}
+	}
 	if active != nil {
 		var queuedConfigs []*corev1.ConfigMap
 		for _, cm := range requests {
@@ -673,4 +689,20 @@ func (p *Provisioner) cancelQueuedTasks(ctx context.Context, id, reason string) 
 		}
 	}
 	return nil
+}
+
+// unstartedCancelRequests returns the cancel requests for tasks that never
+// started (no pod UID recorded), other than the active one.
+func unstartedCancelRequests(requests []*corev1.ConfigMap, activeID string) []*corev1.ConfigMap {
+	var out []*corev1.ConfigMap
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "cancel-requested" || cm.Annotations[taskPodUIDAnnotation] != "" {
+			continue
+		}
+		if activeID != "" && cm.Labels[taskIDLabel] == activeID {
+			continue
+		}
+		out = append(out, cm)
+	}
+	return out
 }
