@@ -111,6 +111,7 @@ Non-goals (for this issue):
 | 14 | Instance keys only on an internal listener | **No** *(decided)*: one API port as today; a stolen key is handled by rotation and revocation. |
 | 15 | `auth.mode: none` | The capability is **shown as unavailable**, with the reason *(decided)*. |
 | 16 | Transport | **HTTPS only** *(decided)*: AgentHive gets an in-cluster TLS listener (#465); the capability never injects an `http://` URL. |
+| 17 | Reading its own agent | **Allowed** *(2026-11-29)*: `GET /api/instances/{self}` only, read-only (no `details`, password, tasks or any other route on itself). The skill's "choose what to attach" starts from the parent's own spec. |
 
 ## The capability
 
@@ -238,7 +239,7 @@ other agents.
 | `GET /api/auth/me` | yes (shows the owner, the scope and the instance) |
 | `GET /api/instances` | yes, **filtered to the key's children** |
 | `POST /api/instances`, `POST /api/instances/check` | yes: creates a **child** ([rules below](#creating-a-child)) |
-| `GET /api/instances/{id}` | children only |
+| `GET /api/instances/{id}` | children, and **the key's own instance** (decision 17), so the skill can say "start from your own setup" |
 | `DELETE /api/instances/{id}` | children only |
 | `POST /api/instances/{id}/rerun` | children only |
 | `GET`, `POST /api/instances/{id}/tasks`; `GET`, `DELETE …/tasks/{taskId}`; `GET …/tasks/{taskId}/output`, `…/logs` | children only |
@@ -361,6 +362,14 @@ Generic, short, and safe to read for any agent type. Outline:
   `taskStatus`; reading `taskOutput`; for persistent children, running
   a task with `POST /api/instances/{id}/tasks` and reading
   `…/tasks/{taskId}/output`; deleting with `?confirm=true`.
+- **Choosing what to attach:** start from your own spec
+  (`GET /api/instances/$AGENTHIVE_INSTANCE_ID`), then a short "the child
+  needs to… → attach" table (LLM, code, GitHub, images, web UI,
+  throwaway Kubernetes, another cluster, toolbox) and pointers into
+  `GET /api/capabilities`. The gotcha that a `capabilities` map turns off
+  everything it doesn't list (the toolbox and the terminal included).
+  Which capabilities *a project's* workers need belongs in a custom
+  workflow skill now, and in Agent Templates later (#464).
 - **Rules:** task instructions are prompts for an LLM agent, not shell
   commands; a child has nothing you don't attach (it needs its own LLM
   credential and repo credentials); never put secret values in
