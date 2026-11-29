@@ -90,6 +90,8 @@ RUN mkdir -p /opt/agent-tools-root/etc/apk \
         go \
         golangci-lint \
         build-base \
+        ncurses \
+        ncurses-terminfo \
         nodejs \
         npm \
         tmux \

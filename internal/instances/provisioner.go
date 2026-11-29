@@ -42,17 +42,19 @@ import (
 // (shell.go): remotecommand.NewSPDYExecutor takes the raw *rest.Config
 // directly, not the typed clientset k8s already is.
 type Provisioner struct {
-	k8s           kubernetes.Interface
-	dyn           dynamic.Interface
-	helm          *helmutil.Installer
-	store         *Store
-	creds         CredentialReader
-	agentSettings *AgentSettingsStore
-	savedConfigs  *SavedConfigStore
-	cfg           ProvisionerConfig
-	restConfig    *rest.Config
-	configEditors configEditors
-	customSkills  *CustomSkillManager
+	k8s                  kubernetes.Interface
+	dyn                  dynamic.Interface
+	helm                 *helmutil.Installer
+	store                *Store
+	creds                CredentialReader
+	agentSettings        *AgentSettingsStore
+	savedConfigs         *SavedConfigStore
+	cfg                  ProvisionerConfig
+	restConfig           *rest.Config
+	configEditors        configEditors
+	workspaceSessions    workspaceSessions
+	workspaceLifecycleMu sync.Mutex
+	customSkills         *CustomSkillManager
 	// extensionRenderer builds podadditions for extension capabilities
 	// from AgentCapability CRs (issue #325). Nil if not set.
 	extensionRenderer *ExtensionRenderer
@@ -74,6 +76,7 @@ type Provisioner struct {
 
 func NewProvisioner(k8s kubernetes.Interface, dyn dynamic.Interface, restConfig *rest.Config, helm *helmutil.Installer, store *Store, creds CredentialReader, agentSettings *AgentSettingsStore, savedConfigs *SavedConfigStore, cfg ProvisionerConfig, customSkills *CustomSkillManager) *Provisioner {
 	p := &Provisioner{k8s: k8s, dyn: dyn, restConfig: restConfig, helm: helm, store: store, creds: creds, agentSettings: agentSettings, savedConfigs: savedConfigs, cfg: cfg, customSkills: customSkills}
+	p.workspaceSessions.started = time.Now()
 	// Assign only a non-nil installer: a nil *helmutil.Installer stored in
 	// the interface would be a typed nil, pass the "== nil" checks, and
 	// panic on the first chart call.
@@ -1394,6 +1397,9 @@ func (p *Provisioner) Delete(ctx context.Context, spec StoredSpec, wait bool) (*
 	}
 	if cr.Annotations[deletionProtectionAnnotation] == "true" && cr.DeletionTimestamp == nil {
 		return nil, ErrDeletionProtected
+	}
+	if err := p.CloseWorkspace(ctx, spec.ID); err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
 	}
 	reqID := cr.Annotations[requestAnnotation]
 	if cr.DeletionTimestamp == nil {
