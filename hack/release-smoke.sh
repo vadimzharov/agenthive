@@ -196,7 +196,7 @@ cleanup() {
 # backup (worst-case: overwrites a few extra keys rather than leave settings
 # broken).
 _restore_settings() {
-    local bf=$1
+    local bf="${1:-$SETTINGS_BACKUP_FILE}"
     [[ -f "$bf" ]] || return 0
     local rf="$SETTINGS_REMOVED_KEYS_FILE"
     if [[ -n "$rf" && -f "$rf" ]]; then
