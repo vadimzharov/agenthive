@@ -25,6 +25,8 @@ CURRENT_ROW=""
 AH=""
 PF_PID_FILE=""
 STATE_PATH=""
+SETTINGS_BACKUP_FILE=""
+SETTINGS_REMOVED_KEYS_FILE=""
 FAILURES=0
 RESULTS=()
 CONTROLLER_PANIC_COUNT=0
@@ -177,7 +179,43 @@ cleanup() {
     local status=$?
     cleanup_ids
     stop_port_forward
+    # Restore settings if a backup exists (from a partially-run empty-settings row).
+    if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
+        _restore_settings "$SETTINGS_BACKUP_FILE" || true
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
+    fi
     return "$status"
+}
+
+# _restore_settings puts back the fleet keys that were removed by the
+# empty-settings row. It patches *only* the keys that were in the removed-keys
+# file, so any other keys AgentHive wrote while the row was running are left
+# alone. When the removed-keys file is missing it falls back to the full
+# backup (worst-case: overwrites a few extra keys rather than leave settings
+# broken).
+_restore_settings() {
+    local bf=$1
+    [[ -f "$bf" ]] || return 0
+    local rf="$SETTINGS_REMOVED_KEYS_FILE"
+    if [[ -n "$rf" && -f "$rf" ]]; then
+        local subset
+        subset=$(jq -R -s --slurpfile full "$bf" '
+            split("\n") | map(select(length > 0)) |
+            reduce .[] as $key ({};
+                ($full[0][$key] // null) as $val |
+                if $val != null then . + {($key): $val} else . end)
+        ' "$rf")
+        [[ -n "$subset" && "$subset" != "{}" ]] && \
+            kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+                -p "{\"data\":$subset}" >/dev/null 2>&1 || true
+    else
+        local restore_patch
+        restore_patch=$(jq -c '.' "$bf")
+        kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
+            -p "{\"data\":$restore_patch}" >/dev/null 2>&1 || true
+    fi
 }
 
 # ---- State ----
@@ -1405,23 +1443,14 @@ run_empty_settings_row() {
     if ! kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
         -p "{\"data\":$remove_patch}" >/dev/null 2>&1; then
         fail_row "$row" "$((SECONDS-start))s" 'could not remove fleet settings keys'
-        # Attempt restore
-        _restore_settings "$backup_file" || true
+        _restore_settings || true
         rm -f "$backup_file" "$removed_keys_file"
         return 0
     fi
 
-    # Restore function for trap
-    _restore_settings() {
-        local bf=$1
-        if [[ -f "$bf" ]]; then
-            local restore_patch
-            restore_patch=$(jq -c '.' "$bf")
-            kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
-                -p "{\"data\":$restore_patch}" >/dev/null 2>&1 || true
-        fi
-    }
-    trap '_restore_settings "'"$backup_file"'"' EXIT INT TERM
+    # Register with global state so cleanup() can restore on EXIT/INT/TERM.
+    SETTINGS_BACKUP_FILE="$backup_file"
+    SETTINGS_REMOVED_KEYS_FILE="$removed_keys_file"
 
     # --- Create sandbox instance ---
     local sandbox_payload sandbox_instance
@@ -1430,8 +1459,10 @@ run_empty_settings_row() {
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
     sandbox_id=$(jq -r '.spec.id' <<<"$sandbox_instance")
@@ -1442,8 +1473,10 @@ run_empty_settings_row() {
     if [[ "$sandbox_psa" != "restricted" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox namespace PSA=$sandbox_psa, want restricted (<no value>)"
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
@@ -1453,8 +1486,10 @@ run_empty_settings_row() {
     if [[ "$rq_pods" != "10" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox ResourceQuota pods=$rq_pods, want 10"
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
@@ -1465,8 +1500,10 @@ run_empty_settings_row() {
     if ! registry_instance=$(create_instance "$registry_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
     registry_id=$(jq -r '.spec.id' <<<"$registry_instance")
@@ -1475,76 +1512,84 @@ run_empty_settings_row() {
     if ! kubectl get namespace "hive-$registry_id-registry" >/dev/null 2>&1; then
         fail_row "$row" "$((SECONDS-start))s" 'registry namespace missing'
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
-    # --- Update sandbox with restart (re-render), verify label unchanged ---
-    local update_http post_update inst_psa_after
-    update_http=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-empty-settings-update-$$.json" -w '%{http_code}' \
+    # --- Update sandbox (re-render), verify label unchanged ---
+    local update_http inst_psa_after
+    update_http=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
         -X POST "$AH/api/instances/$sandbox_id/update?wait=true" \
         -H 'Content-Type: application/json') || true
     if [[ "$update_http" != "200" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox update returned $update_http"
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
-    rm -f "${TMPDIR:-/tmp}/ah-empty-settings-update-$$.json"
 
-    # Verify sandbox PSA label still correct after update
     inst_psa_after=$(kubectl get namespace "hive-$sandbox_id-sandbox" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || true)
     if [[ "$inst_psa_after" != "restricted" ]]; then
         fail_row "$row" "$((SECONDS-start))s" "sandbox PSA after update=$inst_psa_after, want restricted"
         cleanup_row_ids "$row"
-        _restore_settings "$backup_file"
-        rm -f "$backup_file" "$removed_keys_file"
+        _restore_settings
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
     # Restore settings (merge patch puts back exactly the removed keys)
-    if ! _restore_settings "$backup_file"; then
+    if ! _restore_settings; then
         fail_row "$row" "$((SECONDS-start))s" 'could not restore agent-settings'
         cleanup_row_ids "$row"
-        rm -f "$backup_file" "$removed_keys_file"
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
-    # Verify restored settings match backup: key names + checksum of sorted key=value lines
-    local restored_backup current_data
+    # Verify restored settings match backup: key names + checksum
+    local current_data
     current_data=$(kubectl -n "$NAMESPACE" get cm agent-settings -o json | jq .data 2>/dev/null) || true
 
-    # Compare key names (both are flat data objects, no .data wrapper)
     local backup_keys current_keys
     backup_keys=$(jq -r 'keys[]' "$backup_file" | sort)
     current_keys=$(jq -r 'keys[]' <<<"$current_data" | sort)
     if [[ "$backup_keys" != "$current_keys" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'key names differ after restore'
         cleanup_row_ids "$row"
-        rm -f "$backup_file" "$removed_keys_file"
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
-    # Compare checksum of sorted key=value lines (values not printed)
     local backup_checksum current_checksum
     backup_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' "$backup_file" | sha256sum | awk '{print $1}')
     current_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' <<<"$current_data" | sha256sum | awk '{print $1}')
     if [[ "$backup_checksum" != "$current_checksum" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'settings checksum differs after restore'
         cleanup_row_ids "$row"
-        rm -f "$backup_file" "$removed_keys_file"
+        rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+        SETTINGS_BACKUP_FILE=""
+        SETTINGS_REMOVED_KEYS_FILE=""
         return 0
     fi
 
     # Cleanup instances created by this row
     cleanup_row_ids "$row"
 
-    trap - EXIT INT TERM
-
     pass_row "$row" "$((SECONDS-start))s" 'sandbox PSA=restricted, quota pods=10, registry OK, update+restart OK, settings restored (keys+checksum match)'
-    rm -f "$backup_file" "$removed_keys_file"
+    rm -f "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"
+    SETTINGS_BACKUP_FILE=""
+    SETTINGS_REMOVED_KEYS_FILE=""
 }
 
 run_row() {
