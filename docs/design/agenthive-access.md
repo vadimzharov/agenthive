@@ -1,8 +1,9 @@
 # Design note: `agenthive-access`, agents that create agents
 
-Status: **draft**, in discussion with the maintainer (tracking issue
-#186). Decisions below marked *(decided)* were taken in the design
-session on 2026-11-29; everything else is a proposal until the note is
+Status: **draft for review** (tracking issue #186). The decisions in
+the [table](#decisions) were taken with the maintainer in the design
+session on 2026-11-29; the note has no open questions left. The rest
+(API shapes, field names, UI details) is a proposal until the note is
 approved.
 
 **Conclusion:** a new **core** capability, `agenthive-access`, gives an
@@ -104,6 +105,12 @@ Non-goals (for this issue):
 | 7 | Recursion | **Depth 1** *(decided)*: an agent with a parent can never have `agenthive-access`. |
 | 8 | Concurrent children per parent | **Configurable** *(decided)*: per agent, with a fleet default and a fleet maximum. |
 | 9 | Finished child tasks | **Deleted 24 hours after they finish** *(decided)*, unless the orchestrator (or the owner) deleted them earlier. |
+| 10 | Child modes | **Task and persistent** *(decided)*: a persistent worker plus #445 tasks fits a plan → implement → review loop on one worker. |
+| 11 | A protected child when the parent is deleted | **The parent delete is refused** with a 409 naming the protected children *(decided)*. |
+| 12 | Admin-owned orchestrators | The key sees what the owner sees **as a user** (own and shared resources, never other users'), but **may attach admin-only capabilities** to children when the owner is an admin *(decided)*. |
+| 13 | Ownership transfer of a parent | **Children move with it** *(decided)*. |
+| 14 | Instance keys only on an internal listener | **No** *(decided)*: one API port as today; a stolen key is handled by rotation and revocation. |
+| 15 | `auth.mode: none` | The capability is **shown as unavailable**, with the reason *(decided)*. |
 
 ## The capability
 
@@ -152,7 +159,7 @@ Validation (in `Validate`, so `POST /api/instances/check` catches it
 before the dialog closes):
 
 - refused under `auth.mode: none` (the catalog shows it as unavailable
-  with the reason; see [open question 6](#open-questions));
+  with the reason; decision 15);
 - refused on any agent that has a `parentId`, whoever asks, the owner
   included (decision 7);
 - `maxChildren` within `1..maxChildrenLimit`.
@@ -234,7 +241,7 @@ other agents.
 | `DELETE /api/instances/{id}` | children only |
 | `POST /api/instances/{id}/rerun` | children only |
 | `GET`, `POST /api/instances/{id}/tasks`; `GET`, `DELETE …/tasks/{taskId}`; `GET …/tasks/{taskId}/output`, `…/logs` | children only |
-| `GET /api/credentials`, `/api/repositories`, `/api/custom-skills` | yes: what the owner sees as a user (names and metadata only; values never leave AgentHive anyway) |
+| `GET /api/credentials`, `/api/repositories`, `/api/custom-skills` | yes: what the owner sees **as a user**, even if the owner is an admin (decision 12): their own and shared ones, names and metadata only (values never leave AgentHive anyway) |
 | `GET /api/capabilities`, `/api/capabilities/{id}`, `/api/settings/llm-endpoints`, `/api/agent-defaults`, `/api/runtime-classes`, `/api/settings/harness-tool-images` | yes (to build a valid create request) |
 | **everything else** | **no (403)**: `PUT` on instances, stop/start/restart, owner, deletion protection, `details`, `password`, every terminal, shell, browser and log WebSocket, workspace, saved configs, keys, owners, every `PUT /api/settings/…`, capability definitions |
 
@@ -249,9 +256,11 @@ gating, admin-only capabilities, name rules, the precheck), plus:
 - `capabilities` may not contain `agenthive-access` (decision 7).
 - `deletionProtection` may not be set (only the owner protects a
   child; see [cleanup](#cleanup)).
-- `mode` may be `task` or `persistent` ([open question 1](#open-questions)).
-- Credentials, repositories and skills: any the owner may attach today,
-  by name or ID (decision 3).
+- `mode` may be `task` or `persistent` (decision 10).
+- Credentials, repositories and skills: any the owner may attach today
+  as a user, by name or ID (decisions 3 and 12).
+- Admin-only capabilities: allowed when the owner is an admin
+  (decision 12), refused otherwise, exactly as for the owner.
 - The child limit is checked, in the precheck and again under the
   create lock ([limits](#limits)).
 
@@ -269,6 +278,12 @@ parent), can open its terminal, edit it, protect it or delete it.
   namespace, so "children of X" is a label selector, not a scan.
 - API: `parentId` on instance responses; `GET /api/instances?parent=<id>`;
   `childCount` on the parent's list entry.
+- **Ownership transfer** of a parent (`PUT /api/instances/{id}/owner`)
+  moves its children to the new owner in the same operation (decision
+  13). Transferring a child on its own is refused while it has a
+  parent, so a parent and its children always share one owner. The
+  parent's key follows automatically, since it resolves the owner
+  through the instance.
 
 ### Limits
 
@@ -295,7 +310,8 @@ parent), can open its terminal, edit it, protect it or delete it.
   dialog lists the children (from `?parent=`). If a
   child has **deletion protection** (only the owner can set it), the
   parent delete is refused with a 409 naming the protected children
-  ([open question 2](#open-questions)).
+  (decision 11); the owner unprotects or deletes them first. The
+  delete dialog says so before the owner confirms.
 - **Capability disabled on the parent:** the key is revoked; children
   stay, still linked, still deleted with the parent. Re-enabling issues
   a new key that manages the same children (scope is by `parentId`, not
@@ -400,9 +416,15 @@ What it **can** do, and what that means:
   the pod) keeps working until the capability is disabled, the key is
   rotated or the agent is deleted, since it has no expiry. It works
   from anywhere that can reach AgentHive's API, including its public
-  URL ([open question 5](#open-questions)).
-- **Admin owners:** the key never gets an admin's cross-user reach
-  ([open question 3](#open-questions)).
+  URL: instance keys aren't bound to an internal listener (decision
+  14). `last-used-at` on the agent page and the audit log's
+  `actor.instance` are how an owner or admin spots misuse; **Rotate
+  key** or disabling the capability ends it.
+- **Admin owners:** the key never gets an admin's cross-user reach (it
+  sees the owner's own and shared resources only), but it may attach
+  admin-only capabilities to children (decision 12). So an admin's
+  orchestrator can create, for example, k8s-sandbox children; admins
+  should give it only to agents they'd trust with that.
 
 `docs/security.md` gets a section "Agents that create agents" with this
 list.
@@ -468,8 +490,16 @@ On k8s-03, with `auth.mode: local` and two users:
   `maxChildren`; creating a child with `agenthive-access` is refused;
 - the key stops working at once when the capability is disabled, the
   key is rotated, or the agent is deleted;
-- deleting the parent deletes its children; a finished task child left
-  alone is gone after the TTL (tested with a short TTL);
+- deleting the parent deletes its children; with one child protected,
+  the parent delete is refused with a 409 naming it; a finished task
+  child left alone is gone after the TTL (tested with a short TTL);
+- transferring the parent to another user moves its children too, and
+  the key keeps working as the new owner;
+- an admin-owned orchestrator can attach an admin-only capability to a
+  child but doesn't see other users' credentials; a user-owned one gets
+  the usual refusal;
+- under `auth.mode: none` the capability is listed as unavailable with
+  the reason, and a create that asks for it is refused;
 - children show under their parent in the table, the agent page and the
   Hive view;
 - with `auth.networkPolicy.enabled`, the parent reaches AgentHive and an
@@ -477,24 +507,10 @@ On k8s-03, with `auth.mode: local` and two users:
 
 ## Open questions
 
-1. **Persistent children:** allow them (proposed), or task children
-   only? Persistent workers plus #445 tasks fit a plan → implement →
-   review loop on one worker; task-only is simpler and self-cleaning.
-2. **A protected child when the parent is deleted:** refuse the parent
-   delete with a 409 naming it (proposed), or detach the child (clear
-   `parentId`) and delete the rest?
-3. **Admin-owned orchestrators:** the key sees what the owner sees *as
-   a user* (own and shared resources, never other users'), proposed; but
-   may it attach admin-only capabilities to children when the owner is
-   an admin? Proposed: yes.
-4. **Ownership transfer of a parent:** children move with it (proposed),
-   or the transfer is refused while it has children?
-5. **Instance keys only in-cluster:** accept instance keys only on a
-   separate internal listener (a second Service port, not routed by the
-   public ingress), so a stolen key can't be used from outside the
-   cluster? Cheap and proposed, but it's a chart and Service change.
-6. **`auth.mode: none`:** show the capability as unavailable with the
-   reason (proposed), or hide it?
+None at the moment. Settled in the 2026-11-29 session: child modes
+(decision 10), protected children on parent delete (11), admin-owned
+orchestrators (12), ownership transfer (13), no internal listener (14)
+and `auth.mode: none` (15).
 
 ## Alternatives considered
 
@@ -511,6 +527,13 @@ On k8s-03, with `auth.mode: local` and two users:
 - **Keys with expiry and automatic rotation.** Rotation needs a pod
   restart to refresh the env, which would interrupt a running
   orchestrator. Rejected (decision 5); manual rotation instead.
+- **Instance keys accepted only on an internal listener** (a second
+  Service port the public ingress doesn't route), so a stolen key
+  couldn't be used from outside the cluster. Rejected (decision 14):
+  one API port as today; rotation, revocation and audit cover misuse.
+- **Detaching protected children on parent delete** (clear `parentId`,
+  delete the rest). Rejected (decision 11): a silent detach is
+  surprising; the owner decides explicitly.
 - **Kubernetes RBAC for agents** (a ServiceAccount allowed to create
   `AgentInstance` CRs). Bypasses AgentHive's ownership, validation,
   limits and audit. Rejected.
