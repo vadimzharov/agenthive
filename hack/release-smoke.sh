@@ -1381,8 +1381,9 @@ run_empty_settings_row() {
     fi
 
     # Compute keys to remove: k8sSandbox.* and capability.<id>.* (excluding harness.labels.*)
+    # backup_file contains the .data object directly (kubectl | jq .data).
     local keys_to_remove
-    keys_to_remove=$(jq -r '.data // {} | keys[]' "$backup_file" | grep -E '^(k8sSandbox\.|capability\.[^.]+\.)' | grep -v '^harness\.labels\.' || true)
+    keys_to_remove=$(jq -r 'keys[]' "$backup_file" | grep -E '^(k8sSandbox\.|capability\.[^.]+\.)' | grep -v '^harness\.labels\.' || true)
     if [[ -z "$keys_to_remove" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'no fleet settings keys found to remove'
         rm -f "$backup_file" "$removed_keys_file"
@@ -1415,7 +1416,7 @@ run_empty_settings_row() {
         local bf=$1
         if [[ -f "$bf" ]]; then
             local restore_patch
-            restore_patch=$(jq -c '.data // {}' "$bf")
+            restore_patch=$(jq -c '.' "$bf")
             kubectl -n "$NAMESPACE" patch cm agent-settings --type merge \
                 -p "{\"data\":$restore_patch}" >/dev/null 2>&1 || true
         fi
@@ -1507,10 +1508,10 @@ run_empty_settings_row() {
     local restored_backup current_data
     current_data=$(kubectl -n "$NAMESPACE" get cm agent-settings -o json | jq .data 2>/dev/null) || true
 
-    # Compare key names
+    # Compare key names (both are flat data objects, no .data wrapper)
     local backup_keys current_keys
-    backup_keys=$(jq -r '.data // {} | keys[]' "$backup_file" | sort)
-    current_keys=$(jq -r '.data // {} | keys[]' <<<"$current_data" | sort)
+    backup_keys=$(jq -r 'keys[]' "$backup_file" | sort)
+    current_keys=$(jq -r 'keys[]' <<<"$current_data" | sort)
     if [[ "$backup_keys" != "$current_keys" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'key names differ after restore'
         rm -f "$backup_file" "$removed_keys_file"
@@ -1519,8 +1520,8 @@ run_empty_settings_row() {
 
     # Compare checksum of sorted key=value lines (values not printed)
     local backup_checksum current_checksum
-    backup_checksum=$(jq -r '.data // {} | to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' "$backup_file" | sha256sum | awk '{print $1}')
-    current_checksum=$(jq -r '.data // {} | to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' <<<"$current_data" | sha256sum | awk '{print $1}')
+    backup_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' "$backup_file" | sha256sum | awk '{print $1}')
+    current_checksum=$(jq -r 'to_entries | sort_by(.key) | .[] | "\(.key)=\(.value)"' <<<"$current_data" | sha256sum | awk '{print $1}')
     if [[ "$backup_checksum" != "$current_checksum" ]]; then
         fail_row "$row" "$((SECONDS-start))s" 'settings checksum differs after restore'
         rm -f "$backup_file" "$removed_keys_file"
