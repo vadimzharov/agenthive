@@ -90,6 +90,7 @@ func workChanged() predicate.Predicate {
 			o, n := e.ObjectOld, e.ObjectNew
 			return o.GetGeneration() != n.GetGeneration() ||
 				o.GetAnnotations()[requestAnnotation] != n.GetAnnotations()[requestAnnotation] ||
+				o.GetAnnotations()[taskNudgeAnnotation] != n.GetAnnotations()[taskNudgeAnnotation] ||
 				(o.GetDeletionTimestamp() == nil) != (n.GetDeletionTimestamp() == nil) ||
 				!slices.Equal(o.GetFinalizers(), n.GetFinalizers())
 		},
@@ -147,7 +148,18 @@ func (r *instanceReconciler) Reconcile(ctx context.Context, req reconcile.Reques
 	}
 	if !st.Provisioning && request == st.ObservedRequest && cr.Generation == st.ObservedGeneration && st.ReconcileError == "" {
 		// Nothing to apply; a watched workload (or the CR) changed.
-		return p.observeResult(ctx, cr.Name)
+		taskHandled, taskResult, taskErr := r.reconcileTasks(ctx, cr)
+		observeResult, observeErr := p.observeResult(ctx, cr.Name)
+		if taskErr != nil {
+			return taskResult, taskErr
+		}
+		if observeErr != nil {
+			return observeResult, observeErr
+		}
+		if taskHandled {
+			return smallerRequeue(taskResult, observeResult), nil
+		}
+		return observeResult, nil
 	}
 
 	spec := crToSpec(cr)
@@ -228,6 +240,12 @@ func (r *instanceReconciler) finalize(ctx context.Context, cr *v1alpha1.AgentIns
 		return nil
 	}
 	spec := crToSpec(cr)
+	if err := p.cancelActiveTask(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+		log.Printf("controller: instance %q: cancelling task during finalize: %v", spec.Name, err)
+	}
+	if err := p.cancelQueuedTasks(ctx, spec.ID, "cancelled: agent deleted by "+firstNonEmpty(cr.Annotations[updatedByAnnotation], "controller")); err != nil {
+		return err
+	}
 	// The sandbox exists if status recorded it, whatever spec now says.
 	spec.K8sSandboxEnabled = spec.K8sSandboxEnabled || cr.Status.SandboxNamespace != ""
 	// Retain PVs before teardown — only for a finished instance whose
@@ -823,4 +841,14 @@ func nsConditionReason(ns *corev1.Namespace) string {
 		}
 	}
 	return "namespace is terminating"
+}
+
+func smallerRequeue(a, b reconcile.Result) reconcile.Result {
+	if a.RequeueAfter == 0 {
+		return b
+	}
+	if b.RequeueAfter == 0 || a.RequeueAfter < b.RequeueAfter {
+		return a
+	}
+	return b
 }

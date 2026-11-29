@@ -276,6 +276,15 @@ type RepoSpec struct {
 // AgentInstanceStatus is the observed state, written by AgentHive (the
 // store until #140, the controller after it), never by users.
 type AgentInstanceStatus struct {
+	// Tasks contains the newest task-mode records, newest first.
+	// +optional
+	// +listType=atomic
+	Tasks []AgentTaskRecord `json:"tasks,omitempty"`
+
+	// ActiveTask is the compact task summary exposed with instance listings.
+	// +optional
+	ActiveTask *AgentActiveTask `json:"activeTask,omitempty"`
+
 	// ObservedGeneration is the spec generation the status describes.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
@@ -402,6 +411,33 @@ type AgentInstanceStatus struct {
 	// +optional
 	// +listType=atomic
 	HostConflicts []HostConflictEntry `json:"hostConflicts,omitempty"`
+}
+
+// AgentTaskRecord is bounded metadata for a task run. Prompts and logs are
+// stored separately and are never copied into status.
+type AgentTaskRecord struct {
+	ID             string       `json:"id"`
+	Status         string       `json:"status"`
+	CreatedAt      *metav1.Time `json:"createdAt,omitempty"`
+	StartedAt      *metav1.Time `json:"startedAt,omitempty"`
+	CompletedAt    *metav1.Time `json:"completedAt,omitempty"`
+	RequestedBy    string       `json:"requestedBy,omitempty"`
+	Preview        string       `json:"preview,omitempty"`
+	Workdir        string       `json:"workdir,omitempty"`
+	TimeoutSeconds int          `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int         `json:"exitCode,omitempty"`
+	PodUID         string       `json:"podUid,omitempty"`
+	Reason         string       `json:"reason,omitempty"`
+	QueuedCount    int          `json:"queuedCount,omitempty"`
+}
+
+// AgentActiveTask is the summary included in list responses.
+type AgentActiveTask struct {
+	ID          string       `json:"id"`
+	Status      string       `json:"status"`
+	StartedAt   *metav1.Time `json:"startedAt,omitempty"`
+	Preview     string       `json:"preview,omitempty"`
+	QueuedCount int          `json:"queuedCount,omitempty"`
 }
 
 // HostConflictEntry describes one hostname collision detected by the

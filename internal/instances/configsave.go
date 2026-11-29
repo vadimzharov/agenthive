@@ -677,3 +677,17 @@ func (p *Provisioner) execWithStdin(ctx context.Context, namespace, podName, con
 	}
 	return nil
 }
+
+func (p *Provisioner) execNonInteractive(ctx context.Context, target ShellTarget, command []string, stdin io.Reader, stdout io.Writer) error {
+	req := p.k8s.CoreV1().RESTClient().Post().Resource("pods").Namespace(target.Namespace).Name(target.PodName).SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{Container: target.ContainerName, Command: command, Stdin: stdin != nil, Stdout: true, Stderr: true}, scheme.ParameterCodec)
+	executor, err := remotecommand.NewSPDYExecutor(p.restConfig, "POST", req.URL())
+	if err != nil {
+		return fmt.Errorf("creating exec stream: %w", err)
+	}
+	var stderr bytes.Buffer
+	if err := executor.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: stdin, Stdout: stdout, Stderr: &stderr}); err != nil {
+		return fmt.Errorf("%w (stderr: %s)", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}

@@ -62,7 +62,8 @@ func fullSpec() StoredSpec {
 		CustomSkills: []string{"s1"}, AppliedCustomSkills: map[string]string{"s1": "hash"},
 		CreatedAt: created, UpdatedAt: updated,
 		Mode: "task", TaskInstructions: "do it", TaskRun: 1, TaskStatus: "Succeeded", TaskStartedAt: &done, TaskCompletedAt: &done,
-		Owner: "local:testuser",
+		TaskRecords: []TaskRecord{{ID: "task-123", Status: "Failed", CreatedAt: &created, CompletedAt: &done, RequestedBy: "local:testuser", Preview: "do a thing", Workdir: "/workspace/tasks/task-123", TimeoutSeconds: 3600, PodUID: "pod-uid", Reason: "example failure"}},
+		Owner:       "local:testuser",
 	}
 	// Capabilities map is built from flat fields by normalizeCapabilities.
 	spec.Capabilities = buildCapabilitiesMap(&spec)

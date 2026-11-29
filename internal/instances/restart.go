@@ -543,6 +543,9 @@ func (p *Provisioner) Restart(ctx context.Context, id string) (*Instance, error)
 		}
 		targets = []workloadRestartState{{kind: "StatefulSet", name: spec.workloadName(), onDelete: onDelete, selector: sel}}
 	}
+	if err := p.cancelActiveTask(ctx, id, "cancelled: agent restarted by "+firstNonEmpty(ActorFrom(ctx), "user")); err != nil {
+		return nil, fmt.Errorf("cancelling agent task before restart: %w", err)
+	}
 
 	// Annotation patch for Deployments and any RollingUpdate StatefulSet;
 	// OnDelete StatefulSets are restarted by deleting their pods instead.

@@ -1,0 +1,654 @@
+package instances
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"path"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
+)
+
+const taskPollInterval = 5 * time.Second
+
+// TaskExec is the non-interactive exec boundary used by the task controller.
+// Tests can replace it without creating a pod exec stream.
+type TaskExec interface {
+	Run(context.Context, ShellTarget, []string, io.Reader) (string, error)
+}
+
+type podTaskExec struct{ p *Provisioner }
+
+func (e podTaskExec) Run(ctx context.Context, target ShellTarget, command []string, stdin io.Reader) (string, error) {
+	var stdout strings.Builder
+	if err := e.p.execNonInteractive(ctx, target, command, stdin, &stdout); err != nil {
+		return stdout.String(), err
+	}
+	return stdout.String(), nil
+}
+
+func (p *Provisioner) SetTaskExec(exec TaskExec) { p.taskExecutor = exec }
+func (p *Provisioner) taskExec() TaskExec {
+	if p.taskExecutor != nil {
+		return p.taskExecutor
+	}
+	return podTaskExec{p: p}
+}
+
+var taskPrivateDir = func(id string) string { return "/workspace/.agenthive/tasks/" + id }
+
+func taskOutputPath(id string) string { return taskPrivateDir(id) + "/out.log" }
+
+func taskExitReason(code int) string {
+	switch code {
+	case 0:
+		return ""
+	case 124, 143:
+		return "timed out"
+	case 125:
+		return "task setup failed"
+	default:
+		return ""
+	}
+}
+
+func taskMonitorScript(id string) string {
+	d := shellQuote(taskPrivateDir(id))
+	return "d=" + d + "; if [ -f \"$d/exit.code\" ]; then printf 'EXIT '; cat \"$d/exit.code\"; elif [ -f \"$d/pid\" ]; then p=$(cat \"$d/pid\"); live=0; match=0; kill -0 -\"$p\" 2>/dev/null && live=1; cmd=$(tr '\\000' ' ' < /proc/$p/cmdline 2>/dev/null); case \"$cmd\" in *\"$d/runner.sh\"*) match=1;; esac; if [ \"$match\" = \"0\" ]; then for c in $(cat /proc/$p/task/$p/children 2>/dev/null); do case \"$(cat /proc/$c/cmdline 2>/dev/null)\" in *\"$d/runner.sh\"*) match=1; break;; esac; done; fi; printf 'RUN %s %s %s\\n' \"$p\" \"$live\" \"$match\"; else echo LOST; fi"
+}
+
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
+
+func taskCLI(agent AgentType) ([]string, error) {
+	switch agent {
+	case AgentOpenCode:
+		return []string{"opencode", "run", `"$AGENTHIVE_INSTRUCTIONS"`, "--auto"}, nil
+	case AgentClaude:
+		return []string{"claude", "-p", `"$AGENTHIVE_INSTRUCTIONS"`, "--dangerously-skip-permissions"}, nil
+	case AgentCodex:
+		return []string{"codex", "exec", `"$AGENTHIVE_INSTRUCTIONS"`, "--dangerously-bypass-approvals-and-sandbox"}, nil
+	default:
+		return nil, fmt.Errorf("unsupported agent type")
+	}
+}
+
+func taskRunnerScript(agent AgentType, id, workdir string, req TaskRequest) (string, error) {
+	cli, err := taskCLI(agent)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	b.WriteString("#!/bin/sh\nexport LANG=C.UTF-8\nexport LC_ALL=C.UTF-8\n")
+	b.WriteString("TASK_DIR=" + shellQuote(taskPrivateDir(id)) + "\nWORKDIR=" + shellQuote(workdir) + "\n")
+	b.WriteString("finish() { rc=$1; printf '%s\\n' \"$rc\" > \"$TASK_DIR/exit.tmp\"; mv \"$TASK_DIR/exit.tmp\" \"$TASK_DIR/exit.code\"; exit \"$rc\"; }\n")
+	b.WriteString("mkdir -p \"$WORKDIR\" || finish 125\ncd \"$WORKDIR\" || finish 125\n")
+	for _, repo := range req.Repos {
+		name := repoDirectory(repo.URL)
+		if name == "" {
+			return "", fmt.Errorf("repository URL has no directory name")
+		}
+		args := []string{"git", "clone"}
+		if repo.Ref != "" {
+			args = append(args, "--branch", repo.Ref)
+		}
+		args = append(args, "--", repo.URL, path.Join(workdir, name))
+		parts := make([]string, len(args))
+		for i, a := range args {
+			parts[i] = shellQuote(a)
+		}
+		b.WriteString(strings.Join(parts, " ") + " || { echo 'repository clone failed'; finish 125; }\n")
+	}
+	b.WriteString("AGENTHIVE_INSTRUCTIONS=$(cat \"$TASK_DIR/instructions\")\nexport AGENTHIVE_INSTRUCTIONS\n")
+	b.WriteString("timeout -k 10s " + fmt.Sprintf("%ds", req.TimeoutSeconds) + " " + strings.Join(cli, " ") + "\n")
+	b.WriteString("rc=$?\nfinish \"$rc\"\n")
+	return b.String(), nil
+}
+
+func repoDirectory(raw string) string {
+	v := strings.TrimSuffix(strings.TrimRight(raw, "/"), ".git")
+	i := strings.LastIndex(v, "/")
+	if i >= 0 {
+		v = v[i+1:]
+	}
+	if i := strings.LastIndex(v, ":"); i >= 0 {
+		v = v[i+1:]
+	}
+	return v
+}
+
+func taskWorkdir(req TaskRequest, id string) string {
+	if req.Workdir == "" {
+		return "/workspace/tasks/" + id
+	}
+	return req.Workdir
+}
+
+func (p *Provisioner) StartTask(ctx context.Context, instanceID string, req TaskRequest) (TaskRecord, error) {
+	cr, err := p.store.GetCR(ctx, instanceID)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if cr.Spec.Mode == "task" {
+		return TaskRecord{}, fmt.Errorf("%w: tasks are only supported on persistent instances", ErrTaskConflict)
+	}
+	spec, err := p.store.GetByID(ctx, instanceID)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if spec.Stopped {
+		return TaskRecord{}, fmt.Errorf("%w: the agent is stopped", ErrTaskConflict)
+	}
+	if cr.Status.Phase != string(PhaseRunning) || cr.Status.WorkloadPhase != string(PhaseRunning) {
+		return TaskRecord{}, fmt.Errorf("%w: agent is not Running", ErrTaskConflict)
+	}
+	restart := p.computeRestartState(ctx, *spec)
+	if restart.RestartPending || restart.Restarting {
+		return TaskRecord{}, fmt.Errorf("%w: agent is restarting", ErrTaskConflict)
+	}
+	if req.Workdir != "" && ((path.Clean(req.Workdir) != "/workspace" && !strings.HasPrefix(path.Clean(req.Workdir), "/workspace/")) || !path.IsAbs(req.Workdir)) {
+		return TaskRecord{}, fmt.Errorf("%w: workdir must be inside /workspace", ErrTaskInvalid)
+	}
+	if len(req.Workdir) > 1024 {
+		return TaskRecord{}, fmt.Errorf("%w: workdir must be at most 1 KiB", ErrTaskInvalid)
+	}
+	if len(req.Repos) > 0 {
+		if spec.ToolboxDisabled {
+			return TaskRecord{}, fmt.Errorf("%w: repository cloning requires the toolbox", ErrTaskInvalid)
+		}
+		if spec.SSHCredentialID == "" && spec.SSHCredentialName == "" {
+			return TaskRecord{}, fmt.Errorf("%w: repository cloning requires an attached SSH credential", ErrTaskInvalid)
+		}
+		if err := validateClonePlan(req.Repos, false, firstNonEmpty(spec.SSHCredentialID, spec.SSHCredentialName)); err != nil {
+			return TaskRecord{}, fmt.Errorf("%w: repos are invalid or conflict with the attached SSH credential", ErrTaskInvalid)
+		}
+	}
+	record, err := p.store.CreateTaskRequest(ctx, instanceID, req, ActorFrom(ctx))
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if err := p.nudgeTasks(ctx, instanceID); err != nil {
+		return TaskRecord{}, err
+	}
+	return record, nil
+}
+
+func (p *Provisioner) TaskRecords(ctx context.Context, instanceID string) ([]TaskRecord, error) {
+	cr, err := p.store.GetCR(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TaskRecord, 0, len(cr.Status.Tasks))
+	for _, r := range cr.Status.Tasks {
+		out = append(out, taskRecordFromCR(r))
+	}
+	requests, err := p.store.ListTaskRequests(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	queued := 0
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] == "queued" || cm.Labels[taskStateLabel] == "cancel-requested" {
+			queued++
+		}
+	}
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "queued" && cm.Labels[taskStateLabel] != "cancel-requested" {
+			continue
+		}
+		req, e := decodeTaskRequest(cm)
+		if e != nil {
+			continue
+		}
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued}
+		for _, existing := range out {
+			if existing.ID == rec.ID {
+				rec.Status = existing.Status
+				rec.StartedAt = existing.StartedAt
+			}
+		}
+		out = append(out, rec)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].CreatedAt == nil {
+			return false
+		}
+		if out[j].CreatedAt == nil {
+			return true
+		}
+		return out[i].CreatedAt.After(*out[j].CreatedAt)
+	})
+	if len(out) > maxTaskHistory {
+		out = out[:maxTaskHistory]
+	}
+	return out, nil
+}
+
+func (p *Provisioner) TaskRecord(ctx context.Context, instanceID, taskID string) (TaskRecord, error) {
+	records, err := p.TaskRecords(ctx, instanceID)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	for _, r := range records {
+		if r.ID == taskID {
+			return r, nil
+		}
+	}
+	return TaskRecord{}, ErrTaskNotFound
+}
+
+func (p *Provisioner) TaskOutput(ctx context.Context, instanceID, taskID string) (string, error) {
+	return p.store.TaskOutput(ctx, instanceID, taskID)
+}
+
+func (p *Provisioner) CancelTask(ctx context.Context, instanceID, taskID string) (bool, error) {
+	r, err := p.TaskRecord(ctx, instanceID, taskID)
+	if err != nil {
+		return false, err
+	}
+	if r.Status != "Queued" && r.Status != "Running" {
+		return false, p.store.DeleteTask(ctx, instanceID, taskID)
+	}
+	cm, err := p.k8s.CoreV1().ConfigMaps(p.store.namespace).Get(ctx, taskRequestName(instanceID, taskID), metav1.GetOptions{})
+	if err != nil {
+		return false, err
+	}
+	if cm.Labels == nil {
+		cm.Labels = map[string]string{}
+	}
+	cm.Labels[taskStateLabel] = "cancel-requested"
+	if cm.Annotations == nil {
+		cm.Annotations = map[string]string{}
+	}
+	cm.Annotations[taskCancelActorAnnotation] = ActorFrom(ctx)
+	_, err = p.k8s.CoreV1().ConfigMaps(p.store.namespace).Update(ctx, cm, metav1.UpdateOptions{})
+	if err == nil {
+		err = p.nudgeTasks(ctx, instanceID)
+	}
+	return true, err
+}
+
+const taskNudgeAnnotation = "agenthive.io/task-nudge"
+
+func (p *Provisioner) nudgeTasks(ctx context.Context, id string) error {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	patch, _ := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": map[string]string{taskNudgeAnnotation: fmt.Sprint(time.Now().UnixNano())}}})
+	_, err = p.store.crs().Patch(ctx, cr.Name, types.MergePatchType, patch, metav1.PatchOptions{})
+	return err
+}
+
+func (p *Provisioner) TaskLiveLog(ctx context.Context, target ShellTarget, taskID string, follow bool) (io.ReadCloser, error) {
+	if !validTaskID(taskID) {
+		return nil, ErrTaskNotFound
+	}
+	logPath := taskOutputPath(taskID)
+	args := []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), logPath}
+	if follow {
+		args = []string{"tail", "-n", "+1", "-f", logPath}
+	}
+	return p.execPipedStdout(ctx, target.Namespace, target.PodName, target.ContainerName, args)
+}
+
+func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent AgentType, req storedTaskRequest, podUID string) (TaskRecord, error) {
+	workdir := taskWorkdir(req.Request, req.ID)
+	// The path check is performed in the pod after creating the requested
+	// directory, so symlinks cannot escape /workspace.
+	check := []string{"sh", "-c", "mkdir -p -- \"$1\" && realpath \"$1\"", "sh", workdir}
+	resolved, err := p.taskExec().Run(ctx, target, check, nil)
+	if err != nil {
+		return TaskRecord{}, fmt.Errorf("resolving task workdir: %w", err)
+	}
+	resolved = strings.TrimSpace(resolved)
+	if resolved != "/workspace" && !strings.HasPrefix(resolved, "/workspace/") {
+		return TaskRecord{}, fmt.Errorf("workdir must resolve inside /workspace")
+	}
+	private := taskPrivateDir(req.ID)
+	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "mkdir -p -- \"$1\"", "sh", private}, nil); err != nil {
+		return TaskRecord{}, err
+	}
+	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "chmod 700 \"$1\" && umask 077 && cat > \"$1/instructions\"", "sh", private}, strings.NewReader(req.Request.Instructions)); err != nil {
+		return TaskRecord{}, err
+	}
+	script, err := taskRunnerScript(agent, req.ID, resolved, req.Request)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", "cat > \"$1/runner.sh\" && chmod 700 \"$1/runner.sh\"", "sh", private}, strings.NewReader(script)); err != nil {
+		return TaskRecord{}, err
+	}
+	launch := "cd \"$1\" || exit; nohup setsid sh \"$1/runner.sh\" > out.log 2>&1 </dev/null & pid=$!; printf '%s\\n' \"$pid\" > \"$1/pid\"; printf '%s\\n' \"$pid\""
+	if _, err = p.taskExec().Run(ctx, target, []string{"sh", "-c", launch, "sh", private}, nil); err != nil {
+		return TaskRecord{}, err
+	}
+	now := time.Now().UTC()
+	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID}, nil
+}
+
+func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.AgentInstance) (bool, reconcile.Result, error) {
+	p := r.p
+	if cr.Spec.Mode == "task" || cr.Status.Provisioning || cr.DeletionTimestamp != nil {
+		return false, reconcile.Result{}, nil
+	}
+	requests, err := p.store.ListTaskRequests(ctx, cr.Spec.ID)
+	if err != nil {
+		return true, reconcile.Result{}, err
+	}
+	var active *TaskRecord
+	for i := range cr.Status.Tasks {
+		if cr.Status.Tasks[i].Status == "Running" {
+			v := taskRecordFromCR(cr.Status.Tasks[i])
+			active = &v
+			break
+		}
+	}
+	if active != nil {
+		var queuedConfigs []*corev1.ConfigMap
+		for _, cm := range requests {
+			if cm.Labels[taskStateLabel] == "queued" {
+				queuedConfigs = append(queuedConfigs, cm)
+			}
+		}
+		if len(queuedConfigs) > maxQueuedTasks {
+			overflow := queuedConfigs[len(queuedConfigs)-1]
+			bad, e := decodeTaskRequest(overflow)
+			if e == nil {
+				now := time.Now().UTC()
+				rec := TaskRecord{ID: bad.ID, Status: "Failed", CreatedAt: &bad.CreatedAt, CompletedAt: &now, RequestedBy: bad.RequestedBy, Preview: truncate(strings.TrimSpace(bad.Request.Instructions), 2048), Workdir: bad.Request.Workdir, TimeoutSeconds: bad.Request.TimeoutSeconds, Reason: "queue full"}
+				return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
+			}
+		}
+		if active.QueuedCount != len(queuedConfigs) {
+			active.QueuedCount = len(queuedConfigs)
+			if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+				for i := range st.Tasks {
+					if st.Tasks[i].ID == active.ID {
+						st.Tasks[i].QueuedCount = active.QueuedCount
+						break
+					}
+				}
+				setActiveTaskSummary(st)
+			}); err != nil {
+				return true, reconcile.Result{}, err
+			}
+		}
+		var request *corev1.ConfigMap
+		for _, cm := range requests {
+			if cm.Labels[taskIDLabel] == active.ID {
+				request = cm
+				break
+			}
+		}
+		if request == nil {
+			target, e := p.ResolveShellTargetByID(ctx, cr.Spec.ID)
+			if e != nil {
+				return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			}
+			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
+		}
+		target, terr := p.ResolveShellTargetByID(ctx, cr.Spec.ID)
+		if terr != nil {
+			spec := crToSpec(cr)
+			pod, podErr := p.k8s.CoreV1().Pods(spec.Namespace).Get(ctx, spec.podName(), metav1.GetOptions{})
+			if apierrors.IsNotFound(podErr) {
+				return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			}
+			if podErr == nil && (pod.Status.Phase != corev1.PodRunning || !podReady(pod)) {
+				return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+			}
+			if podErr == nil && string(pod.UID) != active.PodUID {
+				return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "the agent restarted during the task", ShellTarget{Namespace: spec.Namespace, PodName: pod.Name, ContainerName: "agent"})
+			}
+			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+		}
+		if request.Labels[taskStateLabel] == "cancel-requested" {
+			_, _ = p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(active.ID)}, nil)
+			active.Status = "Cancelled"
+			now := time.Now().UTC()
+			active.CompletedAt = &now
+			active.Reason = truncate("cancelled by "+firstNonEmpty(request.Annotations[taskCancelActorAnnotation], "requester"), 1024)
+			output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil)
+			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, *active, output)
+		}
+		pod, terr := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{})
+		if terr != nil {
+			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+		}
+		if string(pod.UID) != active.PodUID {
+			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "the agent restarted during the task", target)
+		}
+		monitor := taskMonitorScript(active.ID)
+		state, terr := p.taskExec().Run(ctx, target, []string{"sh", "-c", monitor}, nil)
+		if terr != nil {
+			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+		}
+		fields := strings.Fields(state)
+		if len(fields) > 1 && fields[0] == "EXIT" {
+			code, _ := strconv.Atoi(fields[1])
+			status, reason := "Succeeded", ""
+			if code != 0 {
+				status = "Failed"
+				reason = taskExitReason(code)
+				if reason == "task setup failed" {
+					if output, _ := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(active.ID)}, nil); strings.Contains(output, "repository clone failed") {
+						reason = "repository clone failed"
+					}
+				}
+			}
+			active.Status = status
+			active.ExitCode = &code
+			active.Reason = reason
+			now := time.Now().UTC()
+			active.CompletedAt = &now
+			return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, status, reason, target)
+		}
+		if len(fields) > 3 && fields[0] == "RUN" && fields[2] == "1" && fields[3] == "1" {
+			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+		}
+		return true, reconcile.Result{}, p.finishTask(ctx, cr.Spec.ID, *active, "Failed", "task process disappeared", target)
+	}
+	// Recover a task launched just before AgentHive restarted. The request
+	// object carries the pod identity and start time written before detach.
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "running" && !(cm.Labels[taskStateLabel] == "cancel-requested" && cm.Annotations[taskPodUIDAnnotation] != "") {
+			continue
+		}
+		req, e := decodeTaskRequest(cm)
+		if e != nil {
+			continue
+		}
+		started, _ := time.Parse(time.RFC3339Nano, cm.Annotations[taskStartedAnnotation])
+		if started.IsZero() {
+			started = req.CreatedAt
+		}
+		rec := v1alpha1.AgentTaskRecord{ID: req.ID, Status: "Running", CreatedAt: metaTime(req.CreatedAt), StartedAt: metaTime(started), RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: cm.Annotations[taskPodUIDAnnotation]}
+		if err := p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{rec}, st.Tasks...)
+			setActiveTaskSummary(st)
+		}); err != nil {
+			return true, reconcile.Result{}, err
+		}
+		return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+	}
+	queued := 0
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] == "queued" {
+			queued++
+		}
+	}
+	for _, cm := range requests {
+		state := cm.Labels[taskStateLabel]
+		if state != "queued" && state != "cancel-requested" {
+			continue
+		}
+		req, err := decodeTaskRequest(cm)
+		if err != nil {
+			continue
+		}
+		now := time.Now().UTC()
+		rec := TaskRecord{ID: req.ID, Status: "Queued", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, QueuedCount: queued}
+		if state == "cancel-requested" {
+			rec.Status = "Cancelled"
+			rec.CompletedAt = &now
+			rec.Reason = "cancelled while queued by " + firstNonEmpty(cm.Annotations[taskCancelActorAnnotation], "requester")
+			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
+		}
+		target, err := p.ResolveShellTargetByID(ctx, cr.Spec.ID)
+		if err != nil {
+			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+		}
+		pod, err := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{})
+		if err != nil {
+			return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+		}
+		startedAt := time.Now().UTC()
+		if err = p.store.MarkTaskRunnerStarted(ctx, cm, string(pod.UID), startedAt); err != nil {
+			return true, reconcile.Result{}, err
+		}
+		started, err := p.runTask(ctx, target, AgentType(cr.Spec.AgentType), req, string(pod.UID))
+		if err != nil {
+			rec.Status = "Failed"
+			rec.CompletedAt = &now
+			rec.Reason = truncate(err.Error(), 1024)
+			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
+		}
+		if err = p.store.UpdateStatus(ctx, cr.Spec.ID, func(st *v1alpha1.AgentInstanceStatus) {
+			st.Tasks = append([]v1alpha1.AgentTaskRecord{{ID: started.ID, Status: started.Status, CreatedAt: metaTimePtr(started.CreatedAt), StartedAt: metaTimePtr(started.StartedAt), RequestedBy: started.RequestedBy, Preview: started.Preview, Workdir: started.Workdir, TimeoutSeconds: started.TimeoutSeconds, PodUID: started.PodUID, QueuedCount: queued}}, st.Tasks...)
+			setActiveTaskSummary(st)
+		}); err != nil {
+			return true, reconcile.Result{}, err
+		}
+		return true, reconcile.Result{RequeueAfter: taskPollInterval}, nil
+	}
+	return false, reconcile.Result{}, nil
+}
+
+func (p *Provisioner) finishTask(ctx context.Context, instanceID string, record TaskRecord, status, reason string, target ShellTarget) error {
+	output, err := p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(record.ID)}, nil)
+	if err != nil {
+		output = ""
+	}
+	record.Status = status
+	record.Reason = reason
+	now := time.Now().UTC()
+	record.CompletedAt = &now
+	return p.store.SaveTaskRecord(ctx, instanceID, record, output)
+}
+
+// cancelActiveTask terminates active work before an intentional workload
+// replacement. Queued requests remain durable and run after the Pod is ready.
+func (p *Provisioner) cancelActiveTask(ctx context.Context, id, reason string) error {
+	cr, err := p.store.GetCR(ctx, id)
+	if err != nil {
+		return err
+	}
+	requests, err := p.store.ListTaskRequests(ctx, id)
+	if err != nil {
+		return err
+	}
+	var target ShellTarget
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "running" {
+			continue
+		}
+		req, e := decodeTaskRequest(cm)
+		if e != nil {
+			continue
+		}
+		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024)}
+		for _, old := range cr.Status.Tasks {
+			if old.ID == req.ID {
+				rec.StartedAt = timePtr(old.StartedAt)
+				rec.PodUID = old.PodUID
+				rec.ExitCode = old.ExitCode
+				break
+			}
+		}
+		if cm.Labels[taskStateLabel] == "running" {
+			if target.PodName == "" {
+				target, e = p.ResolveShellTargetByID(ctx, id)
+			}
+			if e == nil {
+				_, execErr := p.taskExec().Run(ctx, target, []string{"sh", "-c", "p=$(cat \"$1/pid\" 2>/dev/null); [ -n \"$p\" ] && { kill -TERM -\"$p\" 2>/dev/null; sleep 2; kill -KILL -\"$p\" 2>/dev/null; }; true", "sh", taskPrivateDir(req.ID)}, nil)
+				if execErr != nil {
+					log.Printf("tasks: best-effort cancellation of task %s failed: %v", req.ID, execErr)
+				}
+				rec.Status = "Cancelled"
+				now := time.Now().UTC()
+				rec.CompletedAt = &now
+				if pod, podErr := p.k8s.CoreV1().Pods(target.Namespace).Get(ctx, target.PodName, metav1.GetOptions{}); podErr == nil {
+					rec.PodUID = string(pod.UID)
+				}
+			}
+		}
+		var output string
+		if target.PodName != "" {
+			output, _ = p.taskExec().Run(ctx, target, []string{"tail", "-c", fmt.Sprint(maxTaskOutputBytes), taskOutputPath(req.ID)}, nil)
+		}
+		if err := p.store.SaveTaskRecord(ctx, id, rec, output); err != nil {
+			return err
+		}
+	}
+	// If status says Running but its request object was lost, close the
+	// record as cancelled; there is no prompt to recover or replay.
+	for _, entry := range cr.Status.Tasks {
+		if entry.Status != "Running" {
+			continue
+		}
+		found := false
+		for _, cm := range requests {
+			if cm.Labels[taskIDLabel] == entry.ID {
+				found = true
+				break
+			}
+		}
+		if !found {
+			rec := taskRecordFromCR(entry)
+			rec.Status = "Cancelled"
+			now := time.Now().UTC()
+			rec.CompletedAt = &now
+			rec.Reason = truncate(reason, 1024)
+			if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// cancelQueuedTasks removes queued prompts during deletion, when the instance
+// and its task history are being torn down.
+func (p *Provisioner) cancelQueuedTasks(ctx context.Context, id, reason string) error {
+	requests, err := p.store.ListTaskRequests(ctx, id)
+	if err != nil {
+		return err
+	}
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "queued" {
+			continue
+		}
+		req, err := decodeTaskRequest(cm)
+		if err != nil {
+			continue
+		}
+		now := time.Now().UTC()
+		rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds, Reason: truncate(reason, 1024)}
+		if err := p.store.SaveTaskRecord(ctx, id, rec, ""); err != nil {
+			return err
+		}
+	}
+	return nil
+}

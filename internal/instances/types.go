@@ -36,7 +36,8 @@ import (
 // the library's Secret, not even transiently in a request this package
 // handles).
 type StoredSpec struct {
-	DeletionProtection bool `json:"deletionProtection"`
+	TaskRecords        []TaskRecord `json:"-"`
+	DeletionProtection bool         `json:"deletionProtection"`
 	// Name is the instance's display and lookup name (the {name} in
 	// /api/instances/{name}, and the Store key). It is NOT a cluster object
 	// name any more (issue #110) -- see ID/Namespace. Must still be a valid
@@ -490,6 +491,39 @@ type StoredSpec struct {
 	CapabilitiesStatus map[string]v1alpha1.InstanceCapabilityStatus `json:"-"`
 }
 
+// TaskRecord is bounded metadata for a persistent agent task. Prompt and
+// output contents are stored separately from AgentInstance status.
+type TaskRecord struct {
+	ID             string     `json:"id"`
+	Status         string     `json:"status"`
+	CreatedAt      *time.Time `json:"createdAt,omitempty"`
+	StartedAt      *time.Time `json:"startedAt,omitempty"`
+	CompletedAt    *time.Time `json:"completedAt,omitempty"`
+	RequestedBy    string     `json:"requestedBy,omitempty"`
+	Preview        string     `json:"preview,omitempty"`
+	Workdir        string     `json:"workdir,omitempty"`
+	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
+	ExitCode       *int       `json:"exitCode,omitempty"`
+	PodUID         string     `json:"podUid,omitempty"`
+	Reason         string     `json:"reason,omitempty"`
+	QueuedCount    int        `json:"queuedCount,omitempty"`
+}
+
+type TaskRequest struct {
+	Instructions   string     `json:"instructions"`
+	Repos          []RepoSpec `json:"repos,omitempty"`
+	Workdir        string     `json:"workdir,omitempty"`
+	TimeoutSeconds int        `json:"timeoutSeconds,omitempty"`
+}
+
+type TaskSummary struct {
+	ID          string     `json:"id"`
+	Status      string     `json:"status"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	Preview     string     `json:"preview,omitempty"`
+	QueuedCount int        `json:"queuedCount,omitempty"`
+}
+
 // CreateRequest is the full payload the "new instance" form submits,
 // StoredSpec plus the secret material that only ever flows through to a
 // Kubernetes Secret, never into AgentHive's own store.
@@ -925,13 +959,14 @@ const (
 // Instance is what the API returns: the stored desired config plus live
 // status.
 type Instance struct {
-	Spec                StoredSpec `json:"spec"`
-	Phase               Phase      `json:"phase"`
-	Message             string     `json:"message,omitempty"`
-	URL                 string     `json:"url,omitempty"`
-	CodeServerURL       string     `json:"codeServerUrl,omitempty"`
-	BrowserURL          string     `json:"browserUrl,omitempty"`
-	OpencodeTerminalURL string     `json:"opencodeTerminalUrl,omitempty"`
+	Spec                StoredSpec   `json:"spec"`
+	ActiveTask          *TaskSummary `json:"activeTask,omitempty"`
+	Phase               Phase        `json:"phase"`
+	Message             string       `json:"message,omitempty"`
+	URL                 string       `json:"url,omitempty"`
+	CodeServerURL       string       `json:"codeServerUrl,omitempty"`
+	BrowserURL          string       `json:"browserUrl,omitempty"`
+	OpencodeTerminalURL string       `json:"opencodeTerminalUrl,omitempty"`
 
 	// TerminalEnabled says whether this instance has a ttyd+tmux
 	// terminal at all: always for agent types whose profile sets
