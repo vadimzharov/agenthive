@@ -338,7 +338,29 @@ func (p *Provisioner) runTask(ctx context.Context, target ShellTarget, agent Age
 	return TaskRecord{ID: req.ID, Status: "Running", CreatedAt: &req.CreatedAt, StartedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: resolved, TimeoutSeconds: req.Request.TimeoutSeconds, PodUID: podUID}, nil
 }
 
+// taskTransitionRequeue is how soon the controller looks at an agent's
+// tasks again after one changed state.
+const taskTransitionRequeue = time.Second
+
+// reconcileTasks drives an agent's task queue. The controller ignores its
+// own status writes (workChanged), so when a step finishes, cancels or
+// fails a task it must ask to run again itself: otherwise the next queued
+// task waits until some unrelated event wakes the controller.
 func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.AgentInstance) (bool, reconcile.Result, error) {
+	handled, res, err := r.reconcileTasksStep(ctx, cr)
+	return handled, requeueAfterTaskTransition(handled, res, err), err
+}
+
+// requeueAfterTaskTransition turns "handled, but no requeue asked for"
+// (a task just changed state) into a short requeue.
+func requeueAfterTaskTransition(handled bool, res reconcile.Result, err error) reconcile.Result {
+	if handled && err == nil && res.IsZero() {
+		return reconcile.Result{RequeueAfter: taskTransitionRequeue}
+	}
+	return res
+}
+
+func (r *instanceReconciler) reconcileTasksStep(ctx context.Context, cr *v1alpha1.AgentInstance) (bool, reconcile.Result, error) {
 	p := r.p
 	if cr.Spec.Mode == "task" || cr.Status.Provisioning || cr.DeletionTimestamp != nil {
 		return false, reconcile.Result{}, nil
@@ -353,6 +375,22 @@ func (r *instanceReconciler) reconcileTasks(ctx context.Context, cr *v1alpha1.Ag
 			v := taskRecordFromCR(cr.Status.Tasks[i])
 			active = &v
 			break
+		}
+	}
+	// A cancel request for a task that never started needs nothing from the
+	// agent, so settle it now even while another task runs. Otherwise a
+	// cancelled queued task stays "Queued" until the running one finishes.
+	activeID := ""
+	if active != nil {
+		activeID = active.ID
+	}
+	if cms := unstartedCancelRequests(requests, activeID); len(cms) > 0 {
+		req, derr := decodeTaskRequest(cms[0])
+		if derr == nil {
+			now := time.Now().UTC()
+			rec := TaskRecord{ID: req.ID, Status: "Cancelled", CreatedAt: &req.CreatedAt, CompletedAt: &now, RequestedBy: req.RequestedBy, Preview: truncate(strings.TrimSpace(req.Request.Instructions), 2048), Workdir: req.Request.Workdir, TimeoutSeconds: req.Request.TimeoutSeconds}
+			rec.Reason = "cancelled while queued by " + firstNonEmpty(cms[0].Annotations[taskCancelActorAnnotation], "requester")
+			return true, reconcile.Result{}, p.store.SaveTaskRecord(ctx, cr.Spec.ID, rec, "")
 		}
 	}
 	if active != nil {
@@ -651,4 +689,20 @@ func (p *Provisioner) cancelQueuedTasks(ctx context.Context, id, reason string) 
 		}
 	}
 	return nil
+}
+
+// unstartedCancelRequests returns the cancel requests for tasks that never
+// started (no pod UID recorded), other than the active one.
+func unstartedCancelRequests(requests []*corev1.ConfigMap, activeID string) []*corev1.ConfigMap {
+	var out []*corev1.ConfigMap
+	for _, cm := range requests {
+		if cm.Labels[taskStateLabel] != "cancel-requested" || cm.Annotations[taskPodUIDAnnotation] != "" {
+			continue
+		}
+		if activeID != "" && cm.Labels[taskIDLabel] == activeID {
+			continue
+		}
+		out = append(out, cm)
+	}
+	return out
 }
