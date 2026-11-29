@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
-	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"github.com/vadimzharov/agenthive/internal/capabilityseeds"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -1499,7 +1499,7 @@ func TestCapabilityNamespacePSANoStoredSettings(t *testing.T) {
 				PodSecurity: "{{ .fleet.podSecurity }}",
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
-				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`)}},
 			},
 		},
 	}
@@ -1538,7 +1538,7 @@ func TestCapabilityNamespacePSAWithQuotaNoPodSecurity(t *testing.T) {
 				PodSecurity: "{{ .fleet.podSecurity }}",
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
-				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`)}},
 			},
 		},
 	}
@@ -1578,7 +1578,7 @@ func TestCapabilityNamespacePSAStoredBaseline(t *testing.T) {
 				PodSecurity: "{{ .fleet.podSecurity }}",
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
-				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`)}},
 			},
 		},
 	}
@@ -1618,7 +1618,7 @@ func TestCapabilityNamespacePSAInvalidValue(t *testing.T) {
 				PodSecurity: "{{ .fleet.podSecurity }}",
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
-				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`)}},
 			},
 		},
 	}
@@ -1684,8 +1684,8 @@ func TestCapabilityDeletePolicyResolved(t *testing.T) {
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
 				{
-					Key:   "deletePolicy",
-					Type:  "enum",
+					Key:     "deletePolicy",
+					Type:    "enum",
 					Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"delete"`)},
 				},
 			},
@@ -1705,6 +1705,48 @@ func TestCapabilityDeletePolicyResolved(t *testing.T) {
 	got = p.capabilityDeletePolicy(ctx, "k8s-sandbox", cap, "delete")
 	if got != "retain" {
 		t.Fatalf("deletePolicy with stored retain = %q, want retain", got)
+	}
+}
+
+// TestSandboxDeletePolicyLegacyAutoDeleteNamespace: when the legacy
+// k8sSandbox.autoDeleteNamespace is false, sandboxDeletePolicy returns
+// "retain" regardless of the fleet setting.
+func TestSandboxDeletePolicyLegacyAutoDeleteNamespace(t *testing.T) {
+	cap := &v1alpha1.AgentCapability{
+		ObjectMeta: metav1.ObjectMeta{Name: "k8s-sandbox"},
+		Spec: v1alpha1.AgentCapabilitySpec{
+			Namespace: &v1alpha1.CapabilityNamespaceSpec{
+				DeletePolicy: "{{ .fleet.deletePolicy }}",
+			},
+			FleetSettings: []v1alpha1.SettingSpec{
+				{Key: "deletePolicy", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"delete"`)}},
+			},
+		},
+	}
+	p, _ := newCapabilityTestProvisioner(t)
+	ctx := context.Background()
+
+	// Legacy autoDeleteNamespace=false → retain
+	p.agentSettings.SetK8sSandboxSettings(ctx, K8sSandboxSettings{AutoDeleteNamespace: false, PodSecurityLevel: "restricted"})
+	got := p.sandboxDeletePolicy(ctx, cap)
+	if got != "retain" {
+		t.Fatalf("sandboxDeletePolicy with legacy autoDeleteNamespace=false = %q, want retain", got)
+	}
+
+	// Legacy autoDeleteNamespace=true, stored deletePolicy=retain → retain
+	p.agentSettings.SetK8sSandboxSettings(ctx, K8sSandboxSettings{AutoDeleteNamespace: true, PodSecurityLevel: "restricted"})
+	p.agentSettings.SetExtensionFleetSettings(ctx, "k8s-sandbox", map[string]string{"deletePolicy": "retain"})
+	got = p.sandboxDeletePolicy(ctx, cap)
+	if got != "retain" {
+		t.Fatalf("sandboxDeletePolicy with stored retain = %q, want retain", got)
+	}
+
+	// Both delete → delete
+	p.agentSettings.SetK8sSandboxSettings(ctx, K8sSandboxSettings{AutoDeleteNamespace: true, PodSecurityLevel: "restricted"})
+	p.agentSettings.SetExtensionFleetSettings(ctx, "k8s-sandbox", map[string]string{"deletePolicy": "delete"})
+	got = p.sandboxDeletePolicy(ctx, cap)
+	if got != "delete" {
+		t.Fatalf("sandboxDeletePolicy with both delete = %q, want delete", got)
 	}
 }
 
@@ -1737,7 +1779,7 @@ func TestCapabilityNamespacePSAWithFleetDefaults(t *testing.T) {
 				PodSecurity: "{{ .fleet.podSecurity }}",
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
-				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`)}},
 			},
 		},
 	}
@@ -1764,7 +1806,7 @@ func TestSandboxPSAWithFleetValues(t *testing.T) {
 				PodSecurity: "{{ .fleet.podSecurity }}",
 			},
 			FleetSettings: []v1alpha1.SettingSpec{
-				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`),}},
+				{Key: "podSecurity", Type: "enum", Default: apiextensionsv1.JSON{Raw: json.RawMessage(`"restricted"`)}},
 			},
 		},
 	}

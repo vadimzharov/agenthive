@@ -2383,6 +2383,17 @@ func (p *Provisioner) capabilityDeletePolicy(ctx context.Context, id string, cap
 	return fallback
 }
 
+func (p *Provisioner) sandboxDeletePolicy(ctx context.Context, cap *v1alpha1.AgentCapability) string {
+	raw, _ := p.agentSettings.rawOverrides(ctx)
+	if _, explicitlySet := raw["capability.k8s-sandbox.deletePolicy"]; !explicitlySet {
+		settings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
+		if !settings.AutoDeleteNamespace {
+			return "retain"
+		}
+	}
+	return p.capabilityDeletePolicy(ctx, "k8s-sandbox", cap, "delete")
+}
+
 func validPodSecurityLevel(level string) bool {
 	return level == "privileged" || level == "baseline" || level == "restricted"
 }
@@ -2656,11 +2667,7 @@ func (p *Provisioner) teardownSpecCapabilityNamespaces(ctx context.Context, spec
 			}
 			_ = p.teardownCapabilityRBAC(ctx, capNS)
 			p.cleanupCapabilityAccessPolicies(ctx, capNS, cap)
-			settings, _ := p.agentSettings.GetK8sSandboxSettings(ctx)
-			deletePolicy := p.capabilityDeletePolicy(ctx, "k8s-sandbox", cap, "delete")
-			if !settings.AutoDeleteNamespace {
-				deletePolicy = "retain"
-			}
+			deletePolicy := p.sandboxDeletePolicy(ctx, cap)
 			if delErr := p.teardownCapabilityNamespace(ctx, capNS, deletePolicy); delErr != nil {
 				return nil, fmt.Errorf("k8s-sandbox: %w", delErr)
 			}
@@ -2933,13 +2940,16 @@ func (p *Provisioner) teardownOrphanCapabilityNamespaces(ctx context.Context, sp
 		if p.extensionRenderer != nil {
 			if c, err := p.extensionRenderer.GetCapabilityCR(ctx, capID); err == nil {
 				cap = c
-				deletePolicy = p.capabilityDeletePolicy(ctx, capID, c, "delete")
+				if capID == "k8s-sandbox" {
+					deletePolicy = p.sandboxDeletePolicy(ctx, c)
+				} else {
+					deletePolicy = p.capabilityDeletePolicy(ctx, capID, c, "delete")
+				}
 			}
 		}
-		if capID == "k8s-sandbox" {
-			if settings, err := p.agentSettings.GetK8sSandboxSettings(ctx); err == nil && !settings.AutoDeleteNamespace {
-				deletePolicy = "retain"
-			}
+		// For k8s-sandbox without extensionRenderer, use the legacy fallback.
+		if capID == "k8s-sandbox" && cap == nil {
+			deletePolicy = p.sandboxDeletePolicy(ctx, nil)
 		}
 		// Unconditional: the definition may be gone or no longer have a chart.
 		if err := p.uninstallCapabilityChart(ctx, ns.Name); err != nil {
