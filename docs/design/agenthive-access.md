@@ -110,6 +110,7 @@ Non-goals (for this issue):
 | 13 | Ownership transfer of a parent | **Children move with it** *(decided)*. |
 | 14 | Instance keys only on an internal listener | **No** *(decided)*: one API port as today; a stolen key is handled by rotation and revocation. |
 | 15 | `auth.mode: none` | The capability is **shown as unavailable**, with the reason *(decided)*. |
+| 16 | Transport | **HTTPS only** *(decided)*: AgentHive gets an in-cluster TLS listener (#465); the capability never injects an `http://` URL. |
 
 ## The capability
 
@@ -131,7 +132,7 @@ A core capability next to toolbox, browser, buildkit and terminal:
     {key: "defaultMaxChildren", type: "integer", default: 3},
     {key: "maxChildrenLimit",   type: "integer", default: 10},
     {key: "finishedChildTTL",   type: "duration", default: "24h"},
-    {key: "apiURL",             type: "string",  default: ""},   // empty: the in-cluster Service URL
+    {key: "apiURL",             type: "string",  default: ""},   // empty: the in-cluster HTTPS URL (#465); must be https://
   ],
   Available: false, UnavailableReason: "requires authentication (auth.mode local or proxy)",  // under auth.mode none
 }
@@ -148,7 +149,8 @@ What it adds to the agent pod:
 | Addition | Value |
 |---|---|
 | Secret `agenthive-access` in `hive-<id>` | `apiKey: ahk_…` (written once by AgentHive, never read back) |
-| env `AGENTHIVE_URL` | `http://agenthive.<agenthive-ns>.svc:<port>`, or the `apiURL` fleet setting |
+| env `AGENTHIVE_URL` | `https://agenthive.<agenthive-ns>.svc`, AgentHive's in-cluster TLS listener (#465), or the `apiURL` fleet setting (must be `https://`). Never `http://` (decision 16). |
+| env `AGENTHIVE_CA_FILE` | the CA certificate of that listener, mounted from a ConfigMap (#465) |
 | env `AGENTHIVE_API_KEY` | `secretKeyRef` to the Secret above |
 | env `AGENTHIVE_INSTANCE_ID` | the agent's own ID, so the skill can say "your children are `?parent=$AGENTHIVE_INSTANCE_ID`" |
 | skill `agenthive-access` | [below](#the-built-in-skill); text editable on the Harness page like other core skills |
@@ -325,19 +327,23 @@ parent), can open its terminal, edit it, protect it or delete it.
 
 ## Network path
 
-- Agents call `AGENTHIVE_URL`, by default AgentHive's in-cluster
-  Service (`http://agenthive.<ns>.svc:<port>`). Instance egress is open,
-  so this works with no change when AgentHive's pod has no
-  NetworkPolicy.
+- **HTTPS only** (decision 16). Agents call `AGENTHIVE_URL`, by default
+  AgentHive's in-cluster **TLS listener**
+  (`https://agenthive.<ns>.svc`, Service port 443 → container port 8443,
+  designed in #465), and trust it through `AGENTHIVE_CA_FILE`. Instance
+  egress is open, so this works with no change when AgentHive's pod has
+  no NetworkPolicy.
+- The `apiURL` fleet setting may override the URL (an internal ingress,
+  or the public URL in `auth.mode: local`) but must be `https://`. If
+  the TLS listener is off and `apiURL` is unset, the capability is
+  unavailable with the reason. The public URL isn't the default: in
+  `auth.mode: proxy` it's behind the auth proxy, which rejects `ahk_`
+  bearer tokens.
 - When `auth.networkPolicy.enabled` is on, the chart adds a second peer
   to AgentHive's policy: namespaces labelled
   `agenthive.io/agenthive-access: "true"`, which AgentHive sets only on
-  agents that have the capability. Other agent namespaces stay unable to
-  reach AgentHive.
-- Plain HTTP inside the cluster: the key crosses the pod network
-  unencrypted, as all in-cluster Service traffic without a mesh does.
-  `docs/security.md` says so; the `apiURL` fleet setting can point at an
-  HTTPS URL instead (an internal ingress, or AgentHive's public URL).
+  agents that have the capability, on port 8443. Other agent namespaces
+  stay unable to reach AgentHive.
 
 ## The built-in skill
 
@@ -462,7 +468,7 @@ if set until #105 lands) so adding it isn't a breaking change.
 1. **Key and scope** (#459): the `instance` scope, the authenticator's
    resolution through the instance, issue/revoke/rotate, the startup
    sweep, the route allowlist and the children-only check.
-2. **Capability and lineage** (#460): the core capability (Describe, settings,
+2. **Capability and lineage** (#460, needs #465 for the HTTPS URL): the core capability (Describe, settings,
    Secret, env, skill, namespace label), `parentId`, the label, the
    list filter, depth 1, `maxChildren` with the precheck, the chart's
    NetworkPolicy peer.
