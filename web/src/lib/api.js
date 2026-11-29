@@ -25,7 +25,10 @@ async function requestResponse(url, options) {
 async function request(url, options) {
   const res = await requestResponse(url, options);
   if (res.status === 204) return null;
-  return res.json();
+  // Some successful responses have no body (e.g. 202 from cancelling a
+  // task): treat an empty body as null instead of failing to parse it.
+  const body = await res.text();
+  return body ? JSON.parse(body) : null;
 }
 
 async function requestText(url, options) {
