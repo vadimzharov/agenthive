@@ -673,14 +673,11 @@ func (p *Provisioner) applyUpdate(ctx context.Context, cr *v1alpha1.AgentInstanc
 			if err := p.uninstallCapabilityChart(ctx, spec.sandboxNamespace()); err != nil {
 				return fmt.Errorf("uninstalling sandbox chart: %w", err)
 			}
-			settings, err := p.agentSettings.GetK8sSandboxSettings(ctx)
+			cap, err := p.getSandboxCapability(ctx)
 			if err != nil {
-				return fmt.Errorf("resolving k8s-sandbox settings: %w", err)
+				return fmt.Errorf("resolving k8s-sandbox capability: %w", err)
 			}
-			deletePolicy := "delete"
-			if !settings.AutoDeleteNamespace {
-				deletePolicy = "retain"
-			}
+			deletePolicy := p.sandboxDeletePolicy(ctx, cap)
 			if err := p.teardownCapabilityNamespace(ctx, spec.sandboxNamespace(), deletePolicy); err != nil {
 				return err
 			}
