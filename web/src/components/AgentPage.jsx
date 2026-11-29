@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, KeyRound, Check, ShieldAlert, Shield, TriangleAlert, Play } from "lucide-react";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -20,6 +20,9 @@ import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
 import { instanceActions } from "../lib/instanceActions";
+import { TasksTab } from "./TasksTab";
+import { RunTaskDialog } from "./RunTaskDialog";
+import { taskChipText } from "../lib/taskHelpers";
 
 // Single full-bleed page for an instance, with TTY, Shell and (when the
 // capability is enabled) Browser as tabs of the same page (see issues
@@ -48,6 +51,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   // onRerun changes, and that sets state here; a new arrow function on every
   // render made that an endless render loop.
   const openRerun = useCallback(() => setRerunOpen(true), []);
+  // Run task dialog (issue #406)
+  const [runTaskOpen, setRunTaskOpen] = useState(false);
+  const [runTaskPrefill, setRunTaskPrefill] = useState(null);
+  const [repositories, setRepositories] = useState(null);
+  // Fetch repositories for the dialog.
+  useEffect(() => {
+    if (!runTaskOpen) return;
+    api.listRepositories().then(setRepositories).catch(() => setRepositories([]));
+  }, [runTaskOpen]);
 
   if (loading) {
     return (
@@ -86,6 +98,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
     { id: "terminal", label: "TTY", pod: true },
     { id: "shell", label: "Bash", pod: true },
     ...(hasBrowser ? [{ id: "browser", label: "Browser", pod: true }] : []),
+    ...(instance.spec.mode !== "task" ? [{ id: "tasks", label: "Tasks" }] : []),
     { id: "status", label: "Status" },
   ];
   const activeTab = tabs.some((t) => t.id === tab) ? tab : isTask ? "output" : "terminal";
@@ -278,6 +291,15 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </span>
         </div>
       )}
+      {/* Task running banner (issue #406) */}
+      {instance.activeTask?.status === "Running" && (
+        <div className="flex items-center gap-2 bg-amber-500/10 px-6 py-1.5 text-xs text-amber-300 shrink-0 border-b border-border">
+          <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
+          <span>
+            Task running: <span className="font-medium">{instance.activeTask.preview || "untitled"}</span> — typing in TTY can interfere with the task
+          </span>
+        </div>
+      )}
 
       <div className="flex-1 overflow-hidden">
         {activeTab === "output" && isTask && <TaskOutputPage instance={instance} onRefresh={onRefresh} onControlsChange={setOutputControls} onRerun={isFinishedTask && canEdit ? openRerun : null} />}
@@ -300,6 +322,13 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         {!isStopped && activeTab === "terminal" && <AgentTerminalPage instance={instance} />}
         {!isStopped && activeTab === "shell" && <ShellPage instance={instance} />}
         {!isStopped && activeTab === "browser" && <AgentBrowserPage instance={instance} />}
+        {activeTab === "tasks" && instance.spec.mode !== "task" && (
+          <TasksTab
+            instance={instance}
+            onRunTask={(task) => { setRunTaskPrefill(task); setRunTaskOpen(true); }}
+            onRefresh={onRefresh}
+          />
+        )}
       </div>
 
       <InstanceDialog
@@ -349,6 +378,14 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         instance={stopStartTarget}
         action={stopStartAction}
         onDone={() => { setStopStartTarget(null); onRefresh?.(); }}
+      />
+      <RunTaskDialog
+        open={runTaskOpen}
+        onOpenChange={setRunTaskOpen}
+        instance={instance}
+        onTaskStarted={() => { setRunTaskOpen(false); setRunTaskPrefill(null); onRefresh?.(); }}
+        repositories={repositories}
+        prefillTask={runTaskPrefill}
       />
     </div>
   );

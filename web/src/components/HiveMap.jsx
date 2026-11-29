@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ListChecks, Power } from "lucide-react";
+import { Bot, ListChecks, Power, Loader2 } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
+import { taskChipText } from "../lib/taskHelpers";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
@@ -501,6 +502,12 @@ function HubHex({ instance, pos, w, h, onRestart }) {
         </span>
       ) : (
         <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
+      )}
+      {instance.spec.mode !== "task" && instance.activeTask && taskChipText(instance.activeTask) && (
+        <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-emerald-950 text-emerald-300 font-medium px-1.5 py-0.5 text-[9px]">
+          {instance.activeTask.status === "Running" && <Loader2 className="h-2.5 w-2.5 animate-spin" />}
+          {taskChipText(instance.activeTask)}
+        </span>
       )}
       <RestartBadge inst={instance} onRestart={onRestart} compact />
       <UpdateBadge updateAvailable={instance.updateAvailable} onUpdate={() => onSelect?.(instance)} onRestart={onRestart} inst={instance} compact />

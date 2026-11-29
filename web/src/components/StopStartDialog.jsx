@@ -67,6 +67,13 @@ export function StopStartDialog({ open, onOpenChange, instance, action, onDone }
               <p className="text-sm mb-2">
                 This will scale all workloads to zero and cancel any active tasks. The instance's data and configuration will be preserved.
               </p>
+              {instance?.activeTask && (
+                <p className="text-sm text-amber-400 mb-2">
+                  This cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;
+                  {instance.activeTask.queuedCount > 0 && ` and ${instance.activeTask.queuedCount} queued task${instance.activeTask.queuedCount > 1 ? "s" : ""}`}
+                  .
+                </p>
+              )}
               {loadingPreview && (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking sandbox workloads…

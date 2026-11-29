@@ -344,6 +344,7 @@ export function AgentsPage({
              onRestart={setRestartTarget}
             onOpenStatus={onOpenStatus}
             onOpenAgent={onOpenAgent}
+            onRunTask={(inst) => onOpenAgent({ ...inst, _tab: "tasks" })}
             showOwners={showOwners}
             onTransferOwner={onTransferOwner}
             onUpdate={setSingleUpdateTarget}

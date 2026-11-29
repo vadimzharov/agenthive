@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2 } from "lucide-react";
+import { Pencil, Trash2, ExternalLink, KeyRound, Check, Copy, Archive, PencilRuler, UserPen, ArrowDownCircle, Lock, Power, Play, Loader2, ListChecks } from "lucide-react";
 import { Table, Thead, Th, Tbody, Tr, Td } from "./ui/table";
 import { Button } from "./ui/button";
 import { PhaseBadge } from "./ui/badge";
@@ -8,6 +8,7 @@ import { useTicker } from "../lib/useTicker";
 import { ModeIcon } from "./ui/mode-icon";
 import { taskCompactLine } from "../lib/taskTimes";
 import { RestartBadge } from "./RestartDialog";
+import { taskChipText } from "../lib/taskHelpers";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Field } from "./ui/label";
@@ -21,7 +22,7 @@ import { instanceActions } from "../lib/instanceActions";
 // Only offered for persistent-mode instances (task-mode has emptyDir).
 const CONFIG_SAVEABLE_AGENT_TYPES = new Set(["opencode", "claude", "codex"]);
 
-export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit }) {
+export function InstanceTable({ instances, loading, error, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, canEdit, onRunTask }) {
   const canEditFn = typeof canEdit === "function" ? canEdit : null;
   if (error) {
     return <p className="text-sm text-destructive px-4 py-6">Failed to load: {error}</p>;
@@ -60,6 +61,7 @@ export function InstanceTable({ instances, loading, error, onEdit, onDelete, onR
             onTransferOwner={onTransferOwner}
             onUpdate={onUpdate}
             onStopOrStart={canEditFn(inst) ? onStopOrStart : null}
+            onRunTask={onRunTask}
           />
         ))}
       </Tbody>
@@ -79,7 +81,7 @@ function rowUrls(inst) {
   return { terminal: urls.terminal.href, webUi: urls.webUi.href };
 }
 
-function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart }) {
+function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAgent, showOwners, onTransferOwner, onUpdate, onStopOrStart, onRunTask }) {
   const urls = rowUrls(inst);
   const authButtons = passwordButtons(inst);
   const actions = instanceActions(inst);
@@ -188,6 +190,9 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           {inst.skillsOutdated && inst.skillsOutdated.length > 0 && (
             <SkillsOutdatedBadge outdated={inst.skillsOutdated} />
           )}
+          {inst.spec.mode !== "task" && inst.activeTask && (
+            <TaskChip activeTask={inst.activeTask} onRunTask={() => onRunTask?.(inst)} />
+          )}
         </div>
         <PhaseDetail inst={inst} onOpenStatus={onOpenStatus} />
         {inst.spec.mode === "task" && <TaskTimeLine inst={inst} />}
@@ -251,6 +256,17 @@ function InstanceRow({ inst, onEdit, onDelete, onRestart, onOpenStatus, onOpenAg
           {showOwners && (
             <Button variant="secondary" size="sm" onClick={() => { setTransferOwner(effectiveOwner(inst.spec.owner)); setTransferError(""); setTransferOpen(true); }}>
               <UserPen className="h-3.5 w-3.5" /> Change owner
+            </Button>
+          )}
+          {inst.spec.mode !== "task" && onRunTask && (
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!actions.podTabsEnabled}
+              title={!actions.podTabsEnabled ? "Start the agent to run tasks" : "Run a detached task"}
+              onClick={() => onRunTask(inst)}
+            >
+              <ListChecks className="h-3.5 w-3.5" /> Run task…
             </Button>
           )}
           {onStopOrStart && actions.stopStartAction ? (
@@ -499,6 +515,34 @@ export function UpdateBadge({ updateAvailable, onUpdate, onRestart, inst, compac
           Restart
         </span>
       )}
+    </span>
+  );
+}
+
+// TaskChip: shows on persistent agent rows when there's an active task.
+// "TASK 12m" for running, "TASK 2 queued" for queued tasks.
+// Clicking opens the Tasks tab; the Run task button is in the row actions.
+export function TaskChip({ activeTask, onRunTask }) {
+  const text = taskChipText(activeTask);
+  if (!text) return null;
+  const isRunning = activeTask.status === "Running";
+  const colorClass = isRunning
+    ? "bg-emerald-950 text-emerald-300"
+    : "bg-zinc-800 text-zinc-300";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 whitespace-nowrap rounded-full font-medium cursor-pointer hover:opacity-80",
+        colorClass,
+        "px-2.5 py-0.5 text-xs"
+      )}
+      title={activeTask.preview || `Task: ${activeTask.status}`}
+      onClick={(e) => { e.stopPropagation(); onRunTask?.(); }}
+      role="button"
+      tabIndex={0}
+    >
+      {isRunning && <Loader2 className="h-3 w-3 animate-spin" />}
+      {text}
     </span>
   );
 }

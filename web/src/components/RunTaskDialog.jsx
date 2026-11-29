@@ -11,7 +11,7 @@ import { api } from "../lib/api";
 import { MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, validateInstructions } from "../lib/taskHelpers";
 
 // RunTaskDialog: submit a new task to a persistent agent.
-export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, repositories }) {
+export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, repositories, prefillTask }) {
   const [instructions, setInstructions] = useState("");
   const [workdir, setWorkdir] = useState("");
   const [timeoutSeconds, setTimeoutSeconds] = useState(DEFAULT_TIMEOUT);
@@ -24,10 +24,19 @@ export function RunTaskDialog({ open, onOpenChange, instance, onTaskStarted, rep
   const instanceId = instance?.spec.id;
   const instanceRepos = instance?.spec.repos || [];
 
-  // Reset form on open.
+  // Reset form on open, prefill from task if provided.
   useEffect(() => {
     if (!open) return;
     setError("");
+    if (prefillTask) {
+      setInstructions(prefillTask.preview || "");
+      setWorkdir(prefillTask.workdir || "");
+      setTimeoutSeconds(prefillTask.timeoutSeconds || DEFAULT_TIMEOUT);
+    } else {
+      setInstructions("");
+      setWorkdir("");
+      setTimeoutSeconds(DEFAULT_TIMEOUT);
+    }
     setPending(false);
   }, [open]);
 
