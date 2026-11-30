@@ -19,7 +19,7 @@ import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { envRows } from "./instance-dialog/envRows.js";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
-import { gatewayCredentialKey } from "./instance-dialog/gatewayKey";
+import { GatewayCredentialHint } from "./instance-dialog/GatewayCredentialHint.js";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
 import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
@@ -948,150 +948,6 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStep, form.agentType, form.mode, editingName, cloneTargets.length]);
 
-  function renderSectionHelp(sectionId) {
-    switch (sectionId) {
-      case "basics":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Choose a name, agent type, and how you want the agent to run.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Use a unique name with lowercase letters, numbers, and hyphens.</li>
-            <li>Choose OpenCode for a web interface, or Claude Code and Codex CLI for a terminal.</li>
-            <li><strong>Persistent</strong> keeps an agent available for ongoing work. <strong>Task</strong> runs one instruction and then stops.</li>
-            <li>Name, agent type, and mode can't be changed after creation. Runtime changes show Restart pending and apply when you restart a persistent agent.</li></ul>
-          </div>
-        );
-      case "image":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Choose the agent image and optional Toolbox image used to run the agent and its tools.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Leave the agent image unchanged to use the default set on Settings.</li>
-            <li>The Toolbox provides tools such as Git, kubectl, Helm, and buildctl. Repositories, browser, Docker build, and Kubernetes sandbox features need it.</li>
-            <li>Image changes show Restart pending and apply when you restart a persistent agent. A stuck pod may be replaced automatically. Delivery mode availability depends on field access; Image volume requires cluster support.</li></ul>
-          </div>
-        );
-      case "storage":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Set storage sizes, what happens to stored data when you delete an agent, and whether its UI has a public address.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Persistent agents keep settings, data, and project files in separate volumes. Tasks use temporary config and data storage, except when restoring a saved config; task workspaces are kept for inspection.</li>
-            <li>Choose sizes at creation. Editing persistent-agent sizes can fail; task workspace and restored-config volumes are not resized by editing.</li>
-            <li><strong>Delete:</strong> AgentHive deletes the namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to its reclaim policy, so deletion may be irreversible. <strong>Retain</strong> marks bound config, data, workspace, and code-server data PVs Retain; BuildKit and registry PVs are not included and follow their own reclaim policies.</li>
-            <li>Sandbox volumes follow the sandbox's own cleanup setting.</li>
-            <li>Task agents have no public UI. Persistent UI exposure uses Basic authentication. If reachable beyond a trusted network, put an authenticating proxy in front.</li></ul>
-          </div>
-        );
-      case "repo":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Clone repositories into the workspace when you create the agent.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Choose saved repositories or enter SSH URLs such as <code>git@host:org/repo.git</code>. HTTPS URLs aren't supported.</li>
-            <li>The SSH deploy key in Credentials must be able to access every repository.</li>
-            <li>Cloning happens once at creation. You can't change repositories or clone options later.</li>
-            <li>One repository goes in <code>/workspace</code> unless you choose a subdirectory. Multiple repositories each get their own folder.</li></ul>
-          </div>
-        );
-      case "ide":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Add a browser-based code editor that shares the agent's workspace.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Changes you make in the editor appear in the agent's workspace.</li>
-            <li>The editor has its own hostname and Basic-auth password.</li>
-            <li>Enabling it on an existing agent may fail. If that happens, create a new agent with the editor enabled.</li></ul>
-          </div>
-        );
-      case "browser":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Let the agent browse pages, inspect errors, and take screenshots.
-            <ul className="list-disc space-y-1.5 pl-5"><li>The browser can reach development servers running on the agent.</li>
-            <li>Persistent agents can also expose a browser view with a separate login. Task agents give browser control to the agent only.</li>
-            <li className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5"><strong>Security:</strong> Chromium's sandbox is disabled so it can run in an unprivileged container.</li></ul>
-          </div>
-        );
-      case "terminal":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Add a terminal alongside OpenCode's web interface.
-            <ul className="list-disc space-y-1.5 pl-5"><li>It uses the same password as the OpenCode web interface.</li>
-            <li>You can turn it on or off later. Claude Code and Codex CLI already open in a terminal, so this option is only for OpenCode.</li></ul>
-          </div>
-        );
-      case "build":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Build container images for your projects, and optionally push them to a registry.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Deploy container registry provides an unauthenticated in-cluster push target. Access isolation depends on network-policy enforcement.</li>
-            <li>To push to another registry, first add a registry credential on the Credentials page and select it here.</li>
-            <li>These options are independent and can be changed later.</li></ul>
-          </div>
-        );
-      case "sandbox":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Give the agent a separate Kubernetes namespace for deploying and testing workloads.
-            <ul className="list-disc space-y-1.5 pl-5"><li>This capability grants scoped access to its sandbox namespace; limits help prevent it using too many cluster resources.</li>
-            <li>This is separate from the Kubernetes awareness skill below, which only tells the agent that it runs in Kubernetes.</li></ul>
-          </div>
-        );
-      case "llm":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Route model requests through a gateway, such as LiteLLM or a compatible proxy.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Choose a saved gateway or enter its base URL and model names. Leave the gateway set to None to use the agent's own provider login.</li>
-            <li>Add the gateway key as an environment secret in Credentials. The required key name depends on the agent type.</li></ul>
-            {form.agentType === "opencode" && (
-              <>
-                OpenCode adds the gateway to opencode.json. Name the environment secret{" "}
-                <code>LLM_API_KEY</code> so the generated config can use it.
-              </>
-            )}
-            {form.agentType === "claude" && (
-              <>
-                Claude Code uses the gateway URL and first model below. Name the environment secret{" "}
-                <code>ANTHROPIC_API_KEY</code> so Claude Code can authenticate with the gateway.
-              </>
-            )}
-            {form.agentType === "codex" && (
-              <>
-                For Codex CLI specifically: this generates the system <code>config.toml</code>'s{" "}
-                <code>model_providers.llm</code> block (the first model below becomes its default model). A user's
-                model choice overrides that default and persists; <code>llm</code> is reserved for the gateway
-                provider. Name the environment secret <code>LLM_API_KEY</code> so Codex CLI can authenticate with the gateway.
-              </>
-            )}
-          </div>
-        );
-      case "opencodeJson":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Add OpenCode settings that aren't covered by the LLM gateway.
-            <ul className="list-disc space-y-1.5 pl-5"><li>You can add providers, custom agents, and system instructions. When editing, the editor shows the current config.</li>
-            <li>The gateway controls its provider URL, key, and model list. Models not listed by the gateway are removed from that provider.</li>
-            <li>A <code>model</code> value here overrides the default model setting. This editor is only available for OpenCode.</li></ul>
-          </div>
-        );
-      case "secrets":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Attach saved credentials so the agent can access repositories and services.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Use an SSH deploy key for Git over SSH. It must have access to every repository you clone.</li>
-            <li>Environment secrets provide variables to the agent. If two attached secrets use the same name, the later one wins.</li>
-            <li>Manage credentials on the Credentials page. Updating a saved value takes effect the next time you save the agent.</li></ul>
-          </div>
-        );
-      case "customSkills":
-        return (
-          <div className="space-y-2 text-sm leading-relaxed">
-            Add reusable instructions that teach the agent how to handle specific work.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Choose skills from the Harness page. Changes show Restart pending and apply when you restart a persistent agent. A stuck pod may be replaced automatically.</li>
-            <li>If an attached skill changes, save the agent to apply the update.</li></ul>
-          </div>
-        );
-      default:
-        return null;
-    }
-  }
-
   function handleStepChange(stepperId) {
     const index = STEPS.findIndex((s) => s.stepperId === stepperId);
     if (index >= 0) {
@@ -1535,7 +1391,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       ) : (
                         <>
                           {llmChoice !== CUSTOM_ENDPOINT && <>Models: <b className="text-foreground">{form.llmModels.split("\n").filter(Boolean).join(", ") || "none listed"}</b>. </>}
-                          Add the gateway key as an environment secret named <code className="rounded bg-muted px-1">{gatewayCredentialKey(form.agentType)}</code> in Credentials.
+                          <GatewayCredentialHint agentType={form.agentType} />
                         </>
                       )}
                     </div>

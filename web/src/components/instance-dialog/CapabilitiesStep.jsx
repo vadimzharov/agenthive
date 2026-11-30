@@ -9,6 +9,7 @@ import { capabilityIdsForDisplay } from "./capabilityPayload.js";
 import { isOfferable } from "./capabilityCompat.js";
 import { Pill } from "./DialogStepper";
 import { cn } from "../../lib/utils";
+import { CapabilitySecurityNotes } from "./CapabilitySecurityNotes.js";
 
 const HEX_CLIP = "polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%)";
 
@@ -161,6 +162,7 @@ export function CapabilitiesStep({
 
   return (
     <div>
+      <CapabilitySecurityNotes />
       <div className="mb-2.5 mt-1.5 flex items-center gap-2.5">
         <b className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Added · {added.length}</b>
         <HintButton tip="caps" />
