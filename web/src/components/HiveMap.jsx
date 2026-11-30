@@ -7,6 +7,7 @@ import { taskChipText } from "../lib/taskHelpers";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
+import { CAPABILITIES, isCapabilityOn } from "./hiveCapabilities";
 
 // Same hex-grid tessellation as the fleet table, just drawn instead of
 // listed: one hub hex per instance (name + phase) with its capability
@@ -195,51 +196,11 @@ const AGENT_TYPE_LABEL = {
   codex: "Codex",
 };
 
-// One entry per registered capability (see capabilities.go's
-// capabilityRegistry), in registry order -- the order enabled ones are
-// walked into hex positions (RING1_AXIAL, then RING2_AXIAL), so the
-// layout is deterministic. Position is not fixed per capability: the
-// label identifies it, not where it sits. An entry with `isOn` decides
-// from the whole instance instead of a single spec flag: the terminal
-// hex reads the server-computed `terminalEnabled`, which is always true
-// for agent types whose only UI is the terminal (Claude Code, Codex CLI
-// -- AgentProfile.TerminalAlwaysOn) and otherwise follows
-// spec.opencodeTerminalEnabled. `labelKey` is the matching field in HarnessCapabilityLabels
+// `labelKey` is the matching field in HarnessCapabilityLabels
 // (see internal/instances/agent_settings.go) -- an admin override of
 // `abbr`, fetched once below; `abbr` itself is just the fallback shown
 // before that fetch resolves (or if it fails).
 //
-// The toolbox (issue #102) comes first: it's part of the harness like the
-// rest, filled whenever the instance has the full agent-tools image, with
-// that image in the tooltip. The agent-runtime image is implicit -- every
-// pod always has it -- so an instance with the toolbox off simply has no
-// toolbox hex. `tip` overrides
-// the default "<label>: on" tooltip.
-const CAPABILITIES = [
-  {
-    key: "toolbox",
-    abbr: "TOOLS",
-    labelKey: "toolboxLabel",
-    label: "toolbox",
-    isOn: (inst) => inst.spec.capabilities?.toolbox != null,
-    tip: (inst) =>
-      `toolbox: on${inst.spec.toolsImageRepository ? ` — ${inst.spec.toolsImageRepository}:${inst.spec.toolsImageTag}` : ""}`,
-  },
-  { key: "buildkit", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd" },
-  { key: "registry", abbr: "REG", labelKey: "registryLabel", label: "registry" },
-  { key: "k8s-sandbox", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox" },
-  { key: "k8s-awareness", abbr: "K8S", labelKey: "k8sAwarenessLabel", label: "k8s-awareness" },
-  { key: "code-server", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server" },
-  {
-    key: "terminal",
-    abbr: "TTY",
-    labelKey: "terminalLabel",
-    label: "terminal",
-    isOn: (inst) => inst.spec.capabilities?.terminal != null,
-  },
-  { key: "browser", abbr: "WEB", labelKey: "browserLabel", label: "browser", isOn: (inst) => inst.spec.capabilities?.browser != null },
-];
-
 // Mirrors PhaseBadge's own phase->hue mapping (ui/badge.jsx) so the hub's
 // glow/dot agree with the phase pill shown everywhere else in the app.
 // A bare "H S% L%" triple (not a full color) so index.css's pulsing
@@ -276,11 +237,6 @@ const MAX_HARNESS_HEXES = RING1_AXIAL.length + RING2_AXIAL.length;
 // Harness → Skills list, for a skill hex whose copy on this agent is
 // outdated (instance.skillsOutdated).
 const OUTDATED_COLOR = "#c084fc";
-
-function isCapabilityOn(instance, cap) {
-  if (cap.isOn) return cap.isOn(instance);
-  return !!instance.spec[cap.key];
-}
 
 function toPos(q, r, w, h, cx, cy) {
   const { x, y } = axialToPixel(q, r, w, h);
