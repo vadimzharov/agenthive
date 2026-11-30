@@ -13,8 +13,15 @@ info:
     - Proxy headers in `auth.mode=proxy`
 
     Unknown JSON fields in request bodies are rejected with `400 Bad Request`.
-    Secrets (passwords, credential values) are `writeOnly: true` and never
-    returned by any endpoint except the explicitly authorized password read.
+    Secrets (passwords, credential values) are `writeOnly: true` on input
+    schemas. The password value is returned only by the explicitly authorized
+    `GET /api/instances/{id}/password` endpoint. Note that API authorization
+    does not imply Kubernetes Secret access (e.g., `kubectl` privileges) for
+    non-admin callers.
+
+    The schemas below are intentionally incomplete: not every field on the
+    Go types is documented here. Field names and optionality follow the Go
+    JSON tags on the request/response structs.
 
 paths:
   /api/instances:
@@ -31,11 +38,20 @@ paths:
         - cookieAuth: []
         - apiKeyAuth: []
       parameters:
-        - name: wait
+        - name: name
           in: query
           schema:
-            type: boolean
-          description: Wait for provisioning to complete.
+            type: string
+          description: >
+            Filter to instance(s) with the given name among what the caller
+            may already see (post owner-filter).
+        - name: owner
+          in: query
+          schema:
+            type: string
+          description: >
+            Admin-only. Filter to instances owned by the given subject
+            (e.g. `local:alice`). Returns `403` for non-admin callers.
       responses:
         "200":
           description: List of instances.
@@ -346,7 +362,7 @@ components:
           writeOnly: true
           description: >
             Basic-auth password for the agent UI. Generated when empty.
-            Never returned by any endpoint.
+            Returned only by `GET /api/instances/{id}/password`.
         sshCredentialName:
           type: string
           description: >
@@ -682,24 +698,29 @@ components:
       description: >
         Basic-auth passwords for the instance's exposed surfaces. Only
         returned by the explicit `GET /api/instances/{id}/password` call.
+        `serverPassword` is always present in the JSON response (the Go
+        struct has no `omitempty` tag) but may be an empty string when the
+        instance has no public hostname (`ingressHost` and
+        `opencodeTerminalHost` are both empty). The other two fields use
+        `omitempty` and are omitted entirely when the surface is not
+        externally exposed.
       properties:
         serverPassword:
           type: string
           description: >
             opencode's basic-auth password (and ttyd's for Claude/Codex).
-            Always populated once the Secret exists.
+            Always serialized in the JSON response but may be empty when
+            the instance has no public hostname.
         codeServerPassword:
           type: string
           description: >
-            Only populated when code-server is enabled and has a public
-            host.
+            Only present when code-server is enabled and has a public
+            host; omitted otherwise.
         browserPassword:
           type: string
           description: >
-            Only populated when the browser sidecar is enabled and has a
-            public host.
-      required:
-        - serverPassword
+            Only present when the browser sidecar is enabled and has a
+            public host; omitted otherwise.
 
   responses:
     BadRequest:

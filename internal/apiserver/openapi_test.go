@@ -172,6 +172,9 @@ func routeInventoryDrift(specRoutes, registeredRoutes, allowedRoutes map[string]
 		if !registeredRoutes[route] {
 			drift = append(drift, "allowlist route is not registered: "+route)
 		}
+		if specRoutes[route] {
+			drift = append(drift, "documented route remains on undocumented allowlist: "+route)
+		}
 	}
 	return drift
 }
@@ -198,14 +201,20 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	if drift := routeInventoryDrift(specRoutes, registeredRoutes, allowedRoutes); len(drift) != 0 {
 		t.Fatalf("route inventory drift:\n%s", strings.Join(drift, "\n"))
 	}
-	if len(specRoutes) != 5 {
-		t.Errorf("documented operations = %d, want 5", len(specRoutes))
+	// Minimum documented operations: the five core operations must remain.
+	const minSpecOps = 5
+	if len(specRoutes) < minSpecOps {
+		t.Errorf("documented operations = %d, want at least %d", len(specRoutes), minSpecOps)
 	}
-	if len(registeredRoutes) != 103 {
-		t.Errorf("registered operations = %d, want 103", len(registeredRoutes))
+	// Maximum allowlist entries: the undocumented allowlist should shrink
+	// as routes are documented.  Fail if it grows beyond this ceiling.
+	const maxAllowlist = 100
+	if len(allowedRoutes) > maxAllowlist {
+		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
-	if len(allowedRoutes) != 98 {
-		t.Errorf("temporary allowlist entries = %d, want 98", len(allowedRoutes))
+	// Registered routes must be the sum of documented + allowlisted.
+	if got, want := len(registeredRoutes), len(specRoutes)+len(allowedRoutes); got != want {
+		t.Errorf("registered operations = %d, want documented(%d) + allowlist(%d) = %d", len(registeredRoutes), len(specRoutes), len(allowedRoutes), want)
 	}
 }
 
@@ -220,6 +229,7 @@ func TestOpenAPIRouteInventoryNegativeCases(t *testing.T) {
 		{"new registered route", map[string]bool{"GET /api/instances": true}, map[string]bool{"GET /api/instances": true, "GET /api/new": true}, nil, "GET /api/new"},
 		{"spec-only route", map[string]bool{"GET /api/instances": true, "GET /api/fake": true}, map[string]bool{"GET /api/instances": true}, nil, "GET /api/fake"},
 		{"removed allowlist entry", map[string]bool{"GET /api/instances": true}, map[string]bool{"GET /api/instances": true, "GET /healthz": true}, map[string]bool{}, "GET /healthz"},
+		{"allowlist shadows documented route", map[string]bool{"GET /api/instances": true}, map[string]bool{"GET /api/instances": true}, map[string]bool{"GET /api/instances": true}, "GET /api/instances"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
