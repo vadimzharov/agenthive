@@ -430,7 +430,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
       .then(setGatingSettings)
       .catch(() => setGatingSettings({}));
     api
-      .getBuildkitSettings()
+      .getBuildkitIsolation()
       .then((s) => setBuildkitIsolationSetting(s.isolation || ""))
       .catch(() => setBuildkitIsolationSetting(""));
     api

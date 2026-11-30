@@ -39,6 +39,7 @@ usage() {
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
         '  --rows LIST             Comma-separated row names or all (default: all)' \
+        '  --prefix PREFIX         Explicit unique instance-name prefix' \
         '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
         '  --state FILE            State file from pre-upgrade (required for post-upgrade/cleanup)' \
         '  --prev-tag TAG          Previous release chart tag (default: highest stable v* below running version)' \
@@ -380,9 +381,22 @@ make_state() {
         PREFIX=$(jq -r '.prefix // empty' "$STATE_PATH")
         [[ -n "$PREFIX" ]] || die 'state file has no run prefix'
     else
-        PREFIX="rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"
+        PREFIX=${PREFIX:-"rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"}
+        if [[ -n "$STATE_FILE" && -s "$STATE_FILE" ]]; then
+            die "new run state file must be empty: $STATE_FILE"
+        fi
         STATE_PATH=${STATE_FILE:-$(mktemp "${TMPDIR:-/tmp}/release-smoke-state.XXXXXX")}
+        [[ "$PREFIX" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]] || die 'prefix must be a DNS-safe name prefix'
         (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
+    fi
+}
+
+check_prefix_unused() {
+    [[ "$PHASE" == post-upgrade || "$PHASE" == cleanup ]] && return 0
+    local existing
+    existing=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || die 'could not list instances to check run prefix'
+    if jq -e --arg prefix "$PREFIX-" '[.[] | select(.spec.name | startswith($prefix))] | length > 0' <<<"$existing" >/dev/null; then
+        die "prefix is already in use: $PREFIX"
     fi
 }
 
@@ -1386,6 +1400,32 @@ run_delete_row() {
         return 0
     fi
 
+    # Validate the entire state before the first DELETE. This fails closed
+    # for stale, duplicated, missing, or foreign IDs.
+    local id_json instance name count
+    declare -A seen_delete_ids=()
+    instance=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || {
+        fail_row "$row" "$((SECONDS-start))s" 'could not list instances to validate deletion state'
+        return 0
+    }
+    for id in "${ids_to_delete[@]}"; do
+        if [[ -n "${seen_delete_ids[$id]:-}" ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "duplicate ID in state: $id"
+            return 0
+        fi
+        seen_delete_ids[$id]=1
+        count=$(jq --arg id "$id" '[.[] | select(.spec.id == $id)] | length' <<<"$instance")
+        if [[ "$count" != 1 ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "state ID $id is absent or ambiguous"
+            return 0
+        fi
+        name=$(jq -r --arg id "$id" '.[] | select(.spec.id == $id) | .spec.name' <<<"$instance")
+        if [[ "$name" != "$PREFIX"-* ]]; then
+            fail_row "$row" "$((SECONDS-start))s" "state ID $id does not belong to prefix $PREFIX"
+            return 0
+        fi
+    done
+
     # Delete each instance via API (never kubectl delete).
     for id in "${ids_to_delete[@]}"; do
         local http_code
@@ -1968,6 +2008,7 @@ parse_args() {
             --cluster-name) (($# >= 2)) || die 'missing --cluster-name value'; CLUSTER_NAME=$2; shift 2 ;;
             --namespace) (($# >= 2)) || die 'missing --namespace value'; NAMESPACE=$2; shift 2 ;;
             --rows) (($# >= 2)) || die 'missing --rows value'; ROWS=$2; shift 2 ;;
+            --prefix) (($# >= 2)) || die 'missing --prefix value'; PREFIX=$2; shift 2 ;;
             --phase) (($# >= 2)) || die 'missing --phase value'; PHASE=$2; shift 2 ;;
             --state) (($# >= 2)) || die 'missing --state value'; STATE_FILE=$2; shift 2 ;;
             --prev-tag) (($# >= 2)) || die 'missing --prev-tag value'; PREV_TAG=$2; shift 2 ;;
@@ -1997,6 +2038,7 @@ main() {
     make_state
     trap cleanup EXIT INT TERM
     start_port_forward
+    check_prefix_unused
 
     if [[ "$PHASE" == pre-upgrade ]]; then
         # Pre-upgrade creates agents, saves manifests, and exits.

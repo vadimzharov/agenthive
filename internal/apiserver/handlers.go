@@ -323,8 +323,6 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if resolveCredentialRequestNames(w, r, s.creds, nil, &req.SSHCredentialID, &req.SSHCredentialName, &req.EnvCredentialIDs, &req.EnvCredentialNames, &req.DockerConfigCredentialIDs, &req.DockerConfigCredentialNames) != nil {
 		return
 	}
-	usedFlat := instances.HasFlatCapabilityFields(&req)
-
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
@@ -341,9 +339,6 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
-		}
-		if usedFlat {
-			w.Header().Set("Deprecation", "true")
 		}
 		writeJSON(w, acceptedOr(r, http.StatusCreated), inst)
 	}
@@ -444,8 +439,6 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		req.SSHCredentialID = &sshID
 		req.SSHCredentialName = nil
 	}
-	usedFlat := instances.HasFlatCapabilityFieldsUpdate(&req)
-
 	ctx, cancel := detachedContext(r, mutatingHandlerTimeout)
 	defer cancel()
 
@@ -464,9 +457,6 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err)
 			return
-		}
-		if usedFlat {
-			w.Header().Set("Deprecation", "true")
 		}
 		writeJSON(w, acceptedOr(r, http.StatusOK), inst)
 	}
@@ -1344,12 +1334,22 @@ func (s *Server) handleListHarnessToolImages(w http.ResponseWriter, r *http.Requ
 // a 500: it's a validation problem with the request, not a cluster-side
 // failure.
 func (s *Server) handleSetHarnessToolImages(w http.ResponseWriter, r *http.Request) {
-	var req []instances.HarnessToolImage
+	var req []struct {
+		Name        string `json:"name"`
+		Repository  string `json:"repository"`
+		Tag         string `json:"tag"`
+		Description string `json:"description"`
+		IsDefault   bool   `json:"isDefault"`
+	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.agentSettings.SetHarnessToolImages(r.Context(), req); err != nil {
+	images := make([]instances.HarnessToolImage, len(req))
+	for i, image := range req {
+		images[i] = instances.HarnessToolImage{Name: image.Name, Repository: image.Repository, Tag: image.Tag, Description: image.Description, IsDefault: image.IsDefault}
+	}
+	if err := s.agentSettings.SetHarnessToolImages(r.Context(), images); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
@@ -2130,6 +2130,47 @@ func (s *Server) handleValidateCapability(w http.ResponseWriter, r *http.Request
 	}
 
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (s *Server) handleSetCapabilitySkill(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	c := instances.FindCatalogCapability(id)
+	if c == nil {
+		writeError(w, http.StatusNotFound, fmt.Errorf("built-in capability %q not found", id))
+		return
+	}
+	var req struct {
+		Content string `json:"content"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	labels, err := s.agentSettings.GetHarnessCapabilityLabels(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	info := c.DescribeForCatalog(true, instances.UserFieldGatingSettings{}, labels, nil)
+	if info.Skill == nil {
+		writeError(w, http.StatusBadRequest, fmt.Errorf("capability %q has no built-in skill", id))
+		return
+	}
+	current, err := s.agentSettings.GetHarnessSkills(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	all := make(map[string]string, len(current))
+	for name, skill := range current {
+		all[name] = skill.Content
+	}
+	all[info.Skill.Name] = req.Content
+	if err := s.agentSettings.SetHarnessSkills(r.Context(), all); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	s.handleGetCapability(w, r)
 }
 
 // handleGetCapabilityFleetSettings returns the fleet settings schema and

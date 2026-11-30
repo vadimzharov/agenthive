@@ -221,23 +221,23 @@ const CAPABILITIES = [
     abbr: "TOOLS",
     labelKey: "toolboxLabel",
     label: "toolbox",
-    isOn: (inst) => inst.toolboxEnabled !== false && !inst.spec.toolboxDisabled,
+    isOn: (inst) => inst.spec.capabilities?.toolbox != null,
     tip: (inst) =>
       `toolbox: on${inst.spec.toolsImageRepository ? ` — ${inst.spec.toolsImageRepository}:${inst.spec.toolsImageTag}` : ""}`,
   },
-  { key: "buildkitEnabled", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd" },
-  { key: "registryEnabled", abbr: "REG", labelKey: "registryLabel", label: "registry" },
-  { key: "k8sSandboxEnabled", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox" },
-  { key: "k8sAwarenessEnabled", abbr: "K8S", labelKey: "k8sAwarenessLabel", label: "k8s-awareness" },
-  { key: "codeServerEnabled", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server" },
+  { key: "buildkit", abbr: "BK", labelKey: "buildkitLabel", label: "buildkitd" },
+  { key: "registry", abbr: "REG", labelKey: "registryLabel", label: "registry" },
+  { key: "k8s-sandbox", abbr: "SBX", labelKey: "k8sSandboxLabel", label: "k8s-sandbox" },
+  { key: "k8s-awareness", abbr: "K8S", labelKey: "k8sAwarenessLabel", label: "k8s-awareness" },
+  { key: "code-server", abbr: "IDE", labelKey: "codeServerLabel", label: "code-server" },
   {
     key: "terminal",
     abbr: "TTY",
     labelKey: "terminalLabel",
     label: "terminal",
-    isOn: (inst) => !!inst.terminalEnabled,
+    isOn: (inst) => inst.spec.capabilities?.terminal != null,
   },
-  { key: "browserEnabled", abbr: "WEB", labelKey: "browserLabel", label: "browser" },
+  { key: "browser", abbr: "WEB", labelKey: "browserLabel", label: "browser", isOn: (inst) => inst.spec.capabilities?.browser != null },
 ];
 
 // Mirrors PhaseBadge's own phase->hue mapping (ui/badge.jsx) so the hub's

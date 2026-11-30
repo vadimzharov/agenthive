@@ -47,7 +47,7 @@ export function ToolboxImagesTable({ instances = [] }) {
     setError("");
     setSaving(true);
     try {
-      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), comment: img.description?.trim() || img.comment?.trim() || "", isDefault: !!img.isDefault })));
+      const saved = await api.setHarnessToolImages(images.map((img) => ({ name: img.name.trim(), repository: img.repository.trim(), tag: img.tag.trim(), description: img.description?.trim() || "", isDefault: !!img.isDefault })));
       setImages(saved);
       setJustSaved(true);
     } catch (err) {

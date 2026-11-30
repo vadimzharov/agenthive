@@ -20,7 +20,7 @@ import React from "react";
 export function AgentBrowserPage({ instance }) {
   const name = instance.spec.name;
   const id = instance.spec.id;
-  const hasBrowser = instance.spec.browserEnabled === true;
+  const hasBrowser = instance.spec.capabilities?.browser != null;
   const isRunning = instance.phase === "Running";
 
   if (!hasBrowser) {

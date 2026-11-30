@@ -6,7 +6,7 @@ export const SURFACE_AUTH = {
 };
 
 export function surfaceUrls(instance) {
-  const mainIsTTY = !!instance.terminalEnabled && !instance.spec.opencodeTerminalEnabled;
+  const mainIsTTY = ["claude", "codex"].includes(instance.spec.agentType) || instance.spec.capabilities?.terminal != null;
   return {
     terminal: { href: mainIsTTY ? instance.url : instance.opencodeTerminalUrl, surface: "tty" },
     webUi: { href: mainIsTTY ? "" : instance.url, surface: "ui" },

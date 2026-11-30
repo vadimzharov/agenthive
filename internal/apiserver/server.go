@@ -325,10 +325,8 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/routing", admin, s.handleGetRoutingSettings)
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 
-
 	s.route("GET /api/settings/capability-namespace-defaults", admin, s.handleGetCapabilityNamespaceDefaults)
 	s.route("PUT /api/settings/capability-namespace-defaults", admin, s.handleSetCapabilityNamespaceDefaults)
-
 
 	s.route("GET /api/settings/llm-endpoints", user, s.handleGetLLMEndpoints)
 	s.route("PUT /api/settings/llm-endpoints", admin, s.handleSetLLMEndpoints)
@@ -343,6 +341,7 @@ func (s *Server) routes() {
 	s.route("POST /api/capabilities/{id}/validate", admin, s.handleValidateCapability)
 	s.route("GET /api/capabilities/{id}/definition", admin, s.handleGetCapabilityDefinition)
 	s.route("POST /api/capabilities/{id}/reset", admin, s.handleResetCapability)
+	s.route("PUT /api/capabilities/{id}/skill", admin, s.handleSetCapabilitySkill)
 	s.route("GET /api/capabilities/{id}/fleet-settings", admin, s.handleGetCapabilityFleetSettings)
 	s.route("PUT /api/capabilities/{id}/fleet-settings", admin, s.handleSetCapabilityFleetSettings)
 	s.route("GET /api/capabilities/buildkit/isolation", user, s.handleGetBuildkitIsolationSettings)

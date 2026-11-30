@@ -357,13 +357,13 @@ type HarnessToolImage struct {
 	Name        string `json:"name"`
 	Repository  string `json:"repository"`
 	Tag         string `json:"tag"`
-	Comment     string `json:"comment"`
+	Comment     string `json:"-"`
 	Description string `json:"description"`
 	IsDefault   bool   `json:"isDefault"`
 }
 
-// MarshalJSON outputs both 'comment' and 'description' with the same value,
-// for the deprecation window where both fields are supported.
+// MarshalJSON emits the current public toolbox image contract. Comment is
+// retained only for decoding catalogs written by older releases.
 func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 	val := h.Description
 	if val == "" {
@@ -373,7 +373,6 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		Name        string `json:"name"`
 		Repository  string `json:"repository"`
 		Tag         string `json:"tag"`
-		Comment     string `json:"comment"`
 		Description string `json:"description"`
 		IsDefault   bool   `json:"isDefault"`
 	}
@@ -381,7 +380,6 @@ func (h HarnessToolImage) MarshalJSON() ([]byte, error) {
 		Name:        h.Name,
 		Repository:  h.Repository,
 		Tag:         h.Tag,
-		Comment:     val,
 		Description: val,
 		IsDefault:   h.IsDefault,
 	})

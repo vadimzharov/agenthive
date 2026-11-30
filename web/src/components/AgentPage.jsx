@@ -81,7 +81,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   }
 
   const name = instance.spec.name;
-  const hasBrowser = instance.spec.browserEnabled === true;
+  const hasBrowser = instance.spec.capabilities?.browser != null;
   const isTask = instance.spec.mode === "task";
   const isFinishedTask = isTask && (instance.taskStatus === "Succeeded" || instance.taskStatus === "Failed");
   const isStopped = instance.spec.stopped === true;
@@ -283,7 +283,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
           </span>
         </div>
       )}
-      {instance.spec.buildkitEnabled && instance.buildkitIsolation === "privileged" && (
+      {instance.spec.capabilities?.buildkit != null && instance.buildkitIsolation === "privileged" && (
         <div className="flex items-center gap-2 bg-red-500/10 px-6 py-1.5 text-xs text-red-300 shrink-0 border-b border-border">
           <TriangleAlert className="h-3.5 w-3.5 shrink-0" />
           <span>

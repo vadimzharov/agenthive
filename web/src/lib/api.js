@@ -266,13 +266,6 @@ export const api = {
       body: JSON.stringify({ domain, exposeByDefault }),
     }),
 
-  getK8sSandboxSettings: () => request("/api/settings/k8s-sandbox"),
-  setK8sSandboxSettings: (payload) =>
-    request("/api/settings/k8s-sandbox", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
 
   getLLMEndpoints: () => request("/api/settings/llm-endpoints"),
   setLLMEndpoints: (payload) =>
@@ -306,29 +299,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getHarnessCapabilityImages: () => request("/api/settings/harness-capability-images"),
-  setHarnessCapabilityImages: (payload) =>
-    request("/api/settings/harness-capability-images", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
-
-  getHarnessCapabilityResources: () => request("/api/settings/harness-capability-resources"),
-  setHarnessCapabilityResources: (payload) =>
-    request("/api/settings/harness-capability-resources", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
-
-  getBuildkitSettings: () => request("/api/settings/buildkit"),
-  setBuildkitSettings: (payload) =>
-    request("/api/settings/buildkit", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
+  getBuildkitIsolation: () => request("/api/capabilities/buildkit/isolation"),
 
   getCapabilities: () => request("/api/capabilities"),
   getCapability: (id) => request(`/api/capabilities/${encodeURIComponent(id)}`),
@@ -357,22 +328,27 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
     }),
-
-  getHarnessCapabilityLabels: () => request("/api/settings/harness-capability-labels"),
-  setHarnessCapabilityLabels: (payload) =>
-    request("/api/settings/harness-capability-labels", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+  setCapabilitySkill: (id, content) =>
+    request(`/api/capabilities/${encodeURIComponent(id)}/skill`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }),
     }),
 
-  getHarnessSkills: () => request("/api/settings/harness-skills"),
-  setHarnessSkills: (payload) =>
-    request("/api/settings/harness-skills", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    }),
+  getHarnessCapabilityLabels: async () => {
+    const capabilities = await request("/api/capabilities");
+    const keys = { toolbox: "toolboxLabel", terminal: "terminalLabel", browser: "browserLabel", buildkit: "buildkitLabel", registry: "registryLabel", "code-server": "codeServerLabel", "k8s-sandbox": "k8sSandboxLabel" };
+    return Object.fromEntries(capabilities.map((cap) => [keys[cap.id], cap.hiveLabel]).filter(([key]) => key));
+  },
+  setHarnessCapabilityLabels: async (payload) => {
+    const keys = { toolbox: "toolboxLabel", terminal: "terminalLabel", browser: "browserLabel", buildkit: "buildkitLabel", registry: "registryLabel", "code-server": "codeServerLabel", "k8s-sandbox": "k8sSandboxLabel" };
+    const capabilities = Object.entries(keys);
+    const saved = await Promise.all(capabilities.map(async ([id, key]) => {
+      const result = await request(`/api/capabilities/${encodeURIComponent(id)}/fleet-settings`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: { label: payload[key] ?? "" } }),
+      });
+      return [key, result.values.label];
+    }));
+    return Object.fromEntries(saved);
+  },
 
   getUserFieldGatingSettings: () => request("/api/settings/user-field-gating"),
   setUserFieldGatingSettings: (payload) =>
