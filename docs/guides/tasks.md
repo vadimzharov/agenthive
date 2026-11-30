@@ -39,10 +39,12 @@ task prompt; it is not a shell command. The example below assumes you have
 created an env credential accessible to the caller, with a key named
 `LLM_API_KEY`, and know its stable ID, gateway base URL, and model ID. Replace
 the synthetic placeholders before running it. The OpenCode gateway maps that
-credential to the generated provider. Alternatively, restore a saved OpenCode
-config with a working provider/login using `restoreConfigFromId`; in that case
-omit the gateway fields and env credential if the saved config supplies the
-provider authentication. See the [create fields](../api.md#create-request-fields)
+credential to the generated provider. Alternatively, restore an OpenCode saved
+config with provider configuration using `restoreConfigFromId`; saved configs
+contain config files only and do not include login or session state. Attach the
+provider's required environment credential (for example, `LLM_API_KEY` for the
+generated gateway provider), or use another supported noninteractive
+authentication method for the task. See the [create fields](../api.md#create-request-fields)
 for all options.
 
 ```sh
@@ -192,9 +194,12 @@ next.
 ## Tasks submitted to a persistent agent
 
 These tasks run on an existing `persistent` instance in `Running` phase. It
-must also have a working provider/login; `Running` reports lifecycle state and
-does not prove the agent can authenticate to a model provider. They do not
-create another instance. `POST /api/instances/{id}/tasks` requires one
+must also have working provider authentication; `Running` reports lifecycle
+state and does not prove the agent can authenticate to a model provider. An
+OpenCode saved config provides provider configuration only, so its required
+credential or another supported noninteractive authentication method must
+already be available on the instance. They do not create another instance.
+`POST /api/instances/{id}/tasks` requires one
 JSON object with `instructions` (1 byte to 64 KiB). Optional `repos` entries
 need toolbox and an attached SSH credential; optional `workdir` must resolve
 under `/workspace` (default `/workspace/tasks/<task-id>`); `timeoutSeconds`

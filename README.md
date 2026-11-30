@@ -33,8 +33,9 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
   logins once, attach them to any instance. Values are never shown again.
 - **LLM gateways.** Point agents at LiteLLM or any OpenAI/Anthropic-compatible
   proxy, configured centrally.
-- **Saved configs.** Keep an agent's login and session history and start new
-  instances from it.
+- **Saved configs.** Keep agent configuration and, for Claude Code and Codex,
+  login and session history to start new instances from. OpenCode saves
+  provider configuration files only.
 - **Repositories.** Clone SSH repositories into the workspace at creation.
 - **Multi-user support.** Three auth modes (`none`, `local`, `proxy`) with role-based access, instance ownership, credential/repository sharing, field gating for non-admins, and optional network isolation between users' agents.
 - **Says what's wrong.** A Degraded or failed agent shows the reason inline
