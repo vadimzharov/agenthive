@@ -16,9 +16,9 @@ with throwaway data (`example.com` hostnames, fake credentials).
 
 ### Name
 
-A DNS-1123 label (lowercase letters, digits, hyphens). Used as the display
-name and lookup key. **Cannot be changed after creation** — it is not present
-in the update request.
+A DNS-1123 label (lowercase letters, digits, hyphens, up to 63 characters).
+Used as the display name and lookup key. **Cannot be changed after creation**
+— it is not present in the update request.
 
 Each instance gets its own Kubernetes namespace, `hive-<id>`, where the ID is
 a random 12-character string chosen by AgentHive. The instance name is never
@@ -129,13 +129,14 @@ using the Config size setting. Task mode has no data PVC:
 
 Config and data use `emptyDir` in task mode, except restored config uses a
 PVC; workspace always uses a PVC. The size fields can be submitted on edit,
-but updating a persistent agent re-renders the StatefulSet's claim templates.
-Kubernetes treats those specifications as immutable, so a size change can
-cause the Helm update to fail instead of resizing existing PVCs. The task
-workspace and restored-config PVCs are not resized by this edit path. The
-StorageClass is **create-only**.
-PVC growth requires StorageClass/provider expansion support; shrinking claims
-is not supported. See [Storage](storage.md)
+but updating a persistent agent re-renders the StatefulSet's claim
+specifications. Kubernetes treats those specifications as immutable, so a
+size change can cause the Helm update to fail instead of resizing existing
+PVCs. Task workspace PVCs are created by an install-only hook, and restored
+config PVCs are created before install; neither is resized by the edit path.
+The StorageClass is **create-only**. PVC growth through a separate supported
+PVC expansion operation depends on StorageClass/provider support; shrinking
+claims is not supported. See [Storage](storage.md)
 for retention behavior and the full volume inventory.
 
 ### Volume retention
@@ -222,7 +223,8 @@ Attach one or more git repositories to clone at creation time:
 - With one repo, it clones into `/workspace` by default; the **Clone into
   a subdirectory** checkbox puts it in `/workspace/<repo-name>`. With two or
   more repos, each always gets its own `/workspace/<repo-name>` directory;
-  the checkbox is only shown for a single repo.
+  the checkbox is only shown for a single repo. Repo directory names are
+  derived from the repository URL and normalized to a safe path component.
 
 ![Repository picker dialog](images/new-instance-repo-picker.png)
 
@@ -250,9 +252,9 @@ settings; the table's editability column applies only to persistent agents.
 | **Browser** | persistent, task | Yes | Yes | Chromium with CDP in both modes; persistent mode also has an embedded noVNC view and optional external URL. Task mode has no browser web UI, Service, or external URL; a Browser tab may still be listed while its Job runs but has no Service behind it. Chromium's own sandbox is disabled; see [Security notes](security.md). |
 | **Browser (headless)** | persistent, task | Yes | Yes | Chromium sidecar for CDP only; no web UI. Mutually exclusive with Browser. |
 | **code-server IDE** | persistent only | No | Yes, but enabling/disabling may fail | VS Code web IDE sharing the workspace, with a separate data PVC. Direct external access needs a host; toggling it can hit immutable StatefulSet volume-claim changes. |
-| **Docker build (BuildKit)** | persistent, task | Yes | Yes | Adds buildkitd and a separate `hive-<id>-build` namespace/cache. The namespace enforces PSA `privileged`; BuildKit runtime isolation (rootless, Kata, or privileged) is configured separately. See [Security notes](security.md). |
-| **Container registry** | persistent, task | Yes | Yes | Adds an in-cluster registry in its own capability namespace; the built-in registry is unauthenticated and intended as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
-| **K8s Sandbox** | persistent, task | Yes | Yes | Adds a separate namespace with scoped admin access, subject to role gating and fleet settings. The namespace is retained or deleted on instance removal according to its separate fleet delete policy. Not an absolute escape boundary. |
+| **Docker build (BuildKit)** | persistent, task | Yes | Yes | Adds buildkitd and a separate `hive-<id>-build` namespace/cache. The namespace enforces PSA `privileged` regardless of isolation mode; BuildKit's runtime isolation (rootless, Kata, or privileged) is configured separately. See [Security notes](security.md). |
+| **Container registry** | persistent, task | Yes | Yes | Adds an in-cluster registry in `hive-<id>-registry`; the built-in registry is unauthenticated and intended as an internal push/pull target. NetworkPolicy limits rely on the cluster's CNI enforcing them. |
+| **K8s Sandbox** | persistent, task | Yes | Yes | Adds `hive-<id>-sandbox` with scoped admin access, subject to role gating and fleet settings. The namespace is retained or deleted on instance removal according to its separate fleet delete policy. Not an absolute escape boundary. |
 | **K8s Awareness** | persistent, task | No | Yes | Adds an informational skill only; no sidecar or Kubernetes API access. |
 
 ![Capability picker](images/new-instance-capability-picker.png)
@@ -429,10 +431,12 @@ creation; create a replacement instance to change their settings.
 The persistent-agent edit dialog is the same as create, with these differences:
 
 - **Name, agent type, mode, and storage class** are locked (create-only).
-  Runtime class, volume retention, and config/data/workspace size fields can
-  be edited; runtime-class changes roll the pod, while PVC expansion depends
-  on the storage provider. Capability settings can generally be edited too,
-  but toggling code-server can fail on immutable StatefulSet volume claims.
+  Runtime class and volume retention can be changed; runtime-class changes
+  roll the pod. Persistent-agent size fields can be submitted, but changing
+  them can make the Helm update fail because StatefulSet claim templates are
+  immutable; this edit path does not resize existing PVCs. Capability settings
+  can generally be edited too, but toggling code-server can fail on immutable
+  StatefulSet volume claims.
 - Blue dots on changed tabs indicate pending changes.
 - A **pending changes diff** shows what will change, with +/- badges
   for added/removed capabilities.

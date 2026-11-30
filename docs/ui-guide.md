@@ -384,7 +384,7 @@ The Advanced section contains:
 
 - **Runtime class** — which container runtime the pod runs under.
 - **Agent image** — the agent image (repository/tag, auto-filled from the agent's default on the Settings page). The toolbox image isn't here: it's the Toolbox row on the Capabilities step.
-- **Storage** — PVC sizes for the config, data and workspace volumes, and [volume retention](#volume-retention).
+- **Storage** — config/data/workspace size requests and [volume retention](#volume-retention). Persistent instances use PVCs for all three; task instances use `emptyDir` for config and data (unless restoring a saved config) and a PVC for workspace. Changing persistent-agent sizes can make the Helm update fail because StatefulSet claim templates are immutable; task workspace and restored-config PVCs are not resized by this edit path.
 - **Exposure** — the agent UI's public hostname (see [Hostnames](#hostnames)) and, for opencode, its server password.
 - **opencode.json** (opencode only) — see [Editing opencode.json](#editing-opencodejson).
 
