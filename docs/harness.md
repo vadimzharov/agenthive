@@ -46,13 +46,19 @@ available even when the toolbox is off.
 **Entrypoint behavior.** All three entrypoints (opencode, Claude, Codex)
 run directly as UID 1000 (non-root). None of them has a root phase — no
 `su-exec`, no user creation — the container starts as the agent user.
-The dashboard's Bash (root) tab is a documented exception that runs inside
-the instance container via `pods/exec`, bypassing the entrypoint entirely;
-see [Security notes](security.md).
+The dashboard's two shell tabs (Bash and Bash agent UID) both use
+`pods/exec` to start a shell as the container's UID 1000, bypassing the
+entrypoint script. Neither tab runs as root or drops privileges via
+`su-exec`; the container is already non-root from
+`securityContext.runAsUser: 1000`.
 
-**Persistent vs. ephemeral storage.** Each instance has PVCs for workspace,
-config, and data that survive pod restarts. Everything else (the agent
-process state, `/tmp`, emptyDir volumes) is ephemeral.
+**Persistent vs. ephemeral storage.** Persistent instances (StatefulSet)
+have PVCs for workspace, config, and data that survive pod restarts.
+Task-mode instances (Job) use a PVC for workspace only; config and data
+are `emptyDir` volumes that are discarded when the job completes
+(unless `restoreConfig` is enabled, which creates a standalone config
+PVC). Everything else (the agent process state, `/tmp`, other emptyDir
+volumes) is ephemeral in both modes.
 
 ## Default isolation (what every instance gets)
 

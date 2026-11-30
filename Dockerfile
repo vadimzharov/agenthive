@@ -13,7 +13,7 @@ FROM --platform=linux/amd64 python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc524
 WORKDIR /src
 COPY mkdocs.yml ./mkdocs.yml
 COPY docs/requirements.lock ./requirements.lock
-COPY docs/index.md docs/installation.md docs/ui-guide.md docs/security.md docs/agent-lifecycle.md docs/api.md ./docs/
+COPY docs/index.md docs/installation.md docs/ui-guide.md docs/security.md docs/agent-lifecycle.md docs/api.md docs/harness.md ./docs/
 COPY docs/images/ ./docs/images/
 COPY docs/js/iframe-worker-shim.js docs/js/iframe-worker-LICENSE.txt ./docs/js/
 COPY docs/mkdocs_hooks.py ./docs/mkdocs_hooks.py
