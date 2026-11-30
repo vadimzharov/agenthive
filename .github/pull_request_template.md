@@ -8,7 +8,7 @@ Closes #
 
 ## Docs
 
-<!-- Updated: <pages or openapi.yaml> — or "No update needed: <reason>" -->
+<!-- Updated: <pages or API reference> — or "No update needed: <reason>" -->
 
 ## Upgrade notes
 

@@ -231,9 +231,9 @@ Don't commit straight to `main` for issue work. Per issue:
    that `docs/` publishes to the built-in docs site (`/docs/`) and the
    public site — docs text must never contain internal hostnames,
    registry hosts, or IPs (the same rule that applies to GitHub text).
-   Session/user instructions (system prompt) override repo guidance when
-   they conflict; the same-PR rule applies to the work you are
-   authorized to do.
+   Explicit user or session instructions override repo guidance when
+    they conflict; the same-PR rule applies to the work you are
+    authorized to do.
 7. Leave the `in-progress` label on while your PR is open, so nobody else
    picks the issue up. Remove it only if you stop without opening a PR.
 
