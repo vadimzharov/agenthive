@@ -6,6 +6,8 @@ serving it.
 
 ## Product guide
 
+- [Getting started](guides/getting-started.md): find your way around AgentHive and create an agent.
+- [Conventions](guides/conventions.md): API authentication, requests, and safe client behavior.
 - [The configurable harness](harness.md): how AgentHive assembles an isolated environment per instance.
 - [Install and upgrade AgentHive](installation.md)
 - [Use the admin UI](ui-guide.md)

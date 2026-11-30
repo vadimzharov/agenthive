@@ -434,11 +434,13 @@ AgentHive has validated and saved the change. The body is the
 applies the change in the background, and keeps at it if AgentHive restarts
 in the meantime.
 
-To see the outcome, poll `GET /api/instances/{id}` until
-`observedRequestId` equals that `requestId` (for a delete, until it returns
-`404`). Then `applyError` is empty if it worked, or says why it failed. A
-failed change stays saved, and AgentHive keeps retrying; send a corrected
-change, or delete the instance.
+To see the outcome of a create or update, poll `GET /api/instances/{id}` until
+`observedRequestId` equals that `requestId`. Then `applyError` is empty if it
+worked, or says why it failed. A failed change stays saved, and AgentHive
+keeps retrying; send a corrected change, or delete the instance. A delete
+removes the instance, so it does not use this `observedRequestId` polling
+loop: with an asynchronous delete, check until `GET /api/instances/{id}`
+returns `404`, or send `?wait=true` and wait for `204 No Content`.
 
 Validation errors still come back right away (`400`, `409`), before anything
 is saved.
@@ -452,13 +454,16 @@ curl -s -X PUT "$AH/api/instances/demo-claude?wait=true" -H 'Content-Type: appli
   | jq '{phase, restartPending}'
 ```
 
-The same poll without `wait`:
+The same update poll without `wait` (using an instance ID):
 
 ```sh
-req=$(curl -s -X PUT $AH/api/instances/demo-claude -H 'Content-Type: application/json' \
+req=$(curl -s -X PUT "$AH/api/instances/$INSTANCE_ID" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
   -d '{"capabilities":{"browser":{"web":{"external":true}}}}' | jq -r .requestId)
-until [ "$(curl -s $AH/api/instances/demo-claude | jq -r .observedRequestId)" = "$req" ]; do sleep 1; done
-curl -s $AH/api/instances/demo-claude | jq '{phase, applyError}'
+until [ "$(curl -s "$AH/api/instances/$INSTANCE_ID" \
+  -H "Authorization: Bearer $AH_TOKEN" | jq -r .observedRequestId)" = "$req" ]; do sleep 1; done
+curl -s "$AH/api/instances/$INSTANCE_ID" -H "Authorization: Bearer $AH_TOKEN" \
+  | jq '{phase, applyError}'
 ```
 
 ### `GET /api/instances`

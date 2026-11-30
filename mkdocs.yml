@@ -17,6 +17,9 @@ exclude_docs: |
 nav:
   - Product guide:
       - Overview: index.md
+      - Guides:
+          - Getting started: guides/getting-started.md
+          - Conventions: guides/conventions.md
       - Concepts:
           - The harness: harness.md
       - Installation: installation.md

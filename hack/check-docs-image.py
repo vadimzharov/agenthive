@@ -9,6 +9,8 @@ if len(sys.argv) != 2:
 
 expected = {
     "app/docs/index.html",
+    "app/docs/guides/getting-started/index.html",
+    "app/docs/guides/conventions/index.html",
     "app/docs/api/index.html",
     "app/docs/storage/index.html",
     "app/docs/external-urls/index.html",
