@@ -205,7 +205,7 @@ export function AgentsPage({
         <div>
           <h2 className="text-lg font-semibold">Agents</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Every provisioned agent instance -- one Helm release and isolated namespace each.
+            Each agent runs in its own isolated environment.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -389,8 +389,8 @@ export function AgentsPage({
         title={`Delete "${deleteTarget?.spec.name ?? ""}"?`}
         description={
           deleteTarget?.spec.volumeRetentionPolicy === "retain"
-            ? "This deletes the instance and its namespace. The PVs backing config, data, workspace and code-server-data will be retained (Released) and can be recovered with kubectl. Build cache and local registry PVs are deleted permanently."
-            : "This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
+            ? "This deletes the instance namespace and PVCs. Bound config, data, workspace, and editor PVs are marked Retain and may be recovered; BuildKit and registry PVs are not included and follow their own reclaim policies."
+            : "This deletes the namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to those policies, so deletion may be irreversible."
         }
         onConfirm={confirmDelete}
       />
