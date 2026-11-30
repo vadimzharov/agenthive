@@ -233,6 +233,10 @@ type schemaDriftResult struct {
 	// and vice versa.
 	requiredInSpecButNotGo []string
 	requiredInGoButNotSpec []string
+	// missingRequiredAliases: wire aliases declared as required in the spec
+	// (e.g. legacy LLM fields accepted by a custom decoder) that are absent
+	// from the spec or have the wrong type.
+	missingRequiredAliases []string
 }
 
 // compareSchemaBidirectional runs the full bidirectional comparison for a
@@ -243,7 +247,14 @@ type schemaDriftResult struct {
 // explicitExtraInSpec: spec property names that exist in the spec but not
 // in the Go struct, documented as intentional exceptions (e.g. computed
 // fields only surfaced at the Instance level).
-func compareSchemaBidirectional(spec *openapi3.Schema, specName string, fields []goFieldInfo, wantRequired map[string]bool, skipTypes map[string]bool, explicitExtraInSpec map[string]bool) *schemaDriftResult {
+//
+// requiredWireAliases: wire field names that must appear in the spec as
+// optional properties with the given types (e.g. legacy LLM aliases
+// accepted by a custom decoder).  These fields are exempt from Go struct-
+// field matching but ARE required to be present in the spec with correct
+// types.  Absent or incorrectly typed aliases are reported in
+// missingRequiredAliases.
+func compareSchemaBidirectional(spec *openapi3.Schema, specName string, fields []goFieldInfo, wantRequired map[string]bool, skipTypes map[string]bool, explicitExtraInSpec map[string]bool, requiredWireAliases map[string][]string) *schemaDriftResult {
 	specProps := specPropertyNames(spec)
 	specReq := specRequiredSet(spec)
 
@@ -288,6 +299,25 @@ func compareSchemaBidirectional(spec *openapi3.Schema, specName string, fields [
 		}
 	}
 
+	// Required wire aliases: must be present in spec with correct types.
+	for aliasName, wantTypes := range requiredWireAliases {
+		sp := spec.Properties[aliasName]
+		if sp == nil || sp.Value == nil {
+			res.missingRequiredAliases = append(res.missingRequiredAliases, fmt.Sprintf("%s: required wire alias %q not in spec", specName, aliasName))
+			continue
+		}
+		st := specTypes(sp.Value)
+		if st == nil {
+			res.missingRequiredAliases = append(res.missingRequiredAliases, fmt.Sprintf("%s: required wire alias %q has no type in spec", specName, aliasName))
+			continue
+		}
+		for _, wt := range wantTypes {
+			if !slices.Contains(st, wt) {
+				res.missingRequiredAliases = append(res.missingRequiredAliases, fmt.Sprintf("%s: required wire alias %q: spec %v missing required type %q", specName, aliasName, st, wt))
+			}
+		}
+	}
+
 	// Requiredness checks (only when wantRequired is non-nil).
 	if wantRequired != nil {
 		for req := range specReq {
@@ -307,12 +337,12 @@ func compareSchemaBidirectional(spec *openapi3.Schema, specName string, fields [
 
 // checkSchemaBidirectional runs compareSchemaBidirectional and emits test
 // errors for any drift found.  Use this for the positive drift tests.
-func checkSchemaBidirectional(t *testing.T, doc *openapi3.T, goType reflect.Type, specName string, wantRequired map[string]bool, skipTypes map[string]bool, explicitExtraInSpec map[string]bool) *schemaDriftResult {
+func checkSchemaBidirectional(t *testing.T, doc *openapi3.T, goType reflect.Type, specName string, wantRequired map[string]bool, skipTypes map[string]bool, explicitExtraInSpec map[string]bool, requiredWireAliases map[string][]string) *schemaDriftResult {
 	t.Helper()
 	spec := specSchema(t, doc, specName)
 	fields := goFields(goType)
 
-	res := compareSchemaBidirectional(spec, specName, fields, wantRequired, skipTypes, explicitExtraInSpec)
+	res := compareSchemaBidirectional(spec, specName, fields, wantRequired, skipTypes, explicitExtraInSpec, requiredWireAliases)
 
 	// Emit test errors for any drift.
 	for _, m := range res.missingInSpec {
@@ -329,6 +359,9 @@ func checkSchemaBidirectional(t *testing.T, doc *openapi3.T, goType reflect.Type
 	}
 	for _, r := range res.requiredInGoButNotSpec {
 		t.Errorf("%s: %q expected required but NOT in spec", specName, r)
+	}
+	for _, a := range res.missingRequiredAliases {
+		t.Errorf("%s: %s", specName, a)
 	}
 
 	return res
@@ -389,7 +422,15 @@ func TestSchemaDrift_CreateRequest(t *testing.T) {
 		"litellmSetDefault": true, // custom decoder alias → llmSetDefault
 	}
 
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.CreateRequest{}), "CreateRequest", wantRequired, skipTypes, extraInSpec)
+	// These aliases are required to appear in the spec as optional
+	// properties with correct types, despite not being Go struct fields.
+	requiredAliases := map[string][]string{
+		"litellmBaseUrl":    {"string"},
+		"litellmModels":     {"array"},
+		"litellmSetDefault": {"boolean", "null"},
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.CreateRequest{}), "CreateRequest", wantRequired, skipTypes, extraInSpec, requiredAliases)
 }
 
 func TestSchemaDrift_UpdateRequest(t *testing.T) {
@@ -412,7 +453,15 @@ func TestSchemaDrift_UpdateRequest(t *testing.T) {
 		"litellmSetDefault": true, // accepted by decoder but ignored on update
 	}
 
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.UpdateRequest{}), "UpdateRequest", wantRequired, skipTypes, extraInSpec)
+	// These aliases are required to appear in the spec as optional
+	// properties with correct types, despite not being Go struct fields.
+	requiredAliases := map[string][]string{
+		"litellmBaseUrl":    {"string"},
+		"litellmModels":     {"array"},
+		"litellmSetDefault": {"boolean", "null"},
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.UpdateRequest{}), "UpdateRequest", wantRequired, skipTypes, extraInSpec, requiredAliases)
 
 	// Pointer fields on UpdateRequest must allow null in OpenAPI 3.1.
 	pointerFields := []string{
@@ -458,7 +507,7 @@ func TestSchemaDrift_Instance(t *testing.T) {
 		"pendingReasons":     true, // []string, but spec may use $ref
 	}
 
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.Instance{}), "Instance", wantRequired, skipTypes, nil)
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.Instance{}), "Instance", wantRequired, skipTypes, nil, nil)
 }
 
 func TestSchemaDrift_StoredSpec(t *testing.T) {
@@ -495,7 +544,7 @@ func TestSchemaDrift_StoredSpec(t *testing.T) {
 
 	// StoredSpec has no extra-in-spec exceptions. opencodeConfigEffective
 	// and opencodeConfigRegenerated belong on Instance, not StoredSpec.
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.StoredSpec{}), "StoredSpec", wantRequired, skipTypes, nil)
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.StoredSpec{}), "StoredSpec", wantRequired, skipTypes, nil, nil)
 }
 
 func TestSchemaDrift_TaskSummary(t *testing.T) {
@@ -509,7 +558,7 @@ func TestSchemaDrift_TaskSummary(t *testing.T) {
 
 	skipTypes := map[string]bool{}
 
-	res := checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskSummary{}), "TaskSummary", wantRequired, skipTypes, nil)
+	res := checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskSummary{}), "TaskSummary", wantRequired, skipTypes, nil, nil)
 
 	// TaskSummary uses "status", NOT "phase" (common mistake from Instance.Phase).
 	if spec := specSchema(t, doc, "TaskSummary"); spec.Properties["phase"] != nil {
@@ -531,7 +580,7 @@ func TestSchemaDrift_InstancePasswords(t *testing.T) {
 
 	skipTypes := map[string]bool{}
 
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.InstancePasswords{}), "InstancePasswords", wantRequired, skipTypes, nil)
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.InstancePasswords{}), "InstancePasswords", wantRequired, skipTypes, nil, nil)
 }
 
 func TestSchemaDrift_SupportingSchemas(t *testing.T) {
@@ -852,9 +901,7 @@ func TestSchemaDriftNegative_MissingField(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
 	wantRequired := map[string]bool{"name": true}
 	skipTypes := map[string]bool{"repos": true, "capabilities": true}
-	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
-
-	// name is a Go field missing from the fixture spec.
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, nil)
 	if !slices.Contains(res.missingInSpec, "name") {
 		t.Error("expected 'name' in missingInSpec but it was not reported")
 	}
@@ -884,7 +931,7 @@ func TestSchemaDriftNegative_ExtraField(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
 	wantRequired := map[string]bool{"name": true}
 	skipTypes := map[string]bool{"repos": true, "capabilities": true}
-	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, nil)
 
 	if !slices.Contains(res.extraInSpec, "codeServerEnabled") {
 		t.Error("expected 'codeServerEnabled' in extraInSpec but it was not reported")
@@ -912,9 +959,7 @@ func TestSchemaDriftNegative_WrongType(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
 	wantRequired := map[string]bool{"name": true}
 	skipTypes := map[string]bool{"repos": true, "capabilities": true}
-	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
-
-	// Both name and deletionProtection should have type mismatches.
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, nil)
 	if len(res.typeMismatch) == 0 {
 		t.Error("expected type mismatches for name and deletionProtection")
 	}
@@ -955,7 +1000,7 @@ func TestSchemaDriftNegative_WrongRequiredness(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
 	wantRequired := map[string]bool{"name": true}
 	skipTypes := map[string]bool{"repos": true, "capabilities": true}
-	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, nil)
 
 	// imageRepository required in spec but not expected.
 	if !slices.Contains(res.requiredInSpecButNotGo, "imageRepository") {
@@ -985,7 +1030,7 @@ func TestSchemaDriftNegative_TaskSummaryNotPhase(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.TaskSummary{}))
 	wantRequired := map[string]bool{}
 	skipTypes := map[string]bool{}
-	res := compareSchemaBidirectional(fixtureSpec, "TaskSummary", fields, wantRequired, skipTypes, nil)
+	res := compareSchemaBidirectional(fixtureSpec, "TaskSummary", fields, wantRequired, skipTypes, nil, nil)
 
 	// "status" is a Go field missing from the fixture.
 	if !slices.Contains(res.missingInSpec, "status") {
@@ -1024,9 +1069,7 @@ func TestSchemaDriftNegative_TypeTooNarrow(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.UpdateRequest{}))
 	wantRequired := map[string]bool{}
 	skipTypes := map[string]bool{"capabilities": true}
-	res := compareSchemaBidirectional(fixtureSpec, "UpdateRequest", fields, wantRequired, skipTypes, nil)
-
-	// ingressHost should have a type mismatch (Go has "null", spec doesn't).
+	res := compareSchemaBidirectional(fixtureSpec, "UpdateRequest", fields, wantRequired, skipTypes, nil, nil)
 	hasIngressMismatch := false
 	for _, m := range res.typeMismatch {
 		if strings.Contains(m, ".ingressHost:") {
@@ -1074,7 +1117,7 @@ func TestSchemaDriftNegative_StoredSpec_ExtraPropertyFails(t *testing.T) {
 	skipTypes := map[string]bool{
 		"repos": true, "appliedCustomSkills": true, "capabilities": true,
 	}
-	res := compareSchemaBidirectional(fixtureSpec, "StoredSpec", fields, wantRequired, skipTypes, nil)
+	res := compareSchemaBidirectional(fixtureSpec, "StoredSpec", fields, wantRequired, skipTypes, nil, nil)
 
 	if !slices.Contains(res.extraInSpec, "opencodeConfigEffective") {
 		t.Error("expected 'opencodeConfigEffective' in extraInSpec — it belongs on Instance, not StoredSpec")
@@ -1101,9 +1144,7 @@ func TestSchemaDriftNegative_TypeTooBroad(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
 	wantRequired := map[string]bool{"name": true}
 	skipTypes := map[string]bool{"repos": true, "capabilities": true}
-	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
-
-	// deletionProtection should have a type mismatch (spec has "null", Go doesn't).
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, nil)
 	hasDPMismatch := false
 	for _, m := range res.typeMismatch {
 		if strings.Contains(m, ".deletionProtection:") {
@@ -1155,8 +1196,8 @@ func TestSchemaDrift_UpdateRequest_LitellmSetDefault_AcceptedAndIgnored(t *testi
 
 func TestSchemaDriftNegative_UpdateRequest_LitellmSetDefault_OmissionDetected(t *testing.T) {
 	// Fabricate an UpdateRequest spec that omits litellmSetDefault.
-	// The bidirectional check must report it as extraInSpec when the real
-	// spec contains it, proving the drift test would catch its removal.
+	// The comparison must report it in missingRequiredAliases, proving
+	// the actual checker detects the omission of a required wire alias.
 	doc := loadSpec(t)
 	realSpec := specSchema(t, doc, "UpdateRequest")
 
@@ -1176,18 +1217,30 @@ func TestSchemaDriftNegative_UpdateRequest_LitellmSetDefault_OmissionDetected(t 
 	fields := goFields(reflect.TypeOf(instances.UpdateRequest{}))
 	wantRequired := map[string]bool{}
 	skipTypes := map[string]bool{"capabilities": true}
-	// The fixture is missing litellmSetDefault, but the real spec has it.
-	// extraInSpec for the real test includes litellmSetDefault; here we
-	// pass a map WITHOUT it, so the fixture comparison won't flag it.
-	// Instead, we directly verify the fixture lacks the field while the
-	// real spec has it — proving the drift test depends on its presence.
-	_ = compareSchemaBidirectional(fixtureSpec, "UpdateRequest", fields, wantRequired, skipTypes, nil)
-
-	// The fixture must NOT contain litellmSetDefault.
-	if _, ok := fixtureSpec.Properties["litellmSetDefault"]; ok {
-		t.Error("fixture must NOT contain litellmSetDefault")
+	// The same requiredAliases used by the positive test — the fixture
+	// is missing litellmSetDefault, so the comparison must flag it.
+	requiredAliases := map[string][]string{
+		"litellmBaseUrl":    {"string"},
+		"litellmModels":     {"array"},
+		"litellmSetDefault": {"boolean", "null"},
 	}
-	// The real spec MUST contain litellmSetDefault.
+	res := compareSchemaBidirectional(fixtureSpec, "UpdateRequest", fields, wantRequired, skipTypes, nil, requiredAliases)
+
+	// The comparison must report litellmSetDefault as a missing required alias.
+	if len(res.missingRequiredAliases) == 0 {
+		t.Fatal("expected missingRequiredAliases but got none — the checker did not detect the omission")
+	}
+	hasLitellmSetDefault := false
+	for _, m := range res.missingRequiredAliases {
+		if strings.Contains(m, "litellmSetDefault") {
+			hasLitellmSetDefault = true
+			break
+		}
+	}
+	if !hasLitellmSetDefault {
+		t.Errorf("expected missingRequiredAliases to mention litellmSetDefault; got: %v", res.missingRequiredAliases)
+	}
+	// The real spec MUST still contain litellmSetDefault.
 	if _, ok := realSpec.Properties["litellmSetDefault"]; !ok {
 		t.Error("real UpdateRequest spec MUST contain litellmSetDefault")
 	}
@@ -1195,8 +1248,8 @@ func TestSchemaDriftNegative_UpdateRequest_LitellmSetDefault_OmissionDetected(t 
 
 func TestSchemaDriftNegative_LegacyAliasMissing(t *testing.T) {
 	// Fabricate a CreateRequest spec that omits the legacy LLM aliases.
-	// The bidirectional check must report them as missing from the spec
-	// since they are accepted wire fields (custom decoder in llm_legacy.go).
+	// The comparison must report all three in missingRequiredAliases,
+	// proving the actual checker detects their omission.
 	doc := loadSpec(t)
 	realSpec := specSchema(t, doc, "CreateRequest")
 
@@ -1216,19 +1269,28 @@ func TestSchemaDriftNegative_LegacyAliasMissing(t *testing.T) {
 	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
 	wantRequired := map[string]bool{"name": true}
 	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	// Same requiredAliases used by the positive CreateRequest test.
+	requiredAliases := map[string][]string{
+		"litellmBaseUrl":    {"string"},
+		"litellmModels":     {"array"},
+		"litellmSetDefault": {"boolean", "null"},
+	}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, requiredAliases)
 
-	// Without the legacy aliases, the spec is missing accepted wire fields.
-	// The comparison uses explicitExtraInSpec for the real test, but here
-	// we pass nil — the fixture spec is missing the aliases, so they won't
-	// appear as extra. Instead we verify the fixture spec itself is missing them.
-	_ = compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
-
-	// The real proof: the fixture spec does NOT contain the legacy aliases.
-	// If the real spec did contain them (which it does), a client relying
-	// on the spec would not know these fields are accepted.
+	// The comparison must report all three aliases as missing.
+	if len(res.missingRequiredAliases) < 3 {
+		t.Errorf("expected 3 missingRequiredAliases but got %d: %v", len(res.missingRequiredAliases), res.missingRequiredAliases)
+	}
 	for _, alias := range []string{"litellmBaseUrl", "litellmModels", "litellmSetDefault"} {
-		if _, ok := fixtureSpec.Properties[alias]; ok {
-			t.Errorf("fixture must NOT contain %q — it simulates a spec missing the alias", alias)
+		found := false
+		for _, m := range res.missingRequiredAliases {
+			if strings.Contains(m, alias) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("expected missingRequiredAliases to mention %q; got: %v", alias, res.missingRequiredAliases)
 		}
 	}
 
@@ -1237,6 +1299,56 @@ func TestSchemaDriftNegative_LegacyAliasMissing(t *testing.T) {
 		if _, ok := realSpec.Properties[alias]; !ok {
 			t.Errorf("real CreateRequest spec MUST contain %q (accepted wire alias)", alias)
 		}
+	}
+}
+
+func TestSchemaDriftNegative_CreateRequest_LitellmBaseUrl_OmissionDetected(t *testing.T) {
+	// Fabricate a CreateRequest spec that omits litellmBaseUrl.
+	// The comparison must report it in missingRequiredAliases, proving
+	// the actual checker detects the omission of a create-only wire alias.
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "CreateRequest")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"name"},
+	}
+	// Copy all properties except litellmBaseUrl.
+	for k, v := range realSpec.Properties {
+		if k == "litellmBaseUrl" {
+			continue
+		}
+		fixture.properties[k] = v.Value
+	}
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	requiredAliases := map[string][]string{
+		"litellmBaseUrl":    {"string"},
+		"litellmModels":     {"array"},
+		"litellmSetDefault": {"boolean", "null"},
+	}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil, requiredAliases)
+
+	// The comparison must report litellmBaseUrl as a missing required alias.
+	if len(res.missingRequiredAliases) == 0 {
+		t.Fatal("expected missingRequiredAliases but got none — the checker did not detect the omission")
+	}
+	hasLitellmBaseUrl := false
+	for _, m := range res.missingRequiredAliases {
+		if strings.Contains(m, "litellmBaseUrl") {
+			hasLitellmBaseUrl = true
+			break
+		}
+	}
+	if !hasLitellmBaseUrl {
+		t.Errorf("expected missingRequiredAliases to mention litellmBaseUrl; got: %v", res.missingRequiredAliases)
+	}
+	// The real spec MUST still contain litellmBaseUrl.
+	if _, ok := realSpec.Properties["litellmBaseUrl"]; !ok {
+		t.Error("real CreateRequest spec MUST contain litellmBaseUrl")
 	}
 }
 
