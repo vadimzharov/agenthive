@@ -1,0 +1,273 @@
+# Tasks
+
+AgentHive has two different task workflows. A **task-mode instance** is a
+one-shot agent run whose instance can be rerun. A **persistent-agent task** is
+a queued request submitted to an already-running persistent instance. The
+routes, records, storage, and cleanup differ; choose the workflow first.
+
+This guide uses the authenticated-client setup and shell conventions from
+[Working with agents](working-with-agents.md). In `local` or `proxy` auth mode,
+use a `full` API key for every write and sensitive route, including log
+endpoints and persistent-task output. A `read-only` key can inspect instance
+state and persistent-task metadata, but cannot mutate. The ordinary task-mode
+instance GET includes captured `taskOutput`, so read-only keys can see that
+field even though they cannot call the sensitive logs route. An owner can
+operate on their own instance; admins can operate on any instance. Use only an
+instance ID returned by your own create response. Output and logs can contain source,
+credentials accidentally printed by an agent, or other sensitive data; keep
+them out of terminal transcripts, CI logs, and shared artifacts. Never enable
+shell tracing around a bearer token.
+
+The examples below use synthetic values, POSIX shell, `curl`, and `jq`. They
+store response bodies in temporary files, check transport and HTTP failures,
+and bound polling. Set `AH` and `AH_TOKEN` as described in the linked setup.
+
+## Task-mode instances
+
+Create an instance with `mode: "task"` and non-empty `taskInstructions`.
+`POST /api/instances/check` accepts the same JSON body and returns `200` on a
+valid preflight; it does not create anything. `POST /api/instances` returns
+`202` and an instance object while provisioning, or `201` with `?wait=true`
+when the controller has applied the request. Invalid values return `400`; a
+name conflict returns `409`. A successful create does not
+mean the run is finished. The agent type and capabilities must support task
+mode; use the caller-visible capability catalog and satisfy capability
+prerequisites, including any agent authentication and capability settings
+your run needs (for example, repository cloning needs toolbox plus an
+attached SSH credential). See the [create fields](../api.md#create-request-fields)
+for all options.
+
+```sh
+body='{"name":"task-example-001","agentType":"claude","mode":"task","taskInstructions":"Report the current workspace contents","capabilities":{"toolbox":{}}}'
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST "$AH/api/instances/check" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
+  -d "$body") || exit 1
+if [ "$code" != 200 ]; then printf 'preflight failed: HTTP %s\n' "$code" >&2; exit 1; fi
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST "$AH/api/instances?wait=true" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
+  -d "$body") || exit 1
+if [ "$code" != 201 ]; then printf 'create failed: HTTP %s\n' "$code" >&2; exit 1; fi
+INSTANCE_ID=$(jq -r '.spec.id' "$tmp")
+printf 'Created your task-mode instance: %s\n' "$INSTANCE_ID"
+```
+
+Read `GET /api/instances/{id}` for `phase`, `taskStatus`, `taskOutput`,
+`taskStartedAt`, and `taskCompletedAt`. Phases for this mode are `Running`,
+`Succeeded`, and `Failed`. The timestamps are RFC3339 UTC and may be absent
+when an older task did not start; completion time can fall back to Job
+completion or controller observation. Captured output is limited to the last
+64 KiB. The ordinary instance GET is allowed to read-only keys and includes
+the captured `taskOutput` field, so treat even that response as sensitive.
+`GET /api/instances/{id}/logs` returns a plain-text log snapshot;
+`?follow=true` streams Server-Sent Events. Both are sensitive reads. Check
+HTTP status before inspecting a response; a missing/inaccessible instance is
+reported as `404`.
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+attempt=0
+while [ "$attempt" -lt 300 ]; do
+  attempt=$((attempt + 1))
+  code=$(curl -sS -o "$tmp" -w '%{http_code}' "$AH/api/instances/$INSTANCE_ID" \
+    -H "Authorization: Bearer $AH_TOKEN") || exit 1
+  if [ "$code" != 200 ]; then printf 'status read failed: HTTP %s\n' "$code" >&2; exit 1; fi
+  phase=$(jq -r '.phase // ""' "$tmp")
+  case "$phase" in
+    Succeeded|Failed)
+      jq '{phase,taskStatus,taskStartedAt,taskCompletedAt,message}' "$tmp"
+      umask 077
+      output_file=$(mktemp)
+      jq -r '.taskOutput // ""' "$tmp" > "$output_file"
+      printf 'Captured output saved to %s; remove it after review.\n' "$output_file"
+      break
+      ;;
+  esac
+  sleep 2
+done
+case "$phase" in Succeeded|Failed) ;; *) printf 'timed out waiting for task after 10 minutes\n' >&2; exit 1 ;; esac
+```
+
+To rerun a finished task-mode instance, `POST /api/instances/{id}/rerun`
+accepts an optional JSON object. Omit `taskInstructions` to reuse the
+previous prompt or provide a new one; an empty body is treated as `{}`. It
+returns `202` with the instance;
+poll status again until the new run reaches a terminal phase. It returns
+`400` for an invalid body or non-task instance, `404` for an absent/deleting
+instance, and `409` while provisioning or running, while a workspace helper
+is open, or while another change is in progress.
+Task-mode instances cannot be edited, restarted, stopped, or started.
+Reruns reuse the instance's retained config and workspace volumes; a saved
+config snapshot is restored only when the instance is first created, not on
+each rerun. The task Job and its pods are replaced, while files on the
+workspace volume remain. Review or clean up prior run files before rerunning
+if they could affect the new task.
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST \
+  "$AH/api/instances/$INSTANCE_ID/rerun" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"taskInstructions":"Summarize the supplied workspace again"}') || exit 1
+if [ "$code" != 202 ]; then printf 'rerun failed: HTTP %s\n' "$code" >&2; exit 1; fi
+jq '{spec:{id:.spec.id},phase,taskRun,requestId}' "$tmp"
+```
+
+### Task workspace lifecycle
+
+A finished task can expose a temporary helper shell only when its workspace
+volume exists. `GET /api/instances/{id}/workspace` reports status;
+`POST /api/instances/{id}/workspace` opens or returns the helper status and
+returns `200`; `DELETE` closes it and returns `200` with `{"status":"closed"}`.
+Unavailable workspaces return `409`. The shell itself is the
+`GET .../workspace/shell` WebSocket endpoint, not a normal HTTP response;
+the upgrade returns `409` when unavailable or `503` if the helper pod is not
+running.
+Close the helper before rerunning. It has a 30-minute idle timeout and an
+8-hour maximum lifetime; instance deletion also removes the instance
+workspace. Open the helper by POSTing the endpoint with no body, then
+connect to the shell through the WebSocket:
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST \
+  "$AH/api/instances/$INSTANCE_ID/workspace" \
+  -H "Authorization: Bearer $AH_TOKEN") || exit 1
+if [ "$code" != 200 ]; then printf 'workspace open failed: HTTP %s\n' "$code" >&2; exit 1; fi
+jq '{status,podReady,idleDeadline}' "$tmp"
+```
+
+After using the shell, check status and close the helper explicitly:
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+for method in GET DELETE; do
+  code=$(curl -sS -o "$tmp" -w '%{http_code}' -X "$method" \
+    "$AH/api/instances/$INSTANCE_ID/workspace" \
+    -H "Authorization: Bearer $AH_TOKEN") || exit 1
+  if [ "$code" != 200 ]; then printf 'workspace %s failed: HTTP %s\n' "$method" "$code" >&2; exit 1; fi
+  jq . "$tmp"
+done
+```
+
+When you no longer need the task-mode instance, delete only the instance you
+created with `DELETE /api/instances/{id}?confirm=true`. Deletion is
+asynchronous (`202`) unless `?wait=true` is supplied, in which case success
+returns `204`; it removes the workspace and config volumes. This example
+waits for deletion:
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X DELETE \
+  "$AH/api/instances/$INSTANCE_ID?confirm=true&wait=true" \
+  -H "Authorization: Bearer $AH_TOKEN") || exit 1
+if [ "$code" != 204 ]; then printf 'delete failed: HTTP %s\n' "$code" >&2; exit 1; fi
+```
+Task-mode instances do not provide the persistent-agent task queue described
+next.
+
+## Tasks submitted to a persistent agent
+
+These tasks run on an existing `persistent` instance in `Running` phase. They
+do not create another instance. `POST /api/instances/{id}/tasks` requires one
+JSON object with `instructions` (1 byte to 64 KiB). Optional `repos` entries
+need toolbox and an attached SSH credential; optional `workdir` must resolve
+under `/workspace` (default `/workspace/tasks/<task-id>`); `timeoutSeconds`
+defaults to 3600 and ranges from 1 to 86400. Unknown fields are rejected.
+The create call returns `202` and a task record with its task ID. Invalid
+requests return `400`, missing or inaccessible instances return `404`, and
+an instance that is not running or a full queue returns `409`. At most 10
+tasks may wait in FIFO order and one may run.
+
+`GET /api/instances/{id}/tasks` returns up to 20 newest records. A record has
+`id`, `status`, `createdAt`, `requestedBy`, and a short `preview`, and may
+include `startedAt`, `completedAt`, `exitCode`, and `reason`. Status is
+`Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`. A read-only key
+can list and inspect these records, but cannot submit, cancel, or access
+output/logs. The following example saves the task ID from your own accepted
+response and polls its record for at most 20 minutes:
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST "$AH/api/instances/$INSTANCE_ID/tasks" \
+  -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"instructions":"Summarize the repository without changing files","timeoutSeconds":900}') || exit 1
+if [ "$code" != 202 ]; then printf 'task submission failed: HTTP %s\n' "$code" >&2; exit 1; fi
+TASK_ID=$(jq -r '.id' "$tmp")
+attempt=0
+while [ "$attempt" -lt 600 ]; do
+  attempt=$((attempt + 1))
+  code=$(curl -sS -o "$tmp" -w '%{http_code}' \
+    "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID" \
+    -H "Authorization: Bearer $AH_TOKEN") || exit 1
+  if [ "$code" != 200 ]; then printf 'task status failed: HTTP %s\n' "$code" >&2; exit 1; fi
+  task_status=$(jq -r '.status' "$tmp")
+  case "$task_status" in
+    Succeeded|Failed|Cancelled) jq '{id,status,createdAt,startedAt,completedAt,exitCode,reason,preview}' "$tmp"; break ;;
+  esac
+  sleep 2
+done
+case "$task_status" in Succeeded|Failed|Cancelled) ;; *) printf 'timed out waiting for task record after 20 minutes\n' >&2; exit 1 ;; esac
+```
+
+After it finishes, `GET /api/instances/{id}/tasks/{taskId}/output` returns
+plain text capped at the last 64 KiB (`409` while queued/running, `404` if
+missing). `GET .../logs` returns a bounded snapshot, including the current
+tail while running; add `?follow=true` to stream only while `Running`.
+Unknown tasks or instances return `404`; live follow returns `409` unless the
+task is `Running`. Both endpoints are sensitive and require a full-scope key. The durable record
+and captured tail are held in AgentHive-owned ConfigMaps; runner logs also
+exist on the agent workspace. History is bounded to 20 records and older
+output may be rotated away. Purge a terminal task and its output with
+`DELETE /api/instances/{id}/tasks/{taskId}` (`204`). For queued/running work,
+the same DELETE requests cancellation and returns `202`; poll its record
+until terminal before purging it. Cancellation terminates the process group
+for a running task. If you need output from a terminal task, retrieve it
+before a DELETE that returns `204`, because that response purges the record
+and output. A task or instance that is missing returns `404`.
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' \
+  "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID/output" \
+  -H "Authorization: Bearer $AH_TOKEN") || exit 1
+if [ "$code" != 200 ]; then printf 'sensitive output read failed: HTTP %s\n' "$code" >&2; exit 1; fi
+# Keep output in a protected local file; do not print it into shared logs.
+umask 077
+output_file=$(mktemp)
+cp "$tmp" "$output_file"
+printf 'Output saved to %s; remove it after review.\n' "$output_file"
+```
+
+To request cancellation before a task finishes, use its task ID. A queued or
+running task returns `202`; a task that is already terminal is purged and
+returns `204` instead. If it is terminal and you need its output, retrieve
+that output first. Check that the response is one of those statuses:
+
+```sh
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' 0 HUP INT TERM
+code=$(curl -sS -o "$tmp" -w '%{http_code}' -X DELETE \
+  "$AH/api/instances/$INSTANCE_ID/tasks/$TASK_ID" \
+  -H "Authorization: Bearer $AH_TOKEN") || exit 1
+case "$code" in
+  202) printf 'Cancellation accepted; poll the task record until terminal.\n' ;;
+  204) printf 'Task was terminal; its record and output were purged.\n' ;;
+  *) printf 'task cancel/purge failed: HTTP %s\n' "$code" >&2; exit 1 ;;
+esac
+```
+
+Restart, update with restart, stop, or delete of the persistent instance
+cancels active tasks; restart and update preserve queued requests, while stop
+and delete cancel them too. Editing without a restart does not cancel tasks.
+Deleting the instance removes its task records and storage. For complete
+request/response and persistence details, see [persistent-agent tasks in the
+REST API reference](../api.md#persistent-agent-tasks).
