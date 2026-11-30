@@ -381,10 +381,10 @@ Read this before exposing AgentHive beyond your own workstation.
 - **User field gating (issue #228).** In `auth.mode=local` or `proxy`,
   non-admin users cannot set certain instance fields by default: hostname
   overrides (`ingressHost`, `codeServerHost`, `browserHost`,
-  `opencodeTerminalHost`), buildkit (`buildkitEnabled` — runs buildkitd
+  `opencodeTerminalHost`), buildkit (`capabilities.buildkit` — runs buildkitd
   in a separate `hive-<id>-build` namespace; default isolation is
   rootless, non-privileged, no `hostPID`), the k8s sandbox
-  (`k8sSandboxEnabled` — separate namespace with the scoped
+  (`capabilities.k8s-sandbox` — separate namespace with the scoped
   `agenthive-sandbox` ClusterRole, which excludes `bind`/escalate), and
   runtime class (controlled by an admin-set allowlist with a default).
   These controls live at `PUT /api/settings/user-field-gating`

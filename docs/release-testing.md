@@ -65,17 +65,17 @@ unless `--rows` selects a subset.
 
 | Row ID | Steps | Pass condition | Prerequisites | Time |
 |---|---|---|---|---|
-| `create-opencode-browser-off` | POST with `agentType:opencode`, `browserEnabled:false`, SSH repo. Poll to Running. Check spec, PSA, clone. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean in agent container | SSH credential | ~2 min |
-| `create-opencode-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
-| `create-claude-browser-off` | POST with `agentType:claude`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
-| `create-claude-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
-| `create-codex-browser-off` | POST with `agentType:codex`, `browserEnabled:false`, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
-| `create-codex-browser-on` | Same, `browserEnabled:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
-| `create-buildkit` | POST with `buildkitEnabled:true`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
+| `create-opencode-browser-off` | POST with `agentType:opencode`, no `browser` entry, SSH repo. Poll to Running. Check spec, PSA, clone. | `phase=Running`, spec matches request, namespace PSA=`restricted`, clone clean in agent container | SSH credential | ~2 min |
+| `create-opencode-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
+| `create-claude-browser-off` | POST with `agentType:claude`, no `browser` entry, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
+| `create-claude-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
+| `create-codex-browser-off` | POST with `agentType:codex`, no `browser` entry, SSH repo. | Same as opencode-browser-off | SSH credential | ~2 min |
+| `create-codex-browser-on` | Same, with `capabilities.browser.web.external:true`. | `phase=Running`, namespace PSA=`restricted`, clone clean | SSH credential | ~2 min |
+| `create-buildkit` | POST with `capabilities.buildkit:{}`. | `phase=Running`, `hive-<id>-build` namespace exists, PSA=`privileged` | — | ~2 min |
 | `create-registry` | POST with `registryEnabled:true`. | `phase=Running`, `hive-<id>-registry` namespace exists, `REGISTRY_HOST` set in agent. The built-in registry has no public surface in the capability catalog, so no route is expected. | — | ~2 min |
 | `create-sandbox` | POST with `k8sSandboxEnabled:true`. | `phase=Running`, `hive-<id>-sandbox` namespace exists, agent container has SA token, browser sidecar does not | — | ~2 min |
 | `create-codeserver` | POST with `code-server.ide.external:true` and an explicit host under the configured domain. SKIP if no public domain/routing is configured. | `phase=Running`, an agent pod has the code-server sidecar container, route (HTTPRoute with matching configured parentRefs or Ingress) exists for the host, and the API's `codeServerUrl` contains that host | Public domain and routing settings | ~2 min |
-| `create-terminal` | POST with `opencodeTerminalEnabled:true`. | `phase=Running`, `terminalEnabled:true` in response | — | ~2 min |
+| `create-terminal` | POST with `capabilities.terminal:{}`. | `phase=Running`, `spec.capabilities.terminal` is present | — | ~2 min |
 | `create-task` | POST with `mode:task`, LLM settings from `/api/settings/llm-endpoints`. Poll to Succeeded. | `phase=Succeeded`, `taskStatus=Succeeded`, `taskOutput` non-empty | LLM endpoint + env credential | ~3 min |
 | `edit-restart` | Create opencode, PUT `resourceLimitsMemory:3Gi`, POST restart. | `phase=Running`, `restartPending:false`, spec reflects change, pod UID changed | — | ~2 min |
 | `stop-start` | Create opencode with buildkit + sandbox, put a Deployment (replicas 2) and a bare Pod into the sandbox, GET stop-preview, POST stop, assert `Stopped`, all sandbox Deployment/StatefulSet replicas 0, bare Pod still running; POST start, assert `Running`, replicas restored to 2. | `phase=Stopped` after stop, sandbox Deployments at 0, bare Pod alive, `phase=Running` after start, replicas restored | — | ~3 min |

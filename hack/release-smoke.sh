@@ -29,6 +29,8 @@ SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
 FAILURES=0
 RESULTS=()
+CREATE_FAILURE_DETAIL=""
+CREATE_FAILURE_FILE=""
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
@@ -39,6 +41,7 @@ usage() {
         'Usage: release-smoke.sh --kubeconfig FILE --cluster-name NAME [options]' \
         '  --namespace NS          AgentHive namespace (default: agenthive)' \
         '  --rows LIST             Comma-separated row names or all (default: all)' \
+        '  --prefix PREFIX         Explicit unique instance-name prefix' \
         '  --phase PHASE           all, pre-upgrade, post-upgrade, or cleanup (default: all)' \
         '  --state FILE            State file from pre-upgrade (required for post-upgrade/cleanup)' \
         '  --prev-tag TAG          Previous release chart tag (default: highest stable v* below running version)' \
@@ -154,16 +157,54 @@ cleanup_ids() {
 
 # cleanup_row_ids deletes the IDs registered for a single row, waits for
 # their instance records to disappear, so at most one row's agents exist
-# at a time. (Review round 2, point 1.)
+# at a time. (Review round 2, point 1.) Failed deletions are kept
+# registered in the state file so the final cleanup() or delete row can
+# retry them. If any deletion fails and the row currently shows PASS, the
+# row is downgraded to FAIL. Returns 0 when all deletions succeeded, 1
+# when any failed.
 cleanup_row_ids() {
     local row=$1
     local row_ids_file="$STATE_PATH-row-$row.ids"
     [[ -f "$row_ids_file" ]] || return 0
-    local id
+    local id failed_ids=()
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
-        delete_instance_via_api "$id" 120
+        if delete_instance_via_api "$id" 120; then
+            unregister_id "$id"
+        else
+            failed_ids+=("$id")
+        fi
     done < "$row_ids_file"
+    if ((${#failed_ids[@]} > 0)); then
+        # Keep failed IDs registered for final cleanup/retry.
+        # Rewrite row file with only the failed IDs so the delete row can
+        # retry them later.
+        printf '%s\n' "${failed_ids[@]}" >"$row_ids_file"
+        printf 'WARN: cleanup_row_ids(%s): %d deletion(s) failed, kept for final cleanup: %s\n' \
+            "$row" "${#failed_ids[@]}" "$(IFS=' '; echo "${failed_ids[*]}")" >&2
+        record_row_cleanup_failure "$row" "${#failed_ids[@]}"
+        return 1
+    fi
+    rm -f "$row_ids_file"
+    return 0
+}
+
+record_row_cleanup_failure() {
+    local row=$1 count=$2 i
+    for ((i=${#RESULTS[@]}-1; i>=0; i--)); do
+        if [[ "${RESULTS[$i]}" == "| $row | "* ]]; then
+            if [[ "${RESULTS[$i]}" == *'| PASS |'* ]]; then
+                RESULTS[$i]="${RESULTS[$i]/| PASS |/| FAIL |}"
+                FAILURES=$((FAILURES + 1))
+            elif [[ "${RESULTS[$i]}" != *'| FAIL |'* ]]; then
+                RESULTS[$i]="${RESULTS[$i]/| SKIP |/| FAIL |}"
+                FAILURES=$((FAILURES + 1))
+            fi
+            RESULTS[$i]="${RESULTS[$i]% |}; cleanup deletion failed for $count instance(s) (retained for retry) |"
+            return 0
+        fi
+    done
+    fail_row "$row" - "cleanup deletion failed for $count instance(s) (retained for retry)"
 }
 
 stop_port_forward() {
@@ -179,6 +220,7 @@ cleanup() {
     local status=$?
     cleanup_ids
     stop_port_forward
+    [[ -z "$CREATE_FAILURE_FILE" ]] || rm -f "$CREATE_FAILURE_FILE"
     # Restore settings if a backup exists (from a partially-run empty-settings row).
     if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
         if _restore_settings "$SETTINGS_BACKUP_FILE" && _settings_restored "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"; then
@@ -266,6 +308,13 @@ register_id() {
     if [[ -n "$CURRENT_ROW" ]]; then
         printf '%s\n' "$id" >>"$STATE_PATH-row-$CURRENT_ROW.ids"
     fi
+}
+
+unregister_id() {
+    local id=$1 tmp
+    tmp=$(mktemp)
+    jq --arg id "$id" '.ids = [(.ids // [])[] | select(. != $id)] | .recoverIds = [(.recoverIds // [])[] | select(. != $id)]' "$STATE_PATH" >"$tmp"
+    mv "$tmp" "$STATE_PATH"
 }
 
 # ---- Helpers ----
@@ -373,6 +422,8 @@ check_guards() {
     [[ "$marker" == "$CLUSTER_NAME" ]] || die "cluster marker does not match --cluster-name '$CLUSTER_NAME' (found '${marker:-missing}'); refusing to run"
 }
 
+valid_run_prefix() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]]; }
+
 make_state() {
     if [[ "$PHASE" == post-upgrade || "$PHASE" == cleanup ]]; then
         [[ -n "$STATE_FILE" && -f "$STATE_FILE" ]] || die '--state must name the existing pre-upgrade state file'
@@ -380,9 +431,22 @@ make_state() {
         PREFIX=$(jq -r '.prefix // empty' "$STATE_PATH")
         [[ -n "$PREFIX" ]] || die 'state file has no run prefix'
     else
-        PREFIX="rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"
+        PREFIX=${PREFIX:-"rt-$(date +%s)-$(printf '%04d' "$((RANDOM % 10000))")"}
+        if [[ -n "$STATE_FILE" && -s "$STATE_FILE" ]]; then
+            die "new run state file must be empty: $STATE_FILE"
+        fi
         STATE_PATH=${STATE_FILE:-$(mktemp "${TMPDIR:-/tmp}/release-smoke-state.XXXXXX")}
+        valid_run_prefix "$PREFIX" || die 'prefix must be a DNS-safe name prefix'
         (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
+    fi
+}
+
+check_prefix_unused() {
+    [[ "$PHASE" == post-upgrade || "$PHASE" == cleanup ]] && return 0
+    local existing
+    existing=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || die 'could not list instances to check run prefix'
+    if jq -e --arg prefix "$PREFIX-" '[.[] | select(.spec.name | startswith($prefix))] | length > 0' <<<"$existing" >/dev/null; then
+        die "prefix is already in use: $PREFIX"
     fi
 }
 
@@ -394,15 +458,19 @@ make_state() {
 # The response JSON is printed to stdout on success.
 create_instance() {
     local payload=$1 timeout=${2:-300}
-    local http_code response id phase elapsed=0
+    local http_code response id phase elapsed=0 response_file
+    CREATE_FAILURE_DETAIL=""
+    [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
+    response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
+    chmod 600 "$response_file"
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
-    http_code=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-response-$$.json" -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o "$response_file" -w '%{http_code}' \
         -X POST "$AH/api/instances?wait=true" \
         -H 'Content-Type: application/json' -d "$payload") || true
-    response=$(cat "${TMPDIR:-/tmp}/ah-response-$$.json" 2>/dev/null || true)
-    rm -f "${TMPDIR:-/tmp}/ah-response-$$.json"
+    response=$(cat "$response_file" 2>/dev/null || true)
+    rm -f "$response_file"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
@@ -411,48 +479,85 @@ create_instance() {
     fi
 
     if [[ "$http_code" != 201 ]]; then
+        # Keep diagnostics safe for task logs and PR comments: API error bodies
+        # can contain submitted values, so report only the HTTP status.
+        CREATE_FAILURE_DETAIL="create HTTP status=$([[ -n "$http_code" ]] && printf '%s' "$http_code" || printf 'unknown')"
+        write_create_failure_detail
         return 1
     fi
 
-    [[ -n "$id" ]] || return 1
+    if [[ -z "$id" ]]; then
+        CREATE_FAILURE_DETAIL='create response missing instance ID'
+        write_create_failure_detail
+        return 1
+    fi
 
     # Spec subset check (review point 3): compare scalars with ==, objects/arrays with contains.
-    check_spec_subset "$payload" "$response" || return 1
+    if ! check_spec_subset "$payload" "$response"; then
+        CREATE_FAILURE_DETAIL='create response did not match requested spec'
+        write_create_failure_detail
+        return 1
+    fi
 
     # Poll to Running / Succeeded.
     while ((elapsed < timeout)); do
-        response=$(ah_curl_short "$AH/api/instances/$id") || return 1
+        response=$(ah_curl_short "$AH/api/instances/$id") || { CREATE_FAILURE_DETAIL='instance read failed while waiting'; write_create_failure_detail; return 1; }
         phase=$(jq -r '.phase // empty' <<<"$response")
         if [[ "$phase" == Running || "$phase" == Succeeded ]]; then
             printf '%s\n' "$response"
             return 0
         fi
-        [[ "$phase" != Degraded && "$phase" != Failed ]] || return 1
+        if [[ "$phase" == Degraded || "$phase" == Failed ]]; then
+            CREATE_FAILURE_DETAIL="instance phase=$phase"
+            write_create_failure_detail
+            return 1
+        fi
         sleep 5
         elapsed=$((elapsed + 5))
     done
+    CREATE_FAILURE_DETAIL="instance wait timed out after ${timeout}s"
+    write_create_failure_detail
     return 1
+}
+
+# Persist only sanitized diagnostic labels/statuses. This file handoff survives
+# callers that run create_instance in command substitution subshells.
+write_create_failure_detail() {
+    [[ -n "$CREATE_FAILURE_FILE" ]] || return 0
+    printf '%s\n' "$CREATE_FAILURE_DETAIL" >"$CREATE_FAILURE_FILE"
+}
+
+create_failure_detail() {
+    local fallback=$1 detail=""
+    if [[ -n "$CREATE_FAILURE_FILE" && -s "$CREATE_FAILURE_FILE" ]]; then
+        detail=$(<"$CREATE_FAILURE_FILE")
+    fi
+    printf '%s' "${detail:-$fallback}"
 }
 
 # check_spec_subset verifies that every field in the request payload
 # (except "name") is present in the response spec with the expected value.
-# Scalars are compared with ==; objects/arrays with contains (review point 3).
+# Scalars compare exactly; object fields and array elements compare recursively
+# as subsets so API enrichment does not invalidate the requested values.
 check_spec_subset() {
     local payload=$1 response=$2
     jq -e --argjson payload "$payload" '
+        def subset($actual; $expected):
+            if ($expected | type) == "object" then
+                ($actual | type) == "object" and
+                all($expected | to_entries[];
+                    . as $entry | ($actual | has($entry.key)) and
+                    subset($actual[$entry.key]; $entry.value))
+            elif ($expected | type) == "array" then
+                ($actual | type) == "array" and
+                all($expected[]; . as $item | any($actual[]; subset(.; $item)))
+            else
+                $actual == $expected
+            end;
         .spec as $spec |
         $payload | to_entries |
         map(select(.key != "name")) |
-        all(.[]; . as $entry |
-            if ($entry.value | type) == "array" then
-                ($spec[$entry.key] // []) as $spec_arr |
-                $entry.value | all(. as $elem | $spec_arr | any(contains($elem)))
-            elif ($entry.value | type) == "object" then
-                $entry.value | to_entries | all(.[]; $spec[$entry.key][.key] == .value)
-            else
-                $spec[$entry.key] == $entry.value
-            end
-        )
+        all(.[]; . as $entry | subset($spec[$entry.key]; $entry.value))
     ' <<<"$response" >/dev/null 2>&1
 }
 
@@ -504,9 +609,9 @@ create_headless_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" \
-        '{name:$name, agentType:$agent, browserHeadlessEnabled:true, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+        '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -561,9 +666,9 @@ create_repo_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
-        '{name:$name, agentType:$agent, browserEnabled:$browser, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -585,10 +690,19 @@ create_repo_row() {
 run_capability_row() {
     local row=$1 field=$2 agent=${3:-opencode} start=$SECONDS
     local payload instance id
-    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg field "$field" \
-        '{name:$name,agentType:$agent} + {($field):true}')
+    local capability
+    case "$field" in
+        buildkitEnabled) capability=buildkit ;;
+        k8sSandboxEnabled) capability=k8s-sandbox ;;
+        codeServerEnabled) capability=code-server ;;
+        registryEnabled) capability=registry ;;
+        opencodeTerminalEnabled) capability=terminal ;;
+        *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
+    esac
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
+        '{name:$name,agentType:$agent,capabilities:{toolbox:{},($capability):{}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -643,8 +757,8 @@ run_capability_row() {
             fi
             ;;
         opencodeTerminalEnabled)
-            if ! jq -e '.terminalEnabled == true' <<<"$instance" >/dev/null 2>&1; then
-                fail_row "$row" "$((SECONDS-start))s" 'terminalEnabled is false'
+            if ! jq -e '.spec.capabilities.terminal != null' <<<"$instance" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'terminal capability is absent'
                 cleanup_row_ids "$row"
                 return 0
             fi
@@ -753,9 +867,9 @@ run_codeserver_row() {
         return 0
     fi
     payload=$(jq -n --arg name "$PREFIX-$row" --arg host "$PREFIX-$row-ide.$domain" \
-        '{name:$name,agentType:"opencode",capabilities:{"code-server":{"ide":{"external":true,"host":$host}}}}')
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"code-server":{"ide":{"external":true,"host":$host}}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -909,7 +1023,7 @@ run_edit_restart() {
     local start=$SECONDS payload instance id old_uid new_uid row=edit-restart
     payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode"}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create failed'
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -991,9 +1105,9 @@ run_edit_restart() {
 run_stop_start() {
     local start=$SECONDS payload instance id row=stop-start sandbox_ns
     # Create opencode with buildkit + sandbox
-    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",buildkitEnabled:true,k8sSandboxEnabled:true}')
+    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{toolbox:{},buildkit:{},"k8s-sandbox":{}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create failed'
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1193,12 +1307,12 @@ run_upgrade_rerender() {
 
     for agent in opencode claude codex; do
         payload=$(jq -n --arg name "$PREFIX-upgrade-$agent" --arg agent "$agent" --arg ssh "$ssh_id" \
-            '{name:$name,agentType:$agent,browserEnabled:false,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh}')
+            '{name:$name,agentType:$agent,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh,capabilities:{toolbox:{}}}')
         if [[ "$agent" == opencode ]]; then
-            payload=$(jq '. + {buildkitEnabled:true}' <<<"$payload")
+            payload=$(jq '.capabilities.buildkit = {}' <<<"$payload")
         fi
         if ! instance=$(create_instance "$payload"); then
-            fail_row "$row" "$((SECONDS-start))s" "create $agent or spec verification failed"
+            fail_row "$row" "$((SECONDS-start))s" "create $agent: $(create_failure_detail 'create or spec verification failed')"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
@@ -1382,16 +1496,38 @@ run_delete_row() {
     done < <(jq -r '((.ids // []) + (.recoverIds // []))[]' "$STATE_PATH" 2>/dev/null || true)
 
     if ((${#ids_to_delete[@]} == 0)); then
-        skip_row "$row" 'no instances to delete'
+        local payload instance_json
+        payload=$(jq -n --arg name "$PREFIX-delete-check" '{name:$name,agentType:"opencode"}')
+        CURRENT_ROW=$row
+        if ! instance_json=$(create_instance "$payload"); then
+            fail_row "$row" "$((SECONDS-start))s" "could not create tracked deletion-check instance: $(create_failure_detail 'create failed')"
+            return 0
+        fi
+        id=$(jq -r '.spec.id' <<<"$instance_json")
+        ids_to_delete+=("$id")
+    fi
+
+    # Validate the entire state before the first DELETE. This fails closed
+    # for stale, duplicated, missing, or foreign IDs.
+    local ids_json instance
+    ids_json=$(printf '%s\n' "${ids_to_delete[@]}" | jq -R -s 'split("\n") | map(select(length > 0))')
+    instance=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || {
+        fail_row "$row" "$((SECONDS-start))s" 'could not list instances to validate deletion state'
+        return 0
+    }
+    if ! validate_delete_targets "$ids_json" "$instance" "$PREFIX"; then
+        fail_row "$row" "$((SECONDS-start))s" 'state contains duplicate, absent, ambiguous, or foreign IDs; no records were deleted'
         return 0
     fi
 
-    # Delete each instance via API (never kubectl delete).
+    # Delete each instance via API (never kubectl delete). Retain IDs
+    # that fail verification so the final cleanup() trap can retry them.
     for id in "${ids_to_delete[@]}"; do
         local http_code
         http_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
             -X DELETE "$AH/api/instances/$id?confirm=true&wait=true")
         if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
+            delete_failed+=("$id")
             fail_row "$row" "$((SECONDS-start))s" "DELETE $id returned $http_code"
             return 0
         fi
@@ -1432,8 +1568,21 @@ run_delete_row() {
     fi
 
     if $all_gone; then
+        for id in "${ids_to_delete[@]}"; do
+            unregister_id "$id"
+        done
         pass_row "$row" "$((SECONDS-start))s" "${#ids_to_delete[@]} instances deleted, namespaces gone, no leftover records"
     fi
+}
+
+validate_delete_targets() {
+    local ids_json=$1 instances_json=$2 prefix=$3
+    jq -e --argjson ids "$ids_json" --argjson instances "$instances_json" --arg prefix "$prefix-" '
+      ($ids | unique | length) == ($ids | length) and
+      all($ids[]; . as $id |
+        ([$instances[] | select(.spec.id == $id)]) as $matches |
+        ($matches | length) == 1 and ($matches[0].spec.name | startswith($prefix)))
+    ' >/dev/null <<<"{}"
 }
 
 # run_empty_settings_row clears fleet settings (k8sSandbox.* and capability.*),
@@ -1492,9 +1641,9 @@ run_empty_settings_row() {
     # --- Create sandbox instance ---
     local sandbox_payload sandbox_instance
     sandbox_payload=$(jq -n --arg name "$PREFIX-$row-sandbox" \
-        '{name:$name,agentType:"opencode",k8sSandboxEnabled:true}')
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"k8s-sandbox":{}}}')
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
+        fail_row "$row" "$((SECONDS-start))s" "sandbox create failed: $(create_failure_detail 'unknown create failure')"
         cleanup_row_ids "$row"
         _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
@@ -1530,9 +1679,9 @@ run_empty_settings_row() {
     # --- Create registry instance (capability with fleet defaults) ---
     local registry_payload registry_instance
     registry_payload=$(jq -n --arg name "$PREFIX-$row-registry" \
-        '{name:$name,agentType:"opencode",registryEnabled:true}')
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},registry:{}}}')
     if ! registry_instance=$(create_instance "$registry_payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
+        fail_row "$row" "$((SECONDS-start))s" "registry create failed: $(create_failure_detail 'unknown create failure')"
         cleanup_row_ids "$row"
         _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
@@ -1709,14 +1858,34 @@ append_controller_rbac_summary() {
 # ---- Self-tests ----
 
 run_self_test() {
-    local count=0
+    local count=0 _st_fails=0
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
+    chmod 600 "$CREATE_FAILURE_FILE"
     assert_eq() {
-        [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; return 1; }
+        [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; _st_fails=$((_st_fails + 1)); return 1; }
         printf 'PASS %s\n' "$1"
         count=$((count + 1))
     }
+    selftest_fail() {
+        printf 'FAIL %s\n' "$1"
+        _st_fails=$((_st_fails + 1))
+    }
 
     local pruned table filtered canned owned prev_tag
+
+    valid_run_prefix '328-round-unique' && owned=yes || owned=no
+    assert_eq 'issue run prefix format accepted' yes "$owned"
+    valid_run_prefix '328-' && owned=yes || owned=no
+    assert_eq 'incomplete run prefix rejected' no "$owned"
+    local target_instances='[{"spec":{"id":"id-a","name":"328-run-create-a"}}]'
+    validate_delete_targets '["id-a"]' "$target_instances" '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard accepts owned ID' yes "$owned"
+    validate_delete_targets '["id-missing"]' "$target_instances" '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard rejects absent ID' no "$owned"
+    validate_delete_targets '["id-a","id-a"]' "$target_instances" '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard rejects duplicate ID' no "$owned"
+    validate_delete_targets '["id-a"]' '[{"spec":{"id":"id-a","name":"other-run-agent"}}]' '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard rejects foreign prefix' no "$owned"
 
     local route_ok
     route_ok='{"items":[{"spec":{"hostnames":["ide.example.test"],"parentRefs":[{"name":"gw","namespace":"gateway"}]}}]}'
@@ -1762,7 +1931,7 @@ run_self_test() {
     RESULTS=()
     pass_row sample 2s clean
     table=$(render_results)
-    [[ "$table" == *'| sample | PASS | 2s | clean |'* ]] && { printf 'PASS result table renderer\n'; count=$((count + 1)); }
+    [[ "$table" == *'| sample | PASS | 2s | clean |'* ]] && { printf 'PASS result table renderer\n'; count=$((count + 1)); } || selftest_fail 'result table renderer'
 
     # Test prefix cleanup filtering.
     filtered=$(printf '%s\n' rt-test-owned rt-test-other foreign | awk '$0 ~ /^rt-test-/ {print}')
@@ -1778,20 +1947,75 @@ run_self_test() {
     update_all_owned "$canned" rt-test && owned=yes || owned=no
     assert_eq 'Update-all ownership accepts run-owned outdated' yes "$owned"
 
-    # Test spec subset compare (review point 3): scalars match, enriched repos.
-    canned='{"spec":{"browserEnabled":false,"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
-    local req_payload='{"name":"test","browserEnabled":false,"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
-    check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); }
+    # Test recursive spec subset compare: enriched nested repos/capability data.
+    canned='{"spec":{"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
+    local req_payload='{"name":"test","agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
+    check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); } || selftest_fail 'spec subset compare with enriched repos'
 
-    # Test spec subset compare: scalar mismatch fails.
-    canned='{"spec":{"browserEnabled":true,"agentType":"opencode"}}'
-    req_payload='{"name":"test","browserEnabled":false,"agentType":"opencode"}'
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true,"host":"","service":{"port":9222,"name":"browser"}},"extra":true},"toolbox":{"delivery":"copy"}}}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":true,"service":{"port":9222}}},"toolbox":{}}}'
+    check_spec_subset "$req_payload" "$canned" && { printf 'PASS recursive nested capability subset with API enrichment\n'; count=$((count + 1)); } || selftest_fail 'recursive nested capability subset with API enrichment'
+
+    # Missing nested values and incorrect nested values must fail.
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true,"host":""}}}}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":true,"host":"","service":{"port":9222}}}}}'
     if check_spec_subset "$req_payload" "$canned"; then
-        printf 'FAIL spec subset should reject mismatch\n'
+        selftest_fail 'spec subset should reject missing nested setting'
     else
-        printf 'PASS spec subset rejects scalar mismatch\n'
+        printf 'PASS spec subset rejects missing nested setting\n'
         count=$((count + 1))
     fi
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true}}}}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":false}}}}'
+    if check_spec_subset "$req_payload" "$canned"; then
+        selftest_fail 'spec subset should reject incorrect nested setting'
+    else
+        printf 'PASS spec subset rejects incorrect nested setting\n'
+        count=$((count + 1))
+    fi
+
+    # Exercise the same command-substitution boundary used by matrix rows.
+    local _create_mode _create_stdout _create_detail
+    AH=http://self-test.invalid
+    local _create_state
+    _create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-state.XXXXXX")
+    printf '{"prefix":"test","ids":[]}\n' >"$_create_state"
+    STATE_PATH=$_create_state
+    CURRENT_ROW=create-test
+    _create_mode=http-error
+    ah_curl_wait() {
+        local _out=""
+        while (($#)); do
+            if [[ "$1" == -o ]]; then _out=$2; shift 2; else shift; fi
+        done
+        if [[ "$_create_mode" == http-error ]]; then
+            printf '{"error":"sensitive request value"}' >"$_out"
+            printf '422'
+        else
+            printf '{"spec":{"id":"self-test-id","name":"test","capabilities":{"browser":{"web":{"external":false}}}}}' >"$_out"
+            printf '201'
+        fi
+    }
+    if _create_stdout=$(create_instance '{"name":"test"}'); then
+        selftest_fail 'command-substitution create unexpectedly succeeded for HTTP error'
+    else
+        _create_detail=$(create_failure_detail fallback)
+        assert_eq 'create HTTP failure detail survives command substitution' 'create HTTP status=422' "$_create_detail"
+        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes response body\n'; count=$((count + 1)); } || selftest_fail 'create HTTP detail should exclude response body'
+    fi
+    _create_mode=subset-mismatch
+    if _create_stdout=$(create_instance '{"name":"test","capabilities":{"browser":{"web":{"external":true}}}}'); then
+        selftest_fail 'command-substitution create unexpectedly succeeded for subset mismatch'
+    else
+        _create_detail=$(create_failure_detail fallback)
+        assert_eq 'create subset mismatch detail survives command substitution' 'create response did not match requested spec' "$_create_detail"
+    fi
+    unset -f ah_curl_wait
+    rm -f "$CREATE_FAILURE_FILE"
+    CREATE_FAILURE_FILE=""
+    rm -f "$_create_state" "$_create_state-row-create-test.ids"
+    STATE_PATH=""
+    CURRENT_ROW=""
 
     # Test previous-tag selection (review point 6).
     # Simulate with canned tag list.
@@ -1806,22 +2030,69 @@ v0.5.3
 v0.5.2")
     assert_eq 'prev tag selection below v0.5.4-rc.1' 'v0.5.3' "$prev_tag"
 
-    # Test delete row namespace check with canned input (review point 7).
-    # We can't test the full delete row offline, but we can test the namespace
-    # suffix logic.
-    local ns_check_pass=true
-    local _test_id="abc123"
-    # shellcheck disable=SC2066
-    for id in "$_test_id"; do
-        for suffix in '' '-build' '-sandbox'; do
-            local ns="hive-${id}${suffix}"
-            # In self-test, namespaces don't exist, so they'd be "gone".
-            if kubectl get namespace "$ns" >/dev/null 2>&1; then
-                ns_check_pass=false
-            fi
-        done
-    done
-    $ns_check_pass && { printf 'PASS delete namespace check (no namespaces found)\n'; count=$((count + 1)); }
+    # Test cleanup tracking when deletion fails, without making cluster calls.
+    local _cleanup_state _cleanup_row_file _cleanup_rc
+    _cleanup_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-cleanup.XXXXXX")
+    printf '{"prefix":"test","ids":[]}\n' >"$_cleanup_state"
+    STATE_PATH=$_cleanup_state
+    CURRENT_ROW=cleanup-test
+    register_id cleanup-fails
+    register_id cleanup-succeeds
+    _cleanup_row_file="$_cleanup_state-row-cleanup-test.ids"
+    RESULTS=()
+    FAILURES=0
+    pass_row cleanup-test 1s 'instance verified'
+    delete_instance_via_api() {
+        [[ "$1" == cleanup-succeeds ]]
+    }
+    cleanup_row_ids cleanup-test && _cleanup_rc=0 || _cleanup_rc=$?
+    assert_eq 'cleanup_row_ids reports simulated deletion failure' 1 "$_cleanup_rc"
+    assert_eq 'failed deletion remains registered for retry' 'cleanup-fails' "$(jq -r '.ids[]' "$_cleanup_state")"
+    [[ -f "$_cleanup_row_file" ]] && {
+        assert_eq 'failed deletion remains in row tracking file' cleanup-fails "$(<"$_cleanup_row_file")"
+    } || {
+        selftest_fail 'failed deletion row tracking file was removed'
+    }
+    [[ "${RESULTS[0]}" == *'| cleanup-test | FAIL |'* ]] && {
+        printf 'PASS cleanup failure changes passing row to FAIL\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'cleanup failure did not change passing row to FAIL'
+    }
+    assert_eq 'cleanup failure increments failure count' 1 "$FAILURES"
+    unset -f delete_instance_via_api
+    rm -f "$_cleanup_row_file" "$_cleanup_state"
+
+    # Test cleanup tracking when deletion succeeds — IDs are fully removed.
+    local _ok_state _ok_row_file
+    _ok_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-ok.XXXXXX")
+    printf '{"prefix":"ok","ids":[]}\n' >"$_ok_state"
+    STATE_PATH=$_ok_state
+    CURRENT_ROW=ok-cleanup
+    register_id ok-id
+    _ok_row_file="$_ok_state-row-ok-cleanup.ids"
+    RESULTS=()
+    FAILURES=0
+    pass_row ok-cleanup 1s 'instance verified'
+    delete_instance_via_api() { return 0; }
+    cleanup_row_ids ok-cleanup && _ok_rc=0 || _ok_rc=$?
+    assert_eq 'cleanup_row_ids reports simulated deletion success' 0 "$_ok_rc"
+    assert_eq 'successful deletion unregisters ID' '[]' "$(jq '.ids' "$_ok_state")"
+    [[ ! -f "$_ok_row_file" ]] && {
+        printf 'PASS successful cleanup removes row tracking file\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'successful cleanup left row tracking file'
+    }
+    [[ "${RESULTS[0]}" == *'| ok-cleanup | PASS |'* ]] && {
+        printf 'PASS successful cleanup leaves passing row unchanged\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'successful cleanup changed passing row'
+    }
+    assert_eq 'successful cleanup does not increment failures' 0 "$FAILURES"
+    unset -f delete_instance_via_api
+    rm -f "$_ok_row_file" "$_ok_state"
 
     # Test exact key match (review round 2, point 1): LITELLM_API_KEY must NOT
     # match LLM_API_KEY.
@@ -1837,7 +2108,7 @@ v0.5.2")
         printf 'PASS exact key match rejects LITELLM_API_KEY for LLM_API_KEY\n'
         count=$((count + 1))
     else
-        printf 'FAIL exact key match: LITELLM_API_KEY should not match LLM_API_KEY\n'
+        selftest_fail 'exact key match: LITELLM_API_KEY should not match LLM_API_KEY'
     fi
 
     # Test exact key match: LLM_API_KEY DOES match itself.
@@ -1853,7 +2124,7 @@ v0.5.2")
         printf 'PASS exact key match accepts LLM_API_KEY for LLM_API_KEY\n'
         count=$((count + 1))
     else
-        printf 'FAIL exact key match: LLM_API_KEY should match LLM_API_KEY\n'
+        selftest_fail 'exact key match: LLM_API_KEY should match LLM_API_KEY'
     fi
 
     # Test per-row cleanup bookkeeping: register_id writes to row ids file.
@@ -1873,10 +2144,10 @@ v0.5.2")
             printf 'PASS per-row cleanup bookkeeping (2 IDs in row file)\n'
             count=$((count + 1))
         else
-            printf 'FAIL per-row cleanup bookkeeping: expected 2 IDs, got %s\n' "$_line_count"
+            selftest_fail "per-row cleanup bookkeeping: expected 2 IDs, got $_line_count"
         fi
     else
-        printf 'FAIL per-row cleanup bookkeeping: row ids file missing\n'
+        selftest_fail 'per-row cleanup bookkeeping: row ids file missing'
     fi
     rm -f "$_row_ids_file" "$_test_state"
 
@@ -1913,7 +2184,7 @@ v0.5.2")
         printf 'PASS wait_records_gone empties\n'
         count=$((count + 1))
     else
-        printf 'FAIL wait_records_gone should succeed when lister empties\n'
+        selftest_fail 'wait_records_gone should succeed when lister empties'
     fi
     rm -f "$_wait_file"
 
@@ -1923,7 +2194,7 @@ v0.5.2")
     }
     local _wrg_output
     _wrg_output=$(wait_records_gone _fake_lister_never 2 1 2>&1) && {
-        printf 'FAIL wait_records_gone should time out on never-empty lister\n'
+        selftest_fail 'wait_records_gone should time out on never-empty lister'
     } || {
         printf 'PASS wait_records_gone times out\n'
         count=$((count + 1))
@@ -1938,7 +2209,69 @@ v0.5.2")
     assert_eq 'old state file has no recoverIds' '' "$_old_recover"
     rm -f "$_old_state"
 
-    printf '\nSelf-tests: %s passed\n' "$count"
+    # Deliberately fail an assertion, prove it returns nonzero and increments
+    # the failure count, then clear only this expected failure.
+    local _neg_before=$_st_fails _neg_rc=0
+    assert_eq 'deliberate negative self-test' 'expected-value' 'actual-value' || _neg_rc=$?
+    if [[ $_neg_rc -ne 0 && $_st_fails -eq $((_neg_before + 1)) ]]; then
+        printf 'PASS negative self-test proves failed assertions return nonzero\n'
+        count=$((count + 1))
+        _st_fails=$_neg_before
+    else
+        selftest_fail 'negative self-test: failed assertion did not return nonzero and increment failure count'
+    fi
+
+    # Test run_delete_row creates a delete-check instance when state is empty.
+    local _del_state _del_row
+    _del_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-delrow.XXXXXX")
+    printf '{"prefix":"delrow","ids":[]}\n' >"$_del_state"
+    STATE_PATH="$_del_state"
+    PREFIX=delrow
+    RESULTS=()
+    FAILURES=0
+    # Stub: create_instance always succeeds, returns a spec with an ID.
+    create_instance() {
+        printf '{"spec":{"id":"delrow-check","name":"delrow-delete-check"}}'
+        return 0
+    }
+    # Stub: ah_curl_short for validation.
+    ah_curl_short() {
+        printf '[{"spec":{"id":"delrow-check","name":"delrow-delete-check"}}]'
+    }
+    # Stub: ah_curl_wait for delete.
+    ah_curl_wait() { printf '204'; }
+    # Stub: kubectl get namespace (namespace gone).
+    kubectl() { [[ "$1" == "get" ]] && return 1; return 0; }
+    # Stub: wait_records_gone (records gone).
+    wait_records_gone() { return 0; }
+    _del_row=delete
+    run_delete_row
+    [[ "${RESULTS[0]}" == *'| delete | PASS |'* ]] && {
+        printf 'PASS delete row creates and deletes check instance when state is empty\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'delete row should pass when state is empty'
+    }
+    # Verify the ID was unregistered on success.
+    assert_eq 'delete row unregisters ID on success' '[]' "$(jq '.ids' "$_del_state")"
+    unset -f create_instance ah_curl_short ah_curl_wait kubectl wait_records_gone
+    rm -f "$_del_state" "$_del_state-row-delete.ids"
+
+    # Test run_delete_row error path: creation failure fails the row.
+    RESULTS=()
+    FAILURES=0
+    create_instance() { return 1; }
+    run_delete_row
+    [[ "${RESULTS[0]}" == *'| delete | FAIL |'* ]] && {
+        printf 'PASS delete row fails when check instance creation fails\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'delete row should fail when check instance creation fails'
+    }
+    unset -f create_instance
+
+    printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
+    (( _st_fails == 0 )) || return 1
 }
 
 # select_prev_tag_from_list selects the highest stable v* tag strictly below
@@ -1968,6 +2301,7 @@ parse_args() {
             --cluster-name) (($# >= 2)) || die 'missing --cluster-name value'; CLUSTER_NAME=$2; shift 2 ;;
             --namespace) (($# >= 2)) || die 'missing --namespace value'; NAMESPACE=$2; shift 2 ;;
             --rows) (($# >= 2)) || die 'missing --rows value'; ROWS=$2; shift 2 ;;
+            --prefix) (($# >= 2)) || die 'missing --prefix value'; PREFIX=$2; shift 2 ;;
             --phase) (($# >= 2)) || die 'missing --phase value'; PHASE=$2; shift 2 ;;
             --state) (($# >= 2)) || die 'missing --state value'; STATE_FILE=$2; shift 2 ;;
             --prev-tag) (($# >= 2)) || die 'missing --prev-tag value'; PREV_TAG=$2; shift 2 ;;
@@ -1978,7 +2312,7 @@ parse_args() {
             --recover-timeout) (($# >= 2)) || die 'missing --recover-timeout value'; RECOVER_TIMEOUT=$2; shift 2 ;;
             --delete-record-timeout) (($# >= 2)) || die 'missing --delete-record-timeout value'; DELETE_RECORD_TIMEOUT=$2; shift 2 ;;
             --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
-            --self-test) run_self_test; exit 0 ;;
+            --self-test) run_self_test; exit $? ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
@@ -1995,8 +2329,11 @@ main() {
     fi
     check_guards
     make_state
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
+    chmod 600 "$CREATE_FAILURE_FILE"
     trap cleanup EXIT INT TERM
     start_port_forward
+    check_prefix_unused
 
     if [[ "$PHASE" == pre-upgrade ]]; then
         # Pre-upgrade creates agents, saves manifests, and exits.
@@ -2101,7 +2438,7 @@ main() {
             local agent_psa_exp agent_psa_act agent_cloneOk
             agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
             local agent_browser
-            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            agent_browser=$(jq -r '.spec.capabilities.browser != null' <<<"$instance")
             if [[ "$agent_browser" == "true" ]]; then
                 agent_psa_exp=baseline
             else
@@ -2142,9 +2479,9 @@ main() {
             # Check PSA label on the instance namespace (review round 2, point 5).
             local agent_psa_exp agent_psa_act agent_cloneOk pruned_rem
             agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
-            # Determine expected PSA: browserEnabled instances get baseline, others get restricted.
+            # Determine expected PSA: browser capability instances get baseline, others get restricted.
             local agent_browser
-            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            agent_browser=$(jq -r '.spec.capabilities.browser != null' <<<"$instance")
             if [[ "$agent_browser" == "true" ]]; then
                 agent_psa_exp=baseline
             else

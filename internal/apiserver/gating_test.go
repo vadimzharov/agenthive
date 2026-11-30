@@ -83,10 +83,10 @@ func TestCreateInstanceGatedFieldsReturn403(t *testing.T) {
 	s.authMode = AuthModeLocal
 
 	payload := map[string]any{
-		"name":            "test-gated",
-		"agentType":       "opencode",
-		"ingressHost":     "custom.example.com",
-		"buildkitEnabled": true,
+		"name":         "test-gated",
+		"agentType":    "opencode",
+		"ingressHost":  "custom.example.com",
+		"capabilities": map[string]any{"buildkit": map[string]any{}},
 	}
 	body := strings.NewReader(string(mustJSON(t, payload)))
 	rec := httptest.NewRecorder()
@@ -107,7 +107,7 @@ func TestCreateInstanceGatedFieldsReturn403(t *testing.T) {
 	if len(resp.Fields) == 0 {
 		t.Error("expected non-empty fields")
 	}
-	for _, want := range []string{"ingressHost", "buildkitEnabled"} {
+	for _, want := range []string{"ingressHost", "capabilities.buildkit"} {
 		found := false
 		for _, f := range resp.Fields {
 			if f == want {
@@ -174,10 +174,10 @@ func TestCreateInstanceNoGatingInAuthModeNone(t *testing.T) {
 	s.authenticator = &NoneAuthenticator{}
 
 	payload := map[string]any{
-		"name":            "test-none",
-		"agentType":       "opencode",
-		"ingressHost":     "custom.example.com",
-		"buildkitEnabled": true,
+		"name":         "test-none",
+		"agentType":    "opencode",
+		"ingressHost":  "custom.example.com",
+		"capabilities": map[string]any{"buildkit": map[string]any{}},
 	}
 	body := strings.NewReader(string(mustJSON(t, payload)))
 	rec := httptest.NewRecorder()
@@ -199,10 +199,10 @@ func TestCheckCreateGatedFieldsReturn403(t *testing.T) {
 	s.authMode = AuthModeLocal
 
 	payload := map[string]any{
-		"name":            "test-check",
-		"agentType":       "opencode",
-		"ingressHost":     "custom.example.com",
-		"buildkitEnabled": true,
+		"name":         "test-check",
+		"agentType":    "opencode",
+		"ingressHost":  "custom.example.com",
+		"capabilities": map[string]any{"buildkit": map[string]any{}},
 	}
 	body := strings.NewReader(string(mustJSON(t, payload)))
 	rec := httptest.NewRecorder()
@@ -246,8 +246,8 @@ func TestUpdateInstanceGatedFieldsReturn403(t *testing.T) {
 	}
 
 	payload := map[string]any{
-		"ingressHost":     "new.example.com",
-		"buildkitEnabled": true,
+		"ingressHost":  "new.example.com",
+		"capabilities": map[string]any{"buildkit": map[string]any{}},
 	}
 	body := strings.NewReader(string(mustJSON(t, payload)))
 	rec := httptest.NewRecorder()
@@ -290,8 +290,8 @@ func TestCheckUpdateGatedFieldsReturn403(t *testing.T) {
 	}
 
 	payload := map[string]any{
-		"ingressHost":       "new.example.com",
-		"k8sSandboxEnabled": true,
+		"ingressHost":  "new.example.com",
+		"capabilities": map[string]any{"k8s-sandbox": map[string]any{}},
 	}
 	body := strings.NewReader(string(mustJSON(t, payload)))
 	rec := httptest.NewRecorder()
@@ -323,11 +323,10 @@ func TestAdminCanSetGatedFields(t *testing.T) {
 
 	// Admin check — no hostname to avoid HTTPRoute list panic on fake client.
 	payload := map[string]any{
-		"name":              "test-admin",
-		"agentType":         "opencode",
-		"buildkitEnabled":   true,
-		"k8sSandboxEnabled": true,
-		"runtimeClassName":  "gvisor",
+		"name":             "test-admin",
+		"agentType":        "opencode",
+		"capabilities":     map[string]any{"buildkit": map[string]any{}, "k8s-sandbox": map[string]any{}},
+		"runtimeClassName": "gvisor",
 	}
 	body := strings.NewReader(string(mustJSON(t, payload)))
 	rec := httptest.NewRecorder()

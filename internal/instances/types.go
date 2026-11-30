@@ -127,7 +127,7 @@ type StoredSpec struct {
 	// same way an unsupported RuntimeClassName would. Safe to change on
 	// an existing instance either direction -- a plain pod spec/volume
 	// shape, not an immutable StatefulSet volumeClaimTemplate.
-	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
+	ToolsDeliveryMode string `json:"-"`
 
 	// ToolboxDisabled leaves the agent-tools toolbox out of this
 	// instance's pod entirely (issue #102). The agent then has only the
@@ -141,7 +141,7 @@ type StoredSpec struct {
 	// an SSH credential are rejected while this is set -- see
 	// validateToolbox. Safe to flip on an existing instance: it only adds
 	// or removes a volume/initContainer, not anything immutable.
-	ToolboxDisabled bool `json:"toolboxDisabled,omitempty"`
+	ToolboxDisabled bool `json:"-"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
@@ -253,8 +253,8 @@ type StoredSpec struct {
 	// the browser) sidecar -- see charts/agenthive-instance/values.yaml's
 	// codeServer block. CodeServerHost is the public hostname for IT
 	// specifically, separate from IngressHost above.
-	CodeServerEnabled bool   `json:"codeServerEnabled"`
-	CodeServerHost    string `json:"codeServerHost,omitempty"`
+	CodeServerEnabled bool   `json:"-"`
+	CodeServerHost    string `json:"-"`
 
 	// BrowserEnabled/BrowserHost control the in-pod Chromium browser
 	// sidecar with a noVNC web UI (see charts/agenthive-instance/values.yaml's
@@ -262,13 +262,13 @@ type StoredSpec struct {
 	// is the public hostname for its web-VNC UI specifically; the CDP side
 	// needs no host at all (the agent reaches it over localhost within the
 	// pod). Mutually exclusive with BrowserHeadlessEnabled.
-	BrowserEnabled bool   `json:"browserEnabled"`
-	BrowserHost    string `json:"browserHost,omitempty"`
+	BrowserEnabled bool   `json:"-"`
+	BrowserHost    string `json:"-"`
 
 	// BrowserHeadlessEnabled controls the headless Chromium browser
 	// sidecar (CDP only, no noVNC web UI). Mutually exclusive with
 	// BrowserEnabled. The agent drives it over CDP at localhost:9222.
-	BrowserHeadlessEnabled bool `json:"browserHeadlessEnabled"`
+	BrowserHeadlessEnabled bool `json:"-"`
 
 	// OpencodeTerminalEnabled/OpencodeTerminalHost control the optional
 	// ttyd+tmux terminal that runs alongside opencode's own native web UI
@@ -279,8 +279,8 @@ type StoredSpec struct {
 	// AgentType == AgentOpenCode; the chart itself fails to render if
 	// this is set true for AgentClaude, which already runs its terminal
 	// unconditionally as the pod's only UI.
-	OpencodeTerminalEnabled bool   `json:"opencodeTerminalEnabled"`
-	OpencodeTerminalHost    string `json:"opencodeTerminalHost,omitempty"`
+	OpencodeTerminalEnabled bool   `json:"-"`
+	OpencodeTerminalHost    string `json:"-"`
 
 	// BuildkitEnabled controls the bundled buildkitd Deployment+Service
 	// (see charts/agenthive-instance/values.yaml's buildkit block, and the
@@ -291,7 +291,7 @@ type StoredSpec struct {
 	// standalone PersistentVolumeClaim, not a StatefulSet
 	// volumeClaimTemplate, so it isn't subject to that immutability
 	// restriction.
-	BuildkitEnabled bool `json:"buildkitEnabled"`
+	BuildkitEnabled bool `json:"-"`
 
 	// RegistryEnabled controls the bundled registry:2 Deployment+Service
 	// (see charts/agenthive-instance/values.yaml's registry block, and the
@@ -300,7 +300,7 @@ type StoredSpec struct {
 	// agent type the same way buildkitd is. Same immutability situation
 	// as BuildkitEnabled: its PVC is a standalone PersistentVolumeClaim,
 	// safe to flip either direction on an existing instance.
-	RegistryEnabled bool `json:"registryEnabled"`
+	RegistryEnabled bool `json:"-"`
 
 	// K8sSandboxEnabled/K8sSandboxNamespace grant this instance's own
 	// agent-sa ServiceAccount (see charts/agenthive-instance/templates/
@@ -315,8 +315,8 @@ type StoredSpec struct {
 	//
 	// K8sSandboxNamespace is read-only: set to sandboxNamespace() when the
 	// sandbox is enabled, cleared back to "" when it's disabled.
-	K8sSandboxEnabled   bool   `json:"k8sSandboxEnabled"`
-	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+	K8sSandboxEnabled   bool   `json:"-"`
+	K8sSandboxNamespace string `json:"-"`
 
 	// K8sAwarenessEnabled gates the skills/k8s-awareness skill (see
 	// charts/agenthive-instance/values.yaml) -- purely informational,
@@ -324,7 +324,7 @@ type StoredSpec struct {
 	// container, or RBAC of its own at all, just a SKILL.md telling the
 	// agent what its own hosting actually is (a pod, not Compose/a VM).
 	// Safe to flip either direction on an existing instance.
-	K8sAwarenessEnabled bool `json:"k8sAwarenessEnabled"`
+	K8sAwarenessEnabled bool `json:"-"`
 
 	// Capabilities is the per-capability settings map keyed by capability
 	// id (e.g. "browser", "toolbox", "buildkit"). Each value is raw JSON
@@ -396,7 +396,7 @@ type StoredSpec struct {
 	// an existing instance (plain Secret references, not anything
 	// immutable).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds,omitempty"`
+	DockerConfigCredentialIDs   []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills attached to this instance.
 	// Unlike the capability booleans, this is a list of user-defined skill names
@@ -557,12 +557,12 @@ type CreateRequest struct {
 	// StoredSpec.ToolsDeliveryMode's doc comment -- also settable on
 	// UpdateRequest below, unlike AgentType, since this doesn't touch
 	// anything immutable.
-	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
+	ToolsDeliveryMode string `json:"-"`
 
 	// ToolboxEnabled: nil defaults to true (the full toolbox, as before
 	// this field existed); false runs the agent in the minimal runtime
 	// image. See StoredSpec.ToolboxDisabled.
-	ToolboxEnabled *bool `json:"toolboxEnabled,omitempty"`
+	ToolboxEnabled *bool `json:"-"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
@@ -611,43 +611,43 @@ type CreateRequest struct {
 	// unlike StoredSpec's plain bool, so an explicit `false` and an
 	// omitted field are distinguishable if that ever matters, even though
 	// today they behave the same.
-	CodeServerEnabled *bool   `json:"codeServerEnabled,omitempty"`
-	CodeServerHost    *string `json:"codeServerHost,omitempty"`
+	CodeServerEnabled *bool   `json:"-"`
+	CodeServerHost    *string `json:"-"`
 
 	// BrowserEnabled: nil defaults to false -- an opt-in extra, same
 	// reasoning as CodeServerEnabled. Mutually exclusive with
 	// BrowserHeadlessEnabled.
-	BrowserEnabled *bool   `json:"browserEnabled,omitempty"`
-	BrowserHost    *string `json:"browserHost,omitempty"`
+	BrowserEnabled *bool   `json:"-"`
+	BrowserHost    *string `json:"-"`
 
 	// BrowserHeadlessEnabled: nil defaults to false -- headless Chromium
 	// (CDP only, no noVNC). Mutually exclusive with BrowserEnabled.
-	BrowserHeadlessEnabled *bool `json:"browserHeadlessEnabled,omitempty"`
+	BrowserHeadlessEnabled *bool `json:"-"`
 
 	// OpencodeTerminalEnabled: nil defaults to false -- an opt-in extra,
 	// same reasoning as CodeServerEnabled. Rejected (not just ignored) if
 	// AgentType resolves to AgentClaude -- see StoredSpec's doc comment.
-	OpencodeTerminalEnabled *bool   `json:"opencodeTerminalEnabled,omitempty"`
-	OpencodeTerminalHost    *string `json:"opencodeTerminalHost,omitempty"`
+	OpencodeTerminalEnabled *bool   `json:"-"`
+	OpencodeTerminalHost    *string `json:"-"`
 
 	// BuildkitEnabled: nil defaults to false -- an opt-in extra, same
 	// reasoning as CodeServerEnabled.
-	BuildkitEnabled *bool `json:"buildkitEnabled,omitempty"`
+	BuildkitEnabled *bool `json:"-"`
 
 	// RegistryEnabled: nil defaults to false -- same reasoning as
 	// BuildkitEnabled.
-	RegistryEnabled *bool `json:"registryEnabled,omitempty"`
+	RegistryEnabled *bool `json:"-"`
 
 	// K8sSandboxEnabled: nil means not enabled. The sandbox namespace is
 	// always derived (hive-<id>-sandbox) -- see StoredSpec.
 	// K8sSandboxNamespace. A non-empty K8sSandboxNamespace in the request
 	// is rejected rather than silently ignored, so an old client finds out.
-	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
-	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+	K8sSandboxEnabled   *bool  `json:"-"`
+	K8sSandboxNamespace string `json:"-"`
 
 	// K8sAwarenessEnabled: nil defaults to false -- same reasoning as
 	// BuildkitEnabled. See StoredSpec.K8sAwarenessEnabled's doc comment.
-	K8sAwarenessEnabled *bool `json:"k8sAwarenessEnabled,omitempty"`
+	K8sAwarenessEnabled *bool `json:"-"`
 
 	// RepoURL optionally git-clones a repo into `workspace` at creation
 	// time, via a Helm pre-install hook Job -- see
@@ -711,12 +711,12 @@ type CreateRequest struct {
 	// CodeServerPassword is code-server's own login password (same thin-
 	// guard caveat as ServerPassword). Left empty, the provisioner
 	// generates a random one.
-	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+	CodeServerPassword string `json:"-"`
 
 	// BrowserPassword is the browser sidecar's web-UI login password
 	// (username "admin"; same thin-guard caveat as ServerPassword). Left
 	// empty, the provisioner generates a random one.
-	BrowserPassword string `json:"browserPassword,omitempty"`
+	BrowserPassword string `json:"-"`
 
 	// SSHCredentialName optionally names a saved SSH credential (see
 	// internal/credentials) to attach -- its current value is copied into
@@ -738,7 +738,7 @@ type CreateRequest struct {
 	// (buildctl pushes only work against an unauthenticated registry,
 	// e.g. this instance's own RegistryEnabled one, until this is set).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds,omitempty"`
+	DockerConfigCredentialIDs   []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills to attach.
 	// These must exist in the custom skill library (400 if any name doesn't exist).
@@ -791,11 +791,11 @@ type UpdateRequest struct {
 	// ToolsDeliveryMode: empty means "leave as-is" (same firstNonEmpty
 	// convention as RuntimeClassName/IngressHost). See
 	// StoredSpec.ToolsDeliveryMode's doc comment.
-	ToolsDeliveryMode string `json:"toolsDeliveryMode"`
+	ToolsDeliveryMode string `json:"-"`
 
 	// ToolboxEnabled: nil means "leave as-is"; a non-nil pointer turns the
 	// full toolbox on or off. See StoredSpec.ToolboxDisabled.
-	ToolboxEnabled *bool `json:"toolboxEnabled,omitempty"`
+	ToolboxEnabled *bool `json:"-"`
 
 	StorageConfigSize    string `json:"storageConfigSize"`
 	StorageDataSize      string `json:"storageDataSize"`
@@ -834,40 +834,40 @@ type UpdateRequest struct {
 	// the Helm upgrade -- see the comment on charts/agenthive-instance/
 	// values.yaml's codeServer.enabled about volumeClaimTemplates being
 	// immutable on an existing StatefulSet.
-	CodeServerEnabled *bool `json:"codeServerEnabled,omitempty"`
+	CodeServerEnabled *bool `json:"-"`
 	// CodeServerHost: nil means "leave as-is"; non-nil sets it ("" removes).
-	CodeServerHost *string `json:"codeServerHost,omitempty"`
+	CodeServerHost *string `json:"-"`
 
 	// BrowserEnabled: nil means "leave as-is"; a non-nil pointer sets it.
 	// Safe to flip either direction on an existing instance -- see the
 	// comment on StoredSpec.BrowserEnabled. Mutually exclusive with
 	// BrowserHeadlessEnabled.
-	BrowserEnabled *bool `json:"browserEnabled,omitempty"`
+	BrowserEnabled *bool `json:"-"`
 	// BrowserHost: nil means "leave as-is"; non-nil sets it ("" removes).
-	BrowserHost *string `json:"browserHost,omitempty"`
+	BrowserHost *string `json:"-"`
 
 	// BrowserHeadlessEnabled: nil means "leave as-is". Mutually exclusive
 	// with BrowserEnabled.
-	BrowserHeadlessEnabled *bool `json:"browserHeadlessEnabled,omitempty"`
+	BrowserHeadlessEnabled *bool `json:"-"`
 
 	// OpencodeTerminalEnabled: nil means "leave as-is"; a non-nil pointer
 	// sets it. Safe to flip either direction on an existing instance --
 	// unlike CodeServerEnabled, this doesn't touch volumeClaimTemplates,
 	// just a container port/process. Rejected if the instance's
 	// AgentType is AgentClaude.
-	OpencodeTerminalEnabled *bool `json:"opencodeTerminalEnabled,omitempty"`
+	OpencodeTerminalEnabled *bool `json:"-"`
 	// OpencodeTerminalHost: nil means "leave as-is"; non-nil sets it ("" removes).
-	OpencodeTerminalHost *string `json:"opencodeTerminalHost,omitempty"`
+	OpencodeTerminalHost *string `json:"-"`
 
 	// BuildkitEnabled: nil means "leave as-is"; a non-nil pointer sets it.
 	// Safe to flip either direction on an existing instance -- see the
 	// comment on StoredSpec.BuildkitEnabled.
-	BuildkitEnabled *bool `json:"buildkitEnabled,omitempty"`
+	BuildkitEnabled *bool `json:"-"`
 
 	// RegistryEnabled: nil means "leave as-is". Safe to flip either
 	// direction on an existing instance -- see the comment on
 	// StoredSpec.RegistryEnabled.
-	RegistryEnabled *bool `json:"registryEnabled,omitempty"`
+	RegistryEnabled *bool `json:"-"`
 
 	// K8sSandboxEnabled: nil means "leave as-is"; true enables (creating
 	// the derived sandbox namespace if not already enabled) and false
@@ -876,21 +876,21 @@ type UpdateRequest struct {
 	// AgentSettingsStore.GetK8sSandboxSettings). K8sSandboxNamespace is
 	// accepted only if empty or equal to the derived name, so a client
 	// echoing back the spec it read keeps working.
-	K8sSandboxEnabled   *bool  `json:"k8sSandboxEnabled,omitempty"`
-	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+	K8sSandboxEnabled   *bool  `json:"-"`
+	K8sSandboxNamespace string `json:"-"`
 
 	// K8sAwarenessEnabled: nil means "leave as-is". Safe to flip either
 	// direction on an existing instance -- see the comment on
 	// StoredSpec.K8sAwarenessEnabled.
-	K8sAwarenessEnabled *bool `json:"k8sAwarenessEnabled,omitempty"`
+	K8sAwarenessEnabled *bool `json:"-"`
 
 	ResourceRequestsCPU    string `json:"resourceRequestsCpu"`
 	ResourceRequestsMemory string `json:"resourceRequestsMemory"`
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
 
 	ServerPassword     string `json:"serverPassword,omitempty"`
-	CodeServerPassword string `json:"codeServerPassword,omitempty"`
-	BrowserPassword    string `json:"browserPassword,omitempty"`
+	CodeServerPassword string `json:"-"`
+	BrowserPassword    string `json:"-"`
 
 	// SSHCredentialName: nil (key omitted from the JSON body) means "leave
 	// whatever's currently attached alone"; a non-nil pointer -- including
@@ -914,7 +914,7 @@ type UpdateRequest struct {
 	// present/absent convention as EnvCredentialNames above, for the
 	// same reason.
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames"`
-	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds"`
+	DockerConfigCredentialIDs   []string `json:"-"`
 
 	// CustomSkills: nil (field omitted) means "leave the current set alone";
 	// a non-nil slice -- including an empty one -- REPLACES the full attached
@@ -973,12 +973,12 @@ type Instance struct {
 	// TerminalAlwaysOn (Claude Code, Codex CLI), otherwise only when
 	// Spec.OpencodeTerminalEnabled is set. Display-only -- the Hive map's
 	// terminal hex reads it instead of hardcoding agent type names.
-	TerminalEnabled bool `json:"terminalEnabled"`
+	TerminalEnabled bool `json:"-"`
 
 	// ToolboxEnabled is !Spec.ToolboxDisabled -- display-only, so the
 	// Hive map's toolbox hex and the edit dialog don't each have to know
 	// the stored field is inverted.
-	ToolboxEnabled bool `json:"toolboxEnabled"`
+	ToolboxEnabled bool `json:"-"`
 
 	// CloneTargets is the resolved clone plan (what was cloned where),
 	// derived from Spec.Repos (or the legacy Spec.RepoURL) for display.

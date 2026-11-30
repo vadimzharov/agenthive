@@ -167,20 +167,20 @@ test("updateCapabilitiesPayload: toolbox delivery change sends only delivery", (
   );
 });
 
-test("capabilitiesFromInstance backfills toolbox from flat field", () => {
+test("capabilitiesFromInstance ignores removed toolbox flat fields", () => {
   const inst = { spec: { toolboxDisabled: false, toolsDeliveryMode: "image-volume" } };
   assert.deepStrictEqual(
     capabilitiesFromInstance(inst),
-    { toolbox: { delivery: "image-volume" } }
+    {}
   );
 });
 
-test("capabilitiesFromInstance does not backfill toolbox when disabled", () => {
+test("capabilitiesFromInstance ignores removed toolbox disabled field", () => {
   const inst = { spec: { toolboxDisabled: true } };
   assert.deepStrictEqual(capabilitiesFromInstance(inst), {});
 });
 
-test("capabilitiesFromInstance does not backfill toolbox from capabilities map", () => {
+test("capabilitiesFromInstance reads toolbox from capability map", () => {
   const inst = { spec: { capabilities: { toolbox: { delivery: "image-volume" } }, toolboxDisabled: false } };
   assert.deepStrictEqual(
     capabilitiesFromInstance(inst),

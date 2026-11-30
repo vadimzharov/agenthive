@@ -2,11 +2,16 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 )
 
 // A terminal label customized before issue #34 (stored under the legacy
@@ -21,6 +26,72 @@ func TestAPIKeyExpirySettingsValidateBounds(t *testing.T) {
 	}
 	if err := s.SetAPIKeyExpirySettings(context.Background(), 1, 1); err != nil {
 		t.Fatalf("SetAPIKeyExpirySettings(1, 1): %v", err)
+	}
+}
+
+func TestSetHarnessSkillRetriesAgainstLatestOverrides(t *testing.T) {
+	ctx := context.Background()
+	client := fake.NewSimpleClientset(&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: agentSettingsConfigMapName, Namespace: "ns"}, Data: map[string]string{harnessSkillsKey: `{}`}})
+	s := NewAgentSettingsStore(client, "ns")
+	injected := false
+	client.PrependReactor("update", "configmaps", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		if injected {
+			return false, nil, nil
+		}
+		injected = true
+		cm, err := client.Tracker().Get(corev1.SchemeGroupVersion.WithResource("configmaps"), "ns", agentSettingsConfigMapName)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest := cm.(*corev1.ConfigMap).DeepCopy()
+		var overrides map[string]string
+		if err := json.Unmarshal([]byte(latest.Data[harnessSkillsKey]), &overrides); err != nil {
+			t.Fatal(err)
+		}
+		overrides["browser"] = "concurrent browser edit"
+		raw, _ := json.Marshal(overrides)
+		latest.Data[harnessSkillsKey] = string(raw)
+		if err := client.Tracker().Update(corev1.SchemeGroupVersion.WithResource("configmaps"), latest, "ns"); err != nil {
+			t.Fatal(err)
+		}
+		return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "configmaps"}, agentSettingsConfigMapName, nil)
+	})
+	if err := s.SetHarnessSkill(ctx, "buildkitd", "buildkit concurrent-safe edit"); err != nil {
+		t.Fatalf("SetHarnessSkill after conflict: %v", err)
+	}
+	if !injected {
+		t.Fatal("expected simulated conflict")
+	}
+	got, err := s.GetHarnessSkills(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["browser"].Content != "concurrent browser edit" || !got["browser"].IsOverride {
+		t.Errorf("browser override lost: %#v", got["browser"])
+	}
+	if got["buildkitd"].Content != "buildkit concurrent-safe edit" || !got["buildkitd"].IsOverride {
+		t.Errorf("target override missing: %#v", got["buildkitd"])
+	}
+}
+
+func TestSetHarnessSkillResetAndInvalidName(t *testing.T) {
+	ctx := context.Background()
+	s := NewAgentSettingsStore(fake.NewSimpleClientset(), "ns")
+	if err := s.SetHarnessSkill(ctx, "browser", "custom browser"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHarnessSkill(ctx, "browser", ""); err != nil {
+		t.Fatalf("reset skill: %v", err)
+	}
+	got, err := s.GetHarnessSkills(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got["browser"].IsOverride {
+		t.Errorf("reset retained override: %#v", got["browser"])
+	}
+	if err := s.SetHarnessSkill(ctx, "not-a-built-in-skill", "content"); err == nil {
+		t.Fatal("invalid skill name unexpectedly succeeded")
 	}
 }
 

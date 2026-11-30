@@ -45,9 +45,7 @@ export function SkillEditor({ capability, onSaved }) {
     try {
       const content = buildSkillContent({ name: name.trim(), description: description.trim(), body });
       if (capability.tier === "core") {
-        const payload = {};
-        payload[capability.skill.name] = content;
-        await api.setHarnessSkills(payload);
+        await api.setCapabilitySkill(capability.id, content);
       } else {
         // Extension: GET definition, set spec.skill.content, PUT back
         const def = await api.getCapabilityDefinition(capability.id);

@@ -47,6 +47,18 @@ existing install, follow [`agentic-install.md`](agentic-install.md) instead.
   (every instance listed by `kubectl -n "$NS" get agentinstances`), then
   upgrade to the target as a second upgrade. Plan both with the user in
   step 4.
+- **Crossing v0.6.5 removes the flat capability REST aliases.** Clients
+  must send `spec`/request `capabilities` maps, use
+  `/api/capabilities/{id}/fleet-settings`, and send toolbox image notes as
+  `description`. Old flat fields and named alias routes receive `400` or
+  `404`. Direct CR writers must also switch to `spec.capabilities`. The
+  CRD keeps schema-only flat properties in v0.6.5 so skipped-release
+  upgrades preserve old values while startup migration copies them into the
+  map; this is a temporary compatibility exception, not support for writing
+  the old shape. Installations older than v0.6.0 must first upgrade to
+  v0.6.0 or later and confirm the ConfigMap-to-AgentInstance migration has
+  completed before continuing to v0.6.5. A later release will remove the
+  compatibility schema after the writer transition is safe.
 - **Crossing v0.3.0 is a two-part job.** Instances created before v0.3.0
   stop being managed by AgentHive after the upgrade (they keep running, but
   disappear from the UI and API) until they're migrated with

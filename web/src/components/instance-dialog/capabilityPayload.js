@@ -32,13 +32,6 @@ export function capabilitiesFromInstance(instance) {
       }
     }
   }
-  // Backfill toolbox from flat field if not in capabilities map (legacy instances)
-  if (!Object.hasOwn(result, "toolbox")) {
-    const spec = instance?.spec;
-    if (spec && "toolboxDisabled" in spec && spec.toolboxDisabled !== true) {
-      result.toolbox = { delivery: spec.toolsDeliveryMode || "copy" };
-    }
-  }
   // Backfill terminal from ingressHost for claude/codex (legacy instances)
   if (!Object.hasOwn(result, "terminal")) {
     const spec = instance?.spec;

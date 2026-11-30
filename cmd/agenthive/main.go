@@ -130,8 +130,8 @@ func run() error {
 	if err := store.MigrateCredentialReferences(context.Background(), credsManager); err != nil {
 		log.Printf("warning: credential reference migration errors: %v", err)
 	}
-	if err := store.MigrateCapabilitiesMap(context.Background()); err != nil {
-		log.Printf("warning: capabilities map migration errors: %v", err)
+	if err := migrateCapabilitiesBeforeController(context.Background(), store.MigrateCapabilitiesMap); err != nil {
+		return err
 	}
 	agentSettings := instances.NewAgentSettingsStore(clientset, storeNamespace)
 	if err := agentSettings.MigrateRepositoryOwners(context.Background()); err != nil {
@@ -329,6 +329,16 @@ func run() error {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return httpServer.Shutdown(shutdownCtx)
+	}
+	return nil
+}
+
+// migrateCapabilitiesBeforeController keeps startup fail-closed: the
+// controller must not reconcile legacy records until their capability maps
+// have been migrated successfully.
+func migrateCapabilitiesBeforeController(ctx context.Context, migrate func(context.Context) error) error {
+	if err := migrate(ctx); err != nil {
+		return fmt.Errorf("migrating instance capability maps; startup aborted before controller startup: %w; repair or restore the affected AgentInstance records, then restart AgentHive", err)
 	}
 	return nil
 }

@@ -284,9 +284,9 @@ field gating; don't delete the CR.
 ## Instance namespaces and buildkit isolation
 
 Each agent instance runs in its own namespace (`hive-<id>`). When
-`buildkitEnabled` is set, a second namespace `hive-<id>-build` is created
+`capabilities.buildkit` is present, a second namespace `hive-<id>-build` is created
 for the buildkitd Deployment, Service, and cache PVC. When
-`k8sSandboxEnabled` is set, a third namespace `hive-<id>-sandbox` is used
+`capabilities.k8s-sandbox` is present, a third namespace `hive-<id>-sandbox` is used
 for the agent's deployed workloads. When the registry capability is on,
 `hive-<id>-registry` is created for the container registry (PSA
 `restricted`). Other extension capabilities with a `namespace` block in
