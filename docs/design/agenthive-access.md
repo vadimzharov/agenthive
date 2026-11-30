@@ -1,0 +1,553 @@
+# Design note: `agenthive-access`, agents that create agents
+
+Status: **approved** by the maintainer on 2026-11-29 (tracking issue
+#186). Decisions were taken with the maintainer in the design session
+on 2026-11-29. Implementation is split into the sub-issues listed under
+[Phasing](#phasing).
+
+**Conclusion:** a new **core** capability, `agenthive-access`, gives an
+agent an **instance API key** (`ahk_…`, the #288 key format) and the URL
+of the AgentHive it runs in, plus a generic built-in skill that explains
+how to use them. The key acts for the agent's **owner**, but only on the
+agent's own **children**: it can create task or persistent agents, run
+and follow tasks on them, read their output and delete them, and list
+the names of the owner's credentials, repositories and skills so it can
+attach them. It can't see or touch anything else. Children are linked to
+their parent (`parentId`), are limited in number per parent, never get
+`agenthive-access` themselves, are deleted with the parent, and finished
+child tasks are deleted after 24 hours. The key has no expiry; it lives
+exactly as long as the capability is enabled on that agent.
+
+The intended pattern is an **orchestrator**: an agent with little access
+of its own (no repo credentials, no buildkit) that plans work and creates
+fully equipped workers to do it. A later phase locks what an orchestrator
+can create to admin- or user-defined **Agent Templates** (#105), which is
+also how the credentials and other artefacts it may hand out get locked
+down.
+
+## Contents
+
+- [Goals and non-goals](#goals-and-non-goals)
+- [Where things stand today](#where-things-stand-today)
+- [Decisions](#decisions)
+- [The capability](#the-capability)
+- [The instance API key](#the-instance-api-key)
+- [What the key may do: the `instance` scope](#what-the-key-may-do-the-instance-scope)
+- [Children: lineage, limits, cleanup](#children-lineage-limits-cleanup)
+- [Network path](#network-path)
+- [The built-in skill](#the-built-in-skill)
+- [Audit](#audit)
+- [UI](#ui)
+- [Security model](#security-model)
+- [Later: lock orchestrators to Agent Templates (#105)](#later-lock-orchestrators-to-agent-templates-105)
+- [Phasing](#phasing)
+- [Acceptance](#acceptance)
+- [Open questions](#open-questions)
+- [Alternatives considered](#alternatives-considered)
+
+## Goals and non-goals
+
+Goals:
+
+- An agent can drive AgentHive's own API from inside its pod, with a
+  credential AgentHive issues and revokes, without an admin wiring up
+  cluster access or a personal API key by hand.
+- The agent can never do more than its owner could, and by default far
+  less: only its own children.
+- Runaway spawning is bounded per parent (and per owner once #187 lands).
+- Everything an agent creates is visibly linked to it and cleaned up
+  with it.
+
+Non-goals (for this issue):
+
+- Project-specific workflows (e.g. the `agenthive-issue-orchestrator`
+  custom skill). The built-in skill is generic; workflows stay custom
+  skills.
+- Agent-to-agent messaging beyond "create, run a task, read its
+  output" (#103).
+- Per-user quotas (#187). Children will count against them once they
+  exist; this issue doesn't wait for them *(decided)*.
+
+## Where things stand today
+
+- **Auth and ownership (#111)** are in: `auth.mode` `local` or `proxy`,
+  admin and user roles, every instance has an `owner`, users see only
+  their own instances (`docs/design/multi-user.md`).
+- **API keys (#268, PR #288):** `Authorization: Bearer ahk_<id>_<secret>`,
+  one Secret per key in AgentHive's namespace holding a SHA-256 hash,
+  scopes `full` and `read-only` (`internal/apiserver/scope.go`), expiry of
+  at most 90 days, at most 10 keys per user. Keys are refused under
+  `auth.mode: none` (`ownerValidForMode`).
+- **Tasks:** task-mode agents (`mode: task`, `taskInstructions`,
+  `taskStatus`, `taskOutput`) and, since #445, tasks on persistent agents
+  (`POST /api/instances/{id}/tasks`, with `output` and `logs` routes).
+- **The capability catalog (#191):** core capabilities are Go plus
+  chart templates; extensions are `AgentCapability` objects
+  (`docs/design/capabilities.md`). `CapabilityInfo` already has
+  `available` / `unavailableReason`.
+- **Network:** instance namespaces have open egress. AgentHive's own pod
+  gets an ingress NetworkPolicy only when `auth.networkPolicy.enabled`
+  (proxy mode), and then agent pods **can't** reach it.
+- **Nothing** records which agent created another, limits how many an
+  agent may create, or cleans up finished task agents.
+
+## Decisions
+
+| # | Question | Decision |
+|---|---|---|
+| 1 | Wait for per-user quotas (#187)? | **No** *(decided)*. Ship with per-parent limits; children count against the owner's quota once #187 lands. |
+| 2 | What the key may do | **Children only** *(decided)*: a new key scope `instance`, see [below](#what-the-key-may-do-the-instance-scope). |
+| 3 | Which credentials children may get | **Any credential available to the owner** *(decided)*, so a low-privilege orchestrator can create fully equipped workers. Narrowing comes with templates ([later](#later-lock-orchestrators-to-agent-templates-105)). |
+| 4 | Core capability or extension | **Core** *(decided)*: almost all of it is server-side (key lifecycle, scope checks, lineage, cascade, limits, AgentHive's own NetworkPolicy), and admins must not be able to widen what the key grants by editing a definition. |
+| 5 | Key expiry | **None** *(decided)*: valid while the capability is enabled and the agent exists; rotatable on demand. |
+| 6 | Children when the parent is deleted | **Cascade** *(decided)*. |
+| 7 | Recursion | **Depth 1** *(decided)*: an agent with a parent can never have `agenthive-access`. |
+| 8 | Concurrent children per parent | **Configurable** *(decided)*: per agent, with a fleet default and a fleet maximum. |
+| 9 | Finished child tasks | **Deleted 24 hours after they finish** *(decided)*, unless the orchestrator (or the owner) deleted them earlier. |
+| 10 | Child modes | **Task and persistent** *(decided)*: a persistent worker plus #445 tasks fits a plan → implement → review loop on one worker. |
+| 11 | A protected child when the parent is deleted | **The parent delete is refused** with a 409 naming the protected children *(decided)*. |
+| 12 | Admin-owned orchestrators | The key sees what the owner sees **as a user** (own and shared resources, never other users'), but **may attach admin-only capabilities** to children when the owner is an admin *(decided)*. |
+| 13 | Ownership transfer of a parent | **Children move with it** *(decided)*. |
+| 14 | Instance keys only on an internal listener | **No** *(decided)*: one API port as today; a stolen key is handled by rotation and revocation. |
+| 15 | `auth.mode: none` | The capability is **shown as unavailable**, with the reason *(decided)*. |
+| 16 | Transport | **HTTPS only** *(decided)*: AgentHive gets an in-cluster TLS listener (#465); the capability never injects an `http://` URL. |
+| 17 | Reading its own agent | **Allowed** *(2026-11-29)*: `GET /api/instances/{self}` only, read-only (no `details`, password, tasks or any other route on itself). The skill's "choose what to attach" starts from the parent's own spec. |
+
+## The capability
+
+A core capability next to toolbox, browser, buildkit and terminal:
+
+```go
+// Describe() → CapabilityInfo
+{
+  ID: "agenthive-access", Tier: "core",
+  DisplayName: "AgentHive access", Category: "Orchestration", HiveLabel: "AH",
+  Summary: "Lets this agent create, run and delete its own child agents through the AgentHive API.",
+  Compatibility: {AgentTypes: ["*"], Modes: ["persistent", "task"]},
+  Requires: {Toolbox: true, AdminOnly: false},    // the skill uses curl, which only the toolbox has
+  Settings: [
+    {key: "maxChildren", type: "integer", default: <fleet default>, min: 1, max: <fleet maximum>,
+     label: "Max concurrent children"},
+  ],
+  FleetSettings: [
+    {key: "defaultMaxChildren", type: "integer", default: 3},
+    {key: "maxChildrenLimit",   type: "integer", default: 10},
+    {key: "finishedChildTTL",   type: "duration", default: "24h"},
+    {key: "apiURL",             type: "string",  default: ""},   // empty: the in-cluster HTTPS URL (#465); must be https://
+  ],
+  Available: false, UnavailableReason: "requires authentication (auth.mode local or proxy)",  // under auth.mode none
+}
+```
+
+On an instance it's one entry in the `capabilities` map:
+
+```json
+{ "capabilities": { "agenthive-access": { "maxChildren": 5 } } }
+```
+
+What it adds to the agent pod:
+
+| Addition | Value |
+|---|---|
+| Secret `agenthive-access` in `hive-<id>` | `apiKey: ahk_…` (written once by AgentHive, never read back) |
+| env `AGENTHIVE_URL` | `https://agenthive.<agenthive-ns>.svc`, AgentHive's in-cluster TLS listener (#465), or the `apiURL` fleet setting (must be `https://`). Never `http://` (decision 16). |
+| env `AGENTHIVE_CA_FILE` | the CA certificate of that listener, mounted from a ConfigMap (#465) |
+| env `AGENTHIVE_API_KEY` | `secretKeyRef` to the Secret above |
+| env `AGENTHIVE_INSTANCE_ID` | the agent's own ID, so the skill can say "your children are `?parent=$AGENTHIVE_INSTANCE_ID`" |
+| skill `agenthive-access` | [below](#the-built-in-skill); text editable on the Harness page like other core skills |
+| namespace label `agenthive.io/agenthive-access: "true"` | selects the namespace for AgentHive's own NetworkPolicy ([Network path](#network-path)) |
+
+Validation (in `Validate`, so `POST /api/instances/check` catches it
+before the dialog closes):
+
+- refused under `auth.mode: none` (the catalog shows it as unavailable
+  with the reason; decision 15);
+- refused on any agent that has a `parentId`, whoever asks, the owner
+  included (decision 7);
+- `maxChildren` within `1..maxChildrenLimit`.
+
+## The instance API key
+
+Same format, hashing, store and authenticator as personal keys (#288),
+with one new scope and one new annotation:
+
+```yaml
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ahk-3f9a…                     # by key ID, as today
+  namespace: agenthive
+  labels:
+    agenthive.io/kind: api-key
+    agenthive.io/owner-key: ok1c2d…   # as today, for listing by owner
+    agenthive.io/instance: x7k2m9     # new: the agent the key belongs to
+  annotations:
+    agenthive.io/scope: instance      # new scope value
+    agenthive.io/key-name: "agenthive-access: orchestrator"
+    agenthive.io/created-at: "2026-12-02T10:00:00Z"
+    agenthive.io/last-used-at: "…"
+    # no expires-at: instance keys don't expire (decision 5)
+data:
+  hash: …
+```
+
+Lifecycle, all done by AgentHive while rendering the instance:
+
+- **Issue:** when the capability becomes enabled (Create or Update), or
+  when the agent-namespace Secret is missing. AgentHive generates the
+  value, stores only its hash in its own namespace, and writes the value
+  into the agent's `agenthive-access` Secret. It never reads that Secret
+  back: if it's there, it's assumed current.
+- **Revoke:** when the capability is disabled, when the agent is
+  deleted, and when it re-issues (the old key Secret is deleted first).
+  A startup sweep deletes instance keys whose instance no longer exists.
+- **Rotate:** an explicit action (`POST /api/instances/{id}/agenthive-access/rotate`,
+  owner or admin only, never the instance key itself): revoke, issue,
+  restart the pod so the env picks up the new value.
+- **Not a personal key:** instance keys don't count toward the 10-key
+  limit, aren't listed by `GET /api/auth/keys`, and can't be deleted
+  there. The agent's page shows the key's status instead
+  ([UI](#ui)).
+
+**Identity is resolved through the instance, not stored on the key.**
+On each request the authenticator looks up the instance named by the
+key's `agenthive.io/instance` label and acts as that instance's
+**current** owner. So:
+
+- a key whose instance is gone, or whose instance no longer has the
+  capability enabled, is invalid immediately, even if revocation or the
+  startup sweep hasn't run yet;
+- an owner change (`PUT /api/instances/{id}/owner`) or an owner rekey
+  after an auth-mode switch (`POST /api/owners/rekey`) carries over with
+  no key changes.
+
+The resulting `Identity` is `{Subject: <owner>, Via: "api-key",
+APIKeyScope: "instance", Instance: "<id>"}`.
+
+## What the key may do: the `instance` scope
+
+`scope.go` today classifies every route as "allowed for `read-only`" or
+not. The `instance` scope gets its own explicit allowlist (every route
+must be classified, as now, so a new route is denied until someone
+decides). On top of the route check, every `{id}` route checks that the
+target's `parentId` is the key's instance; otherwise **404**, the same
+answer as for an instance that doesn't exist, so the key can't probe for
+other agents.
+
+| Route | Instance key |
+|---|---|
+| `GET /api/auth/me` | yes (shows the owner, the scope and the instance) |
+| `GET /api/instances` | yes, **filtered to the key's children** |
+| `POST /api/instances`, `POST /api/instances/check` | yes: creates a **child** ([rules below](#creating-a-child)) |
+| `GET /api/instances/{id}` | children, and **the key's own instance** (decision 17), so the skill can say "start from your own setup" |
+| `DELETE /api/instances/{id}` | children only |
+| `POST /api/instances/{id}/rerun` | children only |
+| `GET`, `POST /api/instances/{id}/tasks`; `GET`, `DELETE …/tasks/{taskId}`; `GET …/tasks/{taskId}/output`, `…/logs` | children only |
+| `GET /api/credentials`, `/api/repositories`, `/api/custom-skills` | yes: what the owner sees **as a user**, even if the owner is an admin (decision 12): their own and shared ones, names and metadata only (values never leave AgentHive anyway) |
+| `GET /api/capabilities`, `/api/capabilities/{id}`, `/api/settings/llm-endpoints`, `/api/agent-defaults`, `/api/runtime-classes`, `/api/settings/harness-tool-images` | yes (to build a valid create request) |
+| **everything else** | **no (403)**: `PUT` on instances, stop/start/restart, owner, deletion protection, `details`, `password`, every terminal, shell, browser and log WebSocket, workspace, saved configs, keys, owners, every `PUT /api/settings/…`, capability definitions |
+
+### Creating a child
+
+`POST /api/instances` with an instance key is an ordinary create on
+behalf of the owner, subject to everything the owner is subject to (field
+gating, admin-only capabilities, name rules, the precheck), plus:
+
+- `parentId` is set by the server to the key's instance. A `parentId`
+  in the request body is ignored (or 400; implementation detail).
+- `capabilities` may not contain `agenthive-access` (decision 7).
+- `deletionProtection` may not be set (only the owner protects a
+  child; see [cleanup](#cleanup)).
+- `mode` may be `task` or `persistent` (decision 10).
+- Credentials, repositories and skills: any the owner may attach today
+  as a user, by name or ID (decisions 3 and 12).
+- Admin-only capabilities: allowed when the owner is an admin
+  (decision 12), refused otherwise, exactly as for the owner.
+- The child limit is checked, in the precheck and again under the
+  create lock ([limits](#limits)).
+
+The child's **owner is the parent's owner**. To the owner, a child is an
+ordinary agent of theirs: they see it in the table (grouped under the
+parent), can open its terminal, edit it, protect it or delete it.
+
+## Children: lineage, limits, cleanup
+
+### Lineage
+
+- `StoredSpec.ParentID` / CR `spec.parentId`: set once at create,
+  immutable, never settable through the API.
+- Label `agenthive.io/parent: <parent id>` on the child's CR and
+  namespace, so "children of X" is a label selector, not a scan.
+- API: `parentId` on instance responses; `GET /api/instances?parent=<id>`;
+  `childCount` on the parent's list entry.
+- **Ownership transfer** of a parent (`PUT /api/instances/{id}/owner`)
+  moves its children to the new owner in the same operation (decision
+  13). Transferring a child on its own is refused while it has a
+  parent, so a parent and its children always share one owner. The
+  parent's key follows automatically, since it resolves the owner
+  through the instance.
+
+### Limits
+
+- **`maxChildren` per parent** (decision 8): per-instance setting,
+  default `defaultMaxChildren` (3), at most `maxChildrenLimit` (10);
+  both fleet settings on the Harness page.
+- **What counts:** every existing child that isn't a finished task, i.e.
+  persistent children (running or stopped, they hold volumes) and task
+  children whose `taskStatus` is `Running`. Finished task children don't
+  count while they wait for cleanup.
+- **Enforcement:** in `CheckCreateAvailable` (fast, knowable failure:
+  `409 "3 of 3 children in use"`), and again inside create under a
+  per-parent lock, so two concurrent creates can't both pass. AgentHive
+  runs one replica, so an in-process lock is enough, the same as the
+  name-claim guarantee.
+- **Per owner:** #187's quotas, once they exist, apply to children like
+  any other agent and are the hard ceiling.
+
+### Cleanup
+
+- **Parent deleted → children deleted** (decision 6), task and
+  persistent alike, through the normal delete path (namespaces,
+  capability namespaces, volumes per their retention policy). The delete
+  dialog lists the children (from `?parent=`). If a
+  child has **deletion protection** (only the owner can set it), the
+  parent delete is refused with a 409 naming the protected children
+  (decision 11); the owner unprotects or deletes them first. The
+  delete dialog says so before the owner confirms.
+- **Capability disabled on the parent:** the key is revoked; children
+  stay, still linked, still deleted with the parent. Re-enabling issues
+  a new key that manages the same children (scope is by `parentId`, not
+  by key).
+- **Finished child tasks** (decision 9): a task-mode child whose
+  `taskStatus` is `Succeeded` or `Failed` is deleted `finishedChildTTL`
+  (24h) after `taskCompletedAt`, by the controller, unless it has
+  deletion protection (the owner's way of keeping one). Persistent
+  children aren't deleted by the TTL, nor are the task records on them.
+- Agents created by humans or personal keys have no `parentId` and are
+  never touched by any of this.
+
+## Network path
+
+- **HTTPS only** (decision 16). Agents call `AGENTHIVE_URL`, by default
+  AgentHive's in-cluster **TLS listener**
+  (`https://agenthive.<ns>.svc`, Service port 443 → container port 8443,
+  designed in #465), and trust it through `AGENTHIVE_CA_FILE`. Instance
+  egress is open, so this works with no change when AgentHive's pod has
+  no NetworkPolicy.
+- The `apiURL` fleet setting may override the URL (an internal ingress,
+  or the public URL in `auth.mode: local`) but must be `https://`. If
+  the TLS listener is off and `apiURL` is unset, the capability is
+  unavailable with the reason. The public URL isn't the default: in
+  `auth.mode: proxy` it's behind the auth proxy, which rejects `ahk_`
+  bearer tokens.
+- When `auth.networkPolicy.enabled` is on, the chart adds a second peer
+  to AgentHive's policy: namespaces labelled
+  `agenthive.io/agenthive-access: "true"`, which AgentHive sets only on
+  agents that have the capability, on port 8443. Other agent namespaces
+  stay unable to reach AgentHive.
+
+## The built-in skill
+
+Generic, short, and safe to read for any agent type. Outline:
+
+- **What you have:** `AGENTHIVE_URL`, `AGENTHIVE_API_KEY`
+  (`Authorization: Bearer $AGENTHIVE_API_KEY`), your own ID
+  `AGENTHIVE_INSTANCE_ID`, and your scope: only agents you create; up to
+  N at a time; finished task agents are deleted after 24h; your children
+  are deleted with you.
+- **Copy-paste `curl` for:** listing what you can attach (credentials,
+  repositories, skills, LLM endpoints); creating a task agent
+  (`mode: "task"`, `taskInstructions`, credentials by name, repos);
+  the precheck; polling `GET /api/instances/{id}` for `phase` and
+  `taskStatus`; reading `taskOutput`; for persistent children, running
+  a task with `POST /api/instances/{id}/tasks` and reading
+  `…/tasks/{taskId}/output`; deleting with `?confirm=true`.
+- **Choosing what to attach:** start from your own spec
+  (`GET /api/instances/$AGENTHIVE_INSTANCE_ID`), then a short "the child
+  needs to… → attach" table (LLM, code, GitHub, images, web UI,
+  throwaway Kubernetes, another cluster, toolbox) and pointers into
+  `GET /api/capabilities`. The gotcha that a `capabilities` map turns off
+  everything it doesn't list (the toolbox and the terminal included).
+  Which capabilities *a project's* workers need belongs in a custom
+  workflow skill now, and in Agent Templates later (#464).
+- **Rules:** task instructions are prompts for an LLM agent, not shell
+  commands; a child has nothing you don't attach (it needs its own LLM
+  credential and repo credentials); never put secret values in
+  instructions (attach a credential instead); delete children when done;
+  a 409 on create means you're at your limit, so wait for or delete one.
+- Points to the `k8s-awareness` skill for the in-pod `KUBECONFIG`
+  caveat only if that capability is also attached.
+
+## Audit
+
+- Audit records for instance keys add `actor.instance: <parent id>` next
+  to the existing `via: api-key` and `authKeyId`.
+- Child create and delete are audited like any create/delete, with the
+  child as target and `parentId` in the record.
+- Deletes AgentHive does on its own (cascade, the TTL) are audited with
+  actor `system:cascade` / `system:child-ttl` and the child and parent
+  IDs.
+- Key issue, revoke and rotate are audited (key ID only, never the
+  value).
+
+## UI
+
+- **Dialog, Capabilities step:** an "AgentHive access" card; its
+  setting is "Max concurrent children". Hidden for agents that have a
+  parent; shown as unavailable under `auth.mode: none`.
+- **Agent page:** key status "Issued 2 Dec, last used 5 min ago" with
+  **Rotate key** (never the value); "Children: 2 of 3" with links.
+- **Agents table:** children grouped under their parent (expandable
+  row; a "created by <parent>" marker that ties into #177's task
+  marker).
+- **Hive view:** children drawn next to their parent, linked.
+- **Delete dialog** of a parent: "Also deletes 2 children: …".
+- **Harness page:** the capability's fleet settings and skill text.
+
+## Security model
+
+What an instance key **can't** do: see or touch any agent that isn't
+its child (404); read any credential value through the API; open a
+terminal, shell or browser of any agent, children included; change
+settings, capability definitions, keys or owners; create a child with
+`agenthive-access`; exceed `maxChildren`.
+
+What it **can** do, and what that means:
+
+- **It can reach every credential the owner has, indirectly.** It can
+  create a child with any of the owner's credentials attached and
+  instruct it to print one, then read the child's output. This is
+  accepted *(decided, decision 3)*: the orchestrator is narrow in what
+  it holds, not in what it can reach. Prompt injection into an
+  orchestrator (from a repo, an issue, a web page) is therefore about as
+  serious as prompt injection into an agent that holds all those
+  credentials. The [template lock](#later-lock-orchestrators-to-agent-templates-105)
+  is the planned way to narrow it.
+- **It can spend compute:** up to `maxChildren` agents at a time, each
+  with whatever resources the owner may request, and with no owner-wide
+  ceiling until #187.
+- **A stolen key** (anyone who can read the agent's env, e.g. root in
+  the pod) keeps working until the capability is disabled, the key is
+  rotated or the agent is deleted, since it has no expiry. It works
+  from anywhere that can reach AgentHive's API, including its public
+  URL: instance keys aren't bound to an internal listener (decision
+  14). `last-used-at` on the agent page and the audit log's
+  `actor.instance` are how an owner or admin spots misuse; **Rotate
+  key** or disabling the capability ends it.
+- **Admin owners:** the key never gets an admin's cross-user reach (it
+  sees the owner's own and shared resources only), but it may attach
+  admin-only capabilities to children (decision 12). So an admin's
+  orchestrator can create, for example, k8s-sandbox children; admins
+  should give it only to agents they'd trust with that.
+
+`docs/security.md` gets a section "Agents that create agents" with this
+list.
+
+## Later: lock orchestrators to Agent Templates (#105)
+
+The next step after this issue *(maintainer's direction, 2026-11-29)*:
+an orchestrator may create children **only from Agent Templates**
+(#105), not from free-form create requests.
+
+```json
+{ "capabilities": { "agenthive-access": {
+    "maxChildren": 5,
+    "children": { "source": "templates", "templates": ["go-fixer", "reviewer"] }
+} } }
+```
+
+- `source: any` (this issue's behavior, the default) or `templates`.
+- With `templates`, the key's `POST /api/instances` accepts only
+  `{name, template, parameters}` for a template in the list; the
+  template fixes agent type, capabilities, credentials, repositories,
+  skills and resources, and the orchestrator fills only the parameters
+  the template leaves open (typically `taskInstructions`, maybe a repo
+  from a list). The key's `GET /api/credentials` etc. can then be
+  dropped from its allowlist.
+- That locks credentials and every other artefact a child can get to
+  what the template author chose, which closes most of the indirect
+  credential reach above. An explicit allowlist of credentials for
+  open parameters can be added on top if templates need it.
+
+This issue reserves the `children` key in the settings shape (rejected
+if set until #105 lands) so adding it isn't a breaking change.
+
+## Phasing
+
+1. **Key and scope** (#459): the `instance` scope, the authenticator's
+   resolution through the instance, issue/revoke/rotate, the startup
+   sweep, the route allowlist and the children-only check.
+2. **Capability and lineage** (#460, needs #465 for the HTTPS URL): the core capability (Describe, settings,
+   Secret, env, skill, namespace label), `parentId`, the label, the
+   list filter, depth 1, `maxChildren` with the precheck, the chart's
+   NetworkPolicy peer.
+3. **Cleanup** (#461): cascade on parent delete, the finished-task TTL, audit.
+4. **UI** (#462): the dialog card, key status and rotate, children on the agent
+   page, grouping in the table and Hive, the parent's delete dialog.
+5. **Docs** (#463): `docs/api.md`, `docs/security.md`, `docs/architecture.md`,
+   `docs/ui-guide.md`, README.
+6. **Later** (#464): the template lock, after #105.
+
+Phases 1 and 2 touch RBAC-adjacent auth and namespace handling, so their
+PRs run the release-testing create rows and `upgrade-rerender`, plus a
+new row `agenthive-access-child-lifecycle`.
+
+## Acceptance
+
+On k8s-03, with `auth.mode: local` and two users:
+
+- an agent with `agenthive-access` creates a task child with its key,
+  follows it to completion, reads its output and deletes it; it also
+  creates a persistent child, runs a task on it and reads that output;
+- the key gets 404 on the other user's agents and on the owner's own
+  non-children, 403 on terminals, settings and `PUT`, and 409 past
+  `maxChildren`; creating a child with `agenthive-access` is refused;
+- the key stops working at once when the capability is disabled, the
+  key is rotated, or the agent is deleted;
+- deleting the parent deletes its children; with one child protected,
+  the parent delete is refused with a 409 naming it; a finished task
+  child left alone is gone after the TTL (tested with a short TTL);
+- transferring the parent to another user moves its children too, and
+  the key keeps working as the new owner;
+- an admin-owned orchestrator can attach an admin-only capability to a
+  child but doesn't see other users' credentials; a user-owned one gets
+  the usual refusal;
+- under `auth.mode: none` the capability is listed as unavailable with
+  the reason, and a create that asks for it is refused;
+- children show under their parent in the table, the agent page and the
+  Hive view;
+- with `auth.networkPolicy.enabled`, the parent reaches AgentHive and an
+  agent without the capability doesn't.
+
+## Open questions
+
+None at the moment. Settled in the 2026-11-29 session: child modes
+(decision 10), protected children on parent delete (11), admin-owned
+orchestrators (12), ownership transfer (13), no internal listener (14)
+and `auth.mode: none` (15).
+
+## Alternatives considered
+
+- **Key with the owner's full rights** (scope `full`). Simplest, but a
+  prompt-injected agent could delete, edit or open terminals on every
+  agent the owner has. Rejected (decision 2).
+- **An extension with a generic "AgentHive key" secret kind.** Keeps
+  the pod side as data, but the scope checks, lineage, cascade and
+  NetworkPolicy are Go regardless, and an editable definition could
+  widen what the key grants. Rejected (decision 4).
+- **Children limited to the parent's own credentials.** Rules out the
+  low-privilege orchestrator pattern. Rejected for now (decision 3);
+  templates narrow it instead.
+- **Keys with expiry and automatic rotation.** Rotation needs a pod
+  restart to refresh the env, which would interrupt a running
+  orchestrator. Rejected (decision 5); manual rotation instead.
+- **Instance keys accepted only on an internal listener** (a second
+  Service port the public ingress doesn't route), so a stolen key
+  couldn't be used from outside the cluster. Rejected (decision 14):
+  one API port as today; rotation, revocation and audit cover misuse.
+- **Detaching protected children on parent delete** (clear `parentId`,
+  delete the rest). Rejected (decision 11): a silent detach is
+  surprising; the owner decides explicitly.
+- **Kubernetes RBAC for agents** (a ServiceAccount allowed to create
+  `AgentInstance` CRs). Bypasses AgentHive's ownership, validation,
+  limits and audit. Rejected.
