@@ -17,6 +17,8 @@ exclude_docs: |
 nav:
   - Product guide:
       - Overview: index.md
+      - Concepts:
+          - The harness: harness.md
       - Installation: installation.md
       - UI guide: ui-guide.md
       - Security: security.md

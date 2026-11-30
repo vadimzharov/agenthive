@@ -266,20 +266,15 @@ Read this before exposing AgentHive beyond your own workstation.
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
   [installation.md](installation.md#uninstalling)).
-- **The dashboard has two shell modes.** The **Bash (root)** tab runs as
-  root via `kubectl exec`-style access — it starts a brand-new process
-  directly in the container, bypassing the image's `ENTRYPOINT`, so none
-  of the per-agent entrypoint script's own chown-then-`su-exec`-down
-  dance runs for it. Whoever can reach the dashboard and open a root
-  shell has full container access, a materially wider blast radius than
-  the agent process itself ever gets; the shell page itself says this
-  too, not just this document. The **Bash (agent UID)** tab drops to the
-  agent's uid/gid via `su-exec` (from agent-runtime, always present). It
-  grants nothing beyond what the agent already has — the same permissions
-  the agent process runs with. The discovery step reads only
-  `/proc/*/status` and `/etc/passwd` as root (briefly, to find the agent
-  process). If `su-exec` is missing, the session exits with an error and
-  never falls back to root.
+- **The dashboard has one Bash tab.** It uses `pods/exec` to start a
+  `/bin/sh` session inside the container's `agent` container, which
+  runs as UID 1000 (non-root). The shell does not start as root or drop
+  privileges via `su-exec` — the container is already non-root from its
+  `securityContext.runAsUser: 1000`. The shell runs `cd /workspace`
+  before exec. The legacy API parameters `?as=root` and `?as=agent` are
+  accepted for backward compatibility but have no effect. See
+  `internal/instances/shell.go` and `internal/instances/shell_test.go`
+  for the current implementation.
 - **The Status tab shows container logs and cluster events.** For an
   instance that isn't healthy, `GET /api/instances/{name}/details` (the
   agent page's Status tab) returns the last 20 log lines of a
@@ -769,6 +764,7 @@ JSON filter is enough.
 
 ## See also
 
+- [The configurable harness](harness.md): the per-instance environment, capabilities, and security boundaries.
 - [Installation](installation.md): access-control choices when exposing the UI.
 - [API reference](api.md#conventions): which endpoints return secret values (only one does).
 - `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive gets.

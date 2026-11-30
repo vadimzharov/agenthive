@@ -1,0 +1,174 @@
+# The configurable harness
+
+AgentHive runs every coding agent inside a **harness assembled per instance** —
+a minimal, unprivileged base with capabilities added on demand. The toolbox is
+enabled by default; each additional capability is opt-in, scoped, and visible.
+The harness can be tailored per user or per team.
+
+## Why a harness?
+
+A coding agent can do whatever its environment can do. The real security
+boundary is the environment — tools, network access, credentials, cluster
+permissions — not the model. AgentHive treats that environment as a harness
+assembled per instance, rather than one fat image with everything in it.
+
+The core principle: **an agent starts from a minimal, unprivileged base and
+only gets the abilities you enable.** AgentHive rejects capability
+combinations that don't make sense (e.g. a toolbox-dependent capability with
+the toolbox turned off), but does not control what a vendor's base image
+contains — it can only exclude or reject features at the platform level.
+
+## The minimal base
+
+Every agent pod has two layers:
+
+**Agent runtime (always mounted).** The `agents/agent-runtime` image provides
+what the pod needs to boot and serve its terminal: `tini` (PID 1), `tmux`,
+`ttyd`, terminfo, `ps`, CA certificates, and the Claude and Codex CLIs.
+Mounted into every pod at `/opt/agent-runtime`, regardless of toolbox state.
+
+**Toolbox (optional, enabled by default).** The `agents/agent-tools` image
+adds `git`, `ssh`, `kubectl`, `helm`, `buildctl`, `crane`, compilers, and
+other development tools. Mounted at `/opt/agent-tools` only when the toolbox
+is enabled. When turned off, the agent can chat and edit files, but AgentHive
+rejects managed repository clones and attached SSH credentials, as well as
+capabilities that depend on toolbox binaries. This removes the toolbox's SSH
+client; a vendor image may still contain its own, so the platform restriction
+does not guarantee that SSH binaries or all SSH use are absent. AgentHive
+validates these restrictions at create and update time (`validateToolbox` in
+`internal/instances/toolbox.go`).
+
+**Agent images.** opencode uses the upstream `ghcr.io/anomalyco/opencode`
+image. Claude and Codex use the vendor `node:22-alpine` image, unmodified.
+Neither image is custom-built by AgentHive; missing tools are supplied by
+the runtime and toolbox layers. The vendor images may also contain their own
+binaries (e.g. `node`, `npm`, `curl` in `node:22-alpine`) that remain
+available even when the toolbox is off.
+
+**Entrypoint behavior.** All three entrypoints (opencode, Claude, Codex)
+run directly as UID 1000 (non-root). None of them has a root phase — no
+user creation — the container starts as the agent user.
+The dashboard has one **Bash** tab that uses `pods/exec` to start a
+`/bin/sh` session as the container's UID 1000, bypassing the entrypoint
+script. The shell does not run as root and does not use `su-exec`; the
+container is already non-root from `securityContext.runAsUser: 1000`.
+The legacy API parameters `?as=root` and `?as=agent` are accepted for
+backward compatibility but have no effect.
+
+**Persistent vs. ephemeral storage.** Persistent instances (StatefulSet)
+have PVCs for workspace, config, and data that survive pod restarts.
+Task-mode instances (Job) use a PVC for workspace only; config and data
+are `emptyDir` volumes that are discarded when the job completes
+(unless `restoreConfig` is enabled, which creates a standalone config
+PVC). Everything else (the agent process state, `/tmp`, other emptyDir
+volumes) is ephemeral in both modes.
+
+## Default isolation (what every instance gets)
+
+| Guarantee | How |
+|---|---|
+| **Own namespace** | `hive-<id>` with Pod Security Admission enforced at `restricted` (`internal/instances/namespace.go:24`) |
+| **ResourceQuota + LimitRange** | Fleet-wide defaults applied per namespace (`namespace.go:103-160`) |
+| **Default-deny ingress + allow rules** | `NetworkPolicy` denies all inbound traffic by default, then allows specific ports (4096, 7681, 8080, 5800) from configured sources. In `open` mode (default) any pod can reach those ports; in `restricted` mode only the agent's own namespace, its sandbox, the AgentHive namespace, and configured peers are allowed (`networkpolicy_multiuser.go:67-224`) |
+| **No Kubernetes API access** | `automountServiceAccountToken: false` at the pod level; SA token is mounted on the agent container only when an extension that needs cluster API access is enabled (e.g. k8s-sandbox) (`charts/agenthive-instance/templates/statefulset.yaml:83`) |
+| **Service credentials** | opencode HTTP auth and ttyd share the instance's server password; ttyd is present for Claude/Codex and optional for opencode. Enabled code-server and browser surfaces use separate capability passwords. AgentHive generates a value when one is not supplied, but supplied values may be reused, so passwords are not guaranteed to be distinct. |
+
+### Known gaps
+
+- **Egress is open by default.** The `NetworkPolicy` AgentHive applies only
+  covers ingress. Consider adding a cluster-level egress policy to restrict
+  access to sensitive destinations (cloud metadata service, Kubernetes API
+  server). See [Security notes](security.md).
+- **No built-in auth in `none` mode.** `auth.mode=none` means no login and
+  everyone is admin. Use `local` or `proxy` for anything beyond a single
+  trusted workstation.
+- **AgentHive's own ServiceAccount has broad permissions.** It needs
+  cluster-scoped access to Namespaces, Secrets, workloads, and more.
+  See [AgentHive RBAC and compromise impact](security.md#agenthive-rbac-and-compromise-impact).
+- **NetworkPolicy enforcement is CNI-dependent.** Standard `NetworkPolicy`
+  objects require a CNI that enforces them (Calico, Cilium, kube-router).
+  On a non-enforcing CNI (plain Flannel), the policies are silently a no-op
+  and agents can reach each other's registry and buildkitd, which have no
+  auth of their own.
+
+## Capabilities (opt-in additions)
+
+Each capability is independently toggleable. The table below describes every
+capability that can be enabled on an instance, what it adds, and its scope.
+
+| Capability | What it adds | Requires toolbox | Namespace | Blast radius |
+|---|---|---|---|---|
+| **buildkitd** | In-namespace image builds via BuildKit | Yes (`buildctl`) | `hive-<id>-build` (PSA `privileged`) | Build socket reachable from agent pods with `agenthive.io/buildkit-client: "true"` label only. Sandbox workloads cannot reach buildkitd. NetworkPolicy enforcement is CNI-dependent. |
+| **registry** | In-cluster unauthenticated container registry | Yes (`crane`) | `hive-<id>-registry` (PSA `restricted`) | TCP 5000 reachable only from this agent's pod and its buildkitd, via per-peer NetworkPolicies in the registry namespace. No auth, no TLS. Enforcement is CNI-dependent. |
+| **k8s-sandbox** | Admin access to one separate namespace | Yes (`kubectl`, `helm`) | `hive-<id>-sandbox` (PSA `restricted`) | Agent can deploy workloads, ConfigMaps, Secrets, and ClusterIP Services in the sandbox namespace only. Uses the scoped `agenthive-sandbox` ClusterRole which excludes `bind` and `escalate` on ClusterRoles. Namespace isolation is a defense, not an absolute barrier against escape. |
+| **k8s-awareness** | Informational skill: agent knows it runs in K8s | No | N/A | Information only — no API access, no sidecars. Skill instructions can influence actions taken with existing permissions. |
+| **browser** | Chromium sidecar with noVNC web UI | Yes (CDP helper runs on toolbox `node`) | Same pod | Web UI exposed on port 5800. CDP port (9222) stays inside the pod. Runs as UID 1000, read-only root filesystem, all capabilities dropped. Chromium's own sandbox is disabled (`--no-sandbox`) under restricted PSA. |
+| **browser-headless** | Headless Chromium, CDP only | Yes (CDP helper runs on toolbox `node`) | Same pod | CDP port (9222) stays inside the pod. No web UI. Mutually exclusive with `browser`. |
+| **code-server** | VS Code web IDE sharing workspace PVC | No | Same pod (sidecar) | Browser IDE on port 8080, password-protected. Runs non-root, all capabilities dropped. |
+| **opencodeTerminal** | ttyd terminal for opencode | No | Same pod | Terminal on port 7681 (`opencode web` uses port 4096). opencode only (rejected for Claude/Codex). |
+| **Skills** | Agent instructions (SKILL.md files) | Depends on capability | N/A | Instructions only, no extra privileges. Skill instructions can influence actions taken with existing permissions. |
+| **Credentials** | SSH keys, env secrets, docker config | Depends on use | N/A | Attached per instance, write-only from the admin's view (never shown back), and blocked from deletion while attached. Credential values are copied into the instance's namespace Secret at apply time. |
+| **Repositories** | Git repos cloned at install | Yes (`git`, `ssh`) | N/A | Cloned into the workspace PVC. Uses the attached SSH credential if configured. |
+
+### Capability namespaces
+
+Extensions that declare a `namespace` block in their `AgentCapability`
+definition (registry, k8s-sandbox, …) run in a dedicated namespace
+(`hive-<id>-<shortName>`). Each gets Pod Security Admission, a
+ResourceQuota and LimitRange, a default-deny ingress NetworkPolicy, and
+per-peer allow policies from the definition's `access` entries.
+
+## Example harnesses
+
+The same platform can produce very different blast radii:
+
+**Chat-only agent.** Minimal runtime, no toolbox, no repositories, no
+credentials. The agent can chat and edit files in `/workspace`. Claude and
+Codex containers still have `node` and `npm` from the vendor
+`node:22-alpine` image, which may also supply other binaries (e.g. `curl`)
+that AgentHive cannot remove from a vendor image. No git, ssh, compilers,
+or kubectl from AgentHive's toolbox. This is a capability limit, not an
+isolation boundary — the agent still runs code and egress is open.
+
+**App developer.** Repository with an SSH deploy key, buildkitd, and registry
+enabled. The agent can clone code, build images, and push to an isolated
+in-cluster registry. No Kubernetes cluster access. If toolbox is enabled
+(with repositories), toolbox-dependent capabilities can also be turned on.
+
+**Platform engineer.** Everything above plus k8s-sandbox and browser. The
+agent can deploy and test workloads in its sandbox namespace and drive a
+real browser for end-to-end testing. The sandbox is a separate namespace
+with its own PSA and resource limits. The agent can reach its own buildkitd
+(when enabled), but sandbox workloads cannot. Network isolation between
+namespaces relies on `NetworkPolicy` enforcement, which is CNI-dependent.
+
+## Visibility and control
+
+- **Hive view** shows each instance's capabilities at a glance (capability
+  hexes on the agents list page).
+- **Edit instance** changes the harness. Agent StatefulSets use the
+  `OnDelete` update strategy: a healthy pod keeps running on the old
+  revision until it's deleted, showing "Restart pending" so the admin can
+  choose when to restart. A stuck pod is replaced automatically.
+- **Delete** removes the namespace and everything in it (unless
+  `volumeRetentionPolicy: retain` is set).
+
+## Threat model summary
+
+| Threat | What AgentHive does | What is still on you |
+|---|---|---|
+| Agent escapes its namespace | Namespace isolation, PSA `restricted`, default-deny ingress, no K8s API access by default. These are defenses, not absolute barriers against escape. | Egress is open by default; add an egress NetworkPolicy. Namespace escape remains possible (e.g. privileged host PID, kernel exploits). Egress restrictions alone do not prevent a namespace escape. |
+| Agent reads another agent's secrets | Per-instance namespace, scoped NetworkPolicies, no cross-namespace access. Enforcement is CNI-dependent. | AgentHive's own SA can read all Secrets cluster-wide |
+| Compromised AgentHive backend | Non-root Deployment, read-only root filesystem | AgentHive SA has broad permissions; compromising it is effectively equivalent to compromising the cluster |
+| Prompt injection → exfiltration over network | Credentials attached per-need, not globally | Egress is open; add egress policy to block cloud metadata IPs and sensitive destinations |
+| Compromised browser sidecar | UID 1000, read-only root FS, all capabilities dropped, no K8s token | Same network namespace as the agent pod; can reach whatever the agent can reach |
+| Skill instructions influence agent actions | Skills are instructions only, no extra privileges | Skill instructions can influence actions taken with existing permissions; review custom skills |
+| Credential leak via shared credential | Write-only from admin view, blocked from deletion while attached | Attaching a shared credential copies its value into the instance's Secret; any user who attaches it can read the value from their agent's terminal |
+| Retained volume data exposure | `volumeRetentionPolicy: retain` keeps PVs after namespace deletion | Retained PVs are cluster-scoped; anyone who can create a PVC that binds them can read the data |
+
+## See also
+
+- [Security notes](security.md): full security model, RBAC, auth modes, and
+  privilege table.
+- [UI guide](ui-guide.md): using the admin UI, including the Harness page.
+- [API reference](api.md): REST API endpoints for instances and settings.

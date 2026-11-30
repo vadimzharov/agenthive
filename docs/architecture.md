@@ -1007,6 +1007,9 @@ request, response, authorization, and status details.
 
 ## Capabilities
 
+For a user-facing overview of how the harness is assembled and what each
+capability does, see [The configurable harness](harness.md).
+
 ### The capability registry
 
 **Capability registry: optional add-ons (buildkitd, the k8s sandbox,

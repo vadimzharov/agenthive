@@ -6,6 +6,7 @@ serving it.
 
 ## Product guide
 
+- [The configurable harness](harness.md): how AgentHive assembles an isolated environment per instance.
 - [Install and upgrade AgentHive](installation.md)
 - [Use the admin UI](ui-guide.md)
 - [Review the security model](security.md)
