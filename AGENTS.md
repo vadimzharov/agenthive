@@ -250,6 +250,22 @@ There is no PR CI on GitHub -- the only workflow runs on release tags. So
 Only commit directly to `main` with no branch/PR when the user explicitly
 asks for that instead.
 
+## Signing what you post on GitHub
+
+All agents share one GitHub account, so sign everything you post with `gh`
+-- issue and PR comments, PR and issue bodies, review comments -- with this
+as the first line, followed by a blank line:
+
+    🤖 **<name>**
+
+`<name>` is the value of `$GIT_AUTHOR_NAME` (run `echo "$GIT_AUTHOR_NAME"`);
+never make one up. If it's empty, use `unknown-agent`. Easiest way to do it:
+
+    { printf '🤖 **%s**\n\n' "${GIT_AUTHOR_NAME:-unknown-agent}"; cat body.md; } \
+      | gh issue comment <n> --body-file -
+
+When editing an existing comment or body you wrote, keep the signature line.
+
 ## Releases
 
 Don't tag releases, push `v*`/`agent-tools-v*` tags, or bump release
