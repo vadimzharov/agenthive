@@ -34,11 +34,22 @@ mean the run is finished. The agent type and capabilities must support task
 mode; use the caller-visible capability catalog and satisfy capability
 prerequisites, including any agent authentication and capability settings
 your run needs (for example, repository cloning needs toolbox plus an
-attached SSH credential). See the [create fields](../api.md#create-request-fields)
+attached SSH credential). `taskInstructions` is the agent's natural-language
+task prompt; it is not a shell command. The example below assumes you have
+created an env credential accessible to the caller, with a key named
+`LLM_API_KEY`, and know its stable ID, gateway base URL, and model ID. Replace
+the synthetic placeholders before running it. The OpenCode gateway maps that
+credential to the generated provider. Alternatively, restore a saved OpenCode
+config with a working provider/login using `restoreConfigFromId`; in that case
+omit the gateway fields and env credential if the saved config supplies the
+provider authentication. See the [create fields](../api.md#create-request-fields)
 for all options.
 
 ```sh
-body='{"name":"task-example-001","agentType":"claude","mode":"task","taskInstructions":"Report the current workspace contents","capabilities":{"toolbox":{}}}'
+ENV_CREDENTIAL_ID='<caller-accessible-env-credential-id>'
+GATEWAY_URL='https://gateway.example.invalid/v1'
+MODEL_ID='example-model'
+body=$(jq -n --arg credential "$ENV_CREDENTIAL_ID" --arg gateway "$GATEWAY_URL" --arg model "$MODEL_ID" '{name:"task-example-001",agentType:"opencode",mode:"task",taskInstructions:"Summarize the files available in the workspace",envCredentialIds:[$credential],llmBaseUrl:$gateway,llmModels:[$model],llmSetDefault:true}')
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' 0 HUP INT TERM
 code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST "$AH/api/instances/check" \
@@ -49,7 +60,7 @@ code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST "$AH/api/instances?wait=true
   -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
   -d "$body") || exit 1
 if [ "$code" != 201 ]; then printf 'create failed: HTTP %s\n' "$code" >&2; exit 1; fi
-INSTANCE_ID=$(jq -r '.spec.id' "$tmp")
+INSTANCE_ID=$(jq -er '.spec.id | strings | select(length > 0)' "$tmp") || exit 1
 printf 'Created your task-mode instance: %s\n' "$INSTANCE_ID"
 ```
 
@@ -60,7 +71,8 @@ when an older task did not start; completion time can fall back to Job
 completion or controller observation. Captured output is limited to the last
 64 KiB. The ordinary instance GET is allowed to read-only keys and includes
 the captured `taskOutput` field, so treat even that response as sensitive.
-`GET /api/instances/{id}/logs` returns a plain-text log snapshot;
+`GET /api/instances/{id}/logs` returns a plain-text log snapshot from the task
+pod (and is distinct from the captured `taskOutput` field on the instance);
 `?follow=true` streams Server-Sent Events. Both are sensitive reads. Check
 HTTP status before inspecting a response; a missing/inaccessible instance is
 reported as `404`.
@@ -99,11 +111,14 @@ poll status again until the new run reaches a terminal phase. It returns
 instance, and `409` while provisioning or running, while a workspace helper
 is open, or while another change is in progress.
 Task-mode instances cannot be edited, restarted, stopped, or started.
-Reruns reuse the instance's retained config and workspace volumes; a saved
-config snapshot is restored only when the instance is first created, not on
-each rerun. The task Job and its pods are replaced, while files on the
-workspace volume remain. Review or clean up prior run files before rerunning
-if they could affect the new task.
+Each run gets fresh config and data `emptyDir` volumes, which are discarded
+when that run's pod is deleted. If creation used `restoreConfigFromId`, the
+restored config is instead held on a config PVC and reused by later runs; the
+snapshot is restored only once. The workspace is a PVC and its files remain
+available across reruns. Review or clean up prior run files before rerunning
+if they could affect the new task. The old Job is deleted, and AgentHive
+retries rerun reconciliation while its old Job or pods still exist; the new
+run begins after they are gone.
 
 ```sh
 tmp=$(mktemp)
@@ -158,8 +173,10 @@ done
 When you no longer need the task-mode instance, delete only the instance you
 created with `DELETE /api/instances/{id}?confirm=true`. Deletion is
 asynchronous (`202`) unless `?wait=true` is supplied, in which case success
-returns `204`; it removes the workspace and config volumes. This example
-waits for deletion:
+returns `204`. Instance deletion removes its namespace and PVC objects; whether
+the backing PV data is also removed depends on the PV reclaim policy and
+`volumeRetentionPolicy` (which can retain PVs). This example waits for
+deletion:
 
 ```sh
 tmp=$(mktemp)
@@ -174,8 +191,10 @@ next.
 
 ## Tasks submitted to a persistent agent
 
-These tasks run on an existing `persistent` instance in `Running` phase. They
-do not create another instance. `POST /api/instances/{id}/tasks` requires one
+These tasks run on an existing `persistent` instance in `Running` phase. It
+must also have a working provider/login; `Running` reports lifecycle state and
+does not prove the agent can authenticate to a model provider. They do not
+create another instance. `POST /api/instances/{id}/tasks` requires one
 JSON object with `instructions` (1 byte to 64 KiB). Optional `repos` entries
 need toolbox and an attached SSH credential; optional `workdir` must resolve
 under `/workspace` (default `/workspace/tasks/<task-id>`); `timeoutSeconds`
@@ -200,7 +219,7 @@ code=$(curl -sS -o "$tmp" -w '%{http_code}' -X POST "$AH/api/instances/$INSTANCE
   -H "Authorization: Bearer $AH_TOKEN" -H 'Content-Type: application/json' \
   -d '{"instructions":"Summarize the repository without changing files","timeoutSeconds":900}') || exit 1
 if [ "$code" != 202 ]; then printf 'task submission failed: HTTP %s\n' "$code" >&2; exit 1; fi
-TASK_ID=$(jq -r '.id' "$tmp")
+TASK_ID=$(jq -er '.id | strings | select(length > 0)' "$tmp") || exit 1
 attempt=0
 while [ "$attempt" -lt 600 ]; do
   attempt=$((attempt + 1))
