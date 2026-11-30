@@ -597,7 +597,7 @@ func TestSchemaDrift_LifecycleResponseTypes(t *testing.T) {
 		{reflect.TypeOf(instances.ContainerDetails{}), "ContainerDetails", map[string]bool{"name": true, "image": true, "state": true, "ready": true, "restarts": true}, nil},
 		{reflect.TypeOf(instances.VolumeDetails{}), "VolumeDetails", map[string]bool{"name": true, "phase": true}, nil},
 		{reflect.TypeOf(instances.EventDetails{}), "EventDetails", map[string]bool{"type": true, "reason": true, "object": true, "namespace": true, "message": true}, map[string]bool{"time": true}},
-		{reflect.TypeOf(instances.SandboxStopPreview{}), "StopPreview", map[string]bool{"scaled": true, "leftRunning": true}, map[string]bool{"scaled": true, "leftRunning": true}},
+		{reflect.TypeOf(instances.SandboxStopPreview{}), "StopPreview", map[string]bool{"scaled": true, "leftRunning": true}, map[string]bool{"scaled": true, "leftRunning": true, "sandboxNamespace": true}},
 		{reflect.TypeOf(instances.SandboxWorkloadInfo{}), "SandboxWorkloadInfo", map[string]bool{"kind": true, "name": true}, nil},
 		{reflect.TypeOf(instances.WorkspaceStatus{}), "WorkspaceStatus", map[string]bool{"status": true, "podReady": true, "idleSince": true, "idleDeadline": true, "idleSecondsRemaining": true, "closesAt": true, "activeExecSessions": true, "credentials": true}, map[string]bool{"credentials": true}},
 		{reflect.TypeOf(instances.WorkspaceCredentials{}), "WorkspaceCredentials", map[string]bool{"env": true, "ssh": true, "registry": true}, nil},

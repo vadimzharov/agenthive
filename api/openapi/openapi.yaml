@@ -152,12 +152,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "404":
           $ref: "#/components/responses/NotFound"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+
 
     put:
       operationId: updateInstance
@@ -193,6 +198,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/UpdateRequest"
+            example:
+              imageTag: v0.6.1
       responses:
         "200":
           description: Instance updated.
@@ -200,6 +207,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "202":
           description: Instance accepted for background update.
           content:
@@ -488,6 +498,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -535,6 +548,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "400":
           $ref: "#/components/responses/BadRequest"
         "404":
@@ -575,18 +591,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceStatus"
-              example:
-                status: open
-                podReady: true
-                idleSince: "2026-01-02T03:04:05Z"
-                idleDeadline: "2026-01-02T03:34:05Z"
-                idleSecondsRemaining: 1800
-                closesAt: "2026-01-02T07:04:05Z"
-                activeExecSessions: 0
-                credentials:
-                  env: []
-                  ssh: []
-                  registry: []
+              examples:
+                workspaceOpen:
+                  $ref: "#/components/examples/WorkspaceStatusOpen"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -624,6 +631,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceStatus"
+              examples:
+                workspaceClosed:
+                  $ref: "#/components/examples/WorkspaceStatusClosed"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -659,8 +669,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkspaceClosed"
-              example:
-                status: closed
+              examples:
+                workspaceClosed:
+                  $ref: "#/components/examples/WorkspaceClosed"
         "415":
           $ref: "#/components/responses/UnsupportedMediaType"
         "404":
@@ -706,6 +717,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -742,6 +756,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -777,6 +794,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Instance"
+              examples:
+                lifecycleState:
+                  $ref: "#/components/examples/InstanceLifecycle"
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
@@ -812,12 +832,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StopPreview"
-              example:
-                scaled:
-                  - kind: Deployment
-                    name: sample-web
-                    replicas: 2
-                leftRunning: []
+              examples:
+                sandboxDisabled:
+                  summary: No sandbox configured
+                  value:
+                    scaled: null
+                    leftRunning: null
+                sandboxEnabled:
+                  summary: Sandbox with workloads
+                  value:
+                    sandboxNamespace: hive-bcdfghjklmnp-sandbox
+                    scaled:
+                      - kind: Deployment
+                        name: sample-web
+                        replicas: 2
+                    leftRunning: []
         "404":
           $ref: "#/components/responses/NotFound"
         "500":
@@ -854,14 +883,9 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/UpdateAllResponse"
-              example:
-                results:
-                  - id: bcdfghjklmnp
-                    name: sample-instance
-                    updated: true
-                updated: 1
-                skipped: 0
-                errors: 0
+              examples:
+                updateAllResults:
+                  $ref: "#/components/examples/UpdateAllResponseExample"
         "500":
           $ref: "#/components/responses/InternalError"
         "401":
@@ -1376,11 +1400,11 @@ components:
         sandboxNamespace:
           type: string
         scaled:
-          type: array
+          type: [array, 'null']
           items:
             $ref: "#/components/schemas/SandboxWorkloadInfo"
         leftRunning:
-          type: array
+          type: [array, 'null']
           items:
             $ref: "#/components/schemas/SandboxWorkloadInfo"
       required: [scaled, leftRunning]
@@ -2219,3 +2243,79 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+
+  examples:
+    InstanceLifecycle:
+      summary: Lifecycle instance state
+      value:
+        spec:
+          name: sample-instance
+          id: bcdfghjklmnp
+          namespace: hive-bcdfghjklmnp
+          agentType: opencode
+          imageRepository: ghcr.io/example/agent
+          imageTag: v0.6.0
+          toolsImageRepository: ghcr.io/example/agent-tools
+          toolsImageTag: v0.6.0
+          storageConfigSize: 1Gi
+          storageDataSize: 5Gi
+          storageWorkspaceSize: 20Gi
+          storageClassName: standard
+          opencodeConfigJson: "{}"
+          ingressHost: ""
+          resourceRequestsCpu: 250m
+          resourceRequestsMemory: 512Mi
+          resourceLimitsMemory: 1Gi
+          deletionProtection: false
+          createdAt: "2026-01-02T03:04:05Z"
+          updatedAt: "2026-01-02T03:04:05Z"
+        phase: Running
+        podSecurityLevel: restricted
+        restartPending: false
+        restarting: false
+
+    WorkspaceStatusOpen:
+      summary: Workspace helper is open
+      value:
+        status: open
+        podReady: true
+        idleSince: "2026-01-02T03:04:05Z"
+        idleDeadline: "2026-01-02T03:34:05Z"
+        idleSecondsRemaining: 1800
+        closesAt: "2026-01-02T07:04:05Z"
+        activeExecSessions: 0
+        credentials:
+          env: []
+          ssh: []
+          registry: []
+
+    WorkspaceStatusClosed:
+      summary: Workspace helper is closed
+      value:
+        status: closed
+        podReady: false
+        idleSince: "2026-01-02T03:04:05Z"
+        idleDeadline: "2026-01-02T03:04:05Z"
+        idleSecondsRemaining: 0
+        closesAt: "2026-01-02T03:04:05Z"
+        activeExecSessions: 0
+        credentials:
+          env: []
+          ssh: []
+          registry: []
+
+    WorkspaceClosed:
+      summary: Workspace helper was closed
+      value:
+        status: closed
+
+    UpdateAllResponseExample:
+      summary: Bulk update results
+      value:
+        results:
+          - id: bcdfghjklmnp
+            name: sample-instance
+            updated: true
+        updated: 1
+        skipped: 0
+        errors: 0

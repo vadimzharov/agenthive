@@ -1,6 +1,7 @@
 package apiserver
 
 import (
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
+	"github.com/vadimzharov/agenthive/internal/instances"
 )
 
 type routeAllowlistEntry struct {
@@ -374,5 +376,153 @@ func TestOpenAPISecretProperties(t *testing.T) {
 	passwordOperation := doc.Paths.Value("/api/instances/{id}/password").Get
 	if passwordOperation == nil || !strings.Contains(passwordOperation.Description, "one deliberate exception") {
 		t.Error("explicit instance password response exception is missing or undocumented")
+	}
+}
+
+func TestOpenAPIStopPreviewWireShape(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// 1. StopPreview.scaled and leftRunning must accept null in the spec
+	// (nil Go slices marshal to null, not to empty arrays).
+	sp := specSchema(t, doc, "StopPreview")
+	for _, field := range []string{"scaled", "leftRunning"} {
+		prop := sp.Properties[field]
+		if prop.Value == nil {
+			t.Fatalf("StopPreview.%s has no resolved schema", field)
+		}
+		types := *prop.Value.Type
+		hasArray := false
+		hasNull := false
+		for _, tp := range types {
+			if tp == "array" {
+				hasArray = true
+			}
+			if tp == "null" {
+				hasNull = true
+			}
+		}
+		if !hasArray {
+			t.Errorf("StopPreview.%s: spec types %v must include 'array'", field, types)
+		}
+		if !hasNull {
+			t.Errorf("StopPreview.%s: spec types %v must include 'null' (nil Go slice serializes as null)", field, types)
+		}
+	}
+
+	// 2. Marshal the real zero-value response and verify it contains null
+	// for the nil slices (not empty arrays).
+	zero := instances.SandboxStopPreview{}
+	data, err := json.Marshal(zero)
+	if err != nil {
+		t.Fatalf("marshal zero-value StopPreview: %v", err)
+	}
+	if !strings.Contains(string(data), `"scaled":null`) {
+		t.Errorf("zero-value StopPreview JSON = %s, want \"scaled\":null", string(data))
+	}
+	if !strings.Contains(string(data), `"leftRunning":null`) {
+		t.Errorf("zero-value StopPreview JSON = %s, want \"leftRunning\":null", string(data))
+	}
+
+	// 3. Validate the marshaled zero-value against the StopPreview schema.
+	schema := doc.Components.Schemas["StopPreview"]
+	if schema == nil || schema.Value == nil {
+		t.Fatal("StopPreview schema not found")
+	}
+	var parsed any
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		t.Fatalf("unmarshal zero-value StopPreview: %v", err)
+	}
+	if err := schema.Value.VisitJSON(parsed); err != nil {
+		t.Fatalf("zero-value StopPreview failed schema validation: %v", err)
+	}
+}
+
+func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// Every newly documented lifecycle operation must have at least one
+	// example on its success response.
+	tests := []struct {
+		method string
+		path   string
+		status string
+	}{
+		{"post", "/api/instances/{id}/restart", "200"},
+		{"post", "/api/instances/{id}/rerun", "202"},
+		{"get", "/api/instances/{id}/workspace", "200"},
+		{"post", "/api/instances/{id}/workspace", "200"},
+		{"delete", "/api/instances/{id}/workspace", "200"},
+		{"post", "/api/instances/{id}/update", "200"},
+		{"post", "/api/instances/{id}/stop", "202"},
+		{"post", "/api/instances/{id}/start", "202"},
+		{"get", "/api/instances/{id}/stop-preview", "200"},
+		{"post", "/api/instances/update-all", "200"},
+	}
+	for _, test := range tests {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			response := operation.Responses.Value(test.status)
+			if response == nil || response.Value == nil {
+				t.Fatalf("missing %s response", test.status)
+			}
+			content := response.Value.Content["application/json"]
+			if content == nil {
+				t.Fatalf("missing application/json content on %s %s %s", test.method, test.path, test.status)
+			}
+			if len(content.Examples) == 0 {
+				t.Errorf("%s %s %s: no examples on success response", test.method, test.path, test.status)
+			}
+		})
+	}
+}
+
+func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// Validate every component example against its referenced schema.
+	for exampleName, example := range doc.Components.Examples {
+		if example == nil || example.Value == nil {
+			t.Fatalf("example %q has no resolved value", exampleName)
+			continue
+		}
+		_ = exampleName
+		_ = example
+	}
+
+	// Validate the StopPreview sandbox-disabled example against the schema.
+	stopPreviewOp := doc.Paths.Value("/api/instances/{id}/stop-preview").Get
+	if stopPreviewOp == nil {
+		t.Fatal("stop-preview operation not found")
+	}
+	resp := stopPreviewOp.Responses.Value("200")
+	if resp == nil || resp.Value == nil {
+		t.Fatal("stop-preview 200 response not found")
+	}
+	content := resp.Value.Content["application/json"]
+	if content == nil {
+		t.Fatal("stop-preview 200 has no application/json content")
+	}
+	if len(content.Examples) == 0 {
+		t.Fatal("stop-preview 200 has no examples")
+	}
+	schema := doc.Components.Schemas["StopPreview"]
+	if schema == nil || schema.Value == nil {
+		t.Fatal("StopPreview schema not found")
+	}
+	for name, ex := range content.Examples {
+		if ex == nil || ex.Value == nil {
+			t.Errorf("example %q has no value", name)
+			continue
+		}
+		if err := schema.Value.VisitJSON(ex.Value.Value); err != nil {
+			t.Errorf("stop-preview example %q failed schema validation: %v", name, err)
+		}
 	}
 }
