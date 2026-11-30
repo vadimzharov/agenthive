@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"reflect"
 	"slices"
@@ -19,8 +20,18 @@ import (
 //
 // These tests encode real Go structs to JSON, then verify that every
 // field name, JSON type, and requiredness matches the spec.  They also
-// contain explicit negative cases proving that missing fields, extra
-// fields, wrong types, and wrong requiredness would cause a failure.
+// contain explicit negative cases using fabricated fixture schemas that
+// prove missing fields, extra fields, wrong types, and wrong
+// requiredness would cause a failure.
+//
+// Coverage:
+//   - Six documented wire schemas have bidirectional property checks
+//     (Go->spec and spec->Go), type checks, and requiredness checks.
+//   - Legacy LLM aliases (litellmBaseUrl, litellmModels, litellmSetDefault)
+//     are tested for correct acceptance, precedence, and rejection of
+//     truly unknown fields.
+//   - Wire encoding tests marshal populated real structs and compare
+//     JSON keys against the spec, including nil/empty and nested cases.
 //
 // Limitations:
 //   - We cannot automatically verify that omitempty makes a request
@@ -30,9 +41,16 @@ import (
 //     the spec descriptions but asserted by separate handler tests.
 //   - We cannot prove that a field tagged json:"-" is never accepted
 //     by the server — that requires a live HTTP round-trip.
-//   - Custom marshal behavior (e.g. metav1.Condition, time.Time)
-//     produces JSON shapes we verify by encoding a real value, but
-//     the spec can only approximate with type + format hints.
+//   - Custom marshal behavior (e.g. metav1.Condition, time.Time,
+//     v1alpha1.Step) produces JSON shapes we verify by encoding a
+//     real value, but the spec can only approximate with type +
+//     format hints.
+//   - jsonTypeOf cannot infer the JSON shape of types with custom
+//     MarshalJSON (e.g. metav1.Condition → KubernetesCondition).
+//     Those fields are explicitly skipped with a documented exception.
+//   - Schemas with $ref (e.g. Instance.spec → StoredSpec) are checked
+//     for existence but not for deep type equality; the referenced
+//     schema is tested separately.
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
@@ -69,9 +87,18 @@ func specSchema(t *testing.T, doc *openapi3.T, name string) *openapi3.Schema {
 	return s.Value
 }
 
-// jsonType returns the JSON type(s) a Go field serializes to.
-// Returns the OpenAPI 3.1 type string(s) equivalent.
+// jsonTypeOf returns the OpenAPI 3.1 type string(s) a Go field serializes to.
+// Known custom JSON types (time.Time, json.RawMessage) return string/object
+// directly rather than falling through to the generic struct fallback.
 func jsonTypeOf(tv reflect.Type) []string {
+	// Named types that serialize as string.
+	if tv == reflect.TypeOf(time.Time{}) {
+		return []string{"string"}
+	}
+	if tv == reflect.TypeOf(json.RawMessage(nil)) {
+		return []string{"object"}
+	}
+
 	switch tv.Kind() {
 	case reflect.Bool:
 		return []string{"boolean"}
@@ -87,8 +114,9 @@ func jsonTypeOf(tv reflect.Type) []string {
 		// Pointer to a concrete type: can be null or the underlying type.
 		return append([]string{"null"}, jsonTypeOf(tv.Elem())...)
 	case reflect.Struct:
-		// Struct (e.g. time.Time) serializes as string.
-		return []string{"string"}
+		// Struct without custom MarshalJSON (e.g. embedded RestartState,
+		// v1alpha1.Step, metav1.Condition) serializes as an object.
+		return []string{"object"}
 	default:
 		return []string{"string"}
 	}
@@ -174,86 +202,179 @@ func goFields(t reflect.Type) []goFieldInfo {
 }
 
 // -----------------------------------------------------------------------
+// Shared comparison helpers — used by all per-schema drift tests
+// -----------------------------------------------------------------------
+
+// schemaDriftResult holds the outcome of a bidirectional property + type
+// + requiredness check for one schema.
+type schemaDriftResult struct {
+	missingInSpec []string // Go fields not found in spec
+	extraInSpec   []string // spec properties with no Go field
+	typeMismatch  []string // fields where Go type ⊄ spec types
+	// required mismatch: fields required in spec but not in Go (no omitempty),
+	// and vice versa.
+	requiredInSpecButNotGo []string
+	requiredInGoButNotSpec []string
+}
+
+// compareSchemaBidirectional runs the full bidirectional comparison for a
+// named Go type against the matching spec schema, returning a result struct
+// without emitting test errors.  Use this for negative tests that want to
+// inspect the result struct directly.
+//
+// explicitExtraInSpec: spec property names that exist in the spec but not
+// in the Go struct, documented as intentional exceptions (e.g. computed
+// fields only surfaced at the Instance level).
+func compareSchemaBidirectional(spec *openapi3.Schema, specName string, fields []goFieldInfo, wantRequired map[string]bool, skipTypes map[string]bool, explicitExtraInSpec map[string]bool) *schemaDriftResult {
+	specProps := specPropertyNames(spec)
+	specReq := specRequiredSet(spec)
+
+	res := &schemaDriftResult{}
+
+	// Go -> spec: every Go field must exist in spec.
+	goFieldNames := make(map[string]bool, len(fields))
+	for _, f := range fields {
+		goFieldNames[f.jsonName] = true
+
+		if !specProps[f.jsonName] {
+			res.missingInSpec = append(res.missingInSpec, f.jsonName)
+			continue
+		}
+
+		// Type check (skip if requested).
+		if !skipTypes[f.jsonName] {
+			sp := spec.Properties[f.jsonName]
+			if sp.Value == nil {
+				continue
+			}
+			st := specTypes(sp.Value)
+			if st != nil {
+				for _, gt := range f.types {
+					if !slices.Contains(st, gt) {
+						res.typeMismatch = append(res.typeMismatch, fmt.Sprintf("%s.%s: Go %q not in spec %v", specName, f.jsonName, gt, st))
+					}
+				}
+				for _, stype := range st {
+					if !slices.Contains(f.types, stype) {
+						res.typeMismatch = append(res.typeMismatch, fmt.Sprintf("%s.%s: spec %q not in Go %v", specName, f.jsonName, stype, f.types))
+					}
+				}
+			}
+		}
+	}
+
+	// Spec -> Go: spec must not have extra properties beyond Go fields.
+	for propName := range specProps {
+		if !goFieldNames[propName] && !explicitExtraInSpec[propName] {
+			res.extraInSpec = append(res.extraInSpec, propName)
+		}
+	}
+
+	// Requiredness checks (only when wantRequired is non-nil).
+	if wantRequired != nil {
+		for req := range specReq {
+			if !wantRequired[req] {
+				res.requiredInSpecButNotGo = append(res.requiredInSpecButNotGo, req)
+			}
+		}
+		for req := range wantRequired {
+			if !specReq[req] {
+				res.requiredInGoButNotSpec = append(res.requiredInGoButNotSpec, req)
+			}
+		}
+	}
+
+	return res
+}
+
+// checkSchemaBidirectional runs compareSchemaBidirectional and emits test
+// errors for any drift found.  Use this for the positive drift tests.
+func checkSchemaBidirectional(t *testing.T, doc *openapi3.T, goType reflect.Type, specName string, wantRequired map[string]bool, skipTypes map[string]bool, explicitExtraInSpec map[string]bool) *schemaDriftResult {
+	t.Helper()
+	spec := specSchema(t, doc, specName)
+	fields := goFields(goType)
+
+	res := compareSchemaBidirectional(spec, specName, fields, wantRequired, skipTypes, explicitExtraInSpec)
+
+	// Emit test errors for any drift.
+	for _, m := range res.missingInSpec {
+		t.Errorf("%s: Go field %q not in spec", specName, m)
+	}
+	for _, e := range res.extraInSpec {
+		t.Errorf("%s: spec property %q has no Go field", specName, e)
+	}
+	for _, m := range res.typeMismatch {
+		t.Errorf("%s: %s", specName, m)
+	}
+	for _, r := range res.requiredInSpecButNotGo {
+		t.Errorf("%s: %q required in spec but not expected", specName, r)
+	}
+	for _, r := range res.requiredInGoButNotSpec {
+		t.Errorf("%s: %q expected required but NOT in spec", specName, r)
+	}
+
+	return res
+}
+
+// checkFieldTypesBidirectional verifies that Go types and spec types match
+// in both directions: every Go type must be in the spec types, and every
+// spec type must be in the Go types (preventing both too-narrow and too-broad
+// spec declarations).
+func checkFieldTypesBidirectional(t *testing.T, schemaName, fieldName string, goTypes []string, specProp *openapi3.Schema) {
+	t.Helper()
+	st := specTypes(specProp)
+	if st == nil {
+		// Ref or complex type — skip type check.
+		return
+	}
+
+	// Go type must be a subset of spec types (spec must accept what Go sends).
+	for _, gt := range goTypes {
+		if !slices.Contains(st, gt) {
+			t.Errorf("%s.%s: Go type %q not in spec types %v (spec too narrow)", schemaName, fieldName, gt, st)
+		}
+	}
+
+	// Spec type must be a subset of Go types (spec must not accept what Go never sends).
+	for _, stype := range st {
+		if !slices.Contains(goTypes, stype) {
+			t.Errorf("%s.%s: spec type %q not in Go types %v (spec too broad)", schemaName, fieldName, stype, goTypes)
+		}
+	}
+}
+
+// -----------------------------------------------------------------------
 // Per-schema drift checks
 // -----------------------------------------------------------------------
 
 func TestSchemaDrift_CreateRequest(t *testing.T) {
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "CreateRequest")
 
-	goT := reflect.TypeOf(instances.CreateRequest{})
-	fields := goFields(goT)
-
-	specProps := specPropertyNames(spec)
-	specReq := specRequiredSet(spec)
-
-	// Every Go field must exist in the spec.
-	for _, f := range fields {
-		if !specProps[f.jsonName] {
-			t.Errorf("CreateRequest: Go field %q not in spec", f.jsonName)
-			continue
-		}
-		sp := spec.Properties[f.jsonName]
-		if sp.Value == nil {
-			t.Errorf("CreateRequest: spec property %q has no resolved value", f.jsonName)
-			continue
-		}
-		checkFieldTypes(t, "CreateRequest", f.jsonName, f.types, sp.Value)
-	}
-
-	// Spec must not have extra properties beyond Go fields + known internal.
-	goFieldNames := make(map[string]bool, len(fields))
-	for _, f := range fields {
-		goFieldNames[f.jsonName] = true
-	}
-	for propName := range specProps {
-		if !goFieldNames[propName] {
-			t.Errorf("CreateRequest: spec property %q has no Go field", propName)
-		}
-	}
-
-	// Required fields: only "name" is unconditionally required.
+	// Only "name" is unconditionally required.
 	// (taskInstructions is conditionally required when mode=task; that's
 	// handler logic we can't auto-check from the struct alone.)
-	if !specReq["name"] {
-		t.Error("CreateRequest: name must be required in spec")
+	wantRequired := map[string]bool{"name": true}
+
+	// Fields with $ref or custom MarshalJSON that jsonTypeOf cannot infer.
+	skipTypes := map[string]bool{
+		"repos":        true, // []RepoSpec → array of $ref
+		"capabilities": true, // map[string]json.RawMessage → object with additionalProperties
 	}
-	// No other field should be unconditionally required.
-	for req := range specReq {
-		if req == "name" {
-			continue
-		}
-		t.Errorf("CreateRequest: %q must not be unconditionally required (only name is; taskInstructions is conditional)", req)
-	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.CreateRequest{}), "CreateRequest", wantRequired, skipTypes, nil)
 }
 
 func TestSchemaDrift_UpdateRequest(t *testing.T) {
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "UpdateRequest")
-
-	goT := reflect.TypeOf(instances.UpdateRequest{})
-	fields := goFields(goT)
-
-	specProps := specPropertyNames(spec)
-
-	// Every Go field must exist in the spec.
-	for _, f := range fields {
-		if !specProps[f.jsonName] {
-			t.Errorf("UpdateRequest: Go field %q not in spec", f.jsonName)
-			continue
-		}
-		sp := spec.Properties[f.jsonName]
-		if sp.Value == nil {
-			t.Errorf("UpdateRequest: spec property %q has no resolved value", f.jsonName)
-			continue
-		}
-		checkFieldTypes(t, "UpdateRequest", f.jsonName, f.types, sp.Value)
-	}
 
 	// UpdateRequest must have no required fields.
-	if len(spec.Required) > 0 {
-		t.Errorf("UpdateRequest must have no required fields, got: %v", spec.Required)
+	wantRequired := map[string]bool{}
+
+	skipTypes := map[string]bool{
+		"capabilities": true, // map[string]json.RawMessage → object with additionalProperties
 	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.UpdateRequest{}), "UpdateRequest", wantRequired, skipTypes, nil)
 
 	// Pointer fields on UpdateRequest must allow null in OpenAPI 3.1.
 	pointerFields := []string{
@@ -261,7 +382,7 @@ func TestSchemaDrift_UpdateRequest(t *testing.T) {
 		"ingressHost", "sshCredentialName", "sshCredentialId",
 	}
 	for _, name := range pointerFields {
-		sp := spec.Properties[name]
+		sp := specSchema(t, doc, "UpdateRequest").Properties[name]
 		if sp.Value == nil {
 			t.Errorf("UpdateRequest: %q spec unresolved", name)
 			continue
@@ -276,215 +397,167 @@ func TestSchemaDrift_UpdateRequest(t *testing.T) {
 
 func TestSchemaDrift_Instance(t *testing.T) {
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "Instance")
 
-	goT := reflect.TypeOf(instances.Instance{})
-	fields := goFields(goT)
-
-	specProps := specPropertyNames(spec)
-	specReq := specRequiredSet(spec)
-
-	// Every Go field must exist in the spec.
-	for _, f := range fields {
-		if !specProps[f.jsonName] {
-			t.Errorf("Instance: Go field %q not in spec", f.jsonName)
-			continue
-		}
-		sp := spec.Properties[f.jsonName]
-		if sp.Value == nil {
-			t.Errorf("Instance: spec property %q has no resolved value", f.jsonName)
-			continue
-		}
+	wantRequired := map[string]bool{
+		"spec":             true,
+		"phase":            true,
+		"podSecurityLevel": true,
+		"restartPending":   true,
+		"restarting":       true,
 	}
 
-	// Key required fields on Instance.
-	for _, req := range []string{"spec", "phase", "podSecurityLevel", "restartPending", "restarting"} {
-		if !specReq[req] {
-			t.Errorf("Instance: %q must be required in spec", req)
-		}
+	skipTypes := map[string]bool{
+		"spec":               true, // $ref → StoredSpec
+		"activeTask":         true, // $ref → TaskSummary
+		"cloneTargets":       true, // []CloneTarget → array of $ref
+		"replacedStuckPods":  true, // []StuckPodReplacement → array of $ref
+		"steps":              true, // []v1alpha1.Step → array of $ref
+		"conditions":         true, // []metav1.Condition → array of $ref
+		"hostConflicts":      true, // []v1alpha1.HostConflictEntry → array of $ref
+		"updateAvailable":    true, // $ref → UpdateAvailable
+		"capabilitiesStatus": true, // map → additionalProperties: $ref
+		"capabilities":       true, // map → additionalProperties
+		"pendingReasons":     true, // []string, but spec may use $ref
 	}
 
-	// Verify specific fields that were added in the schema drift round.
-	mustHave := []string{
-		"cloneTargets", "taskStatus", "taskOutput", "taskStartedAt", "taskCompletedAt",
-		"skillsOutdated", "opencodeConfigEffective", "opencodeConfigRegenerated",
-		"replacedStuckPods", "requestId", "observedRequestId", "applyError",
-		"steps", "stepsRequestId", "conditions", "hostConflicts",
-		"restartPending", "pendingReasons", "restarting",
-		"updateAvailable", "podSecurityLevel", "podSecurityReasons",
-		"buildkitIsolation", "capabilitiesStatus", "capabilities",
-	}
-	for _, name := range mustHave {
-		if !specProps[name] {
-			t.Errorf("Instance: missing expected field %q", name)
-		}
-	}
-
-	// Embedded RestartState fields must appear at top level.
-	for _, name := range []string{"restartPending", "pendingReasons", "restarting"} {
-		if !specProps[name] {
-			t.Errorf("Instance: embedded RestartState field %q not in spec", name)
-		}
-	}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.Instance{}), "Instance", wantRequired, skipTypes, nil)
 }
 
 func TestSchemaDrift_StoredSpec(t *testing.T) {
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "StoredSpec")
 
-	goT := reflect.TypeOf(instances.StoredSpec{})
-	fields := goFields(goT)
-
-	specProps := specPropertyNames(spec)
-
-	// Every Go field must exist in the spec.
-	for _, f := range fields {
-		if !specProps[f.jsonName] {
-			t.Errorf("StoredSpec: Go field %q not in spec", f.jsonName)
-			continue
-		}
+	wantRequired := map[string]bool{
+		"name":                   true,
+		"id":                     true,
+		"namespace":              true,
+		"agentType":              true,
+		"imageRepository":        true,
+		"imageTag":               true,
+		"toolsImageRepository":   true,
+		"toolsImageTag":          true,
+		"storageConfigSize":      true,
+		"storageDataSize":        true,
+		"storageWorkspaceSize":   true,
+		"storageClassName":       true,
+		"opencodeConfigJson":     true,
+		"ingressHost":            true,
+		"resourceRequestsCpu":    true,
+		"resourceRequestsMemory": true,
+		"resourceLimitsMemory":   true,
+		"deletionProtection":     true,
+		"createdAt":              true,
+		"updatedAt":              true,
 	}
 
-	// Fields added in schema drift round.
-	mustHave := []string{
-		"createdAt", "updatedAt", "updatedBy", "appliedCustomSkills",
-		"taskRun", "taskStatus", "taskOutput", "taskStartedAt", "taskCompletedAt",
-		"repos", "cloneIntoSubdir", "repoUrl", "repoRef",
-		"restoredConfigFrom", "restoredConfigFromId",
-		"mode", "taskInstructions",
-	}
-	for _, name := range mustHave {
-		if !specProps[name] {
-			t.Errorf("StoredSpec: missing expected field %q", name)
-		}
+	skipTypes := map[string]bool{
+		"repos":               true, // []RepoSpec → array of $ref
+		"appliedCustomSkills": true, // map[string]string → additionalProperties
+		"capabilities":        true, // map[string]json.RawMessage → additionalProperties
 	}
 
-	// Required fields: verify the always-present fields are marked required.
-	specReq := specRequiredSet(spec)
-	mustBeRequired := []string{
-		"name", "id", "namespace", "agentType",
-		"imageRepository", "imageTag",
-		"toolsImageRepository", "toolsImageTag",
-		"storageConfigSize", "storageDataSize", "storageWorkspaceSize",
-		"storageClassName", "opencodeConfigJson", "ingressHost",
-		"resourceRequestsCpu", "resourceRequestsMemory", "resourceLimitsMemory",
-		"deletionProtection", "createdAt", "updatedAt",
+	// StoredSpec in the OpenAPI spec includes opencodeConfigEffective and
+	// opencodeConfigRegenerated which are computed fields only surfaced
+	// at the Instance level in Go, not on StoredSpec itself.
+	extraInSpec := map[string]bool{
+		"opencodeConfigEffective":   true,
+		"opencodeConfigRegenerated": true,
 	}
-	for _, name := range mustBeRequired {
-		if !specReq[name] {
-			t.Errorf("StoredSpec: %q must be required (no omitempty in Go)", name)
-		}
-	}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.StoredSpec{}), "StoredSpec", wantRequired, skipTypes, extraInSpec)
 }
 
 func TestSchemaDrift_TaskSummary(t *testing.T) {
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "TaskSummary")
 
-	goT := reflect.TypeOf(instances.TaskSummary{})
-	fields := goFields(goT)
+	// TaskSummary has no unconditionally required fields (all have omitempty
+	// except id/status which are plain string — but id is set by the
+	// controller, not the API; status is set by the controller).
+	// The spec does not mark any as required.
+	wantRequired := map[string]bool{}
 
-	specProps := specPropertyNames(spec)
+	skipTypes := map[string]bool{}
 
-	// Every Go field must exist in the spec.
-	for _, f := range fields {
-		if !specProps[f.jsonName] {
-			t.Errorf("TaskSummary: Go field %q not in spec", f.jsonName)
-		}
-	}
+	res := checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskSummary{}), "TaskSummary", wantRequired, skipTypes, nil)
 
 	// TaskSummary uses "status", NOT "phase" (common mistake from Instance.Phase).
-	if specProps["phase"] {
+	if spec := specSchema(t, doc, "TaskSummary"); spec.Properties["phase"] != nil {
 		t.Error("TaskSummary: must NOT have 'phase' field — Go field is 'status'")
 	}
-	if !specProps["status"] {
-		t.Error("TaskSummary: must have 'status' field")
+	if spec := specSchema(t, doc, "TaskSummary"); spec.Properties["message"] != nil {
+		t.Error("TaskSummary: must NOT have 'message' field — Go fields are 'status', 'preview'")
 	}
-	if !specProps["startedAt"] {
-		t.Error("TaskSummary: must have 'startedAt' field")
-	}
-	if !specProps["preview"] {
-		t.Error("TaskSummary: must have 'preview' field")
-	}
-	if !specProps["queuedCount"] {
-		t.Error("TaskSummary: must have 'queuedCount' field")
-	}
+
+	_ = res
 }
 
 func TestSchemaDrift_InstancePasswords(t *testing.T) {
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "InstancePasswords")
 
-	specProps := specPropertyNames(spec)
-	specReq := specRequiredSet(spec)
-
-	// serverPassword is always present (no omitempty).
-	if !specReq["serverPassword"] {
-		t.Error("InstancePasswords: serverPassword must be required")
+	wantRequired := map[string]bool{
+		"serverPassword": true,
 	}
 
-	// codeServerPassword and browserPassword are optional (omitempty).
-	for _, name := range []string{"codeServerPassword", "browserPassword"} {
-		if !specProps[name] {
-			t.Errorf("InstancePasswords: missing field %q", name)
-		}
-		if specReq[name] {
-			t.Errorf("InstancePasswords: %q must NOT be required (omitempty)", name)
-		}
-	}
+	skipTypes := map[string]bool{}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.InstancePasswords{}), "InstancePasswords", wantRequired, skipTypes, nil)
 }
 
 func TestSchemaDrift_SupportingSchemas(t *testing.T) {
 	doc := loadSpec(t)
 
-	// Verify supporting schemas exist.
-	mustExist := []string{
-		"CloneTarget", "StuckPodReplacement", "UpdateAvailable",
-		"Step", "StepItem", "HostConflictEntry", "HostConflictResourceRef",
-		"InstanceCapabilityStatus", "KubernetesCondition",
+	// Verify supporting schemas exist and have correct required fields.
+	type supportingCheck struct {
+		name         string
+		wantRequired map[string]bool
 	}
-	for _, name := range mustExist {
-		if _, ok := doc.Components.Schemas[name]; !ok {
-			t.Errorf("missing supporting schema %q", name)
+
+	checks := []supportingCheck{
+		{
+			name:         "CloneTarget",
+			wantRequired: map[string]bool{"url": true, "dir": true, "path": true},
+		},
+		{
+			name:         "StuckPodReplacement",
+			wantRequired: map[string]bool{"pod": true, "reason": true},
+		},
+		{
+			name:         "UpdateAvailable",
+			wantRequired: map[string]bool{"renderedBy": true, "current": true, "reasons": true},
+		},
+		{
+			name:         "Step",
+			wantRequired: map[string]bool{"name": true, "state": true},
+		},
+		{
+			name:         "StepItem",
+			wantRequired: map[string]bool{"name": true, "state": true},
+		},
+		{
+			name:         "HostConflictEntry",
+			wantRequired: map[string]bool{"field": true, "host": true, "conflictsWith": true},
+		},
+		{
+			name:         "HostConflictResourceRef",
+			wantRequired: map[string]bool{"kind": true, "namespace": true, "name": true},
+		},
+		{
+			name:         "KubernetesCondition",
+			wantRequired: map[string]bool{"type": true, "status": true, "lastTransitionTime": true, "reason": true, "message": true},
+		},
+	}
+
+	for _, c := range checks {
+		spec := specSchema(t, doc, c.name)
+		specReq := specRequiredSet(spec)
+		for req := range c.wantRequired {
+			if !specReq[req] {
+				t.Errorf("%s: %q must be required", c.name, req)
+			}
 		}
 	}
 
-	// CloneTarget: url, dir, path required.
-	ct := specSchema(t, doc, "CloneTarget")
-	ctReq := specRequiredSet(ct)
-	for _, name := range []string{"url", "dir", "path"} {
-		if !ctReq[name] {
-			t.Errorf("CloneTarget: %q must be required", name)
-		}
-	}
-
-	// UpdateAvailable: all fields required.
-	ua := specSchema(t, doc, "UpdateAvailable")
-	uaReq := specRequiredSet(ua)
-	for _, name := range []string{"renderedBy", "current", "reasons"} {
-		if !uaReq[name] {
-			t.Errorf("UpdateAvailable: %q must be required", name)
-		}
-	}
-
-	// Step: name, state required.
-	st := specSchema(t, doc, "Step")
-	stReq := specRequiredSet(st)
-	for _, name := range []string{"name", "state"} {
-		if !stReq[name] {
-			t.Errorf("Step: %q must be required", name)
-		}
-	}
-
-	// KubernetesCondition: type, status, lastTransitionTime, reason, message
-	// are required in metav1.Condition (observedGeneration is omitempty).
+	// KubernetesCondition: observedGeneration must NOT be required (omitempty).
 	kc := specSchema(t, doc, "KubernetesCondition")
 	kcReq := specRequiredSet(kc)
-	for _, name := range []string{"type", "status", "lastTransitionTime", "reason", "message"} {
-		if !kcReq[name] {
-			t.Errorf("KubernetesCondition: %q must be required (metav1.Condition)", name)
-		}
-	}
 	if kcReq["observedGeneration"] {
 		t.Error("KubernetesCondition: observedGeneration must NOT be required (omitempty)")
 	}
@@ -518,104 +591,527 @@ func TestSchemaDrift_NoFlatCapabilityFields(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------
-// Negative cases: prove that drift would be caught
+// Negative cases: fabricated fixture schemas prove drift would be caught
 // -----------------------------------------------------------------------
 
+// fixtureSchema returns a schema built from the given properties and
+// required fields, allowing tests to inject deliberate drift.
+type fixtureSchema struct {
+	properties map[string]*openapi3.Schema
+	required   []string
+}
+
+func (f *fixtureSchema) toOpenAPI() *openapi3.Schema {
+	t := openapi3.Types{"object"}
+	s := &openapi3.Schema{
+		Type:       &t,
+		Properties: make(map[string]*openapi3.SchemaRef, len(f.properties)),
+		Required:   f.required,
+	}
+	for name, prop := range f.properties {
+		s.Properties[name] = &openapi3.SchemaRef{Value: prop}
+	}
+	return s
+}
+
+func stringType() *openapi3.Schema {
+	t := openapi3.Types{"string"}
+	return &openapi3.Schema{Type: &t}
+}
+
+func boolType() *openapi3.Schema {
+	t := openapi3.Types{"boolean"}
+	return &openapi3.Schema{Type: &t}
+}
+
+func arrayType() *openapi3.Schema {
+	t := openapi3.Types{"array"}
+	return &openapi3.Schema{Type: &t}
+}
+
+func nullStringType() *openapi3.Schema {
+	t := openapi3.Types{"string", "null"}
+	return &openapi3.Schema{Type: &t}
+}
+
+func integerType() *openapi3.Schema {
+	t := openapi3.Types{"integer"}
+	return &openapi3.Schema{Type: &t}
+}
+
+func boolNullType() *openapi3.Schema {
+	t := openapi3.Types{"boolean", "null"}
+	return &openapi3.Schema{Type: &t}
+}
+
 func TestSchemaDriftNegative_MissingField(t *testing.T) {
-	// Prove the test would catch a Go field missing from the spec.
-	// We simulate by checking that a known field IS present — if we
-	// removed it from the spec, the test above would fail.
+	// Fabricate a CreateRequest spec that is missing the "name" field.
+	// The bidirectional check must report it.
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "CreateRequest")
-	if _, ok := spec.Properties["name"]; !ok {
-		t.Fatal("regression: CreateRequest.name disappeared from spec")
+	realSpec := specSchema(t, doc, "CreateRequest")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{}, // name NOT required
+	}
+	// Copy all properties except "name".
+	for k, v := range realSpec.Properties {
+		if k == "name" {
+			continue
+		}
+		fixture.properties[k] = v.Value
+	}
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+
+	// name is a Go field missing from the fixture spec.
+	if !slices.Contains(res.missingInSpec, "name") {
+		t.Error("expected 'name' in missingInSpec but it was not reported")
+	}
+	// name is expected required but not in fixture.
+	if !slices.Contains(res.requiredInGoButNotSpec, "name") {
+		t.Error("expected 'name' in requiredInGoButNotSpec")
 	}
 }
 
 func TestSchemaDriftNegative_ExtraField(t *testing.T) {
-	// Prove the test would catch a spec field with no Go counterpart.
-	// The StoredSpec drift test checks every spec property against Go
-	// fields — a fabricated extra property would be caught.
+	// Fabricate a CreateRequest spec with an extra field "codeServerEnabled"
+	// that has no Go field.
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "CreateRequest")
-	// This field was removed from the Go type (flat capability aliases,
-	// PR #468).  If it reappeared in the spec, that's drift.
-	if _, ok := spec.Properties["codeServerEnabled"]; ok {
-		t.Error("CreateRequest must not have codeServerEnabled (removed flat capability alias)")
+	realSpec := specSchema(t, doc, "CreateRequest")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"name"},
+	}
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
+	}
+	// Inject extra field.
+	fixture.properties["codeServerEnabled"] = boolType()
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+
+	if !slices.Contains(res.extraInSpec, "codeServerEnabled") {
+		t.Error("expected 'codeServerEnabled' in extraInSpec but it was not reported")
 	}
 }
 
 func TestSchemaDriftNegative_WrongType(t *testing.T) {
-	// Prove the test would catch a wrong JSON type.
+	// Fabricate a CreateRequest spec where "name" is integer instead of string,
+	// and "deletionProtection" is string instead of boolean.
 	doc := loadSpec(t)
-	spec := specSchema(t, doc, "CreateRequest")
+	realSpec := specSchema(t, doc, "CreateRequest")
 
-	// name is a string in Go.
-	nameProp := spec.Properties["name"]
-	if nameProp.Value == nil {
-		t.Fatal("unresolved")
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"name"},
 	}
-	nameTypes := specTypes(nameProp.Value)
-	if !slices.Contains(nameTypes, "string") {
-		t.Errorf("CreateRequest.name type = %v, want string", nameTypes)
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
 	}
+	// Wrong types.
+	fixture.properties["name"] = integerType()
+	fixture.properties["deletionProtection"] = stringType()
 
-	// deletionProtection is a bool in Go.
-	dpProp := spec.Properties["deletionProtection"]
-	if dpProp.Value == nil {
-		t.Fatal("unresolved")
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+
+	// Both name and deletionProtection should have type mismatches.
+	if len(res.typeMismatch) == 0 {
+		t.Error("expected type mismatches for name and deletionProtection")
 	}
-	dpTypes := specTypes(dpProp.Value)
-	if !slices.Contains(dpTypes, "boolean") {
-		t.Errorf("CreateRequest.deletionProtection type = %v, want boolean", dpTypes)
+	// Check that name has a mismatch.
+	hasNameMismatch := false
+	hasDPMismatch := false
+	for _, m := range res.typeMismatch {
+		if strings.Contains(m, ".name:") {
+			hasNameMismatch = true
+		}
+		if strings.Contains(m, ".deletionProtection:") {
+			hasDPMismatch = true
+		}
+	}
+	if !hasNameMismatch {
+		t.Error("expected type mismatch for name")
+	}
+	if !hasDPMismatch {
+		t.Error("expected type mismatch for deletionProtection")
 	}
 }
 
 func TestSchemaDriftNegative_WrongRequiredness(t *testing.T) {
+	// Fabricate a CreateRequest spec that incorrectly requires "imageRepository"
+	// and omits "name" from required.
 	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "CreateRequest")
 
-	// CreateRequest: only name is required.
-	cr := specSchema(t, doc, "CreateRequest")
-	if !slices.Contains(cr.Required, "name") {
-		t.Error("CreateRequest must require name")
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"imageRepository"}, // wrong: should be "name"
 	}
-	// imageRepository is NOT required (has server default).
-	if slices.Contains(cr.Required, "imageRepository") {
-		t.Error("CreateRequest must NOT require imageRepository (has server default)")
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
 	}
 
-	// UpdateRequest: nothing is required.
-	ur := specSchema(t, doc, "UpdateRequest")
-	if len(ur.Required) > 0 {
-		t.Errorf("UpdateRequest must have no required fields, got %v", ur.Required)
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+
+	// imageRepository required in spec but not expected.
+	if !slices.Contains(res.requiredInSpecButNotGo, "imageRepository") {
+		t.Error("expected 'imageRepository' in requiredInSpecButNotGo")
+	}
+	// name expected required but not in spec.
+	if !slices.Contains(res.requiredInGoButNotSpec, "name") {
+		t.Error("expected 'name' in requiredInGoButNotSpec")
 	}
 }
 
 func TestSchemaDriftNegative_TaskSummaryNotPhase(t *testing.T) {
-	// The original spec incorrectly used "phase" and "message" on
-	// TaskSummary.  The Go type uses "status", "startedAt", "preview",
-	// "queuedCount".  This test proves the drift is caught.
-	doc := loadSpec(t)
-	spec := specSchema(t, doc, "TaskSummary")
-
-	if _, hasPhase := spec.Properties["phase"]; hasPhase {
-		t.Error("TaskSummary must NOT have 'phase' — Go field is 'status'")
+	// Fabricate a TaskSummary spec with "phase" and "message" instead of "status".
+	fixture := &fixtureSchema{
+		properties: map[string]*openapi3.Schema{
+			"id":          stringType(),
+			"phase":       stringType(), // wrong — should be "status"
+			"message":     stringType(), // extra
+			"startedAt":   nullStringType(),
+			"preview":     stringType(),
+			"queuedCount": integerType(),
+		},
+		required: []string{},
 	}
-	if _, hasMessage := spec.Properties["message"]; hasMessage {
-		t.Error("TaskSummary must NOT have 'message' — Go fields are 'status', 'preview'")
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.TaskSummary{}))
+	wantRequired := map[string]bool{}
+	skipTypes := map[string]bool{}
+	res := compareSchemaBidirectional(fixtureSpec, "TaskSummary", fields, wantRequired, skipTypes, nil)
+
+	// "status" is a Go field missing from the fixture.
+	if !slices.Contains(res.missingInSpec, "status") {
+		t.Error("expected 'status' in missingInSpec")
+	}
+	// "phase" and "message" are spec properties with no Go field.
+	if !slices.Contains(res.extraInSpec, "phase") {
+		t.Error("expected 'phase' in extraInSpec")
+	}
+	if !slices.Contains(res.extraInSpec, "message") {
+		t.Error("expected 'message' in extraInSpec")
 	}
 }
 
 // -----------------------------------------------------------------------
-// Wire encoding verification
+// Negative cases: type direction checks
+// -----------------------------------------------------------------------
+
+func TestSchemaDriftNegative_TypeTooNarrow(t *testing.T) {
+	// Fabricate an UpdateRequest spec where "ingressHost" is only "string"
+	// (missing "null"), so the spec is too narrow for the Go pointer type.
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "UpdateRequest")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{},
+	}
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
+	}
+	// Make ingressHost too narrow: only "string", not ["string", "null"].
+	fixture.properties["ingressHost"] = stringType()
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.UpdateRequest{}))
+	wantRequired := map[string]bool{}
+	skipTypes := map[string]bool{"capabilities": true}
+	res := compareSchemaBidirectional(fixtureSpec, "UpdateRequest", fields, wantRequired, skipTypes, nil)
+
+	// ingressHost should have a type mismatch (Go has "null", spec doesn't).
+	hasIngressMismatch := false
+	for _, m := range res.typeMismatch {
+		if strings.Contains(m, ".ingressHost:") {
+			hasIngressMismatch = true
+			break
+		}
+	}
+	if !hasIngressMismatch {
+		t.Error("expected type mismatch for ingressHost (spec too narrow)")
+	}
+}
+
+func TestSchemaDriftNegative_TypeTooBroad(t *testing.T) {
+	// Fabricate a CreateRequest spec where "deletionProtection" is
+	// ["boolean", "null"], so the spec is too broad (Go type is plain bool).
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "CreateRequest")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"name"},
+	}
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
+	}
+	// Make deletionProtection too broad: accepts null, but Go bool does not.
+	fixture.properties["deletionProtection"] = boolNullType()
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+	res := compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+
+	// deletionProtection should have a type mismatch (spec has "null", Go doesn't).
+	hasDPMismatch := false
+	for _, m := range res.typeMismatch {
+		if strings.Contains(m, ".deletionProtection:") {
+			hasDPMismatch = true
+			break
+		}
+	}
+	if !hasDPMismatch {
+		t.Error("expected type mismatch for deletionProtection (spec too broad)")
+	}
+}
+
+// -----------------------------------------------------------------------
+// Legacy LLM alias tests
+// -----------------------------------------------------------------------
+
+func TestLegacyLLMAliases_CreateRequest_AcceptsLegacyFields(t *testing.T) {
+	// litellmBaseUrl, litellmModels, litellmSetDefault must be accepted.
+	data := []byte(`{
+		"name": "test",
+		"litellmBaseUrl": "https://legacy.example.com",
+		"litellmModels": ["gpt-4"],
+		"litellmSetDefault": true
+	}`)
+
+	var req instances.CreateRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if req.LLMBaseURL != "https://legacy.example.com" {
+		t.Errorf("LLMBaseURL = %q, want legacy value", req.LLMBaseURL)
+	}
+	if len(req.LLMModels) != 1 || req.LLMModels[0] != "gpt-4" {
+		t.Errorf("LLMModels = %v, want [gpt-4]", req.LLMModels)
+	}
+	if req.LLMSetDefault == nil || !*req.LLMSetDefault {
+		t.Errorf("LLMSetDefault = %v, want true", req.LLMSetDefault)
+	}
+}
+
+func TestLegacyLLMAliases_CreateRequest_NewNameWins(t *testing.T) {
+	// When both new and legacy names are present, the new name wins.
+	data := []byte(`{
+		"name": "test",
+		"llmBaseUrl": "https://new.example.com",
+		"litellmBaseUrl": "https://legacy.example.com",
+		"llmModels": ["claude-3"],
+		"litellmModels": ["gpt-4"],
+		"llmSetDefault": false,
+		"litellmSetDefault": true
+	}`)
+
+	var req instances.CreateRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if req.LLMBaseURL != "https://new.example.com" {
+		t.Errorf("LLMBaseURL = %q, want new value", req.LLMBaseURL)
+	}
+	if len(req.LLMModels) != 1 || req.LLMModels[0] != "claude-3" {
+		t.Errorf("LLMModels = %v, want [claude-3]", req.LLMModels)
+	}
+	if req.LLMSetDefault == nil || *req.LLMSetDefault {
+		t.Errorf("LLMSetDefault = %v, want false (new name wins)", req.LLMSetDefault)
+	}
+}
+
+func TestLegacyLLMAliases_CreateRequest_RejectsUnknownFields(t *testing.T) {
+	// Truly unknown fields must be rejected by DisallowUnknownFields.
+	data := []byte(`{
+		"name": "test",
+		"totallyUnknownField": "value"
+	}`)
+
+	var req instances.CreateRequest
+	err := json.Unmarshal(data, &req)
+	if err == nil {
+		t.Fatal("expected error for unknown field, got nil")
+	}
+	if !strings.Contains(err.Error(), "totallyUnknownField") {
+		t.Errorf("error = %v, want error mentioning unknown field", err)
+	}
+}
+
+func TestLegacyLLMAliases_UpdateRequest_AcceptsLegacyFields(t *testing.T) {
+	data := []byte(`{
+		"litellmBaseUrl": "https://legacy.example.com",
+		"litellmModels": ["gpt-4"]
+	}`)
+
+	var req instances.UpdateRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if req.LLMBaseURL != "https://legacy.example.com" {
+		t.Errorf("LLMBaseURL = %q, want legacy value", req.LLMBaseURL)
+	}
+	if len(req.LLMModels) != 1 || req.LLMModels[0] != "gpt-4" {
+		t.Errorf("LLMModels = %v, want [gpt-4]", req.LLMModels)
+	}
+}
+
+func TestLegacyLLMAliases_UpdateRequest_RejectsUnknownFields(t *testing.T) {
+	data := []byte(`{
+		"totallyUnknownField": "value"
+	}`)
+
+	var req instances.UpdateRequest
+	err := json.Unmarshal(data, &req)
+	if err == nil {
+		t.Fatal("expected error for unknown field, got nil")
+	}
+	if !strings.Contains(err.Error(), "totallyUnknownField") {
+		t.Errorf("error = %v, want error mentioning unknown field", err)
+	}
+}
+
+func TestLegacyLLMAliases_StoredSpec_AcceptsLegacyFields(t *testing.T) {
+	data := []byte(`{
+		"name": "test",
+		"id": "abc",
+		"namespace": "hive-abc",
+		"agentType": "opencode",
+		"imageRepository": "repo",
+		"imageTag": "v1",
+		"toolsImageRepository": "tools",
+		"toolsImageTag": "v1",
+		"storageConfigSize": "1Gi",
+		"storageDataSize": "5Gi",
+		"storageWorkspaceSize": "20Gi",
+		"storageClassName": "standard",
+		"opencodeConfigJson": "{}",
+		"ingressHost": "",
+		"resourceRequestsCpu": "250m",
+		"resourceRequestsMemory": "512Mi",
+		"resourceLimitsMemory": "1Gi",
+		"deletionProtection": false,
+		"createdAt": "2024-01-01T00:00:00Z",
+		"updatedAt": "2024-01-01T00:00:00Z",
+		"litellmBaseUrl": "https://legacy.example.com",
+		"litellmModels": ["gpt-4"],
+		"litellmSetDefault": true
+	}`)
+
+	var spec instances.StoredSpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	if spec.LLMBaseURL != "https://legacy.example.com" {
+		t.Errorf("LLMBaseURL = %q, want legacy value", spec.LLMBaseURL)
+	}
+	if len(spec.LLMModels) != 1 || spec.LLMModels[0] != "gpt-4" {
+		t.Errorf("LLMModels = %v, want [gpt-4]", spec.LLMModels)
+	}
+	if !spec.LLMSetDefault {
+		t.Errorf("LLMSetDefault = %v, want true", spec.LLMSetDefault)
+	}
+}
+
+func TestLegacyLLMAliases_RejectedRemovedCapabilityAliases(t *testing.T) {
+	// The flat capability aliases (codeServerEnabled, browserEnabled, etc.)
+	// were removed in PR #468 and must be rejected by DisallowUnknownFields.
+	removedAliases := []string{
+		"codeServerEnabled", "browserEnabled", "buildkitEnabled",
+		"k8sSandboxEnabled", "toolboxEnabled",
+	}
+
+	for _, alias := range removedAliases {
+		t.Run(alias, func(t *testing.T) {
+			data := []byte(fmt.Sprintf(`{"name": "test", "%s": true}`, alias))
+
+			var req instances.CreateRequest
+			err := json.Unmarshal(data, &req)
+			if err == nil {
+				t.Fatalf("expected error for removed capability alias %q, got nil", alias)
+			}
+		})
+	}
+}
+
+// -----------------------------------------------------------------------
+// Wire encoding verification with populated real structs
 // -----------------------------------------------------------------------
 
 func TestSchemaDrift_WireEncoding_CreateRequest(t *testing.T) {
-	// Encode a real CreateRequest and verify the JSON keys match the spec.
+	// Encode a fully populated CreateRequest with representative values
+	// (including nested objects, slices, pointers, nil cases).
+	setDefault := true
+	ingressHost := "test.example.com"
 	cr := instances.CreateRequest{
-		Name:               "test",
-		DeletionProtection: true,
+		Name:                        "test",
+		AgentType:                   "opencode",
+		Mode:                        "persistent",
+		ImageRepository:             "ghcr.io/vadimzharov/agent",
+		ImageTag:                    "v0.6.0",
+		ToolsImageRepository:        "ghcr.io/vadimzharov/agent-tools",
+		ToolsImageTag:               "v0.6.0",
+		StorageConfigSize:           "1Gi",
+		StorageDataSize:             "5Gi",
+		StorageWorkspaceSize:        "20Gi",
+		VolumeRetentionPolicy:       "retain",
+		DeletionProtection:          true,
+		OpencodeConfigJSON:          `{"provider":{"llm":{"options":{"baseURL":"https://llm.example.com"}}}}`,
+		LLMBaseURL:                  "https://llm.example.com",
+		LLMModels:                   []string{"gpt-4", "claude-3"},
+		LLMSetDefault:               &setDefault,
+		IngressHost:                 &ingressHost,
+		ResourceRequestsCPU:         "250m",
+		ResourceRequestsMemory:      "512Mi",
+		ResourceLimitsMemory:        "1Gi",
+		ServerPassword:              "secret123",
+		SSHCredentialName:           "my-ssh",
+		SSHCredentialID:             "ssh-abc",
+		EnvCredentialNames:          []string{"env1"},
+		EnvCredentialIDs:            []string{"env-abc"},
+		DockerConfigCredentialNames: []string{"reg1"},
+		CustomSkills:                []string{"skill1"},
+		Capabilities: map[string]json.RawMessage{
+			"browser": json.RawMessage(`{"enabled":true}`),
+		},
+		Repos: []instances.RepoSpec{
+			{URL: "git@github.com:org/repo.git", Ref: "main"},
+		},
+		CloneIntoSubdir:     true,
+		RepoURL:             "git@github.com:org/legacy.git",
+		RepoRef:             "main",
+		RestoreConfigFrom:   "saved-config",
+		RestoreConfigFromID: "config-abc",
+		DefaultHosts:        []string{"ingress", "opencodeTerminal"},
+		TaskInstructions:    "Do something.",
 	}
+
 	data, err := json.Marshal(cr)
 	if err != nil {
 		t.Fatal(err)
@@ -634,10 +1130,110 @@ func TestSchemaDrift_WireEncoding_CreateRequest(t *testing.T) {
 			t.Errorf("wire JSON key %q not in CreateRequest spec", k)
 		}
 	}
+
+	// Verify nested object types.
+	if caps, ok := m["capabilities"].(map[string]interface{}); !ok {
+		t.Error("capabilities should be an object in wire JSON")
+	} else if _, hasBrowser := caps["browser"]; !hasBrowser {
+		t.Error("capabilities should contain 'browser' key")
+	}
+
+	// Verify array fields are arrays.
+	if repos, ok := m["repos"].([]interface{}); !ok {
+		t.Error("repos should be an array in wire JSON")
+	} else if len(repos) != 1 {
+		t.Errorf("repos should have 1 element, got %d", len(repos))
+	}
+
+	// Verify pointer field is present (non-nil).
+	if host, ok := m["ingressHost"].(string); !ok || host != "test.example.com" {
+		t.Errorf("ingressHost should be 'test.example.com', got %v", m["ingressHost"])
+	}
+
+	// Verify llmSetDefault is present (non-nil pointer).
+	if sd, ok := m["llmSetDefault"].(bool); !ok || !sd {
+		t.Errorf("llmSetDefault should be true, got %v", m["llmSetDefault"])
+	}
+}
+
+func TestSchemaDrift_WireEncoding_CreateRequest_NilFields(t *testing.T) {
+	// Verify that nil pointer fields are omitted (omitempty).
+	cr := instances.CreateRequest{
+		Name: "test",
+	}
+
+	data, err := json.Marshal(cr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Nil pointers with omitempty should be absent.
+	for _, field := range []string{"ingressHost", "llmSetDefault"} {
+		if _, ok := m[field]; ok {
+			t.Errorf("nil pointer field %q should be omitted from wire JSON", field)
+		}
+	}
+}
+
+func TestSchemaDrift_WireEncoding_UpdateRequest(t *testing.T) {
+	// Encode a populated UpdateRequest with pointer fields set to real values
+	// and slices present.
+	protect := true
+	ingress := "" // non-nil, empty string
+	volPolicy := "retain"
+
+	ur := instances.UpdateRequest{
+		DeletionProtection:    &protect,
+		VolumeRetentionPolicy: &volPolicy,
+		IngressHost:           &ingress,
+		LLMBaseURL:            "https://new-llm.example.com",
+		LLMModels:             []string{"claude-3"},
+		EnvCredentialNames:    []string{}, // empty slice (present, not nil)
+		CustomSkills:          []string{"new-skill"},
+		Capabilities: map[string]json.RawMessage{
+			"browser": json.RawMessage(`{"enabled":false}`),
+		},
+	}
+
+	data, err := json.Marshal(ur)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "UpdateRequest")
+
+	// Every key in the JSON must exist in the spec.
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in UpdateRequest spec", k)
+		}
+	}
+
+	// Verify pointer fields are present.
+	if dp, ok := m["deletionProtection"].(bool); !ok || !dp {
+		t.Errorf("deletionProtection should be true, got %v", m["deletionProtection"])
+	}
+	if host, ok := m["ingressHost"].(string); !ok || host != "" {
+		t.Errorf("ingressHost should be empty string, got %v", m["ingressHost"])
+	}
+
+	// Verify empty slice is present (not omitted — no omitempty on slices in UpdateRequest).
+	if env, ok := m["envCredentialNames"].([]interface{}); !ok || len(env) != 0 {
+		t.Errorf("envCredentialNames should be empty array, got %v", m["envCredentialNames"])
+	}
 }
 
 func TestSchemaDrift_WireEncoding_Instance(t *testing.T) {
-	// Encode a minimal Instance and verify keys match spec.
+	// Encode a minimal Instance with nested objects and verify keys match spec.
 	now := time.Now()
 	inst := instances.Instance{
 		Spec: instances.StoredSpec{
@@ -648,7 +1244,19 @@ func TestSchemaDrift_WireEncoding_Instance(t *testing.T) {
 			CreatedAt: now,
 			UpdatedAt: now,
 		},
-		Phase: instances.PhaseRunning,
+		Phase:            instances.PhaseRunning,
+		PodSecurityLevel: "restricted",
+		RestartState: instances.RestartState{
+			RestartPending: false,
+			Restarting:     false,
+		},
+		CloneTargets: []instances.CloneTarget{
+			{URL: "git@github.com:org/repo.git", Dir: "repo", Path: "/workspace/repo"},
+		},
+		ActiveTask: &instances.TaskSummary{
+			ID:     "task-1",
+			Status: "Running",
+		},
 	}
 	data, err := json.Marshal(inst)
 	if err != nil {
@@ -666,6 +1274,63 @@ func TestSchemaDrift_WireEncoding_Instance(t *testing.T) {
 	for k := range m {
 		if _, ok := spec.Properties[k]; !ok {
 			t.Errorf("wire JSON key %q not in Instance spec", k)
+		}
+	}
+
+	// Verify nested spec object.
+	if specObj, ok := m["spec"].(map[string]interface{}); !ok {
+		t.Error("spec should be an object in wire JSON")
+	} else if specObj["name"] != "test" {
+		t.Errorf("spec.name should be 'test', got %v", specObj["name"])
+	}
+
+	// Verify cloneTargets is an array of objects.
+	if targets, ok := m["cloneTargets"].([]interface{}); !ok {
+		t.Error("cloneTargets should be an array in wire JSON")
+	} else if len(targets) != 1 {
+		t.Errorf("cloneTargets should have 1 element, got %d", len(targets))
+	} else if tObj, ok := targets[0].(map[string]interface{}); !ok {
+		t.Error("cloneTargets[0] should be an object")
+	} else if tObj["url"] != "git@github.com:org/repo.git" {
+		t.Errorf("cloneTargets[0].url should match, got %v", tObj["url"])
+	}
+
+	// Verify activeTask is an object.
+	if task, ok := m["activeTask"].(map[string]interface{}); !ok {
+		t.Error("activeTask should be an object in wire JSON")
+	} else if task["id"] != "task-1" {
+		t.Errorf("activeTask.id should be 'task-1', got %v", task["id"])
+	}
+}
+
+func TestSchemaDrift_WireEncoding_Instance_EmptyOptional(t *testing.T) {
+	// Verify that nil/empty optional fields are omitted correctly.
+	now := time.Now()
+	inst := instances.Instance{
+		Spec: instances.StoredSpec{
+			Name:      "test",
+			ID:        "abc123",
+			Namespace: "hive-abc123",
+			AgentType: instances.AgentOpenCode,
+			CreatedAt: now,
+			UpdatedAt: now,
+		},
+		Phase:            instances.PhaseRunning,
+		PodSecurityLevel: "restricted",
+	}
+	data, err := json.Marshal(inst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// These nil/empty optional fields should be absent.
+	for _, field := range []string{"activeTask", "message", "url", "cloneTargets", "updateAvailable"} {
+		if _, ok := m[field]; ok {
+			t.Errorf("empty optional field %q should be omitted from wire JSON", field)
 		}
 	}
 }
@@ -697,10 +1362,16 @@ func TestSchemaDrift_WireEncoding_StoredSpec(t *testing.T) {
 			t.Errorf("wire JSON key %q not in StoredSpec spec", k)
 		}
 	}
+
+	// Verify createdAt/updatedAt are strings (time.Time → RFC3339).
+	for _, field := range []string{"createdAt", "updatedAt"} {
+		if _, ok := m[field].(string); !ok {
+			t.Errorf("%s should be a string in wire JSON, got %T", field, m[field])
+		}
+	}
 }
 
 func TestSchemaDrift_WireEncoding_InstancePasswords(t *testing.T) {
-	// Verify the InstancePasswords wire format.
 	// serverPassword has no omitempty — always present.
 	// codeServerPassword, browserPassword have omitempty — absent when empty.
 	pw := instances.InstancePasswords{
@@ -723,12 +1394,131 @@ func TestSchemaDrift_WireEncoding_InstancePasswords(t *testing.T) {
 	if _, ok := m["codeServerPassword"]; ok {
 		t.Error("InstancePasswords JSON must NOT contain codeServerPassword when empty")
 	}
+	// browserPassword must be absent (omitempty, empty value).
+	if _, ok := m["browserPassword"]; ok {
+		t.Error("InstancePasswords JSON must NOT contain browserPassword when empty")
+	}
+}
+
+func TestSchemaDrift_WireEncoding_InstancePasswords_AllPresent(t *testing.T) {
+	pw := instances.InstancePasswords{
+		ServerPassword:     "server-secret",
+		CodeServerPassword: "code-secret",
+		BrowserPassword:    "browser-secret",
+	}
+	data, err := json.Marshal(pw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, field := range []string{"serverPassword", "codeServerPassword", "browserPassword"} {
+		if _, ok := m[field]; !ok {
+			t.Errorf("InstancePasswords JSON must contain %q when non-empty", field)
+		}
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskSummary(t *testing.T) {
+	now := time.Now()
+	ts := instances.TaskSummary{
+		ID:          "task-1",
+		Status:      "Running",
+		StartedAt:   &now,
+		Preview:     "Do something useful",
+		QueuedCount: 3,
+	}
+	data, err := json.Marshal(ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "TaskSummary")
+
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in TaskSummary spec", k)
+		}
+	}
+
+	// Verify startedAt is a string (time.Time → RFC3339).
+	if _, ok := m["startedAt"].(string); !ok {
+		t.Errorf("startedAt should be a string in wire JSON, got %T", m["startedAt"])
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskSummary_NilStartedAt(t *testing.T) {
+	ts := instances.TaskSummary{
+		ID:     "task-1",
+		Status: "Succeeded",
+	}
+	data, err := json.Marshal(ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// startedAt should be absent (nil pointer with omitempty).
+	if _, ok := m["startedAt"]; ok {
+		t.Error("startedAt should be omitted when nil")
+	}
+}
+
+func TestSchemaDrift_WireEncoding_LegacyAlias_DecodeAndReEncode(t *testing.T) {
+	// Decode a request with legacy aliases, then re-encode: only the
+	// new field names should appear (not the legacy aliases).
+	data := []byte(`{
+		"name": "test",
+		"litellmBaseUrl": "https://legacy.example.com",
+		"litellmModels": ["gpt-4"]
+	}`)
+
+	var req instances.CreateRequest
+	if err := json.Unmarshal(data, &req); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+
+	// Re-encode.
+	out, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Legacy aliases should NOT appear in the re-encoded JSON.
+	for _, alias := range []string{"litellmBaseUrl", "litellmModels"} {
+		if _, ok := m[alias]; ok {
+			t.Errorf("re-encoded JSON must NOT contain legacy alias %q", alias)
+		}
+	}
+
+	// New field names should be present.
+	if _, ok := m["llmBaseUrl"]; !ok {
+		t.Error("re-encoded JSON must contain llmBaseUrl")
+	}
 }
 
 // -----------------------------------------------------------------------
 // Field type cross-check helper
 // -----------------------------------------------------------------------
 
+// checkFieldTypes verifies that Go types are a subset of spec types.
+// Kept for backward compatibility; new tests should use
+// checkFieldTypesBidirectional instead.
 func checkFieldTypes(t *testing.T, schemaName, fieldName string, goTypes []string, specProp *openapi3.Schema) {
 	t.Helper()
 	st := specTypes(specProp)
@@ -737,7 +1527,6 @@ func checkFieldTypes(t *testing.T, schemaName, fieldName string, goTypes []strin
 		return
 	}
 
-	// For each Go type, verify the spec allows it.
 	for _, gt := range goTypes {
 		if !slices.Contains(st, gt) {
 			t.Errorf("%s.%s: Go type %q not in spec types %v", schemaName, fieldName, gt, st)
