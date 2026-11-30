@@ -11,6 +11,7 @@ serving it.
 - [Use the admin UI](ui-guide.md)
 - [Review the security model](security.md)
 - [Understand the instance lifecycle](agent-lifecycle.md)
+- [Understand storage and retention](storage.md)
 
 ## API reference
 

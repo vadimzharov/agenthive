@@ -1,0 +1,101 @@
+# Storage
+
+AgentHive stores durable state in Kubernetes resources and PVC-backed files; it has no external database. This page is an inventory of the main storage locations and lifecycle boundaries, not a backup or recovery procedure. Object names and optional resources below are based on the current code and charts. The control-plane namespace is the Helm release namespace (often `agenthive`); instance namespaces use a generated 12-character ID, not the user-visible instance name.
+
+## Quick reference
+
+| Data | Kind and name | Namespace | Content and sensitivity |
+|---|---|---|---|
+| Instance records | `AgentInstance` `<id>` | Control plane | Desired spec and observed status, including task summaries and status details. Treat as potentially sensitive; passwords are kept separately. |
+| Capability definitions | `AgentCapability` `<capability-id>` | Control plane | Capability definitions seeded at startup and customized by administrators. |
+| Fleet settings | ConfigMap `agent-settings` | Control plane | Fleet-wide settings and integration configuration. Treat as potentially sensitive. |
+| Credentials | ConfigMap and Secret `credential-<id>` | Control plane | The ConfigMap contains credential metadata; the Secret contains credential values. |
+| Custom skills | ConfigMap `agenthive-skill-<name>` | Control plane | `skill.json` (skill description and body). |
+| Task requests and outputs | ConfigMaps `agenthive-task-req-<id>-<task-id>` and `agenthive-task-output-<id>-<task-id>`; task-mode output `agenthive-task-output-<id>` | Control plane | Requests, prompts, results and task output; treat as potentially sensitive. |
+| Transient password handoff | Secret `agenthive-pending-<id>` | Control plane | Short-lived password update handoff; deleted after application or stale cleanup. |
+| Saved agent configs | PVC `agenthive-saved-configs` with `<id>.tar.gz` and `<id>.json` files (legacy files may use the name) | Control plane | Agent configuration snapshots can include logins, session history and credentials. |
+| API keys | Secret `agenthive-key-<id>` | Control plane | A digest and metadata, not the raw API key. Still restrict access to the Secret. |
+| BuildKit TLS | Secrets `<release>-buildkit-tls` and `<release>-buildkit-client-tls` | Build and instance namespaces, when BuildKit is enabled | TLS certificates and private keys. |
+| Helm release history | Secret `sh.helm.release.v1.<release>.v<N>` | Control plane and instance release namespaces | Chart manifests and values; may contain password values. |
+| Instance workload state | PVCs, chart resources and Go-managed Kubernetes objects | `hive-<id>` and optional capability/build namespaces | Agent configuration, data, workspace, attached credentials and workload configuration; exact resources depend on instance settings and enabled capabilities. |
+| Ephemeral process state | In-memory caches and sessions | AgentHive process | Lost on process restart; see [In-memory state](#in-memory-state). |
+
+## Control-plane namespace
+
+The namespace is the Helm release namespace. AgentHive writes the following objects there. Object names below use the release namespace; chart and Go code receive that namespace as configuration, so `agenthive` is a common default rather than a required namespace:
+
+- **Instance records:** `AgentInstance` custom resources (`agentinstances.agenthive.io`), named by the generated instance ID. `spec` is desired state; `status` is observed state. The older `instance-<name>` ConfigMaps are migration remnants, not current records. The `agentinstances.agenthive.io` and `agentcapabilities.agenthive.io` CRDs are kept by Helm on uninstall.
+- **Name claims:** `agenthive-name-<owner-key>-<instance-name>` ConfigMaps reserve names. Credential-name claims use `agenthive-credname-<owner-key>-<name>`; short-lived lock claims use `agenthive-credname-lock-<owner-key>-<name>`. These are coordination metadata, not the records themselves.
+- **Fleet settings:** `agent-settings` stores flat settings keys used for defaults, storage, routing, harness/capability configuration, repositories and other fleet options. It is mutable configuration, not a safe-to-publish inventory; do not dump its contents when inspecting storage.
+- **Credentials:** each library item uses a ConfigMap and Secret both named `credential-<id>`. The ConfigMap's `meta.json` is metadata; the Secret holds values for SSH, environment-variable or registry credentials. Labels include `agenthive.io/credential-kind` and `agenthive.io/credential-id`.
+- **Custom skills:** `agenthive-skill-<name>` ConfigMaps, labelled `agenthive.io/custom-skill=true`, store a `skill.json` payload. Built-in AgentCapability definitions are seeded into the `AgentCapability` CRD; administrator edits to those definitions are stored in the same resources.
+- **Tasks:** persistent task requests and captured output use separate ConfigMaps. Requests are labelled with task state, task ID and instance ID; output records are labelled with task ID and instance ID. One-shot task-mode output uses `agenthive-task-output-<id>` and label `agenthive.io/task-output=true`. Prompts, output and logs can contain private or secret material; do not read them as part of a metadata inventory.
+- **Transient password handoff:** `agenthive-pending-<id>` Secrets temporarily carry password changes to the controller and are deleted after application; stale pending objects are cleaned up.
+- **System and auth Secrets:** `agenthive-proxy-token-key`, `agenthive-session-key`, `agenthive-local-users` (when local auth is enabled), and the one-time `agenthive-initial-admin` (when created). Treat their contents as secret. API-key Secrets are named `agenthive-key-<id>`; only a digest is stored, but Kubernetes access should still be restricted.
+- **Saved configs:** the `agenthive-saved-configs` PVC backs files mounted into the AgentHive Deployment. Current files are `<id>.tar.gz` plus `<id>.json`; older name-based files can remain. Archives may contain logins, session history and credentials.
+- **Helm state:** the control-plane release is stored in Helm release Secrets in this namespace. Release data includes chart values and manifests and should be treated as sensitive. The controller also uses a Lease named `agenthive-controller` for leader election.
+
+The AgentHive chart also creates its Deployment, Service, service account, RBAC and optional ingress/HTTPRoute or proxy NetworkPolicy. These are chart resources, not additional application state stores. The two CRDs (`agentinstances.agenthive.io` and `agentcapabilities.agenthive.io`) have `helm.sh/resource-policy: keep`; other chart resources generally follow Helm uninstall behavior unless noted. Some Go-created resources are outside the control-plane release and can remain after uninstall.
+
+## Instance namespaces
+
+Each instance uses namespace and Helm release `hive-<12-character-id>`. The display name is not used for Kubernetes object names. Capabilities may create namespaces such as `hive-<id>-sandbox`, `hive-<id>-registry`, `hive-<id>-build`, or `hive-<id>-<capability-short-name>`; which namespaces exist depends on the instance's enabled capabilities and capability definitions.
+
+### Workload objects and credentials
+
+In `hive-<id>`, AgentHive applies a quota (`opencode-instance-quota`), limit range (`opencode-instance-limits`), ingress policies (`default-deny-ingress` and `allow-exposed-ports`), and the `agent-sa` ServiceAccount. AgentHive-owned objects use the `app.kubernetes.io/managed-by=agenthive` label where the creator applies it. Instance release-history Secrets use the `sh.helm.release.v1.<release>.v<N>` pattern; the release name equals the namespace. In restricted mode, a Cilium policy named `allow-gateway-ingress` is conditional on the Cilium CRD and gateway setting. Helm-rendered workload objects include the agent StatefulSet or task Job, Services, auth Secrets, and ConfigMaps such as `<release>-agent-entrypoint`, optional `<release>-opencode-config` / `<release>-codex-config`, and enabled `<release>-skill-<name>` objects. Ingresses or HTTPRoutes depend on routing settings; browser, code-server and terminal objects depend on enabled capabilities and agent type. The agent workload name is selected from the instance's agent type/name, so workload-derived names vary.
+
+The chart-rendered auth Secrets include `<workload-name>-server-auth`; `browser-auth` is rendered only when the browser is enabled. These passwords are chart values and can therefore be present in Helm release history. AgentHive separately creates `<release>-ssh`, `<release>-env` and `<release>-docker-config` Secrets through the Kubernetes API. Credential values in these Secrets are not supplied to Helm as values. Capability extensions may create additional managed Secrets, ConfigMaps, services, routes and PVCs according to their definitions. Generated extension Secrets use `<namespace>-<capability-id>-ext` in the instance namespace when the extension declares secrets.
+
+BuildKit, when enabled, uses namespace `hive-<id>-build`; its cache PVC and workload are named `<release>-buildkitd-cache` and `<release>-buildkitd`, and its NetworkPolicy is `<release>-buildkitd-network-policy`. BuildKit also uses `<release>-buildkit-tls` in that namespace and `<release>-buildkit-client-tls` in the instance namespace; when registry credentials are attached, `<release>-docker-config` is copied into the build namespace. The Go-managed build namespace also gets `buildkit-quota` and `buildkit-limits`. The registry capability uses `hive-<id>-registry` when enabled. Capability namespaces get a `default-deny-ingress` policy, `agent-<short-name>-quota` and `agent-<short-name>-limits`; access policies depend on the capability definition. When its role requests the allowed sandbox ClusterRole, the capability namespace gets the `agent-sa-sandbox` RoleBinding. These are conditional resources, not a promise that every installation has each object.
+
+### Persistent volumes and deletion
+
+PVC names depend on the workload mode and options:
+
+- A persistent StatefulSet uses `volumeClaimTemplates` named `config`, `data`, and normally `workspace`. Kubernetes creates PVCs as `<claim-template>-<statefulset-name>-<ordinal>` (for example, `config-opencode-01-0`), not as `<release>-config` or `<release>-data`.
+- Restoring a saved config creates standalone `<release>-config` before installing the chart instead of using the config claim template.
+- `cloneRepo.enabled` uses a standalone `<release>-workspace` PVC; task mode also uses that standalone PVC because Jobs have no claim templates. Otherwise persistent mode normally uses the `workspace` claim template.
+- Enabled BuildKit has `<release>-buildkitd-cache` in the build namespace. The registry chart uses `registry-data` in its own namespace when that capability is enabled. Capability-provided PVC names and namespaces come from their definitions; code-server storage is one such optional capability PVC.
+
+The StatefulSet claim templates do not specify `helm.sh/resource-policy: keep` or a StatefulSet PVC-retention policy. The standalone workspace and BuildKit cache PVC templates also have no resource-policy keep annotation; workspace is a persistent pre-install hook. The instance chart's Helm keep annotations are limited to capability PVCs added by capability renderers. Such an annotation protects a PVC from that Helm release's uninstall, but not from namespace deletion. A capability namespace with `deletePolicy: retain` is left behind on instance deletion; AgentHive removes its managed `agent-sa-sandbox` RoleBinding and `default-deny-ingress` / `allow-same-namespace` policies, but other resources remain in that namespace. A retained namespace is excluded from AgentHive's namespace-deletion wait, so its resources are not cleaned up by the instance teardown.
+
+On **AgentHive-managed instance deletion**, `volumeRetentionPolicy: retain` patches the reclaim policy of bound PVCs matching the `config`, `data`, `workspace` and `code-server-data` name roles to `Retain` before the instance release and namespace are deleted. This matcher can include both StatefulSet claim names and standalone claim names; it does not retain BuildKit cache or registry-data PVs. With the default `delete` policy, PV reclaim is left to the StorageClass/PV. A PVC annotation and the PV's reclaim policy are different mechanisms: whether a backing volume survives PVC deletion depends on the PV reclaim policy and storage provisioner. Retained PVs are left `Released` and need operator-managed recovery and cleanup.
+
+## Secret material and APIs
+
+Secret values can exist in Kubernetes Secrets, saved-config archives, agent PVCs, task output/logs and configuration supplied to agents. Some rendered passwords also occur in instance Helm release data. AgentHive's API includes password read-back and routes for task output, logs, shells and saved-config editing; configuration and other responses can also contain sensitive information. Do not infer that an API response is safe solely from its route or read-only scope. See the [API reference](api.md) and [Security notes](security.md) for endpoint behavior and access controls. Do not read stored Secret data, task output, logs, full settings or Helm values for routine inventory.
+
+## In-memory state
+
+Some state is intentionally process-local, including browser authentication caches, local-auth user/rate-limit state, proxy JWKS and Kubernetes discovery caches, config-editor sessions and background reaper state. It is lost on restart and is not a substitute for the persistent objects described above. Local-auth user data itself is backed by its Kubernetes Secret; only the loaded in-memory view and rate limits are process-local.
+
+## Backup and uninstall boundaries
+
+Treat this as a **backup inventory only**; it is not a tested restore procedure. Use a cluster backup system that covers both Kubernetes API resources and persistent storage, and validate restore behavior for the chosen cluster, storage classes, and AgentHive version before relying on it.
+
+A recovery inventory should consider:
+
+- The control-plane namespace's `AgentInstance` and `AgentCapability` resources, ConfigMaps, Secrets, Helm release history and saved-config PVC. These contain different classes of configuration, credentials, task data and snapshot data.
+- The instance, build, registry and capability namespaces that actually exist, including their Secrets and PVCs. Instance configuration/data/workspace and capability PVCs may contain user data; storage reclaim behavior is separate from Kubernetes-object backup.
+- Cluster-scoped AgentHive CRDs and any retained PVs needed for recovery. The CRDs are kept on control-plane Helm uninstall; retained PVs need separate handling and may no longer have a bound claim.
+
+Some workloads, policies, quotas and other objects are regenerated from records, settings and chart definitions, but this page does not assert that restoring those inputs alone is sufficient. PVC snapshots, CSI snapshots, PV reclaim behavior, and storage-class availability require separate planning. Task requests/output, logs and saved configs are not automatically safe to discard.
+
+`helm uninstall <release> -n <control-plane-namespace>` removes chart-managed control-plane resources except the two CRDs, which are annotated `helm.sh/resource-policy: keep`. It does not delete the namespace itself or run AgentHive's instance teardown. AgentInstance records and dynamically created objects can therefore remain, while their instance namespaces/releases and workloads continue to exist without the controller managing them. The chart-managed `agenthive-saved-configs` PVC has no keep annotation and is removed with the release; the backing PV outcome is governed separately by its reclaim policy. Uninstall is not an instance-deletion or cleanup procedure. See [Installation: uninstalling](installation.md#uninstalling) before uninstalling.
+
+## Metadata-only inventory
+
+Only inspect resources belonging to an instance you own and are authorized to inspect. The examples below require the ID of your own disposable/test instance; they intentionally select names, kinds or status only and never print `.data`, Secret values, task output, settings, or Helm values. Do not use broad all-namespace listings for credentials, API keys, tasks or other users' objects.
+
+```sh
+kubectl get agentinstance <your-test-id> -n <control-plane-namespace> \
+  -o custom-columns=NAME:.metadata.name,PHASE:.status.phase
+kubectl get cm,secret,pvc,networkpolicy,resourcequota,limitrange,serviceaccount,service,statefulset,job,deployment \
+  -n hive-<your-test-id> -o name
+kubectl get cm,secret,pvc,networkpolicy,resourcequota,limitrange,serviceaccount,service,deployment \
+  -n hive-<your-test-id>-build -o name
+kubectl get ns -l agenthive.io/instance-id=<your-test-id> -o name
+```
+
+If BuildKit is enabled for your test instance, use the second command with `hive-<your-test-id>-build`. For a capability namespace, use that command with `hive-<your-test-id>-sandbox` or the applicable `hive-<your-test-id>-<short-name>`. `kubectl get all` is not a complete inventory: it omits ConfigMaps, Secrets, PVCs, NetworkPolicies, quotas, limits, service accounts, CRDs/custom resources and several route kinds. A name-only resource list also does not establish whether optional resources should exist; compare it with the instance's enabled capabilities and settings.
