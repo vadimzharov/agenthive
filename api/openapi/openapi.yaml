@@ -1,0 +1,763 @@
+openapi: "3.1.0"
+info:
+  title: AgentHive API
+  version: "0.1.0"
+  description: >
+    REST API for AgentHive — a control plane for running coding-agent
+    instances as per-tenant Helm releases in Kubernetes.
+    This spec version is independent of the AgentHive application release
+    version and tracks changes to the OpenAPI document itself.
+
+    Authentication is one of:
+    - Session cookie (`agenthive-session`) in `auth.mode=local`
+    - Bearer API key (`ahk_…`) in `auth.mode=local` or `auth.mode=proxy`
+    - No auth in `auth.mode=none` (every caller is admin)
+    - Proxy headers in `auth.mode=proxy`
+
+    Unknown JSON fields in request bodies are rejected with `400 Bad Request`.
+    Secrets (passwords, credential values) are `writeOnly: true` on input
+    schemas. The password value is returned only by the explicitly authorized
+    `GET /api/instances/{id}/password` endpoint. Note that API authorization
+    does not imply Kubernetes Secret access (e.g., `kubectl` privileges) for
+    non-admin callers.
+
+    The schemas below are intentionally incomplete: not every field on the
+    Go types is documented here. Field names and optionality follow the Go
+    JSON tags on the request/response structs.
+
+paths:
+  /api/instances:
+    get:
+      operationId: listInstances
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List instances
+      description: >
+        Returns the caller's instances (all instances for admins).
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: name
+          in: query
+          schema:
+            type: string
+          description: >
+            Filter to instance(s) with the given name among what the caller
+            may already see (post owner-filter).
+        - name: owner
+          in: query
+          schema:
+            type: string
+          description: >
+            Admin-only. Filter to instances owned by the given subject
+            (e.g. `local:alice`). Returns `403` for non-admin callers.
+      responses:
+        "200":
+          description: List of instances.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Instance"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      operationId: createInstance
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an instance
+      description: >
+        Creates a new agent instance. Returns 202 (accepted) or 201 with
+        `?wait=true`. Poll `GET /api/instances/{id}` until `phase` is
+        `Running`.
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRequest"
+      parameters:
+        - name: wait
+          in: query
+          schema:
+            type: boolean
+          description: Wait for provisioning to complete.
+      responses:
+        "201":
+          description: Instance created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "202":
+          description: Instance accepted for background provisioning.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}:
+    get:
+      operationId: getInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get an instance
+      description: >
+        Returns the full instance object including live phase and URLs.
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID.
+      responses:
+        "200":
+          description: Instance object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      operationId: updateInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update an instance
+      description: >
+        Updates the instance spec and re-renders its Helm release. Returns
+        200 (with `?wait=true`) or 202. Omitted string fields keep their
+        current value; pointer fields use nil = keep, non-nil = replace.
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID.
+        - name: wait
+          in: query
+          schema:
+            type: boolean
+          description: Wait for apply to complete.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRequest"
+      responses:
+        "200":
+          description: Instance updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "202":
+          description: Instance accepted for background update.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/password:
+    get:
+      operationId: getInstancePasswords
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get instance passwords
+      description: >
+        Returns the Basic-auth passwords for the instance's exposed
+        surfaces. This is the one deliberate exception to the write-only
+        secret rule. Only returns passwords for surfaces with a non-empty
+        public host.
+      tags:
+        - Instances
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID.
+      responses:
+        "200":
+          description: Password object.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstancePasswords"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: agenthive-session
+      description: Session cookie for `auth.mode=local`.
+    apiKeyAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: ahk
+      description: API key for `auth.mode=local` or `auth.mode=proxy`.
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          description: Human-readable error message.
+      required:
+        - error
+
+    CreateRequest:
+      type: object
+      description: >
+        Request body for creating an instance. Only `name` is required.
+        Fields marked create-only have no counterpart in UpdateRequest.
+      properties:
+        name:
+          type: string
+          description: >
+            Required. DNS-1123 label (lowercase letters, digits, `-`,
+            max 63 characters), unique among instances.
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: >
+            Create-only. Agent type. Defaults to `opencode`.
+        mode:
+          type: string
+          enum: [persistent, task]
+          description: >
+            Create-only. `persistent` (default) is an always-on StatefulSet.
+            `task` is a one-shot Job.
+        taskInstructions:
+          type: string
+          description: >
+            Create-only. Required when `mode` is `task`.
+        imageRepository:
+          type: string
+          description: Agent image repository.
+        imageTag:
+          type: string
+          description: Agent image tag.
+        toolsImageRepository:
+          type: string
+          description: Agent-tools toolbox image repository.
+        toolsImageTag:
+          type: string
+          description: Agent-tools toolbox image tag.
+        runtimeClassName:
+          type: string
+          description: >
+            RuntimeClass for the pod (e.g. `gvisor`). Empty means cluster
+            default.
+        storageConfigSize:
+          type: string
+          description: PVC size for config volume (e.g. `1Gi`).
+        storageDataSize:
+          type: string
+          description: PVC size for data volume (e.g. `5Gi`).
+        storageWorkspaceSize:
+          type: string
+          description: PVC size for workspace volume (e.g. `20Gi`).
+        volumeRetentionPolicy:
+          type: string
+          enum: [delete, retain]
+          description: >
+            What happens to volumes on delete. `delete` (default) or
+            `retain`.
+        deletionProtection:
+          type: boolean
+          default: false
+          description: >
+            When true, API deletion is rejected with `409`.
+        opencodeConfigJson:
+          type: string
+          description: >
+            opencode only: raw `opencode.json` content.
+        llmBaseUrl:
+          type: string
+          description: LLM gateway URL (OpenAI/Anthropic-compatible).
+        llmModels:
+          type: array
+          items:
+            type: string
+          description: LLM model IDs.
+        llmSetDefault:
+          type: boolean
+          description: >
+            Create-only. opencode: start sessions on `llm/<first model>`.
+        ingressHost:
+          type: string
+          description: Public hostname for the agent's UI.
+        resourceRequestsCpu:
+          type: string
+          description: Agent container CPU request (e.g. `250m`).
+        resourceRequestsMemory:
+          type: string
+          description: Agent container memory request (e.g. `512Mi`).
+        resourceLimitsMemory:
+          type: string
+          description: Agent container memory limit (e.g. `1Gi`).
+        serverPassword:
+          type: string
+          writeOnly: true
+          description: >
+            Basic-auth password for the agent UI. Generated when empty.
+            Returned only by `GET /api/instances/{id}/password`.
+        sshCredentialName:
+          type: string
+          description: >
+            Deprecated. Name of an SSH credential to attach. Prefer
+            `sshCredentialId`.
+        sshCredentialId:
+          type: string
+          description: Stable ID of an SSH credential to attach.
+        envCredentialNames:
+          type: array
+          items:
+            type: string
+          description: >
+            Deprecated. Names of env credentials to attach. Prefer
+            `envCredentialIds`.
+        envCredentialIds:
+          type: array
+          items:
+            type: string
+          description: Stable IDs of env credentials to attach.
+        dockerConfigCredentialNames:
+          type: array
+          items:
+            type: string
+          description: >
+            Names of registry credentials to attach.
+        customSkills:
+          type: array
+          items:
+            type: string
+          description: Names of custom skills to mount.
+        capabilities:
+          type: object
+          additionalProperties: true
+          description: >
+            Capability settings keyed by capability id. Presence = enabled,
+            `{}` = defaults, absent = off.
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepoSpec"
+          description: >
+            Create-only. SSH repositories to clone into `/workspace`.
+        cloneIntoSubdir:
+          type: boolean
+          description: >
+            Create-only. With one repo, clone into a subdirectory.
+        repoUrl:
+          type: string
+          description: Create-only, legacy. Single-repo clone URL.
+        repoRef:
+          type: string
+          description: Create-only, legacy. Repo branch/tag to check out.
+        restoreConfigFromId:
+          type: string
+          description: >
+            Create-only. Stable ID of a saved config to restore.
+        restoreConfigFrom:
+          type: string
+          description: >
+            Create-only, deprecated. Name of a saved config to restore.
+        defaultHosts:
+          type: array
+          items:
+            type: string
+          description: >
+            Create-only. Surface names for which to generate the default
+            hostname.
+      required:
+        - name
+
+    UpdateRequest:
+      type: object
+      description: >
+        Request body for updating an instance. Omitted string fields keep
+        their current value. Pointer fields: nil = keep, non-nil = replace.
+        Lists: nil = keep, non-nil = replace entire set.
+      properties:
+        runtimeClassName:
+          type: string
+          description: RuntimeClass for the pod.
+        imageRepository:
+          type: string
+          description: Agent image repository.
+        imageTag:
+          type: string
+          description: Agent image tag.
+        toolsImageRepository:
+          type: string
+          description: Agent-tools toolbox image repository.
+        toolsImageTag:
+          type: string
+          description: Agent-tools toolbox image tag.
+        storageConfigSize:
+          type: string
+          description: PVC size for config volume.
+        storageDataSize:
+          type: string
+          description: PVC size for data volume.
+        storageWorkspaceSize:
+          type: string
+          description: PVC size for workspace volume.
+        volumeRetentionPolicy:
+          type: string
+          enum: [delete, retain]
+          description: Volume retention policy on delete.
+        deletionProtection:
+          type: boolean
+          description: Deletion protection flag.
+        opencodeConfigJson:
+          type: string
+          description: opencode.json content. Empty string clears it.
+        llmBaseUrl:
+          type: string
+          description: LLM gateway URL.
+        llmModels:
+          type: array
+          items:
+            type: string
+          description: LLM model IDs.
+        ingressHost:
+          type: string
+          description: Public hostname. Empty string removes it.
+        resourceRequestsCpu:
+          type: string
+          description: Agent container CPU request.
+        resourceRequestsMemory:
+          type: string
+          description: Agent container memory request.
+        resourceLimitsMemory:
+          type: string
+          description: Agent container memory limit.
+        serverPassword:
+          type: string
+          writeOnly: true
+          description: Basic-auth password. Generated when empty.
+        sshCredentialName:
+          type: string
+          description: Deprecated. SSH credential name.
+        sshCredentialId:
+          type: string
+          description: SSH credential ID.
+        envCredentialNames:
+          type: array
+          items:
+            type: string
+          description: Deprecated. Env credential names.
+        envCredentialIds:
+          type: array
+          items:
+            type: string
+          description: Env credential IDs.
+        dockerConfigCredentialNames:
+          type: array
+          items:
+            type: string
+          description: Registry credential names.
+        customSkills:
+          type: array
+          items:
+            type: string
+          description: Custom skill names.
+        capabilities:
+          type: object
+          additionalProperties: true
+          description: >
+            Capability settings. Each key with an object merges that
+            capability; `null` removes it.
+
+    RepoSpec:
+      type: object
+      description: SSH repository to clone.
+      properties:
+        url:
+          type: string
+          description: SSH clone URL.
+        ref:
+          type: string
+          description: Branch or tag to check out.
+      required:
+        - url
+
+    Instance:
+      type: object
+      description: >
+        Full instance object returned by GET and create/update responses.
+      properties:
+        spec:
+          $ref: "#/components/schemas/StoredSpec"
+        activeTask:
+          $ref: "#/components/schemas/TaskSummary"
+        phase:
+          type: string
+          enum:
+            [Provisioning, Running, Degraded, Deleting, Updating,
+             Stopping, Stopped, Starting, Unknown, Succeeded, Failed]
+          description: Coarse lifecycle state.
+        message:
+          type: string
+          description: Human-readable status message.
+        url:
+          type: string
+          description: Public URL for the agent's UI.
+        codeServerUrl:
+          type: string
+          description: Public URL for code-server.
+        browserUrl:
+          type: string
+          description: Public URL for the browser sidecar.
+        opencodeTerminalUrl:
+          type: string
+          description: Public URL for the opencode terminal.
+
+    StoredSpec:
+      type: object
+      description: >
+        The stored desired configuration for an instance.
+      properties:
+        name:
+          type: string
+        id:
+          type: string
+          description: Stable instance ID.
+        namespace:
+          type: string
+          description: >
+            Kubernetes namespace (`hive-<id>`).
+        owner:
+          type: string
+          description: >
+            Subject that owns this instance (e.g. `local:alice`).
+        provisioning:
+          type: boolean
+          description: >
+            True while the Helm install is in progress.
+        stopped:
+          type: boolean
+          description: True when the instance has been stopped.
+        agentType:
+          type: string
+        workloadName:
+          type: string
+          description: >
+            Base name of the agent workload (StatefulSet, pod, etc.).
+        runtimeClassName:
+          type: string
+        imageRepository:
+          type: string
+        imageTag:
+          type: string
+        toolsImageRepository:
+          type: string
+        toolsImageTag:
+          type: string
+        storageConfigSize:
+          type: string
+        storageDataSize:
+          type: string
+        storageWorkspaceSize:
+          type: string
+        storageClassName:
+          type: string
+          description: >
+            StorageClass taken at create time.
+        volumeRetentionPolicy:
+          type: string
+        deletionProtection:
+          type: boolean
+        opencodeConfigJson:
+          type: string
+        opencodeConfigEffective:
+          type: string
+          description: >
+            The effective opencode.json after merging LLM gateway config.
+        opencodeConfigRegenerated:
+          type: array
+          items:
+            type: string
+          description: >
+            Keys that were overwritten or removed during regeneration.
+        llmBaseUrl:
+          type: string
+        llmModels:
+          type: array
+          items:
+            type: string
+        ingressHost:
+          type: string
+        resourceRequestsCpu:
+          type: string
+        resourceRequestsMemory:
+          type: string
+        resourceLimitsMemory:
+          type: string
+        sshCredentialName:
+          type: string
+        sshCredentialId:
+          type: string
+        envCredentialNames:
+          type: array
+          items:
+            type: string
+        envCredentialIds:
+          type: array
+          items:
+            type: string
+        dockerConfigCredentialNames:
+          type: array
+          items:
+            type: string
+        customSkills:
+          type: array
+          items:
+            type: string
+        capabilities:
+          type: object
+          additionalProperties: true
+          description: Capability settings keyed by capability id.
+
+    TaskSummary:
+      type: object
+      description: Active or most-recent task summary.
+      properties:
+        id:
+          type: string
+        phase:
+          type: string
+        message:
+          type: string
+
+    InstancePasswords:
+      type: object
+      description: >
+        Basic-auth passwords for the instance's exposed surfaces. Only
+        returned by the explicit `GET /api/instances/{id}/password` call.
+        `serverPassword` is always present in the JSON response (the Go
+        struct has no `omitempty` tag) but may be an empty string when the
+        instance has no public hostname (`ingressHost` and
+        `opencodeTerminalHost` are both empty). The other two fields use
+        `omitempty` and are omitted entirely when the surface is not
+        externally exposed.
+      required:
+        - serverPassword
+      properties:
+        serverPassword:
+          type: string
+          description: >
+            opencode's basic-auth password (and ttyd's for Claude/Codex).
+            Always serialized in the JSON response but may be empty when
+            the instance has no public hostname.
+        codeServerPassword:
+          type: string
+          description: >
+            Only present when code-server is enabled and has a public
+            host; omitted otherwise.
+        browserPassword:
+          type: string
+          description: >
+            Only present when the browser sidecar is enabled and has a
+            public host; omitted otherwise.
+
+  responses:
+    BadRequest:
+      description: Malformed JSON, unknown request field, or validation error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    Unauthorized:
+      description: Authentication required or credentials invalid.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    Forbidden:
+      description: >
+        Insufficient permissions or read-only API key scope denial.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    NotFound:
+      description: The named resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    Conflict:
+      description: >
+        Name already taken, instance in use, or provisioning conflict.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
