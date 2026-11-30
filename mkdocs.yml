@@ -20,6 +20,7 @@ nav:
       - Guides:
           - Getting started: guides/getting-started.md
           - Conventions: guides/conventions.md
+          - Working with agents: guides/working-with-agents.md
       - Concepts:
           - The harness: harness.md
       - Installation: installation.md

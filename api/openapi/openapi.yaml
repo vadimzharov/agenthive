@@ -1,7 +1,7 @@
 openapi: "3.1.0"
 info:
   title: AgentHive API
-  version: "0.1.0"
+  version: "0.2.0"
   description: >
     REST API for AgentHive — a control plane for running coding-agent
     instances as per-tenant Helm releases in Kubernetes.
@@ -21,9 +21,12 @@ info:
     does not imply Kubernetes Secret access (e.g., `kubectl` privileges) for
     non-admin callers.
 
-    The schemas below are intentionally incomplete: not every field on the
-    Go types is documented here. Field names and optionality follow the Go
-    JSON tags on the request/response structs.
+    Field names and optionality follow the Go JSON tags on the request/response
+    structs. Pointer fields on Go structs that use `omitempty` serialize as
+    absent when nil, and as `null` in OpenAPI 3.1 terms — the spec marks these
+    with `type: [ 'type', 'null' ]` where relevant. Not every field on the Go
+    types is documented here: fields tagged `json:"-"` are internal-only and
+    excluded.
 
 paths:
   /api/instances:
@@ -77,6 +80,10 @@ paths:
         Creates a new agent instance. Returns 202 (accepted) or 201 with
         `?wait=true`. Poll `GET /api/instances/{id}` until `phase` is
         `Running`.
+
+        Only `name` is strictly required. `taskInstructions` is additionally
+        required when `mode` is `task`. All other fields have server-side
+        defaults.
       tags:
         - Instances
       security:
@@ -159,6 +166,8 @@ paths:
         Updates the instance spec and re-renders its Helm release. Returns
         200 (with `?wait=true`) or 202. Omitted string fields keep their
         current value; pointer fields use nil = keep, non-nil = replace.
+        Slice fields use nil = keep, non-nil (including `[]`) = replace
+        entire set.
       tags:
         - Instances
       security:
@@ -269,8 +278,11 @@ components:
     CreateRequest:
       type: object
       description: >
-        Request body for creating an instance. Only `name` is required.
-        Fields marked create-only have no counterpart in UpdateRequest.
+        Request body for creating an instance. Only `name` is strictly
+        required. `taskInstructions` is additionally required when `mode`
+        is `task`. All other fields have server-side defaults.
+        Fields tagged `json:"-"` on the Go struct are internal-only and
+        not accepted in the JSON request.
       properties:
         name:
           type: string
@@ -294,10 +306,10 @@ components:
             Create-only. Required when `mode` is `task`.
         imageRepository:
           type: string
-          description: Agent image repository.
+          description: Agent image repository. Defaults to fleet setting.
         imageTag:
           type: string
-          description: Agent image tag.
+          description: Agent image tag. Defaults to fleet setting.
         toolsImageRepository:
           type: string
           description: Agent-tools toolbox image repository.
@@ -342,12 +354,36 @@ components:
             type: string
           description: LLM model IDs.
         llmSetDefault:
-          type: boolean
+          type: [boolean, 'null']
           description: >
             Create-only. opencode: start sessions on `llm/<first model>`.
-        ingressHost:
+            Go type is `*bool`; nil (absent or `null`) defaults to false.
+        litellmBaseUrl:
           type: string
-          description: Public hostname for the agent's UI.
+          description: >
+            Deprecated alias for `llmBaseUrl`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmModels:
+          type: array
+          items:
+            type: string
+          description: >
+            Deprecated alias for `llmModels`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmSetDefault:
+          type: [boolean, 'null']
+          description: >
+            Deprecated alias for `llmSetDefault`. Accepted by the server
+            for backward compatibility; the new name takes precedence when
+            both are present. Create-only.
+        ingressHost:
+          type: [string, 'null']
+          description: >
+            Public hostname for the agent's UI. Go type is `*string`;
+            tri-state: omitted/null = use default hostname (if domain
+            configured), `""` = no public host, non-empty = custom host.
         resourceRequestsCpu:
           type: string
           description: Agent container CPU request (e.g. `250m`).
@@ -439,11 +475,14 @@ components:
       description: >
         Request body for updating an instance. Omitted string fields keep
         their current value. Pointer fields: nil = keep, non-nil = replace.
-        Lists: nil = keep, non-nil = replace entire set.
+        Slice fields: nil (omitted) = keep, non-nil (including `[]`) =
+        replace entire set. No fields are strictly required.
       properties:
         runtimeClassName:
           type: string
-          description: RuntimeClass for the pod.
+          description: >
+            RuntimeClass for the pod. Empty string keeps existing value
+            (`firstNonEmpty` semantics).
         imageRepository:
           type: string
           description: Agent image repository.
@@ -466,15 +505,19 @@ components:
           type: string
           description: PVC size for workspace volume.
         volumeRetentionPolicy:
-          type: string
-          enum: [delete, retain]
-          description: Volume retention policy on delete.
+          type: [string, 'null']
+          enum: [delete, retain, null]
+          description: >
+            Go type is `*string`; nil = leave as-is; non-nil sets value.
         deletionProtection:
-          type: boolean
-          description: Deletion protection flag.
+          type: [boolean, 'null']
+          description: >
+            Go type is `*bool`; nil = leave as-is; non-nil sets value.
         opencodeConfigJson:
-          type: string
-          description: opencode.json content. Empty string clears it.
+          type: [string, 'null']
+          description: >
+            Go type is `*string`; nil = leave as-is; non-nil empty string
+            clears the custom config.
         llmBaseUrl:
           type: string
           description: LLM gateway URL.
@@ -482,10 +525,34 @@ components:
           type: array
           items:
             type: string
-          description: LLM model IDs.
-        ingressHost:
+          description: >
+            Go type is `[]string` (no omitempty). Present (including `[]`)
+            replaces the full set; absent keeps existing.
+        litellmBaseUrl:
           type: string
-          description: Public hostname. Empty string removes it.
+          description: >
+            Deprecated alias for `llmBaseUrl`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmModels:
+          type: array
+          items:
+            type: string
+          description: >
+            Deprecated alias for `llmModels`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmSetDefault:
+          type: [boolean, 'null']
+          description: >
+            Deprecated alias for `llmSetDefault`. Accepted by the server
+            decoder but silently ignored on updates — `llmSetDefault` is
+            create-only and cannot be changed after instance creation.
+        ingressHost:
+          type: [string, 'null']
+          description: >
+            Go type is `*string`; nil = leave as-is; non-nil sets it
+            (`""` removes the hostname).
         resourceRequestsCpu:
           type: string
           description: Agent container CPU request.
@@ -500,31 +567,42 @@ components:
           writeOnly: true
           description: Basic-auth password. Generated when empty.
         sshCredentialName:
-          type: string
-          description: Deprecated. SSH credential name.
+          type: [string, 'null']
+          description: >
+            Go type is `*string`; nil = leave as-is; non-nil replaces
+            (`""` detaches SSH entirely).
         sshCredentialId:
-          type: string
-          description: SSH credential ID.
+          type: [string, 'null']
+          description: >
+            Go type is `*string`; nil = leave as-is; non-nil replaces.
         envCredentialNames:
           type: array
           items:
             type: string
-          description: Deprecated. Env credential names.
+          description: >
+            Go type is `[]string` (no omitempty). Present (including `[]`)
+            replaces the full set; absent keeps existing.
         envCredentialIds:
           type: array
           items:
             type: string
-          description: Env credential IDs.
+          description: >
+            Go type is `[]string` (no omitempty). Present (including `[]`)
+            replaces the full set; absent keeps existing.
         dockerConfigCredentialNames:
           type: array
           items:
             type: string
-          description: Registry credential names.
+          description: >
+            Go type is `[]string` (no omitempty). Present (including `[]`)
+            replaces the full set; absent keeps existing.
         customSkills:
           type: array
           items:
             type: string
-          description: Custom skill names.
+          description: >
+            Go type is `[]string` (no omitempty). Present (including `[]`)
+            replaces the full set; absent keeps existing.
         capabilities:
           type: object
           additionalProperties: true
@@ -549,6 +627,8 @@ components:
       type: object
       description: >
         Full instance object returned by GET and create/update responses.
+        Contains the stored spec, live phase, URLs, restart state, task
+        output, and controller progress.
       properties:
         spec:
           $ref: "#/components/schemas/StoredSpec"
@@ -575,11 +655,140 @@ components:
         opencodeTerminalUrl:
           type: string
           description: Public URL for the opencode terminal.
+        cloneTargets:
+          type: array
+          items:
+            $ref: "#/components/schemas/CloneTarget"
+          description: Resolved clone plan (what was cloned where).
+        taskStatus:
+          type: string
+          description: >
+            Task-mode only. Mirrors `spec.taskStatus`: "Running",
+            "Succeeded", or "Failed".
+        taskOutput:
+          type: string
+          description: >
+            Task-mode only. Captured pod log output, truncated to a size cap.
+        taskStartedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Task-mode only. Agent container startedAt.
+        taskCompletedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Task-mode only. Task completion time.
+        skillsOutdated:
+          type: array
+          items:
+            type: string
+          description: >
+            Custom skill names whose library content hash differs from
+            the last-applied hash.
+        opencodeConfigEffective:
+          type: string
+          description: >
+            The effective opencode.json after merging LLM gateway config.
+        opencodeConfigRegenerated:
+          type: array
+          items:
+            type: string
+          description: >
+            Keys overwritten or removed during LLM config regeneration.
+        replacedStuckPods:
+          type: array
+          items:
+            $ref: "#/components/schemas/StuckPodReplacement"
+          description: >
+            Agent pods deleted during an update because they were stuck
+            on the old template.
+        requestId:
+          type: string
+          description: >
+            Latest change accepted for this instance. Compare with
+            `observedRequestId` to determine if apply is complete.
+        observedRequestId:
+          type: string
+          description: Latest request ID the controller finished applying.
+        applyError:
+          type: string
+          description: >
+            Why the last apply attempt failed (controller keeps retrying).
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/Step"
+          description: Latest apply's progress steps.
+        stepsRequestId:
+          type: string
+          description: Request ID the steps correspond to.
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/KubernetesCondition"
+          description: Detailed controller conditions (Applied, Ready).
+        hostConflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostConflictEntry"
+          description: Hostname collisions detected at runtime.
+        restartPending:
+          type: boolean
+          description: >
+            At least one running container predates a change to a
+            Secret/ConfigMap it consumes, or the pod template has changed.
+        pendingReasons:
+          type: array
+          items:
+            type: string
+          description: >
+            What changed (e.g. "Env credentials changed"), names only.
+        restarting:
+          type: boolean
+          description: A workload rollout is in progress.
+        updateAvailable:
+          $ref: "#/components/schemas/UpdateAvailable"
+        podSecurityLevel:
+          type: string
+          description: >
+            Pod Security Standard level: "restricted", "baseline", or
+            "privileged".
+        podSecurityReasons:
+          type: array
+          items:
+            type: string
+          description: >
+            Why the level is not "restricted" (e.g. "browser: runs as
+            root with added capabilities").
+        buildkitIsolation:
+          type: string
+          description: >
+            Effective buildkit isolation mode ("rootless", "kata", or
+            "privileged") when buildkit is enabled.
+        capabilitiesStatus:
+          type: object
+          additionalProperties:
+            $ref: "#/components/schemas/InstanceCapabilityStatus"
+          description: >
+            Per-capability observed state for capabilities with a chart
+            or namespace of their own.
+        capabilities:
+          type: object
+          additionalProperties: true
+          description: >
+            Per-capability settings map for display and editing,
+            normalized from the spec.
+      required:
+        - spec
+        - phase
+        - podSecurityLevel
+        - restartPending
+        - restarting
 
     StoredSpec:
       type: object
       description: >
-        The stored desired configuration for an instance.
+        The stored desired configuration for an instance, embedded under
+        `spec` in the Instance response.
       properties:
         name:
           type: string
@@ -633,22 +842,14 @@ components:
           type: boolean
         opencodeConfigJson:
           type: string
-        opencodeConfigEffective:
-          type: string
-          description: >
-            The effective opencode.json after merging LLM gateway config.
-        opencodeConfigRegenerated:
-          type: array
-          items:
-            type: string
-          description: >
-            Keys that were overwritten or removed during regeneration.
         llmBaseUrl:
           type: string
         llmModels:
           type: array
           items:
             type: string
+        llmSetDefault:
+          type: boolean
         ingressHost:
           type: string
         resourceRequestsCpu:
@@ -677,10 +878,91 @@ components:
           type: array
           items:
             type: string
+        appliedCustomSkills:
+          type: object
+          additionalProperties:
+            type: string
+          description: >
+            Content hash of each attached custom skill at last apply time,
+            keyed by skill name.
         capabilities:
           type: object
           additionalProperties: true
           description: Capability settings keyed by capability id.
+        repoUrl:
+          type: string
+          description: Legacy, create-only. Single-repo clone URL.
+        repoRef:
+          type: string
+          description: Legacy, create-only. Repo branch/tag.
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepoSpec"
+          description: Repositories cloned into `/workspace` at creation.
+        cloneIntoSubdir:
+          type: boolean
+          description: >
+            With one repo, cloned into a subdirectory.
+        restoredConfigFrom:
+          type: string
+          description: Legacy name of saved config restored at create.
+        restoredConfigFromId:
+          type: string
+          description: Stable ID of saved config restored at create.
+        mode:
+          type: string
+          description: "persistent (default) or task."
+        taskInstructions:
+          type: string
+          description: Task-mode prompt.
+        taskRun:
+          type: integer
+          description: Monotonically increasing task run counter.
+        taskStatus:
+          type: string
+          description: "Task-mode status: Running, Succeeded, or Failed."
+        taskOutput:
+          type: string
+          description: Task-mode captured pod log output.
+        taskStartedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Task-mode agent container startedAt.
+        taskCompletedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Task-mode completion time.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          description: Subject that last updated this instance.
+      required:
+        - name
+        - id
+        - namespace
+        - agentType
+        - imageRepository
+        - imageTag
+        - toolsImageRepository
+        - toolsImageTag
+        - storageConfigSize
+        - storageDataSize
+        - storageWorkspaceSize
+        - storageClassName
+        - opencodeConfigJson
+        - ingressHost
+        - resourceRequestsCpu
+        - resourceRequestsMemory
+        - resourceLimitsMemory
+        - deletionProtection
+        - createdAt
+        - updatedAt
 
     TaskSummary:
       type: object
@@ -688,10 +970,210 @@ components:
       properties:
         id:
           type: string
+        status:
+          type: string
+          description: "Task status (e.g. Running, Succeeded, Failed)."
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+          description: Task start time.
+        preview:
+          type: string
+          description: Short preview of the task prompt.
+        queuedCount:
+          type: integer
+          description: Number of tasks waiting in queue.
+
+    CloneTarget:
+      type: object
+      description: Resolved clone target for a repository.
+      properties:
+        url:
+          type: string
+          description: SSH clone URL.
+        ref:
+          type: string
+          description: Branch or tag checked out.
+        dir:
+          type: string
+          description: >
+            Directory relative to `/workspace` (empty string = workspace
+            root, only valid for a single repo).
+        path:
+          type: string
+          description: Absolute in-pod path.
+      required:
+        - url
+        - dir
+        - path
+
+    StuckPodReplacement:
+      type: object
+      description: Agent pod deleted during an update because it was stuck.
+      properties:
+        pod:
+          type: string
+          description: Pod name.
+        reason:
+          type: string
+          description: Why the pod counted as stuck.
+      required:
+        - pod
+        - reason
+
+    UpdateAvailable:
+      type: object
+      description: >
+        Describes what update is available for an instance rendered with
+        outdated chart or global settings.
+      properties:
+        renderedBy:
+          type: string
+          description: AgentHive version that last rendered this instance.
+        current:
+          type: string
+          description: Current AgentHive version.
+        reasons:
+          type: array
+          items:
+            type: string
+          description: >
+            Human-readable reasons (e.g. "instance chart changed",
+            "browser resources", "runtime image").
+      required:
+        - renderedBy
+        - current
+        - reasons
+
+    Step:
+      type: object
+      description: One step of applying an instance's spec.
+      properties:
+        name:
+          type: string
+          description: "Step name (e.g. Namespace, Helm release)."
+        state:
+          type: string
+          enum: [Pending, Running, Done, Failed, Skipped]
+          description: Step state.
+        startedAt:
+          type: [string, 'null']
+          format: date-time
+        finishedAt:
+          type: [string, 'null']
+          format: date-time
+        error:
+          type: string
+          description: Why the step failed.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StepItem"
+          description: Sub-items (e.g. repositories cloned).
+      required:
+        - name
+        - state
+
+    StepItem:
+      type: object
+      description: One part of a step (e.g. one repository of the clone).
+      properties:
+        name:
+          type: string
+          description: Item identifier (e.g. repository URL).
+        state:
+          type: string
+          enum: [Pending, Running, Done, Failed, Skipped]
+        error:
+          type: string
+          description: Why the item failed.
+      required:
+        - name
+        - state
+
+    HostConflictEntry:
+      type: object
+      description: Hostname collision detected at runtime.
+      properties:
+        field:
+          type: string
+          description: >
+            StoredSpec field that uses this host (e.g. "browserHost",
+            "ingressHost").
+        host:
+          type: string
+          description: The conflicting hostname.
+        conflictsWith:
+          $ref: "#/components/schemas/HostConflictResourceRef"
+      required:
+        - field
+        - host
+        - conflictsWith
+
+    HostConflictResourceRef:
+      type: object
+      description: Cluster object that claims a conflicting hostname.
+      properties:
+        kind:
+          type: string
+          description: Ingress or HTTPRoute.
+        namespace:
+          type: string
+        name:
+          type: string
+        instance:
+          type: string
+          description: >
+            AgentHive instance name when the conflicting resource belongs
+            to another instance.
+      required:
+        - kind
+        - namespace
+        - name
+
+    InstanceCapabilityStatus:
+      type: object
+      description: >
+        Observed state of one capability on an instance. Only set for
+        capabilities with a chart or namespace of their own.
+      properties:
         phase:
           type: string
+          description: Ready, Installing, Failed, Removing, Unknown.
         message:
           type: string
+          description: Explains Phase.
+        namespace:
+          type: string
+          description: Capability's own namespace.
+
+    KubernetesCondition:
+       type: object
+       description: >
+         Standard Kubernetes condition from `metav1.Condition`. Represents
+         detailed controller state (Applied, Ready).
+       properties:
+         type:
+           type: string
+           description: "Condition type (e.g. Applied, Ready)."
+         status:
+           type: string
+           description: "True, False, or Unknown."
+         lastTransitionTime:
+           type: string
+           format: date-time
+         reason:
+           type: string
+         message:
+           type: string
+         observedGeneration:
+           type: integer
+       required:
+         - type
+         - status
+         - lastTransitionTime
+         - reason
+         - message
 
     InstancePasswords:
       type: object
