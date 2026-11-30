@@ -1,0 +1,18 @@
+# AgentHive
+
+AgentHive runs isolated coding-agent instances as per-tenant Kubernetes releases.
+This site contains the product guide and the REST API reference for the version
+serving it.
+
+## Product guide
+
+- [Install and upgrade AgentHive](installation.md)
+- [Use the admin UI](ui-guide.md)
+- [Review the security model](security.md)
+- [Understand the instance lifecycle](agent-lifecycle.md)
+
+## API reference
+
+See the [REST API reference](api.md) for endpoints, request formats, and
+examples. API guide pages and the generated OpenAPI viewer will live below the
+API reference tree as they are added.

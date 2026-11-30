@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""Assert expected generated docs files are present in an OCI image archive."""
+import json
+import sys
+import tarfile
+
+if len(sys.argv) != 2:
+    raise SystemExit("usage: check-docs-image.py IMAGE.oci.tar")
+
+expected = {
+    "app/docs/index.html",
+    "app/docs/api/index.html",
+    "app/docs/search/search_index.js",
+    "app/docs/js/iframe-worker-shim.js",
+    "app/docs/js/iframe-worker-LICENSE.txt",
+}
+with tarfile.open(sys.argv[1], "r") as image:
+    index = json.load(image.extractfile("index.json"))
+    descriptor = index["manifests"][0]
+    manifest_path = "blobs/sha256/" + descriptor["digest"].split(":", 1)[1]
+    manifest = json.load(image.extractfile(manifest_path))
+    found = set()
+    for layer in manifest["layers"]:
+        layer_path = "blobs/sha256/" + layer["digest"].split(":", 1)[1]
+        layer_data = image.extractfile(layer_path)
+        with tarfile.open(fileobj=layer_data, mode="r|*") as contents:
+            for member in contents:
+                if member.name in expected:
+                    found.add(member.name)
+missing = sorted(expected - found)
+if missing:
+    raise SystemExit("docs image is missing: " + ", ".join(missing))
+print("built image contains docs index, API landing, offline search and local shim")

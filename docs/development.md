@@ -42,6 +42,21 @@ fields. The chart installs the CRD as a regular template, not from Helm's
 annotated `helm.sh/resource-policy: keep`, so `helm uninstall` can't delete
 every instance record with it.
 
+## Built-in documentation site
+
+Build the version-matched docs site with the pinned dependencies. The strict
+check builds the valid site and verifies that missing page and anchor links
+fail the build:
+
+```sh
+docker run --rm -v "$PWD":/src -w /src python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 sh -c "pip install --no-cache-dir --require-hashes -r docs/requirements.lock && hack/check-docs.sh"
+```
+
+The generated files go to `docs-site/`. Source runs serve them from `DOCS_DIR`
+(default `docs-site`); set that variable to use another build. Container images
+serve the generated site from `/app/docs`. Open `/docs/` for the product guide
+and `/docs/api/` for the REST API reference.
+
 ## Running locally
 
 Build the UI once (needs Node; or run the equivalent inside a `node:20-alpine`
