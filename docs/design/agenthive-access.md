@@ -2,7 +2,8 @@
 
 Status: **approved** by the maintainer on 2026-11-29 (tracking issue
 #186). Decisions were taken with the maintainer in the design session
-on 2026-11-29. Implementation is split into the sub-issues listed under
+on 2026-11-29; decision 18 (where the agent looks things up) was added
+on 2026-11-30. Implementation is split into the sub-issues listed under
 [Phasing](#phasing).
 
 **Conclusion:** a new **core** capability, `agenthive-access`, gives an
@@ -112,6 +113,7 @@ Non-goals (for this issue):
 | 15 | `auth.mode: none` | The capability is **shown as unavailable**, with the reason *(decided)*. |
 | 16 | Transport | **HTTPS only** *(decided)*: AgentHive gets an in-cluster TLS listener (#465); the capability never injects an `http://` URL. |
 | 17 | Reading its own agent | **Allowed** *(2026-11-29)*: `GET /api/instances/{self}` only, read-only (no `details`, password, tasks or any other route on itself). The skill's "choose what to attach" starts from the parent's own spec. |
+| 18 | Where the agent looks up the API | **Skill first, then the OpenAPI spec narrowed to the key's scope, then the built-in docs** *(2026-11-30)*. All three come from the AgentHive the agent runs in (`$AGENTHIVE_URL`), never the public docs site, so they match the running version. See [Where the agent looks things up](#where-the-agent-looks-things-up). |
 
 ## The capability
 
@@ -245,6 +247,7 @@ other agents.
 | `GET`, `POST /api/instances/{id}/tasks`; `GET`, `DELETE …/tasks/{taskId}`; `GET …/tasks/{taskId}/output`, `…/logs` | children only |
 | `GET /api/credentials`, `/api/repositories`, `/api/custom-skills` | yes: what the owner sees **as a user**, even if the owner is an admin (decision 12): their own and shared ones, names and metadata only (values never leave AgentHive anyway) |
 | `GET /api/capabilities`, `/api/capabilities/{id}`, `/api/settings/llm-endpoints`, `/api/agent-defaults`, `/api/runtime-classes`, `/api/settings/harness-tool-images` | yes (to build a valid create request) |
+| `GET /api/openapi.json` (#432), `GET /docs/…` | yes (both are public routes anyway). With an instance key, `openapi.json` is **narrowed to the routes in this table** ([decision 18](#where-the-agent-looks-things-up)) |
 | **everything else** | **no (403)**: `PUT` on instances, stop/start/restart, owner, deletion protection, `details`, `password`, every terminal, shell, browser and log WebSocket, workspace, saved configs, keys, owners, every `PUT /api/settings/…`, capability definitions |
 
 ### Creating a child
@@ -377,6 +380,44 @@ Generic, short, and safe to read for any agent type. Outline:
   a 409 on create means you're at your limit, so wait for or delete one.
 - Points to the `k8s-awareness` skill for the in-pod `KUBECONFIG`
   caveat only if that capability is also attached.
+- **Where to look further:** the three places below, in that order, and
+  the line "the docs describe the whole API; your key can only do what
+  this skill lists; a 403 means not allowed, not a bug, so don't work
+  around it (no personal keys, no terminals)".
+
+### Where the agent looks things up
+
+Decision 18. The skill can't show every field, and a field the skill
+doesn't show (say `cloneIntoSubdir`) would otherwise be a guess. The
+agent looks things up in three places, in this order:
+
+| # | Where | What it answers | Notes |
+|---|---|---|---|
+| 1 | The built-in skill | the common operations, as copy-paste `curl`, and the rules | short; the normal path never needs more |
+| 2 | `GET $AGENTHIVE_URL/api/openapi.json` with the instance key (#432) | the exact routes, fields and errors | **narrowed to what the key may call**: with an instance key the response holds only the routes in the [instance scope table](#what-the-key-may-do-the-instance-scope), about 20 of 129. The rest would only answer 403, cost tokens and tempt the agent to try them. Without a key the route returns the full spec, as #432 defines it, so the skill says to send the key |
+| 3 | `GET $AGENTHIVE_URL/docs/llms.txt` and the `.md` pages it lists (#489) | how things work and why: conventions (strict decoding, the error shape, `?confirm=true`), the task lifecycle, the API guides (#433) | the built-in docs as Markdown, not the HTML site or the interactive reference, which a `curl` agent can't use |
+
+Why these sources are safe to point an agent at:
+
+- **Same version.** The spec and the docs are built into the image the
+  agent talks to. The public site (#195) follows the latest release, so
+  the skill never points there.
+- **Not editable at runtime.** Unlike the skill text (editable on the
+  Harness page) or custom skills, the spec and the docs come only from
+  the repo, so they're not a way to inject instructions into the agent.
+- **No extra access.** `/docs/…` and `/api/openapi.json` are public
+  routes; reading them grants nothing. The narrowing is about relevance,
+  not secrecy.
+- **Same network path.** Both are served by AgentHive itself, so they're
+  on the in-cluster TLS listener (#465) with no NetworkPolicy change.
+
+Narrowing: the spec handler filters `paths` to the operations that the
+caller's scope allowlist permits (the same allowlist the authenticator
+enforces, so they can't disagree), and drops components no remaining
+operation references. A test checks that every operation in the
+narrowed spec is in the `instance` allowlist and the other way round.
+A drift test also checks that every route and request field in the
+built-in skill's `curl` examples exists in the narrowed spec.
 
 ## Audit
 
@@ -476,11 +517,14 @@ if set until #105 lands) so adding it isn't a breaking change.
 
 1. **Key and scope** (#459): the `instance` scope, the authenticator's
    resolution through the instance, issue/revoke/rotate, the startup
-   sweep, the route allowlist and the children-only check.
+   sweep, the route allowlist and the children-only check; the
+   scope-narrowed `GET /api/openapi.json` (needs #432 serving it).
 2. **Capability and lineage** (#460, needs #465 for the HTTPS URL): the core capability (Describe, settings,
    Secret, env, skill, namespace label), `parentId`, the label, the
    list filter, depth 1, `maxChildren` with the precheck, the chart's
-   NetworkPolicy peer.
+   NetworkPolicy peer; the skill's "where to look further" section and
+   its drift test (needs #489 for the Markdown docs, #433 for the API
+   guides).
 3. **Cleanup** (#461): cascade on parent delete, the finished-task TTL, audit.
 4. **UI** (#462): the dialog card, key status and rotate, children on the agent
    page, grouping in the table and Hive, the parent's delete dialog.
@@ -499,6 +543,9 @@ On k8s-03, with `auth.mode: local` and two users:
 - an agent with `agenthive-access` creates a task child with its key,
   follows it to completion, reads its output and deletes it; it also
   creates a persistent child, runs a task on it and reads that output;
+- with its key, `GET /api/openapi.json` returns only the instance-scope
+  routes; from the pod, `$AGENTHIVE_URL/docs/llms.txt` and a page it
+  lists return Markdown;
 - the key gets 404 on the other user's agents and on the owner's own
   non-children, 403 on terminals, settings and `PUT`, and 409 past
   `maxChildren`; creating a child with `agenthive-access` is refused;
@@ -548,6 +595,17 @@ and `auth.mode: none` (15).
 - **Detaching protected children on parent delete** (clear `parentId`,
   delete the rest). Rejected (decision 11): a silent detach is
   surprising; the owner decides explicitly.
+- **The full, unfiltered OpenAPI spec as the agent's reference.**
+  Simpler, but about 110 of its routes answer 403 to an instance key:
+  wasted tokens, and an invitation to try them. Rejected (decision 18);
+  narrowed per scope instead.
+- **An MCP server** exposing the child operations as typed tools
+  (`create_child`, `run_task`, …). opencode, Claude Code and Codex all
+  speak MCP, the tools would describe themselves, and the toolbox
+  (`curl`) would no longer be required. But it's a second protocol to
+  secure and keep in step with the REST API, plus per-harness config
+  wiring. Not now (decision 18); worth a look once the REST surface is
+  stable.
 - **Kubernetes RBAC for agents** (a ServiceAccount allowed to create
   `AgentInstance` CRs). Bypasses AgentHive's ownership, validation,
   limits and audit. Rejected.
