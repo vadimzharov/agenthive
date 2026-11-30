@@ -583,6 +583,38 @@ func TestSchemaDrift_InstancePasswords(t *testing.T) {
 	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.InstancePasswords{}), "InstancePasswords", wantRequired, skipTypes, nil, nil)
 }
 
+func TestSchemaDrift_LifecycleResponseTypes(t *testing.T) {
+	doc := loadSpec(t)
+	checks := []struct {
+		goType       reflect.Type
+		name         string
+		wantRequired map[string]bool
+		skipTypes    map[string]bool
+	}{
+		{reflect.TypeOf(instances.Details{}), "InstanceDetails", map[string]bool{"pods": true, "volumes": true, "events": true, "fetchedAt": true}, map[string]bool{"pods": true, "volumes": true, "events": true}},
+		{reflect.TypeOf(instances.PodDetails{}), "PodDetails", map[string]bool{"name": true, "workload": true, "phase": true, "restarts": true, "containers": true}, map[string]bool{"startedAt": true, "conditions": true, "containers": true}},
+		{reflect.TypeOf(instances.PodCondition{}), "PodCondition", map[string]bool{"type": true, "status": true}, nil},
+		{reflect.TypeOf(instances.ContainerDetails{}), "ContainerDetails", map[string]bool{"name": true, "image": true, "state": true, "ready": true, "restarts": true}, nil},
+		{reflect.TypeOf(instances.VolumeDetails{}), "VolumeDetails", map[string]bool{"name": true, "phase": true}, nil},
+		{reflect.TypeOf(instances.EventDetails{}), "EventDetails", map[string]bool{"type": true, "reason": true, "object": true, "namespace": true, "message": true}, map[string]bool{"time": true}},
+		{reflect.TypeOf(instances.SandboxStopPreview{}), "StopPreview", map[string]bool{"scaled": true, "leftRunning": true}, map[string]bool{"scaled": true, "leftRunning": true}},
+		{reflect.TypeOf(instances.SandboxWorkloadInfo{}), "SandboxWorkloadInfo", map[string]bool{"kind": true, "name": true}, nil},
+		{reflect.TypeOf(instances.WorkspaceStatus{}), "WorkspaceStatus", map[string]bool{"status": true, "podReady": true, "idleSince": true, "idleDeadline": true, "idleSecondsRemaining": true, "closesAt": true, "activeExecSessions": true, "credentials": true}, map[string]bool{"credentials": true}},
+		{reflect.TypeOf(instances.WorkspaceCredentials{}), "WorkspaceCredentials", map[string]bool{"env": true, "ssh": true, "registry": true}, nil},
+		{reflect.TypeOf(UpdateAllResponse{}), "UpdateAllResponse", map[string]bool{"results": true, "updated": true, "skipped": true, "errors": true}, map[string]bool{"results": true}},
+		{reflect.TypeOf(UpdateAllResult{}), "UpdateAllResult", map[string]bool{"id": true, "name": true, "updated": true}, nil},
+	}
+	for _, check := range checks {
+		t.Run(check.name, func(t *testing.T) {
+			checkSchemaBidirectional(t, doc, check.goType, check.name, check.wantRequired, check.skipTypes, nil, nil)
+		})
+	}
+	closed := specSchema(t, doc, "WorkspaceClosed")
+	if !specRequiredSet(closed)["status"] {
+		t.Error("WorkspaceClosed.status must be required")
+	}
+}
+
 func TestSchemaDrift_SupportingSchemas(t *testing.T) {
 	doc := loadSpec(t)
 

@@ -27,28 +27,13 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"DELETE /api/auth/keys/{id}":                      {"DELETE /api/auth/keys/{id}", "API keys revoke"},
 	"GET /api/settings/api-key-expiry":                {"GET /api/settings/api-key-expiry", "settings"},
 	"PUT /api/settings/api-key-expiry":                {"PUT /api/settings/api-key-expiry", "settings"},
-	"POST /api/instances/check":                       {"POST /api/instances/check", "pre-flight check"},
 	"GET /api/instances/{id}/tasks":                   {"GET /api/instances/{id}/tasks", "task operations"},
 	"POST /api/instances/{id}/tasks":                  {"POST /api/instances/{id}/tasks", "task operations"},
 	"GET /api/instances/{id}/tasks/{taskId}":          {"GET /api/instances/{id}/tasks/{taskId}", "task operations"},
 	"GET /api/instances/{id}/tasks/{taskId}/output":   {"GET /api/instances/{id}/tasks/{taskId}/output", "task output stream"},
 	"GET /api/instances/{id}/tasks/{taskId}/logs":     {"GET /api/instances/{id}/tasks/{taskId}/logs", "task log stream"},
 	"DELETE /api/instances/{id}/tasks/{taskId}":       {"DELETE /api/instances/{id}/tasks/{taskId}", "task operations"},
-	"GET /api/instances/{id}/details":                 {"GET /api/instances/{id}/details", "instance details"},
-	"POST /api/instances/{id}/check":                  {"POST /api/instances/{id}/check", "pre-flight check"},
-	"DELETE /api/instances/{id}":                      {"DELETE /api/instances/{id}", "instance lifecycle"},
-	"PUT /api/instances/{id}/deletion-protection":     {"PUT /api/instances/{id}/deletion-protection", "instance lifecycle"},
-	"POST /api/instances/{id}/restart":                {"POST /api/instances/{id}/restart", "instance lifecycle"},
-	"POST /api/instances/{id}/rerun":                  {"POST /api/instances/{id}/rerun", "instance lifecycle"},
-	"POST /api/instances/{id}/workspace":              {"POST /api/instances/{id}/workspace", "workspace operations"},
-	"GET /api/instances/{id}/workspace":               {"GET /api/instances/{id}/workspace", "workspace operations"},
-	"DELETE /api/instances/{id}/workspace":            {"DELETE /api/instances/{id}/workspace", "workspace operations"},
 	"GET /api/instances/{id}/workspace/shell":         {"GET /api/instances/{id}/workspace/shell", "workspace shell stream"},
-	"POST /api/instances/{id}/update":                 {"POST /api/instances/{id}/update", "instance lifecycle"},
-	"POST /api/instances/{id}/stop":                   {"POST /api/instances/{id}/stop", "instance lifecycle"},
-	"POST /api/instances/{id}/start":                  {"POST /api/instances/{id}/start", "instance lifecycle"},
-	"GET /api/instances/{id}/stop-preview":            {"GET /api/instances/{id}/stop-preview", "instance lifecycle"},
-	"POST /api/instances/update-all":                  {"POST /api/instances/update-all", "instance lifecycle"},
 	"GET /api/instances/{id}/terminal/":               {"GET /api/instances/{id}/terminal/", "terminal proxy subtree"},
 	"GET /api/instances/{id}/browser/":                {"GET /api/instances/{id}/browser/", "browser proxy subtree"},
 	"GET /api/instances/{id}/shell":                   {"GET /api/instances/{id}/shell", "shell WebSocket"},
@@ -245,6 +230,116 @@ func TestOpenAPISpecValidation(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 	if doc.OpenAPI != "3.1.0" {
 		t.Fatalf("OpenAPI version = %q, want 3.1.0", doc.OpenAPI)
+	}
+}
+
+func TestOpenAPIDocumentedRoutePoliciesMatchImplementation(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+	accessNames := map[AccessLevel]string{
+		public:       "public",
+		user:         "user",
+		userFiltered: "userFiltered",
+		owner:        "owner",
+		admin:        "admin",
+	}
+	server := &Server{mux: http.NewServeMux(), authenticator: &NoneAuthenticator{}, authMode: AuthModeNone, browserAuth: map[string]browserAuthEntry{}}
+	server.routes()
+	for _, route := range server.routeEntries {
+		method, path, ok := strings.Cut(route.pattern, " ")
+		if !ok {
+			t.Fatalf("invalid registered route pattern %q", route.pattern)
+		}
+		item := doc.Paths.Value(path)
+		if item == nil {
+			continue
+		}
+		operation := item.GetOperation(strings.ToUpper(method))
+		if operation == nil {
+			continue
+		}
+		if got, want := operation.Extensions["x-agenthive-access-level"], accessNames[route.level]; got != want {
+			t.Errorf("%s: access level = %v, want %q", route.pattern, got, want)
+		}
+		if got, want := operation.Extensions["x-agenthive-read-only-api-key-allowed"], route.readOnlyAllowed; got != want {
+			t.Errorf("%s: read-only API key allowed = %v, want %t", route.pattern, got, want)
+		}
+	}
+}
+
+func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+	requirements := map[string][]string{
+		"POST /api/instances":                         {"201", "202", "400", "403", "409", "415"},
+		"POST /api/instances/check":                   {"200", "400", "403", "409", "415"},
+		"PUT /api/instances/{id}":                     {"200", "202", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/check":              {"200", "400", "403", "404", "415"},
+		"DELETE /api/instances/{id}":                  {"202", "204", "400", "403", "404", "409", "415"},
+		"PUT /api/instances/{id}/deletion-protection": {"200", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/restart":            {"200", "403", "404", "409"},
+		"POST /api/instances/{id}/rerun":              {"202", "400", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/workspace":          {"200", "403", "404", "409", "415"},
+		"GET /api/instances/{id}/workspace":           {"200", "403", "404", "409"},
+		"DELETE /api/instances/{id}/workspace":        {"200", "403", "404", "409", "415"},
+		"POST /api/instances/{id}/update":             {"200", "403", "404", "409"},
+		"POST /api/instances/{id}/stop":               {"202", "403", "404", "409"},
+		"POST /api/instances/{id}/start":              {"202", "403", "404", "409"},
+		"GET /api/instances/{id}/stop-preview":        {"200", "403", "404"},
+		"POST /api/instances/update-all":              {"200", "403"},
+	}
+	for route, statuses := range requirements {
+		method, path, _ := strings.Cut(route, " ")
+		operation := doc.Paths.Value(path).GetOperation(method)
+		for _, status := range statuses {
+			if operation.Responses.Value(status) == nil {
+				t.Errorf("%s: missing handler response %s", route, status)
+			}
+		}
+	}
+}
+
+func TestOpenAPILifecycleResponseContracts(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+	tests := []struct {
+		method   string
+		path     string
+		status   string
+		response string
+	}{
+		{"post", "/api/instances/check", "200", "PreflightResult"},
+		{"get", "/api/instances/{id}/details", "200", "InstanceDetails"},
+		{"post", "/api/instances/{id}/check", "200", "PreflightResult"},
+		{"delete", "/api/instances/{id}", "202", "Instance"},
+		{"put", "/api/instances/{id}/deletion-protection", "200", "Instance"},
+		{"post", "/api/instances/{id}/restart", "200", "Instance"},
+		{"post", "/api/instances/{id}/rerun", "202", "Instance"},
+		{"post", "/api/instances/{id}/workspace", "200", "WorkspaceStatus"},
+		{"get", "/api/instances/{id}/workspace", "200", "WorkspaceStatus"},
+		{"delete", "/api/instances/{id}/workspace", "200", "WorkspaceClosed"},
+		{"post", "/api/instances/{id}/update", "200", "Instance"},
+		{"post", "/api/instances/{id}/stop", "202", "Instance"},
+		{"post", "/api/instances/{id}/start", "202", "Instance"},
+		{"get", "/api/instances/{id}/stop-preview", "200", "StopPreview"},
+		{"post", "/api/instances/update-all", "200", "UpdateAllResponse"},
+	}
+	for _, test := range tests {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			response := operation.Responses.Value(test.status)
+			if response == nil || response.Value == nil {
+				t.Fatalf("missing %s response", test.status)
+			}
+			content := response.Value.Content["application/json"]
+			if content == nil || content.Schema == nil || content.Schema.Ref != "#/components/schemas/"+test.response {
+				t.Fatalf("response schema = %#v, want ref %s", content, test.response)
+			}
+		})
 	}
 }
 

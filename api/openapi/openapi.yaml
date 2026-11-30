@@ -122,6 +122,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
 
   /api/instances/{id}:
     get:
@@ -214,6 +216,658 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    delete:
+      operationId: deleteInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete an instance
+      description: >
+        Permanently deletes the instance namespace and its persistent volumes.
+        Requires `confirm=true`; deletion protection causes a conflict. With
+        `wait=true`, waits for completion and returns 204; otherwise returns
+        202 with the deleting instance unless it disappeared before the response,
+        in which case the handler returns 204.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: confirm
+          in: query
+          required: true
+          schema:
+            type: boolean
+            const: true
+          description: Must be true to confirm permanent deletion.
+        - name: wait
+          in: query
+          schema:
+            type: boolean
+          description: Wait for deletion to complete; success returns 204.
+      responses:
+        "202":
+          description: Deletion accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "204":
+          description: Deletion completed (when `wait=true`).
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Deletion protection is enabled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/check:
+    post:
+      operationId: checkCreateInstance
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preflight an instance create
+      description: >
+        Runs create validation and availability checks without creating an
+        instance or changing cluster state. Hostname conflicts are warnings;
+        name/namespace conflicts are errors. This endpoint uses the same
+        CreateRequest as the create operation.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRequest"
+            example:
+              name: sample-instance
+              agentType: opencode
+              mode: persistent
+      responses:
+        "200":
+          description: Preflight passed; warnings may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreflightResult"
+              example:
+                warnings: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/details:
+    get:
+      operationId: getInstanceDetails
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get live instance details
+      description: >
+        Reads live pod, container, volume, and recent event details. Secret
+        contents and environment values are excluded; log and event messages
+        are redacted. Partial Kubernetes read failures are reported in errors.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Live details, possibly with partial-read errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstanceDetails"
+              example:
+                pods: []
+                volumes: []
+                events: []
+                fetchedAt: "2026-01-02T03:04:05Z"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/check:
+    post:
+      operationId: checkUpdateInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Preflight an instance update
+      description: >
+        Runs update validation and hostname-conflict checks without applying
+        the update. Conflicts are returned as warnings. The request is an
+        UpdateRequest using the same omitted-field semantics as the update.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRequest"
+            example:
+              ingressHost: ""
+      responses:
+        "200":
+          description: Preflight passed; warnings may be empty.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreflightResult"
+              example:
+                warnings: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/deletion-protection:
+    put:
+      operationId: setInstanceDeletionProtection
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Change instance deletion protection
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeletionProtectionRequest"
+            example:
+              enabled: true
+      responses:
+        "200":
+          description: Updated instance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/restart:
+    post:
+      operationId: restartInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Restart an instance
+      description: Rolls the instance workload to apply changed configuration data.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Restart accepted; current instance state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/rerun:
+    post:
+      operationId: rerunTaskInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rerun a task-mode instance
+      description: >
+        Starts another run of a finished task-mode instance. An optional body
+        replaces the task instructions for the new run. Returns 202 while the
+        controller schedules the run.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RerunRequest"
+            example:
+              taskInstructions: "Summarize the sample repository."
+      responses:
+        "202":
+          description: Rerun accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/instances/{id}/workspace:
+    post:
+      operationId: openTaskWorkspace
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Open a task workspace
+      description: Opens the helper for a finished task instance with a retained workspace volume.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Workspace helper status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceStatus"
+              example:
+                status: open
+                podReady: true
+                idleSince: "2026-01-02T03:04:05Z"
+                idleDeadline: "2026-01-02T03:34:05Z"
+                idleSecondsRemaining: 1800
+                closesAt: "2026-01-02T07:04:05Z"
+                activeExecSessions: 0
+                credentials:
+                  env: []
+                  ssh: []
+                  registry: []
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+    get:
+      operationId: getTaskWorkspaceStatus
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Get task workspace status
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Workspace helper status (closed when no helper exists).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceStatus"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: closeTaskWorkspace
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Close a task workspace
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Workspace helper closed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceClosed"
+              example:
+                status: closed
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/update:
+    post:
+      operationId: rerenderInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rerender an instance
+      description: Re-applies the instance using current chart and fleet settings without changing its stored spec.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+        - name: restart
+          in: query
+          schema:
+            type: boolean
+          description: Also restart after a successful apply.
+      responses:
+        "200":
+          description: Updated instance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/stop:
+    post:
+      operationId: stopInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Stop an instance
+      description: Stops a persistent instance and scales eligible sandbox workloads to zero.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "202":
+          description: Stop accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/start:
+    post:
+      operationId: startInstance
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Start a stopped instance
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "202":
+          description: Start accepted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Instance"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/{id}/stop-preview:
+    get:
+      operationId: getInstanceStopPreview
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Preview workloads affected by stop
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Instance ID or the caller's legacy name alias.
+      responses:
+        "200":
+          description: Sandbox workloads that would be scaled or left running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StopPreview"
+              example:
+                scaled:
+                  - kind: Deployment
+                    name: sample-web
+                    replicas: 2
+                leftRunning: []
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/instances/update-all:
+    post:
+      operationId: rerenderOutdatedInstances
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Rerender all outdated instances
+      description: >
+        Updates outdated instances visible to the caller, sequentially.
+        Task-mode, deleting, and provisioning instances are skipped; individual
+        failures are included in the result and do not stop later updates.
+      tags: [Instances]
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: restart
+          in: query
+          schema:
+            type: boolean
+          description: Also restart each instance after a successful apply.
+      responses:
+        "200":
+          description: Per-instance bulk update results.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UpdateAllResponse"
+              example:
+                results:
+                  - id: bcdfghjklmnp
+                    name: sample-instance
+                    updated: true
+                updated: 1
+                skipped: 0
+                errors: 0
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/instances/{id}/password:
     get:
@@ -272,6 +926,11 @@ components:
         error:
           type: string
           description: Human-readable error message.
+        fields:
+          type: array
+          items:
+            type: string
+          description: Present on field-gating errors; names the gated fields.
       required:
         - error
 
@@ -609,6 +1268,301 @@ components:
           description: >
             Capability settings. Each key with an object merges that
             capability; `null` removes it.
+
+    PreflightResult:
+      type: object
+      properties:
+        warnings:
+          type: array
+          items:
+            $ref: "#/components/schemas/HostConflictWarning"
+      required: [warnings]
+
+    HostConflictWarning:
+      type: object
+      properties:
+        type:
+          type: string
+        host:
+          type: string
+        field:
+          type: string
+        fields:
+          type: array
+          items:
+            type: string
+        conflictsWith:
+          $ref: "#/components/schemas/HostConflictResourceRef"
+      required: [type, host]
+
+    DeletionProtectionRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Required; omission or null is rejected by the handler.
+      required: [enabled]
+
+    RerunRequest:
+      type: object
+      properties:
+        taskInstructions:
+          type: [string, 'null']
+          description: Optional replacement task prompt for the new run.
+
+    WorkspaceStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [closed, starting, open, closing]
+        podReady:
+          type: boolean
+        idleSince:
+          type: string
+          format: date-time
+        idleDeadline:
+          type: string
+          format: date-time
+        idleSecondsRemaining:
+          type: integer
+          format: int64
+        closesAt:
+          type: string
+          format: date-time
+        activeExecSessions:
+          type: integer
+        credentials:
+          $ref: "#/components/schemas/WorkspaceCredentials"
+      required:
+        - status
+        - podReady
+        - idleSince
+        - idleDeadline
+        - idleSecondsRemaining
+        - closesAt
+        - activeExecSessions
+        - credentials
+
+    WorkspaceCredentials:
+      type: object
+      description: Credential names only; secret values are never returned.
+      properties:
+        env:
+          type: array
+          items:
+            type: string
+        ssh:
+          type: array
+          items:
+            type: string
+        registry:
+          type: array
+          items:
+            type: string
+      required: [env, ssh, registry]
+
+    WorkspaceClosed:
+      type: object
+      properties:
+        status:
+          type: string
+          const: closed
+      required: [status]
+
+    StopPreview:
+      type: object
+      properties:
+        sandboxNamespace:
+          type: string
+        scaled:
+          type: array
+          items:
+            $ref: "#/components/schemas/SandboxWorkloadInfo"
+        leftRunning:
+          type: array
+          items:
+            $ref: "#/components/schemas/SandboxWorkloadInfo"
+      required: [scaled, leftRunning]
+
+    SandboxWorkloadInfo:
+      type: object
+      properties:
+        kind:
+          type: string
+        name:
+          type: string
+        replicas:
+          type: integer
+          format: int32
+        source:
+          type: string
+      required: [kind, name]
+
+    InstanceDetails:
+      type: object
+      properties:
+        pods:
+          type: array
+          items:
+            $ref: "#/components/schemas/PodDetails"
+        volumes:
+          type: array
+          items:
+            $ref: "#/components/schemas/VolumeDetails"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventDetails"
+        errors:
+          type: array
+          items:
+            type: string
+        fetchedAt:
+          type: string
+          format: date-time
+      required: [pods, volumes, events, fetchedAt]
+
+    PodDetails:
+      type: object
+      properties:
+        name:
+          type: string
+        workload:
+          type: boolean
+        phase:
+          type: string
+        node:
+          type: string
+        startedAt:
+          type: string
+          format: date-time
+        restarts:
+          type: integer
+          format: int32
+        reason:
+          type: string
+        conditions:
+          type: array
+          items:
+            $ref: "#/components/schemas/PodCondition"
+        containers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContainerDetails"
+      required: [name, workload, phase, restarts, containers]
+
+    PodCondition:
+      type: object
+      properties:
+        type:
+          type: string
+        status:
+          type: string
+        reason:
+          type: string
+        message:
+          type: string
+      required: [type, status]
+
+    ContainerDetails:
+      type: object
+      properties:
+        name:
+          type: string
+        init:
+          type: boolean
+        image:
+          type: string
+        state:
+          type: string
+          enum: [waiting, running, terminated]
+        reason:
+          type: string
+        message:
+          type: string
+        exitCode:
+          type: [integer, 'null']
+          format: int32
+        ready:
+          type: boolean
+        restarts:
+          type: integer
+          format: int32
+        lastReason:
+          type: string
+        lastExitCode:
+          type: [integer, 'null']
+          format: int32
+        logTail:
+          type: string
+      required: [name, image, state, ready, restarts]
+
+    VolumeDetails:
+      type: object
+      properties:
+        name:
+          type: string
+        phase:
+          type: string
+        size:
+          type: string
+        storageClass:
+          type: string
+      required: [name, phase]
+
+    EventDetails:
+      type: object
+      properties:
+        time:
+          type: string
+          format: date-time
+        type:
+          type: string
+        reason:
+          type: string
+        object:
+          type: string
+        namespace:
+          type: string
+        message:
+          type: string
+        count:
+          type: integer
+          format: int32
+      required: [type, reason, object, namespace, message]
+
+    UpdateAllResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/UpdateAllResult"
+        updated:
+          type: integer
+        skipped:
+          type: integer
+        errors:
+          type: integer
+      required: [results, updated, skipped, errors]
+
+    UpdateAllResult:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        updated:
+          type: boolean
+        skipped:
+          type: boolean
+        reason:
+          type: string
+        error:
+          type: string
+      required: [id, name, updated]
 
     RepoSpec:
       type: object
@@ -1238,7 +2192,29 @@ components:
 
     Conflict:
       description: >
-        Name already taken, instance in use, or provisioning conflict.
+        Name already taken, instance in use, deletion protection, or another
+        lifecycle/provisioning conflict.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    InternalError:
+      description: Internal server or Kubernetes operation failed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    ServiceUnavailable:
+      description: Workspace helper pod is not running.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+
+    UnsupportedMediaType:
+      description: Mutating requests with a body or Content-Type must use application/json.
       content:
         application/json:
           schema:
