@@ -1020,7 +1020,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Build container images for your projects, and optionally push them to a registry.
-            <ul className="list-disc space-y-1.5 pl-5"><li>Deploy container registry provides a private in-cluster destination for this agent.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Deploy container registry provides an unauthenticated in-cluster push target. Access isolation depends on network-policy enforcement.</li>
             <li>To push to another registry, first add a registry credential on the Credentials page and select it here.</li>
             <li>These options are independent and can be changed later.</li></ul>
           </div>
@@ -1029,7 +1029,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Give the agent a separate Kubernetes namespace for deploying and testing workloads.
-            <ul className="list-disc space-y-1.5 pl-5"><li>The agent can manage resources only in its sandbox namespace; limits help prevent it using too many cluster resources.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>This capability grants scoped access to its sandbox namespace; limits help prevent it using too many cluster resources.</li>
             <li>This is separate from the Kubernetes awareness skill below, which only tells the agent that it runs in Kubernetes.</li></ul>
           </div>
         );
