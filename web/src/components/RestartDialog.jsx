@@ -4,6 +4,7 @@ import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogFooter, DialogBody } from "./ui/dialog";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
+import { restartTaskWarning } from "../lib/taskHelpers";
 
 // Issue #48: an edit that only changes what a pod reads at startup
 // (credentials, passwords, configs) doesn't restart it -- the server
@@ -92,10 +93,9 @@ export function RestartDialog({ instance, onOpenChange, onRestarted }) {
             Restarting replaces the {instance?.spec.agentType || "agent"} pod: the running terminal/tmux session and
             any agent work in progress will end. Files in the workspace are kept.
           </p>
-          {instance?.activeTask?.status === "Running" && (
+          {restartTaskWarning(instance?.activeTask) && (
             <p className="text-sm text-amber-400 mb-2">
-              This cancels the running task &ldquo;{instance.activeTask.preview || "untitled"}&rdquo;.
-              {instance.activeTask.queuedCount > 0 && ` ${instance.activeTask.queuedCount} queued task${instance.activeTask.queuedCount > 1 ? "s" : ""} stay${instance.activeTask.queuedCount === 1 ? "s" : ""} queued and run after the restart.`}
+              {restartTaskWarning(instance.activeTask)}
             </p>
           )}
           {error && <p className="text-sm text-destructive mb-2">{error}</p>}

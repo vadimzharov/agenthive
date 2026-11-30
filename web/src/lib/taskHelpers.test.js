@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import strict from "node:assert/strict";
-import { taskChipText, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi } from "./taskHelpers.js";
+import { taskChipText, taskChipCompactText, restartTaskWarning, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi } from "./taskHelpers.js";
 
 test("taskChipText: running task with elapsed time", () => {
   const startedAt = new Date(Date.now() - 12 * 60 * 1000).toISOString();
@@ -33,6 +33,26 @@ test("taskChipText: running with queued", () => {
 test("taskChipText: no active task", () => {
   strict.equal(taskChipText(null), null);
   strict.equal(taskChipText({}), null);
+});
+
+test("taskChipCompactText: running labels stay compact and retain queue count", () => {
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 30_000).toISOString(), queuedCount: 0 }), "TASK <1m");
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 123 * 60 * 60_000).toISOString(), queuedCount: 12 }), "TASK 123h +12");
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: null, queuedCount: 123 }), "TASK +123");
+  strict.equal(taskChipCompactText({ status: "Running", queuedCount: 0 }), "TASK");
+});
+
+test("taskChipCompactText: queued-only and empty summaries", () => {
+  strict.equal(taskChipCompactText({ status: "Queued", queuedCount: 12 }), "+12 queued");
+  strict.equal(taskChipCompactText({ status: "Succeeded", queuedCount: 0 }), null);
+  strict.equal(taskChipCompactText(null), null);
+});
+
+test("restartTaskWarning discloses cancellation and queued-task behavior only for running work", () => {
+  strict.equal(restartTaskWarning({ status: "Running", preview: "Build image", queuedCount: 2 }), "This cancels the running task “Build image”. 2 queued tasks stay queued and run after the restart.");
+  strict.equal(restartTaskWarning({ status: "Running", queuedCount: 1 }), "This cancels the running task “untitled”. 1 queued task stays queued and runs after the restart.");
+  strict.equal(restartTaskWarning({ status: "Queued", queuedCount: 1 }), null);
+  strict.equal(restartTaskWarning(null), null);
 });
 
 test("validateInstructions: under limit", () => {

@@ -42,6 +42,33 @@ export function taskChipText(activeTask) {
   return null;
 }
 
+// Short label for the narrower Hive hub. Keep the full detail in
+// taskChipText for tables and accessible titles.
+export function taskChipCompactText(activeTask) {
+  if (!activeTask) return null;
+  const { status, startedAt, queuedCount = 0 } = activeTask;
+  if (status === "Running") {
+    let duration = "";
+    if (startedAt) {
+      const mins = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 60000));
+      duration = mins < 1 ? "<1m" : mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`;
+    }
+    const running = duration ? `TASK ${duration}` : "TASK";
+    return queuedCount > 0 ? `${running} +${queuedCount}` : running;
+  }
+  return queuedCount > 0 ? `+${queuedCount} queued` : null;
+}
+
+// Disclosure shown only on an explicit restart confirmation when a task
+// is currently running. Queued tasks remain persisted for after restart.
+export function restartTaskWarning(activeTask) {
+  if (activeTask?.status !== "Running") return null;
+  const warning = `This cancels the running task “${activeTask.preview || "untitled"}”.`;
+  if (!(activeTask.queuedCount > 0)) return warning;
+  const count = activeTask.queuedCount;
+  return `${warning} ${count} queued task${count === 1 ? "" : "s"} ${count === 1 ? "stays" : "stay"} queued and ${count === 1 ? "runs" : "run"} after the restart.`;
+}
+
 // Validate instructions length (bytes). Returns error message or null.
 export function validateInstructions(text) {
   const byteLen = new TextEncoder().encode(text).length;
