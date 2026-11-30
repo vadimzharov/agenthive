@@ -609,7 +609,7 @@ afterwards; recreate the instance instead.
 | `repos` | `[{url, ref}]` | **Create-only.** SSH repositories to clone into `/workspace` once, at creation. Requires an attached SSH credential (`sshCredentialId`; deprecated `sshCredentialName` is also accepted). |
 | `cloneIntoSubdir` | bool | **Create-only.** With exactly one repo, clone into `/workspace/<repo>` instead of `/workspace`. Two or more repos always get subdirectories. |
 | `repoUrl`, `repoRef` | string | **Create-only, legacy.** Single-repo form of `repos`. |
-| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own, except admins may restore any config by ID (including another user's); the agent type must match. Supported for persistent and task-mode OpenCode, Claude and Codex instances. For task mode, the config PVC is retained and reused across reruns; the snapshot is not restored again. A saved config carries authentication, session and other agent configuration state. |
+| `restoreConfigFromId` | string | **Create-only.** Stable ID of a [saved config](#saved-configs) to restore into the new `config` PVC. Must be the caller's own, except admins may restore any config by ID (including another user's); the agent type must match. Supported for persistent and task-mode OpenCode, Claude and Codex instances. For task mode, the config PVC is retained and reused across reruns; the snapshot is not restored again. Claude Code and Codex saved configs include authentication and session state; OpenCode saved configs contain provider configuration files only, without login or session state. |
 | `restoreConfigFrom` | string | **Create-only, deprecated.** Name of a saved config to restore. Resolves among the caller's own and unowned configs (including for admins); ambiguity returns `400` naming the matching IDs. Prefer `restoreConfigFromId`. |
 | `sshCredentialId` | string | Stable ID of an accessible SSH [credential](#credentials) to attach. Must be of kind `ssh`, or it's a `400`. |
 | `envCredentialIds` | string[] | Stable IDs of accessible env credentials to attach. Merged into one env Secret; later IDs win on a key collision. Each must be of kind `env`. |
@@ -1529,8 +1529,10 @@ Codex's restored `~/.codex/config.toml` takes precedence over the instance's
 generated model and provider settings. For Claude, an attached
 `ANTHROPIC_API_KEY` environment credential takes precedence over the restored
 login. For OpenCode, the instance's `opencode.json` overlay takes precedence
-over the restored file. Saved logins can expire or be rotated after saving;
-refresh the snapshot if its login no longer works. In task mode, reruns keep
+over the restored file. Claude Code and Codex saved logins can expire or be
+rotated after saving; refresh the snapshot if its login no longer works.
+OpenCode tasks still need the provider's required environment credential or
+another supported noninteractive authentication method. In task mode, reruns keep
 using the existing config PVC, so changing the saved snapshot later does not
 change an already-created task instance.
 

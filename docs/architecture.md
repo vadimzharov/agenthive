@@ -1486,7 +1486,10 @@ file. In a tested OpenCode 1.19.6 configuration, a synthetic same-field value
 in global `opencode.jsonc` overrides the mounted global `opencode.json`.
 Other configuration sources may affect effective values; precedence can vary
 with OpenCode version and configuration.
-Saved login state can be stale if it expires or is rotated after the snapshot.
+Claude Code and Codex saved login state can be stale if it expires or is rotated
+after the snapshot. OpenCode snapshots restore provider configuration only;
+tasks still need the provider's required environment credential or another
+supported noninteractive authentication method.
 Admins can restore any user's snapshot by ID. Deprecated name lookup remains
 scoped to the caller's own and unowned configs; the create dialog shows owners
 to admins. A cross-user restore logs `saved-config: admin <actor> restored
