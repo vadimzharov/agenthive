@@ -21,6 +21,7 @@ nav:
           - The harness: harness.md
       - Installation: installation.md
       - UI guide: ui-guide.md
+      - External URLs: external-urls.md
       - Security: security.md
       - Agent lifecycle: agent-lifecycle.md
       - Administration:
