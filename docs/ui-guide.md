@@ -613,8 +613,9 @@ You can switch the toolbox on or off later with **Edit**. The instance shows
 In task mode, the browser section offers two mutually exclusive options:
 **Browser** (CDP-only in this mode) and **Browser (headless)** (also CDP-only).
 The hostname field is hidden for both — the browser runs as a native
-Kubernetes sidecar (init container with `restartPolicy: Always`), terminated
-when the Job pod is deleted. The agent accesses it via CDP at
+Kubernetes sidecar (init container with `restartPolicy: Always`) and stops
+when the Job's main container finishes, which can happen before the pod is
+deleted. The agent accesses it via CDP at
 `http://127.0.0.1:9222` inside the pod — no Browser Service, noVNC web UI,
 Ingress, or public URL is created. The dashboard may still list a Browser tab
 while the task pod runs, but there is no Service behind it. Task-mode browser
