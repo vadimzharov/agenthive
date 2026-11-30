@@ -5,7 +5,7 @@ Install AgentHive with its Helm chart. The chart deploys one Deployment
 and optionally an Ingress or a Gateway API HTTPRoute.
 
 **Prefer a guided install?** Point your AI coding agent (Claude Code, Codex,
-opencode, ...) at [`agentic-install.md`](../agentic-install.md). It inspects
+opencode, ...) at [`agentic-install.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-install.md). It inspects
 your cluster, asks a few questions, writes a `values.yaml` and installs the
 chart.
 
@@ -77,7 +77,7 @@ chart.
    Helm release named after the instance.
 
 Every chart option is documented in the comments of
-[`charts/agenthive/values.yaml`](../charts/agenthive/values.yaml).
+[`charts/agenthive/values.yaml`](https://github.com/vadimzharov/agenthive/blob/main/charts/agenthive/values.yaml).
 
 ## Local accounts (auth.mode=local)
 
@@ -336,7 +336,7 @@ AgentHive ClusterRole and API-key threat model.
 For how an AgentHive release affects existing agent releases—and when to use Update versus Restart—see [Agent lifecycle](agent-lifecycle.md).
 
 **Prefer a guided upgrade?** Point your AI coding agent at
-[`agentic-upgrade.md`](../agentic-upgrade.md). It finds your install, reads
+[`agentic-upgrade.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-upgrade.md). It finds your install, reads
 the release notes of every version you skip, proposes the values-file
 changes, and upgrades and verifies after you confirm.
 
@@ -345,7 +345,7 @@ changes, and upgrades and verifies after you confirm.
 > instances created before v0.3.0 keep running but are no longer managed
 > (they disappear from the UI and API) until they're moved to their new
 > `hive-<id>` namespaces. Hand
-> [`agentic-migrate-v0.3.md`](../agentic-migrate-v0.3.md) to your agent
+> [`agentic-migrate-v0.3.md`](https://github.com/vadimzharov/agenthive/blob/main/agentic-migrate-v0.3.md) to your agent
 > right after the upgrade; it migrates them one at a time, keeping logins,
 > session history, files and hostnames.
 

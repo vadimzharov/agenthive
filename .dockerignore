@@ -3,3 +3,14 @@
 charts/fleet-manager
 web/node_modules
 web/dist
+!docs/index.md
+!docs/installation.md
+!docs/ui-guide.md
+!docs/security.md
+!docs/agent-lifecycle.md
+!docs/api.md
+!docs/images/**
+!docs/js/iframe-worker-shim.js
+
+!docs/mkdocs_hooks.py
+!docs/js/iframe-worker-LICENSE.txt

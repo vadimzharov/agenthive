@@ -246,7 +246,7 @@ Read this before exposing AgentHive beyond your own workstation.
   create/delete on Namespaces (it provisions new ones on demand) plus
   create/update/delete on Secrets, ConfigMaps, StatefulSets, etc. *within*
   whatever namespace it's operating on -- including, as of [Raw container
-  shell](architecture.md#raw-container-shell), `pods/exec` (`create`), meaning AgentHive's own
+  shell](https://github.com/vadimzharov/agenthive/blob/main/docs/architecture.md#raw-container-shell), `pods/exec` (`create`), meaning AgentHive's own
   backend can open a shell in *any* pod matching that rule (as that
   container's user, which is root in many pods), cluster-wide, not just the ones it provisions itself. See the
   [AgentHive RBAC and compromise impact](#agenthive-rbac-and-compromise-impact)
@@ -307,7 +307,7 @@ Read this before exposing AgentHive beyond your own workstation.
   requires an explicit confirm click; the API requires `?confirm=true`.
   An instance with `volumeRetentionPolicy: retain` keeps the PVs behind its
   `config`, `data` and `workspace` (and `code-server-data`) volumes instead
-  -- see [Retained volumes](architecture.md#retained-volumes).
+  -- see [Retained volumes](https://github.com/vadimzharov/agenthive/blob/main/docs/architecture.md#retained-volumes).
 - **Deletion protection applies to AgentHive API requests only.** Owners and
   admins can toggle it; while enabled, AgentHive refuses API deletion until
   it is turned off. A Kubernetes administrator can still delete the

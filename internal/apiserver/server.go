@@ -5,15 +5,18 @@
 package apiserver
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +34,8 @@ type Server struct {
 	agentSettings *instances.AgentSettingsStore
 	customSkills  *instances.CustomSkillManager
 	webDir        string
+	docsDir       string
+	docsDirWarn   sync.Once
 	mux           *http.ServeMux
 	// capabilityClient is the controller-runtime client used to list
 	// AgentCapability CRs for the catalog. Nil if not set (pre-#325).
@@ -69,13 +74,18 @@ type Server struct {
 	browserAuth   map[string]browserAuthEntry
 }
 
-func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte) *Server {
+func New(p *instances.Provisioner, creds *credentials.Manager, agentSettings *instances.AgentSettingsStore, customSkills *instances.CustomSkillManager, webDir string, proxyTokenKey []byte, docsDir ...string) *Server {
+	docsRoot := "docs-site"
+	if len(docsDir) > 0 && docsDir[0] != "" {
+		docsRoot = docsDir[0]
+	}
 	s := &Server{
 		provisioner:   p,
 		creds:         creds,
 		agentSettings: agentSettings,
 		customSkills:  customSkills,
 		webDir:        webDir,
+		docsDir:       docsRoot,
 		mux:           http.NewServeMux(),
 		authMode:      AuthModeNone,
 		authenticator: &NoneAuthenticator{},
@@ -364,8 +374,98 @@ func (s *Server) routes() {
 		}
 	}
 
+	// Built-in documentation has its own public subtree and never falls back
+	// to the admin UI for missing pages or assets.
+	s.route("GET /docs", public, s.handleDocsRedirect)
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
 	// Static admin UI last, as the catch-all.
 	s.route("GET /{path...}", public, s.handleStatic)
+}
+
+// handleDocsRedirect adds the trailing slash required for directory-style docs URLs.
+func (s *Server) handleDocsRedirect(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/docs/", http.StatusPermanentRedirect)
+}
+
+var contentHashedAsset = regexp.MustCompile(`\.[0-9a-fA-F]{8,}\.`)
+
+// handleDocs serves generated documentation from a rooted filesystem. It has
+// no SPA fallback, and os.Root prevents paths and symlinks escaping docsDir.
+func (s *Server) handleDocs(w http.ResponseWriter, r *http.Request) {
+	root, err := os.OpenRoot(s.docsDir)
+	if err != nil {
+		s.docsDirWarn.Do(func() { log.Printf("documentation directory is unavailable") })
+		docsNotFound(w)
+		return
+	}
+	defer root.Close()
+
+	rel := strings.TrimPrefix(r.URL.Path, "/docs/")
+	if rel == "" {
+		rel = "index.html"
+	}
+	clean := path.Clean("/" + rel)
+	if clean == "/" || clean == "/." {
+		clean = "/index.html"
+	}
+	name := strings.TrimPrefix(clean, "/")
+	file, err := root.Open(name)
+	if err != nil {
+		docsNotFound(w)
+		return
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		docsNotFound(w)
+		return
+	}
+	if info.IsDir() {
+		file.Close()
+		file, err = root.Open(path.Join(name, "index.html"))
+		if err != nil {
+			docsNotFound(w)
+			return
+		}
+		info, err = file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			file.Close()
+			docsNotFound(w)
+			return
+		}
+	} else if !info.Mode().IsRegular() {
+		file.Close()
+		docsNotFound(w)
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		docsNotFound(w)
+		return
+	}
+
+	etagBytes := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(etagBytes[:16]) + `"`
+	w.Header().Set("ETag", etag)
+	if strings.HasSuffix(name, ".html") {
+		w.Header().Set("Cache-Control", "no-cache")
+	} else if contentHashedAsset.MatchString(path.Base(name)) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	http.ServeContent(w, r, path.Base(name), info.ModTime(), bytes.NewReader(data))
+}
+
+func docsNotFound(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.NotFound(w, nil)
 }
 
 // handleStatic serves the built UI (issue #276). The content-hashed

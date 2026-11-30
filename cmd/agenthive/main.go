@@ -78,6 +78,9 @@ func run() error {
 	// (web/dist after `cd web && npm install && npm run build`), not the
 	// source tree, since there's no index.html to serve otherwise.
 	webDir := envOr("WEB_DIR", "web/dist")
+	// The generated documentation site. The container sets this to /app/docs;
+	// source runs default to the local docs-site build output.
+	docsDir := envOr("DOCS_DIR", "docs-site")
 	// The namespace AgentHive's own ConfigMap-backed Store lives in --
 	// NOT a namespace it manages instances inside of. Normally the
 	// namespace AgentHive itself is deployed into (see
@@ -225,7 +228,7 @@ func run() error {
 		return fmt.Errorf("ensuring proxy token signing key: %w", err)
 	}
 
-	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey)
+	srv := apiserver.New(provisioner, credsManager, agentSettings, customSkills, webDir, proxyTokenKey, docsDir)
 	srv.SetCapabilityClient(mgr.GetClient())
 	provisioner.SetCapabilityClient(mgr.GetClient(), storeNamespace)
 	provisioner.SetWorkloadClient(mgr.GetClient())

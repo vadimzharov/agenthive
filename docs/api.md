@@ -9,7 +9,7 @@ script.
 - [Auth](#auth)
 - [Instances](#instances)
 - [Persistent-agent tasks](#persistent-agent-tasks)
-- [Instance terminal, browser, shell and logs](#instance-terminal-browser-and-shell)
+- [Instance terminal, browser, shell and logs](#instance-terminal-browser-shell-and-logs)
 - [Saved configs](#saved-configs)
 - [Credentials](#credentials)
 - [Custom skills](#custom-skills)
@@ -34,7 +34,7 @@ export AH=http://localhost:8080
 **Authentication.** In `auth.mode=none` (the default), anyone who can reach
 the API has full admin access. In `auth.mode=local`, the caller must be
 authenticated via a session cookie (obtained through
-[`POST /api/auth/login`](#post-apiauthlogin)) or an API key
+[`POST /api/auth/login`](#post-apiauthlogin-authmodelocal)) or an API key
 (`Authorization: Bearer ahk_…`). See the [API keys](#api-keys-authmodelocalproxy)
 section and [security.md](security.md) for details.
 
@@ -67,7 +67,7 @@ Status codes follow one pattern across the API:
 | `204 No Content` | Delete (or check) succeeded; no body. |
 | `400 Bad Request` | Malformed JSON, an unknown request field, or a validation error. The message says what's wrong. |
 | `404 Not Found` | The named object doesn't exist. |
-| `409 Conflict` | Name already taken, the object is still in use (the message names who uses it), an instance is still being created, or an instance was created before v0.3.0 and isn't managed any more ([migrate it](../agentic-migrate-v0.3.md)). |
+| `409 Conflict` | Name already taken, the object is still in use (the message names who uses it), an instance is still being created, or an instance was created before v0.3.0 and isn't managed any more ([migrate it](https://github.com/vadimzharov/agenthive/blob/main/agentic-migrate-v0.3.md)). |
 | `500 Internal Server Error` | A Kubernetes or Helm call failed. |
 | `502 Bad Gateway` | Only from the terminal/browser proxies: the instance's own UI isn't reachable yet. |
 
@@ -582,7 +582,7 @@ afterwards; recreate the instance instead.
 | `toolsImageRepository`, `toolsImageTag` | string | Agent-tools toolbox image. Default: the Harness catalog's default entry. |
 | `runtimeClassName` | string | RuntimeClass for the pod, e.g. `gvisor`. Empty: the cluster's default runtime. See [`GET /api/runtime-classes`](#get-apiruntime-classes). |
 | `storageConfigSize`, `storageDataSize`, `storageWorkspaceSize` | string | PVC sizes. Must be a valid Kubernetes quantity greater than zero (e.g. `5Gi`, `20G`). Empty uses the default (`1Gi`, `5Gi`, `20Gi`). Invalid values return 400. The StorageClass comes from [Settings](#storage-class) and is fixed at creation. |
-| `volumeRetentionPolicy` | string | What happens to the instance's volumes when it's [deleted](#delete-apiinstancesidconfirmtrue): `delete` (default; an empty value means the same) or `retain`, which keeps the PersistentVolumes behind the `config`, `data`, `workspace` and `code-server-data` PVCs as `Released` so they can be recovered with `kubectl`. Any other value is a `400`. Can be changed at any time, without a restart. See [Retained volumes](architecture.md#retained-volumes). |
+| `volumeRetentionPolicy` | string | What happens to the instance's volumes when it's [deleted](#delete-apiinstancesidconfirmtrue): `delete` (default; an empty value means the same) or `retain`, which keeps the PersistentVolumes behind the `config`, `data`, `workspace` and `code-server-data` PVCs as `Released` so they can be recovered with `kubectl`. Any other value is a `400`. Can be changed at any time, without a restart. See [Retained volumes](https://github.com/vadimzharov/agenthive/blob/main/docs/architecture.md#retained-volumes). |
 | `deletionProtection` | bool | Defaults to `false`. When true, API deletion is rejected with `409` until turned off. Can be set on create/edit or with [`PUT /api/instances/{id}/deletion-protection`](#put-apiinstancesiddeletion-protection); changing it does not re-render or restart the agent. |
 | `resourceRequestsCpu`, `resourceRequestsMemory`, `resourceLimitsMemory` | string | Agent container resources. Must be a valid Kubernetes quantity greater than zero (e.g. `250m`, `2Gi`). Empty uses the per-agent-type [resource defaults](#agent-resource-defaults). Invalid values return 400. |
 | `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
@@ -981,7 +981,7 @@ key may list tasks and get task metadata, but cannot start, cancel, purge, read
 `/output`, or read `/logs`. The output and logs routes are sensitive reads.
 Starts and cancellation requests emit `task.start` and `task.cancel` audit
 events; request instructions and output are never included in audit records.
-See [Security](security.md#persistent-agent-tasks) for the scope and data
+See [Security](api.md#persistent-agent-tasks) for the scope and data
 boundaries. Editing an instance without restarting it does not cancel tasks;
 Restart, Update with restart, Stop, and Delete cancel active work. Restart
 and Update with restart preserve queued requests. Stop and Delete cancel
@@ -1131,7 +1131,7 @@ volumes are always deleted, and the sandbox namespace's PVCs follow
 `autoDeleteNamespace`, not this policy. If the PVs can't be read or patched
 (for example, AgentHive's ClusterRole lacks the `persistentvolumes` rule),
 the delete doesn't go ahead: the instance stays `Deleting` with `applyError`
-set and AgentHive retries. See [Retained volumes](architecture.md#retained-volumes)
+set and AgentHive retries. See [Retained volumes](https://github.com/vadimzharov/agenthive/blob/main/docs/architecture.md#retained-volumes)
 for finding, recovering and removing them.
 
 Also works on an instance whose create failed or is still running.
@@ -2253,7 +2253,7 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET | `/api/auth/keys` | [API keys](#api-keys-authmodelocalproxy) |
 | POST | `/api/auth/keys` | [API keys](#post-apiauthkeys) |
 | DELETE | `/api/auth/keys/{id}` | [API keys](#delete-apiauthkeysid) |
-| GET, PUT | `/api/settings/api-key-expiry` | [API keys](#api-expiry-settings) |
+| GET, PUT | `/api/settings/api-key-expiry` | [API keys](#get-apisettingsapi-key-expiry-admin) |
 | GET, POST | `/api/instances` | [Instances](#instances) |
 | POST | `/api/instances/check` | [Instances](#post-apiinstancescheck) |
 | GET, PUT, DELETE | `/api/instances/{id}` | [Instances](#instances) |
@@ -2269,10 +2269,10 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | GET | `/api/instances/{id}/password` | [Passwords](#get-apiinstancesidpassword) |
 | PUT | `/api/instances/{id}/owner` | [Change owner](#put-apiinstancesidowner) |
 | POST | `/api/instances/{id}/save-config` | [Save config](#post-apiinstancesidsave-config) |
-| GET | `/api/instances/{id}/terminal/…` | [Terminal](#instance-terminal-browser-and-shell) |
-| GET | `/api/instances/{id}/browser/…` | [Browser](#instance-terminal-browser-and-shell) |
+| GET | `/api/instances/{id}/terminal/…` | [Terminal](#instance-terminal-browser-shell-and-logs) |
+| GET | `/api/instances/{id}/browser/…` | [Browser](#instance-terminal-browser-shell-and-logs) |
 | GET (WS) | `/api/instances/{id}/shell` | [Shell](#get-apiinstancesidshell-websocket) |
-| GET | `/api/instances/{id}/logs` | [Logs](#get-apiinstancesid-logs-sse-stream--plain-text) |
+| GET | `/api/instances/{id}/logs` | [Logs](#get-apiinstancesidlogs-sse-stream-plain-text) |
 | GET | `/api/saved-configs` | [Saved configs](#saved-configs) |
 | DELETE | `/api/saved-configs/{id}` | [Saved configs](#saved-configs) |
 | POST, DELETE | `/api/saved-configs/{id}/edit-session` | [Edit sessions](#edit-sessions-access-files) |

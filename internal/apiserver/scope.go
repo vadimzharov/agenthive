@@ -9,6 +9,8 @@ var readOnlyAllowedPatterns = map[string]bool{
 	"PATCH /test":                                     false,
 	"DELETE /test":                                    false,
 	"GET /api/other/":                                 false,
+	"GET /docs":                                       true,
+	"GET /docs/{path...}":                             true,
 	"GET /healthz":                                    false,
 	"GET /api/version":                                false,
 	"GET /api/auth/me":                                true,
