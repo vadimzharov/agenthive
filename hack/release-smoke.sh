@@ -1858,13 +1858,17 @@ append_controller_rbac_summary() {
 # ---- Self-tests ----
 
 run_self_test() {
-    local count=0
+    local count=0 _st_fails=0
     CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
     chmod 600 "$CREATE_FAILURE_FILE"
     assert_eq() {
-        [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; return 1; }
+        [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; _st_fails=$((_st_fails + 1)); return 1; }
         printf 'PASS %s\n' "$1"
         count=$((count + 1))
+    }
+    selftest_fail() {
+        printf 'FAIL %s\n' "$1"
+        _st_fails=$((_st_fails + 1))
     }
 
     local pruned table filtered canned owned prev_tag
@@ -1927,7 +1931,7 @@ run_self_test() {
     RESULTS=()
     pass_row sample 2s clean
     table=$(render_results)
-    [[ "$table" == *'| sample | PASS | 2s | clean |'* ]] && { printf 'PASS result table renderer\n'; count=$((count + 1)); }
+    [[ "$table" == *'| sample | PASS | 2s | clean |'* ]] && { printf 'PASS result table renderer\n'; count=$((count + 1)); } || selftest_fail 'result table renderer'
 
     # Test prefix cleanup filtering.
     filtered=$(printf '%s\n' rt-test-owned rt-test-other foreign | awk '$0 ~ /^rt-test-/ {print}')
@@ -1946,17 +1950,17 @@ run_self_test() {
     # Test recursive spec subset compare: enriched nested repos/capability data.
     canned='{"spec":{"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
     local req_payload='{"name":"test","agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
-    check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); }
+    check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); } || selftest_fail 'spec subset compare with enriched repos'
 
     canned='{"spec":{"capabilities":{"browser":{"web":{"external":true,"host":"","service":{"port":9222,"name":"browser"}},"extra":true},"toolbox":{"delivery":"copy"}}}}'
     req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":true,"service":{"port":9222}}},"toolbox":{}}}'
-    check_spec_subset "$req_payload" "$canned" && { printf 'PASS recursive nested capability subset with API enrichment\n'; count=$((count + 1)); }
+    check_spec_subset "$req_payload" "$canned" && { printf 'PASS recursive nested capability subset with API enrichment\n'; count=$((count + 1)); } || selftest_fail 'recursive nested capability subset with API enrichment'
 
     # Missing nested values and incorrect nested values must fail.
     canned='{"spec":{"capabilities":{"browser":{"web":{"external":true,"host":""}}}}}'
     req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":true,"host":"","service":{"port":9222}}}}}'
     if check_spec_subset "$req_payload" "$canned"; then
-        printf 'FAIL spec subset should reject missing nested setting\n'
+        selftest_fail 'spec subset should reject missing nested setting'
     else
         printf 'PASS spec subset rejects missing nested setting\n'
         count=$((count + 1))
@@ -1964,7 +1968,7 @@ run_self_test() {
     canned='{"spec":{"capabilities":{"browser":{"web":{"external":true}}}}}'
     req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":false}}}}'
     if check_spec_subset "$req_payload" "$canned"; then
-        printf 'FAIL spec subset should reject incorrect nested setting\n'
+        selftest_fail 'spec subset should reject incorrect nested setting'
     else
         printf 'PASS spec subset rejects incorrect nested setting\n'
         count=$((count + 1))
@@ -1993,15 +1997,15 @@ run_self_test() {
         fi
     }
     if _create_stdout=$(create_instance '{"name":"test"}'); then
-        printf 'FAIL command-substitution create unexpectedly succeeded for HTTP error\n'
+        selftest_fail 'command-substitution create unexpectedly succeeded for HTTP error'
     else
         _create_detail=$(create_failure_detail fallback)
         assert_eq 'create HTTP failure detail survives command substitution' 'create HTTP status=422' "$_create_detail"
-        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes response body\n'; count=$((count + 1)); }
+        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes response body\n'; count=$((count + 1)); } || selftest_fail 'create HTTP detail should exclude response body'
     fi
     _create_mode=subset-mismatch
     if _create_stdout=$(create_instance '{"name":"test","capabilities":{"browser":{"web":{"external":true}}}}'); then
-        printf 'FAIL command-substitution create unexpectedly succeeded for subset mismatch\n'
+        selftest_fail 'command-substitution create unexpectedly succeeded for subset mismatch'
     else
         _create_detail=$(create_failure_detail fallback)
         assert_eq 'create subset mismatch detail survives command substitution' 'create response did not match requested spec' "$_create_detail"
@@ -2047,13 +2051,13 @@ v0.5.2")
     [[ -f "$_cleanup_row_file" ]] && {
         assert_eq 'failed deletion remains in row tracking file' cleanup-fails "$(<"$_cleanup_row_file")"
     } || {
-        printf 'FAIL failed deletion row tracking file was removed\n'
+        selftest_fail 'failed deletion row tracking file was removed'
     }
     [[ "${RESULTS[0]}" == *'| cleanup-test | FAIL |'* ]] && {
         printf 'PASS cleanup failure changes passing row to FAIL\n'
         count=$((count + 1))
     } || {
-        printf 'FAIL cleanup failure did not change passing row to FAIL\n'
+        selftest_fail 'cleanup failure did not change passing row to FAIL'
     }
     assert_eq 'cleanup failure increments failure count' 1 "$FAILURES"
     unset -f delete_instance_via_api
@@ -2078,13 +2082,13 @@ v0.5.2")
         printf 'PASS successful cleanup removes row tracking file\n'
         count=$((count + 1))
     } || {
-        printf 'FAIL successful cleanup left row tracking file\n'
+        selftest_fail 'successful cleanup left row tracking file'
     }
     [[ "${RESULTS[0]}" == *'| ok-cleanup | PASS |'* ]] && {
         printf 'PASS successful cleanup leaves passing row unchanged\n'
         count=$((count + 1))
     } || {
-        printf 'FAIL successful cleanup changed passing row\n'
+        selftest_fail 'successful cleanup changed passing row'
     }
     assert_eq 'successful cleanup does not increment failures' 0 "$FAILURES"
     unset -f delete_instance_via_api
@@ -2104,7 +2108,7 @@ v0.5.2")
         printf 'PASS exact key match rejects LITELLM_API_KEY for LLM_API_KEY\n'
         count=$((count + 1))
     else
-        printf 'FAIL exact key match: LITELLM_API_KEY should not match LLM_API_KEY\n'
+        selftest_fail 'exact key match: LITELLM_API_KEY should not match LLM_API_KEY'
     fi
 
     # Test exact key match: LLM_API_KEY DOES match itself.
@@ -2120,7 +2124,7 @@ v0.5.2")
         printf 'PASS exact key match accepts LLM_API_KEY for LLM_API_KEY\n'
         count=$((count + 1))
     else
-        printf 'FAIL exact key match: LLM_API_KEY should match LLM_API_KEY\n'
+        selftest_fail 'exact key match: LLM_API_KEY should match LLM_API_KEY'
     fi
 
     # Test per-row cleanup bookkeeping: register_id writes to row ids file.
@@ -2140,10 +2144,10 @@ v0.5.2")
             printf 'PASS per-row cleanup bookkeeping (2 IDs in row file)\n'
             count=$((count + 1))
         else
-            printf 'FAIL per-row cleanup bookkeeping: expected 2 IDs, got %s\n' "$_line_count"
+            selftest_fail "per-row cleanup bookkeeping: expected 2 IDs, got $_line_count"
         fi
     else
-        printf 'FAIL per-row cleanup bookkeeping: row ids file missing\n'
+        selftest_fail 'per-row cleanup bookkeeping: row ids file missing'
     fi
     rm -f "$_row_ids_file" "$_test_state"
 
@@ -2180,7 +2184,7 @@ v0.5.2")
         printf 'PASS wait_records_gone empties\n'
         count=$((count + 1))
     else
-        printf 'FAIL wait_records_gone should succeed when lister empties\n'
+        selftest_fail 'wait_records_gone should succeed when lister empties'
     fi
     rm -f "$_wait_file"
 
@@ -2190,7 +2194,7 @@ v0.5.2")
     }
     local _wrg_output
     _wrg_output=$(wait_records_gone _fake_lister_never 2 1 2>&1) && {
-        printf 'FAIL wait_records_gone should time out on never-empty lister\n'
+        selftest_fail 'wait_records_gone should time out on never-empty lister'
     } || {
         printf 'PASS wait_records_gone times out\n'
         count=$((count + 1))
@@ -2205,7 +2209,69 @@ v0.5.2")
     assert_eq 'old state file has no recoverIds' '' "$_old_recover"
     rm -f "$_old_state"
 
-    printf '\nSelf-tests: %s passed\n' "$count"
+    # Deliberately fail an assertion, prove it returns nonzero and increments
+    # the failure count, then clear only this expected failure.
+    local _neg_before=$_st_fails _neg_rc=0
+    assert_eq 'deliberate negative self-test' 'expected-value' 'actual-value' || _neg_rc=$?
+    if [[ $_neg_rc -ne 0 && $_st_fails -eq $((_neg_before + 1)) ]]; then
+        printf 'PASS negative self-test proves failed assertions return nonzero\n'
+        count=$((count + 1))
+        _st_fails=$_neg_before
+    else
+        selftest_fail 'negative self-test: failed assertion did not return nonzero and increment failure count'
+    fi
+
+    # Test run_delete_row creates a delete-check instance when state is empty.
+    local _del_state _del_row
+    _del_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-delrow.XXXXXX")
+    printf '{"prefix":"delrow","ids":[]}\n' >"$_del_state"
+    STATE_PATH="$_del_state"
+    PREFIX=delrow
+    RESULTS=()
+    FAILURES=0
+    # Stub: create_instance always succeeds, returns a spec with an ID.
+    create_instance() {
+        printf '{"spec":{"id":"delrow-check","name":"delrow-delete-check"}}'
+        return 0
+    }
+    # Stub: ah_curl_short for validation.
+    ah_curl_short() {
+        printf '[{"spec":{"id":"delrow-check","name":"delrow-delete-check"}}]'
+    }
+    # Stub: ah_curl_wait for delete.
+    ah_curl_wait() { printf '204'; }
+    # Stub: kubectl get namespace (namespace gone).
+    kubectl() { [[ "$1" == "get" ]] && return 1; return 0; }
+    # Stub: wait_records_gone (records gone).
+    wait_records_gone() { return 0; }
+    _del_row=delete
+    run_delete_row
+    [[ "${RESULTS[0]}" == *'| delete | PASS |'* ]] && {
+        printf 'PASS delete row creates and deletes check instance when state is empty\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'delete row should pass when state is empty'
+    }
+    # Verify the ID was unregistered on success.
+    assert_eq 'delete row unregisters ID on success' '[]' "$(jq '.ids' "$_del_state")"
+    unset -f create_instance ah_curl_short ah_curl_wait kubectl wait_records_gone
+    rm -f "$_del_state" "$_del_state-row-delete.ids"
+
+    # Test run_delete_row error path: creation failure fails the row.
+    RESULTS=()
+    FAILURES=0
+    create_instance() { return 1; }
+    run_delete_row
+    [[ "${RESULTS[0]}" == *'| delete | FAIL |'* ]] && {
+        printf 'PASS delete row fails when check instance creation fails\n'
+        count=$((count + 1))
+    } || {
+        selftest_fail 'delete row should fail when check instance creation fails'
+    }
+    unset -f create_instance
+
+    printf '\nSelf-tests: %s passed, %s failure(s)\n' "$count" "$_st_fails"
+    (( _st_fails == 0 )) || return 1
 }
 
 # select_prev_tag_from_list selects the highest stable v* tag strictly below
@@ -2246,7 +2312,7 @@ parse_args() {
             --recover-timeout) (($# >= 2)) || die 'missing --recover-timeout value'; RECOVER_TIMEOUT=$2; shift 2 ;;
             --delete-record-timeout) (($# >= 2)) || die 'missing --delete-record-timeout value'; DELETE_RECORD_TIMEOUT=$2; shift 2 ;;
             --request-timeout) (($# >= 2)) || die 'missing --request-timeout value'; REQUEST_TIMEOUT=$2; shift 2 ;;
-            --self-test) run_self_test; exit 0 ;;
+            --self-test) run_self_test; exit $? ;;
             --help) usage; exit 0 ;;
             *) die "unknown argument: $1" ;;
         esac
