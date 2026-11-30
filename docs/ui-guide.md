@@ -384,7 +384,7 @@ The Advanced section contains:
 
 - **Runtime class** — which container runtime the pod runs under.
 - **Agent image** — the agent image (repository/tag, auto-filled from the agent's default on the Settings page). The toolbox image isn't here: it's the Toolbox row on the Capabilities step.
-- **Storage** — PVC sizes for the config, data and workspace volumes, and [volume retention](#volume-retention).
+- **Storage** — config/data/workspace size requests and [volume retention](#volume-retention). Persistent instances use PVCs for all three; task instances use `emptyDir` for config and data (unless restoring a saved config) and a PVC for workspace. Changing persistent-agent sizes can make the Helm update fail because StatefulSet claim templates are immutable; task workspace and restored-config PVCs are not resized by this edit path.
 - **Exposure** — the agent UI's public hostname (see [Hostnames](#hostnames)) and, for opencode, its server password.
 - **opencode.json** (opencode only) — see [Editing opencode.json](#editing-opencodejson).
 
@@ -393,7 +393,8 @@ with **Cancel**, **Next: Repositories**, and **Create** buttons. The **Create**
 button is available from any step so you can skip remaining steps.
 
 Name, agent type, mode, repositories and restored config can't be changed
-after creation. Everything else can be changed with **Edit**.
+after creation. Persistent agents can otherwise be edited, with caveats for
+storage sizes and code-server changes. Task instances cannot be edited.
 
 For OpenCode, Claude Code and Codex CLI, the Agent step's **Start from a saved
 config** picker is available in persistent and task mode. Admins see the
@@ -610,13 +611,16 @@ You can switch the toolbox on or off later with **Edit**. The instance shows
 ### Browser and headless browser in task mode
 
 In task mode, the browser section offers two mutually exclusive options:
-**Browser** (full, with noVNC) and **Browser (headless)** (CDP-only). The
-hostname field is hidden for both — the browser runs as a native Kubernetes
-sidecar (init container with `restartPolicy: Always`), terminated when the
-Job ends. The agent accesses it via CDP at `http://127.0.0.1:9222` inside
-the pod — no Service, Ingress, or public URL is created. Task-mode browser
-requires Kubernetes >= 1.29; on older clusters the create will fail with a
-clear version error.
+**Browser** (CDP-only in this mode) and **Browser (headless)** (also CDP-only).
+The hostname field is hidden for both — the browser runs as a native
+Kubernetes sidecar (init container with `restartPolicy: Always`) and stops
+when the Job's main container finishes, which can happen before the pod is
+deleted. The agent accesses it via CDP at
+`http://127.0.0.1:9222` inside the pod — no Browser Service, noVNC web UI,
+Ingress, or public URL is created. The dashboard may still list a Browser tab
+while the task pod runs, but there is no Service behind it. Task-mode browser
+requires Kubernetes >= 1.29; on older clusters create is rejected with a
+version error.
 
 For persistent agents, the **Browser** capability provides a full Chromium
 desktop visible in the agent page's Browser tab (and optionally over the
@@ -632,15 +636,17 @@ Selecting one browser automatically deselects the other.
 
 ![Volume retention selector in the Storage part of Advanced](images/volume-retention.png)
 
-**Volume retention**, under **Advanced → Storage** on the Agent step, decides what deleting the
-instance does to its data:
+**Volume retention**, under **Advanced → Storage** on the Agent step, controls
+what AgentHive does to eligible bound PVs before deleting the instance:
 
-- **Delete** (the default): the volumes are deleted with the instance. The
-  delete confirmation says it's permanent and not recoverable.
-- **Retain**: the PersistentVolumes behind the config, data, workspace and
-  code-server volumes are kept, as `Released`, after the instance and its
-  namespace are gone. The delete confirmation says they'll be kept and that
-  the build cache and local registry volumes are still deleted.
+- **Delete** (the default): AgentHive leaves the PV reclaim policy unchanged;
+  whether backing storage survives PVC deletion depends on the PV and
+  StorageClass reclaim behavior. The delete confirmation describes the action
+  as permanent.
+- **Retain**: AgentHive sets the PV reclaim policy to `Retain` for bound PVs
+  backing config, data, workspace, and code-server data. They remain as
+  `Released` after instance namespace deletion; BuildKit cache and registry
+  volumes are not included.
 
 ![Delete confirmation for an instance with Retain](images/volume-retention-delete.png)
 
@@ -711,10 +717,13 @@ In `auth.mode=none` everyone is admin, so field gating has no effect.
 ![Embedded terminal](images/terminal.png)
 
 Click an instance under **Agents** in the sidebar to open it. Persistent
-instances open on **TTY**; task-mode instances open on **Output**. Tasks also
-have **TTY**, **Bash**, and **Status** tabs while they run. Once a task
-succeeds or fails, TTY, Bash, and Browser remain visible but are disabled with
-the tooltip "Task finished: no running pod"; Status stays available.
+instances open on **TTY**; task-mode instances open on **Output**. Tasks can
+show **TTY**, **Bash**, **Browser** (if enabled), and **Status** tabs while
+they run. Task jobs run the agent non-interactively without a ttyd service,
+so the listed TTY tab cannot connect. Bash works while the pod is running.
+The Browser tab can be listed, but task-mode Browser has no Service or web UI.
+Once a task succeeds or fails, its pod tabs are disabled because no pod is
+running; Status stays available.
 
 - **Output** (task mode only) streams the live task log while it runs and
    shows its complete captured output after it finishes. The log fills the
@@ -740,18 +749,21 @@ the tooltip "Task finished: no running pod"; Status stays available.
   a bot for persistent agents and a checklist for one-shot tasks. The task
   tooltip includes its result and available run times. The table also shows a
   compact task timing line under the phase.
-- **TTY** is the agent's own terminal (Claude Code and Codex always; opencode
-  when its terminal is enabled), embedded with no extra login. The session
-  keeps running when you close the tab, and everyone who opens it shares
-  the same session.
+- **TTY** is the agent's own terminal (Claude Code and Codex in persistent
+  mode; opencode when its optional Terminal capability is enabled), embedded
+  with no extra login. Task-mode jobs run the agent non-interactively and
+  have no ttyd service, though the dashboard may list a TTY tab while the Job
+  runs; that tab cannot connect. In persistent mode, the session keeps
+  running when you close the tab, and viewers share the same session.
 - **Bash** is a shell in the agent container, started in `/workspace`. It
   runs as the agent's user (UID 1000), the same user the agent process
-  runs as. It shows an identity banner (e.g. `[agenthive] shell running
-  as uid 1000 (claude), HOME=/home/claude, bash`) at startup. Uses
-  `bash` when the toolbox is on, otherwise `sh`.
-- **Browser** (when enabled) is the Chromium sidecar's desktop, the same
-  browser the agent drives over CDP. In task mode, this tab is hidden
-  (the browser is CDP-only with no web UI).
+  runs as. It shows an identity banner at startup and uses Bash when
+  installed (for example, with the toolbox), otherwise `sh`. It can connect
+  to a running task pod too; after task completion, pod tabs cannot connect.
+- **Browser** (when enabled) is the Chromium sidecar's desktop in persistent
+  mode, the same browser the agent drives over CDP. Task mode has no browser
+  web UI or Service; the dashboard may still list a Browser tab while its
+  task pod runs, but it has no Service behind it.
 
   **Pod Security badge.** The agent page shows a shield badge next to the
   instance name indicating the namespace's Pod Security Standard level:

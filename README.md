@@ -50,7 +50,7 @@ open each agent's terminal, shell, IDE or browser right in the dashboard.
 | ![Embedded Claude Code terminal](docs/images/terminal.png) | ![New instance dialog](docs/images/new-instance.png) |
 | ![Hive view](docs/images/hive.png) | ![Harness page](docs/images/harness.png) |
 
-More in the [UI guide](docs/ui-guide.md).
+More in the [UI guide](docs/ui-guide.md) and [create/edit-agent guide](docs/create-edit-agent.md).
 
 ## Quick start
 

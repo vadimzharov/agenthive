@@ -57,11 +57,11 @@ backward compatibility but have no effect.
 
 **Persistent vs. ephemeral storage.** Persistent instances (StatefulSet)
 have PVCs for workspace, config, and data that survive pod restarts.
-Task-mode instances (Job) use a PVC for workspace only; config and data
-are `emptyDir` volumes that are discarded when the job completes
-(unless `restoreConfig` is enabled, which creates a standalone config
-PVC). Everything else (the agent process state, `/tmp`, other emptyDir
-volumes) is ephemeral in both modes.
+Task-mode instances (Job) use a PVC for workspace; config and data are
+`emptyDir` volumes unless a saved config is restored into a standalone
+config PVC. An `emptyDir` lasts until Kubernetes deletes the task pod, not
+merely until the Job reports completion. Everything else (agent process
+state, `/tmp`, and other `emptyDir` volumes) is ephemeral in both modes.
 
 ## Default isolation (what every instance gets)
 
