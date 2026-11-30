@@ -30,10 +30,13 @@ Mounted into every pod at `/opt/agent-runtime`, regardless of toolbox state.
 **Toolbox (optional, enabled by default).** The `agents/agent-tools` image
 adds `git`, `ssh`, `kubectl`, `helm`, `buildctl`, `crane`, compilers, and
 other development tools. Mounted at `/opt/agent-tools` only when the toolbox
-is enabled. When turned off, the agent can chat and edit files but cannot
-clone repositories, use SSH, or run capabilities that depend on toolbox
-binaries. AgentHive rejects the incompatible combination at create and update
-time (`validateToolbox` in `internal/instances/toolbox.go`).
+is enabled. When turned off, the agent can chat and edit files, but AgentHive
+rejects managed repository clones and attached SSH credentials, as well as
+capabilities that depend on toolbox binaries. This removes the toolbox's SSH
+client; a vendor image may still contain its own, so the platform restriction
+does not guarantee that SSH binaries or all SSH use are absent. AgentHive
+validates these restrictions at create and update time (`validateToolbox` in
+`internal/instances/toolbox.go`).
 
 **Agent images.** opencode uses the upstream `ghcr.io/anomalyco/opencode`
 image. Claude and Codex use the vendor `node:22-alpine` image, unmodified.
@@ -68,7 +71,7 @@ volumes) is ephemeral in both modes.
 | **ResourceQuota + LimitRange** | Fleet-wide defaults applied per namespace (`namespace.go:103-160`) |
 | **Default-deny ingress + allow rules** | `NetworkPolicy` denies all inbound traffic by default, then allows specific ports (4096, 7681, 8080, 5800) from configured sources. In `open` mode (default) any pod can reach those ports; in `restricted` mode only the agent's own namespace, its sandbox, the AgentHive namespace, and configured peers are allowed (`networkpolicy_multiuser.go:67-224`) |
 | **No Kubernetes API access** | `automountServiceAccountToken: false` at the pod level; SA token is mounted on the agent container only when an extension that needs cluster API access is enabled (e.g. k8s-sandbox) (`charts/agenthive-instance/templates/statefulset.yaml:83`) |
-| **Per-instance passwords** | opencode, ttyd, code-server, and browser each have their own generated password |
+| **Service credentials** | opencode HTTP auth and ttyd share the instance's server password; ttyd is present for Claude/Codex and optional for opencode. Enabled code-server and browser surfaces use separate capability passwords. AgentHive generates a value when one is not supplied, but supplied values may be reused, so passwords are not guaranteed to be distinct. |
 
 ### Known gaps
 
