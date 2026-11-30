@@ -18,7 +18,6 @@ COPY docs/guides/getting-started.md docs/guides/conventions.md docs/guides/worki
 COPY docs/images/ ./docs/images/
 COPY docs/js/iframe-worker-shim.js docs/js/iframe-worker-LICENSE.txt ./docs/js/
 COPY docs/mkdocs_hooks.py ./docs/mkdocs_hooks.py
-COPY hack/gen-docs-md.py ./hack/gen-docs-md.py
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
     && mkdocs build --strict
 

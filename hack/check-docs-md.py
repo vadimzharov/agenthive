@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate generated Markdown copies and llms.txt after mkdocs + gen-docs-md.
+"""Validate generated Markdown copies and llms.txt after mkdocs build.
 
 This script runs after ``mkdocs build --strict`` (which now generates the
 Markdown copies via the ``on_post_build`` hook) and performs independent
