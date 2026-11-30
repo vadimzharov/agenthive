@@ -2156,17 +2156,7 @@ func (s *Server) handleSetCapabilitySkill(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, fmt.Errorf("capability %q has no built-in skill", id))
 		return
 	}
-	current, err := s.agentSettings.GetHarnessSkills(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	all := make(map[string]string, len(current))
-	for name, skill := range current {
-		all[name] = skill.Content
-	}
-	all[info.Skill.Name] = req.Content
-	if err := s.agentSettings.SetHarnessSkills(r.Context(), all); err != nil {
+	if err := s.agentSettings.SetHarnessSkill(r.Context(), info.Skill.Name, req.Content); err != nil {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}

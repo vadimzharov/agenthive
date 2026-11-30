@@ -1097,6 +1097,13 @@ func (s *AgentSettingsStore) SetHarnessCapabilityLabels(ctx context.Context, lab
 // try again" -- retrying here instead means the frontend no longer has
 // to serialize unrelated saves against each other just to avoid that.
 func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate func(data map[string]string)) error {
+	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		mutate(data)
+		return nil
+	})
+}
+
+func (s *AgentSettingsStore) updateConfigMapDataWithError(ctx context.Context, mutate func(data map[string]string) error) error {
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
 		cm, err := s.client.CoreV1().ConfigMaps(s.namespace).Get(ctx, agentSettingsConfigMapName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
@@ -1108,7 +1115,9 @@ func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate fun
 				},
 				Data: map[string]string{},
 			}
-			mutate(cm.Data)
+			if err := mutate(cm.Data); err != nil {
+				return err
+			}
 			// Stamp updatedBy/updatedAt annotation (issue #223)
 			if actor := ActorFrom(ctx); actor != "" {
 				if cm.Annotations == nil {
@@ -1136,7 +1145,9 @@ func (s *AgentSettingsStore) updateConfigMapData(ctx context.Context, mutate fun
 		for k, v := range cm.Data {
 			before[k] = v
 		}
-		mutate(cm.Data)
+		if err := mutate(cm.Data); err != nil {
+			return err
+		}
 		// Stamp updatedBy/updatedAt annotation (issue #223) — per-key map.
 		if actor := ActorFrom(ctx); actor != "" {
 			if cm.Annotations == nil {
@@ -2052,6 +2063,42 @@ func (s *AgentSettingsStore) SetHarnessSkills(ctx context.Context, skills map[st
 		return fmt.Errorf("encoding harness skills: %w", err)
 	}
 	return s.setJSONKey(ctx, harnessSkillsKey, string(raw))
+}
+
+// SetHarnessSkill updates one built-in skill override within the ConfigMap
+// conflict retry, so concurrent edits to different skills cannot overwrite
+// one another. Blank or default content removes the override.
+func (s *AgentSettingsStore) SetHarnessSkill(ctx context.Context, name, content string) error {
+	defaults, err := defaultSkillContent()
+	if err != nil {
+		return err
+	}
+	def, ok := defaults[name]
+	if !ok {
+		return fmt.Errorf("unknown skill %q — edit it through the capability definition (PUT /api/capabilities/<id>)", name)
+	}
+	return s.updateConfigMapDataWithError(ctx, func(data map[string]string) error {
+		overrides := map[string]string{}
+		if raw := data[harnessSkillsKey]; raw != "" {
+			if err := json.Unmarshal([]byte(raw), &overrides); err != nil {
+				return fmt.Errorf("decoding saved harness skills: %w", err)
+			}
+		}
+		if overrides == nil {
+			overrides = map[string]string{}
+		}
+		if strings.TrimRight(content, "\n") == strings.TrimRight(def, "\n") || strings.TrimSpace(content) == "" {
+			delete(overrides, name)
+		} else {
+			overrides[name] = content
+		}
+		raw, err := json.Marshal(overrides)
+		if err != nil {
+			return fmt.Errorf("encoding harness skills: %w", err)
+		}
+		data[harnessSkillsKey] = string(raw)
+		return nil
+	})
 }
 
 // GetHarnessSkillOverride returns the saved override content for the given
