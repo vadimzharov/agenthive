@@ -59,6 +59,16 @@ export function taskChipCompactText(activeTask) {
   return queuedCount > 0 ? `+${queuedCount} queued` : null;
 }
 
+// Disclosure shown only on an explicit restart confirmation when a task
+// is currently running. Queued tasks remain persisted for after restart.
+export function restartTaskWarning(activeTask) {
+  if (activeTask?.status !== "Running") return null;
+  const warning = `This cancels the running task “${activeTask.preview || "untitled"}”.`;
+  if (!(activeTask.queuedCount > 0)) return warning;
+  const count = activeTask.queuedCount;
+  return `${warning} ${count} queued task${count === 1 ? "" : "s"} ${count === 1 ? "stays" : "stay"} queued and ${count === 1 ? "runs" : "run"} after the restart.`;
+}
+
 // Validate instructions length (bytes). Returns error message or null.
 export function validateInstructions(text) {
   const byteLen = new TextEncoder().encode(text).length;

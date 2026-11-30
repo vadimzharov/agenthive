@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, ListChecks, Power, Loader2 } from "lucide-react";
+import { Bot, ListChecks, Power } from "lucide-react";
 import { cn } from "../lib/utils";
 import { api } from "../lib/api";
 import { RestartBadge } from "./RestartDialog";
-import { taskChipText, taskChipCompactText } from "../lib/taskHelpers";
+import { HiveTaskChip } from "./HiveTaskChip";
 import { UpdateBadge } from "./InstanceTable";
 import { stepProgress, statusReason } from "./InstanceStatus";
 import { taskCompactLine } from "../lib/taskTimes";
@@ -503,18 +503,12 @@ function HubHex({ instance, pos, w, h, onRestart, onOpenAgentTab }) {
       ) : (
         <span className={cn("text-[10px]", PHASE_DOT[phase] || "text-muted-foreground")}>● {phase}</span>
       )}
-      {instance.spec.mode !== "task" && taskChipCompactText(instance.activeTask) && (
-        <button
-          type="button"
-          disabled={!onOpenAgentTab}
-          title={`${hubTip(instance, agentLabel, tipMode)}\nActive task: ${taskChipText(instance.activeTask)}`}
-          aria-label={`Open tasks for ${instance.spec.name}. ${taskChipText(instance.activeTask)}`}
-          className="inline-flex max-w-[96px] items-center justify-center gap-1 whitespace-nowrap rounded-full bg-emerald-950 text-emerald-300 font-medium px-1.5 py-0.5 text-[9px] disabled:cursor-default hover:enabled:opacity-80"
-          onClick={(e) => { e.stopPropagation(); onOpenAgentTab?.(instance, "tasks"); }}
-        >
-          {instance.activeTask.status === "Running" && <Loader2 className="h-2.5 w-2.5 shrink-0 animate-spin" />}
-          <span>{taskChipCompactText(instance.activeTask)}</span>
-        </button>
+      {instance.spec.mode !== "task" && (
+        <HiveTaskChip
+          instance={instance}
+          context={hubTip(instance, agentLabel, tipMode)}
+          onOpenAgentTab={onOpenAgentTab}
+        />
       )}
       <RestartBadge inst={instance} onRestart={onRestart} compact />
       <UpdateBadge updateAvailable={instance.updateAvailable} onUpdate={() => onSelect?.(instance)} onRestart={onRestart} inst={instance} compact />
