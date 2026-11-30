@@ -92,7 +92,7 @@ do not substitute an ID from another user's instance.
 INSTANCE_ID='<instance-id-from-your-create-response>'
 REQUEST_ID='<request-id-from-your-create-response>'
 status_file=$(mktemp)
-trap 'rm -f "$status_file"' EXIT HUP INT TERM
+trap 'rm -f "$status_file"' 0 HUP INT TERM
 attempt=0
 observed=
 while [ "$attempt" -lt 300 ]; do
@@ -167,7 +167,7 @@ below checks HTTP failures and times out after five minutes.
 wait_for_phase() {
   target_phase=$1
   status_file=$(mktemp)
-  trap 'rm -f "$status_file"' EXIT HUP INT TERM
+  trap 'rm -f "$status_file"' 0 HUP INT TERM
   attempt=0
   while [ "$attempt" -lt 150 ]; do
     attempt=$((attempt + 1))
@@ -190,17 +190,41 @@ wait_for_phase() {
   return 1
 }
 
-curl -sS -X POST "$AH/api/instances/$INSTANCE_ID/stop" \
-  -H "Authorization: Bearer $AH_TOKEN"
-wait_for_phase Stopped
+status_file=$(mktemp)
+trap 'rm -f "$status_file"' 0 HUP INT TERM
+http_status=$(curl -sS -o "$status_file" -w '%{http_code}' \
+  -X POST "$AH/api/instances/$INSTANCE_ID/stop" \
+  -H "Authorization: Bearer $AH_TOKEN") || {
+  rm -f "$status_file"
+  exit 1
+}
+if [ "$http_status" != 202 ]; then
+  printf 'POST stop failed with HTTP %s\n' "$http_status" >&2
+  rm -f "$status_file"
+  exit 1
+fi
+rm -f "$status_file"
+wait_for_phase Stopped || exit 1
 ```
 
 After the stop poll succeeds, start the instance:
 
 ```sh
-curl -sS -X POST "$AH/api/instances/$INSTANCE_ID/start" \
-  -H "Authorization: Bearer $AH_TOKEN"
-wait_for_phase Running
+status_file=$(mktemp)
+trap 'rm -f "$status_file"' 0 HUP INT TERM
+http_status=$(curl -sS -o "$status_file" -w '%{http_code}' \
+  -X POST "$AH/api/instances/$INSTANCE_ID/start" \
+  -H "Authorization: Bearer $AH_TOKEN") || {
+  rm -f "$status_file"
+  exit 1
+}
+if [ "$http_status" != 202 ]; then
+  printf 'POST start failed with HTTP %s\n' "$http_status" >&2
+  rm -f "$status_file"
+  exit 1
+fi
+rm -f "$status_file"
+wait_for_phase Running || exit 1
 ```
 
 Stop cancels active and queued persistent-agent tasks, scales supported
