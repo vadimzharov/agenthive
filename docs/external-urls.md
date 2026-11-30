@@ -13,15 +13,17 @@ reachable from any network that can reach the cluster's ingress controller.
 A hostname on a surface does **not** mean the agent's embedded UI is
 available there. For example, an opencode terminal URL (`-tty` suffix) is
 a separate TTY endpoint, not the opencode web UI. The embedded tabs
-(TTY, Browser, IDE) on the agent page always work regardless of external
-URLs.
+(TTY, Browser, IDE) on the agent page are only available when the
+corresponding capability is enabled and the instance workload is running.
+A hostname alone does not make an embedded surface available.
 
 ## Embedded vs. external capability surfaces
 
 Each capability that provides a web UI has two access modes:
 
-- **Embedded** — the tab on the agent page (e.g. Browser, IDE). Always
-  available to anyone who can open the agent page. No external URL needed.
+- **Embedded** — the tab on the agent page (e.g. Browser, IDE). Only
+  available when that capability is enabled and the instance is in a
+  running state. No external URL needed.
 - **External** — a public hostname routed through the cluster ingress.
   Requires the capability to be enabled **and** the surface's external
   toggle switched on. Only then do the Host and Password fields appear.
@@ -37,10 +39,10 @@ offers three options:
 
 1. **Custom hostname** — type any valid hostname in the Host field. Used as-is.
 2. **Generate default hostname** — tick the checkbox. The server generates
-   `hive-&lt;id&gt;-&lt;suffix&gt;.&lt;domain&gt;` where the ID is assigned
-   at creation time and the domain comes from Settings → Domain.
+   `hive-<id>-<suffix>.<domain>` where the ID is assigned at creation
+   time and the domain comes from Settings → Domain.
 3. **No hostname** — leave the field empty without ticking Generate. The
-   surface is accessible only through the embedded tab.
+   surface is accessible only through the embedded tab (if available).
 
 The available surfaces and their suffixes:
 
@@ -57,7 +59,7 @@ URL, clear the Host field and save. To change it, type a new hostname.
 ## Configuring the default domain
 
 **Settings → Domain** sets the fleet-wide domain used for generated
-hostnames. The pattern is `hive-&lt;id&gt;-&lt;suffix&gt;.&lt;domain&gt;`.
+hostnames. The pattern is `hive-<id>-<suffix>.<domain>`.
 
 Leaving the domain blank means no default hostname can be generated;
 hostnames can only be typed by hand.
@@ -71,10 +73,15 @@ generated hostname:
 - **Off** (default): new agents get no public hostname unless the create
   dialog explicitly asks for one. This is the secure default.
 - **On** (legacy): new agents automatically get a generated hostname for
-  every surface, matching the pre-v0.6 behavior.
+  every enabled surface, matching the pre-v0.6 behavior.
 
 Changing this setting only affects instances created after the change.
-Existing instances keep their current hostnames.
+Existing instances keep their current hostnames. However, when the
+setting is **On**, later updates that enable a new capability on an
+existing instance will generate a default hostname for that newly-enabled
+surface (only enabled and applicable surfaces are eligible; not every
+surface gets one). See `provisioner.go` `applyUpdateDefaultHosts` for
+the implementation.
 
 ## Existing instances
 
@@ -88,27 +95,39 @@ field for the relevant surface.
 - **No domain configured**: the Generate default hostname option is not
   available. You can still type a custom hostname manually.
 - **Task mode**: task instances never get generated hostnames. The create
-  dialog does not offer external URL controls for tasks. If a custom
-  hostname was typed, it is accepted but the browser and terminal run as
-  native Kubernetes sidecars with no public URL.
+  dialog does not offer external URL controls for tasks. A custom hostname
+  typed in the create dialog is accepted and stored, but the chart does
+  not render an Ingress or HTTPRoute for task-mode instances — the browser
+  and terminal run as native Kubernetes sidecars. The REST API's
+  `defaultHosts` field is rejected for task mode with a validation error
+  when a domain is not configured.
 
 ## Passwords and authentication
 
-When a surface has an external URL, it is protected by basic authentication
-(username and password shown beside the URL in the agents table). For
-opencode's main UI the username is `opencode`; for terminals and the
-browser it is `admin`. The IDE is password-only with no username.
+Each external surface uses its own basic authentication. The specific
+username and password depend on the surface and agent type. For exact
+configuration and risk details, see [security.md](security.md).
 
 Basic auth is a convenience, not a replacement for an authenticating proxy.
 For production deployments, place a real proxy (e.g. oauth2-proxy) in front
-of the ingress. See [security.md](security.md) for the threat model.
+of the ingress. A reachable ingress is only as restricted as your
+network policy allows; see `security.md` for `networkPolicy.exposedPorts`.
 
 ## Hostname conflicts
 
-If a hostname collides with an existing Ingress or HTTPRoute on the cluster,
+When an explicitly-set hostname collides with an existing Ingress or
+HTTPRoute on the cluster, or with another surface in the same instance,
 the create or edit dialog shows an amber warning. The operation is not
-blocked, but traffic may route to the wrong instance. Conflicting instances
-show **Degraded** on the Status tab with conflict details.
+blocked — you can proceed with "Save anyway" or "Create anyway" — but
+traffic may route to the wrong instance.
+
+After deployment, if the instance's workload is Running and a hostname
+conflict exists, the instance shows **Degraded** with the conflict
+details on the Status tab. The conflict is re-evaluated periodically
+(every 2 minutes for running instances, faster when a conflict is active).
+If the workload is already Degraded for another reason (e.g. a container
+crash), that reason takes precedence. Only conflicts on exposed hostname
+fields (non-empty hosts where the capability is enabled) are checked.
 
 ## API reference
 
