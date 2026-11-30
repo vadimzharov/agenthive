@@ -65,10 +65,11 @@ curl -sS -X POST "$AH/api/instances" \
 
 Create normally returns `202 Accepted` with an instance object and a
 `requestId`. Save its `spec.id` and `requestId` from the response. With
-`?wait=true`, create waits and returns `201 Created` when provisioning
-succeeds. Validation errors return `400`; an existing name returns `409`.
-An accepted create may later fail: inspect `applyError` after the request is
-observed.
+`?wait=true`, create waits until the controller applies the request and
+returns `201 Created` on success. This does not necessarily mean all workloads
+are ready: check `phase` separately for `Running`. Validation errors return
+`400`; an existing name returns `409`. An accepted create may later fail:
+inspect `applyError` after the request is observed.
 
 ## Read status and follow an accepted change
 
@@ -76,8 +77,10 @@ Use the ID from your create response. A caller only sees instances it may
 access; an inaccessible or missing instance returns `404`. The GET response
 is `200 OK`. The `requestId` identifies the latest accepted change;
 `observedRequestId` identifies the latest change the controller finished
-applying. A change is complete when these values match, and `applyError` tells
-whether it succeeded.
+applying. The controller has handled the request when these values match,
+and `applyError` tells whether the apply succeeded. Workload readiness is a
+separate status: inspect `phase` (normally `Running`) after the request is
+handled.
 
 The following shell fragment safely polls the instance created above. It
 does not enable shell tracing or print the Authorization header, fails on
@@ -90,7 +93,10 @@ INSTANCE_ID='<instance-id-from-your-create-response>'
 REQUEST_ID='<request-id-from-your-create-response>'
 status_file=$(mktemp)
 trap 'rm -f "$status_file"' EXIT HUP INT TERM
-while :; do
+attempt=0
+observed=
+while [ "$attempt" -lt 300 ]; do
+  attempt=$((attempt + 1))
   http_status=$(curl -sS -o "$status_file" -w '%{http_code}' "$AH/api/instances/$INSTANCE_ID" \
     -H "Authorization: Bearer $AH_TOKEN")
   if [ "$http_status" != 200 ]; then
@@ -99,11 +105,20 @@ while :; do
   fi
   observed=$(jq -r '.observedRequestId // ""' "$status_file")
   if [ "$observed" = "$REQUEST_ID" ]; then
+    apply_error=$(jq -r '.applyError // ""' "$status_file")
+    if [ -n "$apply_error" ]; then
+      printf 'instance apply failed: %s\n' "$apply_error" >&2
+      exit 1
+    fi
     jq '{phase, requestId, observedRequestId, applyError}' "$status_file"
     break
   fi
   sleep 2
 done
+if [ "$observed" != "$REQUEST_ID" ]; then
+  printf 'timed out waiting for request %s after 10 minutes\n' "$REQUEST_ID" >&2
+  exit 1
+fi
 ```
 
 For a simple status read at any later time:
@@ -130,8 +145,10 @@ curl -sS -X PUT "$AH/api/instances/$INSTANCE_ID" \
 ```
 
 An asynchronous update returns `202 Accepted` with a new `requestId`; follow
-that ID using the polling procedure above. Add `?wait=true` to wait for
-completion; a successful update then returns `200 OK`. Validation errors
+that ID using the polling procedure above. Add `?wait=true` to wait until the
+controller has applied the request; a successful update then returns
+`200 OK`. This does not necessarily mean the pod is `Running`: check `phase`
+separately for workload readiness. Validation errors
 return `400`, an inaccessible or missing instance returns `404`, and an
 instance still being created returns `409`. Pod-affecting changes may set
 `restartPending`; restart the instance when appropriate for the change.
@@ -140,17 +157,50 @@ Task-mode instances cannot be edited.
 ## Stop and start a persistent agent
 
 Stop and start requests have no body. They return `202 Accepted`; poll the
-instance until its phase is `Stopped` or `Running`. The transition phases are
-`Stopping` and `Starting`. A successful GET returns `200 OK`. Task-mode and
-still-provisioning instances cannot be stopped or started, and repeating a
-request when already in the target state returns `409`.
+instance until its phase reaches the requested state. The transition phases
+are `Stopping` and `Starting`. A successful GET returns `200 OK`. Task-mode
+and still-provisioning instances cannot be stopped or started, and repeating
+a request when already in the target state returns `409`. The bounded helper
+below checks HTTP failures and times out after five minutes.
 
 ```sh
+wait_for_phase() {
+  target_phase=$1
+  status_file=$(mktemp)
+  trap 'rm -f "$status_file"' EXIT HUP INT TERM
+  attempt=0
+  while [ "$attempt" -lt 150 ]; do
+    attempt=$((attempt + 1))
+    http_status=$(curl -sS -o "$status_file" -w '%{http_code}' \
+      "$AH/api/instances/$INSTANCE_ID" -H "Authorization: Bearer $AH_TOKEN")
+    if [ "$http_status" != 200 ]; then
+      printf 'GET instance failed with HTTP %s\n' "$http_status" >&2
+      return 1
+    fi
+    phase=$(jq -r '.phase // ""' "$status_file")
+    if [ "$phase" = "$target_phase" ]; then
+      jq '{phase, applyError}' "$status_file"
+      rm -f "$status_file"
+      return 0
+    fi
+    sleep 2
+  done
+  rm -f "$status_file"
+  printf 'timed out waiting for phase %s after five minutes\n' "$target_phase" >&2
+  return 1
+}
+
 curl -sS -X POST "$AH/api/instances/$INSTANCE_ID/stop" \
   -H "Authorization: Bearer $AH_TOKEN"
+wait_for_phase Stopped
+```
 
+After the stop poll succeeds, start the instance:
+
+```sh
 curl -sS -X POST "$AH/api/instances/$INSTANCE_ID/start" \
   -H "Authorization: Bearer $AH_TOKEN"
+wait_for_phase Running
 ```
 
 Stop cancels active and queued persistent-agent tasks, scales supported
