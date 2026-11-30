@@ -30,6 +30,7 @@ SETTINGS_REMOVED_KEYS_FILE=""
 FAILURES=0
 RESULTS=()
 CREATE_FAILURE_DETAIL=""
+CREATE_FAILURE_FILE=""
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
@@ -183,6 +184,7 @@ cleanup() {
     local status=$?
     cleanup_ids
     stop_port_forward
+    [[ -z "$CREATE_FAILURE_FILE" ]] || rm -f "$CREATE_FAILURE_FILE"
     # Restore settings if a backup exists (from a partially-run empty-settings row).
     if [[ -n "$SETTINGS_BACKUP_FILE" && -f "$SETTINGS_BACKUP_FILE" ]]; then
         if _restore_settings "$SETTINGS_BACKUP_FILE" && _settings_restored "$SETTINGS_BACKUP_FILE" "$SETTINGS_REMOVED_KEYS_FILE"; then
@@ -420,16 +422,19 @@ check_prefix_unused() {
 # The response JSON is printed to stdout on success.
 create_instance() {
     local payload=$1 timeout=${2:-300}
-    local http_code response id phase elapsed=0
+    local http_code response id phase elapsed=0 response_file
     CREATE_FAILURE_DETAIL=""
+    [[ -z "$CREATE_FAILURE_FILE" ]] || : >"$CREATE_FAILURE_FILE"
+    response_file=$(mktemp "${TMPDIR:-/tmp}/ah-response.XXXXXX")
+    chmod 600 "$response_file"
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
-    http_code=$(ah_curl_wait -o "${TMPDIR:-/tmp}/ah-response-$$.json" -w '%{http_code}' \
+    http_code=$(ah_curl_wait -o "$response_file" -w '%{http_code}' \
         -X POST "$AH/api/instances?wait=true" \
         -H 'Content-Type: application/json' -d "$payload") || true
-    response=$(cat "${TMPDIR:-/tmp}/ah-response-$$.json" 2>/dev/null || true)
-    rm -f "${TMPDIR:-/tmp}/ah-response-$$.json"
+    response=$(cat "$response_file" 2>/dev/null || true)
+    rm -f "$response_file"
 
     # Register the ID immediately, even on failure/timeout, so the trap can clean up.
     id=$(jq -r '.spec.id // empty' <<<"$response")
@@ -441,23 +446,26 @@ create_instance() {
         # Keep diagnostics safe for task logs and PR comments: API error bodies
         # can contain submitted values, so report only the HTTP status.
         CREATE_FAILURE_DETAIL="create HTTP status=$([[ -n "$http_code" ]] && printf '%s' "$http_code" || printf 'unknown')"
+        write_create_failure_detail
         return 1
     fi
 
     if [[ -z "$id" ]]; then
         CREATE_FAILURE_DETAIL='create response missing instance ID'
+        write_create_failure_detail
         return 1
     fi
 
     # Spec subset check (review point 3): compare scalars with ==, objects/arrays with contains.
     if ! check_spec_subset "$payload" "$response"; then
         CREATE_FAILURE_DETAIL='create response did not match requested spec'
+        write_create_failure_detail
         return 1
     fi
 
     # Poll to Running / Succeeded.
     while ((elapsed < timeout)); do
-        response=$(ah_curl_short "$AH/api/instances/$id") || { CREATE_FAILURE_DETAIL='instance read failed while waiting'; return 1; }
+        response=$(ah_curl_short "$AH/api/instances/$id") || { CREATE_FAILURE_DETAIL='instance read failed while waiting'; write_create_failure_detail; return 1; }
         phase=$(jq -r '.phase // empty' <<<"$response")
         if [[ "$phase" == Running || "$phase" == Succeeded ]]; then
             printf '%s\n' "$response"
@@ -465,13 +473,30 @@ create_instance() {
         fi
         if [[ "$phase" == Degraded || "$phase" == Failed ]]; then
             CREATE_FAILURE_DETAIL="instance phase=$phase"
+            write_create_failure_detail
             return 1
         fi
         sleep 5
         elapsed=$((elapsed + 5))
     done
     CREATE_FAILURE_DETAIL="instance wait timed out after ${timeout}s"
+    write_create_failure_detail
     return 1
+}
+
+# Persist only sanitized diagnostic labels/statuses. This file handoff survives
+# callers that run create_instance in command substitution subshells.
+write_create_failure_detail() {
+    [[ -n "$CREATE_FAILURE_FILE" ]] || return 0
+    printf '%s\n' "$CREATE_FAILURE_DETAIL" >"$CREATE_FAILURE_FILE"
+}
+
+create_failure_detail() {
+    local fallback=$1 detail=""
+    if [[ -n "$CREATE_FAILURE_FILE" && -s "$CREATE_FAILURE_FILE" ]]; then
+        detail=$(<"$CREATE_FAILURE_FILE")
+    fi
+    printf '%s' "${detail:-$fallback}"
 }
 
 # check_spec_subset verifies that every field in the request payload
@@ -550,7 +575,7 @@ create_headless_row() {
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" \
         '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -607,7 +632,7 @@ create_repo_row() {
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
         '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -641,7 +666,7 @@ run_capability_row() {
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
         '{name:$name,agentType:$agent,capabilities:{toolbox:{},($capability):{}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -808,7 +833,7 @@ run_codeserver_row() {
     payload=$(jq -n --arg name "$PREFIX-$row" --arg host "$PREFIX-$row-ide.$domain" \
         '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"code-server":{"ide":{"external":true,"host":$host}}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create, wait, or spec check failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -962,7 +987,7 @@ run_edit_restart() {
     local start=$SECONDS payload instance id old_uid new_uid row=edit-restart
     payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode"}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create failed}"
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1046,7 +1071,7 @@ run_stop_start() {
     # Create opencode with buildkit + sandbox
     payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{toolbox:{},buildkit:{},"k8s-sandbox":{}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create failed}"
+        fail_row "$row" "$((SECONDS-start))s" "$(create_failure_detail 'create failed')"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1251,7 +1276,7 @@ run_upgrade_rerender() {
             payload=$(jq '.capabilities.buildkit = {}' <<<"$payload")
         fi
         if ! instance=$(create_instance "$payload"); then
-            fail_row "$row" "$((SECONDS-start))s" "create $agent: ${CREATE_FAILURE_DETAIL:-create or spec verification failed}"
+            fail_row "$row" "$((SECONDS-start))s" "create $agent: $(create_failure_detail 'create or spec verification failed')"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
@@ -1570,7 +1595,7 @@ run_empty_settings_row() {
     sandbox_payload=$(jq -n --arg name "$PREFIX-$row-sandbox" \
         '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"k8s-sandbox":{}}}')
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "sandbox create failed: ${CREATE_FAILURE_DETAIL:-unknown create failure}"
+        fail_row "$row" "$((SECONDS-start))s" "sandbox create failed: $(create_failure_detail 'unknown create failure')"
         cleanup_row_ids "$row"
         _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
@@ -1608,7 +1633,7 @@ run_empty_settings_row() {
     registry_payload=$(jq -n --arg name "$PREFIX-$row-registry" \
         '{name:$name,agentType:"opencode",capabilities:{toolbox:{},registry:{}}}')
     if ! registry_instance=$(create_instance "$registry_payload"); then
-        fail_row "$row" "$((SECONDS-start))s" "registry create failed: ${CREATE_FAILURE_DETAIL:-unknown create failure}"
+        fail_row "$row" "$((SECONDS-start))s" "registry create failed: $(create_failure_detail 'unknown create failure')"
         cleanup_row_ids "$row"
         _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
@@ -1786,6 +1811,8 @@ append_controller_rbac_summary() {
 
 run_self_test() {
     local count=0
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
+    chmod 600 "$CREATE_FAILURE_FILE"
     assert_eq() {
         [[ "$2" == "$3" ]] || { printf 'FAIL %s: expected <%s>, got <%s>\n' "$1" "$2" "$3"; return 1; }
         printf 'PASS %s\n' "$1"
@@ -1894,6 +1921,49 @@ run_self_test() {
         printf 'PASS spec subset rejects incorrect nested setting\n'
         count=$((count + 1))
     fi
+
+    # Exercise the same command-substitution boundary used by matrix rows.
+    local _create_mode _create_stdout _create_detail
+    AH=http://self-test.invalid
+    local _create_state
+    _create_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-state.XXXXXX")
+    printf '{"prefix":"test","ids":[]}\n' >"$_create_state"
+    STATE_PATH=$_create_state
+    CURRENT_ROW=create-test
+    _create_mode=http-error
+    ah_curl_wait() {
+        local _out=""
+        while (($#)); do
+            if [[ "$1" == -o ]]; then _out=$2; shift 2; else shift; fi
+        done
+        if [[ "$_create_mode" == http-error ]]; then
+            printf '{"error":"sensitive request value"}' >"$_out"
+            printf '422'
+        else
+            printf '{"spec":{"id":"self-test-id","name":"test","capabilities":{"browser":{"web":{"external":false}}}}}' >"$_out"
+            printf '201'
+        fi
+    }
+    if _create_stdout=$(create_instance '{"name":"test"}'); then
+        printf 'FAIL command-substitution create unexpectedly succeeded for HTTP error\n'
+    else
+        _create_detail=$(create_failure_detail fallback)
+        assert_eq 'create HTTP failure detail survives command substitution' 'create HTTP status=422' "$_create_detail"
+        [[ "$_create_detail" != *sensitive* ]] && { printf 'PASS create HTTP detail excludes response body\n'; count=$((count + 1)); }
+    fi
+    _create_mode=subset-mismatch
+    if _create_stdout=$(create_instance '{"name":"test","capabilities":{"browser":{"web":{"external":true}}}}'); then
+        printf 'FAIL command-substitution create unexpectedly succeeded for subset mismatch\n'
+    else
+        _create_detail=$(create_failure_detail fallback)
+        assert_eq 'create subset mismatch detail survives command substitution' 'create response did not match requested spec' "$_create_detail"
+    fi
+    unset -f ah_curl_wait
+    rm -f "$CREATE_FAILURE_FILE"
+    CREATE_FAILURE_FILE=""
+    rm -f "$_create_state" "$_create_state-row-create-test.ids"
+    STATE_PATH=""
+    CURRENT_ROW=""
 
     # Test previous-tag selection (review point 6).
     # Simulate with canned tag list.
@@ -2098,6 +2168,8 @@ main() {
     fi
     check_guards
     make_state
+    CREATE_FAILURE_FILE=$(mktemp "${TMPDIR:-/tmp}/release-smoke-create-failure.XXXXXX")
+    chmod 600 "$CREATE_FAILURE_FILE"
     trap cleanup EXIT INT TERM
     start_port_forward
     check_prefix_unused
