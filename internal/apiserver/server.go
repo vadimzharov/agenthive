@@ -315,14 +315,6 @@ func (s *Server) routes() {
 	s.route("PUT /api/settings/harness-tool-images", admin, s.handleSetHarnessToolImages)
 	s.route("GET /api/settings/harness-runtime-image", admin, s.handleGetHarnessRuntimeImage)
 	s.route("PUT /api/settings/harness-runtime-image", admin, s.handleSetHarnessRuntimeImage)
-	s.route("GET /api/settings/harness-capability-images", admin, s.handleGetHarnessCapabilityImages)
-	s.route("PUT /api/settings/harness-capability-images", admin, s.handleSetHarnessCapabilityImages)
-	s.route("GET /api/settings/harness-capability-resources", admin, s.handleGetHarnessCapabilityResources)
-	s.route("PUT /api/settings/harness-capability-resources", admin, s.handleSetHarnessCapabilityResources)
-	s.route("GET /api/settings/harness-capability-labels", user, s.handleGetHarnessCapabilityLabels)
-	s.route("PUT /api/settings/harness-capability-labels", admin, s.handleSetHarnessCapabilityLabels)
-	s.route("GET /api/settings/harness-skills", admin, s.handleGetHarnessSkills)
-	s.route("PUT /api/settings/harness-skills", admin, s.handleSetHarnessSkills)
 
 	s.route("GET /api/settings/storage-class", admin, s.handleGetStorageClassSettings)
 	s.route("PUT /api/settings/storage-class", admin, s.handleSetStorageClassSettings)
@@ -333,14 +325,10 @@ func (s *Server) routes() {
 	s.route("GET /api/settings/routing", admin, s.handleGetRoutingSettings)
 	s.route("PUT /api/settings/routing", admin, s.handleSetRoutingSettings)
 
-	s.route("GET /api/settings/k8s-sandbox", admin, s.handleGetK8sSandboxSettings)
-	s.route("PUT /api/settings/k8s-sandbox", admin, s.handleSetK8sSandboxSettings)
 
 	s.route("GET /api/settings/capability-namespace-defaults", admin, s.handleGetCapabilityNamespaceDefaults)
 	s.route("PUT /api/settings/capability-namespace-defaults", admin, s.handleSetCapabilityNamespaceDefaults)
 
-	s.route("GET /api/settings/buildkit", user, s.handleGetBuildkitIsolationSettings)
-	s.route("PUT /api/settings/buildkit", admin, s.handleSetBuildkitIsolationSettings)
 
 	s.route("GET /api/settings/llm-endpoints", user, s.handleGetLLMEndpoints)
 	s.route("PUT /api/settings/llm-endpoints", admin, s.handleSetLLMEndpoints)
@@ -357,6 +345,7 @@ func (s *Server) routes() {
 	s.route("POST /api/capabilities/{id}/reset", admin, s.handleResetCapability)
 	s.route("GET /api/capabilities/{id}/fleet-settings", admin, s.handleGetCapabilityFleetSettings)
 	s.route("PUT /api/capabilities/{id}/fleet-settings", admin, s.handleSetCapabilityFleetSettings)
+	s.route("GET /api/capabilities/buildkit/isolation", user, s.handleGetBuildkitIsolationSettings)
 	// Pre-issue-#5 names for the same two routes, kept so existing API
 	// clients don't break.
 	s.route("GET /api/settings/litellm-endpoints", user, s.handleGetLLMEndpoints)
