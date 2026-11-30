@@ -164,13 +164,12 @@ def main():
         raise SystemExit("llms.txt product summary must be a single line")
 
     entry_lines = [line for line in llms_lines if re.search(r"\]\([^)]+\.md\)", line)]
-    entry_with_desc = re.compile(r"^\s*- \[[^\]]+\]\(([^)]+\.md)\)\s+—\s+\S.*$")
-    entry_no_desc = re.compile(r"^\s*- \[[^\]]+\]\(([^)]+\.md)\)\s*$")
+    entry_one_line = re.compile(r"^\s*- \[[^\]]+\]\(([^)]+\.md)\)\s+—\s+\S.*$")
     llms_page_refs = set()
     for line in entry_lines:
-        m = entry_with_desc.match(line) or entry_no_desc.match(line)
+        m = entry_one_line.match(line)
         if not m:
-            raise SystemExit(f"llms.txt page entry must be on one line: {line}")
+            raise SystemExit(f"llms.txt page entry must be on one line with description: {line}")
         llms_page_refs.add(m.group(1))
 
     for src_uri in expected_pages:
@@ -179,8 +178,18 @@ def main():
                 f"llms.txt missing one-line entry for nav page {src_uri}"
             )
 
-    if "### Product guide" not in llms_lines or "#### Guides" not in llms_lines:
+    # Verify all nav-derived section headings appear in llms.txt.
+    section_titles = collect_nav_sections(nav)
+    if not section_titles:
         raise SystemExit("llms.txt is missing nested navigation sections")
+    for title in section_titles:
+        found = any(
+            line.rstrip().endswith(f"### {title}") for line in llms_lines
+        )
+        if not found:
+            raise SystemExit(
+                f"llms.txt is missing nested navigation section: {title!r}"
+            )
 
     # ---- Check 5: guide pages present (getting-started, conventions) ----
     guides_present = [p for p in expected_pages if p.startswith("guides/")]
@@ -228,6 +237,25 @@ def collect_nav_paths(nav, out):
             collect_nav_paths(item, out)
     elif isinstance(nav, str):
         out.add(nav)
+
+
+def collect_nav_sections(nav, out=None):
+    """Recursively collect section titles from nav config.
+
+    A nav entry is a section (has a subtree) if its YAML value is a list;
+    entries with a string value are leaf pages and are not collected.
+    """
+    if out is None:
+        out = []
+    if isinstance(nav, dict):
+        for title, children in nav.items():
+            if isinstance(children, list):
+                out.append(title)
+                collect_nav_sections(children, out)
+    elif isinstance(nav, list):
+        for item in nav:
+            collect_nav_sections(item, out)
+    return out
 
 
 def parse_exclude_docs(text):
@@ -370,9 +398,9 @@ def _remove_llms_entry(site_dir, config_path):
             llms_path = os.path.join(site_dir, "llms.txt")
             with open(llms_path, encoding="utf-8") as f:
                 content = f.read()
-            # Remove the line that references this page (may have leading whitespace + list marker).
-            new_content = re.sub(rf"^\s*-\s*\[.*\]\({re.escape(p)}\)\s*$", "", content,
-                                 count=1, flags=re.MULTILINE)
+            # Remove the line that references this page (may have leading whitespace + list marker, optional description).
+            new_content = re.sub(rf"^\s*-\s*\[.*\]\({re.escape(p)}\).*\s*$", "", content,
+                                  count=1, flags=re.MULTILINE)
             if new_content != content:
                 with open(llms_path, "w", encoding="utf-8") as f:
                     f.write(new_content)
