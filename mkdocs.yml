@@ -22,6 +22,7 @@ nav:
       - Installation: installation.md
       - Using AgentHive:
           - UI guide: ui-guide.md
+          - Create and edit an agent: create-edit-agent.md
           - External URLs: external-urls.md
       - Security: security.md
       - Agent lifecycle: agent-lifecycle.md
