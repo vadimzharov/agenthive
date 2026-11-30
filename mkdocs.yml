@@ -23,6 +23,8 @@ nav:
       - UI guide: ui-guide.md
       - Security: security.md
       - Agent lifecycle: agent-lifecycle.md
+      - Administration:
+          - Storage: storage.md
   - API reference:
       - REST API: api.md
 theme:

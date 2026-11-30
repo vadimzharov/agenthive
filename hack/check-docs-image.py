@@ -10,6 +10,7 @@ if len(sys.argv) != 2:
 expected = {
     "app/docs/index.html",
     "app/docs/api/index.html",
+    "app/docs/storage/index.html",
     "app/docs/search/search_index.js",
     "app/docs/js/iframe-worker-shim.js",
     "app/docs/js/iframe-worker-LICENSE.txt",
@@ -31,4 +32,4 @@ with tarfile.open(sys.argv[1], "r") as image:
 missing = sorted(expected - found)
 if missing:
     raise SystemExit("docs image is missing: " + ", ".join(missing))
-print("built image contains docs index, API landing, offline search and local shim")
+print("built image contains docs index, API landing, storage page, offline search and local shim")

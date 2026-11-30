@@ -473,13 +473,10 @@ ConfigMaps those versions read, so they would see no instances at all.
 
 ## Backing up
 
-AgentHive's state is in its own namespace: the `AgentInstance` resources
-(one per instance), ConfigMaps (settings, credential metadata, name claims,
-task output), Secrets (credential values) and the saved-configs PVC. An
-etcd backup covers all but the PVC. With a resource-level tool such as
-Velero, include the `agentinstances.agenthive.io` resources and the CRD,
-not just ConfigMaps and Secrets. Each instance's own data lives in its
-`hive-<id>` namespace's PVCs.
+See the [Storage reference](storage.md) for a scoped inventory of AgentHive's
+Kubernetes objects and PVC-backed data. It is not a tested restore procedure;
+include the control-plane resources and persistent storage relevant to your
+installation in your established backup plan.
 
 ## Uninstalling
 
@@ -491,11 +488,14 @@ uninstalling AgentHive doesn't remove them. Then:
 helm uninstall agenthive -n agenthive
 ```
 
-The `agenthive-saved-configs` PVC is deleted with the release. Both CRDs
+The `agenthive-saved-configs` PVC is removed with the release; the backing
+PV outcome depends on its reclaim policy. Both CRDs
 (`agentinstances.agenthive.io` and `agentcapabilities.agenthive.io`) are
-**kept** (`helm.sh/resource-policy: keep`), so an uninstall can never take
-instance records or capability definitions with it. Remove them yourself
-once you're sure:
+**kept** (`helm.sh/resource-policy: keep`). Uninstall does not run instance
+teardown: records, instance namespaces, releases, workloads and dynamically
+managed objects can remain, without the controller managing them. Review the
+[Storage reference](storage.md) for the inventory and lifecycle limits before
+uninstalling. Remove the CRDs only after handling any remaining records:
 
 ```sh
 kubectl get agentinstances -A        # should be empty

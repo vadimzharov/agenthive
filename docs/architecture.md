@@ -176,6 +176,9 @@ record any more: if they find one that was never migrated (an upgrade that
 skipped v0.4.0), they refuse to start, change nothing, and name the records
 in the error.
 
+See [Storage](storage.md) for the current object inventory, sensitive-data
+boundaries and retention behavior.
+
 ### Instance identity: name, ID and namespace
 
 **An instance's name is a label, not a cluster object name** (since
