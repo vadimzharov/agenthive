@@ -9,10 +9,12 @@ serving it.
 - [The configurable harness](harness.md): how AgentHive assembles an isolated environment per instance.
 - [Install and upgrade AgentHive](installation.md)
 - [Use the admin UI](ui-guide.md)
+- [Create and edit an agent](create-edit-agent.md)
 - [External URLs](external-urls.md)
 - [Review the security model](security.md)
 - [Understand the instance lifecycle](agent-lifecycle.md)
 - [Understand storage and retention](storage.md)
+- [The configurable harness](harness.md): how AgentHive assembles an isolated environment per instance.
 
 ## API reference
 

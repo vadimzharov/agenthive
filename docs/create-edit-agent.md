@@ -43,36 +43,38 @@ dialog locks it with a "set at creation" indicator in edit mode.
   persistent volumes (config, data, workspace) and all available
   capabilities.
 - **Task** — a one-shot Job that runs once and exits. Requires
-  **Task instructions**. No generated public hostnames or interactive
-  TTY/Bash tabs. Browser runs CDP-only with no external web UI; enabling
-  it requires Kubernetes ≥ 1.29 for native sidecar support. Config and
-  data use `emptyDir` volumes; workspace uses a PVC so you can inspect
-  results or rerun the task. A restored config uses its own PVC.
-  [The storage guide](storage.md) has details.
+  **Task instructions**, for example: `Run the test suite and summarize
+  failures.` No generated public hostnames or interactive TTY/Bash tabs.
+  Browser runs CDP-only with no external web UI; enabling it requires
+  Kubernetes ≥ 1.29 for native sidecar support. Config and data use
+  `emptyDir` volumes; workspace uses a PVC so you can inspect results or
+  rerun the task. A restored config uses its own PVC. See
+  [Storage](storage.md) for details.
 
 ### LLM gateway
 
-Where the agent sends LLM requests:
+Set a Base URL and model list to use an OpenAI- or Anthropic-compatible
+gateway. You can pick a saved endpoint from Settings → LLM gateway
+endpoints (which fills these fields), or type them in as a custom URL.
+These values are copied into the instance; later edits to the saved
+endpoint do not change existing agents. Leave the fields empty to use
+the agent's own provider configuration.
 
-- **None** — the agent uses its own configuration (e.g. `opencode.json`
-  providers, or Claude Code / Codex CLI environment variables).
-- **Saved endpoint** — pick from LLM gateways pre-configured in
-  Settings → LLM gateway endpoints. Auto-fills the Base URL and model
-  list.
-- **Custom URL** — type a Base URL and model list by hand.
+AgentHive does not store the gateway API key in the endpoint. Attach the
+credential expected by your provider and auth method; see
+[Credentials](#step-5-credentials).
 
-The API key is never stored in the gateway endpoint itself. It reaches
-each instance as an attached env credential — see the
-[Credentials](#step-5-credentials) step below.
-
-**LLM set default** (opencode only). When checked, the LiteLLM provider
-becomes the default model provider in `opencode.json`. This is a
-create-only setting — it cannot be toggled after creation.
+**LLM set default** (opencode only). When checked, the configured gateway
+provider/model is selected by default for new opencode sessions. This is
+a create-only setting; after creation, change the model in `opencode.json`
+or the opencode UI.
 
 ### Runtime class
 
-Optional. gVisor or Kata for stronger process isolation. Changeable
-after creation — the pod rolls with the new class on the next update.
+Optional. gVisor or Kata can add process isolation when configured on
+your cluster. Changeable after creation. Runtime classes are not a
+complete security boundary; see [Security notes](security.md) for the
+threat model.
 
 ### Agent image
 
@@ -94,22 +96,25 @@ Two delivery modes are available:
 When the toolbox is off, the agent can still chat and edit files, but
 AgentHive rejects managed repository clones, attached SSH credentials,
 and capabilities that depend on toolbox binaries. See
-[The configurable harness](harness.md) for the full security model.
+[The configurable harness](harness.md) for the full security model and
+known gaps.
 
 ### Storage
 
-Three volumes, sized independently:
+For persistent agents, three PVC sizes can be set independently:
 
-| Volume | Purpose | Survives restart? |
-|---|---|---|
-| **Config** | Agent config files (e.g. `opencode.json`, Claude/Codex settings) | Persistent: PVC. Task: `emptyDir` (unless restoring a saved config) |
-| **Data** | Persistent agent state | Persistent: PVC. Task: `emptyDir` |
-| **Workspace** | Cloned repos, working files | Persistent: PVC. Task: PVC |
+| Volume | Purpose | Persistent agent | Task mode |
+|---|---|---|---|
+| **Config** | Agent config files and login state | PVC; survives pod restart | `emptyDir`, unless restored from a saved config (then a PVC) |
+| **Data** | Agent data/state | PVC; survives pod restart | `emptyDir`; discarded with the Job pod |
+| **Workspace** | Cloned repositories and working files | PVC; survives pod restart | PVC; available for inspection and reruns |
 
-The StorageClass is **create-only** — Kubernetes does not allow changing
-it on a running StatefulSet volume claim template. See
-[Storage](storage.md) for retention behavior and the full volume
-inventory.
+Task mode uses the workspace size setting for its workspace PVC; config
+and data are ephemeral unless config is restored. Persistent volume size
+fields can be changed later, subject to storage-provider support for PVC
+expansion. The StorageClass is **create-only** — Kubernetes does not allow
+changing it on a running StatefulSet volume claim template. See
+[Storage](storage.md) for retention behavior and the full volume inventory.
 
 ### Volume retention
 
@@ -121,7 +126,10 @@ Changeable after creation, but only takes effect at delete time.
 
 ### Exposure
 
-The public hostname for the agent's UI. Three options:
+For persistent agents, the main UI hostname (opencode web UI or the
+Claude/Codex terminal). Capability surfaces such as Browser and code-server
+have their own external-host controls in the Capabilities step. Three
+hostname choices:
 
 1. **Custom hostname** — type any valid hostname.
 2. **Generate default hostname** — `hive-<id>-<suffix>.<domain>`, where
@@ -135,9 +143,12 @@ default-exposure settings, and conflict handling.
 
 ### Server password
 
-A password that protects the agent's UI surfaces (opencode web UI, ttyd,
-browser). If left blank, AgentHive generates one. Changeable after
-creation.
+A password for the agent's main UI and terminal. If left blank,
+AgentHive generates one. Browser and code-server surfaces have their own
+credentials. Passwords are a convenience, not internet-grade authentication;
+put a real authenticating proxy in front of exposed surfaces. See
+[External URLs](external-urls.md#passwords-and-authentication) and
+[Security notes](security.md). Changeable after creation.
 
 ### opencode.json (opencode only)
 
@@ -182,20 +193,23 @@ only.
 
 ![Capabilities step](images/new-instance-capabilities.png)
 
-Each capability is independently toggleable. The table below describes
-every capability that can be enabled on an instance.
+Each capability is independently toggleable. The toolbox is enabled by
+default; opencode's optional Terminal is pre-added for persistent agents.
+Claude Code and Codex have their terminal as their built-in primary UI.
+Other capabilities start off unless you add them. The table describes
+what each adds and whether it is available in each mode.
 
-| Capability | Modes | Requires toolbox | What it adds |
-|---|---|---|---|
-| **Toolbox** | persistent, task | — | `git`, `ssh`, `kubectl`, `helm`, `buildctl`, compilers, etc. |
-| **Terminal** | persistent, task | No | ttyd+tmux terminal. Built-in for Claude/Codex (cannot be removed). Optional for opencode. |
-| **Browser** | persistent, task | Yes | Chromium sidecar with noVNC web UI. CDP at `127.0.0.1:9222`. Mutually exclusive with Browser (headless). |
-| **Browser (headless)** | persistent, task | Yes | CDP only, no web UI. Mutually exclusive with Browser. |
-| **code-server IDE** | persistent only | No | VS Code web IDE sharing the workspace PVC. Requires an external host. |
-| **Docker build** | persistent, task | Yes | `buildkitd` in a separate `hive-<id>-build` namespace. Default isolation: rootless. |
-| **Container registry** | persistent, task | Yes | `registry:2` in a separate `hive-<id>-registry` namespace. Unauthenticated push target. |
-| **K8s Sandbox** | persistent, task | Yes | Admin access to `hive-<id>-sandbox`. Quota, auto-delete. Requires admin role by default. |
-| **K8s Awareness** | persistent, task | No | Informational skill only. No sidecars, no API access. |
+| Capability | Modes | Requires toolbox | Can edit later? | What it adds |
+|---|---|---|---|---|
+| **Toolbox** | persistent, task | — | Yes | Adds `git`, `ssh`, compilers, `kubectl`, `helm`, `buildctl`, and `crane`. Keep it on for repository clones and tool-dependent capabilities; disabling limits tools but does not sandbox code. |
+| **Terminal** | persistent, task | No | opencode: yes; Claude/Codex: no | ttyd+tmux shell access. Built-in for Claude/Codex; optional for opencode. Task mode has no interactive terminal tab. |
+| **Browser** | persistent, task | Yes | Yes | Chromium sidecar with noVNC view for you and CDP for the agent. Adds a browser process/resources to the agent pod. Chromium's own sandbox is disabled under restricted PSA; see [Security notes](security.md). |
+| **Browser (headless)** | persistent, task | Yes | Yes | Chromium sidecar for agent-driven CDP only; no web UI. Same browser security trade-off. Mutually exclusive with Browser. |
+| **code-server IDE** | persistent only | No | Yes, may require care | VS Code web IDE sharing workspace, with its own data PVC. Requires an external host for direct access; enabling/disabling it may hit immutable StatefulSet volume changes. |
+| **Docker build** | persistent, task | Yes | Yes | Adds buildkitd, cache storage, and a separate `hive-<id>-build` namespace. Use it to build images; rootless is default, but the namespace is PSA `privileged` and seccomp/AppArmor are Unconfined. Other isolation modes are configurable. |
+| **Container registry** | persistent, task | Yes | Yes | Adds registry and storage in `hive-<id>-registry`; an unauthenticated in-cluster push target for builds. NetworkPolicy isolation depends on CNI enforcement. |
+| **K8s Sandbox** | persistent, task | Yes | Yes | Adds `hive-<id>-sandbox`, quota, and scoped admin access for deploying workloads there. Use for Kubernetes testing; not an absolute escape boundary. Admin-only by default. |
+| **K8s Awareness** | persistent, task | No | Yes | Adds an informational skill only; no sidecar or API access. |
 
 ![Capability picker](images/new-instance-capability-picker.png)
 
@@ -206,11 +220,9 @@ every capability that can be enabled on an instance.
 
 ### Browser choice
 
-![Browser vs headless browser choice](images/create-browser-choice.png)
-
 Browser (full) provides a noVNC web UI visible on the agent page and,
 optionally, an external URL. Browser (headless) provides CDP only, for
-agent-driven web automation.
+agent-driven web automation. They are mutually exclusive.
 
 ### Build and sandbox notes
 
@@ -219,7 +231,8 @@ Pod Security Admission, resource quotas, and network policies. Buildkit
 runs at PSA `privileged` by default (required for rootless buildkitd's
 Unconfined seccomp/AppArmor). K8s Sandbox runs at PSA `restricted`.
 See [The configurable harness](harness.md) and
-[Security notes](security.md) for the full threat model.
+[Security notes](security.md) for the full threat model, including
+namespace isolation, known gaps, and the RBAC impact.
 
 ## Step 4: Skills
 
@@ -246,7 +259,7 @@ Three credential types, attached per instance:
 | Kind | Purpose | Write-only? |
 |---|---|---|
 | **SSH deploy key** | Clone repositories at creation | Yes |
-| **Environment secrets** | Key/value pairs in the agent's environment (e.g. `LLM_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GH_TOKEN`) | Yes |
+| **Environment secrets** | Key/value pairs in the agent's environment (e.g. `LLM_API_KEY`, `ANTHROPIC_API_KEY`, `GH_TOKEN`) | Yes |
 | **Registry credentials** | Container registry login for Docker build | Yes |
 
 Credential values are never returned from the API or shown in the UI.
@@ -260,7 +273,8 @@ discloses its value to every user who can attach it. See
 
 ### LLM API key
 
-Each agent type expects a specific env credential name:
+Each agent type expects a specific env credential name when using a
+gateway:
 
 - **opencode**: `LLM_API_KEY` — used for any provider that LiteLLM or
   opencode's config references.
@@ -269,12 +283,12 @@ Each agent type expects a specific env credential name:
 - **Codex CLI**: `LLM_API_KEY` — the OpenAI-compatible API key for the
   gateway or direct provider.
 
-The exact credential name depends on the provider and authentication
-method — these are the defaults when using an LLM gateway endpoint.
+These are the default credential names for gateway use; custom endpoints
+or authentication methods may use different names.
 
 ## Step 6: Review
 
-![Review step](images/new-instance-review.png)
+![Review step — summary with pod security level](images/new-instance-review.png)
 
 The final step shows a summary of all choices, grouped by area, with
 pod security level and reason. In edit mode, a pending changes diff
@@ -283,7 +297,7 @@ shows what will change.
 The Create (or Save) button is disabled until all required fields are
 valid, with a red explanation for any blocking issue. Missing
 credentials and skills show an explicit warning.
-![Missing credential warning](images/edit-missing-reference.png)
+![Missing credential warning — credential no longer exists](images/edit-missing-reference.png)
 
 ## After creating
 
@@ -354,13 +368,15 @@ Task mode has additional behavior beyond the create-only fields:
 
 - **Task instructions** are required and create-only. On re-run, the
   instructions can be updated.
-- **No generated hostnames** — task instances never get public URLs.
-- **Browser is headless-only** — the browser runs as a CDP sidecar for
-  the agent, not a web UI.
+- **No generated hostnames** — task instances never get public URLs, and
+  no interactive TTY/Bash tabs are available after completion.
+- **Browser is CDP-only** — the browser runs as a sidecar for the agent
+  to drive over CDP; there is no noVNC web UI or external browser URL.
+  Requires Kubernetes ≥ 1.29 for native sidecar support.
 - **Config and data volumes are ephemeral** — they use `emptyDir` and
   are discarded when the job completes (unless restoring a saved config).
 - **Workspace survives** — the workspace PVC persists for post-mortem
-  inspection.
+  inspection and reruns.
 - **Re-run** — a finished task can be re-run with the same or updated
   instructions. The re-run creates a new Job reusing the same namespace.
 
