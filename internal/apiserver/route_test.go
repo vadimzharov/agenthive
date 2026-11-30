@@ -12,7 +12,9 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -234,6 +236,8 @@ var goldenRoutes = []struct {
 	sensitive bool
 }{
 	{"GET /healthz", public, false},
+	{"GET /docs", public, false},
+	{"GET /docs/{path...}", public, false},
 	{"GET /api/version", public, false},
 	{"GET /api/auth/me", user, false},
 	{"GET /api/auth/config", public, false},
@@ -1112,5 +1116,187 @@ func TestTokenAuthOnlyOnProxyRoutes(t *testing.T) {
 	s.mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/other/terminal/t/"+token+"/", nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want 401", rec.Code)
+	}
+}
+
+func TestDocsPublicRoutesCachingAndScope(t *testing.T) {
+	docsDir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(docsDir, "api"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(docsDir, "assets"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{
+		"index.html":                     "docs home",
+		"api/index.html":                 "api reference",
+		"assets/app.0123456789abcdef.js": "hashed asset",
+		"assets/site.js":                 "unhashed asset",
+	} {
+		if err := os.WriteFile(filepath.Join(docsDir, name), []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	webDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("admin UI"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		id   Identity
+	}{
+		{name: "anonymous", id: Identity{}},
+		{name: "local session", id: Identity{Subject: "local:alice", Via: "local", Role: "admin"}},
+		{name: "full API key", id: Identity{Subject: "key:full", Via: "api-key", APIKeyID: "full", APIKeyScope: "full", Role: "admin"}},
+		{name: "read-only API key", id: Identity{Subject: "key:read", Via: "api-key", APIKeyID: "read", APIKeyScope: "read-only", Role: "user"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newAuthTestServer()
+			s.docsDir, s.webDir = docsDir, webDir
+			s.authMode = AuthModeLocal
+			s.authenticator = &fakeAuthenticator{id: tc.id}
+			s.route("GET /docs", public, s.handleDocsRedirect)
+			s.route("GET /docs/{path...}", public, s.handleDocs)
+			s.route("GET /{path...}", public, s.handleStatic)
+			s.route("GET /api/version", public, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("version")) })
+
+			redirect := httptest.NewRecorder()
+			s.mux.ServeHTTP(redirect, httptest.NewRequest(http.MethodGet, "/docs", nil))
+			if redirect.Code != http.StatusPermanentRedirect || redirect.Header().Get("Location") != "/docs/" {
+				t.Fatalf("/docs = %d Location %q, want 308 /docs/", redirect.Code, redirect.Header().Get("Location"))
+			}
+			for _, tc := range []struct{ path, body string }{{"/docs/", "docs home"}, {"/docs/api/", "api reference"}, {"/docs/assets/site.js", "unhashed asset"}} {
+				rec := httptest.NewRecorder()
+				s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+				if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.body) {
+					t.Errorf("%s = %d %q, want content %q", tc.path, rec.Code, rec.Body.String(), tc.body)
+				}
+			}
+		})
+	}
+
+	s := newAuthTestServer()
+	s.docsDir, s.webDir = docsDir, webDir
+	s.route("GET /docs", public, s.handleDocsRedirect)
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+	s.route("GET /api/version", public, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("version")) })
+	s.route("GET /{path...}", public, s.handleStatic)
+	missing := httptest.NewRecorder()
+	s.mux.ServeHTTP(missing, httptest.NewRequest(http.MethodGet, "/docs/not-a-page", nil))
+	if missing.Code != http.StatusNotFound || missing.Header().Get("Cache-Control") != "no-store" || strings.Contains(missing.Body.String(), "admin UI") {
+		t.Fatalf("missing docs page = %d, cache %q, body %q; want uncached 404 without SPA fallback", missing.Code, missing.Header().Get("Cache-Control"), missing.Body.String())
+	}
+	missingAsset := httptest.NewRecorder()
+	s.mux.ServeHTTP(missingAsset, httptest.NewRequest(http.MethodGet, "/docs/assets/missing.js", nil))
+	if missingAsset.Code != http.StatusNotFound || missingAsset.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("missing asset = %d Cache-Control %q, want no-store 404", missingAsset.Code, missingAsset.Header().Get("Cache-Control"))
+	}
+	methodDenied := httptest.NewRecorder()
+	s.mux.ServeHTTP(methodDenied, httptest.NewRequest(http.MethodPost, "/docs/", nil))
+	if methodDenied.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /docs/ = %d, want 405", methodDenied.Code)
+	}
+	traversal := httptest.NewRecorder()
+	s.mux.ServeHTTP(traversal, httptest.NewRequest(http.MethodGet, "/docs/../secret", nil))
+	if traversal.Code == http.StatusOK && strings.Contains(traversal.Body.String(), "secret") {
+		t.Fatal("docs traversal served a file outside the docs root")
+	}
+	secretFile := filepath.Join(t.TempDir(), "outside.html")
+	if err := os.WriteFile(secretFile, []byte("outside secret"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretFile, filepath.Join(docsDir, "linked.html")); err != nil {
+		t.Fatal(err)
+	}
+	symlink := httptest.NewRecorder()
+	s.mux.ServeHTTP(symlink, httptest.NewRequest(http.MethodGet, "/docs/linked.html", nil))
+	if symlink.Code != http.StatusNotFound || strings.Contains(symlink.Body.String(), "outside secret") {
+		t.Fatalf("docs symlink escape = %d %q, want 404", symlink.Code, symlink.Body.String())
+	}
+	asset := httptest.NewRecorder()
+	s.mux.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, "/docs/assets/app.0123456789abcdef.js", nil))
+	if got := asset.Header().Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Fatalf("hashed asset Cache-Control = %q", got)
+	}
+	page := httptest.NewRecorder()
+	s.mux.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/docs/", nil))
+	if page.Header().Get("ETag") == "" || page.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("HTML headers: ETag %q Cache-Control %q", page.Header().Get("ETag"), page.Header().Get("Cache-Control"))
+	}
+	conditional := httptest.NewRequest(http.MethodGet, "/docs/", nil)
+	conditional.Header.Set("If-None-Match", page.Header().Get("ETag"))
+	notModified := httptest.NewRecorder()
+	s.mux.ServeHTTP(notModified, conditional)
+	if notModified.Code != http.StatusNotModified {
+		t.Fatalf("conditional HTML status = %d, want 304", notModified.Code)
+	}
+	ui := httptest.NewRecorder()
+	s.mux.ServeHTTP(ui, httptest.NewRequest(http.MethodGet, "/", nil))
+	if ui.Code != http.StatusOK || !strings.Contains(ui.Body.String(), "admin UI") {
+		t.Fatalf("root UI = %d %q", ui.Code, ui.Body.String())
+	}
+	api := httptest.NewRecorder()
+	s.mux.ServeHTTP(api, httptest.NewRequest(http.MethodGet, "/api/version", nil))
+	if api.Code != http.StatusOK || api.Body.String() != "version" {
+		t.Fatalf("API route = %d %q", api.Code, api.Body.String())
+	}
+}
+
+func TestDocsMissingConfiguredDirectoryReturnsNotFound(t *testing.T) {
+	s := newAuthTestServer()
+	s.docsDir = filepath.Join(t.TempDir(), "missing-docs")
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs/", nil))
+	if rec.Code != http.StatusNotFound || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("missing configured docs directory = %d Cache-Control %q, want no-store 404", rec.Code, rec.Header().Get("Cache-Control"))
+	}
+}
+
+func TestDocsRouteClassifiedForReadOnlyKeys(t *testing.T) {
+	for _, pattern := range []string{"GET /docs", "GET /docs/{path...}"} {
+		allowed, ok := readOnlyAllowedPatterns[pattern]
+		if !ok || !allowed {
+			t.Errorf("%q classification = %v, present %v; want allowed for read-only keys", pattern, allowed, ok)
+		}
+	}
+}
+
+func TestDocsAccessibleWithLocalSession(t *testing.T) {
+	docsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(docsDir, "index.html"), []byte("local session docs"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	client := fake.NewSimpleClientset()
+	local := NewLocalAuthenticator(client, "test", "users", []string{"alice"}, []byte("test-session-key-must-be-32-bytes!!"), nil)
+	hash, err := bcrypt.GenerateFromPassword([]byte("test-password"), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local.parseAndStore(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "users"}, Data: map[string][]byte{"htpasswd": []byte("alice:" + string(hash))}})
+	s := newAuthTestServer()
+	s.docsDir = docsDir
+	s.SetLocalAuth(local)
+	s.route("GET /docs", public, s.handleDocsRedirect)
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
+	login := httptest.NewRecorder()
+	loginReq := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(`{"username":"alice","password":"test-password"}`))
+	loginReq.Header.Set("Content-Type", "application/json")
+	local.HandleLogin(login, loginReq)
+	if login.Code != http.StatusOK {
+		t.Fatalf("local login = %d %s", login.Code, login.Body.String())
+	}
+	cookies := login.Result().Cookies()
+	if len(cookies) == 0 {
+		t.Fatal("local login did not issue a session cookie")
+	}
+	req := httptest.NewRequest(http.MethodGet, "/docs/", nil)
+	req.AddCookie(cookies[0])
+	response := httptest.NewRecorder()
+	s.Handler().ServeHTTP(response, req)
+	if response.Code != http.StatusOK || response.Body.String() != "local session docs" {
+		t.Fatalf("docs with local session = %d %q", response.Code, response.Body.String())
 	}
 }

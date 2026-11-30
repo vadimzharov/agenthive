@@ -636,7 +636,7 @@ page, not this one.
 
 The UI doesn't list or restore retained volumes. Find them with
 `kubectl get pv -l agenthive.io/instance=<name>`; see
-[Retained volumes](architecture.md#retained-volumes) for recovering and
+[Retained volumes](https://github.com/vadimzharov/agenthive/blob/main/docs/architecture.md#retained-volumes) for recovering and
 deleting them.
 
 ### Hostnames
