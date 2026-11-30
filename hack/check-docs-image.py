@@ -25,8 +25,9 @@ with tarfile.open(sys.argv[1], "r") as image:
         layer_data = image.extractfile(layer_path)
         with tarfile.open(fileobj=layer_data, mode="r|*") as contents:
             for member in contents:
-                if member.name in expected:
-                    found.add(member.name)
+                name = member.name.lstrip("./")
+                if name in expected:
+                    found.add(name)
 missing = sorted(expected - found)
 if missing:
     raise SystemExit("docs image is missing: " + ", ".join(missing))

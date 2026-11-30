@@ -1192,10 +1192,27 @@ func TestDocsPublicRoutesCachingAndScope(t *testing.T) {
 	if missingAsset.Code != http.StatusNotFound || missingAsset.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("missing asset = %d Cache-Control %q, want no-store 404", missingAsset.Code, missingAsset.Header().Get("Cache-Control"))
 	}
+	methodDenied := httptest.NewRecorder()
+	s.mux.ServeHTTP(methodDenied, httptest.NewRequest(http.MethodPost, "/docs/", nil))
+	if methodDenied.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /docs/ = %d, want 405", methodDenied.Code)
+	}
 	traversal := httptest.NewRecorder()
 	s.mux.ServeHTTP(traversal, httptest.NewRequest(http.MethodGet, "/docs/../secret", nil))
 	if traversal.Code == http.StatusOK && strings.Contains(traversal.Body.String(), "secret") {
 		t.Fatal("docs traversal served a file outside the docs root")
+	}
+	secretFile := filepath.Join(t.TempDir(), "outside.html")
+	if err := os.WriteFile(secretFile, []byte("outside secret"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secretFile, filepath.Join(docsDir, "linked.html")); err != nil {
+		t.Fatal(err)
+	}
+	symlink := httptest.NewRecorder()
+	s.mux.ServeHTTP(symlink, httptest.NewRequest(http.MethodGet, "/docs/linked.html", nil))
+	if symlink.Code != http.StatusNotFound || strings.Contains(symlink.Body.String(), "outside secret") {
+		t.Fatalf("docs symlink escape = %d %q, want 404", symlink.Code, symlink.Body.String())
 	}
 	asset := httptest.NewRecorder()
 	s.mux.ServeHTTP(asset, httptest.NewRequest(http.MethodGet, "/docs/assets/app.0123456789abcdef.js", nil))
@@ -1223,6 +1240,17 @@ func TestDocsPublicRoutesCachingAndScope(t *testing.T) {
 	s.mux.ServeHTTP(api, httptest.NewRequest(http.MethodGet, "/api/version", nil))
 	if api.Code != http.StatusOK || api.Body.String() != "version" {
 		t.Fatalf("API route = %d %q", api.Code, api.Body.String())
+	}
+}
+
+func TestDocsMissingConfiguredDirectoryReturnsNotFound(t *testing.T) {
+	s := newAuthTestServer()
+	s.docsDir = filepath.Join(t.TempDir(), "missing-docs")
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs/", nil))
+	if rec.Code != http.StatusNotFound || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("missing configured docs directory = %d Cache-Control %q, want no-store 404", rec.Code, rec.Header().Get("Cache-Control"))
 	}
 }
 
