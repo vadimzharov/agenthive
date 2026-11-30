@@ -98,7 +98,7 @@ export function SkillsStep({ builtIn = [], names = [], library = [], outdated = 
           </div>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Manage the library on Harness › Skills. Adding or removing a skill restarts the pod.</p>
+      <p className="text-xs text-muted-foreground">Manage the library on Harness › Skills. On persistent agents, changes show Restart pending and apply when you restart the agent.</p>
     </div>
   );
 }

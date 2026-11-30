@@ -954,28 +954,28 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Choose a name, agent type, and how you want the agent to run.
-            <ul><li>Use a unique name with lowercase letters, numbers, and hyphens.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Use a unique name with lowercase letters, numbers, and hyphens.</li>
             <li>Choose OpenCode for a web interface, or Claude Code and Codex CLI for a terminal.</li>
             <li><strong>Persistent</strong> keeps an agent available for ongoing work. <strong>Task</strong> runs one instruction and then stops.</li>
-            <li>Name, agent type, and mode can't be changed after creation. You can change the runtime class later; it restarts the agent.</li></ul>
+            <li>Name, agent type, and mode can't be changed after creation. Runtime changes show Restart pending and apply when you restart a persistent agent.</li></ul>
           </div>
         );
       case "image":
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Choose the agent image and optional Toolbox image used to run the agent and its tools.
-            <ul><li>Leave the agent image unchanged to use the default set on Settings.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Leave the agent image unchanged to use the default set on Settings.</li>
             <li>The Toolbox provides tools such as Git, kubectl, Helm, and buildctl. Repositories, browser, Docker build, and Kubernetes sandbox features need it.</li>
-            <li>Changing an image takes effect when the agent restarts. Delivery mode is an administrator setting; Image volume requires cluster support.</li></ul>
+            <li>Image changes show Restart pending and apply when you restart a persistent agent. A stuck pod may be replaced automatically. Delivery mode availability depends on field access; Image volume requires cluster support.</li></ul>
           </div>
         );
       case "storage":
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Set storage sizes, what happens to stored data when you delete an agent, and whether its UI has a public address.
-            <ul><li>Persistent agents keep settings, data, and project files in separate volumes. Tasks use temporary config and data storage, except when restoring a saved config; task workspaces are kept for inspection.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Persistent agents keep settings, data, and project files in separate volumes. Tasks use temporary config and data storage, except when restoring a saved config; task workspaces are kept for inspection.</li>
             <li>Choose sizes at creation. Editing persistent-agent sizes can fail; task workspace and restored-config volumes are not resized by editing.</li>
-            <li><strong>Delete</strong> permanently removes retained volumes with the agent. <strong>Retain</strong> keeps its config, data, workspace, and code-server data volumes for recovery. Build cache and local registry data are deleted.</li>
+            <li><strong>Delete:</strong> AgentHive deletes the namespace and PVCs but leaves PV reclaim policies unchanged. Backing storage may survive or be removed according to its reclaim policy, so deletion may be irreversible. <strong>Retain</strong> marks bound config, data, workspace, and code-server data PVs Retain; BuildKit and registry PVs are not included and follow their own reclaim policies.</li>
             <li>Sandbox volumes follow the sandbox's own cleanup setting.</li>
             <li>Task agents have no public UI. Persistent UI exposure uses Basic authentication. If reachable beyond a trusted network, put an authenticating proxy in front.</li></ul>
           </div>
@@ -984,7 +984,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Clone repositories into the workspace when you create the agent.
-            <ul><li>Choose saved repositories or enter SSH URLs such as <code>git@host:org/repo.git</code>. HTTPS URLs aren't supported.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Choose saved repositories or enter SSH URLs such as <code>git@host:org/repo.git</code>. HTTPS URLs aren't supported.</li>
             <li>The SSH deploy key in Credentials must be able to access every repository.</li>
             <li>Cloning happens once at creation. You can't change repositories or clone options later.</li>
             <li>One repository goes in <code>/workspace</code> unless you choose a subdirectory. Multiple repositories each get their own folder.</li></ul>
@@ -994,7 +994,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Add a browser-based code editor that shares the agent's workspace.
-            <ul><li>Changes you make in the editor appear in the agent's workspace.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Changes you make in the editor appear in the agent's workspace.</li>
             <li>The editor has its own hostname and Basic-auth password.</li>
             <li>Enabling it on an existing agent may fail. If that happens, create a new agent with the editor enabled.</li></ul>
           </div>
@@ -1003,16 +1003,16 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Let the agent browse pages, inspect errors, and take screenshots.
-            <ul><li>The browser can reach development servers running on the agent.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>The browser can reach development servers running on the agent.</li>
             <li>Persistent agents can also expose a browser view with a separate login. Task agents give browser control to the agent only.</li>
-            <li><strong>Security:</strong> Chromium's sandbox is disabled so it can run in an unprivileged container.</li></ul>
+            <li className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5"><strong>Security:</strong> Chromium's sandbox is disabled so it can run in an unprivileged container.</li></ul>
           </div>
         );
       case "terminal":
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Add a terminal alongside OpenCode's web interface.
-            <ul><li>It uses the same password as the OpenCode web interface.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>It uses the same password as the OpenCode web interface.</li>
             <li>You can turn it on or off later. Claude Code and Codex CLI already open in a terminal, so this option is only for OpenCode.</li></ul>
           </div>
         );
@@ -1020,7 +1020,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Build container images for your projects, and optionally push them to a registry.
-            <ul><li>Deploy container registry provides a private in-cluster destination for this agent.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Deploy container registry provides a private in-cluster destination for this agent.</li>
             <li>To push to another registry, first add a registry credential on the Credentials page and select it here.</li>
             <li>These options are independent and can be changed later.</li></ul>
           </div>
@@ -1029,7 +1029,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Give the agent a separate Kubernetes namespace for deploying and testing workloads.
-            <ul><li>The agent can manage resources only in its sandbox namespace; limits help prevent it using too many cluster resources.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>The agent can manage resources only in its sandbox namespace; limits help prevent it using too many cluster resources.</li>
             <li>This is separate from the Kubernetes awareness skill below, which only tells the agent that it runs in Kubernetes.</li></ul>
           </div>
         );
@@ -1037,7 +1037,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Route model requests through a gateway, such as LiteLLM or a compatible proxy.
-            <ul><li>Choose a saved gateway or enter its base URL and model names. Leave the gateway set to None to use the agent's own provider login.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Choose a saved gateway or enter its base URL and model names. Leave the gateway set to None to use the agent's own provider login.</li>
             <li>Add the gateway key as an environment secret in Credentials. The required key name depends on the agent type.</li></ul>
             {form.agentType === "opencode" && (
               <>
@@ -1065,7 +1065,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Add OpenCode settings that aren't covered by the LLM gateway.
-            <ul><li>You can add providers, custom agents, and system instructions. When editing, the editor shows the current config.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>You can add providers, custom agents, and system instructions. When editing, the editor shows the current config.</li>
             <li>The gateway controls its provider URL, key, and model list. Models not listed by the gateway are removed from that provider.</li>
             <li>A <code>model</code> value here overrides the default model setting. This editor is only available for OpenCode.</li></ul>
           </div>
@@ -1074,7 +1074,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Attach saved credentials so the agent can access repositories and services.
-            <ul><li>Use an SSH deploy key for Git over SSH. It must have access to every repository you clone.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Use an SSH deploy key for Git over SSH. It must have access to every repository you clone.</li>
             <li>Environment secrets provide variables to the agent. If two attached secrets use the same name, the later one wins.</li>
             <li>Manage credentials on the Credentials page. Updating a saved value takes effect the next time you save the agent.</li></ul>
           </div>
@@ -1083,7 +1083,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         return (
           <div className="space-y-2 text-sm leading-relaxed">
             Add reusable instructions that teach the agent how to handle specific work.
-            <ul><li>Choose skills from the Harness page. Adding or removing a skill restarts the agent.</li>
+            <ul className="list-disc space-y-1.5 pl-5"><li>Choose skills from the Harness page. Changes show Restart pending and apply when you restart a persistent agent. A stuck pod may be replaced automatically.</li>
             <li>If an attached skill changes, save the agent to apply the update.</li></ul>
           </div>
         );
@@ -1606,7 +1606,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Runtime</h4>
                     <Field
                       label={<span className="flex items-center gap-1">Runtime class <HintButton tip="runtime" /></span>}
-                      hint="Optional. Choose a runtime such as gVisor for stronger workload isolation, if your cluster provides one. Changing this restarts the agent."
+                      hint="Optional. Choose a runtime such as gVisor for stronger workload isolation, if your cluster provides one. Changes show Restart pending and apply when you restart a persistent agent."
                       className={isGated("runtimeClassName") ? "rounded-md border-2 border-destructive/50 p-2 -m-2" : undefined}
                     >
                       <Select
@@ -1689,7 +1689,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
                     <Field
                       label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
-                      hint="Delete permanently removes the agent's stored data. Retain keeps its config, data, workspace, and editor data volumes for recovery."
+                      hint="Delete removes the namespace and PVCs but leaves PV reclaim policies unchanged, so backing storage may survive or be removed. Retain marks eligible bound config, data, workspace, and editor PVs Retain; BuildKit and registry PVs follow their own reclaim policies. Deletion may be irreversible."
                     >
                       <Select
                         value={form.volumeRetentionPolicy || "delete"}
@@ -1699,7 +1699,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="delete">Delete — remove all data</SelectItem>
+                          <SelectItem value="delete">Delete — delete namespace and PVCs</SelectItem>
                           <SelectItem value="retain">Retain — keep PVs for recovery</SelectItem>
                         </SelectContent>
                       </Select>
