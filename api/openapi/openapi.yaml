@@ -542,6 +542,12 @@ components:
             Deprecated alias for `llmModels`. Accepted by the server for
             backward compatibility; the new name takes precedence when both
             are present.
+        litellmSetDefault:
+          type: [boolean, 'null']
+          description: >
+            Deprecated alias for `llmSetDefault`. Accepted by the server
+            decoder but silently ignored on updates — `llmSetDefault` is
+            create-only and cannot be changed after instance creation.
         ingressHost:
           type: [string, 'null']
           description: >
