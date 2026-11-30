@@ -1,0 +1,49 @@
+site_name: AgentHive documentation
+site_url: https://docs.invalid/
+site_dir: docs-site
+use_directory_urls: true
+strict: true
+docs_dir: docs
+exclude_docs: |
+  README.md
+  architecture.md
+  development.md
+  release-testing.md
+  roadmap.md
+  design/**
+  requirements.in
+  requirements.lock
+  mkdocs_hooks.py
+nav:
+  - Product guide:
+      - Overview: index.md
+      - Installation: installation.md
+      - UI guide: ui-guide.md
+      - Security: security.md
+      - Agent lifecycle: agent-lifecycle.md
+  - API reference:
+      - REST API: api.md
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - search.suggest
+    - search.highlight
+  palette:
+    - scheme: default
+      primary: indigo
+      accent: cyan
+plugins:
+  - search
+  - offline
+hooks:
+  - docs/mkdocs_hooks.py
+validation:
+  links:
+    anchors: warn
+extra:
+  offline: true
+  polyfills:
+    - /docs/js/iframe-worker-shim.js?iframe-worker

@@ -37,6 +37,13 @@ exactly like the Dockerfile's own build stage does:
 cd web && docker run --rm -v "$PWD":/app -w /app node:20-alpine sh -c "npm install && npm run build"
 ```
 
+Built-in documentation site (pinned Material for MkDocs dependencies and
+strict link/anchor validation):
+
+```sh
+docker run --rm -v "$PWD":/src -w /src python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 sh -c "pip install --no-cache-dir --require-hashes -r docs/requirements.lock && hack/check-docs.sh"
+```
+
 Neither of these alone proves a change works -- see "Verify live" below.
 
 ## Verify live, not just template/lint

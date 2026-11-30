@@ -9,6 +9,17 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
+FROM --platform=linux/amd64 python:3.14.10-slim@sha256:f57c4c23b985d95deea5bc5249e2f9c8a512b4cc9d5d3fd31900cbd2f5f0a604 AS docs-build
+WORKDIR /src
+COPY mkdocs.yml ./mkdocs.yml
+COPY docs/requirements.lock ./requirements.lock
+COPY docs/index.md docs/installation.md docs/ui-guide.md docs/security.md docs/agent-lifecycle.md docs/api.md ./docs/
+COPY docs/images/ ./docs/images/
+COPY docs/js/iframe-worker-shim.js docs/js/iframe-worker-LICENSE.txt ./docs/js/
+COPY docs/mkdocs_hooks.py ./docs/mkdocs_hooks.py
+RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
+    && mkdocs build --strict
+
 FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
@@ -25,7 +36,8 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/agenthive ./agenthive
 COPY --from=web-build /src/dist ./web/dist
+COPY --from=docs-build /src/docs-site ./docs
 USER nonroot:nonroot
-ENV WEB_DIR=/app/web/dist
+ENV WEB_DIR=/app/web/dist DOCS_DIR=/app/docs
 EXPOSE 8080
 ENTRYPOINT ["/app/agenthive"]
