@@ -37,7 +37,7 @@ test("taskChipText: no active task", () => {
 
 test("taskChipCompactText: running labels stay compact and retain queue count", () => {
   strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 30_000).toISOString(), queuedCount: 0 }), "TASK <1m");
-  strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 125 * 60_000).toISOString(), queuedCount: 12 }), "TASK 2h +12");
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 123 * 60 * 60_000).toISOString(), queuedCount: 12 }), "TASK 123h +12");
   strict.equal(taskChipCompactText({ status: "Running", startedAt: null, queuedCount: 123 }), "TASK +123");
   strict.equal(taskChipCompactText({ status: "Running", queuedCount: 0 }), "TASK");
 });
