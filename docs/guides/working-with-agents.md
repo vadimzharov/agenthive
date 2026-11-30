@@ -45,14 +45,16 @@ are `400`, and name conflicts are `409`.
 curl -sS -X POST "$AH/api/instances/check" \
   -H "Authorization: Bearer $AH_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"<your-instance-name>","agentType":"claude","mode":"persistent","capabilities":{"k8s-awareness":{}}}'
+  -d '{"name":"<your-instance-name>","agentType":"claude","mode":"persistent","capabilities":{"toolbox":{},"k8s-awareness":{}}}'
 ```
 
 Create only after a successful check. The example uses a placeholder name;
 choose a unique DNS label. `capabilities` is a map keyed by capability ID,
 as shown above. Read `GET /api/capabilities` to discover the catalog,
 settings, and caller-specific availability; do not use the removed flat
-capability fields. Only `name` is required. Set optional fields such as
+capability fields. An explicit capabilities map selects the listed
+capabilities, so include `toolbox` whenever a selected capability requires
+it. Only `name` is required. Set optional fields such as
 `agentType`, `mode`, `repos`, and credential IDs to values available to the
 current caller. Credentials must be accessible to that caller.
 
@@ -60,7 +62,7 @@ current caller. Credentials must be accessible to that caller.
 curl -sS -X POST "$AH/api/instances" \
   -H "Authorization: Bearer $AH_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"<your-instance-name>","agentType":"claude","mode":"persistent","capabilities":{"k8s-awareness":{}}}'
+  -d '{"name":"<your-instance-name>","agentType":"claude","mode":"persistent","capabilities":{"toolbox":{},"k8s-awareness":{}}}'
 ```
 
 Create normally returns `202 Accepted` with an instance object and a
@@ -141,7 +143,7 @@ capability using the capabilities map:
 curl -sS -X PUT "$AH/api/instances/$INSTANCE_ID" \
   -H "Authorization: Bearer $AH_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"resourceRequestsCpu":"500m","capabilities":{"browser":{"web":{"external":false}}}}'
+  -d '{"resourceRequestsCpu":"500m","capabilities":{"toolbox":{},"browser":{"web":{"external":false}}}}'
 ```
 
 An asynchronous update returns `202 Accepted` with a new `requestId`; follow
