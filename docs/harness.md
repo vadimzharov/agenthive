@@ -23,10 +23,9 @@ contains — it can only exclude or reject features at the platform level.
 Every agent pod has two layers:
 
 **Agent runtime (always mounted).** The `agents/agent-runtime` image provides
-what the pod needs to boot and serve its terminal: `tini` (PID 1), `su-exec`
-(available for the dashboard's Bash agent-UID shell), `tmux`, `ttyd`,
-terminfo, `ps`, CA certificates, and the Claude and Codex CLIs. Mounted into
-every pod at `/opt/agent-runtime`, regardless of toolbox state.
+what the pod needs to boot and serve its terminal: `tini` (PID 1), `tmux`,
+`ttyd`, terminfo, `ps`, CA certificates, and the Claude and Codex CLIs.
+Mounted into every pod at `/opt/agent-runtime`, regardless of toolbox state.
 
 **Toolbox (optional, enabled by default).** The `agents/agent-tools` image
 adds `git`, `ssh`, `kubectl`, `helm`, `buildctl`, `crane`, compilers, and
@@ -45,12 +44,13 @@ available even when the toolbox is off.
 
 **Entrypoint behavior.** All three entrypoints (opencode, Claude, Codex)
 run directly as UID 1000 (non-root). None of them has a root phase — no
-`su-exec`, no user creation — the container starts as the agent user.
-The dashboard's two shell tabs (Bash and Bash agent UID) both use
-`pods/exec` to start a shell as the container's UID 1000, bypassing the
-entrypoint script. Neither tab runs as root or drops privileges via
-`su-exec`; the container is already non-root from
-`securityContext.runAsUser: 1000`.
+user creation — the container starts as the agent user.
+The dashboard has one **Bash** tab that uses `pods/exec` to start a
+`/bin/sh` session as the container's UID 1000, bypassing the entrypoint
+script. The shell does not run as root and does not use `su-exec`; the
+container is already non-root from `securityContext.runAsUser: 1000`.
+The legacy API parameters `?as=root` and `?as=agent` are accepted for
+backward compatibility but have no effect.
 
 **Persistent vs. ephemeral storage.** Persistent instances (StatefulSet)
 have PVCs for workspace, config, and data that survive pod restarts.

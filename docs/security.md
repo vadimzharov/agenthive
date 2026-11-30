@@ -266,19 +266,15 @@ Read this before exposing AgentHive beyond your own workstation.
   once applied. The `agentinstances.agenthive.io` CRD is cluster-scoped
   and kept on `helm uninstall` (see
   [installation.md](installation.md#uninstalling)).
-- **The dashboard has two shell modes.** Both modes use `pods/exec` to
-  start a new process inside the container's `agent` container, which
-  runs as UID 1000 (non-root). Neither mode starts as root or drops
+- **The dashboard has one Bash tab.** It uses `pods/exec` to start a
+  `/bin/sh` session inside the container's `agent` container, which
+  runs as UID 1000 (non-root). The shell does not start as root or drop
   privileges via `su-exec` — the container is already non-root from its
-  `securityContext.runAsUser: 1000`. The **Bash (root)** tab name is
-  historical; it runs a raw `/bin/sh` (or `bash`) as the container's UID
-  1000, with a `cd /workspace` prefix. The **Bash (agent UID)** tab runs
-  the same shell but prints an identity banner showing the current uid
-  and runs `cd /workspace` before exec. Both modes have the same
-  permissions as the agent process itself — neither is elevated. The
-  `?as=root` URL parameter is accepted for backward compatibility but
-  has no effect. See `internal/instances/shell.go` and
-  `internal/instances/shell_test.go` for the current implementation.
+  `securityContext.runAsUser: 1000`. The shell runs `cd /workspace`
+  before exec. The legacy API parameters `?as=root` and `?as=agent` are
+  accepted for backward compatibility but have no effect. See
+  `internal/instances/shell.go` and `internal/instances/shell_test.go`
+  for the current implementation.
 - **The Status tab shows container logs and cluster events.** For an
   instance that isn't healthy, `GET /api/instances/{name}/details` (the
   agent page's Status tab) returns the last 20 log lines of a
