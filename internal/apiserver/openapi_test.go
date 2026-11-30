@@ -208,7 +208,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented.  Fail if it grows beyond this ceiling.
-	const maxAllowlist = 100
+	const maxAllowlist = 98
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}

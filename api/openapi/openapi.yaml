@@ -1,10 +1,12 @@
 openapi: "3.1.0"
 info:
   title: AgentHive API
-  version: "0.6.5"
+  version: "0.1.0"
   description: >
     REST API for AgentHive — a control plane for running coding-agent
     instances as per-tenant Helm releases in Kubernetes.
+    This spec version is independent of the AgentHive application release
+    version and tracks changes to the OpenAPI document itself.
 
     Authentication is one of:
     - Session cookie (`agenthive-session`) in `auth.mode=local`
@@ -213,10 +215,8 @@ paths:
       description: >
         Returns the Basic-auth passwords for the instance's exposed
         surfaces. This is the one deliberate exception to the write-only
-        secret rule — an owner who can already create/edit/delete the
-        instance can derive the same value with `kubectl get secret`; this
-        endpoint saves that round trip. Only returns passwords for surfaces
-        with a non-empty public host.
+        secret rule. Only returns passwords for surfaces with a non-empty
+        public host.
       tags:
         - Instances
       security:
@@ -704,6 +704,8 @@ components:
         `opencodeTerminalHost` are both empty). The other two fields use
         `omitempty` and are omitted entirely when the surface is not
         externally exposed.
+      required:
+        - serverPassword
       properties:
         serverPassword:
           type: string
