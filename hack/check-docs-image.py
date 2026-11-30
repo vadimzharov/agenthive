@@ -12,6 +12,7 @@ expected = {
     "app/docs/guides/getting-started/index.html",
     "app/docs/guides/conventions/index.html",
     "app/docs/guides/working-with-agents/index.html",
+    "app/docs/guides/tasks/index.html",
     "app/docs/api/index.html",
     "app/docs/storage/index.html",
     "app/docs/external-urls/index.html",
@@ -43,4 +44,4 @@ with tarfile.open(sys.argv[1], "r") as image:
 missing = sorted(expected - found)
 if missing:
     raise SystemExit("docs image is missing: " + ", ".join(missing))
-print("built image contains docs index, API landing, storage page, getting-started, conventions, working-with-agents, create/edit agent guide, external URLs page, offline search, local shim, llms.txt and Markdown copies")
+print("built image contains docs index, API landing, storage page, getting-started, conventions, working-with-agents, tasks, create/edit agent guide, external URLs page, offline search, local shim, llms.txt and Markdown copies")
