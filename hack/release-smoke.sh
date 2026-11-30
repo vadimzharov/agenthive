@@ -29,6 +29,7 @@ SETTINGS_BACKUP_FILE=""
 SETTINGS_REMOVED_KEYS_FILE=""
 FAILURES=0
 RESULTS=()
+CREATE_FAILURE_DETAIL=""
 CONTROLLER_PANIC_COUNT=0
 declare -A CONTROLLER_PANIC_IDS=()
 CONTROLLER_RBAC_COUNT=0
@@ -420,6 +421,7 @@ check_prefix_unused() {
 create_instance() {
     local payload=$1 timeout=${2:-300}
     local http_code response id phase elapsed=0
+    CREATE_FAILURE_DETAIL=""
 
     # Use curl without -f so we can read the body on 4xx (review point 1).
     # --max-time from ah_curl_wait turns a stuck create into a timeout.
@@ -436,48 +438,65 @@ create_instance() {
     fi
 
     if [[ "$http_code" != 201 ]]; then
+        # Keep diagnostics safe for task logs and PR comments: API error bodies
+        # can contain submitted values, so report only the HTTP status.
+        CREATE_FAILURE_DETAIL="create HTTP status=$([[ -n "$http_code" ]] && printf '%s' "$http_code" || printf 'unknown')"
         return 1
     fi
 
-    [[ -n "$id" ]] || return 1
+    if [[ -z "$id" ]]; then
+        CREATE_FAILURE_DETAIL='create response missing instance ID'
+        return 1
+    fi
 
     # Spec subset check (review point 3): compare scalars with ==, objects/arrays with contains.
-    check_spec_subset "$payload" "$response" || return 1
+    if ! check_spec_subset "$payload" "$response"; then
+        CREATE_FAILURE_DETAIL='create response did not match requested spec'
+        return 1
+    fi
 
     # Poll to Running / Succeeded.
     while ((elapsed < timeout)); do
-        response=$(ah_curl_short "$AH/api/instances/$id") || return 1
+        response=$(ah_curl_short "$AH/api/instances/$id") || { CREATE_FAILURE_DETAIL='instance read failed while waiting'; return 1; }
         phase=$(jq -r '.phase // empty' <<<"$response")
         if [[ "$phase" == Running || "$phase" == Succeeded ]]; then
             printf '%s\n' "$response"
             return 0
         fi
-        [[ "$phase" != Degraded && "$phase" != Failed ]] || return 1
+        if [[ "$phase" == Degraded || "$phase" == Failed ]]; then
+            CREATE_FAILURE_DETAIL="instance phase=$phase"
+            return 1
+        fi
         sleep 5
         elapsed=$((elapsed + 5))
     done
+    CREATE_FAILURE_DETAIL="instance wait timed out after ${timeout}s"
     return 1
 }
 
 # check_spec_subset verifies that every field in the request payload
 # (except "name") is present in the response spec with the expected value.
-# Scalars are compared with ==; objects/arrays with contains (review point 3).
+# Scalars compare exactly; object fields and array elements compare recursively
+# as subsets so API enrichment does not invalidate the requested values.
 check_spec_subset() {
     local payload=$1 response=$2
     jq -e --argjson payload "$payload" '
+        def subset($actual; $expected):
+            if ($expected | type) == "object" then
+                ($actual | type) == "object" and
+                all($expected | to_entries[];
+                    . as $entry | ($actual | has($entry.key)) and
+                    subset($actual[$entry.key]; $entry.value))
+            elif ($expected | type) == "array" then
+                ($actual | type) == "array" and
+                all($expected[]; . as $item | any($actual[]; subset(.; $item)))
+            else
+                $actual == $expected
+            end;
         .spec as $spec |
         $payload | to_entries |
         map(select(.key != "name")) |
-        all(.[]; . as $entry |
-            if ($entry.value | type) == "array" then
-                ($spec[$entry.key] // []) as $spec_arr |
-                $entry.value | all(. as $elem | $spec_arr | any(contains($elem)))
-            elif ($entry.value | type) == "object" then
-                $entry.value | to_entries | all(.[]; $spec[$entry.key][.key] == .value)
-            else
-                $spec[$entry.key] == $entry.value
-            end
-        )
+        all(.[]; . as $entry | subset($spec[$entry.key]; $entry.value))
     ' <<<"$response" >/dev/null 2>&1
 }
 
@@ -529,9 +548,9 @@ create_headless_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" \
-        '{name:$name, agentType:$agent, browserHeadlessEnabled:true, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+        '{name:$name, agentType:$agent, capabilities:{toolbox:{},"browser-headless":{}}, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -586,9 +605,9 @@ create_repo_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
-        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{browser:{web:{external:true}}}} else {} end)')
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{toolbox:{},browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -620,9 +639,9 @@ run_capability_row() {
         *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
     esac
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
-        '{name:$name,agentType:$agent,capabilities:{($capability):{}}}')
+        '{name:$name,agentType:$agent,capabilities:{toolbox:{},($capability):{}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -787,9 +806,9 @@ run_codeserver_row() {
         return 0
     fi
     payload=$(jq -n --arg name "$PREFIX-$row" --arg host "$PREFIX-$row-ide.$domain" \
-        '{name:$name,agentType:"opencode",capabilities:{"code-server":{"ide":{"external":true,"host":$host}}}}')
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"code-server":{"ide":{"external":true,"host":$host}}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
+        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create, wait, or spec check failed}"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -943,7 +962,7 @@ run_edit_restart() {
     local start=$SECONDS payload instance id old_uid new_uid row=edit-restart
     payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode"}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create failed'
+        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create failed}"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1025,9 +1044,9 @@ run_edit_restart() {
 run_stop_start() {
     local start=$SECONDS payload instance id row=stop-start sandbox_ns
     # Create opencode with buildkit + sandbox
-    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{buildkit:{},"k8s-sandbox":{}}}')
+    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{toolbox:{},buildkit:{},"k8s-sandbox":{}}}')
     if ! instance=$(create_instance "$payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'create failed'
+        fail_row "$row" "$((SECONDS-start))s" "${CREATE_FAILURE_DETAIL:-create failed}"
         cleanup_row_ids "$row"
         return 0
     fi
@@ -1227,12 +1246,12 @@ run_upgrade_rerender() {
 
     for agent in opencode claude codex; do
         payload=$(jq -n --arg name "$PREFIX-upgrade-$agent" --arg agent "$agent" --arg ssh "$ssh_id" \
-            '{name:$name,agentType:$agent,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh}')
+            '{name:$name,agentType:$agent,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh,capabilities:{toolbox:{}}}')
         if [[ "$agent" == opencode ]]; then
-            payload=$(jq '. + {capabilities:{buildkit:{}}}' <<<"$payload")
+            payload=$(jq '.capabilities.buildkit = {}' <<<"$payload")
         fi
         if ! instance=$(create_instance "$payload"); then
-            fail_row "$row" "$((SECONDS-start))s" "create $agent or spec verification failed"
+            fail_row "$row" "$((SECONDS-start))s" "create $agent: ${CREATE_FAILURE_DETAIL:-create or spec verification failed}"
             git -C "$(dirname "$0")/.." worktree remove "$tree" --force >/dev/null 2>&1 || true
             return 0
         fi
@@ -1549,9 +1568,9 @@ run_empty_settings_row() {
     # --- Create sandbox instance ---
     local sandbox_payload sandbox_instance
     sandbox_payload=$(jq -n --arg name "$PREFIX-$row-sandbox" \
-        '{name:$name,agentType:"opencode",capabilities:{"k8s-sandbox":{}}}')
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},"k8s-sandbox":{}}}')
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
+        fail_row "$row" "$((SECONDS-start))s" "sandbox create failed: ${CREATE_FAILURE_DETAIL:-unknown create failure}"
         cleanup_row_ids "$row"
         _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
@@ -1587,9 +1606,9 @@ run_empty_settings_row() {
     # --- Create registry instance (capability with fleet defaults) ---
     local registry_payload registry_instance
     registry_payload=$(jq -n --arg name "$PREFIX-$row-registry" \
-        '{name:$name,agentType:"opencode",registryEnabled:true}')
+        '{name:$name,agentType:"opencode",capabilities:{toolbox:{},registry:{}}}')
     if ! registry_instance=$(create_instance "$registry_payload"); then
-        fail_row "$row" "$((SECONDS-start))s" 'registry create failed'
+        fail_row "$row" "$((SECONDS-start))s" "registry create failed: ${CREATE_FAILURE_DETAIL:-unknown create failure}"
         cleanup_row_ids "$row"
         _finish_settings_restore || true
         SETTINGS_BACKUP_FILE=""
@@ -1849,18 +1868,30 @@ run_self_test() {
     update_all_owned "$canned" rt-test && owned=yes || owned=no
     assert_eq 'Update-all ownership accepts run-owned outdated' yes "$owned"
 
-    # Test spec subset compare (review point 3): scalars match, enriched repos.
+    # Test recursive spec subset compare: enriched nested repos/capability data.
     canned='{"spec":{"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
     local req_payload='{"name":"test","agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
     check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); }
 
-    # Test spec subset compare: scalar mismatch fails.
-    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true}}},"agentType":"opencode"}}'
-    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":false}}},"agentType":"opencode"}'
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true,"host":"","service":{"port":9222,"name":"browser"}},"extra":true},"toolbox":{"delivery":"copy"}}}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":true,"service":{"port":9222}}},"toolbox":{}}}'
+    check_spec_subset "$req_payload" "$canned" && { printf 'PASS recursive nested capability subset with API enrichment\n'; count=$((count + 1)); }
+
+    # Missing nested values and incorrect nested values must fail.
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true,"host":""}}}}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":true,"host":"","service":{"port":9222}}}}}'
     if check_spec_subset "$req_payload" "$canned"; then
-        printf 'FAIL spec subset should reject mismatch\n'
+        printf 'FAIL spec subset should reject missing nested setting\n'
     else
-        printf 'PASS spec subset rejects scalar mismatch\n'
+        printf 'PASS spec subset rejects missing nested setting\n'
+        count=$((count + 1))
+    fi
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true}}}}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":false}}}}'
+    if check_spec_subset "$req_payload" "$canned"; then
+        printf 'FAIL spec subset should reject incorrect nested setting\n'
+    else
+        printf 'PASS spec subset rejects incorrect nested setting\n'
         count=$((count + 1))
     fi
 
