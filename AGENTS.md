@@ -222,17 +222,18 @@ Don't commit straight to `main` for issue work. Per issue:
    a security-relevant
    behavior (`docs/security.md`), a design decision
    (`docs/architecture.md`), or a feature worth listing in `README.md`.
-   If so, don't leave it unmentioned: open a follow-up issue for it
-   with the `documentation` label, so another agent can pick it up:
-   ```sh
-   gh issue create --label documentation \
-     --title "docs: <what changed> (follow-up to #<n>)" \
-     --body "<which pages need what, and a link to the PR>"
-   ```
-   Link that issue in your PR body (or in a PR comment if you open it
-   later). Skip this only when nothing user-visible changed, and say so
-   in the PR ("Docs: no update needed"). Issues that are themselves
-   `documentation` work don't need a follow-up.
+   **Update the docs in the same PR** rather than deferring to a
+   follow-up. A follow-up `documentation` issue is only for docs work
+   that's genuinely out of scope for the PR (e.g. a new tutorial or a
+   screenshot refresh across many pages); in that case, state the reason
+   and link the follow-up issue in the PR body. Issues that are
+   themselves `documentation` work don't need a follow-up. Remember
+   that `docs/` publishes to the built-in docs site (`/docs/`) and the
+   public site — docs text must never contain internal hostnames,
+   registry hosts, or IPs (the same rule that applies to GitHub text).
+   Session/user instructions (system prompt) override repo guidance when
+   they conflict; the same-PR rule applies to the work you are
+   authorized to do.
 7. Leave the `in-progress` label on while your PR is open, so nobody else
    picks the issue up. Remove it only if you stop without opening a PR.
 
