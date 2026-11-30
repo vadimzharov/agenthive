@@ -155,10 +155,8 @@ def on_post_build(config):
         hierarchy.extend(_nav_hierarchy(item))
 
     lines = [
-        "AgentHive Documentation",
-        "",
-        "Published pages in navigation order.  Each entry links to a",
-        "Markdown copy with relative links to sibling pages.",
+        "AgentHive",
+        "Control plane for running coding-agent instances as per-tenant Helm releases in Kubernetes.",
         "",
     ]
 
@@ -172,9 +170,10 @@ def on_post_build(config):
             if src_uri is None:
                 continue
             entry_title, entry_desc = src_to_entry.get(src_uri, (title, ""))
-            lines.append(f"{indent}- [{entry_title}]({src_uri})")
             if entry_desc:
-                lines.append(f"{indent}  {entry_desc}")
+                lines.append(f"{indent}- [{entry_title}]({src_uri}) — {entry_desc}")
+            else:
+                lines.append(f"{indent}- [{entry_title}]({src_uri})")
             lines.append("")
 
     llms_path = os.path.join(site_dir, "llms.txt")

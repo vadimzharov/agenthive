@@ -160,10 +160,8 @@ def main():
     src_to_entry = {s: (t, d) for t, d, s in entries}
 
     lines = [
-        "AgentHive Documentation",
-        "",
-        "Published pages in navigation order.  Each entry links to a",
-        "Markdown copy with relative links to sibling pages.",
+        "AgentHive",
+        "Control plane for running coding-agent instances as per-tenant Helm releases in Kubernetes.",
         "",
     ]
 
@@ -178,9 +176,10 @@ def main():
                 continue
             # Link is relative to docs root (site_dir), not nested under md/.
             entry_title, entry_desc = src_to_entry.get(src_uri, (title, ""))
-            lines.append(f"{indent}- [{entry_title}]({src_uri})")
             if entry_desc:
-                lines.append(f"{indent}  {entry_desc}")
+                lines.append(f"{indent}- [{entry_title}]({src_uri}) — {entry_desc}")
+            else:
+                lines.append(f"{indent}- [{entry_title}]({src_uri})")
             lines.append("")
 
     llms = "\n".join(lines) + "\n"

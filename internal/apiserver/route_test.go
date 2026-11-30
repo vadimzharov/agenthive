@@ -1297,7 +1297,7 @@ func TestDocsContentTypeMarkdown(t *testing.T) {
 		"index.html":                "docs home",
 		"index.md":                  "# Overview\nThis is the overview page.",
 		"guides/getting-started.md": "# Getting started\nFirst guide.",
-		"llms.txt":                  "AgentHive Documentation\n",
+		"llms.txt":                  "AgentHive\n",
 	} {
 		full := filepath.Join(docsDir, name)
 		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
@@ -1325,7 +1325,7 @@ func TestDocsContentTypeMarkdown(t *testing.T) {
 		// Nested .md — explicit text/markdown
 		{"/docs/guides/getting-started.md", http.StatusOK, "text/markdown; charset=utf-8", "# Getting started"},
 		// llms.txt — explicit text/plain
-		{"/docs/llms.txt", http.StatusOK, "text/plain; charset=utf-8", "AgentHive Documentation"},
+		{"/docs/llms.txt", http.StatusOK, "text/plain; charset=utf-8", "AgentHive"},
 		// Missing .md file — 404
 		{"/docs/missing.md", http.StatusNotFound, "", ""},
 		// Missing .txt file — 404

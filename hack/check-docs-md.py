@@ -153,18 +153,34 @@ def main():
     with open(llms_path, encoding="utf-8") as f:
         llms_content = f.read()
 
-    if len(llms_content.strip().split("\n")) < 3:
+    llms_lines = llms_content.splitlines()
+    if len(llms_lines) < 3:
         raise SystemExit("llms.txt is too short — may not have generated properly")
+    if llms_lines[0] != "AgentHive":
+        raise SystemExit("llms.txt must start with the product name")
+    if not llms_lines[1].strip():
+        raise SystemExit("llms.txt must have a one-line product summary")
+    if len(llms_lines) < 3 or llms_lines[2].strip():
+        raise SystemExit("llms.txt product summary must be a single line")
 
+    entry_lines = [line for line in llms_lines if re.search(r"\]\([^)]+\.md\)", line)]
+    entry_with_desc = re.compile(r"^\s*- \[[^\]]+\]\(([^)]+\.md)\)\s+—\s+\S.*$")
+    entry_no_desc = re.compile(r"^\s*- \[[^\]]+\]\(([^)]+\.md)\)\s*$")
     llms_page_refs = set()
-    for m in re.finditer(r"\]\(([^)]+)\)", llms_content):
+    for line in entry_lines:
+        m = entry_with_desc.match(line) or entry_no_desc.match(line)
+        if not m:
+            raise SystemExit(f"llms.txt page entry must be on one line: {line}")
         llms_page_refs.add(m.group(1))
 
     for src_uri in expected_pages:
         if src_uri not in llms_page_refs:
             raise SystemExit(
-                f"llms.txt missing reference to nav page {src_uri}"
+                f"llms.txt missing one-line entry for nav page {src_uri}"
             )
+
+    if "### Product guide" not in llms_lines or "#### Guides" not in llms_lines:
+        raise SystemExit("llms.txt is missing nested navigation sections")
 
     # ---- Check 5: guide pages present (getting-started, conventions) ----
     guides_present = [p for p in expected_pages if p.startswith("guides/")]
@@ -253,6 +269,8 @@ def run_negative_tests(site_dir, config_path):
         ("excluded-page-leaked", _inject_excluded_page),
         ("broken-nested-link", _break_nested_link),
         ("broken-fragment-link", _break_fragment_link),
+        ("missing-product-summary", _remove_product_summary),
+        ("multiline-description", _break_entry_multiline),
     ]
 
     passed = 0
@@ -411,6 +429,36 @@ def _break_fragment_link(site_dir, config_path):
                     f.write(content)
                 return
     raise RuntimeError("No .md copy found to modify")
+
+
+def _remove_product_summary(site_dir, config_path):
+    """Remove the product summary line so the validator must detect it."""
+    llms_path = os.path.join(site_dir, "llms.txt")
+    with open(llms_path, encoding="utf-8") as f:
+        lines = f.readlines()
+    if len(lines) >= 2:
+        lines[1] = "\n"
+    with open(llms_path, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+
+
+def _break_entry_multiline(site_dir, config_path):
+    """Split a one-line entry into two lines so the validator must reject it."""
+    llms_path = os.path.join(site_dir, "llms.txt")
+    with open(llms_path, encoding="utf-8") as f:
+        content = f.read()
+    # Find a line with " — " and split it into title line + description line.
+    new_content = re.sub(
+        r"^(\s*-\s*\[[^\]]+\]\([^)]+\.md\)) — (.+)$",
+        r"\1\n\2",
+        content,
+        count=1,
+        flags=re.MULTILINE,
+    )
+    if new_content == content:
+        raise RuntimeError("Could not find a one-line entry to split")
+    with open(llms_path, "w", encoding="utf-8") as f:
+        f.write(new_content)
 
 
 if __name__ == "__main__":
