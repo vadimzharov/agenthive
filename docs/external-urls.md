@@ -96,11 +96,10 @@ field for the relevant surface.
 
 - **No domain configured**: the Generate default hostname option is not
   available. You can still type a custom hostname manually.
-- **Task mode**: task instances never get generated hostnames. The UI
-  does not offer external URL controls for tasks, and the chart does not
-  render a Service, Ingress, or HTTPRoute for task-mode instances — the
-  browser and terminal run as native Kubernetes sidecars inside the Job
-  pod.
+- **Task mode**: task instances never get generated hostnames, and the UI
+  does not offer external URL controls for tasks. Task mode has no
+  persistent agent UI route; when enabled, the browser runs as a CDP
+  sidecar for the task.
 
 ## Passwords and authentication
 
