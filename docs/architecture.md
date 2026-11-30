@@ -1480,7 +1480,12 @@ reruns and the snapshot is restored only when that PVC is first created.
 Restore precedence follows each agent's config layering: Codex's restored
 `~/.codex/config.toml` overrides the instance's generated model/provider
 settings; Claude's attached `ANTHROPIC_API_KEY` overrides the restored login;
-and the instance's `opencode.json` overlay wins over restored OpenCode files.
+and the fleet-managed `opencode.json` subPath overlay replaces the restored
+`opencode.json` on the PVC at mount time, covering only that single file.
+However, opencode loads `opencode.jsonc` after `opencode.json`, so a restored
+or user-created `opencode.jsonc` can override fleet settings. Project-level
+`.opencode` directories, the project overlay directory, and managed settings
+also rank above the global `opencode.json`.
 Saved login state can be stale if it expires or is rotated after the snapshot.
 Admins can restore any user's snapshot by ID. Deprecated name lookup remains
 scoped to the caller's own and unowned configs; the create dialog shows owners
@@ -1493,7 +1498,17 @@ vendor data such as caches) with excludes derived from the target container's
 live `volumeMounts`. Mounts nested below that agent's config home are excluded,
 so fleet-managed skill ConfigMaps and any active subPath overlays are not
 copied into the snapshot. Reading the live mounts means an overlay is excluded
-only when it is actually present in that pod.
+only when it is actually present in that pod. The `opencode.jsonc` file is
+not excluded from saves, so existing saved archives and restored configs may
+contain `opencode.jsonc` that overrides the fleet overlay at runtime.
+Operators who need to inspect for overrides can run `opencode debug config`
+from a terminal in the opencode container — treat its output as sensitive,
+since it may contain credentials or API keys — to see the resolved
+configuration sources and values. To reconcile a conflicting `opencode.jsonc`,
+an operator can inspect the file via the saved config's Access files feature,
+delete or edit it in the instance's config directory, and re-save to capture
+the corrected state. Note that workspace-level `.opencode` directories are not
+part of saved configs and cannot be managed through the save/restore flow.
 
 ### Editing a saved config ("Access files")
 

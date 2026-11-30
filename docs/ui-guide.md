@@ -403,7 +403,20 @@ login can be stale if it expired or was rotated after the snapshot, so save a
 fresh config when needed. For Codex, the restored `config.toml` overrides the
 instance's model and provider settings. For Claude, an attached
 `ANTHROPIC_API_KEY` takes precedence over the restored subscription login. For
-OpenCode, the instance `opencode.json` overlay wins over the restored file.
+OpenCode, the fleet-managed `opencode.json` subPath overlay replaces the
+restored `opencode.json` on the PVC at mount time, covering only that single
+file. However, opencode loads `opencode.jsonc` after `opencode.json` within
+the same directory, so a restored or user-created `opencode.jsonc` on the PVC
+can override fleet settings. Project-level `.opencode` directories in workspace
+volumes also load after the global config and can override fleet settings.
+Existing saved archives that contain `opencode.jsonc` are unaffected by the
+overlay. To inspect for conflicts, open a terminal in the opencode container
+and run `opencode debug config` — treat its output as sensitive, since it may
+contain credentials or API keys — and check which source a given setting
+resolved from. To reconcile a conflicting `opencode.jsonc`, inspect or edit
+the file directly in the instance's config directory, and re-save to capture
+the corrected state. Note that workspace-level `.opencode` directories are not
+part of saved configs and cannot be managed through the save/restore flow.
 
 ### Step 2: Repositories
 
