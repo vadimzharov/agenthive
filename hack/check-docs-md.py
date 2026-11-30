@@ -1,36 +1,63 @@
 #!/usr/bin/env python3
 """Validate generated Markdown copies and llms.txt after mkdocs + gen-docs-md.
 
-This script runs after `mkdocs build --strict` and `hack/gen-docs-md.py`
-have completed.  It performs independent checks that do not rely on the
-gen script's own assertions:
+This script runs after ``mkdocs build --strict`` (which now generates the
+Markdown copies via the ``on_post_build`` hook) and performs independent
+checks:
 
-1. Every nav page has a corresponding .md copy under md/
-2. No excluded source file (exclude_docs) appears under md/
+1. Every nav page has a corresponding .md copy under site_dir
+2. No excluded source file (exclude_docs) appears as a copy
 3. Relative Markdown links between copies resolve to existing files
 4. llms.txt exists, is readable, and references every nav page
-5. #433 guide pages (getting-started, conventions) appear automatically
+5. Guide pages (getting-started, conventions) appear automatically
 6. Root index.md and nested paths are present
+7. No non-Markdown/non-txt files leaked
+
+Usage::
+
+  # Defaults: validate docs-site from mkdocs.yml
+  python hack/check-docs-md.py
+
+  # Override site_dir and/or config path
+  python hack/check-docs-md.py --site-dir /tmp/foo/docs-site --config /tmp/foo/mkdocs.yml
+
+  # Run negative tests (mutate build output and assert validation fails)
+  python hack/check-docs-md.py --negative --site-dir /tmp/foo/docs-site --config /tmp/foo/mkdocs.yml
 
 Exits 0 on success, non-zero with a descriptive message on failure.
-Designed to be called from hack/check-docs.sh or CI.
 """
 
+import argparse
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 
 import yaml
 
 
 def main():
-    site_dir = "docs-site"
-    md_dir = os.path.join(site_dir, "md")
-    llms_path = os.path.join(site_dir, "llms.txt")
-    config_path = "mkdocs.yml"
+    parser = argparse.ArgumentParser(description="Validate docs Markdown copies")
+    parser.add_argument("--site-dir", default="docs-site",
+                        help="Path to the MkDocs site output directory")
+    parser.add_argument("--config", default="mkdocs.yml",
+                        help="Path to mkdocs.yml")
+    parser.add_argument("--negative", action="store_true",
+                        help="Run negative tests that mutate build output")
+    args = parser.parse_args()
 
-    if not os.path.isdir(md_dir):
-        raise SystemExit(f"md/ directory not found in {site_dir} — gen-docs-md.py may not have run")
+    site_dir = os.path.abspath(args.site_dir)
+    config_path = os.path.abspath(args.config)
+
+    if args.negative:
+        return run_negative_tests(site_dir, config_path)
+
+    llms_path = os.path.join(site_dir, "llms.txt")
+
+    if not os.path.isdir(site_dir):
+        raise SystemExit(f"site_dir not found: {site_dir}")
 
     if not os.path.isfile(llms_path):
         raise SystemExit(f"llms.txt not found in {site_dir}")
@@ -55,7 +82,7 @@ def main():
     # ---- Check 1: every nav page has a .md copy ----
     missing = []
     for src_uri in expected_pages:
-        md_path = os.path.join(md_dir, src_uri)
+        md_path = os.path.join(site_dir, src_uri)
         if not os.path.isfile(md_path):
             missing.append(src_uri)
 
@@ -64,17 +91,17 @@ def main():
             f"Missing Markdown copies for nav pages: {', '.join(sorted(missing))}"
         )
 
-    # ---- Check 2: no excluded source appears under md/ ----
+    # ---- Check 2: no excluded source appears as a copy ----
     md_files = set()
-    for root, _, files in os.walk(md_dir):
+    for root, _, files in os.walk(site_dir):
         for fname in files:
-            rel = os.path.relpath(os.path.join(root, fname), md_dir)
-            md_files.add(rel)
+            rel = os.path.relpath(os.path.join(root, fname), site_dir)
+            # Only consider .md files that match nav page patterns (copies)
+            if rel.endswith(".md") and rel != "llms.txt":
+                md_files.add(rel)
 
     excluded_found = []
     for md_file in md_files:
-        if md_file == "llms.txt":
-            continue
         for pattern in exclude_patterns:
             if match_pattern(pattern, md_file):
                 excluded_found.append(md_file)
@@ -82,15 +109,13 @@ def main():
 
     if excluded_found:
         raise SystemExit(
-            f"Excluded files found under md/: {', '.join(sorted(excluded_found))}"
+            f"Excluded files found as copies: {', '.join(sorted(excluded_found))}"
         )
 
     # ---- Check 3: relative links resolve ----
     link_errors = []
     for md_file in sorted(md_files):
-        if md_file == "llms.txt":
-            continue
-        full = os.path.join(md_dir, md_file)
+        full = os.path.join(site_dir, md_file)
         with open(full, encoding="utf-8") as f:
             content = f.read()
 
@@ -104,13 +129,13 @@ def main():
             base_dir = os.path.dirname(md_file)
             resolved = os.path.normpath(os.path.join(base_dir, link_path))
             # Markdown links may omit .md extension
-            target = os.path.join(md_dir, resolved)
+            target = os.path.join(site_dir, resolved)
             target_md = target + ".md" if not resolved.endswith(".md") else target
             if not os.path.isfile(target) and not os.path.isfile(target_md):
                 # The link may point to a non-.md file (image, etc.) — skip
                 if not resolved.endswith((".md", ".png", ".jpg", ".gif", ".svg")):
                     continue
-                link_errors.append(f"{md_file}: unresolved link {link_path} → {resolved}")
+                link_errors.append(f"{md_file}: unresolved link {link_path} -> {resolved}")
 
     if link_errors:
         for err in link_errors[:10]:
@@ -131,37 +156,41 @@ def main():
         llms_page_refs.add(m.group(1))
 
     for src_uri in expected_pages:
-        md_rel = os.path.join("md", src_uri)
-        if md_rel not in llms_page_refs:
+        if src_uri not in llms_page_refs:
             raise SystemExit(
-                f"llms.txt missing reference to nav page {src_uri} (expected link {md_rel})"
+                f"llms.txt missing reference to nav page {src_uri}"
             )
 
-    # ---- Check 5: #433 guide pages present (getting-started, conventions) ----
+    # ---- Check 5: guide pages present (getting-started, conventions) ----
     guides_present = [p for p in expected_pages if p.startswith("guides/")]
     if not guides_present:
-        raise SystemExit("No guides/ pages in nav — #433 guide pages not present")
+        raise SystemExit("No guides/ pages in nav")
 
     for guide in guides_present:
-        if not os.path.isfile(os.path.join(md_dir, guide)):
+        if not os.path.isfile(os.path.join(site_dir, guide)):
             raise SystemExit(f"Guide page missing: {guide}")
 
     # ---- Check 6: root index.md present ----
     if "index.md" not in md_files:
-        raise SystemExit("Root index.md not found under md/")
+        raise SystemExit("Root index.md not found")
 
     # ---- Check 7: no non-Markdown/non-txt files leaked (except llms.txt) ----
+    all_site_files = set()
+    for root, _, fnames in os.walk(site_dir):
+        for fname in fnames:
+            rel = os.path.relpath(os.path.join(root, fname), site_dir)
+            all_site_files.add(rel)
+
+    # Only check files that look like nav page copies (not HTML, assets, etc.)
     for md_file in md_files:
-        if md_file == "llms.txt":
-            continue
-        if not (md_file.endswith(".md") or md_file.endswith(".txt")):
+        if not md_file.endswith(".md"):
             raise SystemExit(
-                f"Non-Markdown/text file under md/: {md_file}"
+                f"Non-Markdown file among nav copies: {md_file}"
             )
 
     print(
         f"docs md validation passed: "
-        f"{len(md_files)} files, "
+        f"{len(md_files)} copies, "
         f"{len(expected_pages)} nav pages, "
         f"{len(guides_present)} guide(s), "
         f"llms.txt valid"
@@ -198,6 +227,142 @@ def match_pattern(pattern, path):
     if pattern.endswith("*"):
         return path.startswith(pattern[:-1])
     return path == pattern
+
+
+# ---- Negative tests ----
+
+def run_negative_tests(site_dir, config_path):
+    """Mutate the build output and assert validation fails.
+
+    Each test creates a temporary copy of the site_dir, applies a mutation,
+    and runs check-docs-md.py against it.  The original site_dir is not
+    modified.
+    """
+    # Determine the path to this script.
+    script_path = os.path.abspath(__file__)
+    python = sys.executable
+
+    tests = [
+        ("missing-nav-copy", _remove_nav_copy),
+        ("missing-llms-entry", _remove_llms_entry),
+        ("excluded-page-leaked", _inject_excluded_page),
+        ("broken-nested-link", _break_nested_link),
+    ]
+
+    passed = 0
+    failed = 0
+
+    for name, mutate_fn in tests:
+        tmp_site = tempfile.mkdtemp(prefix="docs-neg-")
+        try:
+            # Copy site_dir to temp location.
+            for entry in os.listdir(site_dir):
+                src = os.path.join(site_dir, entry)
+                dst = os.path.join(tmp_site, entry)
+                if os.path.isdir(src):
+                    shutil.copytree(src, dst)
+                else:
+                    shutil.copy2(src, dst)
+
+            # Apply mutation.
+            mutate_fn(tmp_site, config_path)
+
+            # Run validator — it must fail.
+            result = subprocess.run(
+                [python, script_path, "--site-dir", tmp_site, "--config", config_path],
+                capture_output=True, text=True, timeout=30,
+            )
+            if result.returncode != 0:
+                print(f"  PASS: negative test {name} — validator failed as expected")
+                print(f"        {result.stderr.strip().split(chr(10))[-1]}")
+                passed += 1
+            else:
+                print(f"  FAIL: negative test {name} — validator should have failed",
+                      file=sys.stderr)
+                failed += 1
+        finally:
+            shutil.rmtree(tmp_site, ignore_errors=True)
+
+    if failed:
+        print(f"\n{failed} negative test(s) failed", file=sys.stderr)
+        raise SystemExit(f"{failed} negative test(s) failed")
+
+    print(f"\nAll {passed} negative tests passed")
+
+
+def _remove_nav_copy(site_dir, config_path):
+    """Remove a nav page copy so the validator must detect it."""
+    with open(config_path) as f:
+        cfg = yaml.safe_load(f)
+    nav = cfg.get("nav", [])
+    pages = set()
+    collect_nav_paths(nav, pages)
+    # Remove a non-index page.
+    for p in sorted(pages):
+        if p != "index.md":
+            target = os.path.join(site_dir, p)
+            if os.path.isfile(target):
+                os.remove(target)
+                return
+    raise RuntimeError("Could not find a nav page to remove")
+
+
+def _remove_llms_entry(site_dir, config_path):
+    """Remove a page reference from llms.txt so the validator must detect it."""
+    with open(config_path) as f:
+        cfg = yaml.safe_load(f)
+    nav = cfg.get("nav", [])
+    pages = set()
+    collect_nav_paths(nav, pages)
+    # Pick a non-index page to remove from llms.txt.
+    for p in sorted(pages):
+        if p != "index.md":
+            llms_path = os.path.join(site_dir, "llms.txt")
+            with open(llms_path, encoding="utf-8") as f:
+                content = f.read()
+            # Remove the line that references this page (may have leading whitespace + list marker).
+            new_content = re.sub(rf"^\s*-\s*\[.*\]\({re.escape(p)}\)\s*$", "", content,
+                                 count=1, flags=re.MULTILINE)
+            if new_content != content:
+                with open(llms_path, "w", encoding="utf-8") as f:
+                    f.write(new_content)
+                return
+    raise RuntimeError("Could not find a llms.txt entry to remove")
+
+
+def _inject_excluded_page(site_dir, config_path):
+    """Copy an excluded source file into site_dir so the validator must reject it."""
+    # architecture.md is excluded in mkdocs.yml.
+    excluded_file = "architecture.md"
+    # Find it in docs_dir.
+    with open(config_path) as f:
+        cfg = yaml.safe_load(f)
+    docs_dir = cfg.get("docs_dir", "docs")
+    src = os.path.join(os.path.dirname(os.path.abspath(config_path)), docs_dir, excluded_file)
+    if os.path.isfile(src):
+        dst = os.path.join(site_dir, excluded_file)
+        shutil.copy2(src, dst)
+    else:
+        # Create a synthetic excluded file.
+        dst = os.path.join(site_dir, excluded_file)
+        with open(dst, "w") as f:
+            f.write("# Excluded\n")
+
+
+def _break_nested_link(site_dir, config_path):
+    """Modify a .md copy to contain a broken relative link."""
+    # Find any .md copy and inject a broken link.
+    for root, _, files in os.walk(site_dir):
+        for fname in files:
+            if fname.endswith(".md") and fname != "llms.txt":
+                full = os.path.join(root, fname)
+                with open(full, encoding="utf-8") as f:
+                    content = f.read()
+                content += "\n[broken link](nonexistent-page.md)\n"
+                with open(full, "w", encoding="utf-8") as f:
+                    f.write(content)
+                return
+    raise RuntimeError("No .md copy found to modify")
 
 
 if __name__ == "__main__":

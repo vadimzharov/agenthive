@@ -1,4 +1,12 @@
-"""Keep server-friendly directory URLs while retaining Material offline search."""
+"""Keep server-friendly directory URLs while retaining Material offline search.
+
+Also generates Markdown copies and llms.txt during ``mkdocs build`` via the
+``on_post_build`` hook so that every docs build (including Docker and Pages)
+produces the agent-facing Markdown output without a separate invocation.
+"""
+
+import os
+import stat
 
 
 def on_config(config):
@@ -6,3 +14,162 @@ def on_config(config):
     # AgentHive serves the site over HTTP and owns /docs/api/ as a stable path.
     config.use_directory_urls = True
     return config
+
+
+def _is_dir_ancestor(candidate, root):
+    return (candidate == root or
+            candidate.startswith(root + os.sep) or
+            candidate.startswith(root + "\\\\"))
+
+
+def on_post_build(config):
+    """Generate Markdown copies and llms.txt after the HTML build."""
+    # Guard against being invoked with hooks path from inside a checkout.
+    docs_dir = config["docs_dir"]
+    site_dir = config["site_dir"] or "docs-site"
+
+    # Resolve docs_dir to an absolute path for safety checks.
+    if not os.path.isabs(docs_dir):
+        docs_dir = os.path.abspath(docs_dir)
+    if not os.path.isabs(site_dir):
+        site_dir = os.path.abspath(site_dir)
+
+    real_docs = os.path.realpath(docs_dir)
+
+    # Import MkDocs structures — only available when mkdocs is installed.
+    try:
+        from mkdocs.structure.files import get_files
+        from mkdocs.structure.nav import get_navigation, Section
+        from mkdocs.structure.pages import Page
+    except ImportError:
+        return
+
+    files = get_files(config)
+    nav = get_navigation(files, config)
+
+    # Collect nav pages.
+    nav_pages = []
+
+    def _collect(item):
+        if isinstance(item, Section):
+            for child in item.children or []:
+                _collect(child)
+        elif isinstance(item, Page):
+            nav_pages.append(item)
+
+    for item in nav.items:
+        _collect(item)
+
+    if not nav_pages:
+        return
+
+    # --- helpers ---
+    def _first_heading(text):
+        import re
+        m = re.match(r"^#\s+(.+)$", text, re.MULTILINE)
+        return m.group(1).strip() if m else ""
+
+    def _first_paragraph(text):
+        lines = text.split("\n")
+        i = 0
+        if lines and lines[0].startswith("#"):
+            i = 1
+        while i < len(lines) and not lines[i].strip():
+            i += 1
+        if i < len(lines) and lines[i].startswith("```"):
+            fence = lines[i][:3]
+            i += 1
+            while i < len(lines) and not lines[i].startswith(fence):
+                i += 1
+            i += 1
+            while i < len(lines) and not lines[i].strip():
+                i += 1
+        para = []
+        while i < len(lines) and lines[i].strip():
+            para.append(lines[i].strip())
+            i += 1
+        return " ".join(para)
+
+    def _truncate(s, max_len=200):
+        if len(s) <= max_len:
+            return s
+        cut = s[:max_len].rsplit(" ", 1)[0]
+        return cut + "\u2026"
+
+    def _safe_src(src_path):
+        real_src = os.path.realpath(os.path.join(docs_dir, src_path))
+        if not _is_dir_ancestor(real_src, real_docs):
+            raise RuntimeError(f"Rejected path escaping docs_dir: {src_path}")
+        st = os.stat(real_src)
+        if not stat.S_ISREG(st.st_mode):
+            raise RuntimeError(f"Rejected non-regular file: {src_path}")
+        return real_src
+
+    # --- generate Markdown copies ---
+    entries = []  # (title, desc, src_uri)
+
+    for page in nav_pages:
+        src_path = page.file.src_path
+        src_uri = page.file.src_uri
+
+        _safe_src(src_path)
+
+        src_full = os.path.join(docs_dir, src_path)
+        with open(src_full, encoding="utf-8") as f:
+            content = f.read()
+
+        dest = os.path.join(site_dir, src_uri)
+        os.makedirs(os.path.dirname(dest) or site_dir, exist_ok=True)
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write(content)
+
+        title = _first_heading(content) or page.title
+        desc = _truncate(_first_paragraph(content))
+        entries.append((title, desc, src_uri))
+
+    # --- generate llms.txt ---
+    url_to_src = {page.url: page.file.src_uri for page in nav_pages}
+    src_to_entry = {s: (t, d) for t, d, s in entries}
+
+    def _nav_hierarchy(item, depth=0):
+        out = []
+        if isinstance(item, Section):
+            out.append((depth, item.title, None))
+            for child in item.children or []:
+                out.extend(_nav_hierarchy(child, depth + 1))
+        elif isinstance(item, Page):
+            out.append((depth, item.title, item.url))
+        return out
+
+    hierarchy = []
+    for item in nav.items:
+        hierarchy.extend(_nav_hierarchy(item))
+
+    lines = [
+        "AgentHive Documentation",
+        "",
+        "Published pages in navigation order.  Each entry links to a",
+        "Markdown copy with relative links to sibling pages.",
+        "",
+    ]
+
+    for depth, title, url in hierarchy:
+        indent = "  " * depth
+        if url is None:
+            lines.append(f"{indent}### {title}")
+            lines.append("")
+        else:
+            src_uri = url_to_src.get(url)
+            if src_uri is None:
+                continue
+            entry_title, entry_desc = src_to_entry.get(src_uri, (title, ""))
+            lines.append(f"{indent}- [{entry_title}]({src_uri})")
+            if entry_desc:
+                lines.append(f"{indent}  {entry_desc}")
+            lines.append("")
+
+    llms_path = os.path.join(site_dir, "llms.txt")
+    with open(llms_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+
+    print(f"Generated {len(entries)} Markdown copies and llms.txt in {site_dir}")

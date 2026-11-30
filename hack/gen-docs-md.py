@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Generate Markdown copies and llms.txt from MkDocs nav for agent consumption.
 
-Runs after `mkdocs build` and uses MkDocs' own loaded configuration and
-file/page inventory as the authoritative source.  Only published nav pages
-(excluding `exclude_docs` entries) are copied.  Source-relative paths are
-preserved so that intra-doc Markdown links remain valid between copies.
+Runs as part of `mkdocs build` (via the on_post_build hook in mkdocs_hooks.py)
+or standalone after `mkdocs build` using the same MkDocs configuration.  Only
+published nav pages (excluding ``exclude_docs`` entries) are copied.  Source-
+relative paths are preserved directly under ``site_dir`` so that intra-doc
+Markdown links remain valid between copies.
 
 Outputs:
-  <site_dir>/md/<src_uri>         — Markdown copy of each nav page
-  <site_dir>/llms.txt             — index with hierarchy, titles, descriptions
+  <site_dir>/<src_uri>              — Markdown copy of each nav page
+  <site_dir>/llms.txt               — index with hierarchy, titles, descriptions
 
 The script is called from the Dockerfile docs-build stage where MkDocs is
 already installed (pinned via requirements.lock).
@@ -23,20 +24,10 @@ import re
 import stat
 import sys
 
-import mkdocs.config.defaults
+from mkdocs.config import load_config
 from mkdocs.structure.files import get_files
-from mkdocs.structure.nav import Navigation, Section
+from mkdocs.structure.nav import get_navigation, Section
 from mkdocs.structure.pages import Page
-
-
-def load_config(config_path):
-    """Load and validate MkDocs configuration."""
-    cfg = mkdocs.config.defaults.DefaultConfig()
-    cfg.load_file(config_path)
-    if cfg.is_dirty():
-        keys = ", ".join(sorted(cfg.dirty()))
-        raise SystemExit(f"MkDocs config errors: {keys}")
-    return cfg
 
 
 def safe_src_path(docs_dir, src_path):
@@ -109,67 +100,30 @@ def nav_hierarchy(item, depth=0):
     return entries
 
 
-def page_url_to_src_uri(url, pages):
-    """Find the Page whose URL matches, returning its src_uri."""
-    # MkDocs URLs are like "guides/getting-started/" (directory URLs).
-    # src_uri is like "guides/getting-started.md".
-    url_stem = url.rstrip("/").rstrip("/")
-    for p in pages:
-        stem = p.file.src_uri.replace(".md", "")
-        if stem == url_stem:
-            return p.file.src_uri
-        # Root index: url = "index/" or "/", src_uri = "index.md"
-        if (not url_stem or url_stem == "index") and p.file.src_uri == "index.md":
-            return "index.md"
-    return None
-
-
 def main():
     config_path = sys.argv[1] if len(sys.argv) > 1 else "mkdocs.yml"
-    cfg = load_config(config_path)
+    cfg = load_config(config_file=config_path)
 
     docs_dir = cfg["docs_dir"]
     site_dir = cfg["site_dir"] or "docs-site"
 
     # MkDocs file inventory (already filters exclude_docs).
     files = get_files(cfg)
-    file_map = {f.src_path: f for f in files}
 
-    # Resolve the nav config to MkDocs Page/Section objects.
-    nav_cfg = cfg.get("nav")
-    if not nav_cfg:
-        raise SystemExit("No nav configured in mkdocs.yml")
-
-    def resolve(entry):
-        if isinstance(entry, dict):
-            for title, children in entry.items():
-                sec = Section(title, parent=None)
-                sec.children = [c for c in (resolve(ch) for ch in children) if c is not None]
-                return sec
-        if isinstance(entry, list):
-            resolved = [resolve(e) for e in entry]
-            resolved = [r for r in resolved if r is not None]
-            return resolved if len(resolved) > 1 else (resolved[0] if resolved else None)
-        # String: file path relative to docs_dir
-        f = file_map.get(entry)
-        return Page(f, cfg) if f else None
-
-    nav_root = [resolve(e) for e in nav_cfg]
-    nav_root = [n for n in nav_root if n is not None]
+    # Use MkDocs' own nav builder — gives us real Page/Section objects with
+    # correct titles, URLs, and parent links.
+    nav = get_navigation(files, cfg)
 
     # Collect nav pages (authoritative — only published, non-excluded pages).
     nav_pages = []
-    for item in nav_root:
+    for item in nav.items:
         collect_pages(item, nav_pages)
 
     if not nav_pages:
         raise SystemExit("No nav pages found after exclude_docs filtering")
 
-    # ---- Generate Markdown copies ----
-    md_dir = os.path.join(site_dir, "md")
-    os.makedirs(md_dir, exist_ok=True)
-
-    entries = []  # (title, description, md_rel_path)
+    # ---- Generate Markdown copies directly under site_dir ----
+    entries = []  # (title, description, src_uri)
 
     for page in nav_pages:
         src_path = page.file.src_path
@@ -182,26 +136,28 @@ def main():
         with open(src_full, encoding="utf-8") as f:
             content = f.read()
 
-        # Write copy preserving source-relative path under md/.
-        dest = os.path.join(md_dir, src_uri)
-        os.makedirs(os.path.dirname(dest) or md_dir, exist_ok=True)
+        # Write copy preserving source-relative path directly under site_dir.
+        dest = os.path.join(site_dir, src_uri)
+        os.makedirs(os.path.dirname(dest) or site_dir, exist_ok=True)
         with open(dest, "w", encoding="utf-8") as f:
             f.write(content)
 
         title = first_heading(content) or page.title
         desc = truncate(first_paragraph(content))
-        md_rel = os.path.join("md", src_uri)
-        entries.append((title, desc, md_rel))
+        entries.append((title, desc, src_uri))
 
     # ---- Generate llms.txt ----
     hierarchy = []
-    for item in nav_root:
+    for item in nav.items:
         hierarchy.extend(nav_hierarchy(item))
 
-    # Build a lookup from URL -> entry index.
-    url_to_entry = {}
+    # Build a lookup from URL -> src_uri using real page objects.
+    url_to_src = {}
     for page in nav_pages:
-        url_to_entry[page.url] = page.file.src_uri
+        url_to_src[page.url] = page.file.src_uri
+
+    # Build a lookup from src_uri -> (title, desc).
+    src_to_entry = {s: (t, d) for t, d, s in entries}
 
     lines = [
         "AgentHive Documentation",
@@ -217,18 +173,12 @@ def main():
             lines.append(f"{indent}### {title}")
             lines.append("")
         else:
-            src_uri = url_to_entry.get(url)
+            src_uri = url_to_src.get(url)
             if src_uri is None:
                 continue
-            md_rel = os.path.join("md", src_uri)
-            # Find entry for this page
-            entry_title = title
-            entry_desc = ""
-            for et, ed, _ in entries:
-                if et == entry_title:
-                    entry_desc = ed
-                    break
-            lines.append(f"{indent}- [{entry_title}]({md_rel})")
+            # Link is relative to docs root (site_dir), not nested under md/.
+            entry_title, entry_desc = src_to_entry.get(src_uri, (title, ""))
+            lines.append(f"{indent}- [{entry_title}]({src_uri})")
             if entry_desc:
                 lines.append(f"{indent}  {entry_desc}")
             lines.append("")

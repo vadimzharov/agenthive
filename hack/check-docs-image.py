@@ -20,9 +20,9 @@ expected = {
     "app/docs/js/iframe-worker-LICENSE.txt",
     # #489: Markdown copies and llms.txt for agent consumption
     "app/docs/llms.txt",
-    "app/docs/md/index.md",
-    "app/docs/md/guides/getting-started.md",
-    "app/docs/md/guides/conventions.md",
+    "app/docs/index.md",
+    "app/docs/guides/getting-started.md",
+    "app/docs/guides/conventions.md",
 }
 with tarfile.open(sys.argv[1], "r") as image:
     index = json.load(image.extractfile("index.json"))
