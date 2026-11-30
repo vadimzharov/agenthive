@@ -157,18 +157,54 @@ cleanup_ids() {
 
 # cleanup_row_ids deletes the IDs registered for a single row, waits for
 # their instance records to disappear, so at most one row's agents exist
-# at a time. (Review round 2, point 1.)
+# at a time. (Review round 2, point 1.) Failed deletions are kept
+# registered in the state file so the final cleanup() or delete row can
+# retry them. If any deletion fails and the row currently shows PASS, the
+# row is downgraded to FAIL. Returns 0 when all deletions succeeded, 1
+# when any failed.
 cleanup_row_ids() {
     local row=$1
     local row_ids_file="$STATE_PATH-row-$row.ids"
     [[ -f "$row_ids_file" ]] || return 0
-    local id
+    local id failed_ids=()
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
-        delete_instance_via_api "$id" 120
-        unregister_id "$id"
+        if delete_instance_via_api "$id" 120; then
+            unregister_id "$id"
+        else
+            failed_ids+=("$id")
+        fi
     done < "$row_ids_file"
+    if ((${#failed_ids[@]} > 0)); then
+        # Keep failed IDs registered for final cleanup/retry.
+        # Rewrite row file with only the failed IDs so the delete row can
+        # retry them later.
+        printf '%s\n' "${failed_ids[@]}" >"$row_ids_file"
+        printf 'WARN: cleanup_row_ids(%s): %d deletion(s) failed, kept for final cleanup: %s\n' \
+            "$row" "${#failed_ids[@]}" "$(IFS=' '; echo "${failed_ids[*]}")" >&2
+        record_row_cleanup_failure "$row" "${#failed_ids[@]}"
+        return 1
+    fi
     rm -f "$row_ids_file"
+    return 0
+}
+
+record_row_cleanup_failure() {
+    local row=$1 count=$2 i
+    for ((i=${#RESULTS[@]}-1; i>=0; i--)); do
+        if [[ "${RESULTS[$i]}" == "| $row | "* ]]; then
+            if [[ "${RESULTS[$i]}" == *'| PASS |'* ]]; then
+                RESULTS[$i]="${RESULTS[$i]/| PASS |/| FAIL |}"
+                FAILURES=$((FAILURES + 1))
+            elif [[ "${RESULTS[$i]}" != *'| FAIL |'* ]]; then
+                RESULTS[$i]="${RESULTS[$i]/| SKIP |/| FAIL |}"
+                FAILURES=$((FAILURES + 1))
+            fi
+            RESULTS[$i]="${RESULTS[$i]% |}; cleanup deletion failed for $count instance(s) (retained for retry) |"
+            return 0
+        fi
+    done
+    fail_row "$row" - "cleanup deletion failed for $count instance(s) (retained for retry)"
 }
 
 stop_port_forward() {
@@ -1460,8 +1496,15 @@ run_delete_row() {
     done < <(jq -r '((.ids // []) + (.recoverIds // []))[]' "$STATE_PATH" 2>/dev/null || true)
 
     if ((${#ids_to_delete[@]} == 0)); then
-        skip_row "$row" 'no instances to delete'
-        return 0
+        local payload instance_json
+        payload=$(jq -n --arg name "$PREFIX-delete-check" '{name:$name,agentType:"opencode"}')
+        CURRENT_ROW=$row
+        if ! instance_json=$(create_instance "$payload"); then
+            fail_row "$row" "$((SECONDS-start))s" "could not create tracked deletion-check instance: $(create_failure_detail 'create failed')"
+            return 0
+        fi
+        id=$(jq -r '.spec.id' <<<"$instance_json")
+        ids_to_delete+=("$id")
     fi
 
     # Validate the entire state before the first DELETE. This fails closed
@@ -1477,12 +1520,14 @@ run_delete_row() {
         return 0
     fi
 
-    # Delete each instance via API (never kubectl delete).
+    # Delete each instance via API (never kubectl delete). Retain IDs
+    # that fail verification so the final cleanup() trap can retry them.
     for id in "${ids_to_delete[@]}"; do
         local http_code
         http_code=$(ah_curl_wait -o /dev/null -w '%{http_code}' \
             -X DELETE "$AH/api/instances/$id?confirm=true&wait=true")
         if [[ "$http_code" != 204 && "$http_code" != 404 ]]; then
+            delete_failed+=("$id")
             fail_row "$row" "$((SECONDS-start))s" "DELETE $id returned $http_code"
             return 0
         fi
@@ -1523,6 +1568,9 @@ run_delete_row() {
     fi
 
     if $all_gone; then
+        for id in "${ids_to_delete[@]}"; do
+            unregister_id "$id"
+        done
         pass_row "$row" "$((SECONDS-start))s" "${#ids_to_delete[@]} instances deleted, namespaces gone, no leftover records"
     fi
 }
@@ -1978,22 +2026,69 @@ v0.5.3
 v0.5.2")
     assert_eq 'prev tag selection below v0.5.4-rc.1' 'v0.5.3' "$prev_tag"
 
-    # Test delete row namespace check with canned input (review point 7).
-    # We can't test the full delete row offline, but we can test the namespace
-    # suffix logic.
-    local ns_check_pass=true
-    local _test_id="abc123"
-    # shellcheck disable=SC2066
-    for id in "$_test_id"; do
-        for suffix in '' '-build' '-sandbox'; do
-            local ns="hive-${id}${suffix}"
-            # In self-test, namespaces don't exist, so they'd be "gone".
-            if kubectl get namespace "$ns" >/dev/null 2>&1; then
-                ns_check_pass=false
-            fi
-        done
-    done
-    $ns_check_pass && { printf 'PASS delete namespace check (no namespaces found)\n'; count=$((count + 1)); }
+    # Test cleanup tracking when deletion fails, without making cluster calls.
+    local _cleanup_state _cleanup_row_file _cleanup_rc
+    _cleanup_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-cleanup.XXXXXX")
+    printf '{"prefix":"test","ids":[]}\n' >"$_cleanup_state"
+    STATE_PATH=$_cleanup_state
+    CURRENT_ROW=cleanup-test
+    register_id cleanup-fails
+    register_id cleanup-succeeds
+    _cleanup_row_file="$_cleanup_state-row-cleanup-test.ids"
+    RESULTS=()
+    FAILURES=0
+    pass_row cleanup-test 1s 'instance verified'
+    delete_instance_via_api() {
+        [[ "$1" == cleanup-succeeds ]]
+    }
+    cleanup_row_ids cleanup-test && _cleanup_rc=0 || _cleanup_rc=$?
+    assert_eq 'cleanup_row_ids reports simulated deletion failure' 1 "$_cleanup_rc"
+    assert_eq 'failed deletion remains registered for retry' 'cleanup-fails' "$(jq -r '.ids[]' "$_cleanup_state")"
+    [[ -f "$_cleanup_row_file" ]] && {
+        assert_eq 'failed deletion remains in row tracking file' cleanup-fails "$(<"$_cleanup_row_file")"
+    } || {
+        printf 'FAIL failed deletion row tracking file was removed\n'
+    }
+    [[ "${RESULTS[0]}" == *'| cleanup-test | FAIL |'* ]] && {
+        printf 'PASS cleanup failure changes passing row to FAIL\n'
+        count=$((count + 1))
+    } || {
+        printf 'FAIL cleanup failure did not change passing row to FAIL\n'
+    }
+    assert_eq 'cleanup failure increments failure count' 1 "$FAILURES"
+    unset -f delete_instance_via_api
+    rm -f "$_cleanup_row_file" "$_cleanup_state"
+
+    # Test cleanup tracking when deletion succeeds — IDs are fully removed.
+    local _ok_state _ok_row_file
+    _ok_state=$(mktemp "${TMPDIR:-/tmp}/release-smoke-ok.XXXXXX")
+    printf '{"prefix":"ok","ids":[]}\n' >"$_ok_state"
+    STATE_PATH=$_ok_state
+    CURRENT_ROW=ok-cleanup
+    register_id ok-id
+    _ok_row_file="$_ok_state-row-ok-cleanup.ids"
+    RESULTS=()
+    FAILURES=0
+    pass_row ok-cleanup 1s 'instance verified'
+    delete_instance_via_api() { return 0; }
+    cleanup_row_ids ok-cleanup && _ok_rc=0 || _ok_rc=$?
+    assert_eq 'cleanup_row_ids reports simulated deletion success' 0 "$_ok_rc"
+    assert_eq 'successful deletion unregisters ID' '[]' "$(jq '.ids' "$_ok_state")"
+    [[ ! -f "$_ok_row_file" ]] && {
+        printf 'PASS successful cleanup removes row tracking file\n'
+        count=$((count + 1))
+    } || {
+        printf 'FAIL successful cleanup left row tracking file\n'
+    }
+    [[ "${RESULTS[0]}" == *'| ok-cleanup | PASS |'* ]] && {
+        printf 'PASS successful cleanup leaves passing row unchanged\n'
+        count=$((count + 1))
+    } || {
+        printf 'FAIL successful cleanup changed passing row\n'
+    }
+    assert_eq 'successful cleanup does not increment failures' 0 "$FAILURES"
+    unset -f delete_instance_via_api
+    rm -f "$_ok_row_file" "$_ok_state"
 
     # Test exact key match (review round 2, point 1): LITELLM_API_KEY must NOT
     # match LLM_API_KEY.
