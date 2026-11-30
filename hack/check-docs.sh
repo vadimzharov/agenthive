@@ -9,6 +9,12 @@ cp -R "$root/docs" "$tmp/docs"
 
 mkdocs build --strict --config-file "$tmp/mkdocs.yml"
 
+# Generate Markdown copies and llms.txt for validation.
+python "$root/hack/gen-docs-md.py" "$tmp/mkdocs.yml"
+
+# Validate the generated Markdown copies and llms.txt.
+python "$root/hack/check-docs-md.py"
+
 printf '\n[broken-page](missing-target.md)\n' >> "$tmp/docs/index.md"
 if mkdocs build --strict --config-file "$tmp/mkdocs.yml" >"$tmp/broken-page.log" 2>&1; then
   echo "strict docs build accepted a broken page link" >&2

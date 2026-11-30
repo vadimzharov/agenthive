@@ -18,8 +18,10 @@ COPY docs/guides/ ./docs/guides/
 COPY docs/images/ ./docs/images/
 COPY docs/js/iframe-worker-shim.js docs/js/iframe-worker-LICENSE.txt ./docs/js/
 COPY docs/mkdocs_hooks.py ./docs/mkdocs_hooks.py
+COPY hack/gen-docs-md.py ./hack/gen-docs-md.py
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
-    && mkdocs build --strict
+    && mkdocs build --strict \
+    && python hack/gen-docs-md.py mkdocs.yml
 
 FROM golang:1.26-alpine AS build
 WORKDIR /src

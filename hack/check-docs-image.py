@@ -18,6 +18,11 @@ expected = {
     "app/docs/search/search_index.js",
     "app/docs/js/iframe-worker-shim.js",
     "app/docs/js/iframe-worker-LICENSE.txt",
+    # #489: Markdown copies and llms.txt for agent consumption
+    "app/docs/llms.txt",
+    "app/docs/md/index.md",
+    "app/docs/md/guides/getting-started.md",
+    "app/docs/md/guides/conventions.md",
 }
 with tarfile.open(sys.argv[1], "r") as image:
     index = json.load(image.extractfile("index.json"))
@@ -36,4 +41,4 @@ with tarfile.open(sys.argv[1], "r") as image:
 missing = sorted(expected - found)
 if missing:
     raise SystemExit("docs image is missing: " + ", ".join(missing))
-print("built image contains docs index, API landing, storage page, create/edit agent guide, external URLs page, offline search and local shim")
+print("built image contains docs index, API landing, storage page, create/edit agent guide, external URLs page, offline search, local shim, llms.txt and Markdown copies")
