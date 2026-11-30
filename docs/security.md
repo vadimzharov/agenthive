@@ -769,6 +769,7 @@ JSON filter is enough.
 
 ## See also
 
+- [The configurable harness](harness.md): the per-instance environment, capabilities, and security boundaries.
 - [Installation](installation.md): access-control choices when exposing the UI.
 - [API reference](api.md#conventions): which endpoints return secret values (only one does).
 - `charts/agenthive/templates/clusterrole.yaml`: the exact RBAC AgentHive gets.
