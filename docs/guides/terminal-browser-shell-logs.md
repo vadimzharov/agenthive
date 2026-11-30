@@ -57,27 +57,90 @@ errors include `400` for an invalid `as` value or a pod that is not running,
 and `404` for a missing instance. A read-only key cannot open it.
 
 The optional `as` query parameter accepts `root` or `agent` (default
-`root`). Both currently connect as the agent container user; `as=agent`
-prints an identity banner. The shell chooses `bash` when available, otherwise
-`sh`. The WebSocket exchanges JSON messages:
+`root`). Both values currently connect as the agent container user; the
+parameter is retained for compatibility. The shell chooses `bash` when
+available, otherwise `sh`. The WebSocket exchanges JSON messages:
 
 ```json
 {"type":"stdin","data":"pwd\r"}
 {"type":"resize","cols":120,"rows":40}
 ```
 
-The server sends `{"type":"stdout","data":"…"}` messages. On a trusted
-local machine, a WebSocket client can connect to:
+The server sends `{"type":"stdout","data":"…"}` messages. The following
+bounded Python client sends a harmless `printf` and exits the shell. It reads
+at most 32 frames / 64 KiB of output, with a 10-second connection and
+per-read timeout (at most 320 seconds total). It requires Python 3 and the
+third-party `websocket-client` package:
 
-```text
-wss://agenthive.example.test/api/instances/bcdfghjklmnp/shell?as=agent
+```sh
+python3 -m pip install websocket-client
+export AH_URL='https://agenthive.example.test'
+export INSTANCE_ID='bcdfghjklmnp'
+# For local/proxy auth, enter a full-scope API key without echo or history:
+read -rsp 'Full-scope AgentHive API key: ' AH_TOKEN; echo; export AH_TOKEN
+# In auth.mode: none, leave AH_TOKEN unset.
+
+python3 - <<'PY'
+import json
+import os
+import re
+import sys
+from urllib.parse import quote
+
+import websocket
+
+base = os.environ["AH_URL"].rstrip("/")
+instance_id = os.environ["INSTANCE_ID"]
+if not re.fullmatch(r"[A-Za-z0-9_-]+", instance_id):
+    sys.exit("INSTANCE_ID must contain only letters, digits, _ or -")
+if not base.startswith(("https://", "http://")):
+    sys.exit("AH_URL must start with https:// or http://")
+
+url = base.replace("https://", "wss://", 1).replace("http://", "ws://", 1)
+url += "/api/instances/" + quote(instance_id, safe="") + "/shell?as=agent"
+token = os.environ.get("AH_TOKEN")
+headers = ["Authorization: Bearer " + token] if token else []
+
+try:
+    # The endpoint accepts a missing Origin header from non-browser clients.
+    # The token is sent only in the HTTP header.
+    with websocket.create_connection(
+        url, timeout=10, header=headers, suppress_origin=True
+    ) as ws:
+        ws.send(json.dumps({"type": "stdin", "data": "printf 'AgentHive shell example'; exit\r"}))
+        output_bytes = 0
+        for _ in range(32):
+            frame = ws.recv()
+            if isinstance(frame, bytes):
+                frame = frame.decode("utf-8", errors="replace")
+            message = json.loads(frame)
+            if message.get("type") != "stdout":
+                continue
+            data = message.get("data", "")
+            remaining = 65536 - output_bytes
+            if remaining <= 0:
+                break
+            chunk = data.encode("utf-8")[:remaining]
+            sys.stdout.write(chunk.decode("utf-8", errors="replace"))
+            output_bytes += len(chunk)
+            if "[session ended:" in data or output_bytes >= 65536:
+                break
+except websocket.WebSocketTimeoutException:
+    sys.exit("WebSocket timed out after 10 seconds")
+except websocket.WebSocketException as exc:
+    # Do not print request headers or the configured token.
+    sys.exit("WebSocket failed: " + type(exc).__name__)
+PY
+unset AH_TOKEN
 ```
 
-Configure the client to send `Authorization: Bearer <full-scope-key>` using
-its protected credential input, or use the authenticated same-origin UI.
-Avoid putting the real key in the WebSocket URL; URLs are commonly recorded
-by browser history, proxies, and logs. If the socket closes, reconnect after
-checking that the instance is still running.
+The token is read from the environment and sent in an Authorization header;
+it is never placed in the URL, passed as a process argument, or printed by
+the client. The `read -s` prompt avoids echoing it, and `unset` clears the
+shell variable after the example. With `auth.mode: none`, omit the prompt
+and leave `AH_TOKEN` unset; the request then has no Authorization header.
+If the socket closes or the example times out, check that the instance is
+still running before reconnecting.
 
 ## Task logs
 
