@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { instanceActions, restartPromptForSavedEdit } from "./instanceActions.js";
+import { instanceActions } from "./instanceActions.js";
 
 function inst(phase, spec = {}) {
   return { phase, spec: { mode: "persistent", ...spec } };
@@ -68,12 +68,4 @@ test("null instance returns safe defaults", () => {
     podTabsEnabled: true,
     stopStartAction: null,
   });
-});
-
-test("saved persistent edit prompts with the returned current instance only when restart is pending", () => {
-  const updated = { ...inst("Running"), restartPending: true, activeTask: { status: "Running", queuedCount: 1 } };
-  assert.equal(restartPromptForSavedEdit(updated), updated);
-  assert.equal(restartPromptForSavedEdit({ ...updated, restartPending: false }), null);
-  assert.equal(restartPromptForSavedEdit({ ...updated, spec: { mode: "task" } }), null);
-  assert.equal(restartPromptForSavedEdit(null), null);
 });

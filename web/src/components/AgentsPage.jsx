@@ -12,7 +12,6 @@ import { Checkbox } from "./ui/checkbox";
 import { UpdateDialog } from "./UpdateDialog";
 import { StopStartDialog } from "./StopStartDialog";
 import { api } from "../lib/api";
-import { restartPromptForSavedEdit } from "../lib/instanceActions";
 import { cn } from "../lib/utils";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 
@@ -157,11 +156,11 @@ export function AgentsPage({
   }
   async function handleSaved(updated) {
     setInstanceDialogOpen(false);
-    const restartPrompt = restartPromptForSavedEdit(updated);
-    setSavedPendingName(restartPrompt ? updated.spec.name : "");
+    const pending = updated?.restartPending && updated.spec.mode !== "task";
+    setSavedPendingName(pending ? updated.spec.name : "");
     const replaced = updated?.replacedStuckPods || [];
     setSavedReplaced(replaced.length ? { name: updated.spec.name, pods: replaced } : null);
-    if (restartPrompt) setRestartTarget(restartPrompt);
+    if (pending) setRestartTarget(updated);
     await onRefresh();
   }
   async function handleRestarted() {

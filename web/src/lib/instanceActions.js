@@ -14,9 +14,3 @@ export function instanceActions(instance) {
         : "stop",
   };
 }
-
-// Edits only need the explicit restart confirmation when the completed
-// update reports pending startup-only changes on a persistent instance.
-export function restartPromptForSavedEdit(instance) {
-  return instance?.restartPending && instance?.spec?.mode !== "task" ? instance : null;
-}
