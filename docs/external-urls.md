@@ -13,7 +13,7 @@ reachable from any network that can reach the cluster's ingress controller.
 A hostname on a surface does **not** mean the agent's embedded UI is
 available there. For example, an opencode terminal URL (`-tty` suffix) is
 a separate TTY endpoint, not the opencode web UI. The embedded tabs
-(TTY, Browser, IDE) on the agent page are only available when the
+(TTY, Browser) on the agent page are only available when the
 corresponding capability is enabled and the instance workload is running.
 A hostname alone does not make an embedded surface available.
 
@@ -96,11 +96,11 @@ field for the relevant surface.
 
 - **No domain configured**: the Generate default hostname option is not
   available. You can still type a custom hostname manually.
-- **Task mode**: task instances never get generated hostnames. The REST
-  API rejects non-empty hostname fields for task mode with a validation
-  error. The chart does not render a Service, Ingress, or HTTPRoute for
-  task-mode instances — the browser and terminal run as native Kubernetes
-  sidecars inside the Job pod.
+- **Task mode**: task instances never get generated hostnames. The UI
+  does not offer external URL controls for tasks, and the chart does not
+  render a Service, Ingress, or HTTPRoute for task-mode instances — the
+  browser and terminal run as native Kubernetes sidecars inside the Job
+  pod.
 
 ## Passwords and authentication
 
