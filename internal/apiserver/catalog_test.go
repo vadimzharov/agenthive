@@ -546,63 +546,19 @@ func TestFleetSettingsPut404(t *testing.T) {
 
 // ---------- Alias equivalence ----------
 
-func TestFleetSettingsAliasEquivalenceWrite(t *testing.T) {
+func TestRemovedCapabilityAliasRoutesReturnNotFound(t *testing.T) {
 	s := newCatalogTestServer(t)
-
-	// PUT through new endpoint.
-	body := map[string]interface{}{
-		"values": map[string]interface{}{
-			"image": map[string]interface{}{
-				"repository": "myregistry/buildkit",
-				"tag":        "v0.12.0",
-			},
-		},
-	}
-	rec := doCatalogRequest(s, "PUT", "/api/capabilities/buildkit/fleet-settings", body)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT fleet-settings status = %d, body: %s", rec.Code, rec.Body.String())
-	}
-
-	// GET through alias endpoint.
-	rec = doCatalogRequest(s, "GET", "/api/settings/harness-capability-images", nil)
-	var images instances.HarnessCapabilityImages
-	json.NewDecoder(rec.Body).Decode(&images)
-
-	if images.BuildkitRepository != "myregistry/buildkit" {
-		t.Errorf("alias: BuildkitRepository = %q, want myregistry/buildkit", images.BuildkitRepository)
-	}
-	if images.BuildkitTag != "v0.12.0" {
-		t.Errorf("alias: BuildkitTag = %q, want v0.12.0", images.BuildkitTag)
-	}
-}
-
-func TestFleetSettingsAliasEquivalenceRead(t *testing.T) {
-	s := newCatalogTestServer(t)
-
-	// PUT through alias endpoint.
-	body := instances.HarnessCapabilityImages{
-		BuildkitRepository: "alias/buildkit",
-		BuildkitTag:        "v0.11.0",
-	}
-	rec := doCatalogRequest(s, "PUT", "/api/settings/harness-capability-images", body)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT alias status = %d, body: %s", rec.Code, rec.Body.String())
-	}
-
-	// GET through new endpoint.
-	rec = doCatalogRequest(s, "GET", "/api/capabilities/buildkit/fleet-settings", nil)
-	var resp instances.FleetSettingsResponse
-	json.NewDecoder(rec.Body).Decode(&resp)
-
-	img, ok := resp.Values["image"].(map[string]interface{})
-	if !ok {
-		t.Fatalf("image not a map: %T", resp.Values["image"])
-	}
-	if img["repository"] != "alias/buildkit" {
-		t.Errorf("new endpoint: image.repository = %v, want alias/buildkit", img["repository"])
-	}
-	if img["tag"] != "v0.11.0" {
-		t.Errorf("new endpoint: image.tag = %v, want v0.11.0", img["tag"])
+	for _, route := range []string{
+		"/api/settings/harness-capability-images", "/api/settings/harness-capability-resources",
+		"/api/settings/harness-capability-labels", "/api/settings/harness-skills",
+		"/api/settings/k8s-sandbox", "/api/settings/buildkit",
+	} {
+		for _, method := range []string{"GET", "PUT"} {
+			rec := doCatalogRequest(s, method, route, map[string]any{})
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s %s status = %d, want 404", method, route, rec.Code)
+			}
+		}
 	}
 }
 
@@ -622,6 +578,9 @@ func TestHarnessToolImageCommentAlias(t *testing.T) {
 
 	// GET and verify description is returned.
 	rec = doCatalogRequest(s, "GET", "/api/settings/harness-tool-images", nil)
+	if strings.Contains(rec.Body.String(), `"comment"`) {
+		t.Fatalf("response still emits removed comment alias: %s", rec.Body.String())
+	}
 	var images []instances.HarnessToolImage
 	json.NewDecoder(rec.Body).Decode(&images)
 
@@ -637,6 +596,13 @@ func TestHarnessToolImageCommentAlias(t *testing.T) {
 }
 
 func TestHarnessToolImageStrictDecodeAndDescriptionAliases(t *testing.T) {
+	var persisted instances.HarnessToolImage
+	if err := json.Unmarshal([]byte(`{"name":"legacy","repository":"repo","tag":"tag","comment":"old note","isDefault":true}`), &persisted); err != nil {
+		t.Fatalf("decode persisted legacy comment: %v", err)
+	}
+	if persisted.Description != "old note" {
+		t.Fatalf("legacy comment description = %q, want old note", persisted.Description)
+	}
 	tests := []struct {
 		name       string
 		body       string
@@ -646,10 +612,9 @@ func TestHarnessToolImageStrictDecodeAndDescriptionAliases(t *testing.T) {
 		{name: "unknown field", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"bogus":1}]`, statusCode: http.StatusBadRequest},
 		{name: "wrong comment type", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":5}]`, statusCode: http.StatusBadRequest},
 		{name: "wrong known field type", body: `[{"name":"x","repository":5,"tag":"tag","isDefault":true}]`, statusCode: http.StatusBadRequest},
-		{name: "comment only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same"}]`, statusCode: http.StatusOK, want: "same"},
+		{name: "comment only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same"}]`, statusCode: http.StatusBadRequest},
 		{name: "description only", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"description":"same"}]`, statusCode: http.StatusOK, want: "same"},
-		{name: "both equal", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same","description":"same"}]`, statusCode: http.StatusOK, want: "same"},
-		{name: "both different", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"first","description":"second"}]`, statusCode: http.StatusBadRequest},
+		{name: "comment plus description", body: `[{"name":"x","repository":"repo","tag":"tag","isDefault":true,"comment":"same","description":"same"}]`, statusCode: http.StatusBadRequest},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -72,8 +72,8 @@ Findings:
   this design adds (`/api/auth/login`, `/logout`, `/me`, and the owner
   transfer). Four read-only settings
   routes must stay readable by users (`domain`, `llm-endpoints` and its
-  `litellm-endpoints` alias, `harness-tool-images`,
-  `harness-capability-labels`); every other settings route can be
+  `litellm-endpoints` alias, `harness-tool-images`, the capability catalog
+  and buildkit isolation projection); all other fleet settings are
   admin-only.
 - Six routes are the most sensitive: the three exec-class ones
   (instance terminal, instance shell, saved-config edit-session shell),
@@ -453,22 +453,17 @@ in section 3 (today they take `{name}`):
 | `PUT /api/settings/harness-tool-images` | admin | |
 | `GET /api/settings/harness-runtime-image` | admin | Harness page only. |
 | `PUT /api/settings/harness-runtime-image` | admin | |
-| `GET /api/settings/harness-capability-images` | admin | Harness page only. |
-| `PUT /api/settings/harness-capability-images` | admin | |
-| `GET /api/settings/harness-capability-resources` | admin | |
-| `PUT /api/settings/harness-capability-resources` | admin | |
-| `GET /api/settings/harness-capability-labels` | user | The Hive view (`HiveMap.jsx`) reads it to label capabilities, so users need it (the Harness page reads it too). |
-| `PUT /api/settings/harness-capability-labels` | admin | |
-| `GET /api/settings/harness-skills` | admin | |
-| `PUT /api/settings/harness-skills` | admin | |
+| `GET /api/capabilities` | user | Catalog contains user-readable Hive labels. |
+| `GET /api/capabilities/buildkit/isolation` | user | Narrow warning projection only. |
+| `GET /api/capabilities/{id}/fleet-settings` | admin | Harness page only. |
+| `PUT /api/capabilities/{id}/fleet-settings` | admin | |
+| `PUT /api/capabilities/{id}/skill` | admin | |
 | `GET /api/settings/storage-class` | admin | |
 | `PUT /api/settings/storage-class` | admin | |
 | `GET /api/settings/domain` | user | Create dialog previews default hostnames from it (#110). |
 | `PUT /api/settings/domain` | admin | |
 | `GET /api/settings/routing` | admin | |
 | `PUT /api/settings/routing` | admin | |
-| `GET /api/settings/k8s-sandbox` | admin | Users only need to know whether the sandbox feature is allowed for them (section 5). |
-| `PUT /api/settings/k8s-sandbox` | admin | |
 | `GET /api/settings/llm-endpoints` | user | Create dialog's LLM endpoint picker (`InstanceDialog.jsx`). Contains base URLs and model names, no keys (keys are credentials). |
 | `PUT /api/settings/llm-endpoints` | admin | |
 | `GET /api/settings/litellm-endpoints` | user | Deprecated alias of `llm-endpoints`; same level. |
@@ -476,10 +471,8 @@ in section 3 (today they take `{name}`):
 
 Observations so far:
 
-- Every `GET /api/settings/*` that a user-facing view reads must be
-  `user`: `domain`, `llm-endpoints` (and its alias),
-  `harness-tool-images` (create dialog) and `harness-capability-labels`
-  (Hive view). The rest are admin-only.
+- User-readable catalog data comes from `/api/capabilities`; admin-only
+  fleet settings remain under `/api/capabilities/{id}/fleet-settings`.
 - There are **three exec-class routes** (terminal, instance shell,
   saved-config edit-session shell), plus the browser proxy, the
   password read-back and the task log stream. These are the ones where an

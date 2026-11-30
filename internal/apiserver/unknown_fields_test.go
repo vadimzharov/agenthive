@@ -101,8 +101,12 @@ func TestUnknownFieldsRejectRequestsWithoutSideEffects(t *testing.T) {
 				req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
 				req.Header.Set("Content-Type", "application/json")
 				s.mux.ServeHTTP(rec, req)
-				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "repositories") {
-					t.Fatalf("status = %d, body = %s; want 400 naming repositories", rec.Code, rec.Body.String())
+				wantField := "repositories"
+				if tt.name == "update instance" {
+					wantField = "browserEnabled"
+				}
+				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), wantField) {
+					t.Fatalf("status = %d, body = %s; want 400 naming %s", rec.Code, rec.Body.String(), wantField)
 				}
 				if _, err := s.store.Get(context.Background(), "unknown-create"); err == nil {
 					t.Fatal("instance was created")
@@ -116,8 +120,8 @@ func TestUnknownFieldsRejectRequestsWithoutSideEffects(t *testing.T) {
 				req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
 				req.Header.Set("Content-Type", "application/json")
 				s.mux.ServeHTTP(rec, req)
-				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "repositories") {
-					t.Fatalf("status = %d, body = %s; want 400 naming repositories", rec.Code, rec.Body.String())
+				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "browserEnabled") {
+					t.Fatalf("status = %d, body = %s; want 400 naming browserEnabled", rec.Code, rec.Body.String())
 				}
 				got, err := s.store.Get(context.Background(), "unknown-update")
 				if err != nil {
@@ -221,7 +225,7 @@ func TestValidEnvCredentialWithArbitraryKeys(t *testing.T) {
 }
 
 func TestValidCreateAndUpdateRequestPayloadShapes(t *testing.T) {
-	createPayload := `{"name":"ui-create","agentType":"opencode","runtimeClassName":"","imageRepository":"example/image","imageTag":"latest","toolsImageRepository":"example/tools","toolsImageTag":"latest","toolsDeliveryMode":"copy","toolboxEnabled":true,"storageConfigSize":"1Gi","storageDataSize":"1Gi","storageWorkspaceSize":"1Gi","volumeRetentionPolicy":"delete","ingressHost":"","serverPassword":"","opencodeConfigJson":"","llmBaseUrl":"","llmModels":[],"codeServerEnabled":false,"codeServerHost":"","codeServerPassword":"","browserEnabled":true,"browserHost":"","browserPassword":"","opencodeTerminalEnabled":false,"opencodeTerminalHost":"","buildkitEnabled":false,"registryEnabled":false,"k8sSandboxEnabled":false,"k8sAwarenessEnabled":false,"sshCredentialId":"","sshCredentialName":"","envCredentialIds":[],"envCredentialNames":[],"dockerConfigCredentialIds":[],"dockerConfigCredentialNames":[],"customSkills":[],"restoreConfigFromId":"","repos":[{"url":"git@example.com:team/repo.git","ref":"main"}],"cloneIntoSubdir":false,"llmSetDefault":false,"mode":"persistent"}`
+	createPayload := `{"name":"ui-create","agentType":"opencode","runtimeClassName":"","imageRepository":"example/image","imageTag":"latest","toolsImageRepository":"example/tools","toolsImageTag":"latest","storageConfigSize":"1Gi","storageDataSize":"1Gi","storageWorkspaceSize":"1Gi","capabilities":{"toolbox":{"delivery":"copy"},"browser":{"web":{"external":true,"host":""}}},"repos":[{"url":"git@example.com:team/repo.git","ref":"main"}],"mode":"persistent"}`
 	var create instances.CreateRequest
 	if err := json.Unmarshal([]byte(createPayload), &create); err != nil {
 		t.Fatalf("decode UI create payload: %v", err)
@@ -230,12 +234,45 @@ func TestValidCreateAndUpdateRequestPayloadShapes(t *testing.T) {
 		t.Fatalf("decoded create payload = %+v", create)
 	}
 
-	updatePayload := `{"runtimeClassName":"","imageRepository":"example/image","imageTag":"latest","toolsImageRepository":"example/tools","toolsImageTag":"latest","toolsDeliveryMode":"copy","toolboxEnabled":true,"storageConfigSize":"1Gi","storageDataSize":"1Gi","storageWorkspaceSize":"1Gi","volumeRetentionPolicy":"delete","ingressHost":"","serverPassword":"","llmBaseUrl":"","llmModels":[],"codeServerEnabled":false,"codeServerHost":"","codeServerPassword":"","browserEnabled":true,"browserHost":"","browserPassword":"","opencodeTerminalEnabled":false,"opencodeTerminalHost":"","buildkitEnabled":false,"registryEnabled":false,"k8sSandboxEnabled":false,"k8sAwarenessEnabled":false,"sshCredentialId":"","sshCredentialName":"","envCredentialIds":[],"envCredentialNames":[],"dockerConfigCredentialIds":[],"dockerConfigCredentialNames":[],"customSkills":[]}`
+	updatePayload := `{"runtimeClassName":"","imageRepository":"example/image","imageTag":"latest","toolsImageRepository":"example/tools","toolsImageTag":"latest","storageConfigSize":"1Gi","storageDataSize":"1Gi","storageWorkspaceSize":"1Gi","capabilities":{"browser":{"web":{"external":true,"host":""}}}}`
 	var update instances.UpdateRequest
 	if err := json.Unmarshal([]byte(updatePayload), &update); err != nil {
 		t.Fatalf("decode UI update payload: %v", err)
 	}
-	if update.BrowserEnabled == nil || !*update.BrowserEnabled {
+	if len(update.Capabilities) == 0 {
 		t.Fatalf("decoded update payload = %+v", update)
+	}
+}
+
+func TestInstanceResponseOmitsFlatCapabilityAliases(t *testing.T) {
+	body, err := json.Marshal(instances.Instance{
+		Spec:            instances.StoredSpec{Capabilities: map[string]json.RawMessage{"browser": json.RawMessage(`{"web":{"external":true}}`)}},
+		TerminalEnabled: true,
+		ToolboxEnabled:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"browserEnabled", "buildkitEnabled", "codeServerEnabled", "k8sSandboxEnabled", "terminalEnabled", "toolboxEnabled"} {
+		if strings.Contains(string(body), `"`+key+`"`) {
+			t.Errorf("response includes removed alias %q: %s", key, body)
+		}
+	}
+	if !strings.Contains(string(body), `"capabilities"`) {
+		t.Fatalf("response is missing capabilities map: %s", body)
+	}
+}
+
+func TestRemovedFlatCapabilityFieldsAreRejected(t *testing.T) {
+	for _, field := range []string{"toolboxEnabled", "toolsDeliveryMode", "browserEnabled", "browserHost", "browserPassword", "codeServerEnabled", "opencodeTerminalEnabled", "buildkitEnabled", "registryEnabled", "k8sSandboxEnabled", "k8sAwarenessEnabled"} {
+		t.Run(field, func(t *testing.T) {
+			body := `{"` + field + `":true}`
+			for name, target := range map[string]any{"create": &instances.CreateRequest{}, "update": &instances.UpdateRequest{}} {
+				err := decodeJSON(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), target)
+				if err == nil || !strings.Contains(err.Error(), field) {
+					t.Errorf("%s decode error = %v, want unknown field %s", name, err, field)
+				}
+			}
+		})
 	}
 }

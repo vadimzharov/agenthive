@@ -2,6 +2,7 @@ package instances
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -44,19 +45,28 @@ func (p *Provisioner) validateCreateGating(ctx context.Context, req CreateReques
 		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" {
 			fields = append(fields, "opencodeTerminalHost")
 		}
+		for _, surface := range []struct{ capability, key, field string }{
+			{"browser", "web", "capabilities.browser.web.host"},
+			{"code-server", "ide", "capabilities.code-server.ide.host"},
+			{"terminal", "tty", "capabilities.terminal.tty.host"},
+		} {
+			if host := capabilitySurfaceHost(req.Capabilities, surface.capability, surface.key); host != "" {
+				fields = append(fields, surface.field)
+			}
+		}
 	}
 
 	// Buildkit
 	if !settings.AllowBuildkit {
-		if req.BuildkitEnabled != nil && *req.BuildkitEnabled {
-			fields = append(fields, "buildkitEnabled")
+		if req.BuildkitEnabled != nil && *req.BuildkitEnabled || capabilityMapEnables(req.Capabilities, "buildkit") {
+			fields = append(fields, "capabilities.buildkit")
 		}
 	}
 
 	// K8s sandbox
 	if !settings.AllowK8sSandbox {
-		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled {
-			fields = append(fields, "k8sSandboxEnabled")
+		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled || capabilityMapEnables(req.Capabilities, "k8s-sandbox") {
+			fields = append(fields, "capabilities.k8s-sandbox")
 		}
 	}
 
@@ -154,19 +164,28 @@ func (p *Provisioner) validateUpdateGating(ctx context.Context, req UpdateReques
 		if req.OpencodeTerminalHost != nil && *req.OpencodeTerminalHost != "" && *req.OpencodeTerminalHost != existing.OpencodeTerminalHost {
 			fields = append(fields, "opencodeTerminalHost")
 		}
+		for _, surface := range []struct{ capability, key, field, existing string }{
+			{"browser", "web", "capabilities.browser.web.host", existing.BrowserHost},
+			{"code-server", "ide", "capabilities.code-server.ide.host", existing.CodeServerHost},
+			{"terminal", "tty", "capabilities.terminal.tty.host", existing.OpencodeTerminalHost},
+		} {
+			if host := capabilitySurfaceHost(req.Capabilities, surface.capability, surface.key); host != "" && host != surface.existing {
+				fields = append(fields, surface.field)
+			}
+		}
 	}
 
 	// Buildkit: only gate escalation (false → true). De-escalation is allowed.
 	if !settings.AllowBuildkit {
-		if req.BuildkitEnabled != nil && *req.BuildkitEnabled && !existing.BuildkitEnabled {
-			fields = append(fields, "buildkitEnabled")
+		if req.BuildkitEnabled != nil && *req.BuildkitEnabled && !existing.BuildkitEnabled || capabilityMapEnables(req.Capabilities, "buildkit") && !capabilityMapEnables(existing.Capabilities, "buildkit") {
+			fields = append(fields, "capabilities.buildkit")
 		}
 	}
 
 	// K8s sandbox: only gate escalation (false → true). De-escalation is allowed.
 	if !settings.AllowK8sSandbox {
-		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled && !existing.K8sSandboxEnabled {
-			fields = append(fields, "k8sSandboxEnabled")
+		if req.K8sSandboxEnabled != nil && *req.K8sSandboxEnabled && !existing.K8sSandboxEnabled || capabilityMapEnables(req.Capabilities, "k8s-sandbox") && !capabilityMapEnables(existing.Capabilities, "k8s-sandbox") {
+			fields = append(fields, "capabilities.k8s-sandbox")
 		}
 	}
 
@@ -268,4 +287,23 @@ func isValidToolsImage(repo, tag, defaultRepo, defaultTag string, catalog []Harn
 		}
 	}
 	return false
+}
+
+func capabilityMapEnables(capabilities map[string]json.RawMessage, id string) bool {
+	raw, ok := capabilities[id]
+	return ok && len(raw) > 0 && string(raw) != "null"
+}
+
+func capabilitySurfaceHost(capabilities map[string]json.RawMessage, id, surface string) string {
+	var capability map[string]json.RawMessage
+	if json.Unmarshal(capabilities[id], &capability) != nil {
+		return ""
+	}
+	var settings map[string]json.RawMessage
+	if json.Unmarshal(capability[surface], &settings) != nil {
+		return ""
+	}
+	var host string
+	_ = json.Unmarshal(settings["host"], &host)
+	return host
 }

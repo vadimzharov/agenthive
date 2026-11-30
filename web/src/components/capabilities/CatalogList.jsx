@@ -6,26 +6,14 @@ import { Input } from "../ui/input";
 import { statusPillInfo } from "./statusPill.js";
 import { NamespaceDefaultsDialog } from "./NamespaceDefaultsDialog";
 
-const LEGACY_FLAGS = {
-  browser: "browserEnabled",
-  buildkit: "buildkitEnabled",
-  registry: "registryEnabled",
-  "code-server": "codeServerEnabled",
-  "k8s-awareness": "k8sAwarenessEnabled",
-  "k8s-sandbox": "k8sSandboxEnabled",
-};
 const CATEGORIES = ["Dev tools", "Build & ship", "Kubernetes"];
 
 export function capabilityIdsOf(instance) {
   const spec = instance?.spec || {};
   if (spec.capabilities && typeof spec.capabilities === "object") {
-    // #324: presence in the map means enabled; values are settings objects.
     return Object.entries(spec.capabilities).filter(([, settings]) => settings != null).map(([id]) => id);
   }
-  const ids = Object.entries(LEGACY_FLAGS).filter(([, flag]) => spec[flag] === true).map(([id]) => id);
-  if (instance?.terminalEnabled === true || spec.opencodeTerminalEnabled === true) ids.push("terminal");
-  if (spec.toolboxDisabled !== true && instance?.toolboxEnabled !== false) ids.push("toolbox");
-  return ids;
+  return [];
 }
 
 function Chip({ children, className = "" }) {

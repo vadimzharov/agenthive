@@ -18,8 +18,9 @@ credentials and, optionally, init containers and sidecars in the agent
 pod. The agent's base chart knows nothing about extensions: AgentHive
 adds what each one asks for to the rendered agent manifests, as typed
 additions, before Helm applies them. Instances name
-their capabilities in a `capabilities` map that replaces today's flat
-`browserEnabled`/`browserHost`/... fields.
+their capabilities in a `capabilities` map. The REST API accepts and returns
+only this map; the CRD retains old flat properties temporarily as
+schema-only storage compatibility for skipped-release upgrades.
 
 Diagrams of this design are in [`191/README.md`](191/README.md#architecture-diagrams)
 (`191/architecture.html`, also saved as PNGs).
@@ -88,19 +89,19 @@ sharing between installs (export/import is a later step, see #192).
 - **The agent's main container has one name:** `agent` for every agent type
   and mode. `shell.go` (terminal), task logs and `configsave.go` (Save config)
   use that stable name.
-- **Fleet-wide settings** are fixed structs per concern:
-  `harness-capability-images`, `-resources`, `-labels`, `harness-skills`,
-  `settings/k8s-sandbox` and `settings/buildkit` (isolation, user
-  namespace, runtime class; #296).
-- **Instances carry flat per-capability fields** in four Go structs (stored
-  spec, create, update, response) and the `AgentInstance` CRD:
+- **Fleet-wide settings** are stored per capability and exposed through
+  `/api/capabilities/{id}/fleet-settings`; buildkit isolation has a narrow
+  user-readable projection at `/api/capabilities/buildkit/isolation`.
+- **Legacy CR storage fields** remain in the `AgentInstance` CRD schema for
+  compatibility while the startup migration backfills maps. REST structs
+  expose only `capabilities`. The retained schema fields are:
   `codeServerEnabled`, `codeServerHost`, `codeServerPassword`,
   `browserEnabled`, `browserHost`, `browserPassword`,
   `opencodeTerminalEnabled`, `opencodeTerminalHost`, `buildkitEnabled`,
   `registryEnabled`, `k8sSandboxEnabled`, `k8sSandboxNamespace`,
   `k8sAwarenessEnabled`, `toolboxEnabled`, `toolsDeliveryMode`,
-  `dockerConfigCredentialIds`. Role gating (#228) works by these field
-  names (`gating.go`).
+  `dockerConfigCredentialIds`. The request decoder rejects these names and
+  role gating now reports map paths (`gating.go`).
 
 So every new capability means new fields in five places, new template
 code, a new Harness card and a new dialog section, and users can't add
@@ -121,7 +122,7 @@ one at all.
 | Where charts come from | Always an **OCI URL** (`oci://…`), pinned to a version. No HTTP chart repos and no uploads. Air-gapped installs mirror the chart into an OCI registry they can reach. Built-in extensions use charts embedded in the binary (`builtin://`). |
 | What charts may create | Namespaced workloads and services in their own namespace only. **No DaemonSets and no Ingress/HTTPRoute**: web UIs go through AgentHive's surfaces. |
 | AgentHive upgrade vs. an edited built-in extension | Unedited ones update automatically; edited ones keep the admin's version and Harness offers the newer built-in with a diff and **Reset to built-in**. |
-| Instance API | A `capabilities` map keyed by capability id is the source of truth. The flat fields become deprecated aliases for two minor releases, then a `feat!` release removes them. CRs are migrated at startup. |
+| Instance API | A `capabilities` map keyed by capability id is the source of truth. Flat request/response fields are removed in v0.6.5. The CRD keeps schema-only flat properties for storage compatibility until a later release can safely remove them after all writers and records are migrated. |
 | Settings UI | Generated from a small settings schema; a capability may name a custom frontend component as an escape hatch. |
 | Toolbox | A core catalog entry, added by default, removable. Owners choose its **image** from a list that shows each image's name, description and image reference, like the capability picker. The Harness toolbox image list gets a **description** (today's `comment` field, renamed and shown to owners). |
 | Cluster-wide backends | A `backend` section is reserved in the format and built with the first capability that needs it (Telegram #189 or shared memory #249). |
@@ -196,8 +197,7 @@ catalog order. Example entries (shortened):
 - `GET /api/capabilities/{id}` adds the full description and the skill's
   `SKILL.md` (what the dialog's **View** shows).
 - `GET/PUT /api/capabilities/{id}/fleet-settings` replaces the
-  per-concern `harness-capability-*` endpoints, which stay as aliases
-  during the deprecation window.
+  former per-concern settings routes; the old routes return `404`.
 - Admin-only: `POST/PUT/DELETE /api/capabilities/{id}` for extension
   definitions (the same objects `kubectl` sees), and
   `POST /api/capabilities/{id}/validate` for a dry run.
@@ -596,9 +596,9 @@ The toolbox's per-agent **image** setting uses the escape hatch
 (`ui: { component: "toolbox-image" }`): the dialog shows the chosen image
 as a card (name, description, image reference) with **Change**, which
 opens a picker over the Harness toolbox images, with the same layout as
-the capability picker. Each image needs a description for this:
-`HarnessToolImage.comment` becomes `description` (the old JSON key stays
-as an alias for two minor releases).
+the capability picker. Each image needs a description. The public
+`comment` key was removed; older saved catalogs are decoded and returned
+through `description`.
 
 ## Instances: the `capabilities` map
 
@@ -653,10 +653,12 @@ status:
 
 ### Deprecated flat fields
 
-Accepted on input and returned on output for **two minor releases**,
-translated to and from the map. A request that sets both a flat field and
-the map entry with different values gets a `400`. Responses carry a
-`Deprecation` header while flat fields are used.
+Removed from the REST API in v0.6.5. Requests that include one of these
+properties receive `400`; responses contain only the `capabilities` map.
+The Kubernetes CRD schema retains these properties temporarily so old
+records survive upgrades and the startup migration can backfill the map.
+This schema-only exception is deliberate; removal from the CRD is a later
+enhancement after the migration and writer transition are proven safe.
 
 | Flat field | Map |
 |---|---|
@@ -889,21 +891,25 @@ and the dialog's in `docs/design/245/`. The custom-capability screens
    notes say so, including for scripts that run `kubectl exec -c opencode`.
    (The StatefulSet's own `legacyWorkloadName` is a separate thing and
    stays.)
-7. **Fleet settings** move into per-capability fleet settings; the
-   `harness-capability-*`, `harness-skills`, `settings/k8s-sandbox` and
-   `settings/buildkit` endpoints stay as aliases for the deprecation window.
+7. **Fleet settings** move into per-capability fleet settings. The former
+   alias routes are removed; core skill edits use
+   `PUT /api/capabilities/{id}/skill`. Buildkit isolation has a narrow
+   user-readable endpoint at `/api/capabilities/buildkit/isolation`.
 8. **Docs:** `docs/api.md`, `agentic-install.md`, `agentic-upgrade.md`,
    `docs/security.md`, `docs/ui-guide.md`, `docs/architecture.md`.
 
-The removal release (flat fields and aliases gone) is a `feat!` with
-upgrade notes for API clients.
+The REST removal release is a `feat!` with upgrade notes for API clients.
+The CRD storage fields remain temporarily for upgrade compatibility and
+will be removed in a separate follow-up after migration safety is established.
 
 ## Phasing
 
 Each step is a sub-issue of #191. Steps 1–7 ship together in the next
 release; 1 and 2 can run in parallel. Step 8 (Telegram) is postponed
 (maintainer, 2026-11-24) and isn't planned for a release yet. Step 9
-comes at least two minor releases after the release that ships step 3.
+ships in v0.6.5 by maintainer decision (2026-11-28), ahead of the previous
+two-minor-release window. The CRD schema cleanup is deferred until a safe
+migration and writer transition are established.
 
 1. **#322 Post-renderer and typed additions:** the two markers in the base
    chart (`agenthive.io/role: agent`, container `agent` for every agent

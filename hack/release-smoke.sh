@@ -164,7 +164,9 @@ cleanup_row_ids() {
     while IFS= read -r id; do
         [[ -n "$id" ]] || continue
         delete_instance_via_api "$id" 120
+        unregister_id "$id"
     done < "$row_ids_file"
+    rm -f "$row_ids_file"
 }
 
 stop_port_forward() {
@@ -267,6 +269,13 @@ register_id() {
     if [[ -n "$CURRENT_ROW" ]]; then
         printf '%s\n' "$id" >>"$STATE_PATH-row-$CURRENT_ROW.ids"
     fi
+}
+
+unregister_id() {
+    local id=$1 tmp
+    tmp=$(mktemp)
+    jq --arg id "$id" '.ids = [(.ids // [])[] | select(. != $id)] | .recoverIds = [(.recoverIds // [])[] | select(. != $id)]' "$STATE_PATH" >"$tmp"
+    mv "$tmp" "$STATE_PATH"
 }
 
 # ---- Helpers ----
@@ -374,6 +383,8 @@ check_guards() {
     [[ "$marker" == "$CLUSTER_NAME" ]] || die "cluster marker does not match --cluster-name '$CLUSTER_NAME' (found '${marker:-missing}'); refusing to run"
 }
 
+valid_run_prefix() { [[ "$1" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]]; }
+
 make_state() {
     if [[ "$PHASE" == post-upgrade || "$PHASE" == cleanup ]]; then
         [[ -n "$STATE_FILE" && -f "$STATE_FILE" ]] || die '--state must name the existing pre-upgrade state file'
@@ -386,7 +397,7 @@ make_state() {
             die "new run state file must be empty: $STATE_FILE"
         fi
         STATE_PATH=${STATE_FILE:-$(mktemp "${TMPDIR:-/tmp}/release-smoke-state.XXXXXX")}
-        [[ "$PREFIX" =~ ^[a-z0-9][a-z0-9-]*[a-z0-9]$ ]] || die 'prefix must be a DNS-safe name prefix'
+        valid_run_prefix "$PREFIX" || die 'prefix must be a DNS-safe name prefix'
         (umask 077; printf '{"prefix":"%s","ids":[]}\n' "$PREFIX" >"$STATE_PATH")
     fi
 }
@@ -575,7 +586,7 @@ create_repo_row() {
     fi
     psa=restricted
     payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg ssh "$ssh_id" --argjson browser "$browser" \
-        '{name:$name, agentType:$agent, browserEnabled:$browser, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh}')
+        '{name:$name, agentType:$agent, repos:[{url:"git@github.com:vadimzharov/agenthive.git"}], sshCredentialId:$ssh} + (if $browser then {capabilities:{browser:{web:{external:true}}}} else {} end)')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
         cleanup_row_ids "$row"
@@ -599,8 +610,17 @@ create_repo_row() {
 run_capability_row() {
     local row=$1 field=$2 agent=${3:-opencode} start=$SECONDS
     local payload instance id
-    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg field "$field" \
-        '{name:$name,agentType:$agent} + {($field):true}')
+    local capability
+    case "$field" in
+        buildkitEnabled) capability=buildkit ;;
+        k8sSandboxEnabled) capability=k8s-sandbox ;;
+        codeServerEnabled) capability=code-server ;;
+        registryEnabled) capability=registry ;;
+        opencodeTerminalEnabled) capability=terminal ;;
+        *) fail_row "$row" "$((SECONDS-start))s" "unknown capability selector $field"; return 0 ;;
+    esac
+    payload=$(jq -n --arg name "$PREFIX-$row" --arg agent "$agent" --arg capability "$capability" \
+        '{name:$name,agentType:$agent,capabilities:{($capability):{}}}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'create, wait, or spec check failed'
         cleanup_row_ids "$row"
@@ -657,8 +677,8 @@ run_capability_row() {
             fi
             ;;
         opencodeTerminalEnabled)
-            if ! jq -e '.terminalEnabled == true' <<<"$instance" >/dev/null 2>&1; then
-                fail_row "$row" "$((SECONDS-start))s" 'terminalEnabled is false'
+            if ! jq -e '.spec.capabilities.terminal != null' <<<"$instance" >/dev/null 2>&1; then
+                fail_row "$row" "$((SECONDS-start))s" 'terminal capability is absent'
                 cleanup_row_ids "$row"
                 return 0
             fi
@@ -1005,7 +1025,7 @@ run_edit_restart() {
 run_stop_start() {
     local start=$SECONDS payload instance id row=stop-start sandbox_ns
     # Create opencode with buildkit + sandbox
-    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",buildkitEnabled:true,k8sSandboxEnabled:true}')
+    payload=$(jq -n --arg name "$PREFIX-$row" '{name:$name,agentType:"opencode",capabilities:{buildkit:{},"k8s-sandbox":{}}}')
     if ! instance=$(create_instance "$payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'create failed'
         cleanup_row_ids "$row"
@@ -1207,9 +1227,9 @@ run_upgrade_rerender() {
 
     for agent in opencode claude codex; do
         payload=$(jq -n --arg name "$PREFIX-upgrade-$agent" --arg agent "$agent" --arg ssh "$ssh_id" \
-            '{name:$name,agentType:$agent,browserEnabled:false,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh}')
+            '{name:$name,agentType:$agent,repos:[{url:"git@github.com:vadimzharov/agenthive.git"}],sshCredentialId:$ssh}')
         if [[ "$agent" == opencode ]]; then
-            payload=$(jq '. + {buildkitEnabled:true}' <<<"$payload")
+            payload=$(jq '. + {capabilities:{buildkit:{}}}' <<<"$payload")
         fi
         if ! instance=$(create_instance "$payload"); then
             fail_row "$row" "$((SECONDS-start))s" "create $agent or spec verification failed"
@@ -1402,29 +1422,16 @@ run_delete_row() {
 
     # Validate the entire state before the first DELETE. This fails closed
     # for stale, duplicated, missing, or foreign IDs.
-    local id_json instance name count
-    declare -A seen_delete_ids=()
+    local ids_json instance
+    ids_json=$(printf '%s\n' "${ids_to_delete[@]}" | jq -R -s 'split("\n") | map(select(length > 0))')
     instance=$(ah_curl_short "$AH/api/instances" 2>/dev/null) || {
         fail_row "$row" "$((SECONDS-start))s" 'could not list instances to validate deletion state'
         return 0
     }
-    for id in "${ids_to_delete[@]}"; do
-        if [[ -n "${seen_delete_ids[$id]:-}" ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "duplicate ID in state: $id"
-            return 0
-        fi
-        seen_delete_ids[$id]=1
-        count=$(jq --arg id "$id" '[.[] | select(.spec.id == $id)] | length' <<<"$instance")
-        if [[ "$count" != 1 ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "state ID $id is absent or ambiguous"
-            return 0
-        fi
-        name=$(jq -r --arg id "$id" '.[] | select(.spec.id == $id) | .spec.name' <<<"$instance")
-        if [[ "$name" != "$PREFIX"-* ]]; then
-            fail_row "$row" "$((SECONDS-start))s" "state ID $id does not belong to prefix $PREFIX"
-            return 0
-        fi
-    done
+    if ! validate_delete_targets "$ids_json" "$instance" "$PREFIX"; then
+        fail_row "$row" "$((SECONDS-start))s" 'state contains duplicate, absent, ambiguous, or foreign IDs; no records were deleted'
+        return 0
+    fi
 
     # Delete each instance via API (never kubectl delete).
     for id in "${ids_to_delete[@]}"; do
@@ -1474,6 +1481,16 @@ run_delete_row() {
     if $all_gone; then
         pass_row "$row" "$((SECONDS-start))s" "${#ids_to_delete[@]} instances deleted, namespaces gone, no leftover records"
     fi
+}
+
+validate_delete_targets() {
+    local ids_json=$1 instances_json=$2 prefix=$3
+    jq -e --argjson ids "$ids_json" --argjson instances "$instances_json" --arg prefix "$prefix-" '
+      ($ids | unique | length) == ($ids | length) and
+      all($ids[]; . as $id |
+        ([$instances[] | select(.spec.id == $id)]) as $matches |
+        ($matches | length) == 1 and ($matches[0].spec.name | startswith($prefix)))
+    ' >/dev/null <<<"{}"
 }
 
 # run_empty_settings_row clears fleet settings (k8sSandbox.* and capability.*),
@@ -1532,7 +1549,7 @@ run_empty_settings_row() {
     # --- Create sandbox instance ---
     local sandbox_payload sandbox_instance
     sandbox_payload=$(jq -n --arg name "$PREFIX-$row-sandbox" \
-        '{name:$name,agentType:"opencode",k8sSandboxEnabled:true}')
+        '{name:$name,agentType:"opencode",capabilities:{"k8s-sandbox":{}}}')
     if ! sandbox_instance=$(create_instance "$sandbox_payload"); then
         fail_row "$row" "$((SECONDS-start))s" 'sandbox create failed'
         cleanup_row_ids "$row"
@@ -1758,6 +1775,20 @@ run_self_test() {
 
     local pruned table filtered canned owned prev_tag
 
+    valid_run_prefix '328-round-unique' && owned=yes || owned=no
+    assert_eq 'issue run prefix format accepted' yes "$owned"
+    valid_run_prefix '328-' && owned=yes || owned=no
+    assert_eq 'incomplete run prefix rejected' no "$owned"
+    local target_instances='[{"spec":{"id":"id-a","name":"328-run-create-a"}}]'
+    validate_delete_targets '["id-a"]' "$target_instances" '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard accepts owned ID' yes "$owned"
+    validate_delete_targets '["id-missing"]' "$target_instances" '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard rejects absent ID' no "$owned"
+    validate_delete_targets '["id-a","id-a"]' "$target_instances" '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard rejects duplicate ID' no "$owned"
+    validate_delete_targets '["id-a"]' '[{"spec":{"id":"id-a","name":"other-run-agent"}}]' '328-run' && owned=yes || owned=no
+    assert_eq 'delete guard rejects foreign prefix' no "$owned"
+
     local route_ok
     route_ok='{"items":[{"spec":{"hostnames":["ide.example.test"],"parentRefs":[{"name":"gw","namespace":"gateway"}]}}]}'
     http_route_has_surface "$route_ok" ide.example.test '[{"name":"gw","namespace":"gateway"}]' && owned=yes || owned=no
@@ -1819,13 +1850,13 @@ run_self_test() {
     assert_eq 'Update-all ownership accepts run-owned outdated' yes "$owned"
 
     # Test spec subset compare (review point 3): scalars match, enriched repos.
-    canned='{"spec":{"browserEnabled":false,"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
-    local req_payload='{"name":"test","browserEnabled":false,"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
+    canned='{"spec":{"agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git","ref":"main","dir":""}]}}'
+    local req_payload='{"name":"test","agentType":"opencode","sshCredentialId":"abc123","repos":[{"url":"git@github.com:vadimzharov/agenthive.git"}]}'
     check_spec_subset "$req_payload" "$canned" && { printf 'PASS spec subset compare with enriched repos\n'; count=$((count + 1)); }
 
     # Test spec subset compare: scalar mismatch fails.
-    canned='{"spec":{"browserEnabled":true,"agentType":"opencode"}}'
-    req_payload='{"name":"test","browserEnabled":false,"agentType":"opencode"}'
+    canned='{"spec":{"capabilities":{"browser":{"web":{"external":true}}},"agentType":"opencode"}}'
+    req_payload='{"name":"test","capabilities":{"browser":{"web":{"external":false}}},"agentType":"opencode"}'
     if check_spec_subset "$req_payload" "$canned"; then
         printf 'FAIL spec subset should reject mismatch\n'
     else
@@ -2143,7 +2174,7 @@ main() {
             local agent_psa_exp agent_psa_act agent_cloneOk
             agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
             local agent_browser
-            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            agent_browser=$(jq -r '.spec.capabilities.browser != null' <<<"$instance")
             if [[ "$agent_browser" == "true" ]]; then
                 agent_psa_exp=baseline
             else
@@ -2184,9 +2215,9 @@ main() {
             # Check PSA label on the instance namespace (review round 2, point 5).
             local agent_psa_exp agent_psa_act agent_cloneOk pruned_rem
             agent_psa_act=$(kubectl get namespace "hive-$id" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}' 2>/dev/null || echo 'none')
-            # Determine expected PSA: browserEnabled instances get baseline, others get restricted.
+            # Determine expected PSA: browser capability instances get baseline, others get restricted.
             local agent_browser
-            agent_browser=$(jq -r '.spec.browserEnabled // false' <<<"$instance")
+            agent_browser=$(jq -r '.spec.capabilities.browser != null' <<<"$instance")
             if [[ "$agent_browser" == "true" ]]; then
                 agent_psa_exp=baseline
             else

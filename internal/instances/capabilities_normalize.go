@@ -2,7 +2,30 @@ package instances
 
 import (
 	"encoding/json"
+	"fmt"
 )
+
+// registryCredentialIDsFromCapabilities adapts the public capability map to
+// the credential resolver's internal field while preserving omitted vs empty.
+func registryCredentialIDsFromCapabilities(capabilities map[string]json.RawMessage) ([]string, bool, error) {
+	raw, ok := capabilities["buildkit"]
+	if !ok {
+		return nil, false, nil
+	}
+	var buildkit map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &buildkit); err != nil {
+		return nil, false, fmt.Errorf("capabilities.buildkit must be an object")
+	}
+	credentials, ok := buildkit["registryCredentialIds"]
+	if !ok {
+		return nil, false, nil
+	}
+	var ids []string
+	if err := json.Unmarshal(credentials, &ids); err != nil || ids == nil {
+		return nil, false, fmt.Errorf("capabilities.buildkit.registryCredentialIds must be an array of strings")
+	}
+	return ids, true, nil
+}
 
 // normalizeCapabilities makes the flat capability fields on spec derived
 // from the capabilities map. If spec.Capabilities is nil it builds the map

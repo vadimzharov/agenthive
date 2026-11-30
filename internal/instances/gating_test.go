@@ -155,8 +155,8 @@ func TestValidateCreateGatingBuildkit(t *testing.T) {
 	if !errors.As(err, &fgErr) {
 		t.Fatalf("expected FieldGatedError, got %v", err)
 	}
-	if !containsField(fgErr.Fields, "buildkitEnabled") {
-		t.Errorf("missing buildkitEnabled in %v", fgErr.Fields)
+	if !containsField(fgErr.Fields, "capabilities.buildkit") {
+		t.Errorf("missing capabilities.buildkit in %v", fgErr.Fields)
 	}
 
 	// Disable buildkit — should be allowed (de-escalation).
@@ -184,8 +184,8 @@ func TestValidateCreateGatingK8sSandbox(t *testing.T) {
 	if !errors.As(err, &fgErr) {
 		t.Fatalf("expected FieldGatedError, got %v", err)
 	}
-	if !containsField(fgErr.Fields, "k8sSandboxEnabled") {
-		t.Errorf("missing k8sSandboxEnabled in %v", fgErr.Fields)
+	if !containsField(fgErr.Fields, "capabilities.k8s-sandbox") {
+		t.Errorf("missing capabilities.k8s-sandbox in %v", fgErr.Fields)
 	}
 
 	req2 := CreateRequest{Name: "test", K8sSandboxEnabled: &falseVal}
@@ -367,8 +367,8 @@ func TestValidateCreateGatingNoImageSettingsNeeded(t *testing.T) {
 	if !errors.As(err, &fgErr) {
 		t.Fatalf("expected FieldGatedError, got %v", err)
 	}
-	if !containsField(fgErr.Fields, "buildkitEnabled") {
-		t.Errorf("missing buildkitEnabled in %v", fgErr.Fields)
+	if !containsField(fgErr.Fields, "capabilities.buildkit") {
+		t.Errorf("missing capabilities.buildkit in %v", fgErr.Fields)
 	}
 }
 
@@ -455,7 +455,7 @@ func TestValidateUpdateGatingEscalationGated(t *testing.T) {
 	if !errors.As(err, &fgErr) {
 		t.Fatalf("expected FieldGatedError, got %v", err)
 	}
-	for _, want := range []string{"buildkitEnabled", "k8sSandboxEnabled"} {
+	for _, want := range []string{"capabilities.buildkit", "capabilities.k8s-sandbox"} {
 		if !containsField(fgErr.Fields, want) {
 			t.Errorf("missing %q in %v", want, fgErr.Fields)
 		}
@@ -669,9 +669,9 @@ func TestCreateApplysDefaultRuntimeClass(t *testing.T) {
 
 func TestFieldGatedErrorErrorFormat(t *testing.T) {
 	t.Run("without detail", func(t *testing.T) {
-		e := &FieldGatedError{Fields: []string{"ingressHost", "buildkitEnabled"}}
+		e := &FieldGatedError{Fields: []string{"ingressHost", "capabilities.buildkit"}}
 		got := e.Error()
-		want := "not allowed for your role: ingressHost, buildkitEnabled"
+		want := "not allowed for your role: ingressHost, capabilities.buildkit"
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
 		}

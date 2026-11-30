@@ -59,10 +59,12 @@ func (s *Store) MigrateCapabilitiesMap(ctx context.Context) error {
 				cr.Annotations[requestAnnotation] == cr.Status.ObservedRequest &&
 				cr.Status.ReconcileError == ""
 
-			patch, marshalErr := json.Marshal([]map[string]any{
-				{"op": "test", "path": "/metadata/resourceVersion", "value": current.GetResourceVersion()},
-				{"op": "add", "path": "/spec/capabilities", "value": capMap},
-			})
+			operations := []map[string]any{}
+			if current.GetResourceVersion() != "" {
+				operations = append(operations, map[string]any{"op": "test", "path": "/metadata/resourceVersion", "value": current.GetResourceVersion()})
+			}
+			operations = append(operations, map[string]any{"op": "add", "path": "/spec/capabilities", "value": capMap})
+			patch, marshalErr := json.Marshal(operations)
 			if marshalErr != nil {
 				return fmt.Errorf("marshalling capabilities migration patch for %q: %w", cr.Spec.Name, marshalErr)
 			}

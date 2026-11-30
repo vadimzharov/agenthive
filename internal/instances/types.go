@@ -127,7 +127,7 @@ type StoredSpec struct {
 	// same way an unsupported RuntimeClassName would. Safe to change on
 	// an existing instance either direction -- a plain pod spec/volume
 	// shape, not an immutable StatefulSet volumeClaimTemplate.
-	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
+	ToolsDeliveryMode string `json:"-"`
 
 	// ToolboxDisabled leaves the agent-tools toolbox out of this
 	// instance's pod entirely (issue #102). The agent then has only the
@@ -316,7 +316,7 @@ type StoredSpec struct {
 	// K8sSandboxNamespace is read-only: set to sandboxNamespace() when the
 	// sandbox is enabled, cleared back to "" when it's disabled.
 	K8sSandboxEnabled   bool   `json:"-"`
-	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+	K8sSandboxNamespace string `json:"-"`
 
 	// K8sAwarenessEnabled gates the skills/k8s-awareness skill (see
 	// charts/agenthive-instance/values.yaml) -- purely informational,
@@ -396,7 +396,7 @@ type StoredSpec struct {
 	// an existing instance (plain Secret references, not anything
 	// immutable).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds,omitempty"`
+	DockerConfigCredentialIDs   []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills attached to this instance.
 	// Unlike the capability booleans, this is a list of user-defined skill names
@@ -557,7 +557,7 @@ type CreateRequest struct {
 	// StoredSpec.ToolsDeliveryMode's doc comment -- also settable on
 	// UpdateRequest below, unlike AgentType, since this doesn't touch
 	// anything immutable.
-	ToolsDeliveryMode string `json:"toolsDeliveryMode,omitempty"`
+	ToolsDeliveryMode string `json:"-"`
 
 	// ToolboxEnabled: nil defaults to true (the full toolbox, as before
 	// this field existed); false runs the agent in the minimal runtime
@@ -643,7 +643,7 @@ type CreateRequest struct {
 	// K8sSandboxNamespace. A non-empty K8sSandboxNamespace in the request
 	// is rejected rather than silently ignored, so an old client finds out.
 	K8sSandboxEnabled   *bool  `json:"-"`
-	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+	K8sSandboxNamespace string `json:"-"`
 
 	// K8sAwarenessEnabled: nil defaults to false -- same reasoning as
 	// BuildkitEnabled. See StoredSpec.K8sAwarenessEnabled's doc comment.
@@ -711,12 +711,12 @@ type CreateRequest struct {
 	// CodeServerPassword is code-server's own login password (same thin-
 	// guard caveat as ServerPassword). Left empty, the provisioner
 	// generates a random one.
-	CodeServerPassword string `json:"codeServerPassword,omitempty"`
+	CodeServerPassword string `json:"-"`
 
 	// BrowserPassword is the browser sidecar's web-UI login password
 	// (username "admin"; same thin-guard caveat as ServerPassword). Left
 	// empty, the provisioner generates a random one.
-	BrowserPassword string `json:"browserPassword,omitempty"`
+	BrowserPassword string `json:"-"`
 
 	// SSHCredentialName optionally names a saved SSH credential (see
 	// internal/credentials) to attach -- its current value is copied into
@@ -738,7 +738,7 @@ type CreateRequest struct {
 	// (buildctl pushes only work against an unauthenticated registry,
 	// e.g. this instance's own RegistryEnabled one, until this is set).
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames,omitempty"`
-	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds,omitempty"`
+	DockerConfigCredentialIDs   []string `json:"-"`
 
 	// CustomSkills lists the names of custom skills to attach.
 	// These must exist in the custom skill library (400 if any name doesn't exist).
@@ -791,7 +791,7 @@ type UpdateRequest struct {
 	// ToolsDeliveryMode: empty means "leave as-is" (same firstNonEmpty
 	// convention as RuntimeClassName/IngressHost). See
 	// StoredSpec.ToolsDeliveryMode's doc comment.
-	ToolsDeliveryMode string `json:"toolsDeliveryMode"`
+	ToolsDeliveryMode string `json:"-"`
 
 	// ToolboxEnabled: nil means "leave as-is"; a non-nil pointer turns the
 	// full toolbox on or off. See StoredSpec.ToolboxDisabled.
@@ -877,7 +877,7 @@ type UpdateRequest struct {
 	// accepted only if empty or equal to the derived name, so a client
 	// echoing back the spec it read keeps working.
 	K8sSandboxEnabled   *bool  `json:"-"`
-	K8sSandboxNamespace string `json:"k8sSandboxNamespace,omitempty"`
+	K8sSandboxNamespace string `json:"-"`
 
 	// K8sAwarenessEnabled: nil means "leave as-is". Safe to flip either
 	// direction on an existing instance -- see the comment on
@@ -889,8 +889,8 @@ type UpdateRequest struct {
 	ResourceLimitsMemory   string `json:"resourceLimitsMemory"`
 
 	ServerPassword     string `json:"serverPassword,omitempty"`
-	CodeServerPassword string `json:"codeServerPassword,omitempty"`
-	BrowserPassword    string `json:"browserPassword,omitempty"`
+	CodeServerPassword string `json:"-"`
+	BrowserPassword    string `json:"-"`
 
 	// SSHCredentialName: nil (key omitted from the JSON body) means "leave
 	// whatever's currently attached alone"; a non-nil pointer -- including
@@ -914,7 +914,7 @@ type UpdateRequest struct {
 	// present/absent convention as EnvCredentialNames above, for the
 	// same reason.
 	DockerConfigCredentialNames []string `json:"dockerConfigCredentialNames"`
-	DockerConfigCredentialIDs   []string `json:"dockerConfigCredentialIds"`
+	DockerConfigCredentialIDs   []string `json:"-"`
 
 	// CustomSkills: nil (field omitted) means "leave the current set alone";
 	// a non-nil slice -- including an empty one -- REPLACES the full attached

@@ -148,6 +148,13 @@ var ErrProvisioning = fmt.Errorf("this instance is still being created -- wait f
 // create when it's back. A cluster-side failure leaves the instance
 // listed as Failed (no rollback); the controller keeps retrying.
 func (p *Provisioner) Create(ctx context.Context, req CreateRequest, wait bool) (*Instance, error) {
+	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
+	if err != nil {
+		return nil, err
+	}
+	if hasRegistryIDs {
+		req.DockerConfigCredentialIDs = registryIDsFromCapabilities
+	}
 	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
 	if err != nil {
 		return nil, err
@@ -776,6 +783,13 @@ func validateCreateSandboxNamespace(requested string) error {
 // there (Store.Reserve), just later than the user would like. Namespace
 // collisions no longer need a pre-flight: namespaces are random.
 func (p *Provisioner) CheckCreateAvailable(ctx context.Context, req CreateRequest) (checkCreateWarnings, error) {
+	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if hasRegistryIDs {
+		req.DockerConfigCredentialIDs = registryIDsFromCapabilities
+	}
 	sshID, envIDs, registryIDs, err := p.resolveCredentialReferences(ctx, ActorFrom(ctx), req.SSHCredentialName, req.SSHCredentialID, req.EnvCredentialNames, req.EnvCredentialIDs, req.DockerConfigCredentialNames, req.DockerConfigCredentialIDs, nil)
 	if err != nil {
 		return checkCreateWarnings{}, err
@@ -918,6 +932,13 @@ func applyUpdateHosts(spec *StoredSpec, req UpdateRequest) {
 // hostname conflicts, issue #106). Returns warnings (hostname conflicts)
 // or an error (instance not found, validation failure).
 func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req UpdateRequest) (checkCreateWarnings, error) {
+	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
+	if err != nil {
+		return checkCreateWarnings{}, err
+	}
+	if hasRegistryIDs {
+		req.DockerConfigCredentialIDs = registryIDsFromCapabilities
+	}
 	existing, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return checkCreateWarnings{}, ErrNotFound
@@ -982,6 +1003,13 @@ func (p *Provisioner) CheckUpdateAvailable(ctx context.Context, id string, req U
 // RestartPending until the admin calls Restart (see restart.go, issue
 // #48).
 func (p *Provisioner) Update(ctx context.Context, id string, req UpdateRequest, wait bool) (*Instance, error) {
+	registryIDsFromCapabilities, hasRegistryIDs, err := registryCredentialIDsFromCapabilities(req.Capabilities)
+	if err != nil {
+		return nil, err
+	}
+	if hasRegistryIDs {
+		req.DockerConfigCredentialIDs = registryIDsFromCapabilities
+	}
 	existing, err := p.store.GetByID(ctx, id)
 	if apierrors.IsNotFound(err) {
 		return nil, ErrNotFound

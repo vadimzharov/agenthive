@@ -1,7 +1,6 @@
 package instances
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -435,9 +434,7 @@ func (h *HarnessToolImage) UnmarshalJSON(data []byte) error {
 		h.Comment = descVal
 	}
 
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&aux.Alias); err != nil {
+	if err := json.Unmarshal(data, &aux.Alias); err != nil {
 		return err
 	}
 

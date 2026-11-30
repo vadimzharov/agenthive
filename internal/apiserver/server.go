@@ -349,6 +349,20 @@ func (s *Server) routes() {
 	// clients don't break.
 	s.route("GET /api/settings/litellm-endpoints", user, s.handleGetLLMEndpoints)
 	s.route("PUT /api/settings/litellm-endpoints", admin, s.handleSetLLMEndpoints)
+	// Removed aliases stay explicit 404s so they cannot fall through to the
+	// static UI for GET requests. Unknown API paths naturally return 404.
+	for _, path := range []string{
+		"/api/settings/harness-capability-images",
+		"/api/settings/harness-capability-resources",
+		"/api/settings/harness-capability-labels",
+		"/api/settings/harness-skills",
+		"/api/settings/k8s-sandbox",
+		"/api/settings/buildkit",
+	} {
+		for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+			s.mux.HandleFunc(method+" "+path, http.NotFound)
+		}
+	}
 
 	// Static admin UI last, as the catch-all.
 	s.route("GET /{path...}", public, s.handleStatic)

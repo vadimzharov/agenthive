@@ -471,7 +471,7 @@ func TestK8sSandboxSettingsValidation(t *testing.T) {
 	}
 }
 
-// TestBuildkitIsolationSettingsValidation: PUT /api/settings/buildkit
+// TestBuildkitIsolationSettingsValidation: PUT /api/capabilities/buildkit/isolation
 // validates isolation mode and kata RuntimeClass requirement.
 func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	clientset := fake.NewSimpleClientset()
@@ -487,17 +487,17 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 		provisioner:   prov,
 		mux:           http.NewServeMux(),
 	}
-	srv.mux.HandleFunc("PUT /api/settings/buildkit", func(w http.ResponseWriter, r *http.Request) {
+	srv.mux.HandleFunc("PUT /api/capabilities/buildkit/isolation", func(w http.ResponseWriter, r *http.Request) {
 		srv.handleSetBuildkitIsolationSettings(w, r)
 	})
-	srv.mux.HandleFunc("GET /api/settings/buildkit", func(w http.ResponseWriter, r *http.Request) {
+	srv.mux.HandleFunc("GET /api/capabilities/buildkit/isolation", func(w http.ResponseWriter, r *http.Request) {
 		srv.handleGetBuildkitIsolationSettings(w, r)
 	})
 
 	// Unknown isolation → 400
 	{
 		body := strings.NewReader(`{"isolation":"unknown"}`)
-		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		req := httptest.NewRequest("PUT", "/api/capabilities/buildkit/isolation", body)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, req)
 		if rec.Code != 400 {
@@ -511,7 +511,7 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	// Empty isolation → defaults to rootless (200)
 	{
 		body := strings.NewReader(`{}`)
-		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		req := httptest.NewRequest("PUT", "/api/capabilities/buildkit/isolation", body)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, req)
 		if rec.Code != 200 {
@@ -529,7 +529,7 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	// "rootless" → 200
 	{
 		body := strings.NewReader(`{"isolation":"rootless"}`)
-		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		req := httptest.NewRequest("PUT", "/api/capabilities/buildkit/isolation", body)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, req)
 		if rec.Code != 200 {
@@ -540,7 +540,7 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	// "privileged" → 200
 	{
 		body := strings.NewReader(`{"isolation":"privileged"}`)
-		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		req := httptest.NewRequest("PUT", "/api/capabilities/buildkit/isolation", body)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, req)
 		if rec.Code != 200 {
@@ -551,7 +551,7 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	// "kata" without runtimeClassName → 400
 	{
 		body := strings.NewReader(`{"isolation":"kata"}`)
-		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		req := httptest.NewRequest("PUT", "/api/capabilities/buildkit/isolation", body)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, req)
 		if rec.Code != 400 {
@@ -565,7 +565,7 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	// "kata" with non-existent runtimeClassName → 400 (fake client has no RuntimeClasses)
 	{
 		body := strings.NewReader(`{"isolation":"kata","runtimeClassName":"kata-clh"}`)
-		req := httptest.NewRequest("PUT", "/api/settings/buildkit", body)
+		req := httptest.NewRequest("PUT", "/api/capabilities/buildkit/isolation", body)
 		rec := httptest.NewRecorder()
 		srv.mux.ServeHTTP(rec, req)
 		if rec.Code != 400 {
@@ -577,6 +577,24 @@ func TestBuildkitIsolationSettingsValidation(t *testing.T) {
 	}
 
 	// GET defaults
+	{
+		req := httptest.NewRequest("GET", "/api/capabilities/buildkit/isolation", nil)
+		rec := httptest.NewRecorder()
+		srv.mux.ServeHTTP(rec, req)
+		var public map[string]json.RawMessage
+		if err := json.Unmarshal(rec.Body.Bytes(), &public); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK || len(public) != 3 || public["isolation"] == nil || public["userNamespace"] == nil || public["runtimeClassName"] == nil {
+			t.Fatalf("public buildkit isolation response = %s", rec.Body.String())
+		}
+		for _, hidden := range []string{"image", "resources", "buildkitRepository"} {
+			if _, ok := public[hidden]; ok {
+				t.Errorf("public response contains admin field %q", hidden)
+			}
+		}
+	}
+	// Defaults remain rootless and do not require a settings write.
 	{
 		settings2 := instances.NewAgentSettingsStore(fake.NewSimpleClientset(), testNS)
 		got, err := settings2.GetBuildkitIsolationSettings(context.Background())

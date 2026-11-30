@@ -3,13 +3,18 @@ package instances
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/vadimzharov/agenthive/api/v1alpha1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	fake "k8s.io/client-go/kubernetes/fake"
+	ktesting "k8s.io/client-go/testing"
 )
 
 // createLegacyCR writes a CR directly through the dynamic client, bypassing
@@ -252,5 +257,34 @@ func TestMigrateCapabilitiesEmptyMap(t *testing.T) {
 	}
 	if len(got.Capabilities) != 0 {
 		t.Errorf("expected 0 capabilities, got %d", len(got.Capabilities))
+	}
+}
+
+func TestMigrateCapabilitiesRetriesResourceVersionConflict(t *testing.T) {
+	ctx := context.Background()
+	store := NewStore(fake.NewSimpleClientset(), newFakeDynamic(), "agenthive")
+	const id = "bcdfghjklmnw"
+	createLegacyCR(t, store, id, "conflict", true)
+	dyn := store.dyn.(*dynamicfake.FakeDynamicClient)
+	patches := 0
+	dyn.PrependReactor("patch", "agentinstances", func(action ktesting.Action) (bool, runtime.Object, error) {
+		patches++
+		if patches == 1 {
+			return true, nil, apierrors.NewConflict(schema.GroupResource{Group: v1alpha1.GroupVersion.Group, Resource: "agentinstances"}, id, fmt.Errorf("concurrent spec update"))
+		}
+		return false, nil, nil
+	})
+	if err := store.MigrateCapabilitiesMap(ctx); err != nil {
+		t.Fatalf("migration after conflict: %v", err)
+	}
+	if patches != 2 {
+		t.Fatalf("patch attempts = %d, want retry after first conflict", patches)
+	}
+	got, err := store.Get(ctx, "conflict")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.BrowserEnabled || got.Capabilities == nil {
+		t.Fatalf("legacy browser value was not preserved: browser=%v capabilities=%v", got.BrowserEnabled, got.Capabilities)
 	}
 }

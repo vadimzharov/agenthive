@@ -82,7 +82,7 @@ The `hive-<id>` namespace no longer requires a raised PSA level for buildkit. Wi
 
 Buildkitd connects over mTLS: a per-instance ECDSA CA signs a server cert (SANs for the buildkitd Service DNS) and a client cert. The CA private key is discarded after signing. Certificates are re-issued at apply time when missing or within 30 days of expiry (1-year validity). The agent pod uses a `buildctl` wrapper ConfigMap (mounted at `/opt/agenthive/bin/buildctl`, prepended to PATH) that reads `BUILDKIT_TLS_DIR` and injects `--tlsdir` when connecting.
 
-The admin controls the isolation mode via `GET/PUT /api/settings/buildkit` (Harness page, "Docker build (buildkitd)" tile): `rootless` (default, `hostUsers: false`, UID 1000), `kata` (opt-in, requires a RuntimeClass), or `privileged` (escape hatch). Changing the setting marks buildkit-enabled agents as _Update available_ with reason "buildkit isolation". Running Update moves existing agents to the new mode.
+The admin controls the isolation mode via `GET/PUT /api/capabilities/buildkit/fleet-settings` (Harness page, "Docker build (buildkitd)" tile): `rootless` (default, `hostUsers: false`, UID 1000), `kata` (opt-in, requires a RuntimeClass), or `privileged` (escape hatch). Changing the setting marks buildkit-enabled agents as _Update available_ with reason "buildkit isolation". Running Update moves existing agents to the new mode.
 
 
 ## 4. Stop and start a persistent agent

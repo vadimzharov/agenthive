@@ -197,10 +197,15 @@ type AgentInstanceSpec struct {
 	// +optional
 	K8sAwarenessEnabled bool `json:"k8sAwarenessEnabled,omitempty"`
 
+	// The flat capability properties above remain in the CRD schema only as
+	// temporary storage compatibility for skipped-release upgrades. They are
+	// not part of the REST API; MigrateCapabilitiesMap backfills this map.
+	// Remove the schema properties only after every legacy record and writer
+	// has safely transitioned (tracked by the #328 follow-up).
 	// Capabilities is the per-capability settings map keyed by capability
 	// id (e.g. "browser", "toolbox", "buildkit"). Each value is a free-form
 	// JSON object: unknown fields are preserved for forward-compatibility
-	// (#324). The flat *Enabled/*Host fields remain as deprecated aliases.
+	// (#324). The flat properties are retained only for CRD storage compatibility.
 	// +optional
 	Capabilities map[string]apiextensionsv1.JSON `json:"capabilities,omitempty"`
 

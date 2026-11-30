@@ -212,12 +212,11 @@ return `404`.
   `GET /api/agent-defaults`, `GET /api/agent-resource-defaults`,
   `GET /api/runtime-classes`,
   `GET /api/settings/harness-tool-images`,
-  `GET /api/settings/harness-capability-labels`,
+  `GET /api/capabilities`, `GET /api/capabilities/buildkit/isolation`,
   `GET /api/settings/domain`,
   `GET /api/settings/llm-endpoints`, `GET /api/settings/litellm-endpoints`,
   `GET /api/settings/user-field-gating`.
-  Settings GETs such as `GET /api/settings/k8s-sandbox` are deliberately
-  excluded. All other routes, mutating methods, and WebSocket upgrades
+  Settings GETs are deliberately excluded. All other routes, mutating methods, and WebSocket upgrades
   are denied with `403`.
 
 **Limits:** 10 active keys per user. Expired keys are garbage-collected after
@@ -360,7 +359,6 @@ request.
     "imageTag": "22-alpine",
     "toolsImageRepository": "ghcr.io/vadimzharov/agenthive-agent-tools",
     "toolsImageTag": "v0.1.0",
-    "toolsDeliveryMode": "copy",
     "storageConfigSize": "1Gi",
     "storageDataSize": "5Gi",
     "storageWorkspaceSize": "20Gi",
@@ -370,13 +368,10 @@ request.
     "llmBaseUrl": "https://llm-gateway.example.com",
     "llmModels": ["claude-sonnet"],
     "ingressHost": "hive-k7x2mq9dbr4z-tty.agents.example.com",
-    "codeServerEnabled": false,
-    "browserEnabled": false,
-    "opencodeTerminalEnabled": false,
-    "buildkitEnabled": false,
-    "registryEnabled": true,
-    "k8sSandboxEnabled": false,
-    "k8sAwarenessEnabled": true,
+    "capabilities": {
+      "registry": {},
+      "k8s-awareness": {}
+    },
     "resourceRequestsCpu": "250m",
     "resourceRequestsMemory": "512Mi",
     "resourceLimitsMemory": "2Gi",
@@ -389,8 +384,6 @@ request.
   },
   "phase": "Running",
   "url": "https://hive-k7x2mq9dbr4z-tty.agents.example.com",
-  "terminalEnabled": true,
-  "toolboxEnabled": true,
   "restartPending": false,
   "restarting": false
 }
@@ -418,9 +411,6 @@ Top-level fields:
 | `hostConflicts` | array | Structured list of hostname conflicts: `[{field, host, conflictsWith: {kind, namespace, name, instance}}]`. `field` is the hostname field (`ingressHost`, `codeServerHost`, `browserHost`, `opencodeTerminalHost`). When `kind` is `"instance"`, the conflict is a duplicate within the same instance. `instance` is the AgentHive instance name when the conflicting route belongs to another AgentHive instance. Empty or omitted when there are no conflicts. |
 | `message` | string | Why the phase is what it is. For a workload that isn't ready, it names the workload and reason, e.g. `buildkitd: ImagePullBackOff (image node:does-not-exist)`, `agent: CrashLoopBackOff (6 restarts, last exit 1)`, or `starting: buildkitd 0/1 ready (ContainerCreating)`. While a new pod is still coming up (less than 5 minutes old, nothing restarted, no image or crash error), the phase is `Provisioning` and the message starts with `starting: `. The controller re-checks an instance that isn't ready every 15 seconds, so the message stays current. |
 | `url`, `codeServerUrl`, `browserUrl`, `opencodeTerminalUrl` | string | Public URLs built from the hostnames in `spec`. Present only when that hostname is set. |
-| `terminalEnabled` | bool | The instance has a ttyd terminal: always for Claude Code and Codex, and for opencode when `opencodeTerminalEnabled`. |
-| `toolboxEnabled` | bool | The agent-tools toolbox is mounted in the pod. Same as `!spec.toolboxDisabled`. See [Toolbox](#toolbox). |
-| `spec.toolboxDisabled` | bool | Stored form of the toolbox switch, inverted so that instances created before it existed keep their toolbox. Omitted when `false`. Set it with `toolboxEnabled` on create or update. |
 | `cloneTargets` | array | What was cloned where at creation: `[{url, ref, dir, path}]`. |
 | `taskStatus`, `taskOutput`, `taskStartedAt`, `taskCompletedAt` | | Task mode only. Status is `Running`, `Succeeded` or `Failed`. Output is the captured pod log, truncated to the last 64 KB. `taskStartedAt` is the agent container's start time; `taskCompletedAt` is its finish time (falling back to the Job completion time, then the controller's observation time). Both timestamps are RFC3339 UTC and may be absent on older tasks or tasks that never started. A terminal failed task's `message` can name a readiness timeout, e.g. `timed out waiting for buildkitd after 300s`; the chart value `task.readiness.timeoutSeconds` controls the per-workload timeout (default 300). |
 | `spec.stopped` | bool | Persistent instances only. True while stopped; workspace, config and credentials are retained. |
@@ -462,7 +452,7 @@ The same poll without `wait`:
 
 ```sh
 req=$(curl -s -X PUT $AH/api/instances/demo-claude -H 'Content-Type: application/json' \
-  -d '{"browserEnabled": true}' | jq -r .requestId)
+  -d '{"capabilities":{"browser":{"web":{"external":true}}}}' | jq -r .requestId)
 until [ "$(curl -s $AH/api/instances/demo-claude | jq -r .observedRequestId)" = "$req" ]; do sleep 1; done
 curl -s $AH/api/instances/demo-claude | jq '{phase, applyError}'
 ```
@@ -556,7 +546,7 @@ curl -s -X POST $AH/api/instances -H 'Content-Type: application/json' -d '{
   "name": "demo-claude",
   "agentType": "claude",
   "envCredentialNames": ["demo-llm-keys"],
-  "k8sAwarenessEnabled": true,
+  "capabilities": {"k8s-awareness": {}},
   "llmBaseUrl": "https://llm-gateway.example.com",
   "llmModels": ["claude-sonnet"]
 }'
@@ -588,24 +578,22 @@ afterwards; recreate the instance instead.
 | `mode` | string | **Create-only.** `persistent` (default): an always-on StatefulSet. `task`: a one-shot Job that runs `taskInstructions` and exits. |
 | `taskInstructions` | string | **Create-only.** The prompt for a task. Required when `mode` is `task`. |
 | `imageRepository`, `imageTag` | string | Agent image. Default: the per-agent-type default. |
-| `toolboxEnabled` | bool | Mount the agent-tools toolbox (git, kubectl, helm, compilers, …). Default `true`. With `false` the agent has only the agent runtime: it can chat and edit files in `/workspace`, nothing more. See [Toolbox](#toolbox) for what's rejected then. |
-| `toolsImageRepository`, `toolsImageTag` | string | Agent-tools toolbox image. Default: the Harness catalog's default entry. Ignored while the toolbox is off. |
-| `toolsDeliveryMode` | string | How the agent runtime and the toolbox reach the pod: `copy` (default; init containers copy them) or `image-volume` (Kubernetes Image Volume; needs cluster support). |
+| `capabilities` | object | Capability settings keyed by id. Use `toolbox` presence to mount the toolbox (`delivery` selects `copy` or `image-volume`), and `null` on update to disable/remove a capability. |
+| `toolsImageRepository`, `toolsImageTag` | string | Agent-tools toolbox image. Default: the Harness catalog's default entry. |
 | `runtimeClassName` | string | RuntimeClass for the pod, e.g. `gvisor`. Empty: the cluster's default runtime. See [`GET /api/runtime-classes`](#get-apiruntime-classes). |
 | `storageConfigSize`, `storageDataSize`, `storageWorkspaceSize` | string | PVC sizes. Must be a valid Kubernetes quantity greater than zero (e.g. `5Gi`, `20G`). Empty uses the default (`1Gi`, `5Gi`, `20Gi`). Invalid values return 400. The StorageClass comes from [Settings](#storage-class) and is fixed at creation. |
 | `volumeRetentionPolicy` | string | What happens to the instance's volumes when it's [deleted](#delete-apiinstancesidconfirmtrue): `delete` (default; an empty value means the same) or `retain`, which keeps the PersistentVolumes behind the `config`, `data`, `workspace` and `code-server-data` PVCs as `Released` so they can be recovered with `kubectl`. Any other value is a `400`. Can be changed at any time, without a restart. See [Retained volumes](architecture.md#retained-volumes). |
 | `deletionProtection` | bool | Defaults to `false`. When true, API deletion is rejected with `409` until turned off. Can be set on create/edit or with [`PUT /api/instances/{id}/deletion-protection`](#put-apiinstancesiddeletion-protection); changing it does not re-render or restart the agent. |
 | `resourceRequestsCpu`, `resourceRequestsMemory`, `resourceLimitsMemory` | string | Agent container resources. Must be a valid Kubernetes quantity greater than zero (e.g. `250m`, `2Gi`). Empty uses the per-agent-type [resource defaults](#agent-resource-defaults). Invalid values return 400. |
 | `ingressHost` | string | Public hostname for the agent's own UI (opencode's web UI, or the ttyd terminal for Claude/Codex). Exposed by an HTTPRoute or Ingress according to [routing settings](#routing). See [hostnames](#hostnames) for the default. Must be empty for tasks. |
-| `codeServerEnabled`, `codeServerHost` | bool, string | code-server (VS Code in the browser) sidecar and its hostname. Can be turned on or off on an existing instance: it takes effect on the next [restart](#restart-an-instance). Its extensions and settings are on their own PVC, which is kept when code-server is turned off and reused when it's turned back on. |
-| `browserEnabled`, `browserHost` | bool, string | Chromium sidecar with a web VNC UI (hostname) and CDP for the agent. For task mode, `browserEnabled` is allowed (CDP-only, no web UI) but `browserHost` must be empty. Task-mode browser requires Kubernetes >= 1.29 (native sidecars). |
-| `browserHeadlessEnabled` | bool | Headless Chromium sidecar (CDP-only, no web VNC UI). Mutually exclusive with `browserEnabled` — a create or update whose resulting spec has both enabled is rejected with `400` (`capabilities.browser: conflicts with capabilities.browser-headless`). To switch, send the other one `false` in the same request. For task mode, the agent drives it at `http://127.0.0.1:9222` (no Service/Ingress created). For persistent agents, the Browser tab is hidden and no public URL is created. Provides a `browser-headless` skill (`cdpshot.mjs`). |
-| `opencodeTerminalEnabled`, `opencodeTerminalHost` | bool, string | opencode only: an extra ttyd+tmux terminal alongside opencode's web UI. For opencode persistent, `opencodeTerminalEnabled` defaults to `true` when omitted. For Claude and Codex, the terminal is always on and the TTY host is `ingressHost` (also accessible through `capabilities.terminal.tty`). |
-| `buildkitEnabled` | bool | buildkitd in a separate `hive-<id>-build` namespace (PSA `privileged`), so the agent can build images with `buildctl`. The agent namespace is not affected. |
-| `registryEnabled` | bool | In-namespace `registry:2`, an unauthenticated push target for buildkitd. |
-| `k8sSandboxEnabled` | bool | Give the agent the scoped `agenthive-sandbox` ClusterRole (not `admin`) on a separate namespace, `hive-<id>-sandbox`, created for it. |
-| `k8sSandboxNamespace` | string | Read-only since v0.3.0: always `hive-<id>-sandbox`. Omit it; any other value is a `400`. |
-| `k8sAwarenessEnabled` | bool | Adds a skill that tells the agent it runs in a Kubernetes pod. |
+| `capabilities.browser` | object | Chromium sidecar. Configure `web.external` and `web.host` for the web VNC surface; task mode supports CDP-only use and requires Kubernetes >= 1.29. |
+| `capabilities.browser-headless` | object | Headless Chromium (CDP only), mutually exclusive with `browser`. For persistent agents the Browser tab is hidden; the agent drives CDP at `127.0.0.1:9222`. |
+| `capabilities.code-server` | object | code-server sidecar and its public `ide` surface. Changes take effect on the next update/restart; its settings PVC is kept when disabled. |
+| `capabilities.terminal` | object | opencode's optional ttyd+tmux terminal; Claude and Codex have a terminal by default. Public host settings are nested under `tty`. |
+| `capabilities.buildkit` | object | buildkitd in a separate `hive-<id>-build` namespace (PSA `privileged`). `registryCredentialIds` attaches registry credentials for authenticated pushes. |
+| `capabilities.registry` | object | In-namespace `registry:2`, an unauthenticated push target for buildkitd. |
+| `capabilities.k8s-sandbox` | object | Gives the agent the scoped sandbox role on `hive-<id>-sandbox`. |
+| `capabilities.k8s-awareness` | object | Adds a skill that tells the agent it runs in a Kubernetes pod. |
 | `llmBaseUrl`, `llmModels` | string, string[] | An LLM gateway: any OpenAI/Anthropic-compatible proxy, e.g. LiteLLM. A non-empty URL turns it on. opencode gets a generated `provider.llm`; Claude gets `ANTHROPIC_BASE_URL`/`ANTHROPIC_MODEL`; Codex gets a generated system config at `/etc/codex/config.toml` with `model_providers.llm`. Codex's writable `~/.codex/config.toml` overrides these defaults and is saved/restored with its config PVC; `llm` is reserved because a user provider with that name replaces the gateway provider. A user's `/model` choice persists even if a later `llmModels` change removes it, then Codex reports it unavailable on a request. Attach the API key as an env credential (`LLM_API_KEY` for opencode and Codex, `ANTHROPIC_API_KEY` for Claude). The old names from before the LLM gateway rename, `litellmBaseUrl`/`litellmModels`, are still accepted; the new names win if both are sent. |
 | `llmSetDefault` | bool | **Create-only.** opencode: start sessions on `llm/<first model>`. Also accepted as `litellmSetDefault`. |
 | `opencodeConfigJson` | string | opencode only: raw `opencode.json`. With an LLM gateway set, the generated `provider.llm` is merged into it; see [opencode.json and the LLM gateway](#opencodejson-and-the-llm-gateway). |
@@ -616,11 +604,10 @@ afterwards; recreate the instance instead.
 | `restoreConfigFrom` | string | **Create-only, deprecated.** Name of a saved config to restore. Resolves among the caller's own and unowned configs (including for admins); ambiguity returns `400` naming the matching IDs. Prefer `restoreConfigFromId`. |
 | `sshCredentialId` | string | Stable ID of an accessible SSH [credential](#credentials) to attach. Must be of kind `ssh`, or it's a `400`. |
 | `envCredentialIds` | string[] | Stable IDs of accessible env credentials to attach. Merged into one env Secret; later IDs win on a key collision. Each must be of kind `env`. |
-| `dockerConfigCredentialIds` | string[] | Stable IDs of accessible registry credentials to attach (for `buildctl` pushes). Each must be of kind `registry`. |
 | `sshCredentialName`, `envCredentialNames`, `dockerConfigCredentialNames` | string, string[] | Deprecated name-based compatibility fields. Names resolve only among credentials the caller may attach; use IDs to avoid ambiguity. Responses include both IDs and names. |
 | `customSkills` | string[] | [Custom skills](#custom-skills) to mount. Unknown names are a `400`. |
-| `serverPassword`, `codeServerPassword`, `browserPassword` | string | **Write-only.** Basic-auth passwords for the agent UI/terminal, code-server and the browser UI. Generated when empty. |
-| `capabilities` | object | Capabilities map keyed by capability id. Each value is a JSON object of settings for that capability, or `null` to remove it on update. This is the primary way to manage capabilities; the flat fields (`browserEnabled`, `browserHost`, etc.) are deprecated aliases that translate to the map. See [Capabilities map](#capabilities-map). |
+| `serverPassword` | string | **Write-only.** Basic-auth password for the agent UI/terminal. Generated when empty. Capability surface passwords are write-only settings nested under `capabilities.<id>.<surface>.password`. |
+| `capabilities` | object | Capabilities map keyed by capability id. Each value is a JSON object of settings for that capability, or `null` to remove it on update. This is the only REST representation for capabilities. See [Capabilities map](#capabilities-map). |
 
 #### Capabilities map
 
@@ -642,33 +629,31 @@ Each key is a capability id. The value is a JSON object with capability-specific
 settings, or `null` (update only) to disable it. An absent key means "keep
 the current value" on update, or "disabled" on create.
 
-The flat fields (`browserEnabled`, `browserHost`, `toolboxEnabled`, etc.) are
-deprecated aliases. They still work and translate to the map. A request
-using them sends a `Deprecation` response header. A request that sets both
-a flat field and the equivalent map entry to different values is rejected
-with `400` naming the conflict.
+The former flat capability request fields are removed: sending one returns
+`400` as an unknown field. Responses contain the capability map only. The
+CRD schema temporarily retains the old properties for storage compatibility
+while startup migrates older records; direct CR writers must use the map.
 
-| Flat field | Map equivalent |
+| Removed flat field | Replacement in `capabilities` |
 |---|---|
 | `toolboxEnabled: false` | no `toolbox` key (or remove with `null` on update) |
 | `toolsDeliveryMode` | `capabilities.toolbox.delivery` |
 | `browserEnabled`, `browserHost` | `capabilities.browser.web.{external, host}` |
 | `codeServerEnabled`, `codeServerHost` | `capabilities.code-server.ide.{external, host}` |
 | `opencodeTerminalEnabled`, `opencodeTerminalHost` | `capabilities.terminal.tty.{external, host}` |
-| `buildkitEnabled` | `capabilities.buildkit` (presence = enabled) |
+| `buildkitEnabled`, `dockerConfigCredentialIds` | `capabilities.buildkit` (presence = enabled); credential IDs go in `capabilities.buildkit.registryCredentialIds` |
 | `registryEnabled` | `capabilities.registry` |
 | `k8sSandboxEnabled` | `capabilities.k8s-sandbox` |
 | `k8sAwarenessEnabled` | `capabilities.k8s-awareness` |
 
-The flat fields are preserved in the response for backward compatibility.
-They will be removed in a future release.
+The flat fields are not accepted or returned by the REST API.
 
 #### Toolbox
 
 Every agent pod always gets the **agent runtime**
 ([`harness-runtime-image`](#runtime-image)): tini, tmux, ttyd and the Claude
 and Codex CLIs. The **toolbox** is an optional layer on top that only adds
-tools. With `toolboxEnabled: false`, these are rejected with a `400` (on
+tools. When the `toolbox` capability is absent, these are rejected with a `400` (on
 create, update and [check](#post-apiinstancescheck)), because they need
 tools only the toolbox has:
 
@@ -676,9 +661,9 @@ tools only the toolbox has:
 |---|---|
 | `repos` / `repoUrl` | git |
 | `sshCredentialName` | git, ssh |
-| `buildkitEnabled`, `registryEnabled` | buildctl, crane |
-| `k8sSandboxEnabled` | kubectl, helm |
-| `browserEnabled` | node, for the browser skill's CDP helper |
+| `capabilities.buildkit`, `capabilities.registry` | buildctl, crane |
+| `capabilities.k8s-sandbox` | kubectl, helm |
+| `capabilities.browser` | node, for the browser skill's CDP helper |
 
 ```json
 {"error": "buildkitd needs tools that are only in the toolbox: turn the toolbox on, or turn buildkitd off"}
@@ -690,8 +675,7 @@ image is configured.
 
 #### Hostnames
 
-The four host fields (`ingressHost`, `codeServerHost`, `browserHost`,
-`opencodeTerminalHost`) are **tri-state** on create:
+The ingress host and capability surface hosts are **tri-state** on create:
 
 | In the request | Result |
 |---|---|
@@ -855,24 +839,23 @@ and the merge rules differ by field type:
 | Field kind | Omitted / empty | Set |
 |---|---|---|
 | Strings (`imageTag`, `runtimeClassName`, `llmBaseUrl`, …) | Keep the current value. There's no way to clear these back to empty. | Replace. |
-| Host fields (`ingressHost`, `codeServerHost`, `browserHost`, `opencodeTerminalHost`) | Keep the current hostname. | `""` removes the hostname; any other string replaces it. |
-| Booleans (`toolboxEnabled`, `codeServerEnabled`, `buildkitEnabled`, `k8sSandboxEnabled`, …) | Omitted: keep. | `true`/`false`: set. |
+| `ingressHost` | Keep the current hostname. | `""` removes it; any other string replaces it. |
+| `capabilities` | Keep omitted capability entries. | Merge each supplied capability; `null` removes that capability. Nested surface `host` values use `""` to clear. |
 | `opencodeConfigJson` | Omitted: keep. | `""` clears it; any other string replaces it. |
 | `sshCredentialId` | Omitted: keep. | `""` detaches; an accessible ID replaces. |
 | `sshCredentialName` | Deprecated; omitted: keep. | `""` detaches; an accessible name replaces. |
 | `volumeRetentionPolicy` | Omitted: keep. | `"delete"` or `""`: delete volumes with the instance; `"retain"`: keep them. Saved only, no restart and no `restartPending`. |
-| Lists (`envCredentialIds`, `dockerConfigCredentialIds`, `envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `llmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. Prefer ID lists for credentials. |
+| Lists (`envCredentialIds`, `envCredentialNames`, `dockerConfigCredentialNames`, `customSkills`, `llmModels`) | Omitted: keep. | Replace the whole list; `[]` removes all. Prefer ID lists for credentials. Registry credential IDs are nested in `capabilities.buildkit.registryCredentialIds`. |
 
-`k8sSandboxNamespace` can't be chosen: omit it, or send the current value
-(`hive-<id>-sandbox`). Turning a capability (`codeServerEnabled`,
-`browserEnabled`, `opencodeTerminalEnabled`) on without a host for it gives
+The sandbox namespace is read-only status, derived as `hive-<id>-sandbox`.
+Turning on a public capability surface without a host gives
 it the [default hostname](#hostnames) only when `exposeByDefault` is `true`
 in the [Domain settings](#domain).
 
 ```sh
 # Detach all env credentials and enable the browser sidecar
 curl -s -X PUT $AH/api/instances/demo-claude -H 'Content-Type: application/json' \
-  -d '{"envCredentialIds": [], "browserEnabled": true, "browserHost": "demo-claude-web.agents.example.com"}'
+  -d '{"envCredentialIds": [], "capabilities":{"browser":{"web":{"external":true,"host":"demo-claude-web.agents.example.com"}}}}'
 ```
 
 ### Missing credentials and skills
@@ -1356,7 +1339,7 @@ the token is not bound to this instance.
 
 ### `GET /api/instances/{id}/browser/…`
 
-Same idea for the Chromium sidecar's noVNC web UI (`browserEnabled`).
+Same idea for the Chromium sidecar's noVNC web UI (`capabilities.browser`).
 AgentHive logs into the sidecar's web auth on your behalf and caches the
 session cookie. The same redirect-to-tokenized-path mechanism applies: the
 bare path authenticates and redirects (302) to `…/browser/t/<token>/`, and
@@ -1770,7 +1753,7 @@ Every authenticated user can read.
     "requires": {"toolbox": true},
     "compatibility": {"agentTypes": ["opencode", "claude", "codex"], "modes": ["agent", "agent-hive"]},
     "adds": {"sidecars": ["browser"], "surfaces": ["browser"]},
-    "settings": [{"key": "browserEnabled", "type": "bool", "default": true}],
+    "settings": [{"key": "web", "type": "surface", "default": {"external": false}}],
     "fleetSettings": [
       {"key": "image", "type": "image", "default": {"repository": "ghcr.io/vadimzharov/agenthive-browser", "tag": "v0.1.0"}},
       {"key": "resources", "type": "resources", "default": {"requests": {"cpu": "200m", "memory": "512Mi"}, "limits": {"memory": "2Gi"}}},
@@ -1924,10 +1907,8 @@ validation as `PUT`. Admin-only. No body. Returns the same shape as
 | `400` | The embedded seed's spec failed validation against the other capabilities (e.g. an admin gave another capability its `shortName`). Nothing was written. |
 | `404` | Non-seeded id or CR not found. |
 
-The fleet-settings endpoints read and write the same ConfigMap keys as the
-existing alias endpoints (`harness-capability-images`,
-`harness-capability-resources`, `harness-capability-labels`, `k8s-sandbox`,
-`buildkit`), so they are fully equivalent.
+The capability fleet-settings endpoints are the supported settings API.
+The former settings aliases return `404`.
 
 ### Capability tiers and categories
 
@@ -1953,15 +1934,15 @@ Exactly one entry must have `isDefault: true`; new instances use it unless
 they pick another. Names must be unique.
 
 ```json
-[{"name": "Default", "repository": "ghcr.io/vadimzharov/agenthive-agent-tools", "tag": "v0.1.0", "comment": "", "description": "", "isDefault": true}]
+[{"name": "Default", "repository": "ghcr.io/vadimzharov/agenthive-agent-tools", "tag": "v0.1.0", "description": "", "isDefault": true}]
 ```
 
 On first read, the catalog is seeded from the chart's
 `instanceDefaults.toolsImage`.
 
-The `description` field is an alias for `comment` (both must be equal when
-present). The `description` field is preferred; `comment` is retained for
-backward compatibility.
+Use `description` for toolbox image notes. Requests containing the former
+`comment` field return `400`; responses omit it. Previously saved catalogs
+that used only `comment` are read and migrated to `description`.
 
 A custom toolbox image only needs the layout: static binaries in
 `/opt/agent-tools/bin`, an apk-style root in `/opt/agent-tools-root`, and
@@ -1984,9 +1965,9 @@ update fails with a `400`.
 
 ### Capability images
 
-`GET`/`PUT /api/settings/harness-capability-images`: images for the optional
-sidecars. Read on every create and update, so a change applies to an
-existing instance on its next update.
+Use the admin-only `GET`/`PUT /api/capabilities/{id}/fleet-settings` routes
+for each capability's image settings. Read on every create and update, so a
+change applies to an existing instance on its next update.
 
 ```json
 {
@@ -2000,15 +1981,15 @@ existing instance on its next update.
 
 ### Capability resources
 
-`GET`/`PUT /api/settings/harness-capability-resources`: CPU and memory for each
-sidecar. Fields: `buildkitRequestsCpu`, `buildkitRequestsMemory`,
-`buildkitLimitsCpu`, `buildkitLimitsMemory`, and
-`{registry,codeServer,browser}{RequestsCpu,RequestsMemory,LimitsMemory}`.
+Capability resources use the same fleet-settings routes and the
+`schema`/`values` envelope documented above.
 
 ### Capability labels
 
-`GET`/`PUT /api/settings/harness-capability-labels`: the short labels in the
-Hive map's hexes. Cosmetic only. At most 6 characters each (`400` otherwise).
+Hive map labels use `GET /api/capabilities` for the user-readable catalog
+projection (`hiveLabel`) and admin-only `PUT /api/capabilities/{id}/fleet-settings`
+with `{"values":{"label":"BK"}}`. Labels are cosmetic and limited to six
+characters.
 
 ```json
 {"buildkitLabel": "BK", "registryLabel": "REG", "k8sSandboxLabel": "SBX", "k8sAwarenessLabel": "K8S", "codeServerLabel": "IDE", "browserLabel": "WEB", "terminalLabel": "TTY", "toolboxLabel": "TOOLS"}
@@ -2016,20 +1997,11 @@ Hive map's hexes. Cosmetic only. At most 6 characters each (`400` otherwise).
 
 ### Built-in skills
 
-`GET`/`PUT /api/settings/harness-skills`: the `SKILL.md` text that each
-built-in capability mounts into agents. The keys are `browser`, `buildkitd`,
-`codex-config`, `k8s-awareness`, `k8s-sandbox`, `opencode-config` and
-`registry`.
+`GET /api/capabilities/{id}` returns a built-in capability's skill content.
+Admin `PUT /api/capabilities/{id}/skill` updates that skill with
+`{"content":"…"}`.
 
-`GET` returns, per skill, the effective content, the chart's default, and
-whether an override is saved:
-
-```json
-{"registry": {"content": "…", "default": "…", "isOverride": false}}
-```
-
-`PUT` takes `{"<skill>": "<SKILL.md text>"}` for every skill. Unknown names
-are a `400`.
+The former `/api/settings/harness-skills` route is removed.
 
 ## Settings
 
@@ -2087,10 +2059,10 @@ parentRef`). Existing instances switch over on their next update.
 
 ### k8s-sandbox
 
-`GET`/`PUT /api/settings/k8s-sandbox`: the ResourceQuota applied to every
-sandbox namespace, and whether deleting an instance also deletes its sandbox
-namespace. A quota change reaches an existing sandbox on its instance's next
-update.
+Admin `GET`/`PUT /api/capabilities/k8s-sandbox/fleet-settings`: the quota,
+pod security level and delete policy for sandbox namespaces. A quota change
+reaches an existing sandbox on its instance's next update. Requests and
+responses use `{"values":{...}}` and `{"schema":[...],"values":{...}}`.
 
 ```json
 {"quotaMaxPods": "10", "quotaCpuRequests": "4", "quotaMemoryRequests": "8Gi", "quotaMemoryLimits": "16Gi", "quotaStorageRequests": "50Gi", "quotaMaxPvcs": "10", "autoDeleteNamespace": true}
@@ -2183,12 +2155,12 @@ users may set. `PUT` is admin-only.
 ```
 
 - **allowHostnameOverrides** (`bool`, default `false`): when `true`,
-  non-admin users may set `ingressHost`, `codeServerHost`, `browserHost`,
-  and `opencodeTerminalHost`.
+  non-admin users may set `ingressHost` and nested capability surface
+  `host` values (`capabilities.browser.web.host`, etc.).
 - **allowBuildkit** (`bool`, default `false`): when `true`, non-admin
-  users may enable `buildkitEnabled`. Turning it off is always allowed.
+  users may enable `capabilities.buildkit`. Turning it off is always allowed.
 - **allowK8sSandbox** (`bool`, default `false`): when `true`, non-admin
-  users may enable `k8sSandboxEnabled`. Turning it off is always allowed.
+  users may enable `capabilities.k8s-sandbox`. Turning it off is always allowed.
 - **allowedRuntimeClasses** (`[]string`, default `[]`): runtime classes
   a non-admin may set. An empty list means only the `defaultRuntimeClass`
   is allowed.
@@ -2202,7 +2174,7 @@ with the refused field names. The `error` field always lists the field
 names; when a runtime class was refused, a detail clause is appended:
 
 ```json
-{"error": "not allowed for your role: buildkitEnabled, ingressHost", "fields": ["buildkitEnabled", "ingressHost"]}
+{"error": "not allowed for your role: capabilities.buildkit, ingressHost", "fields": ["capabilities.buildkit", "ingressHost"]}
 ```
 
 ```json
@@ -2215,8 +2187,8 @@ can surface the error before closing.
 
 ### Buildkit isolation settings
 
-`GET`/`PUT /api/settings/buildkit` (admin): the fleet-wide buildkitd
-isolation configuration. Changing these marks every buildkit-enabled
+Admin `GET`/`PUT /api/capabilities/buildkit/fleet-settings`: the fleet-wide
+buildkitd isolation and deployment settings. Changing isolation marks every buildkit-enabled
 instance as _Update available_ with reason "buildkit isolation" (the
 harness hash key changes), so the admin must run Update on each one.
 
@@ -2227,6 +2199,11 @@ harness hash key changes), so the admin must run Update on each one.
   "runtimeClassName": ""
 }
 ```
+
+The user-readable `GET /api/capabilities/buildkit/isolation` returns exactly
+`isolation`, `userNamespace`, and `runtimeClassName` for the create/edit
+dialog's privileged-mode warning. It does not expose image or resource
+settings. The former `/api/settings/buildkit` GET and PUT routes return 404.
 
 - **isolation** (`string`, default `"rootless"`): one of `"rootless"`,
   `"kata"`, or `"privileged"`. Rootless is the default: buildkitd runs
@@ -2244,7 +2221,7 @@ harness hash key changes), so the admin must run Update on each one.
 
 #### `buildkitIsolation` on instance response
 
-When `buildkitEnabled` is `true`, the instance GET response includes
+When `capabilities.buildkit` is present, the instance GET response includes
 `"buildkitIsolation": "rootless"` (or `"kata"` / `"privileged"`): the mode
 this agent's buildkitd is **running** with, recorded at its last successful
 apply. It changes only when the agent is updated or saved, not when the
@@ -2318,21 +2295,17 @@ Two buildkit-related reasons can appear in the `updateAvailable` array:
 | POST | `/api/capabilities/{id}/validate` | [Capability catalog](#post-apicapabilitiesidvalidate) |
 | GET | `/api/capabilities/{id}/definition` | [Capability catalog](#get-apicapabilitiesiddefinition) |
 | POST | `/api/capabilities/{id}/reset` | [Capability catalog](#post-apicapabilitiesidreset) |
+| PUT | `/api/capabilities/{id}/skill` | [Harness](#built-in-skills) |
 | GET | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
 | PUT | `/api/capabilities/{id}/fleet-settings` | [Capability catalog](#fleet-settings) |
+| GET | `/api/capabilities/buildkit/isolation` | [Buildkit isolation settings](#buildkit-isolation-settings) |
 | GET, PUT | `/api/settings/harness-tool-images` | [Harness](#tool-images) |
 | GET, PUT | `/api/settings/harness-runtime-image` | [Harness](#runtime-image) |
-| GET, PUT | `/api/settings/harness-capability-images` | [Harness](#capability-images) |
-| GET, PUT | `/api/settings/harness-capability-resources` | [Harness](#capability-resources) |
-| GET, PUT | `/api/settings/harness-capability-labels` | [Harness](#capability-labels) |
-| GET, PUT | `/api/settings/harness-skills` | [Harness](#built-in-skills) |
 | GET, PUT | `/api/settings/storage-class` | [Settings](#storage-class) |
 | GET, PUT | `/api/settings/domain` | [Settings](#domain) |
 | GET, PUT | `/api/settings/routing` | [Settings](#routing) |
-| GET, PUT | `/api/settings/k8s-sandbox` | [Settings](#k8s-sandbox) |
 | GET, PUT | `/api/settings/capability-namespace-defaults` | [Settings](#capability-namespace-defaults) |
 | GET, PUT | `/api/settings/llm-endpoints` | [Settings](#llm-endpoints) |
 | GET, PUT | `/api/settings/litellm-endpoints` | Legacy alias of `llm-endpoints` |
 | GET | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |
 | PUT | `/api/settings/user-field-gating` | [Settings](#user-field-gating) |
-| GET, PUT | `/api/settings/buildkit` | [Settings](#buildkit-isolation-settings) |

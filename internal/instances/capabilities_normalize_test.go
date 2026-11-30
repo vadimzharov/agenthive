@@ -46,6 +46,37 @@ func TestNormalizeCapabilitiesLegacyFlatFields(t *testing.T) {
 	}
 }
 
+func TestRegistryCredentialIDsFromCapabilities(t *testing.T) {
+	tests := []struct {
+		name    string
+		input   string
+		want    []string
+		wantSet bool
+		wantErr bool
+	}{
+		{name: "omitted", input: `{}`, wantSet: false},
+		{name: "buildkit omitted refs", input: `{"buildkit":{}}`, wantSet: false},
+		{name: "explicit empty", input: `{"buildkit":{"registryCredentialIds":[]}}`, want: []string{}, wantSet: true},
+		{name: "IDs", input: `{"buildkit":{"registryCredentialIds":["cred-1"]}}`, want: []string{"cred-1"}, wantSet: true},
+		{name: "invalid type", input: `{"buildkit":{"registryCredentialIds":"cred-1"}}`, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var capabilities map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(tt.input), &capabilities); err != nil {
+				t.Fatal(err)
+			}
+			got, set, err := registryCredentialIDsFromCapabilities(capabilities)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if set != tt.wantSet || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got (%v, %v), want (%v, %v)", got, set, tt.want, tt.wantSet)
+			}
+		})
+	}
+}
+
 func TestNormalizeCapabilitiesMapToFlat(t *testing.T) {
 	spec := &StoredSpec{
 		Capabilities: map[string]json.RawMessage{
