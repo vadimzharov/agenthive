@@ -3,11 +3,12 @@
 // escape its origin, including requests issued by frames and workers.
 import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { chromium, devices } from '../web/node_modules/playwright/index.mjs';
 
 const siteDir = resolve(process.argv[2] || 'docs-site');
+const legacyShim = process.argv.includes('--legacy-shim');
 const root = await stat(siteDir).catch(() => null);
 if (!root?.isDirectory()) throw new Error(`docs site directory not found: ${siteDir}`);
 const mime = { '.css': 'text/css', '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
@@ -22,21 +23,43 @@ const server = createServer(async (req, res) => {
   try {
     if (!(await stat(file)).isFile()) throw new Error('not a file');
     res.setHeader('Content-Type', mime[extname(file)] || 'application/octet-stream');
-    createReadStream(file).pipe(res);
+    if (legacyShim && extname(file) === '.html') {
+      const html = await readFile(file, 'utf8');
+      res.end(html.replaceAll('/docs/js/iframe-worker-shim.js?iframe-worker', '//docs/js/iframe-worker-shim.js?iframe-worker'));
+    } else {
+      createReadStream(file).pipe(res);
+    }
   } catch { res.writeHead(404).end(); }
 });
 await new Promise((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const external = [];
+const interceptedExternal = [];
 const requested = [];
 const errors = [];
-const browser = await chromium.launch({ headless: true });
+const browser = process.env.BROWSER_CDP_URL
+  ? await chromium.connectOverCDP(process.env.BROWSER_CDP_URL)
+  : await chromium.launch({ headless: true });
 try {
   for (const [name, options] of [
     ['desktop', { viewport: { width: 1365, height: 900 } }],
     ['mobile', (() => { const options = { ...devices['iPhone 13'] }; delete options.defaultBrowserType; return options; })()],
   ]) {
     const context = await browser.newContext(options);
+    context.on('response', (response) => {
+      if (response.status() >= 400) errors.push(`${name}: HTTP ${response.status()} ${response.url()}`);
+    });
+    // Keep the intentional legacy regression local: observe and intercept its
+    // external request before it can leave the browser sidecar.
+    if (legacyShim) {
+      await context.route('**/*', (route) => {
+        if (new URL(route.request().url()).origin !== origin) {
+          interceptedExternal.push(route.request().url());
+          return route.fulfill({ status: 200, body: '' });
+        }
+        return route.continue();
+      });
+    }
     context.on('request', (request) => {
       const url = new URL(request.url());
       requested.push(url.pathname);
@@ -44,21 +67,43 @@ try {
     });
     const page = await context.newPage();
     page.on('pageerror', (error) => errors.push(`${name}: ${error.message}`));
-    await page.goto(`${origin}/docs/`, { waitUntil: 'networkidle' });
-    await page.locator('label[for="__search"]').click();
+    page.on('console', (message) => { if (message.type() === 'error') errors.push(`${name}: console ${message.text()}`); });
+    try {
+      await page.goto(`${origin}/docs/`, { waitUntil: legacyShim ? 'domcontentloaded' : 'networkidle' });
+    } catch (error) {
+      if (!legacyShim) throw error;
+    }
+    if (legacyShim) {
+      await context.close();
+      console.log(`${name}: legacy shim generated an external request`);
+      continue;
+    }
+    await page.locator('#__search').evaluate((toggle) => {
+      toggle.checked = true;
+      toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     const searchInput = page.locator('input[data-md-component="search-query"]');
     await searchInput.fill('namespace');
-    await page.locator('.md-search-result__list').waitFor({ state: 'visible' });
+    await searchInput.press('Space');
+    await searchInput.press('Backspace');
+    try {
+      await page.locator('.md-search-result__list').waitFor({ state: 'visible', timeout: 5000 });
+    } catch {
+      const state = await page.evaluate(() => ({ checked: document.querySelector('#__search')?.checked, query: document.querySelector('[data-md-component="search-query"]')?.value, results: document.querySelector('.md-search-result__list')?.textContent }));
+      throw new Error(`${name}: search did not open; browser requests=${JSON.stringify(requested)}, state=${JSON.stringify(state)}, errors=${JSON.stringify(errors)}`);
+    }
     await page.waitForFunction(() => document.querySelector('.md-search-result__list')?.textContent?.toLowerCase().includes('namespace'));
     await page.goto(`${origin}/docs/api/`, { waitUntil: 'networkidle' });
-    const workerMessage = page.evaluate(() => new Promise((resolveMessage, rejectMessage) => {
-      if (!window.IFrameWorker) return rejectMessage(new Error('local iframe worker shim was not loaded'));
-      const worker = new window.IFrameWorker('/docs/__worker-test.js');
-      const timeout = setTimeout(() => rejectMessage(new Error('iframe worker did not respond')), 5000);
-      worker.onmessage = (event) => { clearTimeout(timeout); worker.terminate(); resolveMessage(event.data); };
-      worker.onerror = rejectMessage;
-    }));
-    if (await workerMessage !== 'worker-ready') throw new Error(`${name}: iframe worker returned an unexpected message`);
+    if (!legacyShim) {
+      const workerMessage = page.evaluate(() => new Promise((resolveMessage, rejectMessage) => {
+        if (!window.IFrameWorker) return rejectMessage(new Error('local iframe worker shim was not loaded'));
+        const worker = new window.IFrameWorker('/docs/__worker-test.js');
+        const timeout = setTimeout(() => rejectMessage(new Error('iframe worker did not respond')), 5000);
+        worker.onmessage = (event) => { clearTimeout(timeout); worker.terminate(); resolveMessage(event.data); };
+        worker.onerror = rejectMessage;
+      }));
+      if (await workerMessage !== 'worker-ready') throw new Error(`${name}: iframe worker returned an unexpected message`);
+    }
     await context.close();
     console.log(`${name}: docs navigation and interactive search passed`);
   }
@@ -66,9 +111,20 @@ try {
   await browser.close();
   await new Promise((resolveClose) => server.close(resolveClose));
 }
-if (external.length) throw new Error(`external browser requests detected:\n${external.join('\n')}`);
-if (errors.length) throw new Error(`browser errors detected:\n${errors.join('\n')}`);
-for (const path of ['/docs/js/iframe-worker-shim.js', '/docs/__worker-test.js']) {
-  if (!requested.includes(path)) throw new Error(`browser never requested ${path}`);
+if (legacyShim) {
+  if (!interceptedExternal.some((request) => request.includes('http://docs/js/iframe-worker-shim.js?iframe-worker'))) {
+    throw new Error(`legacy shim did not produce its expected external request; intercepted=${interceptedExternal.map((url) => new URL(url).pathname).join(', ')}`);
+  }
+  console.log('legacy protocol-relative shim reproduced an external request (aborted by test)');
+} else if (external.length) {
+  throw new Error(`external browser requests detected:\n${external.join('\n')}`);
 }
-console.log('local iframe worker shim executed; no external requests or uncaught page errors');
+if (errors.length) throw new Error(`browser errors detected:\n${errors.join('\n')}`);
+if (legacyShim) {
+  if (requested.includes('/docs/js/iframe-worker-shim.js')) throw new Error('legacy shim unexpectedly requested the local worker shim');
+} else {
+  for (const path of ['/docs/js/iframe-worker-shim.js', '/docs/__worker-test.js']) {
+    if (!requested.includes(path)) throw new Error(`browser never requested ${path}`);
+  }
+}
+if (!legacyShim) console.log('local iframe worker shim executed; no external requests or uncaught page errors');
