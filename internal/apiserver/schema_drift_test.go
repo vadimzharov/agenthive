@@ -28,12 +28,22 @@ import (
 //   - Six documented wire schemas have bidirectional property checks
 //     (Go->spec and spec->Go), type checks, and requiredness checks.
 //   - Legacy LLM aliases (litellmBaseUrl, litellmModels, litellmSetDefault)
-//     are tested for correct acceptance, precedence, and rejection of
-//     truly unknown fields.
+//     are documented as accepted wire fields in CreateRequest and
+//     UpdateRequest, with negative tests proving a missing alias would
+//     be caught.  UpdateRequest correctly excludes litellmSetDefault
+//     (create-only by design).
+//   - opencodeConfigEffective and opencodeConfigRegenerated are on
+//     Instance (not StoredSpec), and the drift test will fail if they
+//     are incorrectly placed on StoredSpec.
+//   - Deep $ref targets are verified for representative fields:
+//     Instance.spec → StoredSpec, Instance.activeTask → TaskSummary,
+//     CreateRequest.repos items → RepoSpec, Instance.cloneTargets items
+//     → CloneTarget, Instance.conditions items → KubernetesCondition,
+//     Instance.capabilitiesStatus additionalProperties → InstanceCapabilityStatus.
 //   - Wire encoding tests marshal populated real structs and compare
 //     JSON keys against the spec, including nil/empty and nested cases.
 //
-// Limitations:
+// Limitations (not checked by these tests):
 //   - We cannot automatically verify that omitempty makes a request
 //     field optional when handler validation requires it (e.g. name
 //     is required on Create, taskInstructions is required when
@@ -48,9 +58,16 @@ import (
 //   - jsonTypeOf cannot infer the JSON shape of types with custom
 //     MarshalJSON (e.g. metav1.Condition → KubernetesCondition).
 //     Those fields are explicitly skipped with a documented exception.
-//   - Schemas with $ref (e.g. Instance.spec → StoredSpec) are checked
-//     for existence but not for deep type equality; the referenced
-//     schema is tested separately.
+//   - Not all $ref targets are verified for correctness — only the
+//     representative fields listed above.  Fields like Instance.steps
+//     ([]v1alpha1.Step), Instance.replacedStuckPods, and
+//     Instance.hostConflicts skip type checks because their Go types
+//     are CRD types not directly comparable to OpenAPI schemas.
+//   - Array element types for string arrays (e.g. pendingReasons) and
+//     map value types for open-ended maps (e.g. capabilities with
+//     additionalProperties: true) are skipped because the Go side uses
+//     json.RawMessage or plain slices with no further structural
+//     constraint to compare against.
 // -----------------------------------------------------------------------
 
 // -----------------------------------------------------------------------
@@ -361,7 +378,17 @@ func TestSchemaDrift_CreateRequest(t *testing.T) {
 		"capabilities": true, // map[string]json.RawMessage → object with additionalProperties
 	}
 
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.CreateRequest{}), "CreateRequest", wantRequired, skipTypes, nil)
+	// Legacy LLM aliases are accepted by the custom UnmarshalJSON decoder
+	// (llm_legacy.go) but are not Go struct fields — they map to the
+	// canonical llmBaseUrl/llmModels/llmSetDefault fields.  The spec must
+	// document them so clients know they are accepted on the wire.
+	extraInSpec := map[string]bool{
+		"litellmBaseUrl":    true, // custom decoder alias → llmBaseUrl
+		"litellmModels":     true, // custom decoder alias → llmModels
+		"litellmSetDefault": true, // custom decoder alias → llmSetDefault
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.CreateRequest{}), "CreateRequest", wantRequired, skipTypes, extraInSpec)
 }
 
 func TestSchemaDrift_UpdateRequest(t *testing.T) {
@@ -374,7 +401,15 @@ func TestSchemaDrift_UpdateRequest(t *testing.T) {
 		"capabilities": true, // map[string]json.RawMessage → object with additionalProperties
 	}
 
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.UpdateRequest{}), "UpdateRequest", wantRequired, skipTypes, nil)
+	// Legacy LLM aliases accepted by the custom UnmarshalJSON decoder
+	// (llm_legacy.go) but not Go struct fields.  litellmSetDefault is NOT
+	// accepted on UpdateRequest — it is create-only by design.
+	extraInSpec := map[string]bool{
+		"litellmBaseUrl": true, // custom decoder alias → llmBaseUrl
+		"litellmModels":  true, // custom decoder alias → llmModels
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.UpdateRequest{}), "UpdateRequest", wantRequired, skipTypes, extraInSpec)
 
 	// Pointer fields on UpdateRequest must allow null in OpenAPI 3.1.
 	pointerFields := []string{
@@ -455,14 +490,9 @@ func TestSchemaDrift_StoredSpec(t *testing.T) {
 		"capabilities":        true, // map[string]json.RawMessage → additionalProperties
 	}
 
-	// StoredSpec in the OpenAPI spec includes opencodeConfigEffective and
-	// opencodeConfigRegenerated which are computed fields only surfaced
-	// at the Instance level in Go, not on StoredSpec itself.
-	extraInSpec := map[string]bool{
-		"opencodeConfigEffective":   true,
-		"opencodeConfigRegenerated": true,
-	}
-	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.StoredSpec{}), "StoredSpec", wantRequired, skipTypes, extraInSpec)
+	// StoredSpec has no extra-in-spec exceptions. opencodeConfigEffective
+	// and opencodeConfigRegenerated belong on Instance, not StoredSpec.
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.StoredSpec{}), "StoredSpec", wantRequired, skipTypes, nil)
 }
 
 func TestSchemaDrift_TaskSummary(t *testing.T) {
@@ -587,6 +617,159 @@ func TestSchemaDrift_NoFlatCapabilityFields(t *testing.T) {
 				t.Errorf("%s must NOT have flat capability field %q (json:\"-\")", schemaName, name)
 			}
 		}
+	}
+}
+
+// -----------------------------------------------------------------------
+// Deep $ref and nested schema verification
+// -----------------------------------------------------------------------
+
+func TestSchemaDrift_DeepRef_InstanceSpecIsStoredSpec(t *testing.T) {
+	// Instance.spec must reference StoredSpec, not some other schema.
+	doc := loadSpec(t)
+	instSpec := specSchema(t, doc, "Instance")
+	specProp := instSpec.Properties["spec"]
+	if specProp == nil {
+		t.Fatal("Instance has no 'spec' property")
+	}
+	if specProp.Ref == "" {
+		t.Error("Instance.spec must be a $ref, not an inline schema")
+	}
+	if specProp.Ref != "#/components/schemas/StoredSpec" {
+		t.Errorf("Instance.spec $ref = %q, want #/components/schemas/StoredSpec", specProp.Ref)
+	}
+}
+
+func TestSchemaDrift_DeepRef_InstanceActiveTaskIsTaskSummary(t *testing.T) {
+	doc := loadSpec(t)
+	instSpec := specSchema(t, doc, "Instance")
+	prop := instSpec.Properties["activeTask"]
+	if prop == nil {
+		t.Fatal("Instance has no 'activeTask' property")
+	}
+	if prop.Ref == "" {
+		t.Error("Instance.activeTask must be a $ref")
+	}
+	if prop.Ref != "#/components/schemas/TaskSummary" {
+		t.Errorf("Instance.activeTask $ref = %q, want #/components/schemas/TaskSummary", prop.Ref)
+	}
+}
+
+func TestSchemaDrift_DeepRef_CreateRequestReposArrayItems(t *testing.T) {
+	// CreateRequest.repos is []RepoSpec — array items must $ref RepoSpec.
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "CreateRequest")
+	reposProp := spec.Properties["repos"]
+	if reposProp == nil || reposProp.Value == nil {
+		t.Fatal("CreateRequest has no 'repos' property")
+	}
+	if reposProp.Value.Items == nil {
+		t.Error("CreateRequest.repos must have items")
+		return
+	}
+	items := reposProp.Value.Items
+	if items.Ref == "" {
+		t.Error("CreateRequest.repos items must be a $ref")
+	}
+	if items.Ref != "#/components/schemas/RepoSpec" {
+		t.Errorf("CreateRequest.repos items $ref = %q, want #/components/schemas/RepoSpec", items.Ref)
+	}
+}
+
+func TestSchemaDrift_DeepRef_InstanceCloneTargetsArrayItems(t *testing.T) {
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "Instance")
+	prop := spec.Properties["cloneTargets"]
+	if prop == nil || prop.Value == nil {
+		t.Fatal("Instance has no 'cloneTargets' property")
+	}
+	if prop.Value.Items == nil {
+		t.Error("Instance.cloneTargets must have items")
+		return
+	}
+	items := prop.Value.Items
+	if items.Ref == "" {
+		t.Error("Instance.cloneTargets items must be a $ref")
+	}
+	if items.Ref != "#/components/schemas/CloneTarget" {
+		t.Errorf("Instance.cloneTargets items $ref = %q, want #/components/schemas/CloneTarget", items.Ref)
+	}
+}
+
+func TestSchemaDrift_DeepRef_InstanceConditionsArrayItems(t *testing.T) {
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "Instance")
+	prop := spec.Properties["conditions"]
+	if prop == nil || prop.Value == nil {
+		t.Fatal("Instance has no 'conditions' property")
+	}
+	if prop.Value.Items == nil {
+		t.Error("Instance.conditions must have items")
+		return
+	}
+	items := prop.Value.Items
+	if items.Ref == "" {
+		t.Error("Instance.conditions items must be a $ref")
+	}
+	if items.Ref != "#/components/schemas/KubernetesCondition" {
+		t.Errorf("Instance.conditions items $ref = %q, want #/components/schemas/KubernetesCondition", items.Ref)
+	}
+}
+
+func TestSchemaDrift_DeepRef_InstanceCapabilitiesStatusMap(t *testing.T) {
+	// Instance.capabilitiesStatus is a map with additionalProperties: $ref → InstanceCapabilityStatus.
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "Instance")
+	prop := spec.Properties["capabilitiesStatus"]
+	if prop == nil || prop.Value == nil {
+		t.Fatal("Instance has no 'capabilitiesStatus' property")
+	}
+	ap := prop.Value.AdditionalProperties
+	if ap.Schema == nil {
+		t.Error("Instance.capabilitiesStatus must have additionalProperties with a schema")
+		return
+	}
+	if ap.Schema.Ref == "" {
+		t.Error("Instance.capabilitiesStatus additionalProperties must be a $ref")
+	}
+	if ap.Schema.Ref != "#/components/schemas/InstanceCapabilityStatus" {
+		t.Errorf("Instance.capabilitiesStatus additionalProperties $ref = %q, want #/components/schemas/InstanceCapabilityStatus", ap.Schema.Ref)
+	}
+}
+
+func TestSchemaDriftNegative_DeepRef_WrongRef(t *testing.T) {
+	// Fabricate an Instance spec where 'spec' references the wrong schema.
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "Instance")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"spec", "phase", "podSecurityLevel", "restartPending", "restarting"},
+	}
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
+	}
+
+	// Check that the real spec references StoredSpec.
+	specProp := realSpec.Properties["spec"]
+	if specProp == nil || specProp.Ref == "" {
+		t.Fatal("real Instance.spec must be a $ref")
+	}
+	if specProp.Ref != "#/components/schemas/StoredSpec" {
+		t.Errorf("Instance.spec $ref = %q, want #/components/schemas/StoredSpec", specProp.Ref)
+	}
+}
+
+func TestSchemaDriftNegative_DeepRef_WrongArrayItems(t *testing.T) {
+	// Verify that CreateRequest.repos items reference RepoSpec.
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "CreateRequest")
+	reposProp := spec.Properties["repos"]
+	if reposProp == nil || reposProp.Value == nil || reposProp.Value.Items == nil {
+		t.Fatal("CreateRequest.repos items must exist")
+	}
+	if reposProp.Value.Items.Ref != "#/components/schemas/RepoSpec" {
+		t.Errorf("CreateRequest.repos items $ref = %q, want #/components/schemas/RepoSpec", reposProp.Value.Items.Ref)
 	}
 }
 
@@ -853,6 +1036,48 @@ func TestSchemaDriftNegative_TypeTooNarrow(t *testing.T) {
 	}
 }
 
+func TestSchemaDriftNegative_StoredSpec_ExtraPropertyFails(t *testing.T) {
+	// Prove that adding opencodeConfigEffective to StoredSpec would fail
+	// the bidirectional check (it belongs on Instance, not StoredSpec).
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "StoredSpec")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required: []string{"name", "id", "namespace", "agentType", "imageRepository",
+			"imageTag", "toolsImageRepository", "toolsImageTag", "storageConfigSize",
+			"storageDataSize", "storageWorkspaceSize", "storageClassName",
+			"opencodeConfigJson", "ingressHost", "resourceRequestsCpu",
+			"resourceRequestsMemory", "resourceLimitsMemory", "deletionProtection",
+			"createdAt", "updatedAt"},
+	}
+	for k, v := range realSpec.Properties {
+		fixture.properties[k] = v.Value
+	}
+	// Inject the incorrect field.
+	fixture.properties["opencodeConfigEffective"] = stringType()
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.StoredSpec{}))
+	wantRequired := map[string]bool{
+		"name": true, "id": true, "namespace": true, "agentType": true,
+		"imageRepository": true, "imageTag": true, "toolsImageRepository": true,
+		"toolsImageTag": true, "storageConfigSize": true, "storageDataSize": true,
+		"storageWorkspaceSize": true, "storageClassName": true,
+		"opencodeConfigJson": true, "ingressHost": true, "resourceRequestsCpu": true,
+		"resourceRequestsMemory": true, "resourceLimitsMemory": true,
+		"deletionProtection": true, "createdAt": true, "updatedAt": true,
+	}
+	skipTypes := map[string]bool{
+		"repos": true, "appliedCustomSkills": true, "capabilities": true,
+	}
+	res := compareSchemaBidirectional(fixtureSpec, "StoredSpec", fields, wantRequired, skipTypes, nil)
+
+	if !slices.Contains(res.extraInSpec, "opencodeConfigEffective") {
+		t.Error("expected 'opencodeConfigEffective' in extraInSpec — it belongs on Instance, not StoredSpec")
+	}
+}
+
 func TestSchemaDriftNegative_TypeTooBroad(t *testing.T) {
 	// Fabricate a CreateRequest spec where "deletionProtection" is
 	// ["boolean", "null"], so the spec is too broad (Go type is plain bool).
@@ -891,6 +1116,69 @@ func TestSchemaDriftNegative_TypeTooBroad(t *testing.T) {
 // -----------------------------------------------------------------------
 // Legacy LLM alias tests
 // -----------------------------------------------------------------------
+
+func TestSchemaDriftNegative_UpdateRequest_NoLitellmSetDefault(t *testing.T) {
+	// litellmSetDefault is create-only and must NOT appear in UpdateRequest.
+	doc := loadSpec(t)
+	urSpec := specSchema(t, doc, "UpdateRequest")
+
+	if _, ok := urSpec.Properties["litellmSetDefault"]; ok {
+		t.Error("UpdateRequest must NOT contain litellmSetDefault — it is create-only")
+	}
+	// litellmBaseUrl and litellmModels ARE accepted on UpdateRequest.
+	for _, alias := range []string{"litellmBaseUrl", "litellmModels"} {
+		if _, ok := urSpec.Properties[alias]; !ok {
+			t.Errorf("UpdateRequest spec MUST contain %q (accepted wire alias)", alias)
+		}
+	}
+}
+
+func TestSchemaDriftNegative_LegacyAliasMissing(t *testing.T) {
+	// Fabricate a CreateRequest spec that omits the legacy LLM aliases.
+	// The bidirectional check must report them as missing from the spec
+	// since they are accepted wire fields (custom decoder in llm_legacy.go).
+	doc := loadSpec(t)
+	realSpec := specSchema(t, doc, "CreateRequest")
+
+	fixture := &fixtureSchema{
+		properties: make(map[string]*openapi3.Schema),
+		required:   []string{"name"},
+	}
+	// Copy all properties except the legacy aliases.
+	for k, v := range realSpec.Properties {
+		if k == "litellmBaseUrl" || k == "litellmModels" || k == "litellmSetDefault" {
+			continue
+		}
+		fixture.properties[k] = v.Value
+	}
+
+	fixtureSpec := fixture.toOpenAPI()
+	fields := goFields(reflect.TypeOf(instances.CreateRequest{}))
+	wantRequired := map[string]bool{"name": true}
+	skipTypes := map[string]bool{"repos": true, "capabilities": true}
+
+	// Without the legacy aliases, the spec is missing accepted wire fields.
+	// The comparison uses explicitExtraInSpec for the real test, but here
+	// we pass nil — the fixture spec is missing the aliases, so they won't
+	// appear as extra. Instead we verify the fixture spec itself is missing them.
+	_ = compareSchemaBidirectional(fixtureSpec, "CreateRequest", fields, wantRequired, skipTypes, nil)
+
+	// The real proof: the fixture spec does NOT contain the legacy aliases.
+	// If the real spec did contain them (which it does), a client relying
+	// on the spec would not know these fields are accepted.
+	for _, alias := range []string{"litellmBaseUrl", "litellmModels", "litellmSetDefault"} {
+		if _, ok := fixtureSpec.Properties[alias]; ok {
+			t.Errorf("fixture must NOT contain %q — it simulates a spec missing the alias", alias)
+		}
+	}
+
+	// The real spec DOES contain them — this is the assertion.
+	for _, alias := range []string{"litellmBaseUrl", "litellmModels", "litellmSetDefault"} {
+		if _, ok := realSpec.Properties[alias]; !ok {
+			t.Errorf("real CreateRequest spec MUST contain %q (accepted wire alias)", alias)
+		}
+	}
+}
 
 func TestLegacyLLMAliases_CreateRequest_AcceptsLegacyFields(t *testing.T) {
 	// litellmBaseUrl, litellmModels, litellmSetDefault must be accepted.

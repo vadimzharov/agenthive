@@ -358,6 +358,26 @@ components:
           description: >
             Create-only. opencode: start sessions on `llm/<first model>`.
             Go type is `*bool`; nil (absent or `null`) defaults to false.
+        litellmBaseUrl:
+          type: string
+          description: >
+            Deprecated alias for `llmBaseUrl`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmModels:
+          type: array
+          items:
+            type: string
+          description: >
+            Deprecated alias for `llmModels`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmSetDefault:
+          type: [boolean, 'null']
+          description: >
+            Deprecated alias for `llmSetDefault`. Accepted by the server
+            for backward compatibility; the new name takes precedence when
+            both are present. Create-only.
         ingressHost:
           type: [string, 'null']
           description: >
@@ -508,6 +528,20 @@ components:
           description: >
             Go type is `[]string` (no omitempty). Present (including `[]`)
             replaces the full set; absent keeps existing.
+        litellmBaseUrl:
+          type: string
+          description: >
+            Deprecated alias for `llmBaseUrl`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
+        litellmModels:
+          type: array
+          items:
+            type: string
+          description: >
+            Deprecated alias for `llmModels`. Accepted by the server for
+            backward compatibility; the new name takes precedence when both
+            are present.
         ingressHost:
           type: [string, 'null']
           description: >
@@ -802,16 +836,6 @@ components:
           type: boolean
         opencodeConfigJson:
           type: string
-        opencodeConfigEffective:
-          type: string
-          description: >
-            The effective opencode.json after merging LLM gateway config.
-        opencodeConfigRegenerated:
-          type: array
-          items:
-            type: string
-          description: >
-            Keys that were overwritten or removed during regeneration.
         llmBaseUrl:
           type: string
         llmModels:
