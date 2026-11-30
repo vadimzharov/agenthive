@@ -47,7 +47,15 @@ def on_post_build(config):
     files = get_files(config)
     nav = get_navigation(files, config)
 
-    # Collect nav pages.
+    # Use MkDocs' own exclude_docs matcher (GitIgnoreSpec).
+    exclude_spec = config.get("exclude_docs")
+
+    def _is_excluded(src_path):
+        if exclude_spec is not None:
+            return exclude_spec.match_file(src_path)
+        return False
+
+    # Collect nav pages, filtering out excluded sources.
     nav_pages = []
 
     def _collect(item):
@@ -55,7 +63,8 @@ def on_post_build(config):
             for child in item.children or []:
                 _collect(child)
         elif isinstance(item, Page):
-            nav_pages.append(item)
+            if not _is_excluded(item.file.src_path):
+                nav_pages.append(item)
 
     for item in nav.items:
         _collect(item)

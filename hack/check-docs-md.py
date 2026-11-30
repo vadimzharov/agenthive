@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from urllib.parse import unquote
 
 import yaml
 
@@ -120,10 +121,14 @@ def main():
             content = f.read()
 
         # Find Markdown links: [text](path)
-        for m in re.finditer(r"\]\(([^)#\s][^)\s]*)\)", content):
-            link_path = m.group(1)
-            # Skip external URLs, anchors-only, and image links
-            if link_path.startswith(("http://", "https://", "#", "!")):
+        for m in re.finditer(r"\]\(([^)\s]+)\)", content):
+            link = m.group(1)
+            # Skip external URLs and anchors-only.
+            if link.startswith(("http://", "https://", "#", "!")):
+                continue
+            # Query and fragment do not participate in filesystem resolution.
+            link_path = unquote(re.split(r"[?#]", link, maxsplit=1)[0])
+            if not link_path:
                 continue
             # Resolve relative to the current file's directory
             base_dir = os.path.dirname(md_file)
@@ -135,7 +140,7 @@ def main():
                 # The link may point to a non-.md file (image, etc.) — skip
                 if not resolved.endswith((".md", ".png", ".jpg", ".gif", ".svg")):
                     continue
-                link_errors.append(f"{md_file}: unresolved link {link_path} -> {resolved}")
+                link_errors.append(f"{md_file}: unresolved link {link} -> {resolved}")
 
     if link_errors:
         for err in link_errors[:10]:
@@ -247,6 +252,7 @@ def run_negative_tests(site_dir, config_path):
         ("missing-llms-entry", _remove_llms_entry),
         ("excluded-page-leaked", _inject_excluded_page),
         ("broken-nested-link", _break_nested_link),
+        ("broken-fragment-link", _break_fragment_link),
     ]
 
     passed = 0
@@ -286,6 +292,32 @@ def run_negative_tests(site_dir, config_path):
     if failed:
         print(f"\n{failed} negative test(s) failed", file=sys.stderr)
         raise SystemExit(f"{failed} negative test(s) failed")
+
+    tmp_site = tempfile.mkdtemp(prefix="docs-fragment-positive-")
+    try:
+        for entry in os.listdir(site_dir):
+            src = os.path.join(site_dir, entry)
+            dst = os.path.join(tmp_site, entry)
+            if os.path.isdir(src):
+                shutil.copytree(src, dst)
+            else:
+                shutil.copy2(src, dst)
+        guide = os.path.join(tmp_site, "guides", "getting-started.md")
+        with open(guide, encoding="utf-8") as f:
+            content = f.read()
+        content += "\n[valid nested link](../api.md#section)\n[same page](#section)\n"
+        with open(guide, "w", encoding="utf-8") as f:
+            f.write(content)
+        result = subprocess.run(
+            [python, script_path, "--site-dir", tmp_site, "--config", config_path],
+            capture_output=True, text=True, timeout=30,
+        )
+        if result.returncode != 0:
+            print(result.stderr, file=sys.stderr)
+            raise SystemExit("valid fragment links were rejected")
+        print("  PASS: valid nested and same-page fragment links")
+    finally:
+        shutil.rmtree(tmp_site, ignore_errors=True)
 
     print(f"\nAll {passed} negative tests passed")
 
@@ -359,6 +391,22 @@ def _break_nested_link(site_dir, config_path):
                 with open(full, encoding="utf-8") as f:
                     content = f.read()
                 content += "\n[broken link](nonexistent-page.md)\n"
+                with open(full, "w", encoding="utf-8") as f:
+                    f.write(content)
+                return
+    raise RuntimeError("No .md copy found to modify")
+
+
+def _break_fragment_link(site_dir, config_path):
+    """Inject a link with a fragment on a missing target and assert failure."""
+    # Find any .md copy and inject a broken fragment link.
+    for root, _, files in os.walk(site_dir):
+        for fname in files:
+            if fname.endswith(".md") and fname != "llms.txt":
+                full = os.path.join(root, fname)
+                with open(full, encoding="utf-8") as f:
+                    content = f.read()
+                content += "\n[broken fragment](missing.md#section)\n"
                 with open(full, "w", encoding="utf-8") as f:
                     f.write(content)
                 return

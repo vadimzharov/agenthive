@@ -43,3 +43,24 @@ if mkdocs build --strict --config-file "$tmp/mkdocs.yml" >"$tmp/broken-anchor.lo
 fi
 
 echo "strict docs build rejects broken page and anchor links"
+
+# Meta-test: excluded nav leak — rebuild with an excluded file in nav and
+# confirm the Markdown copy is not generated.
+tmp2=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2"' EXIT HUP INT TERM
+cp "$root/mkdocs.yml" "$tmp2/mkdocs.yml"
+cp -R "$root/docs" "$tmp2/docs"
+python3 -c "
+import yaml
+with open('$tmp2/mkdocs.yml') as f:
+    cfg = yaml.safe_load(f)
+cfg['nav'].append({'Excluded': 'architecture.md'})
+with open('$tmp2/mkdocs.yml', 'w') as f:
+    yaml.safe_dump(cfg, f, default_flow_style=False)
+"
+mkdocs build --strict --config-file "$tmp2/mkdocs.yml"
+if [ -f "$tmp2/docs-site/architecture.md" ]; then
+  echo "excluded nav leak: architecture.md was copied despite exclude_docs" >&2
+  exit 1
+fi
+echo "excluded nav leak test passed"
