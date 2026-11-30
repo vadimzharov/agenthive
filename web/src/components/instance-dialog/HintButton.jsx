@@ -2,6 +2,7 @@ import React, { useRef } from "react";
 import { Info, Lock, RotateCw, Shield, Globe, Key } from "lucide-react";
 import * as Popover from "@radix-ui/react-popover";
 import { cn } from "../../lib/utils";
+import { gatewayCredentialKey } from "./gatewayKey";
 
 const ICON_MAP = {
   lock: Lock,
@@ -13,20 +14,20 @@ const ICON_MAP = {
 };
 
 const TIPS = {
-  name: { t: "Name", what: "The agent's name on the Hive, in its default hostnames and in API calls. Lowercase letters, digits and '-'.", impact: [["lock", "Set at creation."]] },
-  agent: { t: "Agent", what: "Which coding agent runs: opencode (web UI + terminal), Claude Code or Codex CLI (terminal UI). It decides the container image, the UI and which settings apply.", impact: [["lock", "Set at creation."]] },
-  mode: { t: "Mode", what: "<b>Persistent</b> runs until you delete it, with its UI, terminal and workspace. <b>Task</b> runs your instructions once as a Job and stops; its workspace stays for inspection.", impact: [["lock", "Set at creation."], ["info", "Task mode has no UI, so UI-only capabilities (IDE, terminal URL) aren't offered."]] },
-  restore: { t: "Start from a saved config", what: "Restores the agent's config directory (settings, logins, session history) from a snapshot saved with <b>Save config</b> on another agent of the same type.", impact: [["lock", "Applied once, at creation."]] },
-  task: { t: "Task instructions", what: "What the agent should do. It starts with this as its prompt, works without a human in the loop, and exits when it's done.", impact: [["lock", "Set at creation."]] },
-  repos: { t: "Repositories", what: "Git repositories cloned into <code>/workspace</code> when the agent is created, by a Job that runs before the agent starts.", impact: [["lock", "Cloned once, at creation. Editing the agent never re-clones."], ["key", "Cloned with the SSH deploy key (Credentials)."], ["info", "Needs the toolbox (git)."]] },
+  name: { t: "Name", what: "The name shown on the Hive and used in default hostnames.", impact: [["lock", "Choose a unique name at creation."]] },
+  agent: { t: "Agent", what: "Choose the coding agent you want to use. OpenCode has a web interface; Claude Code and Codex CLI use a terminal.", impact: [["lock", "Can't be changed after creation."]] },
+  mode: { t: "Mode", what: "<b>Persistent</b> stays available for ongoing work. <b>Task</b> runs one set of instructions and stops, with its workspace kept for inspection.", impact: [["lock", "Can't be changed after creation."], ["info", "Tasks don't have an agent UI, so UI-only options aren't available."]] },
+  restore: { t: "Start from a saved config", what: "Start with settings, logins, and session history saved from another agent of the same type.", impact: [["lock", "Restored once, at creation."]] },
+  task: { t: "Task instructions", what: "Tell the agent what to do. It runs these instructions once and stops when finished.", impact: [["lock", "Can't be changed after creation."]] },
+  repos: { t: "Repositories", what: "Choose repositories to clone into the workspace when you create the agent.", impact: [["lock", "Cloned once. Editing never clones again."], ["key", "The SSH key in Credentials must have access."], ["info", "Requires the Toolbox."]] },
   branch: { t: "Branch", what: "The branch or tag to check out. Empty: the repository's default branch.", impact: [["lock", "Used once, at clone time."]] },
   subdir: { t: "Clone into a subdirectory", what: "Off: files go straight into <code>/workspace</code>. On: <code>/workspace/&lt;name&gt;</code>. With two or more repos each always gets its own folder.", impact: [["lock", "Set at creation."]] },
   sshurl: { t: "SSH URL", what: "Any repository the deploy key can read: <code>git@host:org/repo.git</code> or <code>ssh://…</code>. HTTPS URLs aren't supported.", impact: [["info", "Not saved to the Repositories page."]] },
-  llm: { t: "LLM gateway", what: "Routes the agent's model calls through a saved LLM endpoint and fills in its model list. <b>None</b>: the agent signs in to its provider itself.", impact: [["restart", "Saving a change restarts the agent."], ["key", "The key comes from an env secret named <code>LLM_API_KEY</code>."]] },
+  llm: { t: "LLM gateway", what: "Route model requests through a saved gateway or a compatible proxy. Choose <b>None</b> to use the agent's provider login.", impact: [["restart", "Saving a change restarts the agent."]] },
   image: { t: "Image", what: "The agent's container image. It defaults to the agent type's image from Harness; override only to pin a version.", impact: [["shield", "Admin only."], ["restart", "Changing it restarts the agent."]] },
-  storage: { t: "Storage", what: "Sizes of the agent's three volumes: <b>Config</b>, <b>Data</b> and <b>Workspace</b> (<code>/workspace</code>).", impact: [["lock", "Set at creation. Volumes can't shrink later."]] },
+  storage: { t: "Storage", what: "Set sizes for settings and session state (<b>Config</b>), other saved data (<b>Data</b>), and project files (<b>Workspace</b>).", impact: [["lock", "Choose sizes at creation. Editing does not reliably resize existing volumes."]] },
   retention: { t: "On delete", what: "What happens to the agent's volumes when deleted. <b>Delete</b> removes them. <b>Retain</b> keeps the PersistentVolumes.", impact: [["info", "Takes effect when the agent is deleted."]] },
-  runtime: { t: "Runtime class", what: "The Kubernetes RuntimeClass the agent's pod runs with, for example gVisor for stronger isolation.", impact: [["shield", "Admin only."], ["restart", "Changing it restarts the agent."]] },
+  runtime: { t: "Runtime class", what: "Choose an available runtime, such as gVisor, for stronger workload isolation.", impact: [["shield", "Admin only."], ["restart", "Changing it restarts the agent."]] },
   uiAccess: { t: "Agent UI access", what: "Publishes the agent's own UI on a hostname of its own, behind a password. Off: it opens only inside the agent page.", impact: [["globe", "Reachable by anyone who can reach that hostname."]] },
   ocjson: { t: "opencode.json", what: "opencode's own config file. AgentHive manages <code>provider.llm</code> and <code>model</code>; everything else stays as you write it.", impact: [["restart", "Saving a change restarts the agent."]] },
   external: { t: "External URL", what: "Gives this tool a hostname of its own, behind a password. Off: it opens only embedded in the agent page.", impact: [["globe", "Reachable by anyone who can reach that hostname."]] },
@@ -47,8 +48,11 @@ function renderHTML(str) {
   return { __html: str };
 }
 
-export function HintButton({ tip, className }) {
+export function HintButton({ tip, className, agentType }) {
   const tipData = TIPS[tip];
+  const impacts = tip === "llm" && agentType
+    ? [...(tipData.impact || []), ["key", `Add the key as an environment secret named <code>${gatewayCredentialKey(agentType)}</code>.`]]
+    : tipData?.impact;
 
   return (
     <Popover.Root>
@@ -80,9 +84,9 @@ export function HintButton({ tip, className }) {
                 className="mb-2 text-xs leading-relaxed text-muted-foreground"
                 dangerouslySetInnerHTML={renderHTML(tipData.what)}
               />
-              {tipData.impact && tipData.impact.length > 0 && (
+              {impacts && impacts.length > 0 && (
                 <ul className="space-y-1.5 border-t border-border pt-2">
-                  {tipData.impact.map(([icon, text], i) => {
+                  {impacts.map(([icon, text], i) => {
                     const Icon = ICON_MAP[icon] || Info;
                     return (
                       <li key={i} className="flex items-start gap-2 text-xs">

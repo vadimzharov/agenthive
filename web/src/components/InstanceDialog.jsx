@@ -19,6 +19,7 @@ import { EnvSecretPicker, SkillPicker } from "./instance-dialog/EnvSkillPicker";
 import { envRows } from "./instance-dialog/envRows.js";
 import { SkillView } from "./instance-dialog/SkillView";
 import { HintButton } from "./instance-dialog/HintButton";
+import { gatewayCredentialKey } from "./instance-dialog/gatewayKey";
 import { DialogStepper, Pill } from "./instance-dialog/DialogStepper";
 import { RepositoriesStep } from "./instance-dialog/RepositoriesStep";
 import { SkillsStep, builtInSkills } from "./instance-dialog/SkillsStep";
@@ -106,8 +107,8 @@ function HostField({ label, value, onChange, touched, onReset, editing, domain, 
   } else if (!touched) {
     if (exposeByDefault) {
       hint = preview
-        ? `Default: ${preview} -- the ID is assigned on create. Type to override.`
-        : "No default domain is set in Settings -- type a hostname, or leave empty for none.";
+        ? `Default: ${preview}. The ID is assigned on creation. Type to override.`
+        : "No default domain is set in Settings. Enter a hostname, or leave this empty.";
     } else {
       hint = exposed
         ? `Will be ${preview} (the ID is assigned on create).`
@@ -179,11 +180,11 @@ function ChoiceTiles({ options, value, onChange, disabled, className }) {
 }
 
 // A setting's label: name, hint, then "optional" or a lock (edit mode).
-function FieldLabel({ children, tip, optional, locked, extra }) {
+function FieldLabel({ children, tip, optional, locked, extra, agentType }) {
   return (
     <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
       {children}
-      {tip && <HintButton tip={tip} />}
+      {tip && <HintButton tip={tip} agentType={agentType} />}
       {extra}
       {optional && <span className="font-normal text-muted-foreground">optional</span>}
       {locked && <span className="flex items-center gap-1 font-normal text-muted-foreground"><Lock className="h-[11px] w-[11px]" /> set at creation</span>}
@@ -192,8 +193,8 @@ function FieldLabel({ children, tip, optional, locked, extra }) {
 }
 
 const TOOLS_DELIVERY_MODE_OPTIONS = [
-  { value: "copy", label: "Copy", description: "Init container -- works on any cluster" },
-  { value: "image-volume", label: "Image volume", description: "No copy, needs cluster support" },
+  { value: "copy", label: "Copy", description: "Works on any cluster" },
+  { value: "image-volume", label: "Image volume", description: "Requires cluster support" },
 ];
 
 const EMPTY_FORM = {
@@ -951,165 +952,103 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
     switch (sectionId) {
       case "basics":
         return (
-          <p>
-            Every instance needs a unique name (a valid DNS label). The name is only a label: AgentHive
-            deploys the instance into its own namespace, <code>hive-&lt;id&gt;</code>, where the ID is
-            random and assigned on create. Agent and Mode are both locked in at creation: Agent picks which
-            coding CLI actually runs (opencode has its own web UI; Claude Code and Codex CLI each expose only
-            a terminal), and Mode decides whether this becomes an always-on instance with a persistent UI, or
-            a one-time task that runs a single instruction to completion and then exits. Runtime class is the
-            one setting here that stays changeable later -- it swaps which container runtime (e.g. gVisor,
-            Kata Containers, or the cluster's plain default) the pod runs under, for workloads that need
-            stronger isolation from the host.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Choose a name, agent type, and how you want the agent to run.
+            <ul><li>Use a unique name with lowercase letters, numbers, and hyphens.</li>
+            <li>Choose OpenCode for a web interface, or Claude Code and Codex CLI for a terminal.</li>
+            <li><strong>Persistent</strong> keeps an agent available for ongoing work. <strong>Task</strong> runs one instruction and then stops.</li>
+            <li>Name, agent type, and mode can't be changed after creation. You can change the runtime class later; it restarts the agent.</li></ul>
+          </div>
         );
       case "image":
         return (
-          <p>
-            <strong>Image</strong> is the agent itself (opencode, Claude Code, or Codex CLI) -- left blank,
-            it uses whatever the Settings panel has configured as the fleet-wide default for this agent type.
-            Every pod also gets the agent-runtime image (configured on the Harness page), which starts the pod,
-            its terminal and the agent CLI. The <strong>Toolbox</strong> adds tools on top of that: kubectl,
-            helm, git, compilers and more, from the <strong>Agent tools image</strong> you pick here (the
-            Harness page's catalog marks one as default). Turning it off leaves it out entirely: the agent can
-            chat and edit files, but repositories, an SSH key, Docker build, the registry, the Kubernetes
-            sandbox and the browser all need the toolbox and are unavailable while it's off. Toggling it on an
-            existing instance takes effect on its next restart. <strong>Delivery mode</strong> controls how
-            the images reach the pod -- Copy runs init containers that copy them in (works on any cluster),
-            while Image volume mounts them directly via Kubernetes' own Image Volume feature (no copy step, but
-            only on a cluster whose kubelet actually supports it).
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Choose the agent image and optional Toolbox image used to run the agent and its tools.
+            <ul><li>Leave the agent image unchanged to use the default set on Settings.</li>
+            <li>The Toolbox provides tools such as Git, kubectl, Helm, and buildctl. Repositories, browser, Docker build, and Kubernetes sandbox features need it.</li>
+            <li>Changing an image takes effect when the agent restarts. Delivery mode is an administrator setting; Image volume requires cluster support.</li></ul>
+          </div>
         );
       case "storage":
         return (
-          <p>
-            Every instance gets three PersistentVolumeClaims: <strong>Config</strong> for the agent's own
-            settings/session state, <strong>Data</strong> for anything else it persists, and{" "}
-            <strong>Workspace</strong> for the actual project files (including anything cloned in via the
-            Repository tab). These sizes are set once at creation -- a StatefulSet's volumes can grow later
-            with some storage classes, but not shrink, so size generously if you're unsure.{" "}
-            <strong>Volume retention</strong> decides what happens to the PVs when the instance is deleted:{" "}
-            <strong>Delete</strong> (the default) removes everything permanently, while{" "}
-            <strong>Retain</strong> keeps the PVs backing config, data, workspace and code-server-data so they
-            survive namespace deletion and can be recovered later with{" "}
-            <code>kubectl get pv -l agenthive.io/instance=&lt;name&gt;</code>. Build cache and local registry
-            PVs are always deleted. The k8s sandbox's own PVCs follow the sandbox <code>autoDeleteNamespace</code>{" "}
-            setting, not this policy. Exposure only applies to persistent instances, not one-time tasks:{" "}
-            <strong>Ingress host</strong> is the public hostname this instance's UI is reachable at, protected
-            by a thin HTTP Basic-auth layer using <strong>Server password</strong> -- fine as a baseline, but
-            put a real authenticating proxy in front if this is reachable outside a network you trust.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Set storage sizes, what happens to stored data when you delete an agent, and whether its UI has a public address.
+            <ul><li>Persistent agents keep settings, data, and project files in separate volumes. Tasks use temporary config and data storage, except when restoring a saved config; task workspaces are kept for inspection.</li>
+            <li>Choose sizes at creation. Editing persistent-agent sizes can fail; task workspace and restored-config volumes are not resized by editing.</li>
+            <li><strong>Delete</strong> permanently removes retained volumes with the agent. <strong>Retain</strong> keeps its config, data, workspace, and code-server data volumes for recovery. Build cache and local registry data are deleted.</li>
+            <li>Sandbox volumes follow the sandbox's own cleanup setting.</li>
+            <li>Task agents have no public UI. Persistent UI exposure uses Basic authentication. If reachable beyond a trusted network, put an authenticating proxy in front.</li></ul>
+          </div>
         );
       case "repo":
         return (
-          <p>
-            Optionally git-clones one or more repositories into the workspace PVC, once, at the exact moment
-            this instance is created -- driven by a Helm pre-install hook Job, so there's no later request
-            that could re-run or change it. That's also why this section becomes a read-only summary once
-            you're editing an existing instance. Pick saved repositories (Repositories page) and/or type SSH
-            URLs, each with its own optional branch/tag. Only SSH URLs (<code>git@host:org/repo.git</code> or{" "}
-            <code>ssh://...</code>) are accepted -- HTTPS isn't supported. One SSH deploy-key credential from
-            the Secrets tab is used for every repository, so it must have access to all of them. A single repo
-            lands directly in <code>/workspace</code> unless you tick the subdirectory option; two or more
-            always get one <code>/workspace/&lt;name&gt;</code> folder each.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Clone repositories into the workspace when you create the agent.
+            <ul><li>Choose saved repositories or enter SSH URLs such as <code>git@host:org/repo.git</code>. HTTPS URLs aren't supported.</li>
+            <li>The SSH deploy key in Credentials must be able to access every repository.</li>
+            <li>Cloning happens once at creation. You can't change repositories or clone options later.</li>
+            <li>One repository goes in <code>/workspace</code> unless you choose a subdirectory. Multiple repositories each get their own folder.</li></ul>
+          </div>
         );
       case "ide":
         return (
-          <p>
-            Adds code-server -- full VS Code running in the browser -- as a second container in the same pod,
-            sharing the exact same workspace volume the agent itself uses, so an edit either side makes shows
-            up instantly for the other. It gets its own hostname and its own Basic-auth password, independent
-            of the main UI's. Because this adds a new container with its own volume mounts to an
-            already-created StatefulSet, Kubernetes won't always allow toggling it on an existing instance --
-            if the next save fails after flipping this, it usually means this has to be decided at create time
-            instead.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Add a browser-based code editor that shares the agent's workspace.
+            <ul><li>Changes you make in the editor appear in the agent's workspace.</li>
+            <li>The editor has its own hostname and Basic-auth password.</li>
+            <li>Enabling it on an existing agent may fail. If that happens, create a new agent with the editor enabled.</li></ul>
+          </div>
         );
       case "browser":
         return (
-          <p>
-            Adds a real Chromium browser as another container in the same pod. The agent drives it
-            programmatically over the Chrome DevTools Protocol at <code>localhost:9222</code> inside the
-            pod -- navigating pages, reading console errors, taking screenshots -- which it learns about
-            through a skill mounted alongside. Because containers in one pod share their network, the
-            browser reaches any dev server the agent just started on <code>localhost</code> directly.
-            For persistent instances, a human can also watch or drive it through a separate web-based
-            view (its own login, username <code>admin</code>, with the password set here). In task mode
-            the browser is CDP-only -- the agent has exclusive programmatic control, and the host field
-            is not available. Safe to toggle on an existing instance (its state is ephemeral, no
-            storage-layer change), and note the browser runs with Chromium's own sandbox disabled -- the
-            standard tradeoff for an unprivileged container.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Let the agent browse pages, inspect errors, and take screenshots.
+            <ul><li>The browser can reach development servers running on the agent.</li>
+            <li>Persistent agents can also expose a browser view with a separate login. Task agents give browser control to the agent only.</li>
+            <li><strong>Security:</strong> Chromium's sandbox is disabled so it can run in an unprivileged container.</li></ul>
+          </div>
         );
       case "terminal":
         return (
-          <p>
-            opencode's own UI is a full web app, not a terminal -- this adds an optional, real terminal into
-            that same running opencode process, using the identical ttyd+tmux mechanism Claude Code and Codex
-            CLI already use as their only UI. It runs alongside the native web UI, not instead of it, reuses
-            this instance's own server password for its own Basic-auth, and is safe to turn on or off at any
-            time (it's just an extra container port, not a storage-layer change). Only available for opencode
-            -- Claude Code and Codex CLI are already a terminal, so this setting doesn't apply to them.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Add a terminal alongside OpenCode's web interface.
+            <ul><li>It uses the same password as the OpenCode web interface.</li>
+            <li>You can turn it on or off later. Claude Code and Codex CLI already open in a terminal, so this option is only for OpenCode.</li></ul>
+          </div>
         );
       case "build":
         return (
-          <p>
-            None of these images come with Docker, Podman, or any other way to build containers -- enabling
-            this bundles a <strong>buildkitd</strong> daemon in its own namespace (hive-&lt;id&gt;-build),
-            reachable only from this agent over mTLS. The agent talks to it via <code>buildctl</code> to
-            build and push images.{" "}
-            <strong>Deploy container registry</strong> adds a second, unauthenticated registry in this same
-            namespace purely as a default push target when nothing else is configured -- it has no public
-            endpoint, reachable only from inside the cluster. <strong>Registry credential</strong> is what
-            lets a push reach a real registry like ghcr.io or Docker Hub instead (create one from the
-            Credentials page first) -- without one attached, buildctl can only push to this instance's own
-            in-cluster registry, if deployed; anything else fails with an authentication error. All three
-            settings here are independent of each other and safe to change on an existing instance.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Build container images for your projects, and optionally push them to a registry.
+            <ul><li>Deploy container registry provides a private in-cluster destination for this agent.</li>
+            <li>To push to another registry, first add a registry credential on the Credentials page and select it here.</li>
+            <li>These options are independent and can be changed later.</li></ul>
+          </div>
         );
       case "sandbox":
         return (
-          <p>
-            Grants this instance's own ServiceAccount <code>admin</code>-level access to a second Kubernetes
-            namespace, entirely separate from this instance's own -- for an agent task that needs to deploy
-            and test real manifests against the cluster itself, not just build locally against a
-            kind/minikube. Access is strictly confined to that one namespace (a RoleBinding, not a
-            ClusterRoleBinding), and a ResourceQuota/LimitRange keep it from starving the rest of the cluster.
-            The sandbox namespace is assigned automatically (<code>hive-&lt;id&gt;-sandbox</code>).
-            <br />
-            <br />
-            <strong>Kubernetes awareness</strong> below is unrelated -- a purely informational skill (no namespace,
-            no RBAC, no deployment of any kind) that just tells the agent its own hosting is a Kubernetes pod,
-            not Docker Compose or a VM.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Give the agent a separate Kubernetes namespace for deploying and testing workloads.
+            <ul><li>The agent can manage resources only in its sandbox namespace; limits help prevent it using too many cluster resources.</li>
+            <li>This is separate from the Kubernetes awareness skill below, which only tells the agent that it runs in Kubernetes.</li></ul>
+          </div>
         );
       case "llm":
         return (
-          <p>
-            Points this instance at an LLM gateway (LiteLLM, or any OpenAI-/Anthropic-API-compatible proxy) instead of (or alongside) the agent's own
-            default provider -- useful for routing through a self-hosted gateway, a shared team account, or a
-            cheaper/local model. Leaving Base URL empty skips this entirely; filling it in is both necessary
-            and sufficient to enable it, for every agent type. The API key itself is never typed here --
-            attach an env credential from the Secrets tab instead, the same way any other secret reaches the
-            container.{" "}
+          <div className="space-y-2 text-sm leading-relaxed">
+            Route model requests through a gateway, such as LiteLLM or a compatible proxy.
+            <ul><li>Choose a saved gateway or enter its base URL and model names. Leave the gateway set to None to use the agent's own provider login.</li>
+            <li>Add the gateway key as an environment secret in Credentials. The required key name depends on the agent type.</li></ul>
             {form.agentType === "opencode" && (
               <>
-                For opencode specifically: this generates the <code>provider.llm</code> block in
-                opencode.json for you (merged with anything you write in the opencode.json editor).
-                The env credential's key must be named exactly <code>LLM_API_KEY</code> -- the generated
-                config always references it as <code>{"{env:LLM_API_KEY}"}</code>, opencode's own syntax
-                for pulling a value from the container's environment.
+                OpenCode adds the gateway to opencode.json. Name the environment secret{" "}
+                <code>LLM_API_KEY</code> so the generated config can use it.
               </>
             )}
             {form.agentType === "claude" && (
               <>
-                For Claude Code specifically: this sets <code>ANTHROPIC_BASE_URL</code> (and{" "}
-                <code>ANTHROPIC_MODEL</code>, from the first model below) so it talks to this proxy instead of
-                the real Anthropic API. The env credential's key must be named exactly{" "}
-                <code>ANTHROPIC_API_KEY</code> -- the same variable Claude Code already uses to call the real
-                Anthropic API directly, now just pointed at the proxy's own virtual key instead.
+                Claude Code uses the gateway URL and first model below. Name the environment secret{" "}
+                <code>ANTHROPIC_API_KEY</code> so Claude Code can authenticate with the gateway.
               </>
             )}
             {form.agentType === "codex" && (
@@ -1117,47 +1056,36 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 For Codex CLI specifically: this generates the system <code>config.toml</code>'s{" "}
                 <code>model_providers.llm</code> block (the first model below becomes its default model). A user's
                 model choice overrides that default and persists; <code>llm</code> is reserved for the gateway
-                provider. The env credential's key must be named exactly <code>LLM_API_KEY</code> -- same name
-                opencode uses, not a separate Codex-specific variable.
+                provider. Name the environment secret <code>LLM_API_KEY</code> so Codex CLI can authenticate with the gateway.
               </>
             )}
-          </p>
+          </div>
         );
       case "opencodeJson":
         return (
-          <p>
-            Raw JSON merged into opencode's own config file -- anything opencode supports that isn't already
-            covered by the LLM gateway on the Agent step: additional providers, custom agents, system instructions, and so
-            on. When editing an existing agent, the editor shows the whole file the agent currently gets. The{" "}
-            LLM gateway (Agent step) owns <code>provider.llm</code>'s <code>npm</code>, <code>name</code>,{" "}
-            <code>options.baseURL</code>, <code>options.apiKey</code> and which models exist; per-model
-            settings (<code>name</code>, <code>limit</code>, ...) and other options you add there are kept.
-            A model that isn't in the LLM gateway's model list is removed. A <code>"model"</code> key you
-            set here wins over "Make this the default model". opencode only -- Claude
-            Code and Codex CLI have no equivalent config file here (Codex's system gateway defaults live
-            entirely on the LLM gateway in the Agent step instead).
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Add OpenCode settings that aren't covered by the LLM gateway.
+            <ul><li>You can add providers, custom agents, and system instructions. When editing, the editor shows the current config.</li>
+            <li>The gateway controls its provider URL, key, and model list. Models not listed by the gateway are removed from that provider.</li>
+            <li>A <code>model</code> value here overrides the default model setting. This editor is only available for OpenCode.</li></ul>
+          </div>
         );
       case "secrets":
         return (
-          <p>
-            Attaches credentials saved in the reusable library (manage them from the Credentials page) -- an{" "}
-            <strong>SSH deploy key</strong> for this instance's own git clone/push over ssh, and any number of{" "}
-            <strong>env secret</strong> bundles whose values get merged into the container's environment (a
-            later bundle in the list wins on a key collision, e.g. if two bundles both set the same variable
-            name). These are references, not copies: rotating a saved credential's value takes effect here
-            automatically on the next save, with nothing to re-enter.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Attach saved credentials so the agent can access repositories and services.
+            <ul><li>Use an SSH deploy key for Git over SSH. It must have access to every repository you clone.</li>
+            <li>Environment secrets provide variables to the agent. If two attached secrets use the same name, the later one wins.</li>
+            <li>Manage credentials on the Credentials page. Updating a saved value takes effect the next time you save the agent.</li></ul>
+          </div>
         );
       case "customSkills":
         return (
-          <p>
-            Attaches custom skills from the library (manage them from the Harness page, Skills tab) -- each skill
-            is a single <strong>SKILL.md</strong> file that gets mounted into the agent's discovery directory,
-            teaching it to do something specific. Adding or removing a skill changes the pod's volume mounts, so
-            the pod restarts on that update. If a library skill is edited after it's attached, the instance will
-            show a "Skills outdated" badge — saving the instance applies the new version.
-          </p>
+          <div className="space-y-2 text-sm leading-relaxed">
+            Add reusable instructions that teach the agent how to handle specific work.
+            <ul><li>Choose skills from the Harness page. Adding or removing a skill restarts the agent.</li>
+            <li>If an attached skill changes, save the agent to apply the update.</li></ul>
+          </div>
         );
       default:
         return null;
@@ -1259,7 +1187,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
         </div>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {harnessToolImages.length === 0 ? "No agent tools images configured -- add one on the Harness page." : "No agent tools image selected."}
+          {harnessToolImages.length === 0 ? "No Toolbox images are configured. Add one on the Harness page." : "No Toolbox image selected."}
           {harnessToolImages.length > 0 && <Button type="button" variant="link" size="sm" onClick={() => setToolboxPickerOpen(true)}>Choose</Button>}
         </p>
       )}
@@ -1569,8 +1497,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                         label={<span className="flex items-center gap-1">Task instructions <HintButton tip="task" /></span>}
                         hint={
                           editingName
-                            ? "Set at creation -- not editable."
-                            : "Handed to the agent's own non-interactive CLI form once, right when this instance is created -- there's no later request that could change it."
+                            ? "Set at creation. This can't be changed later."
+                            : "The agent receives these instructions once when you create the task. They can't be changed later."
                         }
                       >
                         <Textarea
@@ -1589,7 +1517,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {sectionShown("llm") && (
                   <div className="mb-4">
                     <div className="max-w-[348px]">
-                      <FieldLabel tip="llm" optional>LLM gateway</FieldLabel>
+                      <FieldLabel tip="llm" agentType={form.agentType} optional>LLM gateway</FieldLabel>
                       <select
                         aria-label="LLM gateway"
                         className={NATIVE_SELECT}
@@ -1607,7 +1535,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       ) : (
                         <>
                           {llmChoice !== CUSTOM_ENDPOINT && <>Models: <b className="text-foreground">{form.llmModels.split("\n").filter(Boolean).join(", ") || "none listed"}</b>. </>}
-                          The gateway&apos;s key goes in an env secret named <code className="rounded bg-muted px-1">LLM_API_KEY</code> (Credentials step).
+                          Add the gateway key as an environment secret named <code className="rounded bg-muted px-1">{gatewayCredentialKey(form.agentType)}</code> in Credentials.
                         </>
                       )}
                     </div>
@@ -1627,8 +1555,8 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       label="Models"
                       hint={
                         showOpencodeOnly
-                          ? "(one per line -- must match the model names your gateway exposes exactly)"
-                          : "(one per line -- Claude Code and Codex CLI only use the first; the rest are ignored)"
+                          ? "Enter one model name per line. Names must match those exposed by your gateway."
+                          : "Enter one model name per line. Claude Code and Codex CLI use only the first model."
                       }
                     >
                       <Textarea
@@ -1648,11 +1576,11 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                             checked={form.llmSetDefault}
                             onCheckedChange={(v) => setForm((f) => ({ ...f, llmSetDefault: v === true }))}
                           />
-                          Make this the default model (create-time only -- can't be changed after)
+                          Make this the default model (set at creation; can't be changed later)
                         </label>
                       ) : form.llmSetDefault ? (
                         <p className="text-xs text-muted-foreground mt-1">
-                          Set as opencode's default model at creation -- not editable here. To change it, edit the "model"
+                          Set as OpenCode's default model at creation. To change it later, edit the "model"
                           key in the opencode.json section; a "model" set there always wins.
                         </p>
                       ) : null)}
@@ -1678,7 +1606,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Runtime</h4>
                     <Field
                       label={<span className="flex items-center gap-1">Runtime class <HintButton tip="runtime" /></span>}
-                      hint="Optional -- runs this instance's pod(s) under an alternative container runtime (e.g. gVisor or Kata Containers) for stronger workload isolation, if the cluster has one configured. Safe to change on an existing instance; it just rolls the pod."
+                      hint="Optional. Choose a runtime such as gVisor for stronger workload isolation, if your cluster provides one. Changing this restarts the agent."
                       className={isGated("runtimeClassName") ? "rounded-md border-2 border-destructive/50 p-2 -m-2" : undefined}
                     >
                       <Select
@@ -1703,7 +1631,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                       </Select>
                       {runtimeClasses.length === 0 && (
                         <p className="text-xs text-muted-foreground mt-1">
-                          No RuntimeClasses found on this cluster -- only the default is available.
+                          No additional runtimes are available on this cluster.
                         </p>
                       )}
                     </Field>
@@ -1713,7 +1641,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                 {showAdvanced && sectionShown("image") && <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Agent image</h4>}
                 {showAdvanced && sectionShown("image") && (
                   <>
-                    <Hint>Auto-filled from the selected agent's default (Settings panel) -- override only to pin a specific repository/tag.</Hint>
+                    <Hint>Uses the selected agent's default image. Change it to pin a specific repository and tag.</Hint>
                     <Field label="Repository" hint={!isAdmin ? "Set by agent type defaults" : undefined}>
                       <Input
                         placeholder="ghcr.io/vadimzharov/opencode-container"
@@ -1761,7 +1689,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     </Field>
                     <Field
                       label={<span className="flex items-center gap-1">Volume retention <HintButton tip="retention" /></span>}
-                      hint="On instance delete: Delete removes all data permanently. Retain keeps the PVs (config, data, workspace, code-server-data) so they can be recovered later via kubectl. The k8s sandbox's own PVCs follow autoDeleteNamespace, not this policy."
+                      hint="Delete permanently removes the agent's stored data. Retain keeps its config, data, workspace, and editor data volumes for recovery."
                     >
                       <Select
                         value={form.volumeRetentionPolicy || "delete"}
@@ -1805,7 +1733,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                           </>
                         )}
                         {willExposeServer && (
-                          <Field label="Server password" hint="(leave empty to auto-generate; basic-auth only, put a real authenticating proxy in front)">
+                          <Field label="Server password" hint="Leave empty to generate a password. This uses Basic authentication; put an authenticating proxy in front if the hostname is reachable beyond a trusted network.">
                             <Input
                               type="password"
                               autoComplete="new-password"
@@ -1834,7 +1762,7 @@ export function InstanceDialog({ open, onOpenChange, instance, onSaved, onCreate
                     />
                   ) : (
                     <div className="text-sm">
-                      <p className="text-muted-foreground mb-2">Cloned at creation -- not editable.</p>
+                      <p className="text-muted-foreground mb-2">Cloned at creation. You can't change these repositories later.</p>
                       <ul className="space-y-1.5">
                         {cloneTargets.map((t) => (
                           <li key={t.path + t.url} className="rounded-md border border-border p-2">

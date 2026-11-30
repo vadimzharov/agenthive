@@ -348,8 +348,8 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         title={`Delete "${name}"?`}
         description={
           instance.spec.volumeRetentionPolicy === "retain"
-            ? "This deletes the instance and its namespace. The PVs backing config, data, workspace and code-server-data will be retained (Released) and can be recovered with kubectl. Build cache and local registry PVs are deleted permanently."
-            : "This permanently deletes its namespace, all its PVCs (session history, workspace repos), and is NOT recoverable."
+            ? "This deletes the agent and its environment, but keeps its config, data, workspace, and editor data volumes for recovery. Build cache and local registry data are deleted permanently."
+            : "This permanently deletes the agent and all its stored data, including session history and workspace files. This can't be undone."
         }
         onConfirm={async () => {
           if (instance.spec.deletionProtection) throw new Error("Deletion protection is on; turn it off first.");

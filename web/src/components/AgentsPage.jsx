@@ -205,7 +205,7 @@ export function AgentsPage({
         <div>
           <h2 className="text-lg font-semibold">Agents</h2>
           <p className="text-sm text-muted-foreground mt-0.5">
-            Every provisioned agent instance -- one Helm release and isolated namespace each.
+            Each agent runs in its own isolated environment.
           </p>
         </div>
         <div className="flex items-center gap-3">
