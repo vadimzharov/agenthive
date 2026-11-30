@@ -46,4 +46,4 @@ validation:
 extra:
   offline: true
   polyfills:
-    - //docs/js/iframe-worker-shim.js?iframe-worker
+    - /docs/js/iframe-worker-shim.js?iframe-worker
