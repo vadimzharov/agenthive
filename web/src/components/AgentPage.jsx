@@ -15,11 +15,12 @@ import { UpdateBadge } from "./InstanceTable";
 import { UpdateDialog } from "./UpdateDialog";
 import { RerunDialog } from "./RerunDialog";
 import { StopStartDialog } from "./StopStartDialog";
+import { RestartDialog } from "./RestartDialog";
 import { ModeIcon } from "./ui/mode-icon";
 import { api } from "../lib/api";
 import { effectiveOwner, ownerLabel } from "../lib/owner";
 import { SURFACE_AUTH, surfaceUrls } from "../lib/surfaceAuth";
-import { instanceActions } from "../lib/instanceActions";
+import { instanceActions, restartPromptForSavedEdit } from "../lib/instanceActions";
 import { TasksTab } from "./TasksTab";
 import { RunTaskDialog } from "./RunTaskDialog";
 import { taskChipText } from "../lib/taskHelpers";
@@ -47,6 +48,7 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
   const [rerunOpen, setRerunOpen] = useState(false);
   const [stopStartTarget, setStopStartTarget] = useState(null);
   const [stopStartAction, setStopStartAction] = useState(null);
+  const [restartTarget, setRestartTarget] = useState(null);
   // Stable identity: TaskOutputPage re-publishes its header controls whenever
   // onRerun changes, and that sets state here; a new arrow function on every
   // render made that an endless render loop.
@@ -335,12 +337,21 @@ export function AgentPage({ instance, loading, tab, onTabChange, onBack, onRefre
         open={editOpen}
         onOpenChange={setEditOpen}
         instance={instance}
-        onSaved={() => {
+        onSaved={(updated) => {
           setEditOpen(false);
+          setRestartTarget(restartPromptForSavedEdit(updated));
           onRefresh?.();
         }}
         onApplyingInBackground={() => onRefresh?.()}
         user={user}
+      />
+      <RestartDialog
+        instance={restartTarget}
+        onOpenChange={(open) => !open && setRestartTarget(null)}
+        onRestarted={async () => {
+          setRestartTarget(null);
+          await onRefresh?.();
+        }}
       />
       <ConfirmDialog
         open={deleteOpen}

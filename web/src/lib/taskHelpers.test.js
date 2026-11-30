@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import strict from "node:assert/strict";
-import { taskChipText, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi } from "./taskHelpers.js";
+import { taskChipText, taskChipCompactText, validateInstructions, MAX_INSTRUCTIONS, TIMEOUT_OPTIONS, DEFAULT_TIMEOUT, taskActions, formatTaskDuration, STATUS_STYLES, stripAnsi } from "./taskHelpers.js";
 
 test("taskChipText: running task with elapsed time", () => {
   const startedAt = new Date(Date.now() - 12 * 60 * 1000).toISOString();
@@ -33,6 +33,19 @@ test("taskChipText: running with queued", () => {
 test("taskChipText: no active task", () => {
   strict.equal(taskChipText(null), null);
   strict.equal(taskChipText({}), null);
+});
+
+test("taskChipCompactText: running labels stay compact and retain queue count", () => {
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 30_000).toISOString(), queuedCount: 0 }), "TASK <1m");
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: new Date(Date.now() - 125 * 60_000).toISOString(), queuedCount: 12 }), "TASK 2h +12");
+  strict.equal(taskChipCompactText({ status: "Running", startedAt: null, queuedCount: 123 }), "TASK +123");
+  strict.equal(taskChipCompactText({ status: "Running", queuedCount: 0 }), "TASK");
+});
+
+test("taskChipCompactText: queued-only and empty summaries", () => {
+  strict.equal(taskChipCompactText({ status: "Queued", queuedCount: 12 }), "+12 queued");
+  strict.equal(taskChipCompactText({ status: "Succeeded", queuedCount: 0 }), null);
+  strict.equal(taskChipCompactText(null), null);
 });
 
 test("validateInstructions: under limit", () => {

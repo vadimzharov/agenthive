@@ -42,6 +42,23 @@ export function taskChipText(activeTask) {
   return null;
 }
 
+// Short label for the narrower Hive hub. Keep the full detail in
+// taskChipText for tables and accessible titles.
+export function taskChipCompactText(activeTask) {
+  if (!activeTask) return null;
+  const { status, startedAt, queuedCount = 0 } = activeTask;
+  if (status === "Running") {
+    let duration = "";
+    if (startedAt) {
+      const mins = Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 60000));
+      duration = mins < 1 ? "<1m" : mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h`;
+    }
+    const running = duration ? `TASK ${duration}` : "TASK";
+    return queuedCount > 0 ? `${running} +${queuedCount}` : running;
+  }
+  return queuedCount > 0 ? `+${queuedCount} queued` : null;
+}
+
 // Validate instructions length (bytes). Returns error message or null.
 export function validateInstructions(text) {
   const byteLen = new TextEncoder().encode(text).length;
