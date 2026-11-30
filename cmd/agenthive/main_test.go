@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -15,6 +17,33 @@ import (
 )
 
 const testNS = "agenthive"
+
+func TestCapabilitiesMigrationFailureAbortsStartup(t *testing.T) {
+	wantErr := errors.New("patching capabilities map for instance-a: forbidden")
+	called := false
+	err := migrateCapabilitiesBeforeController(context.Background(), func(context.Context) error {
+		called = true
+		return wantErr
+	})
+	if !called {
+		t.Fatal("migration was not called")
+	}
+	if err == nil || !errors.Is(err, wantErr) {
+		t.Fatalf("error = %v, want wrapped migration error", err)
+	}
+	for _, part := range []string{"startup aborted before controller startup", "repair or restore", "restart AgentHive"} {
+		if !strings.Contains(err.Error(), part) {
+			t.Errorf("error %q does not contain actionable guidance %q", err, part)
+		}
+	}
+}
+
+func TestCapabilitiesMigrationSuccessAllowsStartupToContinue(t *testing.T) {
+	err := migrateCapabilitiesBeforeController(context.Background(), func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatalf("successful migration: %v", err)
+	}
+}
 
 func TestEnsureProxyTokenKeyCreatesWhenAbsent(t *testing.T) {
 	cs := fake.NewSimpleClientset()
