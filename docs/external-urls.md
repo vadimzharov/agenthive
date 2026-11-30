@@ -19,9 +19,11 @@ A hostname alone does not make an embedded surface available.
 
 ## Embedded vs. external capability surfaces
 
-Each capability that provides a web UI has two access modes:
+Some capabilities provide an embedded tab on the agent page, an external
+URL, or both — availability depends on the specific capability and its
+configuration:
 
-- **Embedded** — the tab on the agent page (e.g. Browser, IDE). Only
+- **Embedded** — the tab on the agent page (e.g. Browser, TTY). Only
   available when that capability is enabled and the instance is in a
   running state. No external URL needed.
 - **External** — a public hostname routed through the cluster ingress.
@@ -30,7 +32,8 @@ Each capability that provides a web UI has two access modes:
 
 For example, the Browser capability can be used inside the agent page
 without any external URL. Enabling the external surface gives a separate
-URL for direct browser access.
+URL for direct browser access. Some capabilities (such as code-server)
+only provide an external URL and have no embedded tab.
 
 ## Choosing a hostname
 
@@ -75,13 +78,12 @@ generated hostname:
 - **On** (legacy): new agents automatically get a generated hostname for
   every enabled surface, matching the pre-v0.6 behavior.
 
-Changing this setting only affects instances created after the change.
-Existing instances keep their current hostnames. However, when the
-setting is **On**, later updates that enable a new capability on an
-existing instance will generate a default hostname for that newly-enabled
-surface (only enabled and applicable surfaces are eligible; not every
-surface gets one). See `provisioner.go` `applyUpdateDefaultHosts` for
-the implementation.
+Changing the setting alone does not rewrite current hosts. When the
+setting is **On**, a later update that newly enables an applicable
+capability on an existing instance may generate a default hostname for
+that surface — a default domain must be configured for the hostname to
+be generated. Only enabled and applicable surfaces are eligible; not
+every surface gets one.
 
 ## Existing instances
 
@@ -94,19 +96,19 @@ field for the relevant surface.
 
 - **No domain configured**: the Generate default hostname option is not
   available. You can still type a custom hostname manually.
-- **Task mode**: task instances never get generated hostnames. The create
-  dialog does not offer external URL controls for tasks. A custom hostname
-  typed in the create dialog is accepted and stored, but the chart does
-  not render an Ingress or HTTPRoute for task-mode instances — the browser
-  and terminal run as native Kubernetes sidecars. The REST API's
-  `defaultHosts` field is rejected for task mode with a validation error
-  when a domain is not configured.
+- **Task mode**: task instances never get generated hostnames. The REST
+  API rejects non-empty hostname fields for task mode with a validation
+  error. The chart does not render a Service, Ingress, or HTTPRoute for
+  task-mode instances — the browser and terminal run as native Kubernetes
+  sidecars inside the Job pod.
 
 ## Passwords and authentication
 
-Each external surface uses its own basic authentication. The specific
-username and password depend on the surface and agent type. For exact
-configuration and risk details, see [security.md](security.md).
+Surface authentication varies: some surfaces use HTTP basic auth, others
+use a password-based login form (for example, code-server). Multiple
+surfaces can share the same password. These per-surface credentials are
+not sufficient for internet exposure. For exact configuration, credential
+details, and risk assessment, see [security.md](security.md).
 
 Basic auth is a convenience, not a replacement for an authenticating proxy.
 For production deployments, place a real proxy (e.g. oauth2-proxy) in front
