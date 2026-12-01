@@ -40,6 +40,308 @@ info:
     excluded.
 
 paths:
+  /healthz:
+    get:
+      operationId: healthCheck
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Liveness and readiness probe
+      description: >
+        Returns `200 OK` with a plain-text body of `ok` when the server is
+        running. Used by Kubernetes liveness and readiness probes. No
+        authentication required. Read-only API keys are denied because this
+        is a probe endpoint, not an API surface for clients.
+      tags:
+        - Health
+      responses:
+        "200":
+          description: Server is healthy.
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: ok
+
+  /api/version:
+    get:
+      operationId: getVersion
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Server version
+      description: >
+        Returns the build version string. Release images report a semver tag
+        (e.g. `v0.1.0`); dev images report `sha-<shortsha>`. No authentication
+        required. Read-only API keys are denied because this is a probe
+        endpoint, not an API surface for clients.
+      tags:
+        - Health
+      responses:
+        "200":
+          description: Version information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionResponse"
+              examples:
+                release:
+                  $ref: "#/components/examples/VersionRelease"
+                dev:
+                  $ref: "#/components/examples/VersionDev"
+
+  /api/auth/me:
+    get:
+      operationId: getAuthIdentity
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: Current caller identity
+      description: >
+        Returns the authenticated caller's subject, email, display name,
+        role, auth mode, and authentication method. In `auth.mode=none`
+        every caller is admin. Read-only API keys can call this endpoint.
+      tags:
+        - Auth
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: Caller identity.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthIdentity"
+              examples:
+                localAdmin:
+                  $ref: "#/components/examples/AuthIdentityLocalAdmin"
+                apiKeyUser:
+                  $ref: "#/components/examples/AuthIdentityAPIKeyUser"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /api/auth/config:
+    get:
+      operationId: getAuthConfig
+      x-agenthive-access-level: public
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Authentication configuration
+      description: >
+        Returns the current authentication mode (`none`, `local`, or
+        `proxy`). Used by the SPA to determine which login flow to show
+        before attempting to authenticate. No authentication required.
+        Read-only API keys are denied — this endpoint is for unauthenticated
+        callers configuring the UI.
+      tags:
+        - Auth
+      responses:
+        "200":
+          description: Auth configuration.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthConfig"
+              examples:
+                localMode:
+                  $ref: "#/components/examples/AuthConfigLocal"
+
+  /api/auth/keys:
+    get:
+      operationId: listAPIKeys
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List API keys
+      description: >
+        Returns API keys for the authenticated user. Non-admin users see
+        only their own keys; admins see all keys. Keys from a different
+        auth mode are marked `status: "inactive"`. Returns `404` when
+        `auth.mode=none`. The `key` field is never included in list
+        responses — it is only returned once at creation time. Read-only
+        API keys can list keys.
+      tags:
+        - APIKeys
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of API keys (without secret values).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/APIKey"
+              examples:
+                emptyList:
+                  $ref: "#/components/examples/EmptyAPIKeyList"
+                fullScopeKey:
+                  $ref: "#/components/examples/APIKeyFullScope"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+    post:
+      operationId: createAPIKey
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create an API key
+      description: >
+        Creates a new API key for the authenticated user. The full key
+        value (including the secret) is returned **only once** in the
+        `201` response body — it is never retrievable again. Only session
+        or proxy identities can create keys; authenticating with an API
+        key and then trying to create another returns `403`. Name must be
+        1-64 printable characters. Scope must be `full` or `read-only`.
+        The per-user quota is 10 active keys. If `expiresAt` is omitted,
+        the server applies the configured default (30 days). To choose a
+        custom expiry, provide a future RFC3339 timestamp no later than
+        the configured maximum (default 90 days from creation). Returns
+        `404` when `auth.mode=none`.
+      tags:
+        - APIKeys
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAPIKeyRequest"
+            examples:
+              fullScope:
+                $ref: "#/components/examples/CreateAPIKeyRequestFull"
+              readOnlyScope:
+                $ref: "#/components/examples/CreateAPIKeyRequestReadOnly"
+      responses:
+        "201":
+          description: API key created. The `key` field contains the full secret — store it now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKeyWithSecret"
+              examples:
+                createdKey:
+                  $ref: "#/components/examples/APIKeyCreated"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/auth/keys/{id}:
+    delete:
+      operationId: revokeAPIKey
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Revoke an API key
+      description: >
+        Revokes (deletes) an API key by ID. Only session or proxy
+        identities can revoke keys; authenticating with an API key and
+        trying to revoke another returns `403`. Non-admin users can only
+        revoke keys they own. Returns `204 No Content` on success.
+        Returns `404` when `auth.mode=none` or the key is not found.
+      tags:
+        - APIKeys
+      security:
+        - cookieAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{24}$"
+          description: Hex-encoded key ID (24 characters).
+      responses:
+        "204":
+          description: API key revoked.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/settings/api-key-expiry:
+    get:
+      operationId: getAPIKeyExpirySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Get API key expiry settings
+      description: >
+        Returns the admin-configured default and maximum API key expiry
+        period in days. Default is 30 days, maximum 90 days, when not
+        explicitly configured.
+      tags:
+        - APIKeys
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: API key expiry settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKeyExpirySettings"
+              examples:
+                defaults:
+                  $ref: "#/components/examples/APIKeyExpiryDefaults"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    put:
+      operationId: setAPIKeyExpirySettings
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Set API key expiry settings
+      description: >
+        Updates the admin-configured default and maximum API key expiry
+        period in days. Returns the updated settings on success.
+      tags:
+        - APIKeys
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/APIKeyExpirySettings"
+            examples:
+              customExpiry:
+                $ref: "#/components/examples/APIKeyExpiryCustom"
+      responses:
+        "200":
+          description: Updated API key expiry settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APIKeyExpirySettings"
+              examples:
+                updatedExpiry:
+                  $ref: "#/components/examples/APIKeyExpiryCustom"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
   /api/openapi.json:
     get:
       operationId: getOpenAPISpec
@@ -3334,6 +3636,224 @@ components:
         name: {type: string}
         content: {type: string}
       required: [name]
+    VersionResponse:
+      type: object
+      description: >
+        Response from `GET /api/version`. The `version` field contains
+        the build version string: a semver tag for releases (e.g.
+        `v0.1.0`) or `sha-<shortsha>` for dev images.
+      properties:
+        version:
+          type: string
+          description: Build version string.
+      required:
+        - version
+
+    AuthIdentity:
+      type: object
+      description: >
+        Response from `GET /api/auth/me`. Describes the authenticated
+        caller. In `auth.mode=none` the subject is `none:` and role is
+        `admin`. The `via` field indicates how the caller authenticated:
+        `none`, `local`, `proxy-jwt`, `proxy-secret`, or `api-key`.
+      properties:
+        subject:
+          type: string
+          description: Stable identity string (e.g. `local:admin`, `jwt:https://idp#alice`).
+        email:
+          type: string
+          description: Display email, may be empty.
+        name:
+          type: string
+          description: Display name, may be empty.
+        role:
+          type: string
+          description: Computed role (`admin` or `user`).
+        mode:
+          type: string
+          description: Current auth mode (`none`, `local`, `proxy`).
+        via:
+          type: string
+          description: Authentication method (`none`, `local`, `proxy-jwt`, `proxy-secret`, `api-key`).
+      required:
+        - subject
+        - role
+        - mode
+        - via
+
+    AuthConfig:
+      type: object
+      description: >
+        Response from `GET /api/auth/config`. Contains the current
+        authentication mode so the SPA can determine which login flow
+        to show.
+      properties:
+        mode:
+          type: string
+          description: Current auth mode (`none`, `local`, `proxy`).
+      required:
+        - mode
+
+    APIKey:
+      type: object
+      description: >
+        API key metadata returned in list responses. The `key` field is
+        **never** included in list responses — it is only returned once
+        at creation time (see `APIKeyWithSecret`). The `status` field is
+        `active` for valid keys, `inactive` for keys from a different
+        auth mode, or `expired` for past-expiry keys.
+      properties:
+        id:
+          type: string
+          description: Hex-encoded key ID (24 characters).
+          pattern: "^[0-9a-f]{24}$"
+        name:
+          type: string
+          description: Human-readable key name.
+        owner:
+          type: string
+          description: Owner subject (e.g. `local:alice`).
+        scope:
+          type: string
+          enum: [full, read-only]
+          description: >
+            Access scope. `full` grants the same rights as the owner
+            identity. `read-only` restricts to safe GET reads only.
+        createdAt:
+          type: string
+          format: date-time
+          description: Key creation time (RFC3339).
+        expiresAt:
+          type: string
+          format: date-time
+          description: Key expiry time (RFC3339).
+        lastUsed:
+          type: string
+          format: date-time
+          description: Last authentication time (RFC3339), may be absent.
+        status:
+          type: string
+          description: Key status (`active`, `inactive`, `expired`).
+      required:
+        - id
+        - name
+        - owner
+        - scope
+        - createdAt
+        - expiresAt
+        - status
+
+    APIKeyWithSecret:
+      type: object
+      description: >
+        API key with the secret value, returned **only once** in the
+        `POST /api/auth/keys` create response (`201`). The `key` field
+        is `readOnly` — it appears only in the creation response and
+        must be stored securely by the caller at that point. Use its full
+        value as a Bearer token in the `Authorization` header for later
+        requests; `readOnly` describes the response JSON field, not HTTP
+        request headers. The secret is a SHA-256 hashed digest stored on
+        the server and can never be retrieved again. Format:
+        `ahk_<24-hex-id>_<base64url-secret>`.
+      properties:
+        id:
+          type: string
+          description: Hex-encoded key ID (24 characters).
+          pattern: "^[0-9a-f]{24}$"
+        name:
+          type: string
+          description: Human-readable key name.
+        key:
+          type: string
+          description: >
+            Full API key value including secret. Returned only at
+            creation time (`201`). The value is `readOnly` as a JSON
+            response field; use this value as a Bearer token in the
+            `Authorization` header for later requests. Format:
+            `ahk_<id>_<secret>`.
+          readOnly: true
+        owner:
+          type: string
+          description: Owner subject (e.g. `local:alice`).
+        scope:
+          type: string
+          enum: [full, read-only]
+          description: >
+            Access scope. `full` grants the same rights as the owner
+            identity. `read-only` restricts to safe GET reads only.
+        createdAt:
+          type: string
+          format: date-time
+          description: Key creation time (RFC3339).
+        expiresAt:
+          type: string
+          format: date-time
+          description: Key expiry time (RFC3339).
+        lastUsed:
+          type: string
+          format: date-time
+          description: Last authentication time (RFC3339), may be absent.
+        status:
+          type: string
+          description: Key status (`active`, `inactive`, `expired`).
+      required:
+        - id
+        - name
+        - key
+        - owner
+        - scope
+        - createdAt
+        - expiresAt
+        - status
+
+    CreateAPIKeyRequest:
+      type: object
+      description: >
+        Request body for creating a new API key. `name` and `scope` are
+        required. `expiresAt` is optional — if omitted, the server uses
+        the configured default (30 days). Name must be 1-64 printable
+        characters. Scope must be `full` or `read-only`.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Human-readable key name (1-64 printable characters).
+        scope:
+          type: string
+          enum: [full, read-only]
+          description: Access scope for the key.
+        expiresAt:
+          type: string
+          format: date-time
+          description: >
+            Optional explicit expiry time (RFC3339). Must be in the
+            future and within the admin-configured maximum (default 90
+            days). Omit to use the server default (30 days).
+      required:
+        - name
+        - scope
+
+    APIKeyExpirySettings:
+      type: object
+      description: >
+        Admin-configured API key expiry settings. `defaultExpiryDays`
+        is used when the caller does not specify `expiresAt`.
+        `maxExpiryDays` is the upper bound on any key expiry.
+      properties:
+        defaultExpiryDays:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Default expiry period in days (default 30).
+        maxExpiryDays:
+          type: integer
+          format: int32
+          minimum: 1
+          description: Maximum allowed expiry period in days (default 90).
+      required:
+        - defaultExpiryDays
+        - maxExpiryDays
 
     CreateRequest:
       type: object
@@ -5243,6 +5763,93 @@ components:
             $ref: "#/components/schemas/Error"
 
   examples:
+    VersionRelease:
+      summary: Release version
+      value:
+        version: v0.1.0
+
+    VersionDev:
+      summary: Dev build version
+      value:
+        version: sha-a1b2c3d
+
+    AuthIdentityLocalAdmin:
+      summary: Local admin identity
+      value:
+        subject: "local:admin"
+        email: "admin@example.com"
+        name: "Admin User"
+        role: admin
+        mode: local
+        via: local
+
+    AuthIdentityAPIKeyUser:
+      summary: API key authenticated identity
+      value:
+        subject: "local:alice"
+        email: "alice@example.com"
+        name: "Alice"
+        role: user
+        mode: local
+        via: api-key
+
+    AuthConfigLocal:
+      summary: Local auth mode
+      value:
+        mode: local
+
+    EmptyAPIKeyList:
+      summary: No API keys
+      value: []
+
+    APIKeyFullScope:
+      summary: Active full-scope API key
+      value:
+        - id: "a1b2c3d4e5f6a1b2c3d4e5f6"
+          name: ci-pipeline
+          owner: "local:alice"
+          scope: full
+          createdAt: "2026-01-02T03:04:05Z"
+          expiresAt: "2026-04-02T03:04:05Z"
+          lastUsed: "2026-01-15T10:00:00Z"
+          status: active
+
+    CreateAPIKeyRequestFull:
+      summary: Create full-scope key
+      value:
+        name: ci-pipeline
+        scope: full
+
+    CreateAPIKeyRequestReadOnly:
+      summary: Create read-only key with default expiry
+      value:
+        name: monitoring
+        scope: read-only
+
+    APIKeyCreated:
+      summary: API key created (secret shown once)
+      value:
+        id: "a1b2c3d4e5f6a1b2c3d4e5f6"
+        name: ci-pipeline
+        key: "ahk_a1b2c3d4e5f6a1b2c3d4e5f6_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+        owner: "local:alice"
+        scope: full
+        createdAt: "2026-01-02T03:04:05Z"
+        expiresAt: "2026-02-01T03:04:05Z"
+        status: active
+
+    APIKeyExpiryDefaults:
+      summary: Default expiry settings
+      value:
+        defaultExpiryDays: 30
+        maxExpiryDays: 90
+
+    APIKeyExpiryCustom:
+      summary: Custom expiry settings
+      value:
+        defaultExpiryDays: 30
+        maxExpiryDays: 180
+
     InstanceLifecycle:
       summary: Lifecycle instance state
       value:
