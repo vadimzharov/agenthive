@@ -18,9 +18,10 @@ COPY docs/guides/getting-started.md docs/guides/conventions.md docs/guides/worki
 COPY docs/images/ ./docs/images/
 COPY docs/js/iframe-worker-shim.js docs/js/iframe-worker-LICENSE.txt docs/js/scalar.standalone.js docs/js/scalar.style.css docs/js/scalar-LICENSE.txt ./docs/js/
 COPY docs/api/reference.html.template ./docs/api/reference.html.template
+COPY api/openapi/openapi.yaml ./api/openapi/openapi.yaml
 COPY docs/mkdocs_hooks.py ./docs/mkdocs_hooks.py
 RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
-    && mkdocs build --strict
+    && AGENTHIVE_OPENAPI_SPEC=/src/api/openapi/openapi.yaml mkdocs build --strict
 
 FROM golang:1.26-alpine AS build
 WORKDIR /src

@@ -246,11 +246,13 @@ def main():
     if "hideTestRequestButton: !TRY_IT_ENABLED" not in viewer_html:
         raise SystemExit("Viewer must use Scalar's hideTestRequestButton build flag")
 
-    # Must disable external-service integrations (Share, Deploy, Ask AI, analytics).
-    if "analytics" not in viewer_html:
-        raise SystemExit("Viewer must disable Scalar analytics")
-    if "hideActions: true" not in viewer_html:
-        raise SystemExit("Viewer must hide external actions (Share, Deploy, Ask AI)")
+    # Disable documented AI/telemetry features and remove unsupported actions.
+    if "agent: { disabled: true }" not in viewer_html:
+        raise SystemExit("Viewer must disable Scalar Agent")
+    if "telemetry: false" not in viewer_html:
+        raise SystemExit("Viewer must disable Scalar telemetry")
+    if "removeExternalActions" not in viewer_html:
+        raise SystemExit("Viewer must strip unsupported Share/Deploy/Ask AI controls")
     if "iframe-worker-shim.js" not in viewer_html:
         raise SystemExit("Viewer must load the local iframe worker shim polyfill")
 

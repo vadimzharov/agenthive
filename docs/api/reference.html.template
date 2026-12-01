@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <title>AgentHive API Reference</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link rel="stylesheet" href="{{BASE_PATH}}/docs/js/scalar.style.css" />
+  <link rel="stylesheet" href="{{ASSET_BASE}}/scalar.style.css" />
   <style>
     body { margin: 0; padding: 0; }
     #scalar-loading {
@@ -19,12 +19,11 @@
   <div id="scalar-loading">Loading API reference&hellip;</div>
   <div id="api-reference"></div>
 
-  <script src="{{BASE_PATH}}/docs/js/iframe-worker-shim.js"></script>
-  <script src="{{BASE_PATH}}/docs/js/scalar.standalone.js"></script>
+  <script src="{{ASSET_BASE}}/iframe-worker-shim.js"></script>
+  <script src="{{ASSET_BASE}}/scalar.standalone.js"></script>
   <script>
     (function () {
-      var specUrl = '{{BASE_PATH}}/api/openapi.json';
-      var specContent = {{SPEC_CONTENT}};
+      var specUrl = '{{SPEC_URL}}';
       var loading = document.getElementById('scalar-loading');
 
       /* TRY_IT_ENABLED is injected at build time:
@@ -33,14 +32,9 @@
        */
       var TRY_IT_ENABLED = {{TRY_IT_ENABLED}};
 
-      var specConfig;
-      if (typeof specContent === 'object') {
-        /* Static Pages build: use embedded spec content directly. */
-        specConfig = specContent;
-      } else {
-        /* Built-in docs: fetch from same-origin API endpoint. */
-        specConfig = { url: specUrl };
-      }
+      /* undefined selects the live same-origin endpoint. Pages receives a
+       * relative JSON URL, so content never enters inline script context. */
+      var specConfig = { url: specUrl };
 
       Scalar.createApiReference('#api-reference', {
         spec: specConfig,
@@ -48,21 +42,37 @@
         documentDownloadType: 'none',
         hideTestRequestButton: !TRY_IT_ENABLED,
         isEditable: false,
-        /* Disable all external-service integrations: Share, Deploy API, Ask AI, Scalar links. */
-        hideSidenav: false,
-        hideActions: true,
+        /* Disable documented third-party features; sanitize unconfigurable
+         * Share/Deploy/AI actions from this pinned standalone UI below. */
+        agent: { disabled: true },
+        telemetry: false,
         searchKey: undefined,
-        analytics: { disabled: true },
       });
 
-      /* Remove loading indicator once Scalar mounts. */
-      var observer = new MutationObserver(function () {
-        if (document.querySelector('.scalar-app')) {
-          loading.style.display = 'none';
-          observer.disconnect();
+      /* Scalar 1.86 has no configuration switches for every share/deploy
+       * action. Remove those controls, including operation-level AI actions,
+       * as soon as they render; also make outbound links inert. */
+      var viewer = document.getElementById('api-reference');
+      function removeExternalActions() {
+        viewer.querySelectorAll('button, a, [role="button"]').forEach(function (control) {
+          var label = [control.textContent, control.getAttribute('aria-label'),
+            control.getAttribute('title')].filter(Boolean).join(' ').toLowerCase();
+          if (/\b(share|deploy|ask ai)\b/.test(label)) control.remove();
+        });
+      }
+      viewer.addEventListener('click', function (event) {
+        var link = event.target.closest('a[href]');
+        if (link && new URL(link.href, location.href).origin !== location.origin) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
         }
+      }, true);
+      var observer = new MutationObserver(function () {
+        removeExternalActions();
+        if (document.querySelector('.scalar-app')) loading.style.display = 'none';
       });
-      observer.observe(document.getElementById('api-reference'), { childList: true, subtree: true });
+      observer.observe(viewer, { childList: true, subtree: true });
+      removeExternalActions();
     })();
   </script>
 </body>

@@ -8,7 +8,7 @@ cp "$root/mkdocs.yml" "$tmp/mkdocs.yml"
 cp -R "$root/docs" "$tmp/docs"
 
 # Build docs — the on_post_build hook generates Markdown copies and llms.txt.
-mkdocs build --strict --config-file "$tmp/mkdocs.yml"
+AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file "$tmp/mkdocs.yml"
 
 # Resolve the site_dir from mkdocs.yml (may be relative or absolute).
 SITE_DIR=$(python3 -c "
@@ -58,7 +58,7 @@ cfg['nav'].append({'Excluded': 'architecture.md'})
 with open('$tmp2/mkdocs.yml', 'w') as f:
     yaml.safe_dump(cfg, f, default_flow_style=False)
 "
-mkdocs build --strict --config-file "$tmp2/mkdocs.yml"
+AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file "$tmp2/mkdocs.yml"
 if [ -f "$tmp2/docs-site/architecture.md" ]; then
   echo "excluded nav leak: architecture.md was copied despite exclude_docs" >&2
   exit 1
@@ -71,7 +71,7 @@ tmp3=$(mktemp -d)
 trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT HUP INT TERM
 cp "$root/mkdocs.yml" "$tmp3/mkdocs.yml"
 cp -R "$root/docs" "$tmp3/docs"
-AGENTHIVE_DOCS_TRY_IT=0 mkdocs build --strict --config-file "$tmp3/mkdocs.yml"
+(cd "$tmp3" && AGENTHIVE_DOCS_TRY_IT=0 AGENTHIVE_OPENAPI_SPEC="$root/api/openapi/openapi.yaml" mkdocs build --strict --config-file mkdocs.yml)
 PAGES_SITE=$(python3 -c "
 import yaml
 with open('$tmp3/mkdocs.yml') as f:
@@ -103,20 +103,19 @@ if ! grep -q 'href=".*scalar.style.css"' "$PAGES_SITE/api/reference/index.html" 
 fi
 echo "Pages build: viewer uses relative base paths as expected"
 
-# Pages build: verify embedded spec content is present (not fetching from API).
-if ! grep -q '"openapi"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
-  echo "Pages build: viewer missing embedded OpenAPI spec content" >&2
+# Pages build: spec is a separate JSON asset, not inline script data.
+if grep -q '"openapi"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: OpenAPI data must not be injected into inline script" >&2
   exit 1
 fi
-echo "Pages build: viewer has embedded spec content as expected"
 
 # Pages build: verify external-service integrations are disabled.
-if ! grep -q 'analytics' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
-  echo "Pages build: viewer missing analytics disable config" >&2
+if ! grep -q 'telemetry: false' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing telemetry disable config" >&2
   exit 1
 fi
-if ! grep -q 'hideActions: true' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
-  echo "Pages build: viewer missing hideActions to remove external controls" >&2
+if ! grep -q 'removeExternalActions' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing removal of unsupported external controls" >&2
   exit 1
 fi
 if ! grep -q 'iframe-worker-shim' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
@@ -124,6 +123,29 @@ if ! grep -q 'iframe-worker-shim' "$PAGES_SITE/api/reference/index.html" 2>/dev/
   exit 1
 fi
 echo "Pages build: external-service integrations disabled as expected"
+# Static mode must fail closed with a useful message when the spec input is absent.
+tmp4=$(mktemp -d)
+trap 'rm -rf "$tmp" "$tmp2" "$tmp3" "$tmp4"' EXIT HUP INT TERM
+cp "$root/mkdocs.yml" "$tmp4/mkdocs.yml"
+cp -R "$root/docs" "$tmp4/docs"
+if (cd "$tmp4" && env -u AGENTHIVE_OPENAPI_SPEC AGENTHIVE_DOCS_TRY_IT=0 mkdocs build --strict --config-file mkdocs.yml) >"$tmp4/missing-spec.log" 2>&1; then
+  echo "Pages build succeeded without AGENTHIVE_OPENAPI_SPEC" >&2
+  exit 1
+fi
+if ! grep -q 'requires AGENTHIVE_OPENAPI_SPEC' "$tmp4/missing-spec.log"; then
+  cat "$tmp4/missing-spec.log" >&2
+  echo "Pages build failed without a clear missing-spec error" >&2
+  exit 1
+fi
+echo "Pages build: missing explicit spec input fails clearly"
+if [ ! -s "$PAGES_SITE/api/openapi.json" ]; then
+  echo "Pages build: standalone OpenAPI JSON asset missing" >&2
+  exit 1
+fi
+if ! grep -q '"listInstances"' "$PAGES_SITE/api/openapi.json"; then
+  echo "Pages build: standalone OpenAPI JSON asset has no operations" >&2
+  exit 1
+fi
 
 # Built-in mode: the default build above must have try-it enabled
 if grep -q 'TRY_IT_ENABLED = false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
@@ -151,12 +173,12 @@ fi
 echo "Built-in build: viewer fetches spec from API as expected"
 
 # Built-in build: verify external-service integrations are disabled.
-if ! grep -q 'analytics' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
-  echo "Built-in build: viewer missing analytics disable config" >&2
+if ! grep -q 'telemetry: false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing telemetry disable config" >&2
   exit 1
 fi
-if ! grep -q 'hideActions: true' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
-  echo "Built-in build: viewer missing hideActions to remove external controls" >&2
+if ! grep -q 'removeExternalActions' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing removal of unsupported external controls" >&2
   exit 1
 fi
 if ! grep -q 'iframe-worker-shim' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
@@ -164,3 +186,14 @@ if ! grep -q 'iframe-worker-shim' "$SITE_DIR/api/reference/index.html" 2>/dev/nu
   exit 1
 fi
 echo "Built-in build: external-service integrations disabled as expected"
+
+# Opt-in because the regular docs build container intentionally has no Node
+# or browser runtime. The browser suite exercises both builds when requested.
+if [ "${AGENTHIVE_RUN_BROWSER_TESTS:-0}" = "1" ]; then
+  if [ ! -f "$root/web/node_modules/playwright/index.mjs" ]; then
+    echo "Chromium checks require web dependencies; install them with npm ci in web/" >&2
+    exit 1
+  fi
+  node "$root/hack/check-docs-browser.mjs" "$SITE_DIR" --spec "$PAGES_SITE/api/openapi.json"
+  node "$root/hack/check-docs-browser.mjs" "$PAGES_SITE" --pages --spec "$PAGES_SITE/api/openapi.json"
+fi
