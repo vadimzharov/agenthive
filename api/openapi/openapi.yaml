@@ -930,6 +930,426 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /api/credentials:
+    get:
+      operationId: listCredentials
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List credentials
+      description: >
+        Returns the caller's credentials (all credentials for admins).
+        Each entry includes metadata only — secret values are never
+        returned. The `usedBy` field lists instance names that have this
+        credential attached.
+      tags:
+        - Credentials
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of credentials.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/CredentialResponse"
+              examples:
+                emptyCredentialList:
+                  $ref: "#/components/examples/EmptyCredentialList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    post:
+      operationId: createCredential
+      x-agenthive-access-level: user
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Create a credential
+      description: >
+        Creates a new reusable credential. Exactly one of the SSH, env,
+        or registry fields should be set, matching the declared kind.
+        The `shared` flag requires admin role. Secret values are
+        `writeOnly` and never returned.
+      tags:
+        - Credentials
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCredentialRequest"
+            examples:
+              sshCredential:
+                $ref: "#/components/examples/SSHCreateCredentialRequest"
+              envCredential:
+                $ref: "#/components/examples/EnvCreateCredentialRequest"
+              registryCredential:
+                $ref: "#/components/examples/RegistryCreateCredentialRequest"
+      responses:
+        "201":
+          description: Credential created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+              examples:
+                sshCredential:
+                  $ref: "#/components/examples/SSHCredential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/credentials/{id}:
+    put:
+      operationId: updateCredential
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Update a credential
+      description: >
+        Updates credential metadata or secret material. Nil fields
+        preserve existing values. For kind `env`, `envValues` is the
+        complete desired key set (required): omit a key to delete it,
+        `null` to preserve its old secret, or a string to replace it.
+        Shared credentials can only be updated by an admin. Secret
+        values are `writeOnly` and never returned.
+      tags:
+        - Credentials
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Credential ID or legacy name alias.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateCredentialRequest"
+            example:
+              envValues:
+                GH_TOKEN: null
+                LLM_API_KEY: example-replacement
+      responses:
+        "200":
+          description: Updated credential.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+              examples:
+                envCredential:
+                  $ref: "#/components/examples/EnvCredential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+    delete:
+      operationId: deleteCredential
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete a credential
+      description: >
+        Permanently deletes a credential. If the credential is still
+        attached to any instance, the delete is rejected with `409`.
+      tags:
+        - Credentials
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Credential ID or legacy name alias.
+      responses:
+        "204":
+          description: Credential deleted.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/credentials/{id}/shared:
+    put:
+      operationId: shareCredential
+      x-agenthive-access-level: admin
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Change credential sharing
+      description: >
+        Admin-only. Sets whether a credential is shared (visible to
+        all users). An admin may share only unowned credentials
+        (owner = `none:`) or their own personal credential — never
+        another user's. Any admin may unshare any shared credential
+        at any time, with no in-use check (issue #275).
+      tags:
+        - Credentials
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Credential ID.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareCredentialRequest"
+            example:
+              shared: true
+      responses:
+        "200":
+          description: Updated credential.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+              examples:
+                sharedCredential:
+                  $ref: "#/components/examples/SharedCredential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
+  /api/saved-configs:
+    get:
+      operationId: listSavedConfigs
+      x-agenthive-access-level: userFiltered
+      x-agenthive-read-only-api-key-allowed: true
+      summary: List saved configs
+      description: >
+        Returns the caller's saved configs (all configs for admins).
+        Admins see all configs regardless of ownership; users only
+        see configs they own.
+      tags:
+        - SavedConfigs
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      responses:
+        "200":
+          description: List of saved configs.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/SavedConfig"
+              examples:
+                emptySavedConfigList:
+                  $ref: "#/components/examples/EmptySavedConfigList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/saved-configs/{id}:
+    delete:
+      operationId: deleteSavedConfig
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Delete a saved config
+      description: >
+        Permanently deletes a saved config. If an edit session is open
+        for this config, the delete is rejected with `409`.
+      tags:
+        - SavedConfigs
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Saved config ID or legacy name alias.
+      responses:
+        "204":
+          description: Saved config deleted.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/saved-configs/{id}/edit-session:
+    post:
+      operationId: startEditSession
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Start a saved config edit session
+      description: >
+        Creates an edit session for a saved config (or re-attaches to
+        an existing open one). Waits for the helper pod and extracts
+        the tarball before responding. File contents are never returned
+        through this endpoint — use the shell WebSocket instead.
+      tags:
+        - SavedConfigs
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Saved config ID or legacy name alias.
+      responses:
+        "200":
+          description: Edit session started or reattached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EditSession"
+              examples:
+                editSessionOpen:
+                  $ref: "#/components/examples/EditSessionOpen"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+    delete:
+      operationId: discardEditSession
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Discard a saved config edit session
+      description: >
+        Discards an open edit session without saving changes.
+        Returns 204 on success.
+      tags:
+        - SavedConfigs
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Saved config ID or legacy name alias.
+      responses:
+        "204":
+          description: Edit session discarded.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/saved-configs/{id}/edit-session/save:
+    post:
+      operationId: saveEditSession
+      x-admin-access-level: owner
+      x-agenthive-access-level: owner
+      x-agenthive-read-only-api-key-allowed: false
+      summary: Save a saved config edit session
+      description: >
+        Saves the current edit session back to the saved config, or
+        creates a new saved config with the given `saveAs` name.
+        Ends the edit session. Returns the saved config metadata.
+      tags:
+        - SavedConfigs
+      security:
+        - cookieAuth: []
+        - apiKeyAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Saved config ID or legacy name alias.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveEditSessionRequest"
+            example:
+              saveAs: my-renamed-config
+      responses:
+        "200":
+          description: Saved config updated or created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedConfig"
+              examples:
+                savedConfig:
+                  $ref: "#/components/examples/SavedConfig"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+
 components:
   securitySchemes:
     cookieAuth:
@@ -2184,6 +2604,315 @@ components:
             Only present when the browser sidecar is enabled and has a
             public host; omitted otherwise.
 
+    Credential:
+      type: object
+      description: >
+        Reusable credential metadata. Secret values are never returned
+        through any API endpoint. The `usedBy` field is added by the
+        list endpoint (CredentialResponse) and is not part of this
+        base schema.
+      properties:
+        id:
+          type: string
+          description: Stable credential ID.
+        name:
+          type: string
+          description: Credential name.
+        kind:
+          type: string
+          enum: [ssh, env, registry]
+          description: Credential kind.
+        owner:
+          type: string
+          description: >
+            Subject that owns this credential (e.g. `local:alice`).
+        shared:
+          type: boolean
+          description: >
+            True if shared with all users. An admin may share only
+            unowned credentials or their own personal credential.
+        envKeys:
+          type: array
+          items:
+            type: string
+          description: >
+            Only present for kind `env` — the env var names this
+            bundle sets. Values are never returned.
+        registryServer:
+          type: string
+          description: >
+            Only present for kind `registry` — the registry hostname
+            this credential authenticates against.
+        createdAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+          description: Actor who last created or modified this credential.
+        updatedAt:
+          type: string
+          format: date-time
+      required:
+        - id
+        - name
+        - kind
+        - owner
+        - shared
+        - createdAt
+
+    CredentialResponse:
+      type: object
+      description: >
+        Credential metadata plus the instances it is attached to.
+        Used by the list endpoint. Secret values are never returned.
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+          enum: [ssh, env, registry]
+        owner:
+          type: string
+        shared:
+          type: boolean
+        envKeys:
+          type: array
+          items:
+            type: string
+        registryServer:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+        usedBy:
+          type: array
+          items:
+            type: string
+          description: Instance names that have this credential attached.
+      required:
+        - id
+        - name
+        - kind
+        - owner
+        - shared
+        - createdAt
+        - usedBy
+
+    CreateCredentialRequest:
+      type: object
+      description: >
+        Request body for creating a credential. Exactly one of the SSH,
+        env, or registry field groups should be set, matching the
+        declared kind. Secret values are `writeOnly` and never returned.
+      properties:
+        name:
+          type: string
+          description: Credential name.
+        kind:
+          type: string
+          enum: [ssh, env, registry]
+          description: Credential kind.
+        shared:
+          type: boolean
+          default: false
+          description: >
+            Create as shared (visible to all users). Requires admin.
+        sshPrivateKey:
+          type: string
+          writeOnly: true
+          description: >
+            Only for kind `ssh`. PEM-encoded private key.
+        sshPublicKey:
+          type: string
+          description: >
+            Only for kind `ssh`. Public key.
+        sshKnownHosts:
+          type: string
+          description: >
+            Only for kind `ssh`. Known hosts entries.
+        envValues:
+          type: object
+          additionalProperties:
+            type: string
+          writeOnly: true
+          description: >
+            Only for kind `env`. Env var name/value pairs.
+        registryServer:
+          type: string
+          description: >
+            Only for kind `registry`. Registry hostname.
+        registryUsername:
+          type: string
+          description: >
+            Only for kind `registry`. Registry username.
+        registryPassword:
+          type: string
+          writeOnly: true
+          description: >
+            Only for kind `registry`. Registry password.
+      required:
+        - name
+        - kind
+
+    UpdateCredentialRequest:
+      type: object
+      description: >
+        Request body for updating a credential. Nil fields preserve
+        existing values. For kind `env`, `envValues` is the complete
+        desired key set and the map itself is required — omitting the
+        key removes it, `null` preserves the old secret, and a string
+        replaces it. Secret values are `writeOnly` and never returned.
+      properties:
+        name:
+          type: [string, 'null']
+          description: >
+            Go type is `*string`; nil = leave as-is; non-nil replaces.
+        kind:
+          type: [string, 'null']
+          description: >
+            Go type is `*Kind`; nil = leave as-is; non-nil replaces.
+        sshPrivateKey:
+          type: [string, 'null']
+          writeOnly: true
+          description: >
+            Only for kind `ssh`. Go type is `*string`; nil = keep
+            existing private key.
+        sshPublicKey:
+          type: [string, 'null']
+          description: >
+            Only for kind `ssh`. Go type is `*string`; nil = keep
+            existing public key.
+        sshKnownHosts:
+          type: [string, 'null']
+          description: >
+            Only for kind `ssh`. Go type is `*string`; nil = keep
+            existing known hosts.
+        envValues:
+          type: object
+          additionalProperties:
+            type: [string, 'null']
+          writeOnly: true
+          description: >
+            Only for kind `env`. Complete desired key set — omit a key to
+            delete it, set it to `null` to preserve its existing secret
+            value, or provide a string to replace it. A new key with a
+            `null` value is rejected. The `envValues` map itself is
+            required for env credential updates. Go type is
+            `map[string]*string`.
+        registryServer:
+          type: [string, 'null']
+          description: >
+            Only for kind `registry`. Go type is `*string`; nil = keep.
+        registryUsername:
+          type: [string, 'null']
+          description: >
+            Only for kind `registry`. Go type is `*string`; nil = keep.
+        registryPassword:
+          type: [string, 'null']
+          writeOnly: true
+          description: >
+            Only for kind `registry`. Go type is `*string`; nil = keep.
+
+    ShareCredentialRequest:
+      type: object
+      description: >
+        Admin-only request to change credential sharing.
+      properties:
+        shared:
+          type: boolean
+          description: >
+            True to share with all users; false to unshare. An admin
+            may share only unowned credentials or their own. Any admin
+            may unshare any shared credential at any time.
+    SavedConfig:
+      type: object
+      description: >
+        Metadata for a saved config tarball. Name is independent of the
+        instance it was saved from. Saved configs are personal only:
+        no sharing.
+      properties:
+        name:
+          type: string
+          description: Saved config name.
+        id:
+          type: string
+          description: Stable 12-char base32 identifier.
+        owner:
+          type: string
+          description: Subject who saved this config.
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: Agent type the config is for.
+        sourceInstance:
+          type: string
+          description: Instance name the config was saved from.
+        sizeBytes:
+          type: integer
+          format: int64
+          description: Tarball size in bytes.
+        savedAt:
+          type: string
+          format: date-time
+          description: When the config was saved.
+        savedBy:
+          type: string
+          description: Actor who saved this config.
+      required:
+        - name
+        - agentType
+        - sourceInstance
+        - sizeBytes
+        - savedAt
+
+    EditSession:
+      type: object
+      description: >
+        Edit session identity and timing. Never contains file contents:
+        the terminal WebSocket is the only way into a session's files.
+        `name` is the saved config's stable ID, not its display name.
+      properties:
+        name:
+          type: string
+          description: Stable ID of the saved config being edited.
+        agentType:
+          type: string
+          enum: [opencode, claude, codex]
+          description: Agent type for the editor.
+        startedAt:
+          type: string
+          format: date-time
+          description: When the session was started.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the session will expire.
+      required:
+        - name
+        - agentType
+        - startedAt
+        - expiresAt
+
+    SaveEditSessionRequest:
+      type: object
+      description: >
+        Request body for saving an edit session. If `saveAs` is
+        provided, creates a new saved config with that name instead
+        of overwriting the original.
+      properties:
+        saveAs:
+          type: string
+          description: >
+            Optional. New name for the saved config. If empty,
+            overwrites the original.
+
   responses:
     BadRequest:
       description: Malformed JSON, unknown request field, or validation error.
@@ -2319,3 +3048,97 @@ components:
         updated: 1
         skipped: 0
         errors: 0
+
+    EmptyCredentialList:
+      summary: No credentials
+      value: []
+
+    SSHCreateCredentialRequest:
+      summary: Create SSH credential
+      value:
+        name: deploy-key
+        kind: ssh
+        sshPublicKey: "ssh-ed25519 AAAA..."
+        sshKnownHosts: "github.com ssh-ed25519 AAAA..."
+
+    EnvCreateCredentialRequest:
+      summary: Create env credential
+      value:
+        name: tokens
+        kind: env
+        envValues:
+          GH_TOKEN: "ghp_example"
+
+    RegistryCreateCredentialRequest:
+      summary: Create registry credential
+      value:
+        name: ghcr-push
+        kind: registry
+        registryServer: ghcr.io
+        registryUsername: my-user
+        registryPassword: "example-password"
+
+    SSHCredential:
+      summary: SSH credential
+      value:
+        id: bcdfghjklmnp
+        name: deploy-key
+        kind: ssh
+        owner: local:alice
+        shared: false
+        createdAt: "2026-01-02T03:04:05Z"
+        updatedBy: local:alice
+        updatedAt: "2026-01-02T03:04:05Z"
+
+    EnvCredential:
+      summary: Env credential
+      value:
+        id: bcdfghjklmnp
+        name: tokens
+        kind: env
+        owner: local:alice
+        shared: false
+        envKeys:
+          - GH_TOKEN
+          - LLM_API_KEY
+        createdAt: "2026-01-02T03:04:05Z"
+        updatedBy: local:alice
+        updatedAt: "2026-01-02T03:04:05Z"
+
+    SharedCredential:
+      summary: Shared credential
+      value:
+        id: bcdfghjklmnp
+        name: fleet-tokens
+        kind: env
+        owner: "none:"
+        shared: true
+        envKeys:
+          - LLM_API_KEY
+        createdAt: "2026-01-02T03:04:05Z"
+        updatedBy: local:admin
+        updatedAt: "2026-01-02T03:04:05Z"
+
+    EmptySavedConfigList:
+      summary: No saved configs
+      value: []
+
+    SavedConfig:
+      summary: Saved config
+      value:
+        name: my-config
+        id: bcdfghjklmnp
+        owner: local:alice
+        agentType: opencode
+        sourceInstance: sample-instance
+        sizeBytes: 1048576
+        savedAt: "2026-01-02T03:04:05Z"
+        savedBy: local:alice
+
+    EditSessionOpen:
+      summary: Edit session open
+      value:
+        name: bcdfghjklmnp
+        agentType: opencode
+        startedAt: "2026-01-02T03:04:05Z"
+        expiresAt: "2026-01-02T04:04:05Z"
