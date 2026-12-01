@@ -21,17 +21,8 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /healthz":                                    {"GET /healthz", "health probe"},
-	"GET /api/version":                                {"GET /api/version", "version probe"},
-	"GET /api/auth/me":                                {"GET /api/auth/me", "auth identity"},
-	"GET /api/auth/config":                            {"GET /api/auth/config", "auth config"},
 	"POST /api/auth/login":                            {"POST /api/auth/login", "auth login"},
 	"POST /api/auth/logout":                           {"POST /api/auth/logout", "auth logout"},
-	"GET /api/auth/keys":                              {"GET /api/auth/keys", "API keys list"},
-	"POST /api/auth/keys":                             {"POST /api/auth/keys", "API keys create"},
-	"DELETE /api/auth/keys/{id}":                      {"DELETE /api/auth/keys/{id}", "API keys revoke"},
-	"GET /api/settings/api-key-expiry":                {"GET /api/settings/api-key-expiry", "settings"},
-	"PUT /api/settings/api-key-expiry":                {"PUT /api/settings/api-key-expiry", "settings"},
 	"POST /api/instances/{id}/save-config":            {"POST /api/instances/{id}/save-config", "saved configs"},
 	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
 	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
@@ -280,6 +271,18 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/instances/{id}/logs":                   {"200", "400", "401", "403", "404", "409", "410", "500"},
 		"GET /api/instances/{id}/workspace/shell":        {"101", "401", "403", "404", "409", "503"},
 		"GET /api/saved-configs/{id}/edit-session/shell": {"101", "401", "403", "404"},
+		// Health
+		"GET /healthz":     {"200"},
+		"GET /api/version": {"200"},
+		// Auth
+		"GET /api/auth/me":     {"200", "401"},
+		"GET /api/auth/config": {"200"},
+		// API keys
+		"GET /api/auth/keys":               {"200", "401", "403", "404"},
+		"POST /api/auth/keys":              {"201", "400", "401", "403", "404", "415"},
+		"DELETE /api/auth/keys/{id}":       {"204", "400", "401", "403", "404"},
+		"GET /api/settings/api-key-expiry": {"200", "401", "403"},
+		"PUT /api/settings/api-key-expiry": {"200", "400", "401", "403", "415"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
@@ -334,6 +337,15 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		// Saved configs
 		{"post", "/api/saved-configs/{id}/edit-session", "200", "EditSession"},
 		{"post", "/api/saved-configs/{id}/edit-session/save", "200", "SavedConfig"},
+		// Health
+		{"get", "/api/version", "200", "VersionResponse"},
+		// Auth
+		{"get", "/api/auth/me", "200", "AuthIdentity"},
+		{"get", "/api/auth/config", "200", "AuthConfig"},
+		// API keys (list returns array of APIKey, not direct ref — skip)
+		{"post", "/api/auth/keys", "201", "APIKeyWithSecret"},
+		{"get", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
+		{"put", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -466,6 +478,62 @@ func TestOpenAPISecretProperties(t *testing.T) {
 	}
 }
 
+func TestOpenAPIAPIKeySecretProperties(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// APIKeyWithSecret.key must be writeOnly.
+	apiKeySecret := doc.Components.Schemas["APIKeyWithSecret"]
+	if apiKeySecret == nil || apiKeySecret.Value == nil {
+		t.Fatal("missing APIKeyWithSecret schema")
+	}
+	keyProp := apiKeySecret.Value.Properties["key"]
+	if keyProp == nil || keyProp.Value == nil {
+		t.Fatal("APIKeyWithSecret is missing 'key' property")
+	}
+	if !keyProp.Value.WriteOnly {
+		t.Error("APIKeyWithSecret.key must be writeOnly — the secret is returned only once at creation")
+	}
+
+	// APIKey (list response) must NOT have a 'key' property.
+	apiKeyList := doc.Components.Schemas["APIKey"]
+	if apiKeyList == nil || apiKeyList.Value == nil {
+		t.Fatal("missing APIKey schema")
+	}
+	if apiKeyList.Value.Properties["key"] != nil {
+		t.Error("APIKey must not contain 'key' — secrets are never returned in list responses")
+	}
+
+	// CreateAPIKeyRequest must require 'name' and 'scope'.
+	createReq := doc.Components.Schemas["CreateAPIKeyRequest"]
+	if createReq == nil || createReq.Value == nil {
+		t.Fatal("missing CreateAPIKeyRequest schema")
+	}
+	for _, req := range []string{"name", "scope"} {
+		found := false
+		for _, r := range createReq.Value.Required {
+			if r == req {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("CreateAPIKeyRequest must require %q", req)
+		}
+	}
+
+	// POST /api/auth/keys description must mention the one-time secret.
+	createOp := doc.Paths.Value("/api/auth/keys").Post
+	if createOp == nil {
+		t.Fatal("missing POST /api/auth/keys")
+	}
+	if !strings.Contains(createOp.Description, "only once") {
+		t.Error("POST /api/auth/keys description must mention the key is returned only once")
+	}
+	if !strings.Contains(createOp.Description, "403") {
+		t.Error("POST /api/auth/keys description must mention the 403 restriction for key-to-key creation")
+	}
+}
+
 func TestOpenAPIStopPreviewWireShape(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
@@ -544,6 +612,16 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"post", "/api/instances/update-all", "200"},
+		// Health
+		{"get", "/api/version", "200"},
+		// Auth
+		{"get", "/api/auth/me", "200"},
+		{"get", "/api/auth/config", "200"},
+		// API keys
+		{"get", "/api/auth/keys", "200"},
+		{"post", "/api/auth/keys", "201"},
+		{"get", "/api/settings/api-key-expiry", "200"},
+		{"put", "/api/settings/api-key-expiry", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {

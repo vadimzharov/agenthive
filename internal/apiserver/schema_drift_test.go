@@ -2549,6 +2549,208 @@ func TestOpenAPIGuideLinkURLResolution(t *testing.T) {
 	}
 }
 
+// -----------------------------------------------------------------------
+// Health/version/schema drift: API key wire type drift tests.
+// -----------------------------------------------------------------------
+
+func TestSchemaDrift_VersionResponse(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "VersionResponse")
+
+	// Must have exactly one property: version (string).
+	if n := len(sp.Properties); n != 1 {
+		t.Errorf("VersionResponse has %d properties, want 1", n)
+	}
+	if sp.Properties["version"] == nil {
+		t.Error("VersionResponse is missing 'version' property")
+	} else {
+		vt := specTypes(sp.Properties["version"].Value)
+		if vt == nil || !slices.Contains(vt, "string") {
+			t.Errorf("VersionResponse.version type = %v, want string", vt)
+		}
+	}
+
+	// Required field.
+	if !slices.Contains(sp.Required, "version") {
+		t.Error("VersionResponse must require 'version'")
+	}
+}
+
+func TestSchemaDrift_AuthIdentity(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "AuthIdentity")
+
+	for _, field := range []string{"subject", "email", "name", "role", "mode", "via"} {
+		if sp.Properties[field] == nil {
+			t.Errorf("AuthIdentity is missing %q", field)
+		} else {
+			vt := specTypes(sp.Properties[field].Value)
+			if vt == nil || !slices.Contains(vt, "string") {
+				t.Errorf("AuthIdentity.%s type = %v, want string", field, vt)
+			}
+		}
+	}
+
+	// subject, role, mode, via must be required.
+	for _, req := range []string{"subject", "role", "mode", "via"} {
+		if !slices.Contains(sp.Required, req) {
+			t.Errorf("AuthIdentity must require %q", req)
+		}
+	}
+}
+
+func TestSchemaDrift_AuthConfig(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "AuthConfig")
+
+	if n := len(sp.Properties); n != 1 {
+		t.Errorf("AuthConfig has %d properties, want 1", n)
+	}
+	if sp.Properties["mode"] == nil {
+		t.Error("AuthConfig is missing 'mode' property")
+	} else {
+		vt := specTypes(sp.Properties["mode"].Value)
+		if vt == nil || !slices.Contains(vt, "string") {
+			t.Errorf("AuthConfig.mode type = %v, want string", vt)
+		}
+	}
+
+	if !slices.Contains(sp.Required, "mode") {
+		t.Error("AuthConfig must require 'mode'")
+	}
+}
+
+func TestSchemaDrift_APIKey(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "APIKey")
+
+	for _, field := range []string{"id", "name", "owner", "scope", "createdAt", "expiresAt", "lastUsed", "status"} {
+		if sp.Properties[field] == nil {
+			t.Errorf("APIKey is missing %q", field)
+		}
+	}
+
+	// scope must be enum [full, read-only].
+	scopeProp := sp.Properties["scope"]
+	if scopeProp != nil && scopeProp.Value != nil && len(scopeProp.Value.Enum) > 0 {
+		hasFull := false
+		hasReadOnly := false
+		for _, e := range scopeProp.Value.Enum {
+			if e == "full" {
+				hasFull = true
+			}
+			if e == "read-only" {
+				hasReadOnly = true
+			}
+		}
+		if !hasFull {
+			t.Error("APIKey.scope enum missing 'full'")
+		}
+		if !hasReadOnly {
+			t.Error("APIKey.scope enum missing 'read-only'")
+		}
+	} else {
+		t.Error("APIKey.scope must be an enum with 'full' and 'read-only'")
+	}
+
+	// Must NOT contain the key field (that's only on APIKeyWithSecret).
+	if sp.Properties["key"] != nil {
+		t.Error("APIKey must not contain 'key' — that is only on APIKeyWithSecret")
+	}
+
+	// Required fields.
+	for _, req := range []string{"id", "name", "owner", "scope", "createdAt", "expiresAt", "status"} {
+		if !slices.Contains(sp.Required, req) {
+			t.Errorf("APIKey must require %q", req)
+		}
+	}
+}
+
+func TestSchemaDrift_APIKeyWithSecret(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "APIKeyWithSecret")
+
+	// Must have the key field.
+	if sp.Properties["key"] == nil {
+		t.Error("APIKeyWithSecret is missing 'key' property")
+	} else {
+		// key must be writeOnly.
+		if !sp.Properties["key"].Value.WriteOnly {
+			t.Error("APIKeyWithSecret.key must be writeOnly")
+		}
+	}
+
+	// key must be required.
+	if !slices.Contains(sp.Required, "key") {
+		t.Error("APIKeyWithSecret must require 'key'")
+	}
+
+	// Must have all the standard APIKey fields too.
+	for _, field := range []string{"id", "name", "owner", "scope", "createdAt", "expiresAt", "status"} {
+		if sp.Properties[field] == nil {
+			t.Errorf("APIKeyWithSecret is missing %q", field)
+		}
+	}
+}
+
+func TestSchemaDrift_CreateAPIKeyRequest(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "CreateAPIKeyRequest")
+
+	for _, field := range []string{"name", "scope", "expiresAt"} {
+		if sp.Properties[field] == nil {
+			t.Errorf("CreateAPIKeyRequest is missing %q", field)
+		}
+	}
+
+	// name and scope must be required.
+	for _, req := range []string{"name", "scope"} {
+		if !slices.Contains(sp.Required, req) {
+			t.Errorf("CreateAPIKeyRequest must require %q", req)
+		}
+	}
+
+	// name must have minLength 1 and maxLength 64.
+	nameProp := sp.Properties["name"]
+	if nameProp != nil && nameProp.Value != nil {
+		if nameProp.Value.MinLength != 1 {
+			t.Errorf("CreateAPIKeyRequest.name minLength = %d, want 1", nameProp.Value.MinLength)
+		}
+		if nameProp.Value.MaxLength == nil || *nameProp.Value.MaxLength != 64 {
+			t.Errorf("CreateAPIKeyRequest.name maxLength = %v, want 64", nameProp.Value.MaxLength)
+		}
+	}
+}
+
+func TestSchemaDrift_APIKeyExpirySettings(t *testing.T) {
+	doc := loadSpec(t)
+
+	sp := specSchema(t, doc, "APIKeyExpirySettings")
+
+	for _, field := range []string{"defaultExpiryDays", "maxExpiryDays"} {
+		if sp.Properties[field] == nil {
+			t.Errorf("APIKeyExpirySettings is missing %q", field)
+		} else {
+			vt := specTypes(sp.Properties[field].Value)
+			if vt == nil || !slices.Contains(vt, "integer") {
+				t.Errorf("APIKeyExpirySettings.%s type = %v, want integer", field, vt)
+			}
+		}
+	}
+
+	for _, req := range []string{"defaultExpiryDays", "maxExpiryDays"} {
+		if !slices.Contains(sp.Required, req) {
+			t.Errorf("APIKeyExpirySettings must require %q", req)
+		}
+	}
+}
+
 // resolveRelativeURL resolves a relative URL against a base URL, mimicking
 // browser URL resolution behavior.
 func resolveRelativeURL(baseURL, relativeURL string) string {
