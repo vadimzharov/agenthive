@@ -1290,3 +1290,228 @@ func TestDocsAccessibleWithLocalSession(t *testing.T) {
 		t.Fatalf("docs with local session = %d %q", response.Code, response.Body.String())
 	}
 }
+
+func TestDocsContentTypeMarkdown(t *testing.T) {
+	docsDir := t.TempDir()
+	for name, body := range map[string]string{
+		"index.html":                "docs home",
+		"index.md":                  "# Overview\nThis is the overview page.",
+		"guides/getting-started.md": "# Getting started\nFirst guide.",
+		"llms.txt":                  "AgentHive\n",
+	} {
+		full := filepath.Join(docsDir, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := newAuthTestServer()
+	s.docsDir = docsDir
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
+	cases := []struct {
+		path         string
+		status       int
+		contentType  string
+		bodyContains string
+	}{
+		// HTML page — text/html from ServeContent auto-detect
+		{"/docs/", http.StatusOK, "text/html", "docs home"},
+		// Root index.md — explicit text/markdown
+		{"/docs/index.md", http.StatusOK, "text/markdown; charset=utf-8", "# Overview"},
+		// Nested .md — explicit text/markdown
+		{"/docs/guides/getting-started.md", http.StatusOK, "text/markdown; charset=utf-8", "# Getting started"},
+		// llms.txt — explicit text/plain
+		{"/docs/llms.txt", http.StatusOK, "text/plain; charset=utf-8", "AgentHive"},
+		// Missing .md file — 404
+		{"/docs/missing.md", http.StatusNotFound, "", ""},
+		// Missing .txt file — 404
+		{"/docs/missing.txt", http.StatusNotFound, "", ""},
+	}
+
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != tc.status {
+			t.Errorf("%s: status = %d, want %d", tc.path, rec.Code, tc.status)
+		}
+		if tc.contentType != "" {
+			got := rec.Header().Get("Content-Type")
+			if !strings.HasPrefix(got, tc.contentType) {
+				t.Errorf("%s: Content-Type = %q, want prefix %q", tc.path, got, tc.contentType)
+			}
+		}
+		if tc.bodyContains != "" && !strings.Contains(rec.Body.String(), tc.bodyContains) {
+			t.Errorf("%s: body = %q, want to contain %q", tc.path, rec.Body.String(), tc.bodyContains)
+		}
+	}
+}
+
+func TestDocsMIMEExactTypes(t *testing.T) {
+	// Verify the exact Content-Type strings match what agents expect.
+	docsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(docsDir, "page.md"), []byte("# Page"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(docsDir, "index.txt"), []byte("plain"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newAuthTestServer()
+	s.docsDir = docsDir
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
+	// .md must be text/markdown, not text/plain
+	recMD := httptest.NewRecorder()
+	s.mux.ServeHTTP(recMD, httptest.NewRequest(http.MethodGet, "/docs/page.md", nil))
+	mdCT := recMD.Header().Get("Content-Type")
+	if mdCT != "text/markdown; charset=utf-8" {
+		t.Errorf(".md Content-Type = %q, want text/markdown; charset=utf-8", mdCT)
+	}
+
+	// .txt must be text/plain, not application/octet-stream
+	recTXT := httptest.NewRecorder()
+	s.mux.ServeHTTP(recTXT, httptest.NewRequest(http.MethodGet, "/docs/index.txt", nil))
+	txtCT := recTXT.Header().Get("Content-Type")
+	if txtCT != "text/plain; charset=utf-8" {
+		t.Errorf(".txt Content-Type = %q, want text/plain; charset=utf-8", txtCT)
+	}
+}
+
+func TestDocsSymlinkEscapeRejection(t *testing.T) {
+	docsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(docsDir, "index.html"), []byte("ok"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create a file outside docsDir
+	outsideDir := t.TempDir()
+	secretFile := filepath.Join(outsideDir, "secret.md")
+	if err := os.WriteFile(secretFile, []byte("# secret content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Symlink from docsDir to outside file
+	if err := os.Symlink(secretFile, filepath.Join(docsDir, "linked.md")); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newAuthTestServer()
+	s.docsDir = docsDir
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs/linked.md", nil))
+	// os.OpenRoot resolves symlinks and rejects escapes → 404
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("symlink escape: status = %d, want 404", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "secret content") {
+		t.Error("symlink escape served content from outside docs_dir")
+	}
+}
+
+func TestDocsPathTraversalRejection(t *testing.T) {
+	docsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(docsDir, "index.html"), []byte("ok"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	s := newAuthTestServer()
+	s.docsDir = docsDir
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
+	traversalPaths := []string{
+		"/docs/../secret",
+		"/docs/../../etc/passwd",
+		"/docs/foo/../../secret",
+		"/docs/%2e%2e/%2e%2e/secret",
+	}
+
+	for _, p := range traversalPaths {
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, p, nil))
+		if rec.Code == http.StatusOK {
+			t.Errorf("traversal %q: status = 200, want non-200", p)
+		}
+	}
+}
+
+func TestDocsNestedRelativeLinkResolution(t *testing.T) {
+	// Simulates what happens when a Markdown file in guides/ has a relative
+	// link to another nav page (e.g. conventions.md links to ../api.md).
+	// The .md copy must be servable, and the linked target must also be servable.
+	docsDir := t.TempDir()
+
+	// Create nested structure mirroring the real docs layout
+	files := map[string]string{
+		"index.html":                "home",
+		"api/index.html":            "api html",
+		"api.md":                    "# API reference\nREST endpoints.",
+		"guides/getting-started.md": "# Getting started\nSee [API reference](../api.md).",
+		"guides/conventions.md":     "# Conventions\nAPI conventions.",
+	}
+	for name, body := range files {
+		full := filepath.Join(docsDir, name)
+		if err := os.MkdirAll(filepath.Dir(full), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	s := newAuthTestServer()
+	s.docsDir = docsDir
+	s.route("GET /docs/{path...}", public, s.handleDocs)
+
+	// Nested guide .md is servable
+	rec := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/docs/guides/getting-started.md", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("nested guide .md: status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "See [API reference]") {
+		t.Error("nested guide .md missing expected content")
+	}
+
+	// The relative link target (../api.md from guides/) is servable at root
+	rec2 := httptest.NewRecorder()
+	s.mux.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/docs/api.md", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("root api.md: status = %d, want 200", rec2.Code)
+	}
+	if !strings.Contains(rec2.Body.String(), "API reference") {
+		t.Error("api.md missing expected content")
+	}
+
+	// Root api.md is servable with correct MIME
+	if !strings.HasPrefix(rec2.Header().Get("Content-Type"), "text/markdown") {
+		t.Errorf("api.md Content-Type = %q, want text/markdown prefix", rec2.Header().Get("Content-Type"))
+	}
+}
+
+func TestDocsContentTypeHelper(t *testing.T) {
+	cases := []struct {
+		name string
+		want string
+	}{
+		{"page.md", "text/markdown; charset=utf-8"},
+		{"guides/getting-started.md", "text/markdown; charset=utf-8"},
+		{"llms.txt", "text/plain; charset=utf-8"},
+		{"index.txt", "text/plain; charset=utf-8"},
+		{"index.html", ""},
+		{"assets/app.js", ""},
+		{"search/search_index.js", ""},
+	}
+
+	for _, tc := range cases {
+		got := docsContentType(tc.name)
+		if got != tc.want {
+			t.Errorf("docsContentType(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
