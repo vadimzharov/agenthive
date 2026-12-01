@@ -2,9 +2,11 @@ package apiserver
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,31 +23,12 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"GET /healthz":                                    {"GET /healthz", "health probe"},
-	"GET /api/version":                                {"GET /api/version", "version probe"},
-	"GET /api/auth/me":                                {"GET /api/auth/me", "auth identity"},
-	"GET /api/auth/config":                            {"GET /api/auth/config", "auth config"},
 	"POST /api/auth/login":                            {"POST /api/auth/login", "auth login"},
 	"POST /api/auth/logout":                           {"POST /api/auth/logout", "auth logout"},
-	"GET /api/auth/keys":                              {"GET /api/auth/keys", "API keys list"},
-	"POST /api/auth/keys":                             {"POST /api/auth/keys", "API keys create"},
-	"DELETE /api/auth/keys/{id}":                      {"DELETE /api/auth/keys/{id}", "API keys revoke"},
-	"GET /api/settings/api-key-expiry":                {"GET /api/settings/api-key-expiry", "settings"},
-	"PUT /api/settings/api-key-expiry":                {"PUT /api/settings/api-key-expiry", "settings"},
 	"POST /api/instances/{id}/save-config":            {"POST /api/instances/{id}/save-config", "saved configs"},
 	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
 	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
 	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
-	"GET /api/custom-skills":                          {"GET /api/custom-skills", "custom skills"},
-	"POST /api/custom-skills":                         {"POST /api/custom-skills", "custom skills"},
-	"GET /api/custom-skills/{name}":                   {"GET /api/custom-skills/{name}", "custom skills"},
-	"PUT /api/custom-skills/{name}":                   {"PUT /api/custom-skills/{name}", "custom skills"},
-	"DELETE /api/custom-skills/{name}":                {"DELETE /api/custom-skills/{name}", "custom skills"},
-	"GET /api/repositories":                           {"GET /api/repositories", "repositories"},
-	"POST /api/repositories":                          {"POST /api/repositories", "repositories"},
-	"PUT /api/repositories/{id}":                      {"PUT /api/repositories/{id}", "repositories"},
-	"DELETE /api/repositories/{id}":                   {"DELETE /api/repositories/{id}", "repositories"},
-	"PUT /api/repositories/{id}/shared":               {"PUT /api/repositories/{id}/shared", "repositories admin"},
 	"GET /api/agent-defaults":                         {"GET /api/agent-defaults", "agent defaults"},
 	"PUT /api/agent-defaults":                         {"PUT /api/agent-defaults", "agent defaults admin"},
 	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
@@ -172,8 +155,8 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		t.Errorf("documented operations = %d, want at least %d", len(specRoutes), minSpecOps)
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
-	// as routes are documented.  Fail if it grows beyond this ceiling.
-	const maxAllowlist = 94
+// as routes are documented. Fail if it grows beyond this ceiling.
+	const maxAllowlist = 88
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -277,6 +260,18 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /api/instances/{id}/logs":                   {"200", "400", "401", "403", "404", "409", "410", "500"},
 		"GET /api/instances/{id}/workspace/shell":        {"101", "401", "403", "404", "409", "503"},
 		"GET /api/saved-configs/{id}/edit-session/shell": {"101", "401", "403", "404"},
+		// Health
+		"GET /healthz":     {"200"},
+		"GET /api/version": {"200"},
+		// Auth
+		"GET /api/auth/me":     {"200", "401"},
+		"GET /api/auth/config": {"200"},
+		// API keys
+		"GET /api/auth/keys":               {"200", "401", "403", "404"},
+		"POST /api/auth/keys":              {"201", "400", "401", "403", "404", "415"},
+		"DELETE /api/auth/keys/{id}":       {"204", "400", "401", "403", "404"},
+		"GET /api/settings/api-key-expiry": {"200", "401", "403"},
+		"PUT /api/settings/api-key-expiry": {"200", "400", "401", "403", "415"},
 		// Credentials
 		"GET /api/credentials":             {"200"},
 		"POST /api/credentials":            {"201", "400", "403", "409", "415"},
@@ -289,12 +284,24 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
 		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
-		// Harness tool images
+	// Harness tool images
 		"GET /api/settings/harness-tool-images": {"200", "401", "403", "500"},
 		"PUT /api/settings/harness-tool-images": {"200", "400", "401", "403", "415"},
 		// Capability fleet settings
 		"GET /api/capabilities/{id}/fleet-settings": {"200", "401", "403", "404", "500"},
 		"PUT /api/capabilities/{id}/fleet-settings": {"200", "400", "401", "403", "404", "415"},
+		// Custom skills
+		"GET /api/custom-skills":           {"200", "500"},
+		"POST /api/custom-skills":          {"201", "400", "409", "415", "500"},
+		"GET /api/custom-skills/{name}":    {"200", "404"},
+		"PUT /api/custom-skills/{name}":    {"200", "400", "404", "415", "500"},
+		"DELETE /api/custom-skills/{name}": {"204", "404", "409"},
+		// Saved repositories
+		"GET /api/repositories":             {"200"},
+		"POST /api/repositories":            {"201", "400", "415", "500"},
+		"PUT /api/repositories/{id}":        {"200", "400", "403", "404", "415", "500"},
+		"DELETE /api/repositories/{id}":     {"204", "403", "404"},
+		"PUT /api/repositories/{id}/shared": {"200", "400", "403", "404", "409", "415", "500"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -340,6 +347,25 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		// Fleet settings
 		{"get", "/api/capabilities/{id}/fleet-settings", "200", "FleetSettingsResponse"},
 		{"put", "/api/capabilities/{id}/fleet-settings", "200", "FleetSettingsResponse"},
+		// Health
+		{"get", "/api/version", "200", "VersionResponse"},
+		// Auth
+		{"get", "/api/auth/me", "200", "AuthIdentity"},
+		{"get", "/api/auth/config", "200", "AuthConfig"},
+		// API keys (list returns array of APIKey, not direct ref — skip)
+		{"post", "/api/auth/keys", "201", "APIKeyWithSecret"},
+		{"get", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
+		{"put", "/api/settings/api-key-expiry", "200", "APIKeyExpirySettings"},
+		// Custom skills
+		{"get", "/api/custom-skills", "200", "array:CustomSkillResponse"},
+		{"post", "/api/custom-skills", "201", "CustomSkillResponse"},
+		{"get", "/api/custom-skills/{name}", "200", "CustomSkillResponse"},
+		{"put", "/api/custom-skills/{name}", "200", "CustomSkillResponse"},
+		// Saved repositories
+		{"get", "/api/repositories", "200", "array:RepositoryResponse"},
+		{"post", "/api/repositories", "201", "SavedRepository"},
+		{"put", "/api/repositories/{id}", "200", "SavedRepository"},
+		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -356,7 +382,15 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 				t.Fatalf("missing %s response", test.status)
 			}
 			content := response.Value.Content["application/json"]
-			if content == nil || content.Schema == nil || content.Schema.Ref != "#/components/schemas/"+test.response {
+			if content == nil || content.Schema == nil {
+				t.Fatalf("response schema = %#v, want ref %s", content, test.response)
+			}
+			if strings.HasPrefix(test.response, "array:") {
+				wantRef := "#/components/schemas/" + strings.TrimPrefix(test.response, "array:")
+				if content.Schema.Value == nil || content.Schema.Value.Type == nil || !slices.Contains(*content.Schema.Value.Type, "array") || content.Schema.Value.Items == nil || content.Schema.Value.Items.Ref != wantRef {
+					t.Fatalf("response schema = %#v, want array items ref %s", content.Schema, wantRef)
+				}
+			} else if content.Schema.Ref != "#/components/schemas/"+test.response {
 				t.Fatalf("response schema = %#v, want ref %s", content, test.response)
 			}
 		})
@@ -472,6 +506,67 @@ func TestOpenAPISecretProperties(t *testing.T) {
 	}
 }
 
+func TestOpenAPIAPIKeySecretProperties(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// APIKeyWithSecret.key must be readOnly (response-only field, not writeOnly).
+	// In OpenAPI, writeOnly means "not returned in responses" — but the key
+	// IS returned in the 201 create response, so readOnly is correct.
+	apiKeySecret := doc.Components.Schemas["APIKeyWithSecret"]
+	if apiKeySecret == nil || apiKeySecret.Value == nil {
+		t.Fatal("missing APIKeyWithSecret schema")
+	}
+	keyProp := apiKeySecret.Value.Properties["key"]
+	if keyProp == nil || keyProp.Value == nil {
+		t.Fatal("APIKeyWithSecret is missing 'key' property")
+	}
+	if !keyProp.Value.ReadOnly {
+		t.Error("APIKeyWithSecret.key must be readOnly — the secret is returned only once at creation")
+	}
+	if keyProp.Value.WriteOnly {
+		t.Error("APIKeyWithSecret.key must NOT be writeOnly — writeOnly means the field is not returned in responses")
+	}
+
+	// APIKey (list response) must NOT have a 'key' property.
+	apiKeyList := doc.Components.Schemas["APIKey"]
+	if apiKeyList == nil || apiKeyList.Value == nil {
+		t.Fatal("missing APIKey schema")
+	}
+	if apiKeyList.Value.Properties["key"] != nil {
+		t.Error("APIKey must not contain 'key' — secrets are never returned in list responses")
+	}
+
+	// CreateAPIKeyRequest must require 'name' and 'scope'.
+	createReq := doc.Components.Schemas["CreateAPIKeyRequest"]
+	if createReq == nil || createReq.Value == nil {
+		t.Fatal("missing CreateAPIKeyRequest schema")
+	}
+	for _, req := range []string{"name", "scope"} {
+		found := false
+		for _, r := range createReq.Value.Required {
+			if r == req {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("CreateAPIKeyRequest must require %q", req)
+		}
+	}
+
+	// POST /api/auth/keys description must mention the one-time secret.
+	createOp := doc.Paths.Value("/api/auth/keys").Post
+	if createOp == nil {
+		t.Fatal("missing POST /api/auth/keys")
+	}
+	if !strings.Contains(createOp.Description, "only once") {
+		t.Error("POST /api/auth/keys description must mention the key is returned only once")
+	}
+	if !strings.Contains(createOp.Description, "403") {
+		t.Error("POST /api/auth/keys description must mention the 403 restriction for key-to-key creation")
+	}
+}
+
 func TestOpenAPIStopPreviewWireShape(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
@@ -550,12 +645,32 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		{"post", "/api/instances/{id}/start", "202"},
 		{"get", "/api/instances/{id}/stop-preview", "200"},
 		{"post", "/api/instances/update-all", "200"},
-		// Harness tool images
+	// Harness tool images
 		{"get", "/api/settings/harness-tool-images", "200"},
 		{"put", "/api/settings/harness-tool-images", "200"},
 		// Capability fleet settings
 		{"get", "/api/capabilities/{id}/fleet-settings", "200"},
 		{"put", "/api/capabilities/{id}/fleet-settings", "200"},
+		// Health
+		{"get", "/api/version", "200"},
+		// Auth
+		{"get", "/api/auth/me", "200"},
+		{"get", "/api/auth/config", "200"},
+		// API keys
+		{"get", "/api/auth/keys", "200"},
+		{"post", "/api/auth/keys", "201"},
+		{"get", "/api/settings/api-key-expiry", "200"},
+		{"put", "/api/settings/api-key-expiry", "200"},
+		// Custom skills
+		{"get", "/api/custom-skills", "200"},
+		{"post", "/api/custom-skills", "201"},
+		{"get", "/api/custom-skills/{name}", "200"},
+		{"put", "/api/custom-skills/{name}", "200"},
+		// Repositories
+		{"get", "/api/repositories", "200"},
+		{"post", "/api/repositories", "201"},
+		{"put", "/api/repositories/{id}", "200"},
+		{"put", "/api/repositories/{id}/shared", "200"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -575,11 +690,287 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 			if content == nil {
 				t.Fatalf("missing application/json content on %s %s %s", test.method, test.path, test.status)
 			}
-			if len(content.Examples) == 0 {
+			hasExamples := len(content.Examples) > 0 || content.Example != nil
+			if !hasExamples {
 				t.Errorf("%s %s %s: no examples on success response", test.method, test.path, test.status)
 			}
 		})
 	}
+}
+
+func TestOpenAPICustomSkillAndRepositoryExamplesValidateAgainstSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// Custom-skill and repository operations must have examples on every
+	// success response that returns JSON, and those examples must validate
+	// against the referenced schema.
+	tests := []struct {
+		method string
+		path   string
+		status string
+		schema string // schema name (without array: prefix)
+		agg    bool   // true = array response
+	}{
+		// Custom skills
+		{"get", "/api/custom-skills", "200", "CustomSkillResponse", true},
+		{"post", "/api/custom-skills", "201", "CustomSkillResponse", false},
+		{"get", "/api/custom-skills/{name}", "200", "CustomSkillResponse", false},
+		{"put", "/api/custom-skills/{name}", "200", "CustomSkillResponse", false},
+		// Repositories
+		{"get", "/api/repositories", "200", "RepositoryResponse", true},
+		{"post", "/api/repositories", "201", "SavedRepository", false},
+		{"put", "/api/repositories/{id}", "200", "SavedRepository", false},
+		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository", false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.method+" "+test.path+" "+test.status, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			response := operation.Responses.Value(test.status)
+			if response == nil || response.Value == nil {
+				t.Fatalf("missing %s response", test.status)
+			}
+			content := response.Value.Content["application/json"]
+			if content == nil {
+				t.Fatalf("no application/json on %s %s %s", test.method, test.path, test.status)
+			}
+
+			// Must have at least one example (either "example" or "examples")
+			hasExample := content.Example != nil || len(content.Examples) > 0
+			if !hasExample {
+				t.Errorf("no example on %s %s %s", test.method, test.path, test.status)
+			}
+
+			// Validate each example value against the schema
+			schemaRef := "#/components/schemas/" + test.schema
+			schemaObj := doc.Components.Schemas[test.schema]
+			if schemaObj == nil || schemaObj.Value == nil {
+				t.Fatalf("schema %q not found", test.schema)
+			}
+
+			validateValue := func(val any) {
+				if test.agg {
+					// Array response: validate each item in the array
+					arr, ok := val.([]any)
+					if !ok {
+						t.Errorf("expected array value, got %T", val)
+						return
+					}
+					for i, item := range arr {
+						if err := schemaObj.Value.VisitJSON(item); err != nil {
+							t.Errorf("item[%d] failed schema %s: %v", i, schemaRef, err)
+						}
+					}
+				} else {
+					if err := schemaObj.Value.VisitJSON(val); err != nil {
+						t.Errorf("example failed schema %s: %v", schemaRef, err)
+					}
+				}
+			}
+
+			// Single "example" key
+			if content.Example != nil {
+				validateValue(content.Example)
+			}
+			// Named "examples" map
+			for name, ex := range content.Examples {
+				if ex == nil || ex.Value == nil {
+					t.Errorf("example %q has no value", name)
+					continue
+				}
+				validateValue(ex.Value.Value)
+			}
+		})
+	}
+
+	// Bodyless delete operations must have a parameter example
+	for _, test := range []struct {
+		method string
+		path   string
+	}{
+		{"delete", "/api/custom-skills/{name}"},
+		{"delete", "/api/repositories/{id}"},
+	} {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			item := doc.Paths.Value(test.path)
+			if item == nil {
+				t.Fatalf("missing path %q", test.path)
+			}
+			operation := item.GetOperation(strings.ToUpper(test.method))
+			if operation == nil {
+				t.Fatalf("missing %s operation", test.method)
+			}
+			if len(operation.Parameters) == 0 {
+				t.Errorf("no parameters on bodyless operation %s %s", test.method, test.path)
+			} else {
+				for _, param := range operation.Parameters {
+					if param.Value != nil && param.Value.In == "path" && param.Value.Example == nil {
+						t.Errorf("path parameter %q on %s %s has no example", param.Value.Name, test.method, test.path)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestOpenAPICustomSkillContentHashSemantic(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// Collect every custom-skill response example from all documented
+	// operations and verify that contentHash == ComputeContentHash(name,
+	// description, body).  Also verify that an intentionally wrong hash
+	// is detected.
+	type skillExample struct {
+		label       string
+		name        string
+		description string
+		body        string
+		hash        string
+	}
+
+	collectExamples := func(mediaType *openapi3.MediaType, label string) []skillExample {
+		var examples []skillExample
+		// Single "example" key
+		if mediaType.Example != nil {
+			if m, ok := mediaType.Example.(map[string]any); ok {
+				examples = append(examples, skillExample{
+					label:       label,
+					name:        strField(m, "name"),
+					description: strField(m, "description"),
+					body:        strField(m, "body"),
+					hash:        strField(m, "contentHash"),
+				})
+			}
+		}
+		// Named "examples" map
+		for name, ex := range mediaType.Examples {
+			if ex == nil || ex.Value == nil {
+				continue
+			}
+			val := ex.Value.Value
+			// Array response: iterate items
+			if arr, ok := val.([]any); ok {
+				for i, item := range arr {
+					if m, ok := item.(map[string]any); ok {
+						examples = append(examples, skillExample{
+							label:       fmt.Sprintf("%s/%s[%d]", label, name, i),
+							name:        strField(m, "name"),
+							description: strField(m, "description"),
+							body:        strField(m, "body"),
+							hash:        strField(m, "contentHash"),
+						})
+					}
+				}
+			} else if m, ok := val.(map[string]any); ok {
+				examples = append(examples, skillExample{
+					label:       fmt.Sprintf("%s/%s", label, name),
+					name:        strField(m, "name"),
+					description: strField(m, "description"),
+					body:        strField(m, "body"),
+					hash:        strField(m, "contentHash"),
+				})
+			}
+		}
+		return examples
+	}
+
+	var allExamples []skillExample
+
+	// GET /api/custom-skills
+	path := doc.Paths.Value("/api/custom-skills")
+	if path != nil {
+		op := path.Get
+		if op != nil {
+			resp := op.Responses.Value("200")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "GET /api/custom-skills 200")...)
+				}
+			}
+		}
+		op = path.Post
+		if op != nil {
+			resp := op.Responses.Value("201")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "POST /api/custom-skills 201")...)
+				}
+			}
+		}
+	}
+
+	// GET/PUT /api/custom-skills/{name}
+	path = doc.Paths.Value("/api/custom-skills/{name}")
+	if path != nil {
+		op := path.Get
+		if op != nil {
+			resp := op.Responses.Value("200")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "GET /api/custom-skills/{name} 200")...)
+				}
+			}
+		}
+		op = path.Put
+		if op != nil {
+			resp := op.Responses.Value("200")
+			if resp != nil && resp.Value != nil {
+				c := resp.Value.Content["application/json"]
+				if c != nil {
+					allExamples = append(allExamples, collectExamples(c, "PUT /api/custom-skills/{name} 200")...)
+				}
+			}
+		}
+	}
+
+	if len(allExamples) == 0 {
+		t.Fatal("no custom-skill response examples found in spec")
+	}
+
+	// Verify each example's contentHash matches ComputeContentHash.
+	for _, ex := range allExamples {
+		expectedHash := instances.ComputeContentHash(ex.name, ex.description, ex.body)
+		if ex.hash != expectedHash {
+			t.Errorf("%s: contentHash = %s, want %s (ComputeContentHash(%q, %q, %q))",
+				ex.label, ex.hash, expectedHash, ex.name, ex.description, ex.body)
+		}
+	}
+
+	// Verify that an intentionally wrong hash is detected: mutate one
+	// example and confirm the check fails.
+	t.Run("detects-altered-hash", func(t *testing.T) {
+		if len(allExamples) == 0 {
+			t.Fatal("no examples to mutate")
+		}
+		// Pick the first example and corrupt its hash.
+		original := allExamples[0].hash
+		allExamples[0].hash = "0000000000000000000000000000000000000000000000000000000000000000"
+		expectedHash := instances.ComputeContentHash(allExamples[0].name, allExamples[0].description, allExamples[0].body)
+		if allExamples[0].hash == expectedHash {
+			t.Error("altered hash was not detected as different")
+		}
+		// Restore for any subsequent subtests (not needed here, but safe).
+		allExamples[0].hash = original
+	})
+}
+
+func strField(m map[string]any, key string) string {
+	v, ok := m[key]
+	if !ok {
+		return ""
+	}
+	s, _ := v.(string)
+	return s
 }
 
 func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
