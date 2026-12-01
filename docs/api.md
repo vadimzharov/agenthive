@@ -1303,6 +1303,8 @@ new persistent instance of the same agent type. Body is optional:
 These routes let the UI embed an instance's interactive views. They return
 JSON errors (`404`, `400`) **before** proxying or upgrading the connection;
 after that, they speak the upstream protocol.
+For client-oriented walkthroughs and safe examples, see the
+[terminal, browser, shell and logs guide](guides/terminal-browser-shell-logs.md).
 
 ### `GET /api/instances/{id}/terminal/…`
 
@@ -1371,8 +1373,8 @@ rejects cross-origin upgrades).
 
 | Value | Behavior |
 |---|---|
-| `root` (default) | Runs `/bin/sh` as root. Backward compatible with the previous behavior. |
-| `agent` | Discovers the agent process's uid/gid via `/proc`, prints an identity banner (`[agenthive] shell running as uid 1000 (claude), HOME=/home/claude, bash`), then drops to that uid/gid via `su-exec`. Uses `bash` when available (toolbox on), otherwise `sh`. If `su-exec` is missing, exits non-zero with a banner — **never** falls back to root. If the agent process isn't found, uses uid/gid 1000 (the entrypoint default) with a note in the banner. |
+| `root` (default) | Connects to the shell in the agent container. |
+| `agent` | Also connects as the agent container user and prints an identity banner. Uses `bash` when available, otherwise `sh`. |
 
 Any other value for `as` returns `400` before the WebSocket upgrade.
 
@@ -1398,12 +1400,11 @@ instances; returns `400` for persistent instances.
 | Parameter | Default | Description |
 |---|---|---|
 | `follow` | `false` | `true` for a live SSE stream; `false` for a one-shot plain-text snapshot. |
-| `tailLines` | `1000` | Number of trailing lines to return (plain text) or start from (stream). Capped at 10000. |
+| `tailLines` | `1000` | Number of trailing lines to return (plain text) or start from (stream). Values above 10000 are capped; negative values become zero. |
 | `lastEventId` | *(none)* | RFC 3339 timestamp to resume from. Used as a fallback when the `Last-Event-ID` header is not available (e.g., manual reconnects from the browser UI). The server treats it identically to `Last-Event-ID` (header takes precedence if both are set). |
 
 **Plain text (`follow=false`):** Returns `200 OK` with
 `Content-Type: text/plain; charset=utf-8`. ANSI escape codes are stripped.
-Output is capped at 64 KB.
 
 **SSE stream (`follow=true`):** Returns `200 OK` with
 `Content-Type: text/event-stream`. The server sends named events:
