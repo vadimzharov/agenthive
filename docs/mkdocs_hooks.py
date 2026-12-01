@@ -176,6 +176,13 @@ def on_post_build(config):
                 lines.append(f"{indent}- [{entry_title}]({src_uri})")
             lines.append("")
 
+    lines.extend([
+        "### API specification",
+        "",
+        "- [Current incomplete OpenAPI spec](https://$AGENTHIVE_URL/api/openapi.json) — machine-readable JSON served by your AgentHive installation, not by the static GitHub Pages documentation site; replace `$AGENTHIVE_URL` with your installation URL.",
+        "",
+    ])
+
     llms_path = os.path.join(site_dir, "llms.txt")
     with open(llms_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

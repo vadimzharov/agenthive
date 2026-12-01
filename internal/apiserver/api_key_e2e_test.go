@@ -34,7 +34,10 @@ func newAPIKeyE2EServer(t *testing.T, k8s *fake.Clientset, dyn *dynamicfake.Fake
 	credentialManager := credentials.NewManager(k8s, apiKeyE2ENamespace)
 	customSkills := instances.NewCustomSkillManager(k8s, apiKeyE2ENamespace)
 	provisioner := instances.NewProvisioner(k8s, dyn, nil, nil, store, credentialManager, settings, nil, instances.DefaultConfig(), customSkills)
-	server := New(provisioner, credentialManager, settings, customSkills, "/dev/null", []byte("test-key-must-be-32-bytes-long!!"))
+	server, err := New(provisioner, credentialManager, settings, customSkills, "/dev/null", []byte("test-key-must-be-32-bytes-long!!"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	server.auditLogger = audit
 	return server
 }

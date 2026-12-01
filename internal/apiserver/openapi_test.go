@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
+	"testing/fstest"
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
@@ -528,16 +530,26 @@ func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
 	}
 }
 
-func TestHandleOpenAPIJSON(t *testing.T) {
+func newOpenAPITestServer(t *testing.T) *Server {
+	t.Helper()
+	spec, err := openAPISpecJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
 	s := &Server{
-		mux:           http.NewServeMux(),
-		authenticator: &NoneAuthenticator{},
-		authMode:      AuthModeNone,
-		auditLogger:   nil,
-		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
-		browserAuth:   map[string]browserAuthEntry{},
+		mux:             http.NewServeMux(),
+		authenticator:   &NoneAuthenticator{},
+		authMode:        AuthModeNone,
+		proxyTokenKey:   []byte("test-key-must-be-32-bytes-long!!"),
+		browserAuth:     map[string]browserAuthEntry{},
+		openAPISpecJSON: string(spec),
 	}
 	s.routes()
+	return s
+}
+
+func TestHandleOpenAPIJSON(t *testing.T) {
+	s := newOpenAPITestServer(t)
 	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, req)
@@ -559,15 +571,7 @@ func TestHandleOpenAPIJSON(t *testing.T) {
 }
 
 func TestHandleOpenAPIJSONNoAuthRequired(t *testing.T) {
-	s := &Server{
-		mux:           http.NewServeMux(),
-		authenticator: &NoneAuthenticator{},
-		authMode:      AuthModeNone,
-		auditLogger:   nil,
-		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
-		browserAuth:   map[string]browserAuthEntry{},
-	}
-	s.routes()
+	s := newOpenAPITestServer(t)
 	// No identity set — public route should still work.
 	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
 	rec := httptest.NewRecorder()
@@ -578,15 +582,7 @@ func TestHandleOpenAPIJSONNoAuthRequired(t *testing.T) {
 }
 
 func TestHandleOpenAPIJSONValidJSON(t *testing.T) {
-	s := &Server{
-		mux:           http.NewServeMux(),
-		authenticator: &NoneAuthenticator{},
-		authMode:      AuthModeNone,
-		auditLogger:   nil,
-		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
-		browserAuth:   map[string]browserAuthEntry{},
-	}
-	s.routes()
+	s := newOpenAPITestServer(t)
 	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, req)
@@ -603,18 +599,13 @@ func TestHandleOpenAPIJSONValidJSON(t *testing.T) {
 	if paths, ok := parsed["paths"].(map[string]any); !ok || len(paths) == 0 {
 		t.Error("paths is missing or empty")
 	}
+	if !strings.Contains(string(rec.Body.Bytes()), "current incomplete OpenAPI") {
+		t.Error("spec response does not state that the API document is incomplete")
+	}
 }
 
 func TestHandleOpenAPIJSONNoSecretsLeaked(t *testing.T) {
-	s := &Server{
-		mux:           http.NewServeMux(),
-		authenticator: &NoneAuthenticator{},
-		authMode:      AuthModeNone,
-		auditLogger:   nil,
-		proxyTokenKey: []byte("test-key-must-be-32-bytes-long!!"),
-		browserAuth:   map[string]browserAuthEntry{},
-	}
-	s.routes()
+	s := newOpenAPITestServer(t)
 	req := httptest.NewRequest("GET", "/api/openapi.json", nil)
 	rec := httptest.NewRecorder()
 	s.mux.ServeHTTP(rec, req)
@@ -629,6 +620,58 @@ func TestHandleOpenAPIJSONNoSecretsLeaked(t *testing.T) {
 		if strings.Contains(body, pattern) {
 			t.Errorf("response contains potential secret pattern %q", pattern)
 		}
+	}
+}
+
+func TestHandleOpenAPIJSONConcurrentAndRepeated(t *testing.T) {
+	s := newOpenAPITestServer(t)
+	want := s.openAPISpecJSON
+	const requests = 32
+	var wg sync.WaitGroup
+	for i := 0; i < requests; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			rec := httptest.NewRecorder()
+			s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+			if rec.Code != http.StatusOK {
+				t.Errorf("status = %d, want 200", rec.Code)
+				return
+			}
+			if got := rec.Body.String(); got != want {
+				t.Errorf("response differs from immutable precomputed JSON")
+			}
+		}()
+	}
+	wg.Wait()
+	for i := 0; i < requests; i++ {
+		rec := httptest.NewRecorder()
+		s.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
+		if got := rec.Body.String(); got != want {
+			t.Fatalf("repeated response differs from immutable precomputed JSON")
+		}
+	}
+}
+
+func TestOpenAPISpecJSONFromErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data string
+		want string
+	}{
+		{name: "missing embedded file", want: "reading embedded spec"},
+		{name: "invalid YAML", data: "invalid: [", want: "parsing embedded spec"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			specFS := fstest.MapFS{}
+			if tc.name != "missing embedded file" {
+				specFS["openapi.yaml"] = &fstest.MapFile{Data: []byte(tc.data)}
+			}
+			_, err := openAPISpecJSONFrom(specFS)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want containing %q", err, tc.want)
+			}
+		})
 	}
 }
 
