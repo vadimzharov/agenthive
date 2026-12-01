@@ -195,7 +195,7 @@ paths:
         key and then trying to create another returns `403`. Name must be
         1-64 printable characters. Scope must be `full` or `read-only`.
         The per-user quota is 10 active keys. If `expiresAt` is omitted,
-        the server applies the configured default (90 days). Maximum
+        the server applies the configured default (30 days). Maximum
         expiry is configurable (default 90 days). Returns `404` when
         `auth.mode=none`.
       tags:
@@ -2405,10 +2405,10 @@ components:
       description: >
         API key with the secret value, returned **only once** in the
         `POST /api/auth/keys` create response (`201`). The `key` field
-        is `writeOnly` — it must be stored securely by the caller at
-        this point. The secret is a SHA-256 hashed digest stored on the
-        server and can never be retrieved again. Format:
-        `ahk_<24-hex-id>_<base64url-secret>`.
+        is `readOnly` — it appears only in the creation response and
+        must be stored securely by the caller at that point. The secret
+        is a SHA-256 hashed digest stored on the server and can never
+        be retrieved again. Format: `ahk_<24-hex-id>_<base64url-secret>`.
       properties:
         id:
           type: string
@@ -2421,8 +2421,10 @@ components:
           type: string
           description: >
             Full API key value including secret. Returned only at
-            creation time. Format: `ahk_<id>_<secret>`.
-          writeOnly: true
+            creation time (`201`). The value is `readOnly` — it appears
+            in the response but must not be sent back in requests.
+            Format: `ahk_<id>_<secret>`.
+          readOnly: true
         owner:
           type: string
           description: Owner subject (e.g. `local:alice`).
@@ -2462,7 +2464,7 @@ components:
       description: >
         Request body for creating a new API key. `name` and `scope` are
         required. `expiresAt` is optional — if omitted, the server uses
-        the configured default (90 days). Name must be 1-64 printable
+        the configured default (30 days). Name must be 1-64 printable
         characters. Scope must be `full` or `read-only`.
       properties:
         name:
@@ -2480,7 +2482,7 @@ components:
           description: >
             Optional explicit expiry time (RFC3339). Must be in the
             future and within the admin-configured maximum (default 90
-            days). Omit to use the server default.
+            days). Omit to use the server default (30 days).
       required:
         - name
         - scope
@@ -2496,7 +2498,7 @@ components:
           type: integer
           format: int32
           minimum: 1
-          description: Default expiry period in days (default 90).
+          description: Default expiry period in days (default 30).
         maxExpiryDays:
           type: integer
           format: int32
@@ -4276,17 +4278,17 @@ components:
       value:
         id: "a1b2c3d4e5f6a1b2c3d4e5f6"
         name: ci-pipeline
-        key: "ahk_a1b2c3d4e5f6a1b2c3d4e5f6_dGVzdHNlY3JldEtleQ"
+        key: "ahk_a1b2c3d4e5f6a1b2c3d4e5f6_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
         owner: "local:alice"
         scope: full
         createdAt: "2026-01-02T03:04:05Z"
-        expiresAt: "2026-04-02T03:04:05Z"
+        expiresAt: "2026-02-01T03:04:05Z"
         status: active
 
     APIKeyExpiryDefaults:
       summary: Default expiry settings
       value:
-        defaultExpiryDays: 90
+        defaultExpiryDays: 30
         maxExpiryDays: 90
 
     APIKeyExpiryCustom:

@@ -15,6 +15,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
+	"github.com/vadimzharov/agenthive/internal/apikeys"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -2679,9 +2680,9 @@ func TestSchemaDrift_APIKeyWithSecret(t *testing.T) {
 	if sp.Properties["key"] == nil {
 		t.Error("APIKeyWithSecret is missing 'key' property")
 	} else {
-		// key must be writeOnly.
-		if !sp.Properties["key"].Value.WriteOnly {
-			t.Error("APIKeyWithSecret.key must be writeOnly")
+		// key must be readOnly (response-only field).
+		if !sp.Properties["key"].Value.ReadOnly {
+			t.Error("APIKeyWithSecret.key must be readOnly")
 		}
 	}
 
@@ -2695,6 +2696,58 @@ func TestSchemaDrift_APIKeyWithSecret(t *testing.T) {
 		if sp.Properties[field] == nil {
 			t.Errorf("APIKeyWithSecret is missing %q", field)
 		}
+	}
+}
+
+func TestSchemaDrift_APIKeyExampleIsValid(t *testing.T) {
+	doc := loadSpec(t)
+
+	// The APIKeyCreated example key must parse with the actual apikeys.ParseKey.
+	apiKeyCreatedEx := doc.Components.Examples["APIKeyCreated"]
+	if apiKeyCreatedEx == nil || apiKeyCreatedEx.Value == nil {
+		t.Fatal("missing APIKeyCreated example")
+	}
+	exMap, ok := apiKeyCreatedEx.Value.Value.(map[string]any)
+	if !ok {
+		t.Fatal("APIKeyCreated example is not a map")
+	}
+	keyVal, ok := exMap["key"].(string)
+	if !ok {
+		t.Fatal("APIKeyCreated.key is not a string")
+	}
+	_, _, parsed := apikeys.ParseKey(keyVal)
+	if !parsed {
+		t.Errorf("APIKeyCreated example key %q does not parse with apikeys.ParseKey", keyVal)
+	}
+}
+
+func TestSchemaDrift_APIKeyExpiryDefaultsMatchConstants(t *testing.T) {
+	doc := loadSpec(t)
+
+	// APIKeyExpiryDefaults example must match the Go constants.
+	defEx := doc.Components.Examples["APIKeyExpiryDefaults"]
+	if defEx == nil || defEx.Value == nil {
+		t.Fatal("missing APIKeyExpiryDefaults example")
+	}
+	defMap, ok := defEx.Value.Value.(map[string]any)
+	if !ok {
+		t.Fatal("APIKeyExpiryDefaults example is not a map")
+	}
+
+	defaultDays, ok := defMap["defaultExpiryDays"].(float64)
+	if !ok {
+		t.Fatal("APIKeyExpiryDefaults.defaultExpiryDays is not a number")
+	}
+	if int(defaultDays) != apikeys.DefaultExpiryDays {
+		t.Errorf("APIKeyExpiryDefaults.defaultExpiryDays = %d, want %d (apikeys.DefaultExpiryDays)", int(defaultDays), apikeys.DefaultExpiryDays)
+	}
+
+	maxDays, ok := defMap["maxExpiryDays"].(float64)
+	if !ok {
+		t.Fatal("APIKeyExpiryDefaults.maxExpiryDays is not a number")
+	}
+	if int(maxDays) != apikeys.MaxExpiryDays {
+		t.Errorf("APIKeyExpiryDefaults.maxExpiryDays = %d, want %d (apikeys.MaxExpiryDays)", int(maxDays), apikeys.MaxExpiryDays)
 	}
 }
 

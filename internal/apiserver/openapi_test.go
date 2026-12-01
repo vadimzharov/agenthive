@@ -481,7 +481,9 @@ func TestOpenAPISecretProperties(t *testing.T) {
 func TestOpenAPIAPIKeySecretProperties(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 
-	// APIKeyWithSecret.key must be writeOnly.
+	// APIKeyWithSecret.key must be readOnly (response-only field, not writeOnly).
+	// In OpenAPI, writeOnly means "not returned in responses" — but the key
+	// IS returned in the 201 create response, so readOnly is correct.
 	apiKeySecret := doc.Components.Schemas["APIKeyWithSecret"]
 	if apiKeySecret == nil || apiKeySecret.Value == nil {
 		t.Fatal("missing APIKeyWithSecret schema")
@@ -490,8 +492,11 @@ func TestOpenAPIAPIKeySecretProperties(t *testing.T) {
 	if keyProp == nil || keyProp.Value == nil {
 		t.Fatal("APIKeyWithSecret is missing 'key' property")
 	}
-	if !keyProp.Value.WriteOnly {
-		t.Error("APIKeyWithSecret.key must be writeOnly — the secret is returned only once at creation")
+	if !keyProp.Value.ReadOnly {
+		t.Error("APIKeyWithSecret.key must be readOnly — the secret is returned only once at creation")
+	}
+	if keyProp.Value.WriteOnly {
+		t.Error("APIKeyWithSecret.key must NOT be writeOnly — writeOnly means the field is not returned in responses")
 	}
 
 	// APIKey (list response) must NOT have a 'key' property.
