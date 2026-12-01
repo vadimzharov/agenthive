@@ -22,15 +22,50 @@ def _is_dir_ancestor(candidate, root):
             candidate.startswith(root + "\\\\"))
 
 
+def _load_embedded_spec():
+    """Load the embedded OpenAPI spec JSON from the Go source tree.
+
+    Returns the spec as a JSON string, or None if not found.
+    """
+    # The spec is at api/openapi/openapi.yaml in the repo root.
+    # We need to find the repo root relative to docs_dir.
+    import subprocess
+    try:
+        repo_root = subprocess.check_output(
+            ["git", "rev-parse", "--show-toplevel"],
+            stderr=subprocess.DEVNULL, text=True, timeout=5
+        ).strip()
+    except (subprocess.SubprocessError, FileNotFoundError):
+        repo_root = None
+
+    if repo_root:
+        spec_yaml = os.path.join(repo_root, "api", "openapi", "openapi.yaml")
+        if os.path.isfile(spec_yaml):
+            try:
+                import yaml
+                with open(spec_yaml, encoding="utf-8") as f:
+                    spec_data = yaml.safe_load(f)
+                import json
+                return json.dumps(spec_data, separators=(",", ":"))
+            except Exception:
+                pass
+    return None
+
+
 def _generate_viewer(docs_dir, site_dir):
     """Generate the interactive API viewer HTML from a template.
 
-    Reads ``docs/api/reference.html.template`` and replaces the
-    ``{{TRY_IT_ENABLED}}`` placeholder with ``true`` or ``false`` based
-    on the ``AGENTHIVE_DOCS_TRY_IT`` environment variable.
+    Reads ``docs/api/reference.html.template`` and injects:
+    - ``BASE_PATH``: relative prefix for the site (empty for built-in,
+      computed from ``config.site_url`` or ``config.extra`` for Pages).
+    - ``TRY_IT_ENABLED``: ``true`` for built-in, ``false`` for Pages.
+    - ``SPEC_CONTENT``: embedded OpenAPI spec JSON for static Pages builds,
+      or empty string for built-in (which fetches from the live API).
 
-    * Built-in docs (live instance): try-it enabled (default).
-    * GitHub Pages static build: try-it disabled (AGENTHIVE_DOCS_TRY_IT=0).
+    * Built-in docs (live instance): try-it enabled, fetches spec from
+      ``/api/openapi.json``, base path is empty.
+    * GitHub Pages static build: try-it disabled, spec embedded inline,
+      base path computed from project prefix.
     """
     template_path = os.path.join(docs_dir, "api", "reference.html.template")
     if not os.path.isfile(template_path):
@@ -44,7 +79,30 @@ def _generate_viewer(docs_dir, site_dir):
     try_it = os.environ.get("AGENTHIVE_DOCS_TRY_IT", "1")
     enabled = "true" if try_it not in ("0", "false", "") else "false"
 
-    html = template.replace("{{TRY_IT_ENABLED}}", enabled)
+    # Base path: empty for built-in (served at /docs/), computed for Pages.
+    # For Pages under a project prefix like /agenthive/, base path is the
+    # relative prefix from the viewer page back to the site root.
+    # The viewer lives at api/reference/index.html, so we need ../../ to
+    # reach the site root for asset resolution.
+    if enabled == "false":
+        # Static Pages build: assets are served from the project root.
+        # From api/reference/, we need ../../docs/js/ for assets.
+        base_path = ".."
+    else:
+        # Built-in docs: served at /docs/, assets at /docs/js/.
+        base_path = ""
+
+    # Spec content: embedded JSON for Pages, null for built-in.
+    spec_content = "null"
+    if enabled == "false":
+        spec_json = _load_embedded_spec()
+        if spec_json:
+            spec_content = spec_json
+
+    html = template
+    html = html.replace("{{BASE_PATH}}", base_path)
+    html = html.replace("{{TRY_IT_ENABLED}}", enabled)
+    html = html.replace("{{SPEC_CONTENT}}", spec_content)
 
     dest_dir = os.path.join(site_dir, "api", "reference")
     os.makedirs(dest_dir, exist_ok=True)

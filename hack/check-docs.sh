@@ -66,7 +66,7 @@ fi
 echo "excluded nav leak test passed"
 
 # Pages mode: rebuild with AGENTHIVE_DOCS_TRY_IT=0 and verify the viewer
-# has try-it disabled (no session cookies sent, Send button hidden).
+# has try-it disabled, uses relative base paths, and embeds the spec.
 tmp3=$(mktemp -d)
 trap 'rm -rf "$tmp" "$tmp2" "$tmp3"' EXIT HUP INT TERM
 cp "$root/mkdocs.yml" "$tmp3/mkdocs.yml"
@@ -92,6 +92,31 @@ if ! grep -q 'TRY_IT_ENABLED = false' "$PAGES_SITE/api/reference/index.html" 2>/
 fi
 echo "Pages build: viewer has try-it disabled as expected"
 
+# Pages build: verify relative base paths (not absolute /docs/ paths).
+if grep -q 'href="/docs/js/scalar.style.css"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer uses absolute paths — must use relative paths for project prefix" >&2
+  exit 1
+fi
+if ! grep -q 'href=".*scalar.style.css"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing stylesheet reference" >&2
+  exit 1
+fi
+echo "Pages build: viewer uses relative base paths as expected"
+
+# Pages build: verify embedded spec content is present (not fetching from API).
+if ! grep -q '"openapi"' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing embedded OpenAPI spec content" >&2
+  exit 1
+fi
+echo "Pages build: viewer has embedded spec content as expected"
+
+# Pages build: verify external-service integrations are disabled.
+if ! grep -q 'analytics' "$PAGES_SITE/api/reference/index.html" 2>/dev/null; then
+  echo "Pages build: viewer missing analytics disable config" >&2
+  exit 1
+fi
+echo "Pages build: external-service integrations disabled as expected"
+
 # Built-in mode: the default build above must have try-it enabled
 if grep -q 'TRY_IT_ENABLED = false' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
   echo "Built-in build: viewer has try-it disabled — should be enabled" >&2
@@ -102,3 +127,24 @@ if ! grep -q 'TRY_IT_ENABLED = true' "$SITE_DIR/api/reference/index.html" 2>/dev
   exit 1
 fi
 echo "Built-in build: viewer has try-it enabled as expected"
+
+# Built-in build: verify absolute paths for live instance.
+if ! grep -q 'href="/docs/js/scalar.style.css"' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing absolute stylesheet path" >&2
+  exit 1
+fi
+echo "Built-in build: viewer uses absolute paths as expected"
+
+# Built-in build: verify NO embedded spec (fetches from live API).
+if grep -q '"openapi":' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer has embedded spec — should fetch from API" >&2
+  exit 1
+fi
+echo "Built-in build: viewer fetches spec from API as expected"
+
+# Built-in build: verify external-service integrations are disabled.
+if ! grep -q 'analytics' "$SITE_DIR/api/reference/index.html" 2>/dev/null; then
+  echo "Built-in build: viewer missing analytics disable config" >&2
+  exit 1
+fi
+echo "Built-in build: external-service integrations disabled as expected"

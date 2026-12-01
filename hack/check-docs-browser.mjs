@@ -109,6 +109,28 @@ try {
     if (!scalarLoaded) {
       throw new Error(`${name}: Scalar not loaded on API reference viewer page`);
     }
+
+    // Verify external-service controls (Share, Deploy API, Ask AI, Scalar links) are absent or inert.
+    const externalControls = await page.evaluate(() => {
+      const body = document.body.textContent || '';
+      const found = [];
+      // Check for Scalar-branded external action text.
+      const patterns = [
+        'Share', 'Deploy API', 'Ask AI', 'scalar.com', 'scalar',
+      ];
+      // Look for buttons/links with these labels that could transmit data.
+      const buttons = Array.from(document.querySelectorAll('button, a, [role="button"]'));
+      for (const btn of buttons) {
+        const text = (btn.textContent || '').trim().toLowerCase();
+        if (text.includes('share') || text.includes('deploy') || text.includes('ask ai') || text.includes('scalar')) {
+          found.push(btn.outerHTML.slice(0, 200));
+        }
+      }
+      return found;
+    });
+    if (externalControls.length > 0) {
+      throw new Error(`${name}: viewer contains external-service controls:\n${externalControls.join('\n')}`);
+    }
     if (!legacyShim) {
       const workerMessage = page.evaluate(() => new Promise((resolveMessage, rejectMessage) => {
         if (!window.IFrameWorker) return rejectMessage(new Error('local iframe worker shim was not loaded'));

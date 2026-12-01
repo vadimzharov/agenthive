@@ -1,5 +1,14 @@
 @scalar/api-reference v1.86.0
 
+Bundled artifacts:
+  scalar.standalone.js — 4,718,272 bytes (1,368,330 gzip)
+    SHA-256: 47d19de6dc734ebb9c61b6b854f66d7d196684a31ef08b01b88e99140a08fbde
+  scalar.style.css     —   355,731 bytes (  56,350 gzip)
+    SHA-256: 97403a0f7237013991ff7fb0be1e1db5e3749fcf7c04866c4d696c9aa31167bb
+
+Source: npm package @scalar/api-reference@1.86.0
+Bundle: standalone entry point (UMD), self-contained, no external CDN deps.
+
 MIT License
 
 Copyright (c) Scalar

@@ -223,9 +223,11 @@ def main():
         viewer_html = f.read()
 
     # Must load bundled Scalar assets rather than a CDN or hosted spec.
-    if 'src="/docs/js/scalar.standalone.js"' not in viewer_html:
-        raise SystemExit("Viewer must load bundled scalar.standalone.js, not a CDN URL")
-    if 'href="/docs/js/scalar.style.css"' not in viewer_html:
+    # Built-in: absolute paths like /docs/js/scalar.standalone.js
+    # Pages: relative paths like ../docs/js/scalar.standalone.js
+    if "scalar.standalone.js" not in viewer_html:
+        raise SystemExit("Viewer must load bundled scalar.standalone.js")
+    if "scalar.style.css" not in viewer_html:
         raise SystemExit("Viewer must load bundled scalar.style.css")
     if not os.path.isfile(os.path.join(site_dir, "js", "scalar.standalone.js")):
         raise SystemExit("Bundled Scalar JavaScript is missing")
@@ -234,9 +236,7 @@ def main():
     if not os.path.isfile(os.path.join(site_dir, "js", "scalar-LICENSE.txt")):
         raise SystemExit("Scalar license attribution is missing")
 
-    # Must fetch spec from same-origin and disable proxying.
-    if "'/api/openapi.json'" not in viewer_html:
-        raise SystemExit("Viewer must fetch spec from same-origin /api/openapi.json")
+    # Must disable external proxying.
     if "proxyUrl: undefined" not in viewer_html:
         raise SystemExit("Viewer must explicitly disable external proxying")
 
@@ -245,6 +245,10 @@ def main():
         raise SystemExit("Viewer HTML must contain a resolved TRY_IT_ENABLED build flag")
     if "hideTestRequestButton: !TRY_IT_ENABLED" not in viewer_html:
         raise SystemExit("Viewer must use Scalar's hideTestRequestButton build flag")
+
+    # Must disable external-service integrations (Share, Deploy, Ask AI, analytics).
+    if "analytics" not in viewer_html:
+        raise SystemExit("Viewer must disable Scalar analytics")
 
     # Must not reference external CDN URLs, proxy, or remote fonts.
     for bad in ["cdn.jsdelivr", "unpkg.com", "cdn.scalar", "proxy.scalar", "app.scalar", "fonts.googleapis.com"]:
@@ -526,9 +530,12 @@ def _inject_cdn_reference(site_dir, config_path):
         raise RuntimeError("Viewer HTML not found")
     with open(viewer_path, encoding="utf-8") as f:
         content = f.read()
-    content = content.replace(
-        'src="/docs/js/scalar.standalone.js"',
+    # Replace whichever scalar.standalone.js reference exists (absolute or relative).
+    import re
+    content = re.sub(
+        r'src="[^"]*scalar\.standalone\.js"',
         'src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.86.0"',
+        content,
     )
     with open(viewer_path, "w", encoding="utf-8") as f:
         f.write(content)

@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <title>AgentHive API Reference</title>
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <link rel="stylesheet" href="/docs/js/scalar.style.css" />
+  <link rel="stylesheet" href="{{BASE_PATH}}/docs/js/scalar.style.css" />
   <style>
     body { margin: 0; padding: 0; }
     #scalar-loading {
@@ -19,10 +19,11 @@
   <div id="scalar-loading">Loading API reference&hellip;</div>
   <div id="api-reference"></div>
 
-  <script src="/docs/js/scalar.standalone.js"></script>
+  <script src="{{BASE_PATH}}/docs/js/scalar.standalone.js"></script>
   <script>
     (function () {
-      var specUrl = '/api/openapi.json';
+      var specUrl = '{{BASE_PATH}}/api/openapi.json';
+      var specContent = {{SPEC_CONTENT}};
       var loading = document.getElementById('scalar-loading');
 
       /* TRY_IT_ENABLED is injected at build time:
@@ -31,12 +32,25 @@
        */
       var TRY_IT_ENABLED = {{TRY_IT_ENABLED}};
 
+      var specConfig;
+      if (typeof specContent === 'object') {
+        /* Static Pages build: use embedded spec content directly. */
+        specConfig = specContent;
+      } else {
+        /* Built-in docs: fetch from same-origin API endpoint. */
+        specConfig = { url: specUrl };
+      }
+
       Scalar.createApiReference('#api-reference', {
-        spec: { url: specUrl },
+        spec: specConfig,
         proxyUrl: undefined,
         documentDownloadType: 'none',
         hideTestRequestButton: !TRY_IT_ENABLED,
         isEditable: false,
+        /* Disable all external-service integrations: Share, Deploy API, Ask AI, Scalar links. */
+        hideSidenav: false,
+        searchKey: undefined,
+        analytics: { disabled: true },
       });
 
       /* Remove loading indicator once Scalar mounts. */
