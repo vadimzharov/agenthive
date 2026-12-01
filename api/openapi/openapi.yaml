@@ -2541,8 +2541,8 @@ paths:
                     settings:
                       - {key: web, type: surface, label: Web UI, password: true, hostSuffix: browser}
                     fleetSettings:
-                      - {key: image, type: image, default: {repository: browser, tag: stable}}
-                      - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: 2Gi}}}
+                      - {key: image, type: image, default: {repository: ghcr.io/vadimzharov/agenthive-browser, tag: v0.1.0}}
+                      - {key: resources, type: resources, default: {requests: {cpu: 200m, memory: 512Mi}, limits: {memory: 2Gi}}}
                       - {key: label, type: string, label: Hive label, default: WEB, max: 6}
                     available: true
         "400":
@@ -2604,8 +2604,8 @@ paths:
                 adds: {sidecars: [], namespaces: [], podSecurity: "", surfaces: [ide]}
                 settings: []
                 fleetSettings:
-                  - {key: image, type: image, default: {repository: code-server, tag: stable}}
-                  - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 1Gi}, limits: {memory: 2Gi}}}
+                  - {key: image, type: image, default: {repository: example/code-server, tag: stable}}
+                  - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 512Mi}, limits: {memory: 1Gi}}}
                 available: true
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2817,14 +2817,21 @@ paths:
                 source: builtin
                 displayName: Docker build
                 category: Build & ship
-                hiveLabel: "bld"
-                summary: Build and push container images
+                hiveLabel: BK
+                summary: A buildkitd daemon for building and pushing container images
                 requires: {toolbox: true, adminOnly: false}
                 compatibility: {agentTypes: ["*"], modes: [persistent, task]}
                 adds: {sidecars: [], namespaces: [hive-<id>-build], podSecurity: "", surfaces: []}
                 skill: {name: buildkitd, content: "# Buildkit"}
-                settings: []
-                fleetSettings: []
+                settings:
+                  - {key: registryCredentialIds, type: credentialRefs, credentialType: registry, label: Registry credentials}
+                fleetSettings:
+                  - {key: image, type: image, default: {repository: moby/buildkit, tag: latest}}
+                  - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 1Gi}, limits: {cpu: 2, memory: 4Gi}}}
+                  - {key: isolation, type: enum, default: rootless, values: [rootless, kata, privileged]}
+                  - {key: userNamespace, type: bool, default: true}
+                  - {key: runtimeClassName, type: string}
+                  - {key: label, type: string, label: Hive label, default: BK, max: 6}
                 available: true
         "400":
           $ref: "#/components/responses/BadRequest"
