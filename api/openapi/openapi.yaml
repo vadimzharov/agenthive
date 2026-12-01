@@ -2877,10 +2877,11 @@ components:
       description: >
         Edit session identity and timing. Never contains file contents:
         the terminal WebSocket is the only way into a session's files.
+        `name` is the saved config's stable ID, not its display name.
       properties:
         name:
           type: string
-          description: Saved config name.
+          description: Stable ID of the saved config being edited.
         agentType:
           type: string
           enum: [opencode, claude, codex]
@@ -3137,7 +3138,7 @@ components:
     EditSessionOpen:
       summary: Edit session open
       value:
-        name: my-config
+        name: rm9m2vtwbbj8
         agentType: opencode
         startedAt: "2026-01-02T03:04:05Z"
         expiresAt: "2026-01-02T04:04:05Z"
