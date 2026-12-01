@@ -61,16 +61,8 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"PUT /api/settings/litellm-endpoints":             {"PUT /api/settings/litellm-endpoints", "settings alias"},
 	"GET /api/settings/user-field-gating":             {"GET /api/settings/user-field-gating", "settings"},
 	"PUT /api/settings/user-field-gating":             {"PUT /api/settings/user-field-gating", "settings"},
-	"GET /api/capabilities":                           {"GET /api/capabilities", "capability catalog"},
-	"GET /api/capabilities/{id}":                      {"GET /api/capabilities/{id}", "capability catalog"},
-	"PUT /api/capabilities/{id}":                      {"PUT /api/capabilities/{id}", "capability catalog admin"},
-	"POST /api/capabilities/{id}/validate":            {"POST /api/capabilities/{id}/validate", "capability catalog admin"},
-	"GET /api/capabilities/{id}/definition":           {"GET /api/capabilities/{id}/definition", "capability catalog admin"},
-	"POST /api/capabilities/{id}/reset":               {"POST /api/capabilities/{id}/reset", "capability catalog admin"},
-	"PUT /api/capabilities/{id}/skill":                {"PUT /api/capabilities/{id}/skill", "capability catalog admin"},
 	"GET /api/capabilities/{id}/fleet-settings":       {"GET /api/capabilities/{id}/fleet-settings", "capability fleet settings"},
 	"PUT /api/capabilities/{id}/fleet-settings":       {"PUT /api/capabilities/{id}/fleet-settings", "capability fleet settings"},
-	"GET /api/capabilities/buildkit/isolation":        {"GET /api/capabilities/buildkit/isolation", "buildkit settings"},
 	"GET /docs":           {"GET /docs", "built-in docs redirect"},
 	"GET /docs/{path...}": {"GET /docs/{path...}", "built-in docs assets and pages"},
 	"GET /{path...}":      {"GET /{path...}", "static SPA fallback"},
@@ -168,7 +160,7 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
 	// as routes are documented. Fail if it grows beyond this ceiling.
-	const maxAllowlist = 88
+	const maxAllowlist = 80
 
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
@@ -292,11 +284,19 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"PUT /api/custom-skills/{name}":    {"200", "400", "404", "415", "500"},
 		"DELETE /api/custom-skills/{name}": {"204", "404", "409"},
 		// Saved repositories
-		"GET /api/repositories":             {"200"},
-		"POST /api/repositories":            {"201", "400", "415", "500"},
-		"PUT /api/repositories/{id}":        {"200", "400", "403", "404", "415", "500"},
-		"DELETE /api/repositories/{id}":     {"204", "403", "404"},
-		"PUT /api/repositories/{id}/shared": {"200", "400", "403", "404", "409", "415", "500"},
+		"GET /api/repositories":                    {"200"},
+		"POST /api/repositories":                   {"201", "400", "415", "500"},
+		"PUT /api/repositories/{id}":               {"200", "400", "403", "404", "415", "500"},
+		"DELETE /api/repositories/{id}":            {"204", "403", "404"},
+		"PUT /api/repositories/{id}/shared":        {"200", "400", "403", "404", "409", "415", "500"},
+		"GET /api/capabilities":                    {"200", "401", "500"},
+		"GET /api/capabilities/{id}":               {"200", "400", "401", "404", "500"},
+		"PUT /api/capabilities/{id}":               {"200", "400", "401", "403", "404", "415", "500"},
+		"POST /api/capabilities/{id}/validate":     {"200", "400", "401", "403", "404", "415", "500"},
+		"GET /api/capabilities/{id}/definition":    {"200", "400", "401", "403", "404"},
+		"POST /api/capabilities/{id}/reset":        {"200", "400", "401", "403", "404", "500"},
+		"PUT /api/capabilities/{id}/skill":         {"200", "400", "401", "403", "404", "415", "500"},
+		"GET /api/capabilities/buildkit/isolation": {"200", "401", "500"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -349,6 +349,15 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/repositories", "201", "SavedRepository"},
 		{"put", "/api/repositories/{id}", "200", "SavedRepository"},
 		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository"},
+		// Capability catalog
+		{"get", "/api/capabilities", "200", "array:CapabilityInfo"},
+		{"get", "/api/capabilities/{id}", "200", "CapabilityInfo"},
+		{"put", "/api/capabilities/{id}", "200", "CapabilityInfo"},
+		{"post", "/api/capabilities/{id}/validate", "200", "CapabilityValidateResult"},
+		{"get", "/api/capabilities/{id}/definition", "200", "CapabilityDefinitionResponse"},
+		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse"},
+		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo"},
+		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -601,6 +610,149 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 				t.Errorf("%s %s %s: no examples on success response", test.method, test.path, test.status)
 			}
 		})
+	}
+}
+
+func TestOpenAPICapabilityCatalogExamplesValidateAgainstSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+	tests := []struct {
+		method, path, status, schema string
+		array                        bool
+	}{
+		{"get", "/api/capabilities", "200", "CapabilityInfo", true},
+		{"get", "/api/capabilities/{id}", "200", "CapabilityInfo", false},
+		{"put", "/api/capabilities/{id}", "200", "CapabilityInfo", false},
+		{"post", "/api/capabilities/{id}/validate", "200", "CapabilityValidateResult", false},
+		{"get", "/api/capabilities/{id}/definition", "200", "CapabilityDefinitionResponse", false},
+		{"post", "/api/capabilities/{id}/reset", "200", "CapabilityDefinitionResponse", false},
+		{"put", "/api/capabilities/{id}/skill", "200", "CapabilityInfo", false},
+		{"get", "/api/capabilities/buildkit/isolation", "200", "BuildkitIsolationSettings", false},
+	}
+	for _, test := range tests {
+		t.Run(test.method+" "+test.path, func(t *testing.T) {
+			operation := doc.Paths.Value(test.path).GetOperation(strings.ToUpper(test.method))
+			content := operation.Responses.Value(test.status).Value.Content["application/json"]
+			if content == nil {
+				t.Fatal("missing success response JSON")
+			}
+			schema := doc.Components.Schemas[test.schema]
+			if schema == nil || schema.Value == nil {
+				t.Fatalf("missing schema %q", test.schema)
+			}
+			validate := func(label string, value any) {
+				t.Helper()
+				if test.array {
+					items, ok := value.([]any)
+					if !ok {
+						t.Errorf("%s example type %T, want array", label, value)
+						return
+					}
+					for i, item := range items {
+						if err := schema.Value.VisitJSON(item); err != nil {
+							t.Errorf("%s item %d does not match %s: %v", label, i, test.schema, err)
+						}
+					}
+					return
+				}
+				if err := schema.Value.VisitJSON(value); err != nil {
+					t.Errorf("%s does not match %s: %v", label, test.schema, err)
+				}
+			}
+			if content.Example != nil {
+				validate("example", content.Example)
+			}
+			for name, example := range content.Examples {
+				if example == nil || example.Value == nil {
+					t.Errorf("example %q is empty", name)
+					continue
+				}
+				validate(name, example.Value.Value)
+			}
+			if content.Example == nil && len(content.Examples) == 0 {
+				t.Fatal("success response has no example")
+			}
+		})
+	}
+
+	requestExamples := []struct {
+		path, method, schema string
+	}{
+		{"/api/capabilities/{id}", "PUT", "CapabilityUpdateRequest"},
+		{"/api/capabilities/{id}/validate", "POST", "CapabilityValidateRequest"},
+		{"/api/capabilities/{id}/skill", "PUT", "CapabilitySkillRequest"},
+	}
+	for _, test := range requestExamples {
+		t.Run("request "+test.method+" "+test.path, func(t *testing.T) {
+			operation := doc.Paths.Value(test.path).GetOperation(test.method)
+			content := operation.RequestBody.Value.Content["application/json"]
+			schema := doc.Components.Schemas[test.schema]
+			if content == nil || schema == nil || schema.Value == nil {
+				t.Fatal("request schema or example missing")
+			}
+			for name, example := range content.Examples {
+				if example == nil || example.Value == nil {
+					t.Errorf("example %q is empty", name)
+					continue
+				}
+				if err := schema.Value.VisitJSON(example.Value.Value); err != nil {
+					t.Errorf("example %q does not match %s: %v", name, test.schema, err)
+				}
+			}
+			if content.Example != nil {
+				if err := schema.Value.VisitJSON(content.Example); err != nil {
+					t.Errorf("example does not match %s: %v", test.schema, err)
+				}
+			}
+		})
+	}
+}
+
+func TestOpenAPICapabilityCatalogSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+	listOp := doc.Paths.Value("/api/capabilities").Get
+	detailOp := doc.Paths.Value("/api/capabilities/{id}").Get
+	if !strings.Contains(listOp.Description, "omits") || !strings.Contains(listOp.Description, "skill content") {
+		t.Error("list operation must describe omission of descriptions and skill content")
+	}
+	if !strings.Contains(detailOp.Description, "full description") || !strings.Contains(detailOp.Description, "skill content") {
+		t.Error("detail operation must describe full description and effective skill content")
+	}
+	validateDescription := doc.Paths.Value("/api/capabilities/{id}/validate").Post.Description
+	if !strings.Contains(validateDescription, "without saving") || !strings.Contains(validateDescription, "200") {
+		t.Error("validation operation must document dry-run and 200 invalid-result semantics")
+	}
+	validationResult := specSchema(t, doc, "CapabilityValidateResult")
+	invalidValidation := map[string]any{"valid": false, "errors": []any{"Invalid: definition is not valid"}}
+	if err := validationResult.VisitJSON(invalidValidation); err != nil {
+		t.Errorf("invalid validation example does not match schema: %v", err)
+	}
+	if _, hasErrors := invalidValidation["errors"]; !hasErrors {
+		t.Error("invalid validation result must include errors")
+	}
+	definition := doc.Paths.Value("/api/capabilities/{id}/definition").Get.Responses.Value("200").Value.Content["application/json"].Example.(map[string]any)
+	if _, ok := definition["builtIn"]; !ok {
+		t.Error("seeded capability definition response example must include the built-in baseline")
+	}
+	updateDescription := doc.Paths.Value("/api/capabilities/{id}").Put.Description
+	if !strings.Contains(updateDescription, "seeded") || !strings.Contains(updateDescription, "does not create") {
+		t.Error("update operation must document seeded-only update behavior")
+	}
+	skillRequest := specSchema(t, doc, "CapabilitySkillRequest")
+	if slices.Contains(skillRequest.Required, "content") {
+		t.Error("CapabilitySkillRequest.content must be optional so an empty body can reset the override")
+	}
+	skillDescription := doc.Paths.Value("/api/capabilities/{id}/skill").Put.Description
+	if !strings.Contains(skillDescription, "empty content") || !strings.Contains(skillDescription, "bundled default") {
+		t.Error("skill operation must document empty-content reset behavior")
+	}
+	isolationDescription := doc.Paths.Value("/api/capabilities/buildkit/isolation").Get.Description
+	if !strings.Contains(isolationDescription, "rootless") || !strings.Contains(isolationDescription, "kata") {
+		t.Error("buildkit isolation description must document defaults and kata runtime class")
+	}
+	for _, path := range []string{"/api/capabilities/{id}/fleet-settings"} {
+		if doc.Paths.Value(path) != nil {
+			t.Errorf("fleet-settings path %s belongs to the separate fleet-settings PR", path)
+		}
 	}
 }
 

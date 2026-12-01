@@ -15,6 +15,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/vadimzharov/agenthive/api/openapi"
+	"github.com/vadimzharov/agenthive/api/v1alpha1"
 	"github.com/vadimzharov/agenthive/internal/credentials"
 	"github.com/vadimzharov/agenthive/internal/instances"
 )
@@ -2229,6 +2230,107 @@ func TestSchemaDrift_CredentialSecretProperties(t *testing.T) {
 	for _, field := range []string{"sshPrivateKey", "sshPublicKey", "sshKnownHosts", "envValues", "registryPassword"} {
 		if credSpec.Properties[field] != nil {
 			t.Errorf("Credential must NOT contain %q — secrets are never returned", field)
+		}
+	}
+}
+
+func TestSchemaDrift_CapabilityCatalog(t *testing.T) {
+	doc := loadSpec(t)
+	checkCapabilitySchema := func(t *testing.T, goType reflect.Type, name string) {
+		t.Helper()
+		skipTypes := map[string]bool{}
+		wantRequired := map[string]bool{}
+		for _, field := range goFields(goType) {
+			if slices.Contains(field.types, "null") {
+				skipTypes[field.jsonName] = true
+			}
+			if !field.omitempty {
+				wantRequired[field.jsonName] = true
+			}
+		}
+		checkSchemaBidirectional(t, doc, goType, name, wantRequired, skipTypes, nil, nil)
+	}
+	for _, schema := range []struct {
+		name   string
+		typeOf reflect.Type
+	}{
+		{"CapabilityInfo", reflect.TypeOf(instances.CapabilityInfo{})},
+		{"CapabilityRequires", reflect.TypeOf(instances.CapabilityRequires{})},
+		{"CapabilityCompat", reflect.TypeOf(instances.CapabilityCompat{})},
+		{"CapabilityAdds", reflect.TypeOf(instances.CapabilityAdds{})},
+		{"CapabilitySkillInfo", reflect.TypeOf(instances.SkillInfo{})},
+		{"CapabilityDefinitionStatus", reflect.TypeOf(instances.DefinitionStatus{})},
+		{"SettingSchema", reflect.TypeOf(instances.SettingSchema{})},
+		{"UIComponent", reflect.TypeOf(instances.UIComponent{})},
+		{"CapabilityUpdateRequest", reflect.TypeOf(instances.CapabilityUpdateRequest{})},
+		{"CapabilityValidateRequest", reflect.TypeOf(instances.CapabilityValidateRequest{})},
+		{"CapabilityValidateResult", reflect.TypeOf(instances.CapabilityValidateResult{})},
+		{"BuildkitIsolationSettings", reflect.TypeOf(instances.BuildkitIsolationSettings{})},
+	} {
+		t.Run(schema.name, func(t *testing.T) {
+			checkCapabilitySchema(t, schema.typeOf, schema.name)
+		})
+	}
+	for _, schema := range []struct {
+		name   string
+		typeOf reflect.Type
+	}{
+		{"AgentCapabilitySpec", reflect.TypeOf(v1alpha1.AgentCapabilitySpec{})},
+		{"CapabilityCompatSpec", reflect.TypeOf(v1alpha1.CapabilityCompatSpec{})},
+		{"CapabilityRequiresSpec", reflect.TypeOf(v1alpha1.CapabilityRequiresSpec{})},
+		{"SettingSpec", reflect.TypeOf(v1alpha1.SettingSpec{})},
+		{"UISpec", reflect.TypeOf(v1alpha1.UISpec{})},
+		{"SecretSpec", reflect.TypeOf(v1alpha1.SecretSpec{})},
+		{"CapabilityNamespaceSpec", reflect.TypeOf(v1alpha1.CapabilityNamespaceSpec{})},
+		{"CapabilityChartSpec", reflect.TypeOf(v1alpha1.CapabilityChartSpec{})},
+		{"ReadinessSpec", reflect.TypeOf(v1alpha1.ReadinessSpec{})},
+		{"AgentSpec", reflect.TypeOf(v1alpha1.AgentSpec{})},
+		{"EnvEntry", reflect.TypeOf(v1alpha1.EnvEntry{})},
+		{"EnvFromCredentialEntry", reflect.TypeOf(v1alpha1.EnvFromCredentialEntry{})},
+		{"AccessEntry", reflect.TypeOf(v1alpha1.AccessEntry{})},
+		{"RoleSpec", reflect.TypeOf(v1alpha1.RoleSpec{})},
+		{"RoleRuleSpec", reflect.TypeOf(v1alpha1.RoleRuleSpec{})},
+		{"ContainerSpec", reflect.TypeOf(v1alpha1.ContainerSpec{})},
+		{"EnvFromSourceSpec", reflect.TypeOf(v1alpha1.EnvFromSourceSpec{})},
+		{"EnvFromSecretRef", reflect.TypeOf(v1alpha1.EnvFromSecretRef{})},
+		{"EnvFromConfigMapRef", reflect.TypeOf(v1alpha1.EnvFromConfigMapRef{})},
+		{"ProbeSpec", reflect.TypeOf(v1alpha1.ProbeSpec{})},
+		{"ProbeTCPSocket", reflect.TypeOf(v1alpha1.ProbeTCPSocket{})},
+		{"ContainerPortSpec", reflect.TypeOf(v1alpha1.ContainerPortSpec{})},
+		{"VolumeMountSpec", reflect.TypeOf(v1alpha1.VolumeMountSpec{})},
+		{"VolumeSpec", reflect.TypeOf(v1alpha1.VolumeSpec{})},
+		{"PersistentVolumeSpec", reflect.TypeOf(v1alpha1.PersistentVolumeSpec{})},
+		{"FileSpec", reflect.TypeOf(v1alpha1.FileSpec{})},
+		{"SurfaceSpec", reflect.TypeOf(v1alpha1.SurfaceSpec{})},
+		{"SkillSpec", reflect.TypeOf(v1alpha1.SkillSpec{})},
+	} {
+		t.Run(schema.name, func(t *testing.T) {
+			checkCapabilitySchema(t, schema.typeOf, schema.name)
+		})
+	}
+}
+
+func TestSchemaDrift_CapabilityResponseShapes(t *testing.T) {
+	doc := loadSpec(t)
+	definition := specSchema(t, doc, "CapabilityDefinitionResponse")
+	for _, field := range []string{"id", "spec", "builtIn", "status"} {
+		if definition.Properties[field] == nil {
+			t.Errorf("CapabilityDefinitionResponse missing %q", field)
+		}
+	}
+	if !slices.Contains(definition.Required, "builtIn") {
+		t.Error("CapabilityDefinitionResponse.builtIn must be required because the handler returns the seed baseline")
+	}
+	status := specSchema(t, doc, "CapabilityDefinitionStatusDetail")
+	for _, field := range []string{"valid", "reason", "message", "modified", "newerBuiltInAvailable", "inUse"} {
+		if status.Properties[field] == nil {
+			t.Errorf("CapabilityDefinitionStatusDetail missing %q", field)
+		}
+	}
+	for _, field := range []string{"spec", "builtIn"} {
+		property := definition.Properties[field]
+		if property == nil || property.Ref != "#/components/schemas/AgentCapabilitySpec" {
+			t.Errorf("CapabilityDefinitionResponse.%s must reference AgentCapabilitySpec", field)
 		}
 	}
 }
