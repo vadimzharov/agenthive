@@ -2771,18 +2771,19 @@ func TestOpenAPIHarnessToolImageCommentNotInSpec(t *testing.T) {
 	spec := specSchema(t, doc, "HarnessToolImage")
 
 	// "comment" is json:"-" — it must NOT appear as a property on the
-	// spec schema. The PUT description documents it as a legacy alias.
+	// spec schema, and the PUT handler rejects it (strict decode).
 	if spec.Properties["comment"] != nil {
 		t.Error("HarnessToolImage must not have 'comment' property — it is json:\"-\"")
 	}
 
-	// Verify the PUT operation description mentions the comment alias.
+	// The PUT handler uses a local struct (not HarnessToolImage) and
+	// rejects "comment" — the spec must not claim it is accepted.
 	putOp := doc.Paths.Value("/api/settings/harness-tool-images").Put
 	if putOp == nil {
 		t.Fatal("missing PUT /api/settings/harness-tool-images")
 	}
-	if !strings.Contains(putOp.Description, "comment") {
-		t.Error("PUT harness-tool-images description must mention the 'comment' legacy alias")
+	if strings.Contains(putOp.Description, "comment") {
+		t.Error("PUT harness-tool-images description must not mention 'comment' — handler rejects it")
 	}
 }
 

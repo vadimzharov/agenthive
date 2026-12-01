@@ -2012,9 +2012,7 @@ paths:
         entry must have `isDefault: true` (the default for new instances).
         Duplicate `name` values are rejected with `400`. Each entry requires
         `name`, `repository`, and `tag`. The `description` field is optional.
-        The `comment` field is accepted as a legacy alias for `description`
-        but is not emitted in responses. Returns the updated catalog on
-        success.
+        Returns the updated catalog on success.
       tags:
         - Settings
       security:
