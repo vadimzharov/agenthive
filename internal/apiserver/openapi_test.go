@@ -23,12 +23,6 @@ type routeAllowlistEntry struct {
 }
 
 var undocumentedAllowlist = map[string]routeAllowlistEntry{
-	"POST /api/auth/login":                            {"POST /api/auth/login", "auth login"},
-	"POST /api/auth/logout":                           {"POST /api/auth/logout", "auth logout"},
-	"POST /api/instances/{id}/save-config":            {"POST /api/instances/{id}/save-config", "saved configs"},
-	"PUT /api/instances/{id}/owner":                   {"PUT /api/instances/{id}/owner", "owner transfer"},
-	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
-	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
 	"GET /api/agent-defaults":                         {"GET /api/agent-defaults", "agent defaults"},
 	"PUT /api/agent-defaults":                         {"PUT /api/agent-defaults", "agent defaults admin"},
 	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
@@ -268,8 +262,14 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"GET /healthz":     {"200"},
 		"GET /api/version": {"200"},
 		// Auth
-		"GET /api/auth/me":     {"200", "401"},
-		"GET /api/auth/config": {"200"},
+		"GET /api/auth/me":                     {"200", "401"},
+		"GET /api/auth/config":                 {"200"},
+		"POST /api/auth/login":                 {"200", "400", "401", "405", "415", "429"},
+		"POST /api/auth/logout":                {"204", "405"},
+		"POST /api/instances/{id}/save-config": {"201", "400", "403", "404", "409", "415"},
+		"PUT /api/instances/{id}/owner":        {"200", "400", "403", "404", "409", "415"},
+		"GET /api/owners":                      {"200", "403", "500"},
+		"POST /api/owners/rekey":               {"200", "400", "403", "409", "415", "500"},
 		// API keys
 		"GET /api/auth/keys":               {"200", "401", "403", "404"},
 		"POST /api/auth/keys":              {"201", "400", "401", "403", "404", "415"},
@@ -361,6 +361,10 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		{"post", "/api/repositories", "201", "SavedRepository"},
 		{"put", "/api/repositories/{id}", "200", "SavedRepository"},
 		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository"},
+		{"post", "/api/auth/login", "200", "LoginResponse"},
+		{"post", "/api/instances/{id}/save-config", "201", "SavedConfig"},
+		{"put", "/api/instances/{id}/owner", "200", "Instance"},
+		{"post", "/api/owners/rekey", "200", "RekeyOwnerResponse"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -645,6 +649,11 @@ func TestOpenAPILifecycleExamplesPresent(t *testing.T) {
 		// Auth
 		{"get", "/api/auth/me", "200"},
 		{"get", "/api/auth/config", "200"},
+		{"post", "/api/auth/login", "200"},
+		{"post", "/api/instances/{id}/save-config", "201"},
+		{"put", "/api/instances/{id}/owner", "200"},
+		{"get", "/api/owners", "200"},
+		{"post", "/api/owners/rekey", "200"},
 		// API keys
 		{"get", "/api/auth/keys", "200"},
 		{"post", "/api/auth/keys", "201"},
@@ -1262,5 +1271,153 @@ func TestOpenAPICredentialSharingPolicy(t *testing.T) {
 	credDesc := credShared.Value.Description
 	if strings.Contains(credDesc, "Only unowned credentials can be shared") {
 		t.Error("Credential.shared must not repeat the incorrect 'only unowned' claim")
+	}
+}
+
+func TestOpenAPISessionAuthSchemas(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	// LoginRequest: password must be writeOnly.
+	loginReq := doc.Components.Schemas["LoginRequest"]
+	if loginReq == nil || loginReq.Value == nil {
+		t.Fatal("missing LoginRequest schema")
+	}
+	pw := loginReq.Value.Properties["password"]
+	if pw == nil || pw.Value == nil || !pw.Value.WriteOnly {
+		t.Error("LoginRequest.password must be writeOnly")
+	}
+	for _, f := range []string{"username", "password"} {
+		if !slices.Contains(loginReq.Value.Required, f) {
+			t.Errorf("LoginRequest must require %q", f)
+		}
+	}
+
+	// LoginResponse: must have subject and role fields.
+	loginResp := doc.Components.Schemas["LoginResponse"]
+	if loginResp == nil || loginResp.Value == nil {
+		t.Fatal("missing LoginResponse schema")
+	}
+	for _, f := range []string{"subject", "role"} {
+		if loginResp.Value.Properties[f] == nil {
+			t.Errorf("LoginResponse is missing %q", f)
+		}
+		if !slices.Contains(loginResp.Value.Required, f) {
+			t.Errorf("LoginResponse must require %q", f)
+		}
+	}
+	roleProp := loginResp.Value.Properties["role"].Value
+	if len(roleProp.Enum) != 2 {
+		t.Errorf("LoginResponse.role enum = %v, want [user, admin]", roleProp.Enum)
+	}
+
+	// SaveConfigRequest: name is optional (empty required list).
+	saveCfgReq := doc.Components.Schemas["SaveConfigRequest"]
+	if saveCfgReq == nil || saveCfgReq.Value == nil {
+		t.Fatal("missing SaveConfigRequest schema")
+	}
+	if len(saveCfgReq.Value.Required) != 0 {
+		t.Errorf("SaveConfigRequest required = %v, want empty (name is optional)", saveCfgReq.Value.Required)
+	}
+
+	// TransferOwnerRequest: owner is required.
+	transferReq := doc.Components.Schemas["TransferOwnerRequest"]
+	if transferReq == nil || transferReq.Value == nil {
+		t.Fatal("missing TransferOwnerRequest schema")
+	}
+	if !slices.Contains(transferReq.Value.Required, "owner") {
+		t.Error("TransferOwnerRequest must require owner")
+	}
+
+	// OwnerSummary: required fields.
+	ownerSum := doc.Components.Schemas["OwnerSummary"]
+	if ownerSum == nil || ownerSum.Value == nil {
+		t.Fatal("missing OwnerSummary schema")
+	}
+	for _, f := range []string{"subject", "canSignIn", "instances", "credentials", "repositories", "savedConfigs"} {
+		if !slices.Contains(ownerSum.Value.Required, f) {
+			t.Errorf("OwnerSummary must require %q", f)
+		}
+	}
+
+	// RekeyOwnerRequest: from and to required, dryRun optional.
+	rekeyReq := doc.Components.Schemas["RekeyOwnerRequest"]
+	if rekeyReq == nil || rekeyReq.Value == nil {
+		t.Fatal("missing RekeyOwnerRequest schema")
+	}
+	for _, f := range []string{"from", "to"} {
+		if !slices.Contains(rekeyReq.Value.Required, f) {
+			t.Errorf("RekeyOwnerRequest must require %q", f)
+		}
+	}
+
+	// RekeyResult: all four kind fields required.
+	rekeyResult := doc.Components.Schemas["RekeyResult"]
+	if rekeyResult == nil || rekeyResult.Value == nil {
+		t.Fatal("missing RekeyResult schema")
+	}
+	for _, f := range []string{"instances", "credentials", "repositories", "savedConfigs"} {
+		if !slices.Contains(rekeyResult.Value.Required, f) {
+			t.Errorf("RekeyResult must require %q", f)
+		}
+	}
+
+	// Validate LoginRequest example against schema.
+	loginExample := map[string]any{
+		"username": "admin",
+		"password": "example-password",
+	}
+	if err := loginReq.Value.VisitJSON(loginExample); err != nil {
+		t.Errorf("LoginRequest example does not match schema: %v", err)
+	}
+	if err := loginReq.Value.VisitJSON(map[string]any{"username": "admin"}); err == nil {
+		t.Error("LoginRequest schema accepted a request without password")
+	}
+
+	// Validate OwnerSummary example against schema.
+	ownerExample := map[string]any{
+		"subject":      "local:admin",
+		"canSignIn":    true,
+		"instances":    float64(3),
+		"credentials":  float64(1),
+		"repositories": float64(2),
+		"savedConfigs": float64(1),
+	}
+	if err := ownerSum.Value.VisitJSON(ownerExample); err != nil {
+		t.Errorf("OwnerSummary example does not match schema: %v", err)
+	}
+
+	// Login 200 must document the Set-Cookie header.
+	loginOp := doc.Paths.Value("/api/auth/login").Post
+	if loginOp == nil {
+		t.Fatal("login operation not found")
+	}
+	loginResp200 := loginOp.Responses.Value("200")
+	if loginResp200 == nil || loginResp200.Value == nil {
+		t.Fatal("login 200 response not found")
+	}
+	if loginResp200.Value.Headers == nil || loginResp200.Value.Headers["Set-Cookie"] == nil {
+		t.Error("login 200 must document Set-Cookie header")
+	}
+
+	// Logout 204 must document the Set-Cookie header.
+	logoutOp := doc.Paths.Value("/api/auth/logout").Post
+	if logoutOp == nil {
+		t.Fatal("logout operation not found")
+	}
+	logoutResp204 := logoutOp.Responses.Value("204")
+	if logoutResp204 == nil || logoutResp204.Value == nil {
+		t.Fatal("logout 204 response not found")
+	}
+	if logoutResp204.Value.Headers == nil || logoutResp204.Value.Headers["Set-Cookie"] == nil {
+		t.Error("logout 204 must document Set-Cookie header")
+	}
+
+	// Login 429 must document Retry-After header.
+	login429 := loginOp.Responses.Value("429")
+	if login429 == nil || login429.Value == nil {
+		t.Fatal("login 429 response not found")
+	}
+	if login429.Value.Headers == nil || login429.Value.Headers["Retry-After"] == nil {
+		t.Error("login 429 must document Retry-After header")
 	}
 }
