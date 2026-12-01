@@ -76,9 +76,11 @@ third-party `websocket-client` package:
 python3 -m pip install websocket-client
 export AH_URL='https://agenthive.example.test'
 export INSTANCE_ID='bcdfghjklmnp'
-# For local/proxy auth, enter a full-scope API key without echo or history:
-read -rsp 'Full-scope AgentHive API key: ' AH_TOKEN; echo; export AH_TOKEN
-# In auth.mode: none, leave AH_TOKEN unset.
+# Set AUTH_MODE=none when auth.mode is none; otherwise enter a full-scope key.
+if [ "${AUTH_MODE:-local}" != none ]; then
+  AH_TOKEN="$(python3 -c 'import getpass; print(getpass.getpass("Full-scope AgentHive API key: "))')"
+  export AH_TOKEN
+fi
 
 python3 - <<'PY'
 import json
@@ -104,13 +106,19 @@ headers = ["Authorization: Bearer " + token] if token else []
 try:
     # The endpoint accepts a missing Origin header from non-browser clients.
     # The token is sent only in the HTTP header.
-    with websocket.create_connection(
+    ws = websocket.create_connection(
         url, timeout=10, header=headers, suppress_origin=True
-    ) as ws:
+    )
+    try:
         ws.send(json.dumps({"type": "stdin", "data": "printf 'AgentHive shell example'; exit\r"}))
         output_bytes = 0
         for _ in range(32):
-            frame = ws.recv()
+            try:
+                frame = ws.recv()
+            except websocket.WebSocketConnectionClosedException:
+                break
+            if not frame:
+                break
             if isinstance(frame, bytes):
                 frame = frame.decode("utf-8", errors="replace")
             message = json.loads(frame)
@@ -125,6 +133,8 @@ try:
             output_bytes += len(chunk)
             if "[session ended:" in data or output_bytes >= 65536:
                 break
+    finally:
+        ws.close()
 except websocket.WebSocketTimeoutException:
     sys.exit("WebSocket timed out after 10 seconds")
 except websocket.WebSocketException as exc:
@@ -134,11 +144,12 @@ PY
 unset AH_TOKEN
 ```
 
-The token is read from the environment and sent in an Authorization header;
-it is never placed in the URL, passed as a process argument, or printed by
-the client. The `read -s` prompt avoids echoing it, and `unset` clears the
-shell variable after the example. With `auth.mode: none`, omit the prompt
-and leave `AH_TOKEN` unset; the request then has no Authorization header.
+The token is read without echo by Python's `getpass` in the POSIX `sh`
+setup (or supplied through the environment) and sent in an Authorization
+header; it is never placed in the URL, passed as a process argument, or
+printed by the client. `unset` clears the shell variable after the example.
+With `auth.mode: none`, set `AUTH_MODE=none` and leave `AH_TOKEN` unset; the
+request then has no Authorization header.
 If the socket closes or the example times out, check that the instance is
 still running before reconnecting.
 
