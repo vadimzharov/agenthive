@@ -938,8 +938,10 @@ paths:
       summary: List persistent-agent tasks
       description: >
         Returns up to 20 newest task records for the instance. Each record
-        contains bounded metadata only — the full prompt is never returned.
-        See the [Tasks guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/tasks.md)
+        contains bounded metadata only — the prompt is limited to a preview
+        of at most 2048 bytes, which may contain the full prompt when it is
+        shorter than that limit.
+        See the [Tasks guide](/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent)
         for scripting examples.
       tags: [Tasks]
       security:
@@ -988,7 +990,7 @@ paths:
         Unknown fields are rejected. At most 10 tasks may wait in the
         FIFO queue; one additional task may be running.
         Returns 202 with a task record. A read-only key cannot call this route.
-        See the [Tasks guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/tasks.md)
+        See the [Tasks guide](/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent)
         for scripting examples.
       tags: [Tasks]
       security:
@@ -1044,7 +1046,9 @@ paths:
       description: >
         Returns the bounded metadata for one task record. Status values
         are `Queued`, `Running`, `Succeeded`, `Failed`, or `Cancelled`.
-        The prompt is never returned — only a short `preview` (first 2 KiB).
+        The prompt is returned as a bounded `preview` of at most 2048 bytes
+        (first 2048 bytes after trimming whitespace). A prompt shorter than
+        2048 bytes is returned in full within the preview.
         A read-only key can inspect task metadata.
         Note: after `POST /api/instances/{id}/tasks` returns 202, the task
         ID may briefly return 404 on this endpoint while the record
@@ -1237,7 +1241,7 @@ paths:
         tokenized path uses the token as its sole credential.
         Missing capability returns 400, missing instance 404, upstream
         not ready 502.
-        See the [Terminal, browser, shell and logs guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/terminal-browser-shell-logs.md)
+        See the [Terminal, browser, shell and logs guide](/docs/guides/terminal-browser-shell-logs/#terminal-and-browser)
         for connection details and security notes.
       tags: [Streams]
       security:
@@ -1280,7 +1284,7 @@ paths:
         tokenized iframe URL. The tokenized path uses the token as its
         sole credential. Missing browser returns 400, missing instance
         404, upstream not ready 502.
-        See the [Terminal, browser, shell and logs guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/terminal-browser-shell-logs.md)
+        See the [Terminal, browser, shell and logs guide](/docs/guides/terminal-browser-shell-logs/#terminal-and-browser)
         for connection details and security notes.
       tags: [Streams]
       security:
@@ -1324,7 +1328,7 @@ paths:
         `root`); both currently connect as the agent user. The
         WebSocket exchanges JSON messages with `type` of `stdin`,
         `stdout`, or `resize`. A read-only key cannot open this shell.
-        See the [Terminal, browser, shell and logs guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/terminal-browser-shell-logs.md)
+        See the [Shell over WebSocket guide](/docs/guides/terminal-browser-shell-logs/#shell-over-websocket)
         for a copyable client example and protocol details.
       tags: [Streams]
       security:
@@ -1372,7 +1376,7 @@ paths:
         `lastEventId` query parameter. Returns 400 for persistent
         instances, 404 for missing instances, 409 while pod not ready,
         410 after pod gone. A read-only key cannot call this route.
-        See the [Terminal, browser, shell and logs guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/terminal-browser-shell-logs.md)
+        See the [Task logs guide](/docs/guides/terminal-browser-shell-logs/#task-logs)
         for connection examples and retention behavior.
       tags: [Streams]
       security:
@@ -1435,7 +1439,7 @@ paths:
         instance shell. Returns 409 when the workspace is unavailable
         or 503 if the helper pod is not running. A read-only key
         cannot open this shell.
-        See the [Terminal, browser, shell and logs guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/terminal-browser-shell-logs.md)
+        See the [Shell over WebSocket guide](/docs/guides/terminal-browser-shell-logs/#shell-over-websocket)
         for protocol details.
       tags: [Streams]
       security:
@@ -1475,7 +1479,7 @@ paths:
         the same JSON message protocol as the instance shell. File
         contents are never returned through any other endpoint.
         A read-only key cannot open this shell.
-        See the [Terminal, browser, shell and logs guide](https://github.com/vadimzharov/agenthive/blob/main/docs/guides/terminal-browser-shell-logs.md)
+        See the [Shell over WebSocket guide](/docs/guides/terminal-browser-shell-logs/#shell-over-websocket)
         for protocol details.
       tags: [Streams]
       security:
@@ -2957,11 +2961,14 @@ components:
     TaskRecord:
       type: object
       description: >
-        Bounded metadata for a persistent-agent task. The full prompt is
-        never returned — only a short `preview` (first 2 KiB). Request
-        instructions and captured output are stored separately in ConfigMaps
-        owned by the instance. See also issue #501 for the brief post-acceptance
-        visibility gap.
+        Bounded metadata for a persistent-agent task. The `preview` field
+        contains at most the first 2048 bytes of the trimmed instructions
+        (the entire prompt if shorter). The remainder is never included;
+        the full instructions and captured output are stored separately in
+        ConfigMaps owned by the instance. Truncation is by byte length, not
+        character count, so multi-byte UTF-8 sequences near the boundary may
+        be cut. See also issue #501 for the brief post-acceptance visibility
+        gap.
       properties:
         id:
           type: string
@@ -2972,15 +2979,15 @@ components:
           enum: [Queued, Running, Succeeded, Failed, Cancelled]
           description: Current task status.
         createdAt:
-          type: string
+          type: [string, 'null']
           format: date-time
           description: When the task was created.
         startedAt:
-          type: string
+          type: [string, 'null']
           format: date-time
           description: When the task started running.
         completedAt:
-          type: string
+          type: [string, 'null']
           format: date-time
           description: When the task finished.
         requestedBy:
@@ -2989,8 +2996,11 @@ components:
         preview:
           type: string
           description: >
-            Short preview of the task instructions (first 2 KiB). The full
-            prompt is not returned.
+            Bounded preview of the task instructions: at most the first 2048
+            bytes after trimming leading/trailing whitespace. The entire
+            prompt is returned in this field when it is 2048 bytes or fewer
+            (after trim). Longer instructions are truncated by byte length
+            with a trailing ellipsis (U+2026).
         workdir:
           type: string
           description: Working directory for the task.
@@ -2998,7 +3008,7 @@ components:
           type: integer
           description: Task timeout in seconds.
         exitCode:
-          type: integer
+          type: [integer, 'null']
           description: Process exit code (terminal tasks only).
         podUid:
           type: string

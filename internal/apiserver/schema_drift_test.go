@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -2197,3 +2200,244 @@ func TestSchemaDrift_CredentialSecretProperties(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemaDrift_TaskRecord(t *testing.T) {
+	doc := loadSpec(t)
+
+	// TaskRecord has two required fields: id and status.
+	wantRequired := map[string]bool{
+		"id":     true,
+		"status": true,
+	}
+
+	// Fields with custom types or $ref that jsonTypeOf cannot fully infer.
+	skipTypes := map[string]bool{}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskRecord{}), "TaskRecord", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_TaskRequest(t *testing.T) {
+	doc := loadSpec(t)
+
+	// TaskRequest has one required field: instructions.
+	wantRequired := map[string]bool{
+		"instructions": true,
+	}
+
+	skipTypes := map[string]bool{
+		"repos": true, // []RepoSpec → array of $ref
+	}
+
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.TaskRequest{}), "TaskRequest", wantRequired, skipTypes, nil, nil)
+}
+
+func TestSchemaDrift_WireEncoding_TaskRecord(t *testing.T) {
+	now := time.Now()
+	exitCode := 0
+	tr := instances.TaskRecord{
+		ID:             "0123456789abcdef",
+		Status:         "Succeeded",
+		CreatedAt:      &now,
+		StartedAt:      &now,
+		CompletedAt:    &now,
+		RequestedBy:    "test-user",
+		Preview:        "Do something useful",
+		Workdir:        "/workspace/tasks/0123456789abcdef",
+		TimeoutSeconds: 3600,
+		ExitCode:       &exitCode,
+		PodUID:         "abc123",
+		Reason:         "",
+		QueuedCount:    0,
+	}
+	data, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "TaskRecord")
+
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in TaskRecord spec", k)
+		}
+	}
+
+	// Verify time fields are strings (time.Time -> RFC3339).
+	for _, field := range []string{"createdAt", "startedAt", "completedAt"} {
+		if _, ok := m[field].(string); !ok {
+			t.Errorf("%s should be a string in wire JSON, got %T", field, m[field])
+		}
+	}
+
+	// Verify exitCode is a number.
+	if _, ok := m["exitCode"].(float64); !ok {
+		t.Errorf("exitCode should be a number in wire JSON, got %T", m["exitCode"])
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskRecord_Minimal(t *testing.T) {
+	tr := instances.TaskRecord{
+		ID:     "fedcba9876543210",
+		Status: "Queued",
+	}
+	data, err := json.Marshal(tr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only id and status should be present (all others are omitempty and zero-valued).
+	expectedKeys := map[string]bool{"id": true, "status": true}
+	for k := range m {
+		if !expectedKeys[k] {
+			t.Errorf("minimal TaskRecord should not contain %q", k)
+		}
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskRequest(t *testing.T) {
+	req := instances.TaskRequest{
+		Instructions:   "Summarize the codebase",
+		Workdir:        "/workspace/tasks/abc123",
+		TimeoutSeconds: 900,
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	doc := loadSpec(t)
+	spec := specSchema(t, doc, "TaskRequest")
+
+	for k := range m {
+		if _, ok := spec.Properties[k]; !ok {
+			t.Errorf("wire JSON key %q not in TaskRequest spec", k)
+		}
+	}
+}
+
+func TestSchemaDrift_WireEncoding_TaskRequest_Minimal(t *testing.T) {
+	req := instances.TaskRequest{
+		Instructions: "run",
+	}
+	data, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only instructions should be present (repos, workdir, timeoutSeconds are omitempty and zero-valued).
+	expectedKeys := map[string]bool{"instructions": true}
+	for k := range m {
+		if !expectedKeys[k] {
+			t.Errorf("minimal TaskRequest should not contain %q", k)
+		}
+	}
+}
+
+func TestSchemaDrift_TaskRecord_PreviewDescription(t *testing.T) {
+	doc := loadSpec(t)
+	preview := specSchema(t, doc, "TaskRecord").Properties["preview"]
+	if preview == nil || preview.Value == nil {
+		t.Fatal("TaskRecord.preview must exist in spec")
+	}
+	if preview.Value.Type == nil || !slices.Contains(*preview.Value.Type, "string") {
+		t.Errorf("TaskRecord.preview must be a string, got %v", preview.Value.Type)
+	}
+	for _, term := range []string{"2048 bytes", "after trimming", "entire", "truncated by byte length", "ellipsis"} {
+		if !strings.Contains(preview.Value.Description, term) {
+			t.Errorf("TaskRecord.preview description must mention %q", term)
+		}
+	}
+}
+
+func TestOpenAPIGuideLinksResolve(t *testing.T) {
+	doc := loadSpec(t)
+	checked := 0
+
+	for path, pathItem := range doc.Paths.Map() {
+		if pathItem == nil {
+			continue
+		}
+		for _, op := range []*openapi3.Operation{
+			pathItem.Get,
+			pathItem.Post,
+			pathItem.Put,
+			pathItem.Delete,
+			pathItem.Patch,
+		} {
+			if op == nil || op.Description == "" {
+				continue
+			}
+			for _, match := range markdownLink.FindAllStringSubmatch(op.Description, -1) {
+				label, href := match[1], match[2]
+				if !strings.Contains(strings.ToLower(label), "guide") && !strings.Contains(href, "/docs/guides/") {
+					continue
+				}
+				checked++
+				if !strings.HasPrefix(href, "/docs/guides/") {
+					t.Errorf("%s guide link must use a same-origin /docs/guides/ URL, got %q", path, href)
+					continue
+				}
+				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "/docs/"), "#", 2)
+				pageURL := strings.TrimSuffix(pageAndAnchor[0], "/")
+				if !strings.HasPrefix(pageURL, "guides/") || strings.Contains(pageURL, "..") {
+					t.Errorf("%s guide link has invalid page path %q", path, href)
+					continue
+				}
+				if !strings.HasSuffix(pageAndAnchor[0], "/") || len(pageAndAnchor) != 2 || pageAndAnchor[1] == "" {
+					t.Errorf("%s guide link must use a directory URL and section anchor, got %q", path, href)
+					continue
+				}
+				mdPath := filepath.Join("..", "..", "docs", filepath.FromSlash(pageURL+".md"))
+				content, err := os.ReadFile(mdPath)
+				if err != nil {
+					t.Errorf("%s guide page for %q does not exist: %v", path, href, err)
+					continue
+				}
+				if !markdownHasAnchor(string(content), pageAndAnchor[1]) {
+					t.Errorf("%s guide anchor %q does not exist in %s", path, pageAndAnchor[1], mdPath)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no local guide links were validated")
+	}
+}
+
+func markdownHasAnchor(content, anchor string) bool {
+	for _, heading := range markdownHeading.FindAllStringSubmatch(content, -1) {
+		if slugifyHeading(heading[1]) == anchor {
+			return true
+		}
+	}
+	return false
+}
+
+func slugifyHeading(heading string) string {
+	heading = strings.ToLower(heading)
+	heading = headingPunctuation.ReplaceAllString(heading, "")
+	heading = strings.TrimSpace(heading)
+	heading = strings.Join(strings.Fields(heading), "-")
+	return strings.ReplaceAll(heading, "--", "-")
+}
+
+var markdownLink = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
+var markdownHeading = regexp.MustCompile(`(?m)^#{1,6}\s+(.+?)\s*#*\s*$`)
+var headingPunctuation = regexp.MustCompile(`[^a-z0-9 _-]`)
