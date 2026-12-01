@@ -2763,6 +2763,28 @@ func TestSchemaDrift_APIKeyExpiryDefaultsMatchConstants(t *testing.T) {
 func TestSchemaDrift_CreateAPIKeyRequest(t *testing.T) {
 	doc := loadSpec(t)
 
+	createOp := doc.Paths.Value("/api/auth/keys").Post
+	if createOp == nil {
+		t.Fatal("missing POST /api/auth/keys operation")
+	}
+	for _, want := range []string{"future RFC3339 timestamp", "configured maximum"} {
+		if !strings.Contains(createOp.Description, want) {
+			t.Errorf("POST /api/auth/keys description = %q, want guidance containing %q", createOp.Description, want)
+		}
+	}
+
+	readOnlyExample := doc.Components.Examples["CreateAPIKeyRequestReadOnly"]
+	if readOnlyExample == nil || readOnlyExample.Value == nil {
+		t.Fatal("missing CreateAPIKeyRequestReadOnly example")
+	}
+	request, ok := readOnlyExample.Value.Value.(map[string]any)
+	if !ok {
+		t.Fatal("CreateAPIKeyRequestReadOnly example is not a map")
+	}
+	if _, ok := request["expiresAt"]; ok {
+		t.Error("CreateAPIKeyRequestReadOnly example must omit expiresAt to remain runnable")
+	}
+
 	sp := specSchema(t, doc, "CreateAPIKeyRequest")
 
 	for _, field := range []string{"name", "scope", "expiresAt"} {

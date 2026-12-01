@@ -195,9 +195,10 @@ paths:
         key and then trying to create another returns `403`. Name must be
         1-64 printable characters. Scope must be `full` or `read-only`.
         The per-user quota is 10 active keys. If `expiresAt` is omitted,
-        the server applies the configured default (30 days). Maximum
-        expiry is configurable (default 90 days). Returns `404` when
-        `auth.mode=none`.
+        the server applies the configured default (30 days). To choose a
+        custom expiry, provide a future RFC3339 timestamp no later than
+        the configured maximum (default 90 days from creation). Returns
+        `404` when `auth.mode=none`.
       tags:
         - APIKeys
       security:
@@ -2406,9 +2407,12 @@ components:
         API key with the secret value, returned **only once** in the
         `POST /api/auth/keys` create response (`201`). The `key` field
         is `readOnly` — it appears only in the creation response and
-        must be stored securely by the caller at that point. The secret
-        is a SHA-256 hashed digest stored on the server and can never
-        be retrieved again. Format: `ahk_<24-hex-id>_<base64url-secret>`.
+        must be stored securely by the caller at that point. Use its full
+        value as a Bearer token in the `Authorization` header for later
+        requests; `readOnly` describes the response JSON field, not HTTP
+        request headers. The secret is a SHA-256 hashed digest stored on
+        the server and can never be retrieved again. Format:
+        `ahk_<24-hex-id>_<base64url-secret>`.
       properties:
         id:
           type: string
@@ -2421,9 +2425,10 @@ components:
           type: string
           description: >
             Full API key value including secret. Returned only at
-            creation time (`201`). The value is `readOnly` — it appears
-            in the response but must not be sent back in requests.
-            Format: `ahk_<id>_<secret>`.
+            creation time (`201`). The value is `readOnly` as a JSON
+            response field; use this value as a Bearer token in the
+            `Authorization` header for later requests. Format:
+            `ahk_<id>_<secret>`.
           readOnly: true
         owner:
           type: string
@@ -4267,11 +4272,10 @@ components:
         scope: full
 
     CreateAPIKeyRequestReadOnly:
-      summary: Create read-only key with explicit expiry
+      summary: Create read-only key with default expiry
       value:
         name: monitoring
         scope: read-only
-        expiresAt: "2026-06-01T00:00:00Z"
 
     APIKeyCreated:
       summary: API key created (secret shown once)
