@@ -26,7 +26,7 @@ import (
 // requiredness would cause a failure.
 //
 // Coverage:
-//   - Six documented wire schemas have bidirectional property checks
+//   - Documented wire schemas have bidirectional property checks
 //     (Go->spec and spec->Go), type checks, and requiredness checks.
 //   - Legacy LLM aliases (litellmBaseUrl, litellmModels, litellmSetDefault)
 //     are documented as accepted wire fields in CreateRequest and
@@ -2028,8 +2028,40 @@ func checkFieldTypes(t *testing.T, schemaName, fieldName string, goTypes []strin
 }
 
 // -----------------------------------------------------------------------
-// Credential and saved-config schema drift
+// Credential, saved-config, custom-skill, and repository schema drift
 // -----------------------------------------------------------------------
+
+func TestSchemaDrift_CustomSkillRequests(t *testing.T) {
+	doc := loadSpec(t)
+	wantRequired := map[string]bool{"name": true, "description": true}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(createCustomSkillRequest{}), "CreateCustomSkillRequest", wantRequired, nil, nil, nil)
+
+	updateRequired := map[string]bool{"description": true}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(updateCustomSkillRequest{}), "UpdateCustomSkillRequest", updateRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_CustomSkillResponse(t *testing.T) {
+	doc := loadSpec(t)
+	wantRequired := map[string]bool{
+		"name": true, "description": true, "body": true, "contentHash": true,
+		"createdAt": true, "showOnHive": true, "hiveLabel": true,
+		"usedBy": true, "outdatedIn": true,
+	}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(CustomSkillResponse{}), "CustomSkillResponse", wantRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_SavedRepository(t *testing.T) {
+	doc := loadSpec(t)
+	wantRequired := map[string]bool{"url": true}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.SavedRepository{}), "SavedRepository", wantRequired, nil, nil, nil)
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(instances.SavedRepository{}), "SavedRepositoryRequest", wantRequired, nil, nil, nil)
+}
+
+func TestSchemaDrift_RepositoryResponse(t *testing.T) {
+	doc := loadSpec(t)
+	wantRequired := map[string]bool{"id": true, "url": true, "usedBy": true}
+	checkSchemaBidirectional(t, doc, reflect.TypeOf(repositoryResponse{}), "RepositoryResponse", wantRequired, nil, nil, nil)
+}
 
 func TestSchemaDrift_Credential(t *testing.T) {
 	doc := loadSpec(t)

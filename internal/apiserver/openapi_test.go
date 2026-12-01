@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -48,16 +49,6 @@ var undocumentedAllowlist = map[string]routeAllowlistEntry{
 	"GET /api/owners":                                 {"GET /api/owners", "owners admin"},
 	"POST /api/owners/rekey":                          {"POST /api/owners/rekey", "owners admin"},
 	"GET /api/saved-configs/{id}/edit-session/shell":  {"GET /api/saved-configs/{id}/edit-session/shell", "saved config shell stream"},
-	"GET /api/custom-skills":                          {"GET /api/custom-skills", "custom skills"},
-	"POST /api/custom-skills":                         {"POST /api/custom-skills", "custom skills"},
-	"GET /api/custom-skills/{name}":                   {"GET /api/custom-skills/{name}", "custom skills"},
-	"PUT /api/custom-skills/{name}":                   {"PUT /api/custom-skills/{name}", "custom skills"},
-	"DELETE /api/custom-skills/{name}":                {"DELETE /api/custom-skills/{name}", "custom skills"},
-	"GET /api/repositories":                           {"GET /api/repositories", "repositories"},
-	"POST /api/repositories":                          {"POST /api/repositories", "repositories"},
-	"PUT /api/repositories/{id}":                      {"PUT /api/repositories/{id}", "repositories"},
-	"DELETE /api/repositories/{id}":                   {"DELETE /api/repositories/{id}", "repositories"},
-	"PUT /api/repositories/{id}/shared":               {"PUT /api/repositories/{id}/shared", "repositories admin"},
 	"GET /api/agent-defaults":                         {"GET /api/agent-defaults", "agent defaults"},
 	"PUT /api/agent-defaults":                         {"PUT /api/agent-defaults", "agent defaults admin"},
 	"GET /api/agent-resource-defaults":                {"GET /api/agent-resource-defaults", "agent resource defaults"},
@@ -187,8 +178,9 @@ func TestOpenAPIRouteInventory(t *testing.T) {
 		t.Errorf("documented operations = %d, want at least %d", len(specRoutes), minSpecOps)
 	}
 	// Maximum allowlist entries: the undocumented allowlist should shrink
-	// as routes are documented.  Fail if it grows beyond this ceiling.
-	const maxAllowlist = 98
+	// as routes are documented. Fail if it grows beyond this ceiling.
+	const maxAllowlist = 88
+
 	if len(allowedRoutes) > maxAllowlist {
 		t.Errorf("temporary allowlist entries = %d, must not exceed %d", len(allowedRoutes), maxAllowlist)
 	}
@@ -292,6 +284,18 @@ func TestOpenAPIDocumentedResponsePoliciesMatchHandlers(t *testing.T) {
 		"POST /api/saved-configs/{id}/edit-session":      {"200", "404", "500"},
 		"DELETE /api/saved-configs/{id}/edit-session":    {"204", "404", "500"},
 		"POST /api/saved-configs/{id}/edit-session/save": {"200", "400", "404", "409", "415"},
+		// Custom skills
+		"GET /api/custom-skills":           {"200", "500"},
+		"POST /api/custom-skills":          {"201", "400", "409", "415", "500"},
+		"GET /api/custom-skills/{name}":    {"200", "404"},
+		"PUT /api/custom-skills/{name}":    {"200", "400", "404", "415", "500"},
+		"DELETE /api/custom-skills/{name}": {"204", "404", "409"},
+		// Saved repositories
+		"GET /api/repositories":             {"200"},
+		"POST /api/repositories":            {"201", "400", "415", "500"},
+		"PUT /api/repositories/{id}":        {"200", "400", "403", "404", "415", "500"},
+		"DELETE /api/repositories/{id}":     {"204", "403", "404"},
+		"PUT /api/repositories/{id}/shared": {"200", "400", "403", "404", "409", "415", "500"},
 	}
 	for route, statuses := range requirements {
 		method, path, _ := strings.Cut(route, " ")
@@ -334,6 +338,16 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 		// Saved configs
 		{"post", "/api/saved-configs/{id}/edit-session", "200", "EditSession"},
 		{"post", "/api/saved-configs/{id}/edit-session/save", "200", "SavedConfig"},
+		// Custom skills
+		{"get", "/api/custom-skills", "200", "array:CustomSkillResponse"},
+		{"post", "/api/custom-skills", "201", "CustomSkillResponse"},
+		{"get", "/api/custom-skills/{name}", "200", "CustomSkillResponse"},
+		{"put", "/api/custom-skills/{name}", "200", "CustomSkillResponse"},
+		// Saved repositories
+		{"get", "/api/repositories", "200", "array:RepositoryResponse"},
+		{"post", "/api/repositories", "201", "SavedRepository"},
+		{"put", "/api/repositories/{id}", "200", "SavedRepository"},
+		{"put", "/api/repositories/{id}/shared", "200", "SavedRepository"},
 	}
 	for _, test := range tests {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
@@ -350,7 +364,15 @@ func TestOpenAPILifecycleResponseContracts(t *testing.T) {
 				t.Fatalf("missing %s response", test.status)
 			}
 			content := response.Value.Content["application/json"]
-			if content == nil || content.Schema == nil || content.Schema.Ref != "#/components/schemas/"+test.response {
+			if content == nil || content.Schema == nil {
+				t.Fatalf("response schema = %#v, want ref %s", content, test.response)
+			}
+			if strings.HasPrefix(test.response, "array:") {
+				wantRef := "#/components/schemas/" + strings.TrimPrefix(test.response, "array:")
+				if content.Schema.Value == nil || content.Schema.Value.Type == nil || !slices.Contains(*content.Schema.Value.Type, "array") || content.Schema.Value.Items == nil || content.Schema.Value.Items.Ref != wantRef {
+					t.Fatalf("response schema = %#v, want array items ref %s", content.Schema, wantRef)
+				}
+			} else if content.Schema.Ref != "#/components/schemas/"+test.response {
 				t.Fatalf("response schema = %#v, want ref %s", content, test.response)
 			}
 		})
