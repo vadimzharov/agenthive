@@ -2862,11 +2862,15 @@ paths:
       summary: Update a capability definition
       description: >
         If `spec` is supplied, replaces the stored definition with it; if
-        omitted, validates and saves the current definition. Updates are limited
-        to seeded capabilities. The definition is validated against
-        the other capabilities before it is stored. Invalid definitions return
-        400; unknown capabilities return 404. This operation does not create
-        arbitrary capability resources.
+        omitted, validates and saves the current definition without changes.
+        Updates are limited to seeded capabilities. The definition is validated
+        against the other capabilities before it is stored. Invalid definitions
+        return 400; unknown capabilities return 404. This operation does not
+        create arbitrary capability resources. Because the entire spec is
+        replaced, clients must first fetch the full definition (via
+        `GET /api/capabilities/{id}/definition`), apply their intended changes
+        to it, and send the complete spec back. Sending a partial spec will
+        silently discard any fields not included in the request.
       tags:
         - Capability catalog
       security:
@@ -2879,13 +2883,22 @@ paths:
             schema:
               $ref: "#/components/schemas/CapabilityUpdateRequest"
             examples:
-              updateSummary:
-                summary: Update a seeded capability summary
+              validateOnly:
+                summary: Validate and save the current definition without changes
+                value: {}
+              replaceDefinition:
+                summary: Replace the definition with a complete, valid spec
                 value:
                   spec:
                     displayName: code-server IDE
                     category: Dev tools
                     summary: Browser-based development environment
+                    compatibility:
+                      agentTypes: [opencode]
+                      modes: [persistent]
+                    requires:
+                      toolbox: true
+                      adminOnly: false
       responses:
         "200":
           description: Updated capability detail.
@@ -2903,11 +2916,9 @@ paths:
                 summary: Browser-based development environment
                 requires: {toolbox: true, adminOnly: false}
                 compatibility: {agentTypes: [opencode], modes: [persistent]}
-                adds: {sidecars: [], namespaces: [], podSecurity: "", surfaces: [ide]}
+                adds: {sidecars: [], namespaces: [], podSecurity: "", surfaces: []}
                 settings: []
-                fleetSettings:
-                  - {key: image, type: image, default: {repository: example/code-server, tag: stable}}
-                  - {key: resources, type: resources, default: {requests: {cpu: 500m, memory: 512Mi}, limits: {memory: 1Gi}}}
+                fleetSettings: []
                 available: true
         "400":
           $ref: "#/components/responses/BadRequest"
