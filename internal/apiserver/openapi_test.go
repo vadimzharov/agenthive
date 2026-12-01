@@ -536,6 +536,51 @@ func TestOpenAPIExamplesValidateAgainstSchemas(t *testing.T) {
 	}
 }
 
+func TestOpenAPIEnvValuesUpdateSemantics(t *testing.T) {
+	doc := loadOpenAPISpec(t)
+
+	updateReq := doc.Components.Schemas["UpdateCredentialRequest"]
+	if updateReq == nil || updateReq.Value == nil {
+		t.Fatal("missing UpdateCredentialRequest schema")
+	}
+	envValuesProp := updateReq.Value.Properties["envValues"]
+	if envValuesProp == nil || envValuesProp.Value == nil {
+		t.Fatal("missing UpdateCredentialRequest.envValues property")
+	}
+	desc := envValuesProp.Value.Description
+
+	// Must NOT say null removes the key (that's the old incorrect behavior).
+	if strings.Contains(desc, "null") && strings.Contains(desc, "removes") {
+		t.Error("envValues description must not say null removes the key — null preserves the old secret")
+	}
+
+	// Must say omitting a key removes it.
+	if !strings.Contains(desc, "omit") {
+		t.Error("envValues description must mention omitting a key removes it")
+	}
+
+	// Must say null preserves the old value.
+	if !strings.Contains(desc, "null") && !strings.Contains(desc, "preserve") {
+		t.Error("envValues description must mention null preserves the old secret")
+	}
+
+	// Must mention the map is required for env updates.
+	updateReqDesc := updateReq.Value.Description
+	if !strings.Contains(updateReqDesc, "required") {
+		t.Error("UpdateCredentialRequest description must mention envValues is required for env updates")
+	}
+
+	// The PUT endpoint description must also reflect the correct semantics.
+	updateOp := doc.Paths.Value("/api/credentials/{id}").Put
+	if updateOp == nil {
+		t.Fatal("missing PUT /api/credentials/{id}")
+	}
+	endpointDesc := updateOp.Description
+	if strings.Contains(endpointDesc, "null") && strings.Contains(endpointDesc, "removes") {
+		t.Error("PUT /api/credentials/{id} description must not say null removes the key")
+	}
+}
+
 func TestOpenAPICredentialSharingPolicy(t *testing.T) {
 	doc := loadOpenAPISpec(t)
 

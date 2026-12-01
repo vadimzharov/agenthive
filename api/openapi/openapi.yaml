@@ -1020,9 +1020,11 @@ paths:
       summary: Update a credential
       description: >
         Updates credential metadata or secret material. Nil fields
-        preserve existing values; `envValues` is the complete desired
-        key set. Shared credentials can only be updated by an admin.
-        Secret values are `writeOnly` and never returned.
+        preserve existing values. For kind `env`, `envValues` is the
+        complete desired key set (required): omit a key to delete it,
+        `null` to preserve its old secret, or a string to replace it.
+        Shared credentials can only be updated by an admin. Secret
+        values are `writeOnly` and never returned.
       tags:
         - Credentials
       security:
@@ -1042,7 +1044,9 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateCredentialRequest"
             example:
-              name: my-renamed-credential
+              envValues:
+                GH_TOKEN: null
+                LLM_API_KEY: example-replacement
       responses:
         "200":
           description: Updated credential.
@@ -2761,8 +2765,10 @@ components:
       type: object
       description: >
         Request body for updating a credential. Nil fields preserve
-        existing values; `envValues` is the complete desired key set.
-        Secret values are `writeOnly` and never returned.
+        existing values. For kind `env`, `envValues` is the complete
+        desired key set and the map itself is required — omitting the
+        key removes it, `null` preserves the old secret, and a string
+        replaces it. Secret values are `writeOnly` and never returned.
       properties:
         name:
           type: [string, 'null']
@@ -2794,8 +2800,12 @@ components:
             type: [string, 'null']
           writeOnly: true
           description: >
-            Only for kind `env`. Complete desired key set. A null value
-            for a key removes it. Go type is `map[string]*string`.
+            Only for kind `env`. Complete desired key set — omit a key to
+            delete it, set it to `null` to preserve its existing secret
+            value, or provide a string to replace it. A new key with a
+            `null` value is rejected. The `envValues` map itself is
+            required for env credential updates. Go type is
+            `map[string]*string`.
         registryServer:
           type: [string, 'null']
           description: >
