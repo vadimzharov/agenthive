@@ -2453,16 +2453,16 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 				}
 				checked++
 
-				// Guide links must be relative (../guides/...) to resolve correctly
-				// in both the installed viewer (/docs/api/) and the project-prefix
-				// Pages viewer (/project/docs/api/).
-				if !strings.HasPrefix(href, "../guides/") {
-					t.Errorf("%s guide link must use a relative ../guides/ URL, got %q", path, href)
+				// Guide links must be relative (../../guides/...) to resolve correctly
+				// from the interactive reference page at /docs/api/reference/
+				// (installed) or /project/api/reference/ (Pages build).
+				if !strings.HasPrefix(href, "../../guides/") {
+					t.Errorf("%s guide link must use a relative ../../guides/ URL, got %q", path, href)
 					continue
 				}
 
 				// Extract the page path and anchor from the relative URL.
-				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "../"), "#", 2)
+				pageAndAnchor := strings.SplitN(strings.TrimPrefix(href, "../../"), "#", 2)
 				pageURL := strings.TrimSuffix(pageAndAnchor[0], "/")
 				if !strings.HasPrefix(pageURL, "guides/") || strings.Contains(pageURL, "..") {
 					t.Errorf("%s guide link has invalid page path %q", path, href)
@@ -2473,7 +2473,7 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 					continue
 				}
 
-				// Resolve the .md file on disk.
+				// Resolve the source page and verify its heading anchor.
 				mdPath := filepath.Join("..", "..", "docs", filepath.FromSlash(pageURL+".md"))
 				content, err := os.ReadFile(mdPath)
 				if err != nil {
@@ -2493,8 +2493,8 @@ func TestOpenAPIGuideLinksResolve(t *testing.T) {
 
 func TestOpenAPIGuideLinkURLResolution(t *testing.T) {
 	// Verify that the relative guide links resolve correctly in both viewer
-	// modes: the built-in installed viewer at /docs/api/ and the project-prefix
-	// Pages viewer at /project/docs/api/.
+	// modes: the built-in installed viewer at /docs/api/reference/ and the
+	// project-prefix Pages viewer at /project/api/reference/.
 	testCases := []struct {
 		name     string
 		baseURL  string
@@ -2503,39 +2503,39 @@ func TestOpenAPIGuideLinkURLResolution(t *testing.T) {
 	}{
 		{
 			name:     "installed viewer — tasks guide",
-			baseURL:  "/docs/api/",
-			href:     "../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			baseURL:  "/docs/api/reference/",
+			href:     "../../guides/tasks/#tasks-submitted-to-a-persistent-agent",
 			wantPath: "/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent",
 		},
 		{
 			name:     "project-prefix viewer — tasks guide",
-			baseURL:  "/project/docs/api/",
-			href:     "../guides/tasks/#tasks-submitted-to-a-persistent-agent",
-			wantPath: "/project/docs/guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			baseURL:  "/project/api/reference/",
+			href:     "../../guides/tasks/#tasks-submitted-to-a-persistent-agent",
+			wantPath: "/project/guides/tasks/#tasks-submitted-to-a-persistent-agent",
 		},
 		{
 			name:     "installed viewer — terminal-browser guide",
-			baseURL:  "/docs/api/",
-			href:     "../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			baseURL:  "/docs/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#terminal-and-browser",
 			wantPath: "/docs/guides/terminal-browser-shell-logs/#terminal-and-browser",
 		},
 		{
 			name:     "project-prefix viewer — terminal-browser guide",
-			baseURL:  "/project/docs/api/",
-			href:     "../guides/terminal-browser-shell-logs/#terminal-and-browser",
-			wantPath: "/project/docs/guides/terminal-browser-shell-logs/#terminal-and-browser",
+			baseURL:  "/project/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#terminal-and-browser",
+			wantPath: "/project/guides/terminal-browser-shell-logs/#terminal-and-browser",
 		},
 		{
 			name:     "installed viewer — shell-over-websocket guide",
-			baseURL:  "/docs/api/",
-			href:     "../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			baseURL:  "/docs/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#shell-over-websocket",
 			wantPath: "/docs/guides/terminal-browser-shell-logs/#shell-over-websocket",
 		},
 		{
 			name:     "project-prefix viewer — shell-over-websocket guide",
-			baseURL:  "/project/docs/api/",
-			href:     "../guides/terminal-browser-shell-logs/#shell-over-websocket",
-			wantPath: "/project/docs/guides/terminal-browser-shell-logs/#shell-over-websocket",
+			baseURL:  "/project/api/reference/",
+			href:     "../../guides/terminal-browser-shell-logs/#shell-over-websocket",
+			wantPath: "/project/guides/terminal-browser-shell-logs/#shell-over-websocket",
 		},
 	}
 
