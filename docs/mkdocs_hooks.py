@@ -179,7 +179,7 @@ def on_post_build(config):
     lines.extend([
         "### API specification",
         "",
-        "- [Current incomplete OpenAPI spec](https://$AGENTHIVE_URL/api/openapi.json) — machine-readable JSON served by your AgentHive installation, not by the static GitHub Pages documentation site; replace `$AGENTHIVE_URL` with your installation URL.",
+        "- [Current incomplete OpenAPI spec](../api/openapi.json) — machine-readable JSON served only by your AgentHive installation; this relative link resolves from `/docs/llms.txt` to `/api/openapi.json` on a live instance, and does not work on the static GitHub Pages documentation site.",
         "",
     ])
 

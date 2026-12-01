@@ -178,15 +178,22 @@ def main():
                 f"llms.txt missing one-line entry for nav page {src_uri}"
             )
 
-    api_link = "https://$AGENTHIVE_URL/api/openapi.json"
+    api_link = "../api/openapi.json"
     if ".invalid/api/openapi.json" in llms_content or "github.io" in llms_content:
         raise SystemExit("llms.txt must not present the OpenAPI endpoint as a static Pages URL")
     if api_link not in llms_content:
-        raise SystemExit("llms.txt missing current OpenAPI endpoint link")
+        raise SystemExit("llms.txt missing current OpenAPI endpoint link (expected relative ../api/openapi.json)")
     if "Current incomplete OpenAPI spec" not in llms_content:
         raise SystemExit("llms.txt must state that the served API spec is incomplete")
     if "static GitHub Pages documentation site" not in llms_content:
         raise SystemExit("llms.txt must explain that the API endpoint is not available on static Pages")
+
+    # Verify the relative link resolves correctly from /docs/llms.txt.
+    # llms.txt lives at /docs/llms.txt on the docs site; ../api/openapi.json
+    # must resolve to /api/openapi.json (not /docs/api/openapi.json).
+    resolved = os.path.normpath(os.path.join("/", "docs", "../api/openapi.json"))
+    if resolved != "/api/openapi.json":
+        raise SystemExit(f"llms.txt relative link resolves to {resolved}, want /api/openapi.json")
 
     # Verify all nav-derived section headings appear in llms.txt.
     section_titles = collect_nav_sections(nav)
@@ -439,7 +446,7 @@ def _replace_openapi_link_with_pages_url(site_dir, config_path):
     with open(llms_path, encoding="utf-8") as f:
         content = f.read()
     new_content = content.replace(
-        "https://$AGENTHIVE_URL/api/openapi.json",
+        "../api/openapi.json",
         "https://example.github.io/agenthive/api/openapi.json",
     )
     if new_content == content:

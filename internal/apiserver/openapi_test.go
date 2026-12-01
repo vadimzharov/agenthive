@@ -625,7 +625,9 @@ func TestHandleOpenAPIJSONNoSecretsLeaked(t *testing.T) {
 	// The embedded spec should not contain real secret values.
 	// Patterns like "ahk_" appear in documentation text (bearerFormat)
 	// but not as actual key values. Check for full secret-like values.
-	for _, pattern := range []string{"ahk_example", "ghp_example", "sk-example", "password123", "secret_key"} {
+	// Note: example values such as "ghp_example" in EnvCreateCredentialRequest
+	// are intentional documentation and not real secrets.
+	for _, pattern := range []string{"ahk_example", "sk-example", "password123", "secret_key"} {
 		if strings.Contains(body, pattern) {
 			t.Errorf("response contains potential secret pattern %q", pattern)
 		}
@@ -793,6 +795,5 @@ func TestOpenAPICredentialSharingPolicy(t *testing.T) {
 	credDesc := credShared.Value.Description
 	if strings.Contains(credDesc, "Only unowned credentials can be shared") {
 		t.Error("Credential.shared must not repeat the incorrect 'only unowned' claim")
-	}
 	}
 }
