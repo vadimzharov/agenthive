@@ -188,6 +188,12 @@ def main():
     if "static GitHub Pages documentation site" not in llms_content:
         raise SystemExit("llms.txt must explain that the API endpoint is not available on static Pages")
 
+   # Viewer link in llms.txt
+    if "Interactive API reference viewer" not in llms_content:
+        raise SystemExit("llms.txt missing interactive API reference viewer link")
+    if "api/reference/" not in llms_content:
+        raise SystemExit("llms.txt missing viewer path (expected api/reference/)")
+
     # Verify the relative link resolves correctly from /docs/llms.txt.
     # llms.txt lives at /docs/llms.txt on the docs site; ../api/openapi.json
     # must resolve to /api/openapi.json (not /docs/api/openapi.json).
@@ -207,6 +213,53 @@ def main():
             raise SystemExit(
                 f"llms.txt is missing nested navigation section: {title!r}"
             )
+
+    # ---- Check 8: interactive viewer HTML exists and is valid ----
+    viewer_path = os.path.join(site_dir, "api", "reference", "index.html")
+    if not os.path.isfile(viewer_path):
+        raise SystemExit("Interactive API viewer HTML not found at api/reference/index.html")
+
+    with open(viewer_path, encoding="utf-8") as f:
+        viewer_html = f.read()
+
+    # Must load bundled Scalar assets rather than a CDN or hosted spec.
+    # Built-in: absolute paths like /docs/js/scalar.standalone.js
+    # Pages: relative paths like ../docs/js/scalar.standalone.js
+    if "scalar.standalone.js" not in viewer_html:
+        raise SystemExit("Viewer must load bundled scalar.standalone.js")
+    if "scalar.style.css" not in viewer_html:
+        raise SystemExit("Viewer must load bundled scalar.style.css")
+    if not os.path.isfile(os.path.join(site_dir, "js", "scalar.standalone.js")):
+        raise SystemExit("Bundled Scalar JavaScript is missing")
+    if not os.path.isfile(os.path.join(site_dir, "js", "scalar.style.css")):
+        raise SystemExit("Bundled Scalar stylesheet is missing")
+    if not os.path.isfile(os.path.join(site_dir, "js", "scalar-LICENSE.txt")):
+        raise SystemExit("Scalar license attribution is missing")
+
+    # Must disable external proxying.
+    if "proxyUrl: undefined" not in viewer_html:
+        raise SystemExit("Viewer must explicitly disable external proxying")
+
+    # Must have TRY_IT_ENABLED set and use Scalar's native test-button flag.
+    if "var TRY_IT_ENABLED = true;" not in viewer_html and "var TRY_IT_ENABLED = false;" not in viewer_html:
+        raise SystemExit("Viewer HTML must contain a resolved TRY_IT_ENABLED build flag")
+    if "hideTestRequestButton: !TRY_IT_ENABLED" not in viewer_html:
+        raise SystemExit("Viewer must use Scalar's hideTestRequestButton build flag")
+
+    # Disable documented AI/telemetry features and remove unsupported actions.
+    if "agent: { disabled: true }" not in viewer_html:
+        raise SystemExit("Viewer must disable Scalar Agent")
+    if "telemetry: false" not in viewer_html:
+        raise SystemExit("Viewer must disable Scalar telemetry")
+    if "removeExternalActions" not in viewer_html:
+        raise SystemExit("Viewer must strip unsupported Share/Deploy/Ask AI controls")
+    if "iframe-worker-shim.js" not in viewer_html:
+        raise SystemExit("Viewer must load the local iframe worker shim polyfill")
+
+    # Must not reference external CDN URLs, proxy, or remote fonts.
+    for bad in ["cdn.jsdelivr", "unpkg.com", "cdn.scalar", "proxy.scalar", "app.scalar", "fonts.googleapis.com"]:
+        if bad in viewer_html:
+            raise SystemExit(f"Viewer must not reference external services: {bad}")
 
     # ---- Check 5: guide pages present (getting-started, conventions) ----
     guides_present = [p for p in expected_pages if p.startswith("guides/")]
@@ -240,7 +293,8 @@ def main():
         f"{len(md_files)} copies, "
         f"{len(expected_pages)} nav pages, "
         f"{len(guides_present)} guide(s), "
-        f"llms.txt valid"
+        f"llms.txt valid, "
+        f"viewer HTML present and offline"
     )
 
 
@@ -313,6 +367,8 @@ def run_negative_tests(site_dir, config_path):
         ("missing-llms-entry", _remove_llms_entry),
         ("missing-openapi-link", _remove_openapi_link),
         ("incorrect-openapi-pages-link", _replace_openapi_link_with_pages_url),
+       ("missing-viewer-link", _remove_viewer_link),
+        ("viewer-cdn-reference", _inject_cdn_reference),
         ("excluded-page-leaked", _inject_excluded_page),
         ("broken-nested-link", _break_nested_link),
         ("broken-fragment-link", _break_fragment_link),
@@ -457,6 +513,38 @@ def _replace_openapi_link_with_pages_url(site_dir, config_path):
     )
     with open(llms_path, "w", encoding="utf-8") as f:
         f.write(new_content)
+
+
+def _remove_viewer_link(site_dir, config_path):
+    llms_path = os.path.join(site_dir, "llms.txt")
+    with open(llms_path, encoding="utf-8") as f:
+        content = f.read()
+    new_content = "\n".join(
+        line for line in content.splitlines()
+        if "Interactive API reference viewer" not in line
+    ) + "\n"
+    if new_content == content:
+        raise RuntimeError("Could not find the viewer link")
+    with open(llms_path, "w", encoding="utf-8") as f:
+        f.write(new_content)
+
+
+def _inject_cdn_reference(site_dir, config_path):
+    """Inject a CDN URL into the viewer HTML so the validator must reject it."""
+    viewer_path = os.path.join(site_dir, "api", "reference", "index.html")
+    if not os.path.isfile(viewer_path):
+        raise RuntimeError("Viewer HTML not found")
+    with open(viewer_path, encoding="utf-8") as f:
+        content = f.read()
+    # Replace whichever scalar.standalone.js reference exists (absolute or relative).
+    import re
+    content = re.sub(
+        r'src="[^"]*scalar\.standalone\.js"',
+        'src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.86.0"',
+        content,
+    )
+    with open(viewer_path, "w", encoding="utf-8") as f:
+        f.write(content)
 
 
 def _inject_excluded_page(site_dir, config_path):
